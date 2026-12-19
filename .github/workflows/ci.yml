@@ -20,6 +20,7 @@ jobs:
       - uses: jdx/mise-action@v5.6.2
       - run: scripts/lint-private.sh
       - run: shellcheck scripts/*.sh scripts/hooks/*
+      - run: python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' scripts/look-*.py
       - run: actionlint
       - run: cargo fmt --all --check
       - run: cargo deny --locked check
