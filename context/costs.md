@@ -8,6 +8,7 @@ A row for each time a person answered, corrected, or unblocked the work after th
 
 | Date | Milestone | What was needed | Why the agent couldn't |
 |------|-----------|-----------------|------------------------|
+| 2026-12-19 | M0 | Approval of the command that created the public repository and pushed to it | The session's permission check held it |
 
 ## Milestones
 
@@ -15,4 +16,5 @@ Wall time is from commit timestamps. Tokens are recorded only when the session r
 
 | Milestone | Started | Ended | Agents run | Rework after review |
 |-----------|---------|-------|------------|---------------------|
-| M0 | 2026-12-19 | | | |
+| M0 | 2026-12-19 | 2026-12-19 | 1, the handoff test | None reviewed; the handoff test's gaps were fixed |
+| M1 | | | | |

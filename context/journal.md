@@ -17,3 +17,8 @@ Newest first. Failures and dead ends stay in.
   boundaries, and the roles. It found the repository's creation unassigned, the step after M0
   implied, merging and milestone approval unstated, and no way named to notify a person. All are
   now written down.
+- Created the public repository and pushed. The private-details check caught all three planted
+  details, and the pre-push hook refused another remote. CI passed on its first run on Linux,
+  macOS, and Windows
+  ([run](https://github.com/JaimeStill/spike-rust-clients/actions/runs/50508714741)).
+- Closed M0.
