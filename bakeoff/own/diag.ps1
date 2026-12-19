@@ -17,23 +17,40 @@ function Loop($label, $count, $exe, $arguments) {
   Write-Output "RESULT $label : $sum"
   Get-Content diag/last.txt -Tail 3
 }
-git checkout -q 579f24d -- crates/draw/src/lib.rs; Build before
-git checkout -q HEAD -- crates/draw/src/lib.rs; (Get-Item crates/draw/src/lib.rs).LastWriteTime = Get-Date; Build after
-cargo build --release --locked -p own-draw --example diag 2>&1 | Select-Object -Last 2
-$diag = (Get-ChildItem -Recurse target -Filter 'diag*.exe' | Select-Object -First 1).FullName
-Copy-Item $diag diag/diag.exe
-Write-Output "cores: $env:NUMBER_OF_PROCESSORS"
-(Get-Item C:\Windows\System32\d3d10warp.dll).VersionInfo.ProductVersion
-& diag/diag.exe 1 1
-Loop 'before, default threads' 20 'diag/before.exe' @()
-Loop 'before, 2 threads' 20 'diag/before.exe' @('--test-threads=2')
-Loop 'before, 1 thread' 20 'diag/before.exe' @('--test-threads=1')
-Loop 'after (turns), default threads' 40 'diag/after.exe' @()
-Loop 'diag, 1 device, 600 frames' 5 'diag/diag.exe' @('1', '600')
-Loop 'diag, 6 devices, 20 frames' 10 'diag/diag.exe' @('6', '20')
+$wer = 'HKCU:\Software\Microsoft\Windows\Windows Error Reporting'
+New-Item -Force $wer | Out-Null
+Set-ItemProperty $wer Disabled 1; Set-ItemProperty $wer DontShowUI 1
+Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting' Disabled 1
+$env:WGPU_BACKEND = $null
+function App($label, $folder, $shot) {
+  $env:LOOK_SCREEN = 'live'; $env:SAMPLE_MEASURE = '1'
+  $app = Start-Process -PassThru "$folder/app.exe" -RedirectStandardOutput diag/app.txt -RedirectStandardError diag/err.txt
+  $null = $app.Handle
+  Start-Sleep 20
+  if ($app.HasExited) { Write-Output ('RESULT app, {0}: exited 0x{1:x8}' -f $label, $app.ExitCode) }
+  else {
+    Write-Output "RESULT app, ${label}: running after 20 s"
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $image = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+    $image.Save("$PWD/diag/$shot.png")
+    Stop-Process -Id $app.Id
+  }
+  Get-Content diag/app.txt, diag/err.txt
+}
+function Touch { foreach ($f in 'Cargo.toml','crates/draw/Cargo.toml','crates/draw/src/backend.rs','crates/draw/src/gpu.rs') { (Get-Item $f).LastWriteTime = Get-Date } }
+function BuildApp($folder) { cargo build --release --locked 2>&1 | Select-Object -Last 1; New-Item -ItemType Directory -Force $folder | Out-Null; Copy-Item target/release/bakeoff-own.exe "$folder/app.exe" }
+Build after; BuildApp diag/after
+Loop 'fixed, default threads' 5 'diag/after.exe' @('--no-capture')
+App 'fixed' 'diag/after' 'fixed'
+git checkout -q 579f24d -- crates/draw/src/gpu.rs; Touch
+Build before; BuildApp diag/before
+Loop 'before, one test alone' 3 'diag/before.exe' @('--test-threads=1', 'a_fill')
+App 'before' 'diag/before' 'before'
 $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
 if (Test-Path $cdb) {
-  for ($i = 0; $i -lt 6; $i++) {
+  for ($i = 0; $i -lt 2; $i++) {
     & $cdb -hd -c 'g; .lastevent; kn 24; q' diag/before.exe > diag/cdb.txt 2>&1
     if (Select-String -Quiet 'Access violation' diag/cdb.txt) { Get-Content diag/cdb.txt -Tail 45; break }
   }
@@ -45,36 +62,15 @@ Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.war
 Expand-Archive diag/warp.zip diag/warp
 New-Item -ItemType Directory diag/new | Out-Null
 Copy-Item diag/warp/build/native/bin/x64/d3d10warp.dll diag/new/
-Copy-Item diag/before.exe, diag/diag.exe diag/new/
+(Get-Item diag/new/d3d10warp.dll).VersionInfo.ProductVersion
+Copy-Item diag/before.exe diag/new/; Copy-Item diag/before/app.exe diag/new/; Copy-Item diag/after.exe diag/new/
 Write-Output "newest WARP: $version"
-& diag/new/diag.exe 1 1 | Select-String chosen
-Loop 'before, newest WARP' 20 'diag/new/before.exe' @()
-# The program itself, as a person would see it.
-cargo build --release --locked 2>&1 | Select-Object -Last 1
-$env:LOOK_SCREEN = 'live'; $env:SAMPLE_MEASURE = '1'
-for ($i = 0; $i -lt 4; $i++) {
-  $app = Start-Process -PassThru target/release/bakeoff-own.exe -RedirectStandardOutput "diag/app$i.txt" -RedirectStandardError "diag/err$i.txt"
-  Start-Sleep 25
-  $app.Refresh()
-  if ($app.HasExited) { Write-Output ('RESULT app {0}: exited 0x{1:x8}' -f $i, $app.ExitCode) }
-  else {
-    Write-Output "RESULT app ${i}: running after 25 s"
-    if ($i -eq 0) {
-      Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-      $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-      $image = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-      [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
-      $image.Save("$PWD/diag/app.png")
-    }
-    Stop-Process -Id $app.Id
-  }
-  Get-Content "diag/app$i.txt", "diag/err$i.txt"
-}
-# The processor backend. Its italics are known to fail, as 0x00000065: only a crash counts here.
-git checkout -q 1c7c092 -- Cargo.toml Cargo.lock crates/draw/Cargo.toml crates/draw/src/backend.rs
-git checkout -q 579f24d -- crates/draw/src/lib.rs
-Remove-Item -Recurse crates/draw/examples
-foreach ($f in 'Cargo.toml','crates/draw/Cargo.toml','crates/draw/src/backend.rs','crates/draw/src/lib.rs') { (Get-Item $f).LastWriteTime = Get-Date }
-Build processor
-Loop 'processor backend, default threads' 20 'diag/processor.exe' @()
+Loop 'before, newest WARP' 10 'diag/new/before.exe' @()
+Loop 'fixed, newest WARP' 3 'diag/new/after.exe' @('--no-capture')
+App 'before, newest WARP' 'diag/new' 'newest'
+# The processor backend, on the system's WARP. Its italics fail, as 0x00000065: a crash would differ.
+git checkout -q 1c7c092 -- Cargo.toml Cargo.lock crates/draw/Cargo.toml crates/draw/src/backend.rs; Touch
+Build processor; BuildApp diag/processor
+Loop 'processor backend' 5 'diag/processor.exe' @()
+App 'processor backend' 'diag/processor' 'processor'
 exit 0
