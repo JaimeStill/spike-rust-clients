@@ -1,0 +1,13 @@
+click 900 640
+text dkssudgktpdy
+shot composing
+key Return
+shot accepted
+key Return
+shot sent
+text rkskek
+key shift+Return
+shot shifted
+text x
+key Return
+key Return

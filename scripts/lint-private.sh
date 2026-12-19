@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Refuses private network details and key material in tracked or staged files.
-# The machine-specific names are in .agent/private-patterns.txt, which is never committed.
+# The machine-specific names are in .agent/private-patterns.txt, which is never committed. Beside it,
+# .agent/private-allowed.txt may list whole lines that match by chance, such as a public crate's name.
+# A tracked exception would give the private name away.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,9 +13,26 @@ search() {
   if git grep --cached -nIiE "$@" -- ':!scripts/lint-private.sh'; then found=1; fi
 }
 
+search_names() {
+  local allowed=.agent/private-allowed.txt matches before skipped status=0
+  [ -f "$allowed" ] || allowed=/dev/null
+  matches="$(git grep --cached -nIiE -f .agent/private-patterns.txt -- ':!scripts/lint-private.sh')" || status=$?
+  if [ "$status" -gt 1 ]; then exit "$status"; fi
+  before="$(grep -c . <<<"$matches" || true)"
+  matches="$(awk 'FILENAME != "-" { allowed[$0]; next }
+    { line = $0; sub(/^[^:]*:[0-9]+:/, "", line); if (!(line in allowed)) print }' \
+    "$allowed" - <<<"$matches" | sed '/^$/d')"
+  skipped=$((before - $(grep -c . <<<"$matches" || true)))
+  if [ "$skipped" -gt 0 ]; then echo "lint-private: $skipped allowed lines skipped" >&2; fi
+  if [ -n "$matches" ]; then
+    echo "$matches"
+    found=1
+  fi
+}
+
 search -e "$generic"
 if [ -s .agent/private-patterns.txt ]; then
-  search -f .agent/private-patterns.txt
+  search_names
 elif [ -z "${CI:-}" ]; then
   echo "lint-private: .agent/private-patterns.txt is missing" >&2
   exit 1

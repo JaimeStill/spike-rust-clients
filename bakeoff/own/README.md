@@ -55,6 +55,29 @@ painting and `tree`'s layers were written after reading masonry_core's and mason
   letter in two in code that spans lines. That fault is ours. pulldown-cmark panicked on none, and both
   read 50 answers in about 2 ms.
 
+## What the independent check found
+
+It confirmed conditions 1 to 6 and the failure of 7, and measured egui's sample in turn with this one.
+Nothing below is fixed, since this code stops here.
+
+- **A second Enter on "Jump to latest" sends the draft.** The button goes when the view reaches the end,
+  and `nearest` in the tree's `focus.rs` gives the keyboard to the next control, Send.
+- **A click in the conversation stops the view following** while an answer streams: `press` in the
+  transcript clears `follows`, and the answer has grown by the release.
+- **Clicking Send leaves focus on Send.** List items have no list around them in the accessibility tree.
+  Raw Markdown flashes while it streams. Escape while composing Hangul also closes the dialog.
+- **The first launch is slow and large.** Compiling Vello's shaders delays the first picture to 0.88 s on
+  Intel and 4.5 s in software, where egui takes about 0.3 s. `look` empties the shader cache, so the
+  memory below is a first launch's. With the cache, it's 82 MB on Intel against egui's 64.
+- **More types come through than the table lists:** `peniko`'s color in the components; AccessKit, kurbo,
+  imaging, cursor-icon, and ui-events in the tree; `image` and raw-window-handle in drawing.
+
+| Processor time a frame, Intel, median of three | This sample | egui | egui, skipping |
+|---|---|---|---|
+| 5 earlier answers, one message / a message each | 1.08 / 1.10 ms | 1.31 / 1.29 ms | 1.15 / 1.04 ms |
+| 50 | 1.10 / 1.12 ms | 2.99 / 2.72 ms | 1.51 / 1.17 ms |
+| 200 | 1.15 / 1.15 ms | 8.59 / 7.28 ms | 2.79 / 1.53 ms |
+
 ## Measurements
 
 Commit and machine load are in the script's output. Intel is Intel Arc Graphics (MTL) through Vulkan, and
@@ -137,8 +160,8 @@ drive the whole screen with keys and clicks and read what it draws.
 | Dialog: focus, Tab, Escape, return, draft | Works | `tab_stays_in_the_dialog_both_ways`, `a_cancelled_draft_is_kept_and_a_created_one_is_not`, capture `dialog-keys` |
 | Enter and Space on every button, once for each press | Works | `enter_and_space_press_every_button_of_the_dialog`, `one_press_acts_once_however_long_it_is_held` |
 | Links by key | Works | `a_link_is_followed_by_key_and_by_click`, capture `keys` |
-| Focus when a button goes, or the window changes size | Works | `the_keyboard_moves_on_when_a_button_goes`, `resizing_keeps_a_focused_link_in_view` |
-| A draft, when Enter is for something else | Works | `a_draft_stays_when_enter_is_for_something_else` |
+| Focus when a button goes, or the window changes size | Partly: from "Jump to latest" it goes to Send | `the_keyboard_moves_on_when_a_button_goes`, `resizing_keeps_a_focused_link_in_view` |
+| A draft, when Enter is for something else | Partly: a second Enter on "Jump to latest" sends it | `a_draft_stays_when_enter_is_for_something_else` |
 | Leaving while composing keeps the text as it looks | Works | `text_under_composition_is_kept_wherever_the_person_goes`, captures `ime-zh-click`, `ime-ja-click`, `ime-ko-click` |
 | A drag below an answer that grows | Works, and the text stays under the pointer | `a_drag_below_a_growing_answer_keeps_its_start` |
 | Focus and selection at 3:1 | Works | `components/tests/theme.rs`, both themes |

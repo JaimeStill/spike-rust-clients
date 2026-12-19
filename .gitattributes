@@ -1,1 +1,2 @@
+# Windows checkouts keep the same bytes, which fixtures and their tests count on.
 * text=auto eol=lf

@@ -57,3 +57,16 @@ with each layer a crate, and one swap tried. It fails if any of these holds:
    another layer's public API.
 6. Processor time per frame on the Intel GPU is more than twice egui's, or the binary passes 30 MB.
 7. We write more than three times the egui sample's 1,500 lines that name the framework.
+
+## What the test showed
+
+[The sample](../bakeoff/own/README.md) passes conditions 1 to 6 and fails 7, checked independently.
+
+- **The layers held.** Each swap changed its own crate, the workspace's manifest, and the lock file.
+  The drawing swap stayed within `imaging`, so it was an easy one.
+- **One layer doesn't contain its crate.** Every component implements `masonry_core`'s `Widget`, so
+  replacing it rewrites about 2,600 lines. Parley is contained, against what was expected above.
+- **It costs three times the code:** 4,558 lines that name the crates beneath, against egui's 1,500, and
+  without the tree and list that egui's has.
+- **It's as fast as egui at its best, and stays flat with length.** egui needs a module that skips what's
+  off screen to come near. Memory is close once shaders are cached.

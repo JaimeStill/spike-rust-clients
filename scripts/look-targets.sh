@@ -1,4 +1,4 @@
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2016
 # What `mise run look` can open, one line each: target NAME BUILD RUN
 #
 # BUILD runs first, from the repository's root, with your own environment; wrap cargo in
@@ -22,3 +22,18 @@
 target own \
   'cd bakeoff/own && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release -j 8' \
   'exec bakeoff/own/target/release/bakeoff-own'
+
+target egui \
+  'cd bakeoff/egui && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release -j 8' \
+  'exec bakeoff/egui/target/release/bakeoff-egui'
+
+target egui-as-shipped \
+  'cd bakeoff/egui && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release --example as-shipped -j 8' \
+  'exec bakeoff/egui/target/release/examples/as-shipped'
+
+target gpui \
+  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build -j 8 --release --locked --manifest-path bakeoff/gpui/Cargo.toml' \
+  'bakeoff/gpui/target/release/bakeoff-gpui'
+target gpui-measure \
+  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build -j 8 --release --locked --features measure --target-dir bakeoff/gpui/target/measure --manifest-path bakeoff/gpui/Cargo.toml' \
+  'bakeoff/gpui/target/measure/release/bakeoff-gpui'
