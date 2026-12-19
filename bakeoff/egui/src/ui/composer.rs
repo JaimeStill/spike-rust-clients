@@ -1,16 +1,17 @@
 //! The message field.
 
 use eframe::egui::{
-    Event, Id, ImeEvent, Key, KeyboardShortcut, Label, Modifiers, RichText, ScrollArea, TextEdit,
-    Ui,
+    Id, Key, KeyboardShortcut, Label, Modifiers, RichText, ScrollArea, TextEdit, Ui,
 };
+
+use super::enter::Enter;
 
 /// The field's text, and the last message sent.
 #[derive(Default)]
 pub struct Composer {
     text: String,
     sent: Option<String>,
-    composing: bool,
+    enter: Enter,
 }
 
 impl Composer {
@@ -23,9 +24,11 @@ impl Composer {
         if let Some(sent) = &self.sent {
             let words = RichText::new(format!("Sent: {sent}")).weak();
             ui.add(Label::new(words).truncate());
+        } else {
+            ui.skip_ahead_auto_ids(1);
         }
         let id = Id::unique("message");
-        if self.enter_sends(ui) && super::has_focus(ui, id) {
+        if self.enter.pressed(ui) && super::has_focus(ui, id) {
             ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
             self.send();
         }
@@ -47,32 +50,9 @@ impl Composer {
             if ui.button("Send").clicked() {
                 self.send();
             }
-            ui.weak("Enter sends, Shift+Enter breaks the line");
+            let hint = RichText::new("Enter sends, Shift+Enter breaks the line").weak();
+            ui.add(Label::new(hint).wrap());
         });
-    }
-
-    fn enter_sends(&mut self, ui: &Ui) -> bool {
-        let mut was_composing = self.composing;
-        let mut pressed = false;
-        ui.input(|input| {
-            for event in &input.events {
-                match event {
-                    Event::Ime(ImeEvent::Preedit { text, .. }) => {
-                        self.composing = !text.is_empty();
-                    }
-                    Event::Ime(ImeEvent::Commit(_)) => self.composing = false,
-                    Event::Key {
-                        key: Key::Enter,
-                        pressed: true,
-                        modifiers,
-                        ..
-                    } if modifiers.is_none() => pressed = true,
-                    _ => {}
-                }
-                was_composing |= self.composing;
-            }
-        });
-        pressed && !was_composing
     }
 
     fn send(&mut self) {

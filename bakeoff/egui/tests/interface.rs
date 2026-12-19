@@ -6,11 +6,15 @@ use eframe::egui::{
     self, Event, Key, Modifiers, OutputCommand, PointerButton, Pos2, Theme, pos2, vec2,
 };
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 
 fn open(screen: Screen) -> Harness<'static, Sample> {
+    open_at(screen, 1280.0)
+}
+
+fn open_at(screen: Screen, width: f32) -> Harness<'static, Sample> {
     Harness::builder()
-        .with_size(vec2(1280.0, 720.0))
+        .with_size(vec2(width, 720.0))
         .with_step_dt(0.016)
         .allow_missing_glyphs()
         .build_eframe(|creation| {
@@ -135,4 +139,135 @@ fn enter_while_composing_does_not_send() {
     harness.key_press(Key::Enter);
     harness.run();
     assert_eq!(harness.state().sent(), Some("你好"));
+}
+
+#[test]
+fn send_keeps_the_focus_it_had() {
+    let mut harness = open(Screen::Main);
+    for key in [Key::Enter, Key::Space] {
+        harness.get_by_label("Message").focus();
+        harness.run();
+        harness.event(Event::Text("hello".to_owned()));
+        harness.run();
+        harness.get_by_label("Send").focus();
+        harness.run();
+        harness.key_press(key);
+        harness.run();
+        assert_eq!(harness.state().sent(), Some("hello"));
+        assert!(harness.get_by_label("Send").is_focused(), "after {key:?}");
+    }
+}
+
+#[test]
+fn enter_in_the_dialog_creates_only_with_a_name() {
+    let mut harness = open(Screen::Dialog);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    let field = harness.get_by_role_and_label(egui::Role::TextInput, "Name");
+    assert!(field.is_focused(), "a blank name keeps the field's focus");
+
+    harness.event(Event::Text("Contracts".to_owned()));
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(
+        harness.query_by_label("Create").is_none(),
+        "the dialog closed"
+    );
+    assert!(harness.get_by_label("New context").is_focused());
+}
+
+#[test]
+fn a_selected_loading_row_passes_its_selection_on() {
+    let mut harness = open(Screen::Main);
+    harness
+        .get_by_role_and_label(egui::Role::Tree, "Contexts")
+        .focus();
+    harness.run();
+    for key in [Key::ArrowDown, Key::ArrowRight, Key::ArrowDown] {
+        harness.key_press(key);
+        harness.step();
+    }
+    let chosen = |harness: &Harness<'_, Sample>| {
+        let mut rows = harness.get_all_by_role(egui::Role::TreeItem);
+        rows.find(|row| row.accesskit_node().is_selected() == Some(true))
+            .and_then(|row| row.accesskit_node().label())
+    };
+    assert_eq!(chosen(&harness).as_deref(), Some("Loading…"));
+    let arrived = (0..60).any(|_| {
+        harness.step();
+        harness.query_by_label("Context 1.1").is_some()
+    });
+    assert!(arrived);
+    assert_eq!(chosen(&harness).as_deref(), Some("Context 1.1"));
+}
+
+#[test]
+fn tab_reaches_the_link_before_the_message() {
+    let mut harness = open(Screen::Main);
+    harness
+        .get_by_role_and_label(egui::Role::ListBox, "Documents")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(harness.get_by_label("the carrier agreement").is_focused());
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(harness.get_by_label("Message").is_focused());
+}
+
+#[test]
+fn the_regions_share_the_width_above_the_breakpoint() {
+    for width in [720.0, 800.0, 900.0, 1030.0, 1280.0] {
+        let mut harness = open_at(Screen::Main, width);
+        harness.run();
+        let answer = harness
+            .get_by_label("A query that finds the affected records:")
+            .rect();
+        assert!(answer.right() <= width - 12.0, "{answer:?} at {width}");
+        assert!(answer.height() < 50.0, "{answer:?} at {width}");
+        let hint = harness.get_by_label_contains("Enter sends").rect();
+        assert!(hint.right() <= width - 12.0, "{hint:?} at {width}");
+    }
+}
+
+#[test]
+fn a_selection_that_ends_where_a_label_starts_leaves_it_out() {
+    let mut harness = open(Screen::Main);
+    harness.run();
+    let heading = harness.get_by_label("Retention of shipment records").rect();
+    let item = "1. The carrier agreement counts from the date of delivery.";
+    let item = harness.get_by_label(item).rect();
+    let from = heading.left_center() + vec2(1.0, 0.0);
+    let to = item.left_center() + vec2(0.5, 0.0);
+    harness.hover_at(from);
+    button(&harness, from, true);
+    harness.step();
+    harness.hover_at(to);
+    harness.step();
+    button(&harness, to, false);
+    harness.run();
+    let text = copied(&mut harness).unwrap_or_default();
+    assert!(text.starts_with("Retention"), "{text}");
+    assert!(text.ends_with("What each contract says"), "{text}");
+}
+
+#[test]
+fn a_drag_past_the_answer_selects_nothing_outside_it() {
+    let mut harness = open(Screen::Main);
+    harness.run();
+    let from = harness.get_by_label("Retention of shipment records").rect();
+    let from = from.left_center() + vec2(1.0, 0.0);
+    let to = pos2(1270.0, 718.0);
+    harness.hover_at(from);
+    button(&harness, from, true);
+    harness.step();
+    harness.hover_at(to);
+    harness.run_steps(60);
+    button(&harness, to, false);
+    harness.run();
+    let text = copied(&mut harness).unwrap_or_default();
+    assert!(text.ends_with("for the full wording."), "{text}");
 }

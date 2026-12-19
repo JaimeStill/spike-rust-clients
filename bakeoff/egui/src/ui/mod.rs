@@ -4,6 +4,7 @@ mod answer;
 mod bench;
 mod composer;
 mod dialog;
+mod enter;
 mod fonts;
 mod list;
 mod theme;
@@ -21,6 +22,7 @@ use crate::model::{ANSWER, REFUSAL};
 pub use bench::Measure;
 
 const WIDE: f32 = 720.0;
+const FULL: f32 = 1280.0;
 
 /// What a run starts with.
 #[derive(Clone, Debug)]
@@ -52,6 +54,7 @@ pub struct Sample {
     dialog: dialog::Dialog,
     bench: Option<bench::Bench>,
     actions_width: f32,
+    composer_height: f32,
 }
 
 impl Sample {
@@ -82,6 +85,7 @@ impl Sample {
             dialog: dialog::Dialog::new(screen == Screen::Dialog),
             bench: options.measure.map(bench::Bench::new),
             actions_width: 0.0,
+            composer_height: 0.0,
         }
     }
 
@@ -133,6 +137,25 @@ impl Sample {
         }
     }
 
+    /// The answer above the message field, drawn in that order because Tab follows it.
+    fn conversation(&mut self, ui: &mut Ui, pane: Frame) {
+        let mut above = ui.available_rect_before_wrap();
+        above.max.y -= self.composer_height;
+        let mut answer = ui.new_child(UiBuilder::new().id_salt("conversation").max_rect(above));
+        CentralPanel::default()
+            .frame(pane)
+            .show(&mut answer, |ui| self.region(ui, Region::Answer));
+        let composer = Panel::bottom("composer")
+            .resizable(false)
+            .frame(pane)
+            .show(ui, |ui| self.composer.show(ui));
+        let height = composer.response.rect.height();
+        if (height - self.composer_height).abs() > 0.5 {
+            self.composer_height = height;
+            ui.ctx().request_discard("the message field changed height");
+        }
+    }
+
     fn region(&mut self, ui: &mut Ui, region: Region) {
         let named = UiBuilder::new()
             .id_salt(region.title())
@@ -176,7 +199,8 @@ impl eframe::App for Sample {
             bench.frame(ui.ctx(), frame, self.stream.is_live());
         }
 
-        let wide = ui.available_width() >= WIDE;
+        let width = ui.available_width();
+        let wide = width >= WIDE;
         let pane = Frame::new()
             .fill(ui.visuals().panel_fill)
             .inner_margin(Margin::same(12));
@@ -186,7 +210,12 @@ impl eframe::App for Sample {
 
         let composes = wide || self.region == Region::Answer;
         if wide {
-            for (region, width) in [(Region::Contexts, 280.0), (Region::Documents, 400.0)] {
+            let share = ((width - WIDE) / (FULL - WIDE)).min(1.0);
+            for (region, least, most) in [
+                (Region::Contexts, 148.0, 280.0),
+                (Region::Documents, 320.0, 400.0),
+            ] {
+                let width = egui::lerp(least..=most, share).round();
                 Panel::left(region.title())
                     .exact_size(width)
                     .resizable(false)
@@ -195,15 +224,12 @@ impl eframe::App for Sample {
             }
         }
         if composes {
-            Panel::bottom("composer")
-                .resizable(false)
+            self.conversation(ui, pane);
+        } else {
+            CentralPanel::default()
                 .frame(pane)
-                .show(ui, |ui| self.composer.show(ui));
+                .show(ui, |ui| self.region(ui, self.region));
         }
-        CentralPanel::default().frame(pane).show(ui, |ui| {
-            let region = if wide { Region::Answer } else { self.region };
-            self.region(ui, region);
-        });
         self.dialog.show(ui.ctx());
     }
 }

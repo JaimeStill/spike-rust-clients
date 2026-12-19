@@ -61,8 +61,8 @@ impl List {
             .auto_shrink(false)
             .animate_scrolling(false)
             .column(Column::remainder().clip(true))
-            .column(Column::exact(72.0))
-            .column(Column::exact(72.0));
+            .column(Column::exact(60.0))
+            .column(Column::exact(52.0));
         if std::mem::take(&mut self.reveal)
             && let Some(row) = self.selected
         {

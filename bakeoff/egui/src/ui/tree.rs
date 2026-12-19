@@ -120,6 +120,12 @@ impl Tree {
                 ui.weak("No contexts here yet.");
             }
         });
+        if let Some(selected) = self.view.selected().first()
+            && !self.empty
+            && !self.rows.contains(selected)
+        {
+            ui.ctx().request_repaint();
+        }
         if super::has_focus(ui, id) {
             super::ring(ui, region.expand(4.0));
         }
@@ -144,6 +150,13 @@ impl Tree {
         let Some(selected) = self.view.selected().first() else {
             return;
         };
+        if let Row::Loading(path) = selected
+            && self.loader.has(path)
+            && let Some(child) = path.children().next()
+        {
+            self.view.set_one_selected(Row::Context(child));
+            return;
+        }
         if self.rows.is_empty() || self.rows.contains(selected) {
             return;
         }
@@ -223,7 +236,11 @@ fn label(ui: &mut Ui, words: RichText, row: &Row, level: usize) {
     ui.ctx()
         .accesskit_node_builder(response.id, |node| node.set_level(level));
     if galley.elided {
-        response.on_hover_text(name);
+        response.on_hover_ui(|ui| {
+            let window = ui.ctx().content_rect().width();
+            ui.set_max_width(ui.spacing().tooltip_width.min(window - 32.0));
+            ui.label(name);
+        });
     }
     ui.painter().galley(pos, galley, ui.visuals().text_color());
 }

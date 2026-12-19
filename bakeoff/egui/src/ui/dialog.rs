@@ -2,12 +2,15 @@
 
 use eframe::egui::{Context, Frame, Id, Modal, Role, TextEdit, Ui, UiBuilder};
 
+use super::enter::Enter;
+
 /// Whether the dialog is open, and what its field holds.
 pub struct Dialog {
     open: bool,
     opening: bool,
     closing: bool,
     name: String,
+    enter: Enter,
 }
 
 impl Dialog {
@@ -17,6 +20,7 @@ impl Dialog {
             opening: open,
             closing: false,
             name: String::new(),
+            enter: Enter::default(),
         }
     }
 
@@ -60,16 +64,30 @@ impl Dialog {
         ui.heading("New context");
         let label = ui.label("Name");
         let field = ui
-            .add(TextEdit::singleline(&mut self.name).desired_width(f32::INFINITY))
+            .add(
+                TextEdit::singleline(&mut self.name)
+                    .desired_width(f32::INFINITY)
+                    .return_key(None),
+            )
             .labelled_by(label.id);
         if std::mem::take(&mut self.opening) {
             field.request_focus();
         }
-        ui.horizontal(|ui| {
-            let cancel = ui.button("Cancel").clicked();
-            let create = ui.button("Create").clicked();
-            cancel || create
-        })
-        .inner
+        let entered = self.enter.pressed(ui) && field.has_focus();
+        let (cancel, create) = ui
+            .horizontal(|ui| {
+                let cancel = ui.button("Cancel").clicked();
+                (cancel, ui.button("Create").clicked())
+            })
+            .inner;
+        if !(create || entered) {
+            return cancel;
+        }
+        if self.name.trim().is_empty() {
+            field.request_focus();
+            return false;
+        }
+        println!("created {:?}", std::mem::take(&mut self.name));
+        true
     }
 }

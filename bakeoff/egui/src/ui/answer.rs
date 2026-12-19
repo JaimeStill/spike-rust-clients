@@ -1,13 +1,14 @@
 //! The streamed answer, drawn from parsed Markdown as labels one selection can cross.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use eframe::egui::epaint::text::VariationCoords;
 use eframe::egui::text::{CCursor, LayoutJob, TextFormat};
 use eframe::egui::text_selection::LabelSelectionState;
 use eframe::egui::{
-    CursorIcon, FontId, Frame, Galley, Grid, Label, Margin, Pos2, Rect, Role, ScrollArea, Sense,
-    Stroke, StrokeKind, TextStyle, Ui, WidgetInfo,
+    CursorIcon, Event, FontId, Frame, Galley, Grid, Label, Margin, Pos2, Rect, Role, ScrollArea,
+    Sense, Shape, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo,
 };
 
 use eframe::egui::{style::ScrollAnimation, vec2};
@@ -99,6 +100,7 @@ fn show_block(ui: &mut Ui, block: &Block) {
             ui.painter().vline(rect.left() + 1.5, rect.y_range(), line);
         }
         Block::Code(code) => {
+            reserve_scroll_bar(ui);
             Frame::new()
                 .fill(ui.visuals().code.bg_color)
                 .corner_radius(6)
@@ -120,6 +122,7 @@ fn show_block(ui: &mut Ui, block: &Block) {
                 });
         }
         Block::Table(rows) => {
+            reserve_scroll_bar(ui);
             ScrollArea::horizontal()
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
@@ -223,18 +226,45 @@ fn format(ui: &Ui, size: f32, strong: bool, style: Style, linked: bool) -> TextF
     format
 }
 
-fn selectable(ui: &mut Ui, label: Label) -> (eframe::egui::Id, Pos2, std::sync::Arc<Galley>) {
+fn reserve_scroll_bar(ui: &mut Ui) {
+    let scroll = &mut ui.spacing_mut().scroll;
+    scroll.floating_allocated_width = scroll.bar_width;
+}
+
+/// A label that takes part in the shared selection.
+///
+/// egui 0.38.1 copies the whole of a label in which a selection's end selects nothing, so on a copy
+/// this hands over the labels that showed no highlight without their text.
+/// See <https://github.com/emilk/egui/issues/9184>.
+fn selectable(ui: &mut Ui, label: Label) -> (eframe::egui::Id, Pos2, Arc<Galley>) {
     let (pos, galley, response) = label.selectable(true).layout_in_ui(ui);
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, galley.text()));
     let color = ui.visuals().text_color();
+    let copies = ui.input(|input| {
+        let mut events = input.events.iter();
+        events.any(|event| matches!(event, Event::Copy | Event::Cut))
+    });
+    let mut given = galley.clone();
+    if copies && !ui.data(|data| data.get_temp(response.id)).unwrap_or(false) {
+        let bare = Arc::make_mut(&mut given);
+        Arc::make_mut(&mut bare.job).text.clear();
+    }
     LabelSelectionState::label_text_selection(
         ui,
         &response,
         pos,
-        galley.clone(),
+        given.clone(),
         color,
         Stroke::NONE,
     );
+    let highlighted = ui.ctx().graphics(|graphics| {
+        let shapes = graphics.get(ui.layer_id())?;
+        match &shapes.all_entries().last()?.shape {
+            Shape::Text(text) => Some(!Arc::ptr_eq(&text.galley, &given)),
+            _ => None,
+        }
+    });
+    ui.data_mut(|data| data.insert_temp(response.id, highlighted.unwrap_or(false)));
     (response.id, pos, galley)
 }
 

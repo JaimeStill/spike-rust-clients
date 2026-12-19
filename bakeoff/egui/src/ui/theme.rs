@@ -43,6 +43,7 @@ pub fn install(ctx: &Context, theme: Option<Theme>, blink: bool) {
         ctx.style_mut_of(theme, |style| {
             paint(&mut style.visuals, palette);
             style.visuals.text_cursor.blink = blink;
+            style.interaction.selectable_labels = false;
             style.spacing.item_spacing = vec2(8.0, 8.0);
             style.spacing.button_padding = vec2(10.0, 5.0);
             style.spacing.interact_size.y = 28.0;
