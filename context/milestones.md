@@ -32,7 +32,8 @@ finds are fixed.
 **What weighs most among the scored columns** (Jaime, 2026-12-19): the framework is a platform for
 standardized applications that carry our own opinions, not only for this one. Control over direction
 and implementation counts for more than components ready-made, as the web client builds on the
-browser's own features with few dependencies. Small size and speed count too. So for each gap, ask
+browser's own features with few dependencies. Small size and speed count too, and Android counts heavily, though it still doesn't block completion
+([0001](decisions/0001-scope-and-licensing.md)). So for each gap, ask
 whether a library module of ours can close it through the public API, or whether it needs a fork.
 
 **Seeing the work** is built here, since the comparison needs it: `mise run look -- <target> <screen>` runs

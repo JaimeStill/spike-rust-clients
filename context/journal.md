@@ -50,7 +50,8 @@ Newest first. Failures and dead ends stay in.
 - Windows checkouts changed line endings and broke a fixture test, so `.gitattributes` pins them.
 - Jaime leans to egui: a base we can build our own opinions on matters more than what comes
   ready-made ([milestones](milestones.md)). The lead had leaned to GPUI for its Markdown and selection.
-  Nothing is decided until the Iced sample is checked.
+  Android counts heavily too, so egui runs on an emulator before the decision. Nothing is decided
+  until that and the Iced sample are checked.
 - Wrote one spec and fixture for every sample.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.

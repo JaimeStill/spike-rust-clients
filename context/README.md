@@ -5,8 +5,12 @@
 **Next action:** finish the Iced sample in `bakeoff/iced/` on `m1-probe-iced`, in the worktree
 `.agent/worktrees/probe-iced`. Have `parity-verifier` use it, and `architect-reviewer` read it.
 
-**After that:** start the throwaway mobile build in CI with egui, since GPUI can't target Android, and
-write decision 0002 from the three samples' READMEs.
+**Before the decision:** run the egui sample on an Android emulator, in CI: does it open, take touch,
+bring up the on-screen keyboard, and accept text from an input method? egui's own CI only checks that
+Android compiles, and it has open faults with mobile text input.
+
+**After that:** write decision 0002 from the three samples' READMEs, weighed as
+[milestones](milestones.md) says. Jaime leans to egui.
 
 **Blockers:** none.
 
