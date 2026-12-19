@@ -22,7 +22,8 @@ finds are fixed.
    workspace: a lazy context tree, a 10,000-row list, a streaming Markdown answer with selectable
    text, a text field with an input method, and one modal dialog.
 3. **Weigh rolling our own.** Set the leading framework, with our modules on it, against a client SDK
-   of our own on shared libraries (`winit`, `wgpu`, `parley`, `accesskit`). Say layer by layer what we
+   of our own composed from community crates, which are welcome wherever they fit (Jaime, 2026-12-19):
+   `winit`, `wgpu`, `parley`, `accesskit`, and higher ones such as `masonry_core`. Say layer by layer what we
    would own, what each choice costs, and what moving from one to the other later would take.
 4. **Decide against the rubric** in `context/decisions/0002`. `architect-reviewer` challenges it
    before it is final.
