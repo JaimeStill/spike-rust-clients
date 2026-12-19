@@ -1,4 +1,4 @@
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2016
 # What `mise run look` can open, one line each: target NAME BUILD RUN
 #
 # BUILD runs first, from the repository's root, with your own environment; wrap cargo in
