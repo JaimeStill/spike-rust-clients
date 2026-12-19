@@ -187,7 +187,7 @@ fn a_link_is_followed_by_key_and_by_click() {
         let mut person = Person::on(Screen::Main);
         person.tab_to("the carrier agreement");
         person.key(key);
-        assert_eq!(person.outcomes, [opened.clone()]);
+        assert_eq!(person.outcomes, std::slice::from_ref(&opened));
         let link = person.tree().bounds("the carrier agreement");
         assert!(
             link.y0 > 50.0 && link.y1 < 620.0,
