@@ -2,12 +2,18 @@
 
 **Milestone:** M1, the UI framework ([milestones](milestones.md)).
 
-**Next action:** build the GPUI and egui samples to [the bake-off's spec](../bakeoff/README.md), each by
-a `ui-engineer` in its own worktree. Then the keyboard probe in Iced, as the
-[shortlist](frameworks.md) describes.
+**Next action:** finish the Iced sample in `bakeoff/iced/` on `m1-probe-iced`, in the worktree
+`.agent/worktrees/probe-iced`. Have `parity-verifier` use it, and `architect-reviewer` read it.
 
-**After that:** start the throwaway mobile build in CI with egui, since GPUI can't target Android, and
-write decision 0002.
+**Before the decision:** study what our own client SDK would take beside egui with our modules, as step
+3 of M1 says. Then run the egui sample on an Android emulator, in CI: does it open, take touch,
+bring up the on-screen keyboard, and accept text from an input method? egui's own CI only checks that
+Android compiles, and it has open faults with mobile text input.
+
+**After that:** write decision 0002 from the three samples' READMEs, weighed as
+[milestones](milestones.md) says. Jaime leans to egui.
+
+**Then build the full Mikoshi client,** M2 to M4. The framework decision is a step, not the end.
 
 **Blockers:** none.
 
@@ -40,6 +46,7 @@ Git ignores `.agent/`. On a new machine, recreate it:
   `.agent/repos/capstone-data-intelligence`, whose tooling loads the demo tree. `mise trust` and
   `mise install` each, and the first one's `web/`.
 - `.agent/private-patterns.txt`, one regular expression per private name, which
-  `scripts/lint-private.sh` refuses. A new worktree needs a copy of it.
+  `scripts/lint-private.sh` refuses. `.agent/private-allowed.txt`
+  lists lines that match by chance. A new worktree needs a copy of both.
 - `.agent/scratch/` for throwaway files, `.agent/tmp/` for `TMPDIR`, and `.agent/state/` for the
   stack's log and process id.

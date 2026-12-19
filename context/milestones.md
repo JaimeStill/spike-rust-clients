@@ -1,5 +1,14 @@
 # Milestones
 
+**The question the experiment answers:** what should the foundation be for a Rust platform on which we
+build native clients, and what Rust standards should all our development follow, clients or not?
+Mikoshi is the subject because it's complex enough to exercise every answer.
+
+**The full Mikoshi client is the evidence** (Jaime, 2026-12-19). Samples can't show how a client
+strategy scales or how well it can be maintained; a whole client can. M2 to M4 build it to
+[parity](parity.md), and the report judges the strategy's strengths and weaknesses from it. The
+foundation grows only as a slice of the client needs it.
+
 Each ends with its records updated, its scratch files removed, and a short notification to Jaime.
 
 ## M0. Bootstrap
@@ -17,7 +26,11 @@ finds are fixed.
 2. **Build one sample in the best two or three,** each in `bakeoff/<name>/`, outside the main
    workspace: a lazy context tree, a 10,000-row list, a streaming Markdown answer with selectable
    text, a text field with an input method, and one modal dialog.
-3. **Decide against the rubric** in `context/decisions/0002`. `architect-reviewer` challenges it
+3. **Weigh rolling our own.** Set the leading framework, with our modules on it, against a client SDK
+   of our own composed from community crates, which are welcome wherever they fit (Jaime, 2026-12-19):
+   `winit`, `wgpu`, `parley`, `accesskit`, and higher ones such as `masonry_core`. Say layer by layer what we
+   would own, what each choice costs, and what moving from one to the other later would take.
+4. **Decide against the rubric** in `context/decisions/0002`. `architect-reviewer` challenges it
    before it is final.
 
 | Gate (must pass) | Scored |
@@ -28,6 +41,13 @@ finds are fixed.
 | Keyboard focus control and theming | Testability without a display |
 | | Code clarity, and the cost to replace it |
 | | Accessibility tree, or the cost to add one ([0004](decisions/0004-accessibility-scored.md)) |
+
+**What weighs most among the scored columns** (Jaime, 2026-12-19): the framework is a platform for
+standardized applications that carry our own opinions, not only for this one. Control over direction
+and implementation counts for more than components ready-made, as the web client builds on the
+browser's own features with few dependencies. Small size and speed count too, and Android counts heavily, though it still doesn't block completion
+([0001](decisions/0001-scope-and-licensing.md)). So for each gap, ask
+whether a library module of ours can close it through the public API, or whether it needs a fork.
 
 **Seeing the work** is built here, since the comparison needs it: `mise run look -- <target> <screen>` runs
 an app in its own headless `sway`, opens a screen on fixture data, and captures it with `grim`.
@@ -58,6 +78,17 @@ TLS uses the operating system's trust store, so a private CA works with no certi
 3. Search and filters
 4. Chat
 5. Tool rules, notices, stages and retry, the signal-flow view
+
+**Each slice records how the strategy is holding up,** in the journal, for the report:
+
+- what it reused from the foundation, what it added, and what it had to change there
+- which layers one feature touched, and any place a lower crate's types leaked upward
+- faults found by the verifier, and whether a test or the compiler could have caught them
+- build time, program size, and memory, so that growth shows
+- tokens and rework
+
+**Twice, test maintenance directly:** upgrade the crate beneath one layer, and change one early feature
+late. Record what each touched.
 
 ## M4. Platforms
 
