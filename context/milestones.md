@@ -4,9 +4,10 @@
 build native clients, and what Rust standards should all our development follow, clients or not?
 Mikoshi is the subject because it's complex enough to exercise every answer.
 
-**The full Mikoshi client is still required** (Jaime, 2026-12-19). Decision 0002 doesn't end the
-experiment: M2 to M4 then build the whole client to [parity](parity.md), and that is what proves the
-foundation. The foundation grows only as a slice of the client needs it.
+**The full Mikoshi client is the evidence** (Jaime, 2026-12-19). Samples can't show how a client
+strategy scales or how well it can be maintained; a whole client can. M2 to M4 build it to
+[parity](parity.md), and the report judges the strategy's strengths and weaknesses from it. The
+foundation grows only as a slice of the client needs it.
 
 Each ends with its records updated, its scratch files removed, and a short notification to Jaime.
 
@@ -77,6 +78,17 @@ TLS uses the operating system's trust store, so a private CA works with no certi
 3. Search and filters
 4. Chat
 5. Tool rules, notices, stages and retry, the signal-flow view
+
+**Each slice records how the strategy is holding up,** in the journal, for the report:
+
+- what it reused from the foundation, what it added, and what it had to change there
+- which layers one feature touched, and any place a lower crate's types leaked upward
+- faults found by the verifier, and whether a test or the compiler could have caught them
+- build time, program size, and memory, so that growth shows
+- tokens and rework
+
+**Twice, test maintenance directly:** upgrade the crate beneath one layer, and change one early feature
+late. Record what each touched.
 
 ## M4. Platforms
 
