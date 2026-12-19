@@ -1,0 +1,10 @@
+# The whole answer, from the heading to the last paragraph, past the bottom edge, pasted and sent
+drag 700 100 1100 719
+wait 3
+key ctrl+c
+shot 1-selected
+click 900 670
+key ctrl+v
+key ctrl+Home
+shot 2-pasted
+key Return

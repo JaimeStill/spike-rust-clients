@@ -1,0 +1,14 @@
+key Tab Tab Tab Tab
+key Down Down
+shot 1-second
+key Next Next
+shot 2-paged
+key End
+shot 3-end
+key Up Prior
+shot 4-up
+key Home
+scroll 480 400 down 20
+shot 5-scrolled
+key Down
+shot 6-back-in-view

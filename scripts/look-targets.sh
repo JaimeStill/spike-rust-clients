@@ -18,6 +18,15 @@
 #
 # Targets for this machine only go in .agent/look-targets.sh, in the same form.
 
+target iced \
+  'cd bakeoff/iced && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --release --locked -j 8' \
+  'exec bakeoff/iced/target/release/bakeoff-iced'
+
+# The same program with Iced's profiler, for bakeoff/iced/README.md.
+target iced-measure \
+  'cd bakeoff/iced && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --release --locked -j 8 --features measure --target-dir target/measure' \
+  'exec bakeoff/iced/target/measure/release/bakeoff-iced'
+
 target egui \
   'cd bakeoff/egui && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release -j 8' \
   'exec bakeoff/egui/target/release/bakeoff-egui'

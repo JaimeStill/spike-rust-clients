@@ -1,0 +1,44 @@
+# The licenses, sources and advisories the whole dependency graph is held to.
+# See context/decisions/0003-licenses.md
+[graph]
+all-features = true
+
+[licenses]
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+]
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# Iced's head pins these. Each is allowed for one reason.
+allow-git = [
+  # Selectable Markdown, and selection across widgets, are in no release.
+  "https://github.com/iced-rs/iced.git",
+  # Iced's fork of winit, the window and input layer.
+  "https://github.com/iced-rs/winit.git",
+  # Iced's fork of glyphon, which draws text on the GPU.
+  "https://github.com/iced-rs/cryoglyph.git",
+  # The lead maintainer's fork of cosmic-text, which lays text out.
+  "https://github.com/hecrj/cosmic-text.git",
+]
