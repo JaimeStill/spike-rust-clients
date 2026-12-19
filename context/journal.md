@@ -4,6 +4,11 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-19
 
+- Started M1. Screened GPUI and Makepad ([frameworks](frameworks.md)). GPUI has the strongest
+  features so far but fails the license gate on three MPL-2.0 crates, now question A2. Makepad drew
+  with a third of its window black in headless `sway`.
+- wgpu apps draw in headless `sway` here only with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no
+  software Vulkan driver is installed. The `look` harness will need that.
 - Planned with Jaime: scope, licenses, test data, platforms
   ([0001](decisions/0001-scope-and-licensing.md)). Wrote a synopsis for general readers, which
   Jaime approved, and got the go-ahead.

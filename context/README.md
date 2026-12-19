@@ -2,9 +2,9 @@
 
 **Milestone:** M1, the UI framework ([milestones](milestones.md)).
 
-**Next action:** screen the seven frameworks on facts: one `scout` per two or three of them, each
-answering every gate and scored column of the rubric with evidence. Record the results in
-`context/frameworks.md`.
+**Next action:** finish the screen in [frameworks](frameworks.md), on the branch
+`m1-framework-screen`. GPUI and Makepad are recorded. Scouts are running for Xilem and Dioxus Native,
+and for egui, Iced, and Freya; if their results aren't there, run those scouts again.
 
 **After that:** build the `look` harness, then the sample in the best two or three. `bakeoff/`,
 `mise run look`, and decision 0002 don't exist until M1 makes them.
@@ -22,6 +22,7 @@ answering every gate and scored column of the rubric with evidence. Record the r
 ## Read next
 
 - [Milestones](milestones.md): what each one does and when it ends.
+- [Frameworks](frameworks.md): the M1 screen, gate by gate.
 - [Parity](parity.md): the features, their status, and evidence.
 - [Decisions](decisions/): what is settled, and why. Start with
   [0001](decisions/0001-scope-and-licensing.md).
