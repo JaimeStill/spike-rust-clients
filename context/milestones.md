@@ -29,6 +29,12 @@ finds are fixed.
 | | Code clarity, and the cost to replace it |
 | | Accessibility tree, or the cost to add one ([0004](decisions/0004-accessibility-scored.md)) |
 
+**What weighs most among the scored columns** (Jaime, 2026-12-19): the framework is a platform for
+standardized applications that carry our own opinions, not only for this one. Control over direction
+and implementation counts for more than components ready-made, as the web client builds on the
+browser's own features with few dependencies. Small size and speed count too. So for each gap, ask
+whether a library module of ours can close it through the public API, or whether it needs a fork.
+
 **Seeing the work** is built here, since the comparison needs it: `mise run look -- <target> <screen>` runs
 an app in its own headless `sway`, opens a screen on fixture data, and captures it with `grim`.
 It never touches the person's desktop session. The standard set for a screen is 1280px and 390px

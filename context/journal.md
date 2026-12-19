@@ -34,10 +34,23 @@ Newest first. Failures and dead ends stay in.
   outside moved, choose which process was killed, and read the home directory. All are fixed, and
   `mise run look:test` tries them again. The network is still shared, so a program can reach local
   listeners. The review also found the samples' spec too loose to compare by, and it was tightened.
-- Built the GPUI sample (`bakeoff/gpui/README.md`). Every row of the spec works, but its tree and list
-  needed most of their keys written. `live` and scrolling hold 50 to 60 frames a second.
+- Built the GPUI sample (`bakeoff/gpui/README.md`). Its builder said every row worked; an
+  independent check found that Space did nothing in the dialog, Enter on Cancel created the context,
+  and the answer was crushed at 720px. Those are fixed. Its tree and list needed most of their keys
+  written. `live` and scrolling hold 50 to 60 frames a second.
 - The private-details check matched a public crate's name by chance, so it now reads an untracked list
   of allowed lines.
+- Built the egui sample (`bakeoff/egui/README.md`). The check found ten faults in two rounds, one made
+  by a fix: focus lost, and a kept draft created by the key that opened the dialog. egui also copies
+  a paragraph that isn't highlighted, which the sample works around; 1,500 random selections agreed.
+- Samples built by one agent and marked "works" held faults in every case. Pressing every key on every
+  control, at widths between the two in the spec, is what found them.
+- Probed keyboard focus in Iced. It closes through the public API, in about 610 lines, so Iced gets a
+  full sample.
+- Windows checkouts changed line endings and broke a fixture test, so `.gitattributes` pins them.
+- Jaime leans to egui: a base we can build our own opinions on matters more than what comes
+  ready-made ([milestones](milestones.md)). The lead had leaned to GPUI for its Markdown and selection.
+  Nothing is decided until the Iced sample is checked.
 - Wrote one spec and fixture for every sample.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.

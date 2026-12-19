@@ -2,12 +2,11 @@
 
 **Milestone:** M1, the UI framework ([milestones](milestones.md)).
 
-**Next action:** build the GPUI and egui samples to [the bake-off's spec](../bakeoff/README.md), each by
-a `ui-engineer` in its own worktree. Then the keyboard probe in Iced, as the
-[shortlist](frameworks.md) describes.
+**Next action:** finish the Iced sample in `bakeoff/iced/` on `m1-probe-iced`, in the worktree
+`.agent/worktrees/probe-iced`. Have `parity-verifier` use it, and `architect-reviewer` read it.
 
 **After that:** start the throwaway mobile build in CI with egui, since GPUI can't target Android, and
-write decision 0002.
+write decision 0002 from the three samples' READMEs.
 
 **Blockers:** none.
 
