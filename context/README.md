@@ -13,6 +13,8 @@ Android compiles, and it has open faults with mobile text input.
 **After that:** write decision 0002 from the three samples' READMEs, weighed as
 [milestones](milestones.md) says. Jaime leans to egui.
 
+**Then build the full Mikoshi client,** M2 to M4. The framework decision is a step, not the end.
+
 **Blockers:** none.
 
 ## State

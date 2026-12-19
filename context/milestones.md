@@ -2,7 +2,11 @@
 
 **The question the experiment answers:** what should the foundation be for a Rust platform on which we
 build native clients, and what Rust standards should all our development follow, clients or not?
-Mikoshi is the subject because it's complex enough to exercise every answer. It isn't the goal.
+Mikoshi is the subject because it's complex enough to exercise every answer.
+
+**The full Mikoshi client is still required** (Jaime, 2026-12-19). Decision 0002 doesn't end the
+experiment: M2 to M4 then build the whole client to [parity](parity.md), and that is what proves the
+foundation. The foundation grows only as a slice of the client needs it.
 
 Each ends with its records updated, its scratch files removed, and a short notification to Jaime.
 
