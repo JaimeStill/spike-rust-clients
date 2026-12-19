@@ -10,8 +10,8 @@ mod theme;
 mod tree;
 
 use eframe::egui::{
-    self, Button, CentralPanel, Context, Frame, Id, Margin, Panel, RichText, Role, Theme, Ui,
-    UiBuilder,
+    self, Button, CentralPanel, Context, Event, Frame, Id, Margin, Panel, RichText, Role, Theme,
+    Ui, UiBuilder,
 };
 
 use crate::model::screen::{Region, Screen};
@@ -35,6 +35,8 @@ pub struct Options {
     pub system_fonts_only: bool,
     /// The locale that picks between Chinese and Japanese fonts. The system's, if unset.
     pub locale: Option<String>,
+    /// Stops a live answer at this many characters, until a key or a button is let go.
+    pub hold: Option<usize>,
     /// What to measure, if anything.
     pub measure: Option<Measure>,
 }
@@ -57,7 +59,7 @@ impl Sample {
         fonts::install(ctx, options.system_fonts_only, options.locale.as_deref());
         theme::install(ctx, options.theme, options.blink);
         let screen = options.screen;
-        let stream = match screen {
+        let mut stream = match screen {
             Screen::Streaming => Stream::stopped(ANSWER, 598),
             Screen::Empty | Screen::Error => Stream::default(),
             Screen::Live => Stream::live(
@@ -66,6 +68,9 @@ impl Sample {
             ),
             _ => Stream::stopped(ANSWER, usize::MAX),
         };
+        if let Some(characters) = options.hold {
+            stream.hold(characters);
+        }
         Self {
             screen,
             region: screen.region(),
@@ -81,6 +86,11 @@ impl Sample {
     /// The last message sent.
     pub fn sent(&self) -> Option<&str> {
         self.composer.sent()
+    }
+
+    /// The answer, as far as it has arrived.
+    pub fn stream(&self) -> &Stream {
+        &self.stream
     }
 
     /// The list's selected row, counted from zero.
@@ -140,7 +150,17 @@ impl eframe::App for Sample {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let now = ui.input(|input| input.time);
         self.stream.poll(now);
-        if self.stream.is_live() {
+        let released = ui.input(|input| {
+            input.pointer.any_released()
+                || input
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, Event::Key { pressed: false, .. }))
+        });
+        if released {
+            self.stream.resume(now);
+        }
+        if self.stream.is_live() && !self.stream.is_held() {
             ui.ctx().request_repaint();
         }
         if let Some(bench) = &mut self.bench {

@@ -6,7 +6,7 @@ use eframe::egui::{Context, Frame, Id, Modal, Role, TextEdit, Ui, UiBuilder};
 pub struct Dialog {
     open: bool,
     opening: bool,
-    opener: Option<Id>,
+    closing: bool,
     name: String,
 }
 
@@ -15,14 +15,20 @@ impl Dialog {
         Self {
             open,
             opening: open,
-            opener: None,
+            closing: false,
             name: String::new(),
         }
     }
 
     pub fn button(&mut self, ui: &mut Ui) {
         let button = ui.button("New context");
-        self.opener = Some(button.id);
+        if self.closing {
+            if ui.memory(|memory| memory.top_modal_layer().is_none()) {
+                button.request_focus();
+                self.closing = false;
+            }
+            ui.ctx().request_repaint();
+        }
         if button.clicked() {
             self.open = true;
             self.opening = true;
@@ -44,9 +50,8 @@ impl Dialog {
             });
         if modal.inner || modal.should_close() {
             self.open = false;
-            if let Some(opener) = self.opener {
-                ctx.memory_mut(|memory| memory.request_focus(opener));
-            }
+            self.closing = true;
+            ctx.request_repaint();
         }
     }
 

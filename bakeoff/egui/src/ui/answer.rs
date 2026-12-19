@@ -10,10 +10,13 @@ use eframe::egui::{
     Stroke, StrokeKind, TextStyle, Ui, WidgetInfo,
 };
 
+use eframe::egui::{style::ScrollAnimation, vec2};
+
 use crate::model::markdown::{Block, Style, Text};
 use crate::model::stream::Stream;
 
 const INDENT: f32 = 22.0;
+const EDGE_SPEED: f32 = 24.0;
 
 /// Shows the answer, following its end while it arrives.
 pub fn show(ui: &mut Ui, stream: &Stream) {
@@ -26,15 +29,44 @@ pub fn show(ui: &mut Ui, stream: &Stream) {
         *follows |= stream.is_live();
         *follows
     });
+    let view = ui.available_rect_before_wrap();
     ScrollArea::vertical()
         .auto_shrink(false)
         .stick_to_bottom(follows)
         .show(ui, |ui| {
+            scroll_at_edge(ui, view);
             ui.spacing_mut().item_spacing.y = 10.0;
             for (index, block) in stream.blocks().iter().enumerate() {
                 ui.push_id(index, |ui| show_block(ui, block));
             }
         });
+}
+
+fn scroll_at_edge(ui: &Ui, view: Rect) {
+    let (origin, pointer, down) = ui.input(|input| {
+        let pointer = &input.pointer;
+        (
+            pointer.press_origin(),
+            pointer.interact_pos(),
+            pointer.primary_down(),
+        )
+    });
+    let (Some(origin), Some(pointer), true) = (origin, pointer, down) else {
+        return;
+    };
+    if !view.contains(origin) {
+        return;
+    }
+    let past = if pointer.y > view.bottom() {
+        pointer.y - view.bottom()
+    } else if pointer.y < view.top() {
+        pointer.y - view.top()
+    } else {
+        return;
+    };
+    let delta = vec2(0.0, -past.clamp(-EDGE_SPEED, EDGE_SPEED));
+    ui.scroll_with_delta_animation(delta, ScrollAnimation::none());
+    ui.ctx().request_repaint();
 }
 
 fn show_block(ui: &mut Ui, block: &Block) {

@@ -1,7 +1,8 @@
 //! Opens the sample on the screen `LOOK_SCREEN` names, in the theme `LOOK_THEME` names.
 //!
 //! `SAMPLE_MEASURE` is `scroll`, `live`, or `rest`. `SAMPLE_SYSTEM_FONTS` leaves the bundled fonts
-//! out, and `SAMPLE_LOCALE` picks between the system's Chinese and Japanese fonts.
+//! out, and `SAMPLE_LOCALE` picks between the system's Chinese and Japanese fonts. `SAMPLE_HOLD`
+//! stops a live answer at that many characters, until a key or a button is let go.
 
 use std::env;
 use std::process::ExitCode;
@@ -48,6 +49,10 @@ fn options() -> Result<Options, String> {
         },
         system_fonts_only: env::var_os("SAMPLE_SYSTEM_FONTS").is_some(),
         locale: env::var("SAMPLE_LOCALE").ok(),
+        hold: match env::var("SAMPLE_HOLD") {
+            Ok(count) => Some(count.parse().map_err(|_| format!("no number '{count}'"))?),
+            Err(_) => None,
+        },
         measure: match env::var("SAMPLE_MEASURE").as_deref() {
             Ok("scroll") => Some(Measure::Scroll),
             Ok("live") => Some(Measure::Live),
