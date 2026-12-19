@@ -7,12 +7,16 @@ three frameworks. The decision goes in `decisions/0002`; this page only records 
 **Lead** marks what the lead session checked again. Nothing here has been tried with a real screen
 reader or input method, or on macOS or Windows.
 
+The first four were checked while `deny.toml` still refused MPL-2.0, so their notes name every crate
+it rejected. [0003](decisions/0003-licenses.md) has since allowed that license, and the table follows
+it.
+
 | Framework | Licenses | Three desktops | Accessibility tree | Input methods, selection | Focus, theming | Screened |
 |---|---|---|---|---|---|---|
-| GPUI, gpui-component | **Fails** `deny.toml`: three MPL-2.0 crates ([A2](questions.md)) | Pass | Pass, source | Pass, source | Pass, source | Yes |
+| GPUI, gpui-component | Pass: three MPL-2.0 crates | Pass | Pass, source | Pass, source | Pass, source | Yes |
 | Makepad | Pass, if its git source is allowed | Source only; drew wrongly here | Source only | Partial, source | Pass, source | Yes |
 | Xilem/Masonry | Pass | Linux ran; others by CI | Pass, source | Partial: one widget at a time | Partial: no dialog or focus trap | Yes |
-| Dioxus Native (Blitz) | **Fails** `deny.toml`: 14 MPL-2.0 crates | Linux ran; others by CI | **Partial:** actions do nothing | Pass, source | Partial: no focus trap | Yes |
+| Dioxus Native (Blitz) | Pass: 14 MPL-2.0 crates | Linux ran; others by CI | **Partial:** actions do nothing | Pass, source | Partial: no focus trap | Yes |
 | egui | | | | | | Running |
 | Iced | | | | | | Running |
 | Freya | | | | | | Running |

@@ -46,7 +46,8 @@ sheet with SendUserFile once there are screens.
 - Gateway keys are never printed, logged, or committed.
 - Only the `JaimeStill` GitHub account is used.
 - No `sudo`, no spending, no force-push, no history rewriting, no branch deletion by push.
-- Dependencies are permissively licensed, transitively: `deny.toml`.
+- Dependencies carry only the licenses `context/decisions/0003-licenses.md` allows, transitively:
+  `deny.toml`.
 - Build output and scratch files stay under this repository (`target/`, `.agent/`), never in
   `/tmp`, which is held in memory. Set `TMPDIR` to `.agent/tmp` for tools that write there.
 - Stop only processes this experiment started.

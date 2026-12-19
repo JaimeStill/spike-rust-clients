@@ -10,6 +10,9 @@ Newest first. Failures and dead ends stay in.
 - Screened Xilem and Dioxus Native. Xilem passes the license gate but has no dialog, Markdown, or
   tree. Dioxus Native fails it on 14 MPL-2.0 crates and drops a screen reader's actions. The scout's
   summary said neither passed the license gate; its own table and a second run say Xilem does.
+- Jaime agreed to allow MPL-2.0 for any crate and OFL-1.1 for fonts
+  ([0003](decisions/0003-licenses.md)), which closed question A2. GPUI and Dioxus Native now pass the
+  license gate.
 - wgpu apps draw in headless `sway` here only with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no
   software Vulkan driver is installed. The `look` harness will need that.
 - Planned with Jaime: scope, licenses, test data, platforms

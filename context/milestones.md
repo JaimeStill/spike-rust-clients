@@ -22,7 +22,7 @@ finds are fixed.
 
 | Gate (must pass) | Scored |
 |---|---|
-| Permissive licenses throughout, checked by `cargo-deny` | Mobile: builds, touch, on-screen keyboard |
+| Allowed licenses throughout ([0003](decisions/0003-licenses.md)), checked by `cargo-deny` | Mobile: builds, touch, on-screen keyboard |
 | Builds and runs on all three desktop systems | Performance, memory, binary size |
 | Exposes an accessibility tree | Dependency count and release health |
 | Input methods and text selection | Testability without a display |
@@ -59,7 +59,8 @@ TLS uses the operating system's trust store, so a private CA works with no certi
 
 ## M4. Platforms
 
-Desktop packages, then Android, then the iOS simulator, with narrow layouts. A throwaway mobile
+Desktop packages, then Android, then the iOS simulator, with narrow layouts. Each package carries a
+generated third-party notices file ([0003](decisions/0003-licenses.md)). A throwaway mobile
 build runs in CI from M1, so a blocker surfaces early.
 
 ## M5. The standard and the report
