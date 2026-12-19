@@ -336,7 +336,11 @@ impl Tree {
 
     /// Where a control is, in logical units.
     pub fn bounds(&self, name: &str) -> Rect {
-        let mut id = self.find(name);
+        self.place(self.find(name))
+    }
+
+    /// Where a node is, in logical units.
+    pub fn place(&self, mut id: NodeId) -> Rect {
         let bounds = self.node(id).bounds().unwrap();
         let mut rect = Rect::new(bounds.x0, bounds.y0, bounds.x1, bounds.y1);
         loop {

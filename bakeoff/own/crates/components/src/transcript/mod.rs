@@ -101,6 +101,7 @@ pub struct Transcript {
     selection: Option<Selection>,
     drag: Option<Drag>,
     pressed_link: Option<WidgetId>,
+    focused_link: Option<WidgetId>,
     nodes: describe::Nodes,
 }
 
@@ -120,6 +121,7 @@ impl Transcript {
             selection: None,
             drag: None,
             pressed_link: None,
+            focused_link: None,
             nodes: describe::Nodes::default(),
         }
     }
@@ -135,7 +137,11 @@ impl Transcript {
     /// Adds more text to a message.
     pub fn push(this: &mut WidgetMut<'_, Self>, message: usize, text: &str) {
         let transcript = &mut *this.widget;
+        let held = transcript.held().filter(|held| *held > message);
+        let top = |messages: &Messages| held.map_or(0.0, |held| messages.all[held].top);
+        let before = top(&transcript.messages);
         let from = transcript.messages.push(message, text);
+        transcript.scroll += top(&transcript.messages) - before;
         transcript.nodes.changed(message, from);
         let found = transcript.messages.all[message].links(from);
         let first = transcript
@@ -326,6 +332,31 @@ impl Transcript {
         }
     }
 
+    /// The message that stays where it is while one above it grows: the one under a drag, or else the
+    /// first in view.
+    fn held(&self) -> Option<usize> {
+        if let (Some(Drag::Select(_)), Some((start, _))) = (&self.drag, self.selected_range()) {
+            return Some(start.message);
+        }
+        let first = self.messages.visible(self.scroll - MARGIN, f64::INFINITY);
+        first.map(|(message, _)| message).next()
+    }
+
+    /// Where a link is from the top of the conversation.
+    fn link_rect(&self, link: WidgetId) -> Option<Rect> {
+        let entry = self.links.iter().find(|entry| entry.pod.id() == link)?;
+        let top = self.messages.all[entry.message].top + MARGIN;
+        Some(union(&entry.rects) + Vec2::new(0.0, top))
+    }
+
+    /// Scrolls no further than it takes to show a link.
+    fn show_link(&mut self, link: WidgetId) {
+        if let Some(rect) = self.link_rect(link) {
+            let least = rect.y1 + MARGIN - self.size.height;
+            self.scroll_to(self.scroll.clamp(least.min(rect.y0), rect.y0 - MARGIN));
+        }
+    }
+
     /// How far a point is above the view, as a negative number, or below it.
     fn overshoot(&self, point: Point) -> f64 {
         point.y.min(0.0) + (point.y - self.size.height).max(0.0)
@@ -334,15 +365,11 @@ impl Transcript {
     /// Brings a link into view once it has the focus.
     fn reveal(this: &mut WidgetMut<'_, Self>, link: WidgetId, focused: bool) {
         let transcript = &mut *this.widget;
-        if focused && let Some(entry) = transcript.links.iter().find(|link_| link_.pod.id() == link)
-        {
-            let top = transcript.messages.all[entry.message].top + MARGIN;
-            let rect = union(&entry.rects) + Vec2::new(0.0, top);
-            let least = rect.y1 + MARGIN - transcript.size.height;
-            let scroll = transcript
-                .scroll
-                .clamp(least.min(rect.y0), rect.y0 - MARGIN);
-            transcript.scroll_to(scroll);
+        if focused {
+            transcript.focused_link = Some(link);
+            transcript.show_link(link);
+        } else if transcript.focused_link == Some(link) {
+            transcript.focused_link = None;
         }
         this.ctx.request_layout();
         this.ctx.request_render();
@@ -513,6 +540,11 @@ impl Widget for Transcript {
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, _: &PropertiesRef<'_>, size: Size) {
         let width = (size.width - 2.0 * MARGIN).clamp(1.0, WIDEST);
+        let shown_link = self.focused_link.filter(|link| {
+            let rect = self.link_rect(*link).filter(|_| size != self.size);
+            let view = self.scroll..self.scroll + self.size.height;
+            rect.is_some_and(|rect| view.contains(&rect.center().y))
+        });
         self.left = ((size.width - width) / 2.0).round();
         if width != self.messages.width {
             // What was at the top of the view stays there.
@@ -546,6 +578,9 @@ impl Widget for Transcript {
         self.scroll = scroll.clamp(0.0, self.furthest());
         if self.drag.is_none() {
             self.follows |= self.furthest() == 0.0;
+        }
+        if let Some(link) = shown_link {
+            self.show_link(link);
         }
         self.report(|reading| ctx.submit_action::<Reading>(reading));
         for entry in &mut self.links {

@@ -249,3 +249,23 @@ fn two_presses_select_a_word_and_three_a_block() {
     let copied = check(&mut person, "a block");
     assert!(copied.starts_with("The three") && copied.ends_with("delivery."));
 }
+
+#[test]
+fn a_drag_below_a_growing_answer_keeps_its_start() {
+    let mut person = Person::on(Screen::Live);
+    person.pass(Duration::from_secs(1));
+    person.tab_to("Message");
+    person.text("alpha bravo charlie");
+    person.key("Enter");
+    let start = before(&mut person, "alpha bravo") + (1.0, 0.0);
+    person.press(start, 1);
+    person.move_to(start + (60.0, 0.0));
+    for _ in 0..20 {
+        person.pass(Duration::from_millis(50));
+    }
+    let end = before(&mut person, "charlie") + (1.0, 0.0);
+    assert_eq!(start.y, end.y, "the text stays under the pointer");
+    person.move_to(end);
+    person.release(end);
+    assert_eq!(check(&mut person, "below a growing answer"), "alpha bravo ");
+}

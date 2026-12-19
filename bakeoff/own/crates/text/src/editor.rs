@@ -186,6 +186,15 @@ impl Editor {
         }
     }
 
+    /// Keeps the text under composition as typed, with the caret at its end.
+    pub fn accept(&mut self, fonts: &mut Fonts) {
+        if let Some(range) = self.editor.raw_compose().clone() {
+            let mut driver = self.drive(fonts);
+            driver.finish_compose();
+            driver.move_to_byte(range.end);
+        }
+    }
+
     /// Where the caret is, unless the input method hides it.
     pub fn caret(&self) -> Option<Rect> {
         let caret = self.editor.cursor_geometry(1.5)?;

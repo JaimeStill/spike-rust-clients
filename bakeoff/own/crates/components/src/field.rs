@@ -72,9 +72,9 @@ impl Field {
         }
     }
 
-    /// The text in it, without what is still being composed.
+    /// The text as it looks, with what is still being composed.
     pub fn text(&self) -> String {
-        self.editor.text()
+        self.editor.shown().to_owned()
     }
 
     /// Replaces the text.
@@ -211,6 +211,8 @@ impl Widget for Field {
         event: &PointerEvent,
     ) {
         match event {
+            // The text under composition is the input method's to change.
+            PointerEvent::Down(_) if self.editor.is_composing() => return,
             PointerEvent::Down(press) if press.button == Some(PointerButton::Primary) => {
                 ctx.request_focus();
                 ctx.capture_pointer();
@@ -261,8 +263,9 @@ impl Widget for Field {
                 let text = self.fit(text);
                 self.type_text(ctx, &text);
             }
+            // The keyboard is leaving. What the person typed stays, as it looks.
             TextEvent::Ime(Ime::Disabled) => {
-                self.editor.compose(&mut self.kit.fonts(), "", None);
+                self.editor.accept(&mut self.kit.fonts());
                 self.edited(ctx);
             }
             TextEvent::ClipboardPaste(text) if !self.editor.is_composing() => {

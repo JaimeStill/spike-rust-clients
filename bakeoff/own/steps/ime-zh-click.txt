@@ -1,0 +1,11 @@
+# A click on Send keeps the text under composition, and sends it once.
+click 640 645
+text nihao
+shot composing
+click 971 690
+shot sent
+click 640 645
+text hao
+key space
+shot next
+key Return

@@ -276,14 +276,144 @@ fn composed_text_is_sent_only_once_accepted() {
 }
 
 #[test]
-fn text_under_composition_is_dropped_when_the_keyboard_leaves() {
-    let mut person = Person::on(Screen::Empty);
-    person.tab_to("Message");
-    person.text("a");
-    person.compose("ni");
+fn text_under_composition_is_kept_wherever_the_person_goes() {
+    type Leave = fn(&mut Person);
+    let ways: [(&str, Leave); 6] = [
+        ("Send", |person| {
+            let at = person.tree().bounds("Send").center();
+            person.click(at);
+        }),
+        ("Send by a tool", |person| person.act("Send", Action::Click)),
+        ("Tab", |person| {
+            person.key("Tab");
+            person.key("Enter");
+        }),
+        ("the answer", |person| {
+            person.click(Point::new(600.0, 300.0))
+        }),
+        ("blank space", |person| {
+            person.click(Point::new(300.0, 20.0))
+        }),
+        ("the field itself", |person| {
+            let at = person.tree().bounds("Message").center();
+            person.click(at);
+        }),
+    ];
+    for (name, leave) in ways {
+        let mut person = Person::on(Screen::Main);
+        person.tab_to("Message");
+        person.text("a ");
+        person.compose("nihao");
+        leave(&mut person);
+        if person.outcomes.is_empty() {
+            let at = person.tree().bounds("Send").center();
+            person.click(at);
+        }
+        assert_eq!(person.outcomes, [sent("a nihao")], "{name}");
+        person.tab_to("Message");
+        person.text("b");
+        person.key("Enter");
+        assert_eq!(person.outcomes[1..], [sent("b")], "{name}");
+    }
+}
+
+#[test]
+fn a_draft_stays_when_enter_is_for_something_else() {
+    for name in [
+        "New context",
+        "Dark theme",
+        "Conversation",
+        "the carrier agreement",
+    ] {
+        for key in ["Enter", " "] {
+            let mut person = Person::on(Screen::Main);
+            person.tab_to("Message");
+            person.text("a draft");
+            person.tab_to(name);
+            person.key(key);
+            let is_sent = |outcome: &Outcome| matches!(outcome, Outcome::Sent(_));
+            assert!(!person.outcomes.iter().any(is_sent), "{name}");
+        }
+    }
+}
+
+#[test]
+fn resizing_keeps_a_focused_link_in_view() {
+    let options = Options {
+        screen: Screen::Main,
+        earlier: 4,
+        split: true,
+        ..Options::default()
+    };
+    let mut person = Person::at(options, (1280, 720));
+    person.tab_to("Conversation");
     person.key("Tab");
-    person.key("Enter");
-    assert_eq!(person.outcomes, [sent("a")]);
+    person.key("Tab");
+    for (width, height) in [(390, 720), (320, 400), (1280, 900), (720, 500), (1280, 300)] {
+        person.resize(width, height);
+        assert_eq!(person.focused(), "the carrier agreement");
+        let tree = person.tree();
+        let (link, view) = (tree.place(tree.0.focus), tree.bounds("Conversation"));
+        let inside = link.y0 >= view.y0 && link.y1 <= view.y1;
+        assert!(inside, "{link:?} in {view:?} at {width} by {height}");
+    }
+}
+
+#[test]
+fn scrolling_to_the_end_follows_it_again() {
+    let at = Point::new(600.0, 300.0);
+    let ways: [&[f32]; 3] = [&[-1.0], &[3.0, -30.0], &[1.0, -1.0, -1.0]];
+    for notches in ways {
+        let mut person = Person::on(Screen::Live);
+        person.pass(Duration::from_secs(2));
+        for notch in notches {
+            person.scroll(at, *notch);
+        }
+        for _ in 0..40 {
+            person.pass(Duration::from_millis(50));
+            assert!(!person.tree().has("Jump to latest"), "{notches:?}");
+        }
+    }
+}
+
+#[test]
+fn resizing_leaves_the_focus_on_one_control_in_view() {
+    for name in [
+        "Message",
+        "Send",
+        "Jump to latest",
+        "the carrier agreement",
+        "New context",
+    ] {
+        let mut person = Person::on(Screen::Main);
+        person.tab_to("Message");
+        person.scroll(Point::new(600.0, 300.0), 30.0);
+        person.tab_to(name);
+        for (width, height) in [
+            (390, 720),
+            (320, 400),
+            (1280, 2000),
+            (720, 500),
+            (1280, 720),
+        ] {
+            person.resize(width, height);
+            let focused = person.focused();
+            let tree = person.tree();
+            let rect = tree.bounds(&focused);
+            let inside = rect.y0 >= 0.0 && rect.y1 <= f64::from(height);
+            assert!(
+                inside && tree.has(&focused),
+                "{name}, {focused} at {width}: {rect:?}"
+            );
+            if focused == "the carrier agreement" {
+                let view = tree.bounds("Conversation");
+                assert!(
+                    rect.y0 >= view.y0 && rect.y1 <= view.y1,
+                    "{rect:?} in {view:?} at {width}x{height}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
