@@ -19,4 +19,4 @@ Wall time is from commit timestamps. Tokens are recorded only when the session r
 | Milestone | Started | Ended | Agents run | Rework after review |
 |-----------|---------|-------|------------|---------------------|
 | M0 | 2026-12-19 | 2026-12-19 | 1, the handoff test | None reviewed; the handoff test's gaps were fixed |
-| M1 | 2026-12-19 | | 3 scouts (343,000 tokens) so far | |
+| M1 | 2026-12-19 | | 3 scouts (343,000 tokens), 1 review (112,000) so far | Shortlist: Iced's keyboard gap missed, cuts judged unevenly |

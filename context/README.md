@@ -5,7 +5,8 @@
 **Next action:** build the `look` harness (`mise run look`), as M1 in [milestones](milestones.md)
 describes it. wgpu apps may need `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1` in headless `sway`.
 
-**After that:** build the sample in GPUI, egui, and Iced, the [shortlist](frameworks.md), in `bakeoff/`.
+**After that:** build the sample in GPUI and egui, and the keyboard probe in Iced, as the
+[shortlist](frameworks.md) describes, in `bakeoff/`. Start the throwaway mobile build in CI.
 Then write decision 0002. None of these exist yet.
 
 **Blockers:** none.
@@ -16,7 +17,7 @@ Then write decision 0002. None of these exist yet.
 - The experiment's own Mikoshi runs with `mise run stack:up`; `mise run stack:status` says whether
   it is up now. The stack's gateway keys come from the clone's own fnox setup, which this laptop can
   decrypt, and its `secrets.json` holds only the development stack's passwords.
-- Seven UI frameworks are screened, and three are shortlisted. None is chosen.
+- Seven UI frameworks are screened, two are shortlisted, and Iced awaits a probe. None is chosen.
 
 ## Read next
 

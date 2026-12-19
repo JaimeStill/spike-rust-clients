@@ -12,8 +12,8 @@ on one, and the gap could be filled later. Keyboard focus control stays a gate.
   has a tree, they are still built. If it doesn't, X4 is recorded as Differs, with this reason.
 - The `look` harness can't depend on AT-SPI. It drives a sample with real key and pointer input,
   and reads the tree only where there is one.
-- Iced, cut for this gate alone, gets a sample. Dioxus Native stays cut: it also lacks a dialog and
-  a focus trap.
+- Iced is considered again. It still has to meet the keyboard gate
+  ([frameworks](../frameworks.md)).
 
 ## The risk taken
 

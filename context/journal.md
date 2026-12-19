@@ -17,7 +17,10 @@ Newest first. Failures and dead ends stay in.
   accessibility tree. Freya's license rejection was a false alarm: the crate compiles only for
   fuzzing.
 - Jaime moved accessibility from a gate to a scored column
-  ([0004](decisions/0004-accessibility-scored.md)). Iced, cut for that gate alone, joins the shortlist.
+  ([0004](decisions/0004-accessibility-scored.md)). Iced came back into consideration.
+- `architect-reviewer` asked for revisions. The lead had said accessibility was all that held Iced
+  back, but its buttons and checkboxes can't take focus at all, so it gets a probe before a sample.
+  The cuts were also judged unevenly, and their reasons are rewritten.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.
 - Planned with Jaime: scope, licenses, test data, platforms

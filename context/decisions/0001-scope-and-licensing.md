@@ -30,4 +30,4 @@ Settled with Jaime during planning, December 2026.
 ## Rejected
 
 - The core demo walk alone as the target: too little to prove an architecture.
-- Copyleft or royalty-bearing UI frameworks.
+- Copyleft or royalty-bearing UI frameworks. [0003](0003-licenses.md) now allows MPL-2.0.

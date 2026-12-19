@@ -9,37 +9,55 @@ reader or input method, or on macOS or Windows.
 
 The first four were checked while `deny.toml` still refused MPL-2.0, so their notes name every crate
 it rejected. [0003](decisions/0003-licenses.md) has since allowed that license, and the table follows
-it.
+it. [0004](decisions/0004-accessibility-scored.md) made the accessibility tree a scored column, not a
+gate.
 
-| Framework | Licenses | Three desktops | Accessibility tree | Input methods, selection | Focus, theming | Screened |
+| Framework | Licenses | Three desktops | Accessibility tree (scored) | Input methods, selection | Focus, theming | Screened |
 |---|---|---|---|---|---|---|
-| GPUI, gpui-component | Pass: three MPL-2.0 crates | Pass | Pass, source | Pass, source | Pass, source | Yes |
+| GPUI, gpui-component | Pass: three MPL-2.0 crates | Linux ran; others by CI | Pass, source | Pass, source | Pass, source | Yes |
 | Makepad | Pass, if its git source is allowed | Source only; drew wrongly here | Source only | Partial, source | Pass, source | Yes |
 | Xilem/Masonry | Pass | Linux ran; others by CI | Pass, source | Partial: one widget at a time | Partial: no dialog or focus trap | Yes |
-| Dioxus Native (Blitz) | Pass: 14 MPL-2.0 crates | Linux ran; others by CI | **Partial:** actions do nothing | Pass, source | Partial: no focus trap | Yes |
+| Dioxus Native (Blitz) | Pass: 14 MPL-2.0 crates | Linux ran; others by CI | Partial: actions do nothing | Pass, source | **Short:** keys may not activate controls; no focus trap | Yes |
 | egui | Pass, without its bundled fonts | Linux ran; others by CI | Pass, source | Partial: selection across Markdown unproven | Pass, source | Yes |
-| Iced | Pass | Linux ran; others by CI | None | Partial: read-only selection unreleased | Partial: no focus trap | Yes |
+| Iced | Pass | Linux ran; others by CI | None | Partial: read-only selection unreleased | **Short:** Tab reaches only text fields | Yes |
 | Freya | Pass for its crates; prebuilt Skia unchecked | Linux ran; others by CI | Pass, source | Partial: one block at a time | Partial: no focus trap found | Yes |
 
 ## Shortlist
 
-Samples go to **GPUI**, **egui**, and **Iced**. GPUI and egui have no failed gate, a focus trap for
-dialogs, and most of the components the parity matrix needs. Iced was first cut for having no
-accessibility tree, and joined when [0004](decisions/0004-accessibility-scored.md) made that a scored
-column. The three write a view in three different ways, which makes the comparison useful.
+Samples go to **GPUI** and **egui**. From source, both meet every gate, and the components they lack
+are few. **Iced** gets a probe first, because it falls short of the keyboard gate: Tab reaches its
+text fields, and nothing else.
+
+The probe is one focusable button, worked by Tab, Enter, and Space, inside a dialog that keeps focus.
+If it's cheap, Iced gets a sample too. A scout is checking whether libcosmic, System76's toolkit on a
+fork of Iced, already supplies this; if it does, the probe and the sample use it.
 
 | Cut | Why |
 |---|---|
-| Dioxus Native | A screen reader can't activate anything, and it has no dialog or focus trap |
-| Xilem | No dialog, focus trap, Markdown, or tree, so much of the app would be framework work |
-| Makepad | Git only, drew wrongly here, and the highest cost to replace |
+| Dioxus Native | An open issue says Enter and Space activate nothing, the keyboard gate again. Its 0.8 is an alpha, and it has no dialog, virtual list, or tree |
+| Xilem | No dialog, focus trap, Markdown, or tree, and selection stays within one widget |
+| Makepad | Drew wrongly here, no crates.io release since May 2025, and its own script language and compiler make it costly to replace |
 | Freya | An alpha on a beta `winit`, selection stops at each Markdown block, and its Skia is a prebuilt binary from one maintainer's fork |
 
-If all three fail, Xilem and Freya come next. What the samples must settle first: egui's selection
-across Markdown blocks and its look without bundled fonts; GPUI's pace of breaking changes, and
-that it has no Android backend; and Iced's selectable Markdown, which exists only at the
-repository's head, so its sample builds from git with a `deny.toml` of its own. Iced also needs a
-virtual list, a tree, and a dialog written. All three need a try with a real input method.
+Makepad has the widest components of these four, so it comes next if the samples fail, once its
+drawing fault is explained.
+
+Each sample must settle:
+
+- Typing with a real input method, and selecting across a whole Markdown answer.
+- Tab, Enter, and Space on ordinary controls, not only text fields.
+- What its accessibility tree holds, or what adding one would cost.
+- What we wrote or worked around ourselves, so that 0002 can weigh a toolkit of our own.
+- For egui, its look without bundled fonts. For GPUI, the pace of breaking changes, and the missing
+  Android backend.
+
+Each sample carries a `deny.toml` and passes `cargo deny` with it, since `mise run check` covers only
+the main workspace. It's a copy of the main one, except that Iced's may allow the git sources its
+head needs. If Iced wins that way, 0002 must say whether the product accepts them or waits for a
+release.
+
+None of the three plays audio or video or shows PDF (parity I4 and I5). That needs its own
+search, and [0003](decisions/0003-licenses.md) refuses LGPL, which common media libraries carry.
 
 ## GPUI with gpui-component
 
@@ -147,7 +165,8 @@ May 2025.
   `egui_commonmark`, `egui_ltreeview`, `egui_virtual_list`, and `egui_kittest`.
 - **Desktops:** a small window drew in headless `sway` (ran, lead saw the capture), with the default
   fonts. CI covers Linux, Windows, and macOS (source).
-- **Accessibility (source):** AccessKit, on by default, with roles that include dialogs and trees.
+- **Accessibility (source):** AccessKit, on by default. The third-party tree widget sets no roles, so
+  a screen reader wouldn't see its rows.
 - **Input and selection (source):** preedit and a tracked candidate area, with several input method
   bugs open. Selection runs across labels; across `egui_commonmark`'s blocks it's unproven.
 - **Focus and theming (source):** programmatic focus, dialogs that limit focus to themselves (lead),
@@ -163,15 +182,17 @@ May 2025.
 
 `iced` 0.14.0 from crates.io (2025-12-07). Source read at `1778a67` (2026-12-11), 796 commits later.
 
-- **Licenses (ran, lead):** 0.14.0 passes. The repository's head needs git forks of `winit` and
-  `cosmic-text`, which `deny.toml` refuses as sources.
+- **Licenses (ran, lead):** 0.14.0 passes. With the `image` feature it meets the false alarm
+  described under Freya. The repository's head needs git forks of `winit`, `cosmic-text`, and
+  `cryoglyph`, which `deny.toml` refuses as sources.
 - **Desktops:** a small window drew in headless `sway` (ran, lead saw the capture). CI covers all
   three systems (source).
 - **Accessibility:** none. The source at the head never mentions AccessKit (lead). One pull request
   is a draft, and another was closed unmerged.
 - **Input and selection (source):** preedit works in the release. Selectable read-only text and
-  Markdown exist only at the head.
-- **Focus and theming (source):** focus operations and themes; a dialog's Tab handling is by hand.
+  Markdown exist only at the head, where one mouse selection crosses blocks.
+- **Focus and theming (source):** run-time themes. Only text inputs, editors, and combo boxes take
+  focus (lead). Buttons, checkboxes, radios, and toggles have no keyboard handling at all.
 - **Mobile:** a pull request for it was closed, and the maintainer declined the code.
 - **Size (ran):** 22.3 MB release binary; 216 MB resident.
 - **Health:** 244 crates on Linux. One release in 15 months.
@@ -196,5 +217,5 @@ May 2025.
 - **Size (ran):** 30.2 MB release binary; 165 MB resident.
 - **Health:** 335 crates on Linux. Weekly alphas, and mostly one maintainer.
 - **Tests (source):** an offscreen harness with simulated input.
-- **Components:** first-party virtual lists, Markdown, dialogs, images, and video. No PDF. A tree
-  wasn't looked for.
+- **Components:** first-party virtual lists, Markdown, dialogs, images, and video. No PDF or
+  tree.
