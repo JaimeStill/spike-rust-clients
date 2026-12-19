@@ -56,12 +56,12 @@ impl ListDelegate for Rows {
         cx: &mut Context<ListState<Self>>,
     ) -> Option<ListItem> {
         self.built += 1;
-        let focused = self.selected == Some(index)
-            && self
-                .focus
-                .as_ref()
-                .is_some_and(|focus| focus.is_focused(window));
-        Some(row(index.row, focused, cx))
+        let selected = self.selected == Some(index);
+        let focused = self
+            .focus
+            .as_ref()
+            .is_some_and(|focus| focus.is_focused(window));
+        Some(row(index.row, selected, focused, cx))
     }
 
     fn item_accessibility_label(&self, index: IndexPath, _: &App) -> Option<SharedString> {
@@ -246,7 +246,7 @@ impl Render for Documents {
     }
 }
 
-fn row(index: usize, focused: bool, cx: &App) -> ListItem {
+fn row(index: usize, selected: bool, focused: bool, cx: &App) -> ListItem {
     let document = Document::at(index);
     let theme = cx.theme();
     ListItem::new(index)
@@ -256,7 +256,7 @@ fn row(index: usize, focused: bool, cx: &App) -> ListItem {
         .text_sm()
         .rounded(theme.radius)
         .border_1()
-        .border_color(if focused {
+        .border_color(if selected && focused {
             theme.ring
         } else {
             theme.transparent
@@ -268,18 +268,34 @@ fn row(index: usize, focused: bool, cx: &App) -> ListItem {
                 .child(
                     div()
                         .flex_none()
-                        .text_color(theme.muted_foreground)
+                        .text_color(if selected {
+                            theme.foreground
+                        } else {
+                            theme.muted_foreground
+                        })
                         .child(format!("{} KB", document.kilobytes)),
                 )
                 .child(
                     div()
                         .flex_none()
-                        .w_16()
+                        .w(px(56.))
                         .font_medium()
                         .text_color(status_color(document.status, cx))
                         .child(document.status.name()),
                 ),
         )
+        .when(selected, |this| {
+            this.child(
+                div()
+                    .absolute()
+                    .left(px(-8.))
+                    .top_1()
+                    .bottom_1()
+                    .w(px(3.))
+                    .rounded_full()
+                    .bg(cx.theme().list_active_border),
+            )
+        })
 }
 
 fn status_color(status: Status, cx: &App) -> Hsla {

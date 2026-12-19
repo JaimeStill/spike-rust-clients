@@ -187,3 +187,69 @@ shot 1-composing
 key Return
 shot 2-enter
 STEPS
+
+look main --name widths --width 720,900 --steps - <<'STEPS'
+key Tab Tab Tab Down Right Right
+shot tree-focused
+STEPS
+
+# outcome KEY TABS NAME: presses KEY after TABS tabs in the dialog, and prints how it closed.
+outcome() {
+  local name="outcome-$1-$2-${3:-blank}" tab
+  {
+    if [ -n "$3" ]; then echo "text $3"; fi
+    for ((tab = 0; tab < $2; tab++)); do echo "key Tab"; done
+    echo "key $1"
+  } | look dialog --name "$name" --width 1280 --theme light --steps -
+  echo "$name: $(cat ".agent/shots/gpui/$name/1280-light.log")"
+}
+outcome Return 0 Invoices
+outcome Return 0 ''
+for key in space Return; do
+  outcome "$key" 1 Invoices
+  outcome "$key" 2 Invoices
+  outcome "$key" 3 Invoices
+done
+
+wide main --name select-from-cell --height 1200 <<'STEPS'
+drag 690 426 1100 796
+shot 1-dragged
+key ctrl+c
+click 900 1150
+key ctrl+v
+shot 2-pasted
+STEPS
+
+wide main --name select-table --height 1200 <<'STEPS'
+drag 674 349 1180 541
+key ctrl+c
+click 900 1150
+key ctrl+v
+shot 1-pasted
+STEPS
+
+wide live --name select-growing-cell --env LOOK_HOLD=8 <<'STEPS'
+drag 674 110 1100 427
+shot 1-dragged-midway
+wait 9
+scroll 960 300 up 900
+scroll 960 300 up 900
+shot 2-stream-done
+STEPS
+
+wide main --name dialog-strip <<'STEPS'
+click 1078 24
+click 700 10
+shot 1-clicked-strip
+STEPS
+
+wide main --name jump-by-key <<'STEPS'
+click 900 670
+scroll 960 300 up 40
+key shift+Tab
+shot 1-focused
+key Return
+shot 2-pressed
+key Tab
+shot 3-tab
+STEPS

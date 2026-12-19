@@ -1,31 +1,34 @@
 //! The whole screen: three regions side by side, or one at a time in a narrow window.
 
-use std::{cell::Cell, time::Duration};
+use std::cell::Cell;
 
-use gpui_kit::base::input::CursorBlink;
+use gpui_kit::base::{actions::Confirm, input::CursorBlink};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IconName, StyledExt as _, Theme, ThemeMode, WindowExt as _,
+    ActiveTheme as _, Colorize as _, Disableable as _, IconName, StyledExt as _, Theme, ThemeMode,
+    WindowExt as _,
     button::{Button, ButtonVariants as _},
-    dialog::{DialogAction, DialogClose, DialogFooter},
+    dialog::{DialogClose, DialogFooter},
     h_flex,
-    input::{Input, InputState},
+    input::{Input, InputEvent, InputState},
     tab::{Tab, TabBar},
     v_flex,
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, Role,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    InteractiveElement as _, IntoElement, KeyBinding, NoAction, ParentElement as _, Pixels, Render,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
-    answer::{self, Answer},
+    answer::{self, Answer, Live},
     contexts::{self, Contexts},
     documents::{self, Documents},
     fixture::{Region, Screen},
 };
 
 const NARROW: Pixels = px(720.);
+const WIDE: Pixels = px(1280.);
 
 /// Replaces the system's family where it is installed. On Linux the system's can be a variable
 /// font, and GPUI draws those at one weight, with no bold.
@@ -37,17 +40,19 @@ pub struct Options {
     pub theme: ThemeMode,
     /// Whether the caret and animations keep still, so that a capture can tell when the picture rests.
     pub steady: bool,
-    /// How long `live` rests where `streaming` stops.
-    pub hold: Duration,
+    /// How `live` streams.
+    pub live: Live,
 }
 
-/// Prepares the framework and the program's own keys.
+/// Prepares the framework and the program's own keys. Enter in a dialog goes to the control in focus,
+/// where the framework confirms the dialog.
 pub fn init(options: &Options, cx: &mut App) {
     gpui_kit::init(cx);
     contexts::init(cx);
     documents::init(cx);
     answer::init(cx);
-    Theme::change(options.theme, None, cx);
+    cx.bind_keys([KeyBinding::new("enter", NoAction {}, Some("Dialog"))]);
+    change_theme(options.theme, cx);
     let installed = cx
         .text_system()
         .all_font_names()
@@ -67,6 +72,24 @@ pub fn init(options: &Options, cx: &mut App) {
     });
 }
 
+fn change_theme(mode: ThemeMode, cx: &mut App) {
+    Theme::change(mode, None, cx);
+    Theme::update(cx, |theme| {
+        theme.ring = theme.muted_foreground;
+        theme.list_active_border = theme.info.mix_oklab(theme.foreground, 0.8);
+        theme.list_active = theme.list_active_border.opacity(0.2);
+    });
+}
+
+/// How the dialog closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// A context was named and created.
+    Created(SharedString),
+    /// Nothing was created.
+    Cancelled,
+}
+
 /// The whole screen.
 pub struct Bakeoff {
     /// The tree of contexts.
@@ -75,25 +98,23 @@ pub struct Bakeoff {
     pub documents: Entity<Documents>,
     /// The answer and its text field.
     pub answer: Entity<Answer>,
+    /// How the dialog closed, each time it did.
+    pub outcomes: Vec<Outcome>,
     region: Region,
     opener: FocusHandle,
 }
 
 impl Bakeoff {
     /// Builds a screen.
-    pub fn new(
-        screen: Screen,
-        hold: Duration,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(screen: Screen, live: Live, window: &mut Window, cx: &mut Context<Self>) -> Self {
         if screen == Screen::Dialog {
-            cx.defer_in(window, |_, window, cx| open_dialog(window, cx));
+            cx.defer_in(window, Self::open_dialog);
         }
         Self {
             contexts: cx.new(|cx| Contexts::new(screen, window, cx)),
             documents: cx.new(|cx| Documents::new(screen, window, cx)),
-            answer: cx.new(|cx| Answer::new(screen, hold, window, cx)),
+            answer: cx.new(|cx| Answer::new(screen, live, window, cx)),
+            outcomes: Vec::new(),
             region: screen.region(),
             opener: cx.focus_handle(),
         }
@@ -124,7 +145,7 @@ impl Bakeoff {
                             .track_focus(&self.opener)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.opener.focus(window, cx);
-                                open_dialog(window, cx);
+                                this.open_dialog(window, cx);
                             })),
                     )
                     .child(
@@ -143,10 +164,64 @@ impl Bakeoff {
                                 } else {
                                     ThemeMode::Dark
                                 };
-                                Theme::change(mode, None, cx);
+                                change_theme(mode, cx);
                             }),
                     ),
             )
+    }
+
+    fn open_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Shipping contracts"));
+        window
+            .subscribe(&name, cx, |_, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    confirm(window, cx);
+                }
+            })
+            .detach();
+        let first = Cell::new(true);
+        window.open_dialog(cx, move |dialog, window, cx| {
+            if first.replace(false) {
+                name.focus_handle(cx).focus(window, cx);
+            }
+            let blank = name.read(cx).value().trim().is_empty();
+            let (created, cancelled, field) = (view.clone(), view.clone(), name.clone());
+            dialog
+                .title("New context")
+                .w(px(420.))
+                .on_ok(move |_, _, cx| {
+                    let name = field.read(cx).value();
+                    !name.trim().is_empty() && finish(&created, Outcome::Created(name), cx)
+                })
+                .on_cancel(move |_, _, cx| finish(&cancelled, Outcome::Cancelled, cx))
+                .child(
+                    v_flex()
+                        .gap_2()
+                        .child(div().text_sm().font_medium().child("Name"))
+                        .child(Input::new(&name).aria_label("Name")),
+                )
+                .footer(
+                    DialogFooter::new()
+                        .child(DialogClose::new().trigger(|button| {
+                            button
+                                .outline()
+                                .w_full()
+                                .label("Cancel")
+                                .accessibility_label("Cancel")
+                        }))
+                        .child(
+                            div().size_full().child(
+                                Button::new("create")
+                                    .primary()
+                                    .w_full()
+                                    .label("Create")
+                                    .disabled(blank)
+                                    .on_click(|_, window, cx| confirm(window, cx)),
+                            ),
+                        ),
+                )
+        });
     }
 
     fn switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -208,6 +283,7 @@ impl Bakeoff {
 impl Render for Bakeoff {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let narrow = window.viewport_size().width < NARROW;
+        let room = ((window.viewport_size().width - NARROW) / (WIDE - NARROW)).clamp(0., 1.);
         let border = cx.theme().border;
         v_flex()
             .size_full()
@@ -232,7 +308,7 @@ impl Render for Bakeoff {
                             .w_full()
                             .child(
                                 div()
-                                    .w(px(280.))
+                                    .w(px(150. + 130. * room))
                                     .flex_none()
                                     .h_full()
                                     .border_r_1()
@@ -241,7 +317,7 @@ impl Render for Bakeoff {
                             )
                             .child(
                                 div()
-                                    .w(px(380.))
+                                    .w(px(292. + 88. * room))
                                     .flex_none()
                                     .h_full()
                                     .border_r_1()
@@ -261,35 +337,12 @@ impl Render for Bakeoff {
     }
 }
 
-fn open_dialog(window: &mut Window, cx: &mut App) {
-    let name = cx.new(|cx| InputState::new(window, cx).placeholder("Shipping contracts"));
-    let first = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
-        if first.replace(false) {
-            name.focus_handle(cx).focus(window, cx);
-        }
-        dialog
-            .title("New context")
-            .w(px(420.))
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(div().text_sm().font_medium().child("Name"))
-                    .child(Input::new(&name).aria_label("Name")),
-            )
-            .footer(
-                DialogFooter::new()
-                    .child(
-                        DialogClose::new().child(Button::new("cancel").outline().label("Cancel")),
-                    )
-                    .child(
-                        DialogAction::new().child(
-                            Button::new("create")
-                                .primary()
-                                .label("Create")
-                                .disabled(name.read(cx).value().trim().is_empty()),
-                        ),
-                    ),
-            )
-    });
+fn confirm(window: &mut Window, cx: &mut App) {
+    window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
+}
+
+fn finish(view: &Entity<Bakeoff>, outcome: Outcome, cx: &mut App) -> bool {
+    println!("dialog: {outcome:?}");
+    view.update(cx, |view, _| view.outcomes.push(outcome));
+    true
 }

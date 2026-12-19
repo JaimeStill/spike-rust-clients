@@ -241,7 +241,7 @@ impl Render for Contexts {
                 Screen::Error => this.child(notice::refusal(cx)),
                 _ => this.child(
                     tree(&self.tree, move |index, entry, selected, window, cx| {
-                        row(index, entry, selected && focus.is_focused(window), cx)
+                        row(index, entry, selected, focus.is_focused(window), cx)
                     })
                     .p_1(),
                 ),
@@ -273,7 +273,7 @@ fn find<'a>(items: &'a mut [TreeItem], id: &str) -> Option<&'a mut TreeItem> {
     })
 }
 
-fn row(index: usize, entry: &TreeEntry, focused: bool, cx: &App) -> ListItem {
+fn row(index: usize, entry: &TreeEntry, selected: bool, focused: bool, cx: &App) -> ListItem {
     let name = entry.item().label.clone();
     let loading = entry.item().id.starts_with(LOADING);
     let chevron = if entry.is_expanded() {
@@ -281,15 +281,16 @@ fn row(index: usize, entry: &TreeEntry, focused: bool, cx: &App) -> ListItem {
     } else {
         IconName::ChevronRight
     };
+    let indent = px(8. + 16. * entry.depth() as f32);
     ListItem::new(index)
         .h(px(28.))
         .py_0()
         .pr_2()
-        .pl(px(8. + 16. * entry.depth() as f32))
+        .pl(indent)
         .text_sm()
         .rounded(cx.theme().radius)
         .border_1()
-        .border_color(if focused {
+        .border_color(if selected && focused {
             cx.theme().ring
         } else {
             cx.theme().transparent
@@ -309,6 +310,18 @@ fn row(index: usize, entry: &TreeEntry, focused: bool, cx: &App) -> ListItem {
                 )
                 .child(div().min_w_0().truncate().child(name.clone())),
         )
+        .when(selected, |this| {
+            this.child(
+                div()
+                    .absolute()
+                    .left(-indent)
+                    .top_1()
+                    .bottom_1()
+                    .w(px(3.))
+                    .rounded_full()
+                    .bg(cx.theme().list_active_border),
+            )
+        })
         .when(name.chars().count() > SHORT_NAME, |this| {
             this.tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
         })

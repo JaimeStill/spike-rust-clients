@@ -3,6 +3,7 @@
 use std::{env, process::ExitCode, time::Duration};
 
 use bakeoff_gpui::{
+    answer::Live,
     app::{self, Bakeoff, Options},
     fixture::Screen,
 };
@@ -23,17 +24,18 @@ fn main() -> ExitCode {
             _ => ThemeMode::Light,
         },
         steady: env::var_os("LOOK_SCREEN").is_some(),
-        hold: env::var("LOOK_HOLD")
-            .ok()
-            .and_then(|seconds| seconds.parse().ok())
-            .map_or(Duration::ZERO, Duration::from_secs),
+        live: Live {
+            hold: Duration::from_secs(number("LOOK_HOLD")),
+            earlier: number("LOOK_EARLIER") as usize,
+            split: env::var_os("LOOK_SPLIT").is_some(),
+        },
     };
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             app::init(&options, cx);
             let window = gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
-                cx.new(|cx| Bakeoff::new(screen, options.hold, window, cx))
+                cx.new(|cx| Bakeoff::new(screen, options.live, window, cx))
             });
             #[cfg(feature = "measure")]
             bakeoff_gpui::measure::start(window, cx);
@@ -41,4 +43,11 @@ fn main() -> ExitCode {
             gpui_kit::TaskExt::detach_and_log_err(window, cx);
         });
     ExitCode::SUCCESS
+}
+
+fn number(name: &str) -> u64 {
+    env::var(name)
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0)
 }

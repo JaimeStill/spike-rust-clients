@@ -16,7 +16,7 @@ use crate::app::Bakeoff;
 const SETTLE: Duration = Duration::from_secs(2);
 const SCROLL_FRAMES: usize = 1001;
 const SCROLL_STEP: Pixels = px(320.);
-const STREAM: Duration = Duration::from_secs(12);
+const STREAM: Duration = Duration::from_secs(20);
 
 /// Runs the named measurement in a window once it opens, and leaves the window open.
 pub fn start(window: Task<Result<(AnyWindowHandle, Entity<Bakeoff>)>>, cx: &mut App) {

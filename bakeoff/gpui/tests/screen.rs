@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use bakeoff_gpui::{
-    app::{self, Bakeoff, Options},
+    answer::Live,
+    app::{self, Bakeoff, Options, Outcome},
     fixture::{self, Region, Screen},
 };
 use gpui_kit::{
@@ -12,17 +13,22 @@ use gpui_kit::{
 };
 
 const HOLD: Duration = Duration::from_secs(5);
+const LIVE: Live = Live {
+    hold: HOLD,
+    earlier: 0,
+    split: false,
+};
 
 fn open(screen: Screen, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Bakeoff>) {
     let options = Options {
         theme: ThemeMode::Light,
         steady: true,
-        hold: HOLD,
+        live: LIVE,
     };
     cx.update(|cx| app::init(&options, cx));
     let mut view = None;
     let window = cx.open_window(size(px(1280.), px(720.)), |window, cx| {
-        let screen = cx.new(|cx| Bakeoff::new(screen, HOLD, window, cx));
+        let screen = cx.new(|cx| Bakeoff::new(screen, LIVE, window, cx));
         view = Some(screen.clone());
         Root::new(screen, window, cx)
     });
@@ -140,6 +146,42 @@ fn the_dialog_keeps_focus_and_gives_it_back(cx: &mut TestAppContext) {
         assert!(window.try_find("create").is_none(), "Escape closed it");
         assert_eq!(window.find("new-context").focused(), Some(true));
     });
+}
+
+#[gpui_kit::test]
+fn space_and_enter_press_the_dialog_button_in_focus(cx: &mut TestAppContext) {
+    let created = || Outcome::Created("Invoices".into());
+    let mut wrong = Vec::new();
+    for (name, tabs, key, expected) in [
+        ("Invoices", 0, "enter", Some(created())),
+        ("Invoices", 1, "space", Some(Outcome::Cancelled)),
+        ("Invoices", 1, "enter", Some(Outcome::Cancelled)),
+        ("Invoices", 2, "space", Some(created())),
+        ("Invoices", 2, "enter", Some(created())),
+        ("Invoices", 3, "space", Some(Outcome::Cancelled)),
+        ("Invoices", 3, "enter", Some(Outcome::Cancelled)),
+        ("", 0, "enter", None),
+        ("", 1, "enter", Some(Outcome::Cancelled)),
+        ("", 2, "enter", Some(Outcome::Cancelled)),
+    ] {
+        let (window, view) = open(Screen::Dialog, cx);
+        drive(window, cx, |window, cx| {
+            window.render_frame(cx);
+            window.input(name, cx);
+            window.render_frame(cx);
+        });
+        for _ in 0..tabs {
+            drive(window, cx, |window, cx| window.press("tab", cx));
+        }
+        drive(window, cx, |window, cx| window.press(key, cx));
+        let outcomes = view.read_with(cx, |view, _| view.outcomes.clone());
+        if outcomes.as_slice() != expected.as_slice() {
+            wrong.push(format!(
+                "{key} after {tabs} tabs, named {name:?}: {outcomes:?}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[gpui_kit::test]

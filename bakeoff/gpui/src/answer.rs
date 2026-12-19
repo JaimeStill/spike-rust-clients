@@ -44,9 +44,21 @@ pub fn init(cx: &mut App) {
     ]);
 }
 
+/// How `live` streams.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Live {
+    /// How long it rests where `streaming` stops.
+    pub hold: Duration,
+    /// How many whole answers stand before the stream.
+    pub earlier: usize,
+    /// Whether each of those is a message of its own, and not the start of the one that streams.
+    pub split: bool,
+}
+
 /// The answer and its text field.
 pub struct Answer {
     screen: Screen,
+    earlier: Vec<Entity<TextViewState>>,
     text: Entity<TextViewState>,
     sent: Vec<SharedString>,
     scroller: Entity<MessageScrollerState>,
@@ -55,24 +67,24 @@ pub struct Answer {
 }
 
 impl Answer {
-    /// Builds the answer a screen shows, and starts its stream if it has one. The stream rests for
-    /// `hold` where `streaming` stops.
-    pub fn new(
-        screen: Screen,
-        hold: Duration,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    /// Builds the answer a screen shows, and starts its stream if it has one,
+    /// as `live` says.
+    pub fn new(screen: Screen, live: Live, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let shown = match screen {
             Screen::Streaming => fixture::ANSWER.chars().take(fixture::STREAMING).collect(),
+            Screen::Live if !live.split => fixture::ANSWER.repeat(live.earlier),
             Screen::Live | Screen::Empty | Screen::Error => String::new(),
             _ => fixture::ANSWER.to_owned(),
         };
         let text = cx.new(|cx| TextViewState::markdown(&shown, cx));
-        let scroller = cx.new(|cx| MessageScrollerState::new(1, cx));
-        cx.observe(&text, |this, _, cx| {
+        let separate = if live.split { live.earlier } else { 0 };
+        let earlier: Vec<_> = (0..separate)
+            .map(|_| cx.new(|cx| TextViewState::markdown(fixture::ANSWER, cx)))
+            .collect();
+        let scroller = cx.new(|cx| MessageScrollerState::new(separate + 1, cx));
+        cx.observe(&text, move |this, _, cx| {
             this.scroller.update(cx, |scroller, cx| {
-                scroller.remeasure_items(0..1, cx);
+                scroller.remeasure_items(separate..separate + 1, cx);
             });
         })
         .detach();
@@ -96,12 +108,13 @@ impl Answer {
         .detach();
 
         let stream = if screen == Screen::Live {
-            cx.spawn(async move |this, cx| stream(this, hold, cx).await)
+            cx.spawn(async move |this, cx| stream(this, live.hold, cx).await)
         } else {
             Task::ready(())
         };
         Self {
             screen,
+            earlier,
             text,
             sent: Vec::new(),
             scroller,
@@ -141,14 +154,18 @@ impl Answer {
     }
 
     fn messages(&self, cx: &mut Context<Self>) -> AnyElement {
-        let text = self.text.clone();
+        let mut texts = self.earlier.clone();
+        texts.push(self.text.clone());
         let sent = self.sent.clone();
         MessageScroller::new(
             "messages",
             self.scroller.clone(),
-            move |index, _, cx| match index.checked_sub(1).and_then(|index| sent.get(index)) {
-                Some(message) => question(message.clone(), cx),
-                None => TextView::new(&text)
+            move |index, _, cx| match texts.get(index) {
+                None => match sent.get(index - texts.len()) {
+                    Some(message) => question(message.clone(), cx),
+                    None => div().into_any_element(),
+                },
+                Some(text) => TextView::new(text)
                     .text_sm()
                     .style(TextViewStyle::default().table_head(
                         StyleRefinement::default().text_color(cx.theme().muted_foreground),
