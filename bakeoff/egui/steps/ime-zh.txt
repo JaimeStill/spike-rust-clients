@@ -1,0 +1,10 @@
+click 900 640
+text nihao
+shot composing
+key space
+shot committed
+text zhongguo
+key Return
+shot enter-while-composing
+key Return
+shot sent

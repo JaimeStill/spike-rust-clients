@@ -1,0 +1,22 @@
+key Tab
+shot button-focus
+key Return
+shot opened
+text Contracts
+key Tab
+shot tab1
+key Tab
+shot tab2
+key Tab
+shot tab3
+key shift+Tab
+shot back
+key Escape
+shot closed
+key space
+shot space
+key Tab Tab Return
+shot after-create
+key Tab
+key space
+shot theme-by-space

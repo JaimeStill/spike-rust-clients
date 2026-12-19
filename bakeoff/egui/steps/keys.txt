@@ -1,0 +1,31 @@
+key Tab Tab Tab
+shot tree-focus
+key Down Right
+wait 0.1
+wait 0.6
+shot opened
+key Right Right
+wait 0.6
+key End
+shot end
+key Home
+shot home
+key Down Down Down Return
+shot entered
+key Left
+key Left
+shot left
+key Tab
+key Down Down
+shot list-focus
+key Next
+shot page
+key End
+shot list-end
+key Prior
+key Home
+shot list-home
+key Tab
+shot link-or-field
+key Tab
+shot next

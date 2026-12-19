@@ -81,6 +81,11 @@ stream held for five seconds to leave startup out:
 | 50 | 11.4 to 11.9 ms | 224 to 225 MiB | 2.3 to 2.4 ms | 176 MiB |
 | 200 | 104.5 to 117.4 ms | 385 to 387 MiB | 2.5 to 2.6 ms | 202 MiB |
 
+This isn't measured quite as egui's is. The processor time leaves startup out but the frame count keeps
+it, so these figures may be up to a tenth low. For 200 copies in one message it's the reverse: the stream
+outlasts the frame count, so read that figure as an upper bound. GPUI also draws one piece of text a
+frame and falls behind a fast stream, where egui keeps to the clock.
+
 The cost follows the length of the message that streams, not of the conversation. An answer of 50
 copies, some 58,000 characters, takes most of a 60Hz frame, and one of 200 drops to 16 frames a second.
 `LOOK_EARLIER` sets the number and `LOOK_SPLIT` makes them separate.

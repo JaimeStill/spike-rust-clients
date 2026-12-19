@@ -18,6 +18,14 @@
 #
 # Targets for this machine only go in .agent/look-targets.sh, in the same form.
 
+target egui \
+  'cd bakeoff/egui && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release -j 8' \
+  'exec bakeoff/egui/target/release/bakeoff-egui'
+
+target egui-as-shipped \
+  'cd bakeoff/egui && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release --example as-shipped -j 8' \
+  'exec bakeoff/egui/target/release/examples/as-shipped'
+
 target gpui \
   'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build -j 8 --release --locked --manifest-path bakeoff/gpui/Cargo.toml' \
   'bakeoff/gpui/target/release/bakeoff-gpui'
