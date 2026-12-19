@@ -1,5 +1,7 @@
 //! What any text engine must do for the components.
 
+use imaging::Painter;
+use imaging::record::{Command, Draw, Scene};
 use kurbo::Point;
 use own_text::{Editor, Fonts, Ink, Paragraph, Step, Style};
 
@@ -135,4 +137,42 @@ fn presses_select_a_letter_s_place_a_word_and_a_line() {
     assert_eq!(editor.selected().map(str::trim), Some("two"));
     editor.press(&mut fonts, point, 3, false);
     assert_eq!(editor.selected().map(str::trim), Some("one two"));
+}
+
+/// How many of the painted glyphs stand for a letter that the font lacks.
+fn missing(paint: impl FnOnce(&mut Painter<'_, Scene>)) -> usize {
+    let mut scene = Scene::new();
+    paint(&mut Painter::new(&mut scene));
+    let mut missing = 0;
+    for command in scene.commands() {
+        if let Command::Draw(id) = command
+            && let Draw::GlyphRun(run) = scene.draw_op(*id)
+        {
+            missing += run.glyphs.iter().filter(|glyph| glyph.id == 0).count();
+        }
+    }
+    missing
+}
+
+#[test]
+fn a_tab_is_a_wide_gap_and_never_a_box() {
+    let text = "Carrier\t7 years\n\tindented";
+    let color = |_| peniko::Color::BLACK;
+    let read = paragraph(text);
+    let line = &read.lines()[0];
+    let gap = line.clusters.iter().find(|(range, _)| range.start == 7);
+    assert!(gap.is_some_and(|(_, rect)| rect.width() > 12.0));
+    assert_eq!(
+        missing(|painter| read.paint(painter, Point::ZERO, &color)),
+        0
+    );
+
+    let mut fonts = fonts();
+    let mut editor = Editor::new(&mut fonts, text, &STYLE);
+    editor.wrap(&mut fonts, 400.0);
+    assert_eq!(
+        missing(|painter| editor.paint(painter, Point::ZERO, &color)),
+        0
+    );
+    assert_eq!(editor.text(), text);
 }

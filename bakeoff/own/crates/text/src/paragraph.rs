@@ -101,7 +101,7 @@ impl Paragraph {
         origin: Point,
         color: &dyn Fn(Ink) -> Color,
     ) {
-        draw::paint(&self.layout, painter, origin, color);
+        draw::paint(&self.layout, painter, origin, color, &[]);
     }
 }
 

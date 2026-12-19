@@ -75,6 +75,14 @@ impl Fonts {
         base: &Style,
         spans: &[(Range<usize>, Style)],
     ) -> Layout<Ink> {
+        // The shaper draws a tab as a missing glyph, and has no tab stops. A wide space, with as many
+        // bytes, stands in for it.
+        let tabs: Vec<_> = text.match_indices('\t').map(|(at, _)| at..at + 1).collect();
+        let wider = match base.face {
+            Face::Text => base.size,
+            Face::Code => base.size * 1.8,
+        };
+        let text = &text.replace('\t', " ");
         let base = self.properties(base);
         let spans: Vec<_> = spans
             .iter()
@@ -93,6 +101,9 @@ impl Fonts {
                     builder.push(property, range.clone());
                 }
             }
+        }
+        for tab in tabs {
+            builder.push(StyleProperty::LetterSpacing(wider), tab);
         }
         builder.build(text)
     }

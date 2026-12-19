@@ -214,7 +214,20 @@ impl Editor {
         color: &dyn Fn(Ink) -> Color,
     ) {
         if let Some(layout) = self.editor.try_layout() {
-            draw::paint(layout, painter, origin, color);
+            draw::paint(layout, painter, origin, color, &self.tabs());
         }
+    }
+
+    /// Where its tabs are. The shaper gives a tab a glyph, the one that stands for a missing letter.
+    fn tabs(&self) -> Vec<Rect> {
+        if !self.shown().contains('\t') {
+            return Vec::new();
+        }
+        let lines = self.lines().into_iter();
+        lines
+            .flat_map(|line| line.clusters)
+            .filter(|(range, _)| self.shown().get(range.clone()) == Some("\t"))
+            .map(|(_, rect)| rect)
+            .collect()
     }
 }

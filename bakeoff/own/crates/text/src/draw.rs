@@ -8,17 +8,18 @@ use parley::{Affinity, Cursor, GlyphRun, Layout, PositionedLayoutItem, Selection
 use peniko::{Color, Fill};
 use std::ops::Range;
 
-/// Paints a layout with its top left corner at `origin`.
+/// Paints a layout with its top left corner at `origin`, but for the glyphs that start at `blanks`.
 pub fn paint<S: PaintSink + ?Sized>(
     layout: &Layout<Ink>,
     painter: &mut Painter<'_, S>,
     origin: Point,
     color: &dyn Fn(Ink) -> Color,
+    blanks: &[Rect],
 ) {
     for line in layout.lines() {
         for item in line.items() {
             if let PositionedLayoutItem::GlyphRun(run) = item {
-                paint_run(&run, painter, origin.to_vec2(), color);
+                paint_run(&run, painter, origin.to_vec2(), color, blanks);
             }
         }
     }
@@ -29,7 +30,14 @@ fn paint_run<S: PaintSink + ?Sized>(
     painter: &mut Painter<'_, S>,
     origin: Vec2,
     color: &dyn Fn(Ink) -> Color,
+    blanks: &[Rect],
 ) {
+    let is_blank = |x: f32, y: f32| {
+        blanks.iter().any(|blank| {
+            let (x, y) = (f64::from(x), f64::from(y));
+            (blank.x0 - x).abs() < 0.5 && (blank.y0..blank.y1).contains(&y)
+        })
+    };
     let (run, style) = (glyphs.run(), glyphs.style());
     let color = color(style.brush);
     let start = f64::from(glyphs.offset());
@@ -63,11 +71,14 @@ fn paint_run<S: PaintSink + ?Sized>(
         .normalized_coords(&coordinates)
         .draw(
             &peniko::Style::Fill(Fill::NonZero),
-            glyphs.positioned_glyphs().map(|glyph| Glyph {
-                id: glyph.id,
-                x: glyph.x,
-                y: glyph.y,
-            }),
+            glyphs
+                .positioned_glyphs()
+                .filter(|glyph| !is_blank(glyph.x, glyph.y))
+                .map(|glyph| Glyph {
+                    id: glyph.id,
+                    x: glyph.x,
+                    y: glyph.y,
+                }),
         );
 }
 
