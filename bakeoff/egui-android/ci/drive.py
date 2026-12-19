@@ -1,0 +1,326 @@
+"""Drives the sample on an emulator with real input, and keeps what it shows: drive.py OUT
+
+Each step is tried on its own, so one that fails doesn't hide the rest. See ../README.md
+"""
+
+import re
+import subprocess
+import sys
+import time
+import traceback
+import xml.etree.ElementTree as ElementTree
+from pathlib import Path
+
+OUT = Path(sys.argv[1])
+APP = "dev.bakeoff.egui"
+ACTIVITY = f"{APP}/com.google.androidgamesdk.GameActivity"
+GBOARD = "com.google.android.inputmethod.latin"
+TEST_IME = "dev.bakeoff.ime/.TestIme"
+mode = ""
+
+
+def adb(*words, check=False):
+    done = subprocess.run(["adb", *words], capture_output=True, timeout=90, check=check)
+    return done.stdout.decode(errors="replace") + done.stderr.decode(errors="replace")
+
+
+def shell(line):
+    return adb("shell", line).strip()
+
+
+def note(*words):
+    line = " ".join(str(word) for word in words)
+    print(f"[{mode}] {line}", flush=True)
+    with open(OUT / "notes.txt", "a", encoding="utf-8") as notes:
+        notes.write(f"[{mode}] {line}\n")
+
+
+def shot(name):
+    picture = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60)
+    (OUT / f"{mode}-{name}.png").write_bytes(picture.stdout)
+
+
+def nodes(keep=None):
+    """What every window shows, from its accessibility tree: the text, the package, and the box."""
+    said = shell("rm -f /sdcard/tree.xml; uiautomator dump --windows /sdcard/tree.xml")
+    tree = adb("exec-out", "cat", "/sdcard/tree.xml")
+    if keep:
+        (OUT / f"{mode}-{keep}.xml").write_text(tree, encoding="utf-8")
+    try:
+        root = ElementTree.fromstring(tree)
+    except ElementTree.ParseError:
+        note("no tree:", said[:200])
+        return []
+    found = []
+    for node in root.iter("node"):
+        box = [int(n) for n in re.findall(r"-?\d+", node.get("bounds", ""))]
+        if len(box) == 4:
+            found.append((node.get("text") or "", node.get("content-desc") or "", node.get("package"),
+                          node.get("class"), box))
+    return found
+
+
+def find(label, package=APP):
+    for text, described, owner, _, box in nodes():
+        if owner == package and label in (text, described):
+            return (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+    raise LookupError(f"nothing is called {label!r}")
+
+
+def field():
+    """The message field's text and box."""
+    for text, _, owner, kind, box in nodes():
+        if owner == APP and kind == "android.widget.EditText":
+            return text, box
+    raise LookupError("no text field")
+
+
+def tap(where, wait=1.0):
+    x, y = find(where) if isinstance(where, str) else where
+    shell(f"input tap {x} {y}")
+    time.sleep(wait)
+
+
+def tap_field(wait=3.0):
+    _, box = field()
+    tap(((box[0] + box[2]) // 2, (box[1] + box[3]) // 2), wait)
+
+
+def keyboard():
+    said = shell("dumpsys input_method | grep -m3 -E 'mInputShown|mImeWindowVis|mCurMethodId'")
+    frame = shell("dumpsys window InputMethod | grep -m1 -E 'mGivenContentInsets|touchable region|frame='")
+    return re.sub(r"\s+", " ", f"{said} {frame}")
+
+
+def expect(what, value, wanted):
+    note("PASS" if value == wanted else "FAIL", f"{what}: {value!r}", "" if value == wanted else f"wanted {wanted!r}")
+
+
+def launch(screen="", shell_on=False, theme="light"):
+    shell(f"am force-stop {APP}")
+    shell(f"setprop debug.bakeoff.screen '{screen}'")
+    shell(f"setprop debug.bakeoff.theme '{theme}'")
+    shell(f"setprop debug.bakeoff.shell {int(shell_on)}")
+    note("launch:", re.sub(r"\s+", " ", shell(f"am start -W -n {ACTIVITY}")))
+    time.sleep(3)
+
+
+def pid():
+    return shell(f"pidof {APP}")
+
+
+def top():
+    return shell("dumpsys activity activities | grep -m1 -E 'topResumedActivity|ResumedActivity'")
+
+
+def rotate(quarter):
+    shell("settings put system accelerometer_rotation 0")
+    shell(f"settings put system user_rotation {quarter}")
+    time.sleep(3)
+
+
+def use(ime):
+    if ime == GBOARD:
+        ime = next(line for line in shell("ime list -a -s").splitlines() if line.startswith(GBOARD))
+    shell(f"ime enable {ime}")
+    note(shell(f"ime set {ime}"))
+    time.sleep(2)
+
+
+def ime(op, text=None, a=0, b=0, wait=0.7):
+    words = f"am broadcast -a dev.bakeoff.ime.DO --es op {op} --ei a {a} --ei b {b}"
+    if text is not None:
+        words += f" --es text '{text}'"
+    shell(words)
+    time.sleep(wait)
+
+
+def type_keys(letters):
+    """Taps the keys of Gboard itself."""
+    keys = {}
+    for text, described, owner, _, box in nodes("gboard"):
+        if owner == GBOARD:
+            keys[(described or text).lower()] = ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2)
+    if not keys:
+        note("Gboard shows no keys")
+    for letter in letters:
+        name = {" ": "space", "\b": "delete"}.get(letter, letter)
+        if name not in keys:
+            note(f"no key {name!r} among", sorted(keys))
+            return
+        tap(keys[name], 0.25)
+    time.sleep(1)
+
+
+def step(work):
+    note("---", work.__name__)
+    try:
+        work()
+    except Exception:  # a failed step is a finding
+        note("ERROR", traceback.format_exc(limit=3))
+        shot(f"{work.__name__}-error")
+
+
+# Steps
+
+
+def opens():
+    launch(shell_on=mode == "shell")
+    shot("tree")
+    nodes("tree")
+    note(shell("logcat -d -s bakeoff | grep adapter"))
+
+
+def touch():
+    tap("Context 1")
+    shot("tree-opened")
+    tap("Documents")
+    shot("list")
+    shell("input swipe 540 1600 540 1000 900")
+    time.sleep(1)
+    shot("list-dragged")
+    shell("input swipe 540 1700 540 700 80")
+    shot("list-flung")
+    time.sleep(3)
+    shot("list-flung-rest")
+    tap("Answer")
+    shot("answer")
+    shell("input swipe 400 700 400 700 1500")
+    time.sleep(1)
+    shot("answer-long-press")
+    shell("input swipe 200 700 900 700 900")
+    time.sleep(1)
+    shot("answer-dragged-sideways")
+    shell("input swipe 500 1300 500 700 900")
+    time.sleep(1)
+    shot("answer-dragged-up")
+
+
+def opens_keyboard():
+    use(GBOARD)
+    launch("answer", mode == "shell")
+    tap_field()
+    shot("keyboard")
+    note(keyboard())
+    note("field", field())
+
+
+def closes_keyboard():
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(2)
+    shot("keyboard-closed")
+    note(keyboard())
+    tap_field()
+    shot("keyboard-again")
+    note(keyboard())
+
+
+def input_text():
+    shell("input text hello")
+    time.sleep(1)
+    expect("adb input text, keyboard open", field()[0], "hello")
+    shot("input-text")
+
+
+def gboard_keys():
+    launch("answer", mode == "shell")
+    tap_field()
+    type_keys("hi")
+    expect("Gboard keys h, i", field()[0].lower(), "hi")
+    shot("gboard-hi")
+
+
+def rotates():
+    rotate(1)
+    shot("rotated")
+    note("pid", pid())
+    rotate(0)
+    shot("rotated-back")
+    expect("field after rotating", field()[0].lower(), "hi")
+
+
+def background():
+    before = pid()
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    shell(f"am start -n {ACTIVITY}")
+    time.sleep(3)
+    shot("foreground")
+    expect("same process after the background", pid(), before)
+
+
+def back_button():
+    launch("main", mode == "shell")
+    before = pid()
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(2)
+    shot("back")
+    note("after back:", top(), "pid", pid(), "was", before)
+    note(shell(f"am start -W -n {ACTIVITY}"))
+    time.sleep(4)
+    shot("back-reopened")
+    note("reopened:", top(), "pid", pid())
+
+
+def everything():
+    for work in [opens, touch, opens_keyboard, closes_keyboard, input_text, gboard_keys, rotates,
+                 background, back_button]:
+        step(work)
+
+
+def composes():
+    use(TEST_IME)
+    launch("answer", mode == "shell")
+    tap_field()
+    shot("test-ime")
+    for text in ["n", "ni", "ni hao"]:
+        ime("compose", text)
+    shot("composing")
+    expect("composing", field()[0], "ni hao")
+    ime("commit", "你好")
+    expect("committed Chinese", field()[0], "你好")
+    for text in ["に", "にほ", "にほん", "日本"]:
+        ime("compose", text)
+    ime("commit", "日本")
+    ime("commit", "é")
+    ime("commit", "👍")
+    expect("then Japanese, an accent, an emoji", field()[0], "你好日本é👍")
+    shot("committed")
+    ime("delete", a=2)
+    expect("the emoji deleted", field()[0], "你好日本é")
+    ime("commit", " ")
+    for text in ["t", "te", "teh"]:
+        ime("compose", text)
+    ime("commit", "the ")
+    expect("autocorrected", field()[0], "你好日本é the ")
+    ime("region", a=6, b=9)
+    expect("a word taken back into composing", field()[0], "你好日本é the ")
+    ime("compose", "then")
+    expect("and changed", field()[0], "你好日本é then ")
+    ime("finish")
+    shot("edited")
+    ime("select", a=2, b=2)
+    ime("commit", "!")
+    expect("the cursor moved by the keyboard", field()[0], "你好!日本é then ")
+    ime("commit", "\n")
+    time.sleep(1)
+    expect("Enter sends, and empties the field", field()[0], "")
+    ime("commit", "next")
+    expect("the keyboard forgot the sent text", field()[0], "next")
+    shot("sent")
+
+
+def finish():
+    (OUT / f"{mode}-logcat.txt").write_text(adb("logcat", "-d", "-v", "time"), encoding="utf-8")
+    adb("logcat", "-c")
+
+
+shell("cmd overlay enable com.android.internal.display.cutout.emulation.tall")
+shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
+shell("settings put secure show_ime_with_hard_keyboard 1")
+time.sleep(3)
+adb("logcat", "-G", "16M")
+for mode in ["plain", "shell"]:
+    everything()
+    step(composes)
+    finish()

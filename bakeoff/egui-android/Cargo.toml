@@ -1,0 +1,42 @@
+# The egui sample on Android. See README.md
+[workspace]
+
+[package]
+name = "bakeoff-egui-android"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = { version = "0.15.1", default-features = false }
+android_system_properties = "0.1.7"
+bakeoff-egui = { path = "../egui" }
+eframe = { version = "0.38.1", default-features = false, features = [
+  "accesskit",
+  "android-game-activity",
+  "wgpu",
+] }
+log = "0.4.35"
+winit = { version = "0.30.13", default-features = false }
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_code = "deny"
+
+[lints.clippy]
+allow_attributes_without_reason = "deny"
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+overflow-checks = true
