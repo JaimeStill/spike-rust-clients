@@ -31,6 +31,12 @@ impl Gpu {
             let adapter = wgpu::util::initialize_adapter_from_env_or_default(instance, surface)
                 .await
                 .map_err(|fault| DrawError::NoAdapter(fault.to_string()))?;
+            let info = adapter.get_info();
+            if crashes_vello(&info) {
+                let (name, driver) = (info.name, info.driver);
+                let why = format!("{name} {driver} crashes on Vello's shaders");
+                return Err(DrawError::NoAdapter(why));
+            }
             let (device, queue) = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     required_features: adapter.features() & wgpu::Features::CLEAR_TEXTURE,
@@ -45,4 +51,14 @@ impl Gpu {
             })
         })
     }
+}
+
+/// Whether this is the software adapter of Windows 11 24H2 and Server 2025. It ends the whole process
+/// with an access violation while it compiles one of Vello's shaders, which no program can catch. Older
+/// ones draw, and so does the one Microsoft publishes apart from Windows:
+/// <https://github.com/cuelight-org/cuelight/issues/23>.
+fn crashes_vello(info: &wgpu::AdapterInfo) -> bool {
+    info.backend == wgpu::Backend::Dx12
+        && info.device_type == wgpu::DeviceType::Cpu
+        && info.driver.starts_with("10.0.26100.")
 }
