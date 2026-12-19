@@ -415,3 +415,33 @@ fn earlier_copies_stand_before_the_answer_and_skipping_hides_them_from_the_tree(
         );
     }
 }
+
+#[test]
+fn the_enter_that_accepts_composed_text_does_nothing_more() {
+    for modifiers in [Modifiers::NONE, Modifiers::SHIFT] {
+        let mut harness = open(Screen::Main);
+        harness.get_by_label("Message").focus();
+        harness.run();
+        harness.event(Event::Ime(egui::ImeEvent::Preedit {
+            text: "요".to_owned(),
+            active_range_chars: None,
+        }));
+        harness.run();
+        let enter = |pressed| Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        let accepted = Event::Ime(egui::ImeEvent::Commit("요".to_owned()));
+        let together = [accepted, enter(true), enter(false)];
+        harness.input_mut().events.extend(together);
+        harness.run();
+        assert_eq!(harness.state().sent(), None, "{modifiers:?}");
+        type_text(&mut harness, "x");
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(harness.state().sent(), Some("요x"), "{modifiers:?}");
+    }
+}

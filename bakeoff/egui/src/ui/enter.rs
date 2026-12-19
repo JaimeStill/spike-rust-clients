@@ -9,7 +9,8 @@ pub struct Enter {
 }
 
 impl Enter {
-    /// Whether Enter was pressed as a command. Call it every frame, to follow the input method.
+    /// Whether Enter was pressed as a command. Call it every frame, to follow the input method,
+    /// and before the text field is drawn: an Enter that accepts composed text is taken from it.
     pub fn pressed(&mut self, ui: &Ui) -> bool {
         let mut was_composing = self.composing;
         let mut pressed = false;
@@ -31,6 +32,20 @@ impl Enter {
                 was_composing |= self.composing;
             }
         });
+        if was_composing {
+            ui.input_mut(|input| input.events.retain(|event| !presses_enter(event)));
+        }
         pressed && !was_composing
     }
+}
+
+fn presses_enter(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Key {
+            key: Key::Enter,
+            pressed: true,
+            ..
+        }
+    )
 }
