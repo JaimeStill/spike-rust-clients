@@ -11,8 +11,8 @@ reader or input method, or on macOS or Windows.
 |---|---|---|---|---|---|---|
 | GPUI, gpui-component | **Fails** `deny.toml`: three MPL-2.0 crates ([A2](questions.md)) | Pass | Pass, source | Pass, source | Pass, source | Yes |
 | Makepad | Pass, if its git source is allowed | Source only; drew wrongly here | Source only | Partial, source | Pass, source | Yes |
-| Xilem/Masonry | | | | | | Running |
-| Dioxus Native (Blitz) | | | | | | Running |
+| Xilem/Masonry | Pass | Linux ran; others by CI | Pass, source | Partial: one widget at a time | Partial: no dialog or focus trap | Yes |
+| Dioxus Native (Blitz) | **Fails** `deny.toml`: 14 MPL-2.0 crates | Linux ran; others by CI | **Partial:** actions do nothing | Pass, source | Partial: no focus trap | Yes |
 | egui | | | | | | Running |
 | Iced | | | | | | Running |
 | Freya | | | | | | Running |
@@ -65,5 +65,51 @@ May 2025.
   added lines.
 - **Tests (source):** a harness that drives the app through its accessibility tree.
 - **Components:** virtual list, trees, streaming Markdown, dialogs, images, PDF, video, and audio: the
-  widest set of the two.
+  widest set screened so far.
 - **Cost to replace:** the highest of the two: its own script language, compiler, and platform layer.
+
+## Xilem with Masonry
+
+`xilem` 0.5.0 from crates.io (2026-12-03). Source read at `1d3c281` (2026-12-15).
+
+- **Licenses (ran, lead):** `cargo deny --locked --all-features check` passes as `deny.toml` stands.
+- **Desktops:** a small window drew correctly in headless `sway` (ran, lead saw the capture). CI
+  checks and tests on all three systems (source). Whether that window used a GPU wasn't determined.
+- **Accessibility (source):** AccessKit, always on, with roles on nearly every widget. No dialog role
+  for a window yet.
+- **Input and selection (source):** `winit`'s `text-input-v3`, with preedit and a candidate area.
+  Read-only text can be selected within one widget; nothing shows selection across several, which a
+  Markdown answer needs. Its documentation says copying isn't implemented, but the code copies on
+  Ctrl+C (lead, source). An open issue says the clipboard fails on Wayland without XWayland.
+- **Focus and theming (source):** Tab order and programmatic focus. No modal dialog or focus trap
+  exists (lead searched). Default properties set the theme; switching it at run time is untested.
+- **Mobile:** CI checks Android, with a crash reported in an example. No iOS.
+- **Size (ran):** 26.7 MB release binary, 19.5 MB stripped; 422 MB peak resident, unexplained.
+- **Health:** 323 crates. Releases come 5 to 14 months apart and break the API. Pre-1.0, and calls
+  itself experimental.
+- **Tests (source):** a harness with simulated input, accessibility, and CPU-rendered snapshots.
+- **Components:** virtual list, scrolling, images. No Markdown, tree, dialog, PDF, audio, or video.
+
+## Dioxus Native (Blitz)
+
+`dioxus-native` 0.8.0-alpha.4 (2026-11-27) and 0.7.10, the stable release. Source read at Blitz
+`f206288` (2026-12-18).
+
+- **Licenses (ran, lead):** `deny.toml` rejects 14 crates in 0.8.0-alpha.4, all MPL-2.0: Stylo, the
+  CSS engine, and its relatives. The scout counted 15 in 0.7.10. They ship in the app and can't be
+  switched off.
+- **Desktops:** a small window drew in headless `sway` on the CPU renderer, with no GPU workaround
+  (ran, lead saw the capture). CI covers all three systems (source).
+- **Accessibility (source):** an AccessKit tree from HTML roles, on by default. A screen reader's
+  action requests are dropped: the handler is a `TODO` (lead). An open issue says buttons and links
+  get no name from their text.
+- **Input and selection (source):** preedit and commit, and selection of read-only text across
+  elements.
+- **Focus and theming (source):** Tab order, and themes in CSS. No modal `<dialog>` or focus trap. An
+  open issue says Enter and Space activate nothing.
+- **Mobile (source):** CI builds Android and iOS.
+- **Size (ran):** 33.9 MB release binary, 24.4 MB stripped; 39 MB peak resident on the CPU renderer.
+- **Health:** 485 crates. Very active, with a company behind it. 0.8 is an alpha.
+- **Tests (source):** a test harness and offscreen rendering.
+- **Components:** what HTML and CSS give, static Markdown, and images. No virtual list, tree, dialog,
+  PDF, audio, or video.

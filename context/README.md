@@ -3,8 +3,8 @@
 **Milestone:** M1, the UI framework ([milestones](milestones.md)).
 
 **Next action:** finish the screen in [frameworks](frameworks.md), on the branch
-`m1-framework-screen`. GPUI and Makepad are recorded. Scouts are running for Xilem and Dioxus Native,
-and for egui, Iced, and Freya; if their results aren't there, run those scouts again.
+`m1-framework-screen`. Four are recorded. A scout is running for egui, Iced, and Freya; if its results
+aren't there, run it again.
 
 **After that:** build the `look` harness, then the sample in the best two or three. `bakeoff/`,
 `mise run look`, and decision 0002 don't exist until M1 makes them.

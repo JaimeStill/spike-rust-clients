@@ -7,6 +7,9 @@ Newest first. Failures and dead ends stay in.
 - Started M1. Screened GPUI and Makepad ([frameworks](frameworks.md)). GPUI has the strongest
   features so far but fails the license gate on three MPL-2.0 crates, now question A2. Makepad drew
   with a third of its window black in headless `sway`.
+- Screened Xilem and Dioxus Native. Xilem passes the license gate but has no dialog, Markdown, or
+  tree. Dioxus Native fails it on 14 MPL-2.0 crates and drops a screen reader's actions. The scout's
+  summary said neither passed the license gate; its own table and a second run say Xilem does.
 - wgpu apps draw in headless `sway` here only with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no
   software Vulkan driver is installed. The `look` harness will need that.
 - Planned with Jaime: scope, licenses, test data, platforms
