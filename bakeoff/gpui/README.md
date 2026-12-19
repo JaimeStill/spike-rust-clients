@@ -22,7 +22,7 @@ Taken on one laptop, on 2026-12-19, with the toolchain `mise.toml` pins.
 
 | Measure | Value | Command |
 |---|---|---|
-| Release binary, stripped | 54,366,312 bytes | `stat -c %s target/release/bakeoff-gpui` |
+| Release binary, stripped, with the SQL grammar that highlights code | 54,366,312 bytes | `stat -c %s target/release/bakeoff-gpui` |
 | Clean release build | 3m08s, 17m46s of processor time | `time cargo build --release --locked -j 8`, with `target/` removed |
 | Packages, Linux | 523, this one included | `cargo tree --locked -e normal,build --prefix none --target x86_64-unknown-linux-gnu`, markers removed, `sort -u` |
 | Resident memory, `main` at rest | 265 MiB: 101 private, 157 of mapped files | `VmRSS`, `RssAnon`, and `RssFile` in `/proc/PID/status`, from the host, while `look` held the program |
@@ -71,6 +71,16 @@ or a message each. Median frame work, one run:
 | 50 | 15.1 ms | 11.8 ms | 5.2 ms | 2.7 ms |
 | 200 | 59.5 ms | 57.5 ms | 5.3 ms | 2.5 ms |
 
+Processor time per presented frame, from outside the program, is the figure to set beside egui's. It is
+on the Intel GPU, three runs each, from `bakeoff/gpui/measure.sh /dev/dri/renderD129 lengths`, with the
+stream held for five seconds to leave startup out:
+
+| Answers before | Same message | Memory | A message each | Memory |
+|---|---|---|---|---|
+| 5 | 3.1 to 3.3 ms | 173 MiB | 2.3 to 2.4 ms | 169 MiB |
+| 50 | 11.4 to 11.9 ms | 224 to 225 MiB | 2.3 to 2.4 ms | 176 MiB |
+| 200 | 104.5 to 117.4 ms | 385 to 387 MiB | 2.5 to 2.6 ms | 202 MiB |
+
 The cost follows the length of the message that streams, not of the conversation. An answer of 50
 copies, some 58,000 characters, takes most of a 60Hz frame, and one of 200 drops to 16 frames a second.
 `LOOK_EARLIER` sets the number and `LOOK_SPLIT` makes them separate.
@@ -87,7 +97,7 @@ copies, some 58,000 characters, takes most of a 60Hz frame, and one of 200 drops
 | Answer: selection survives the stream | Works, but one that ends where text is arriving grows | `stream-select`, `select-growing-cell`, test `a_selection_survives_the_stream` |
 | Answer: link | Works by pointer. No key reaches it | `link`, whose log holds `item:carrier`; `tab-order` |
 | Text field | Works | `send`, test `enter_sends_and_shift_enter_breaks_the_line` |
-| Text field: input methods | Works | `ime-pinyin`, `ime-mozc`, `ime-hangul` |
+| Text field: input methods | Partly. With Hangul, the Enter that accepts the text also sends it | `ime-pinyin`, `ime-mozc`, `ime-hangul` |
 | Dialog | Works. A click on the top 34px of the window loses focus | `dialog-mouse`, `dialog-keys`, `dialog-strip`, test `the_dialog_keeps_focus_and_gives_it_back` |
 | Dialog: Enter and Space on each control | Works | `outcome-*`, whose logs say how the dialog closed, test `space_and_enter_press_the_dialog_button_in_focus` |
 | Controls | Works. After the button back to the end is pressed by key, no focus shows until Tab, which goes to the first button | `tab-order`, `theme-button`, `dialog-keys`, `regions`, `jump-by-key` |
@@ -166,6 +176,9 @@ Lines without tests, blanks, or comments: `grep -vcE '^\s*(//|$)' FILE`.
 | `lib.rs` | 9 | | |
 | **Total** | **1,342** | | **140** |
 
+The right column understates what could leave the framework: the stream's timing, the tree's loading,
+and the measuring sums sit in files that name it.
+
 ### What the framework lacked
 
 - **Tree:** no Home, End, or Enter; Left and Right don't move to the parent or first child; Up and Down
@@ -180,11 +193,14 @@ Lines without tests, blanks, or comments: `grep -vcE '^\s*(//|$)' FILE`.
   `DialogAction` answers the pointer but not Space, with no warning. `DialogClose::trigger` is the form
   that works; `DialogAction` has none, so Create dispatches the action itself.
 - **Text field:** Tab types an indent, which traps the keyboard. Rebound to leave the field.
+- **Links in an answer:** no key reaches them, and the sample leaves that open. gpui-component's
+  `TextView` holds one focus for the whole text, and its link handler is for the pointer. Closing it
+  means patching gpui-base or drawing links ourselves, as for the table.
 - **Markdown:** the dark theme's table heading was close to unreadable. Its color is overridden.
 - **Fonts:** GPUI loads a variable font at one weight, so this laptop's default interface font had no
   bold. The sample uses Liberation Sans where it is installed.
 
-Used as they came: streaming Markdown, selection, following the end, the button back to the end,
+Used as they came: streaming Markdown, syntax highlighting, selection, following the end, the button back to the end,
 the text field, the dialog's focus trap, tabs, themes, empty states, and the test harness.
 
 ## Android and iOS

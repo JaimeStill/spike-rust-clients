@@ -47,7 +47,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: bakeoff/${{ matrix.sample }}
-      - if: runner.os == 'Linux'
+      - if: runner.os == 'Linux' && matrix.sample == 'gpui'
         run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libxkbcommon-x11-dev pkg-config
       - run: cargo build --release --locked
       - run: cargo test --release --locked

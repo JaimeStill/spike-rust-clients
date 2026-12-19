@@ -52,6 +52,11 @@ Newest first. Failures and dead ends stay in.
   ready-made ([milestones](milestones.md)). The lead had leaned to GPUI for its Markdown and selection.
   Android counts heavily too, so egui runs on an emulator before the decision. Nothing is decided
   until that and the Iced sample are checked.
+- Jaime restated the goal: the foundation for a native client platform, and the Rust standards under
+  it. Mikoshi is only the subject. The decision now also weighs a client SDK of our own.
+- Sizes, in lines without comments or blanks but with tests kept in `src/`: egui, its renderer, and its
+  shells come to about 72,000, and GPUI with its components and three platforms to about 377,000.
+  Masonry, a toolkit core on the shared libraries, is about 28,500 with its widgets and shell.
 - Wrote one spec and fixture for every sample.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.

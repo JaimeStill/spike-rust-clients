@@ -1,5 +1,9 @@
 # Milestones
 
+**The question the experiment answers:** what should the foundation be for a Rust platform on which we
+build native clients, and what Rust standards should all our development follow, clients or not?
+Mikoshi is the subject because it's complex enough to exercise every answer. It isn't the goal.
+
 Each ends with its records updated, its scratch files removed, and a short notification to Jaime.
 
 ## M0. Bootstrap
@@ -17,7 +21,10 @@ finds are fixed.
 2. **Build one sample in the best two or three,** each in `bakeoff/<name>/`, outside the main
    workspace: a lazy context tree, a 10,000-row list, a streaming Markdown answer with selectable
    text, a text field with an input method, and one modal dialog.
-3. **Decide against the rubric** in `context/decisions/0002`. `architect-reviewer` challenges it
+3. **Weigh rolling our own.** Set the leading framework, with our modules on it, against a client SDK
+   of our own on shared libraries (`winit`, `wgpu`, `parley`, `accesskit`). Say layer by layer what we
+   would own, what each choice costs, and what moving from one to the other later would take.
+4. **Decide against the rubric** in `context/decisions/0002`. `architect-reviewer` challenges it
    before it is final.
 
 | Gate (must pass) | Scored |

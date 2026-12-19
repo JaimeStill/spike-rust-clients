@@ -5,7 +5,8 @@
 **Next action:** finish the Iced sample in `bakeoff/iced/` on `m1-probe-iced`, in the worktree
 `.agent/worktrees/probe-iced`. Have `parity-verifier` use it, and `architect-reviewer` read it.
 
-**Before the decision:** run the egui sample on an Android emulator, in CI: does it open, take touch,
+**Before the decision:** study what our own client SDK would take beside egui with our modules, as step
+3 of M1 says. Then run the egui sample on an Android emulator, in CI: does it open, take touch,
 bring up the on-screen keyboard, and accept text from an input method? egui's own CI only checks that
 Android compiles, and it has open faults with mobile text input.
 
