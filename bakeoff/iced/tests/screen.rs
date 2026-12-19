@@ -1,11 +1,14 @@
 //! The screen, driven by keys and the mouse through Iced's simulator, without a display.
 use bakeoff_iced::model::fixture::ANSWER;
 use bakeoff_iced::ui::app::{App, Message, Screen, Setup};
+use bakeoff_iced::ui::prose::Leaf;
 use bakeoff_iced::ui::transcript::Copy;
+use iced::advanced::widget::{Id, Operation};
 use iced::keyboard::{self, Key, Modifiers, key::Named};
-use iced::{Event, Point, Size, Theme, mouse};
+use iced::{Event, Point, Rectangle, Size, Theme, mouse};
 use iced_test::Simulator;
 use iced_test::simulator::{press_key, release_key};
+use std::any::Any;
 
 /// An app and its window. Each step rebuilds the view, as Iced's runtime does.
 struct Window {
@@ -310,4 +313,79 @@ fn enter_does_nothing_while_composing_or_in_the_press_that_accepts() {
     std::thread::sleep(std::time::Duration::from_millis(60));
     window.press(&[Enter]);
     assert_eq!(window.app.last, "sent: \"b\"");
+}
+
+/// Counts the texts whose highlight and copy disagree on whether anything is selected.
+#[derive(Default)]
+struct Disagree {
+    selected: usize,
+    wrong: usize,
+}
+
+impl Operation for Disagree {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn custom(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Any) {
+        if let Some(leaf) = state.downcast_mut::<Leaf>() {
+            self.selected += usize::from(leaf.copy().is_some());
+            self.wrong += usize::from(leaf.copy().is_some() == leaf.highlights().is_empty());
+        }
+    }
+}
+
+#[test]
+fn any_drag_copies_the_texts_it_highlights_in_either_direction() {
+    let mut window = Window::open(Screen::Main);
+    let mut seed = 7_u32;
+    let mut place = |from: f32, length: f32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        from + (seed >> 16) as f32 / 65_536.0 * length
+    };
+    let mut selected = 0;
+    for _ in 0..300 {
+        let a = Point::new(place(690.0, 560.0), place(82.0, 510.0));
+        let b = Point::new(place(690.0, 560.0), place(82.0, 510.0));
+        // A click far away first, so that a press near the last one isn't a double click.
+        let away = Point::new(if a.x < 970.0 { 1240.0 } else { 692.0 }, 100.0);
+        window.drag(away, away);
+        window.drag(a, b);
+        let copied = window.selection();
+        let mut check = Disagree::default();
+        window.ui.as_mut().unwrap().operate(&mut check);
+        assert_eq!(check.wrong, 0, "{a:?} to {b:?}");
+        selected += check.selected;
+        window.drag(b, a);
+        assert_eq!(window.selection(), copied, "{b:?} to {a:?}");
+    }
+    assert!(selected > 300, "the drags select something: {selected}");
+}
+
+/// `cargo test --release -- --ignored --nocapture`, for README.md.
+#[test]
+#[ignore = "it only prints a time"]
+fn the_time_to_lay_out_a_long_conversation_again() {
+    for copies in [5, 50, 200] {
+        let setup = Setup {
+            copies,
+            ..Setup::new(Screen::Main)
+        };
+        let view = Window::app(setup, &[]).view();
+        let size = Size::new(1280.0, 720.0);
+        let ui = Simulator::<Message>::with_size(iced::Settings::default(), size, view);
+        let start = std::time::Instant::now();
+        let ui = ui.resize(Size::new(1200.0, 720.0));
+        println!(
+            "{copies} copies: {:.1?} to change the width",
+            start.elapsed()
+        );
+        let view = Window::app(setup, &[Message::Theme]).view();
+        let start = std::time::Instant::now();
+        drop(ui.rebuild(view));
+        println!(
+            "{copies} copies: {:.1?} to change the theme",
+            start.elapsed()
+        );
+    }
 }
