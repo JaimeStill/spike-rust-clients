@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 imaging.workspace = true
 imaging_vello.workspace = true
-imaging_wgpu.workspace = true
 peniko.workspace = true
 pollster.workspace = true
 raw-window-handle.workspace = true

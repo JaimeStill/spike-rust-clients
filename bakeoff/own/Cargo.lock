@@ -2144,7 +2144,6 @@ version = "0.1.0"
 dependencies = [
  "imaging",
  "imaging_vello",
- "imaging_wgpu",
  "kurbo",
  "peniko",
  "pollster",
