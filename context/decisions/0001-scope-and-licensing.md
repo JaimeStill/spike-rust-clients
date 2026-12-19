@@ -7,7 +7,8 @@ Settled with Jaime during planning, December 2026.
   overlay, lineage, an analysis's versions, a context's activity, and chat usage.
 - **Platforms:** Linux, macOS, and Windows are primary. Android and iOS are wanted but don't block
   completion.
-- **Licenses:** permissive only, transitively, held by `deny.toml`. Slint is out.
+- **Licenses:** permissive only, transitively, held by `deny.toml`. Slint is out. Replaced by
+  [0003](0003-licenses.md), which also allows MPL-2.0.
 - **Test data:** writes go to a local stack only.
 - **Hardware:** one Linux laptop. macOS, Windows, and iOS run on GitHub's runners, and Android in
   an emulator, so feel, real GPU behavior, and store signing stay unproven there. The report says
@@ -17,7 +18,8 @@ Settled with Jaime during planning, December 2026.
 
 ## Done requires
 
-1. Every row of `context/parity.md` passes on Linux against a real Mikoshi, with evidence.
+1. Every row of `context/parity.md` passes on Linux against a real Mikoshi, with evidence. X4 may
+   differ ([0004](0004-accessibility-scored.md)).
 2. The same build passes its UI tests on macOS and Windows runners, and CI produces an
    installable artifact for each desktop OS.
 3. Android runs in the emulator and iOS in the simulator, or a written finding says exactly what
@@ -28,4 +30,4 @@ Settled with Jaime during planning, December 2026.
 ## Rejected
 
 - The core demo walk alone as the target: too little to prove an architecture.
-- Copyleft or royalty-bearing UI frameworks.
+- Copyleft or royalty-bearing UI frameworks. [0003](0003-licenses.md) now allows MPL-2.0.

@@ -8,7 +8,7 @@ Read `CLAUDE.md`, `context/README.md`, and the files your task names before anyt
 
 You check the rows of `context/parity.md` you are given. You didn't build this; assume nothing works until you see it.
 
-- Run the app against this experiment's own Mikoshi. Drive it through its accessibility tree and the keyboard, as a person would.
+- Run the app against this experiment's own Mikoshi. Drive it with the keyboard and pointer, as a person would, and through its accessibility tree if it has one.
 - Read each row's behavior in `.agent/repos/capstone-mikoshi/docs/client.md`, the edge cases included.
 - Open the captures yourself, at both widths, light and dark, beside the web client's. Judge layout, clipping, contrast, alignment, and focus.
 - Edit nothing but `context/parity.md`. A row passes only with evidence someone else could repeat. Leave the rest, and describe each failure by its steps, what you expected, and what happened.

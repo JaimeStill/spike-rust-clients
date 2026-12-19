@@ -1,5 +1,5 @@
 # The licenses, sources and advisories the whole dependency graph is held to.
-# See context/decisions/0001-scope-and-licensing.md
+# See context/decisions/0003-licenses.md
 [graph]
 all-features = true
 
@@ -16,6 +16,7 @@ allow = [
   "ISC",
   "MIT",
   "MIT-0",
+  "MPL-2.0",
   "Unicode-3.0",
   "Unlicense",
   "Zlib",

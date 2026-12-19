@@ -2,12 +2,12 @@
 
 **Milestone:** M1, the UI framework ([milestones](milestones.md)).
 
-**Next action:** screen the seven frameworks on facts: one `scout` per two or three of them, each
-answering every gate and scored column of the rubric with evidence. Record the results in
-`context/frameworks.md`.
+**Next action:** build the `look` harness (`mise run look`), as M1 in [milestones](milestones.md)
+describes it. wgpu apps may need `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1` in headless `sway`.
 
-**After that:** build the `look` harness, then the sample in the best two or three. `bakeoff/`,
-`mise run look`, and decision 0002 don't exist until M1 makes them.
+**After that:** build the sample in GPUI and egui, and the keyboard probe in Iced, as the
+[shortlist](frameworks.md) describes, in `bakeoff/`. Start the throwaway mobile build in CI.
+Then write decision 0002. None of these exist yet.
 
 **Blockers:** none.
 
@@ -17,11 +17,12 @@ answering every gate and scored column of the rubric with evidence. Record the r
 - The experiment's own Mikoshi runs with `mise run stack:up`; `mise run stack:status` says whether
   it is up now. The stack's gateway keys come from the clone's own fnox setup, which this laptop can
   decrypt, and its `secrets.json` holds only the development stack's passwords.
-- No UI framework is chosen.
+- Seven UI frameworks are screened, two are shortlisted, and Iced awaits a probe. None is chosen.
 
 ## Read next
 
 - [Milestones](milestones.md): what each one does and when it ends.
+- [Frameworks](frameworks.md): the M1 screen, gate by gate.
 - [Parity](parity.md): the features, their status, and evidence.
 - [Decisions](decisions/): what is settled, and why. Start with
   [0001](decisions/0001-scope-and-licensing.md).

@@ -4,6 +4,25 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-19
 
+- Started M1. Screened GPUI and Makepad ([frameworks](frameworks.md)). GPUI has the strongest
+  features so far but fails the license gate on three MPL-2.0 crates, now question A2. Makepad drew
+  with a third of its window black in headless `sway`.
+- Screened Xilem and Dioxus Native. Xilem passes the license gate but has no dialog, Markdown, or
+  tree. Dioxus Native fails it on 14 MPL-2.0 crates and drops a screen reader's actions. The scout's
+  summary said neither passed the license gate; its own table and a second run say Xilem does.
+- Jaime agreed to allow MPL-2.0 for any crate and OFL-1.1 for fonts
+  ([0003](decisions/0003-licenses.md)), which closed question A2. GPUI and Dioxus Native now pass the
+  license gate.
+- Screened egui, Iced, and Freya, which finishes the screen. Shortlisted GPUI and egui. Iced has no
+  accessibility tree. Freya's license rejection was a false alarm: the crate compiles only for
+  fuzzing.
+- Jaime moved accessibility from a gate to a scored column
+  ([0004](decisions/0004-accessibility-scored.md)). Iced came back into consideration.
+- `architect-reviewer` asked for revisions. The lead had said accessibility was all that held Iced
+  back, but its buttons and checkboxes can't take focus at all, so it gets a probe before a sample.
+  The cuts were also judged unevenly, and their reasons are rewritten.
+- wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
+  Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.
 - Planned with Jaime: scope, licenses, test data, platforms
   ([0001](decisions/0001-scope-and-licensing.md)). Wrote a synopsis for general readers, which
   Jaime approved, and got the go-ahead.
