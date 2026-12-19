@@ -22,7 +22,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 
 /// A place in the conversation: the block, the text in it, and the place in that.
-type Spot = (usize, usize, Place);
+type Spot = ((usize, usize), usize, Place);
 
 const LINE: f32 = 40.0;
 
@@ -53,8 +53,47 @@ struct State {
     focused: Flag,
     drag: Option<Drag>,
     click: Option<mouse::Click>,
-    offset: f32,
+    follow: Follow,
     sent: usize,
+}
+
+/// Whether the view stays at the end as the answer grows.
+///
+/// Iced does this by itself only until the first turn of the wheel, even one that moves nothing. It
+/// also ends a turn of the wheel where the end was when it began.
+#[derive(Default)]
+struct Follow {
+    on: bool,
+    offset: f32,
+    end: f32,
+    /// The end that the reader last scrolled towards, and whether the view has moved since.
+    towards: Option<(f32, bool)>,
+}
+
+impl Follow {
+    /// The reader scrolls up or down. The view may take some frames to get there.
+    fn turn(&mut self, up: bool) {
+        if up {
+            self.on = false;
+            self.offset = f32::INFINITY;
+        }
+        self.towards = (!up).then_some((self.end, false));
+    }
+
+    /// Takes in where the view is now.
+    fn at(&mut self, offset: f32, end: f32) -> bool {
+        if offset > self.offset {
+            let goal = self.towards.map_or(self.end, |(goal, _)| goal);
+            self.on |= offset >= goal.min(end) - 1.0;
+            self.towards = self.towards.map(|(goal, _)| (goal, true));
+        } else {
+            self.on &= offset >= self.offset || offset >= end - 1.0;
+            self.towards = self.towards.filter(|(_, moved)| !moved);
+        }
+        self.on |= end <= 0.0;
+        (self.offset, self.end) = (offset, end);
+        self.on
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -127,6 +166,13 @@ impl Widget<Message, Theme, Renderer> for Transcript<'_> {
         };
 
         match event {
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if cursor.is_over(bounds) => {
+                let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) =
+                    delta;
+                if *y != 0.0 {
+                    state.follow.turn(*y > 0.0);
+                }
+            }
             Event::Mouse(mouse::Event::ButtonPressed(button)) => {
                 // A link under the pointer has taken focus by now.
                 let over = cursor.position_over(bounds);
@@ -180,8 +226,12 @@ impl Widget<Message, Theme, Renderer> for Transcript<'_> {
                             shell.write_clipboard(copy.text);
                         }
                         Key::Character("a") if state.focused.0 => {
-                            let last = (usize::MAX, usize::MAX, (usize::MAX, usize::MAX));
-                            content.run(&mut Select::new(((0, 0, (0, 0)), last)));
+                            let last = (
+                                (usize::MAX, usize::MAX),
+                                usize::MAX,
+                                (usize::MAX, usize::MAX),
+                            );
+                            content.run(&mut Select::new((((0, 0), 0, (0, 0)), last)));
                         }
                         _ => return,
                     }
@@ -199,6 +249,11 @@ impl Widget<Message, Theme, Renderer> for Transcript<'_> {
                         Named::End => To::End,
                         _ => return,
                     };
+                    match to {
+                        To::End => state.follow.on = true,
+                        To::By(by) => state.follow.turn(by < 0.0),
+                        _ => state.follow.turn(true),
+                    }
                     content.run(&mut Scroll::new(to));
                 } else {
                     return;
@@ -212,22 +267,19 @@ impl Widget<Message, Theme, Renderer> for Transcript<'_> {
                         + (drag.at.y - bounds.y - bounds.height).max(0.0);
                     if past != 0.0 {
                         let step = (past * 0.3).clamp(-30.0, 30.0);
+                        state.follow.turn(step < 0.0);
                         content.run(&mut Scroll::new(To::By(step)));
                         extend(&mut content, drag);
                         shell.request_redraw();
                     }
                 }
-                // Scrolled to the end, the view stays there: Iced keeps a relative offset as the
-                // content grows, until the reader scrolls up.
                 let mut scroll = Scroll::new(To::Stay);
                 content.run(&mut scroll);
-                if scroll.end <= 0.0
-                    || std::mem::replace(&mut state.sent, self.sent) < self.sent
-                    || (scroll.offset > state.offset && scroll.offset >= scroll.end - 1.0)
-                {
+                state.follow.on |= std::mem::replace(&mut state.sent, self.sent) < self.sent;
+                if state.follow.at(scroll.offset, scroll.end) {
                     content.run(&mut Scroll::new(To::End));
+                    state.follow.offset = scroll.end.max(0.0);
                 }
-                state.offset = scroll.offset;
             }
             _ => {}
         }
@@ -338,20 +390,19 @@ impl Operation for Scroll {
 /// Which text an operation is at.
 #[derive(Default)]
 struct Count {
-    blocks: usize,
+    block: (usize, usize),
     leaves: usize,
 }
 
 impl Count {
-    fn block(&mut self) -> usize {
-        self.blocks += 1;
+    fn block(&mut self, block: &Block) {
+        self.block = block.key;
         self.leaves = 0;
-        self.blocks - 1
     }
 
-    fn leaf(&mut self) -> (usize, usize) {
+    fn leaf(&mut self) -> ((usize, usize), usize) {
         self.leaves += 1;
-        (self.blocks.saturating_sub(1), self.leaves - 1)
+        (self.block, self.leaves - 1)
     }
 }
 
@@ -398,7 +449,7 @@ impl Operation for Hit {
         let bounds = bounds - self.offset;
         let down = away(self.at.y, bounds.y, bounds.height);
         if let Some(block) = state.downcast_mut::<Block>() {
-            self.count.block();
+            self.count.block(block);
             block.skip = down > self.nearest.0;
         } else if let Some(leaf) = state.downcast_mut::<Leaf>() {
             let (block, index) = self.count.leaf();
@@ -446,8 +497,8 @@ impl Operation for Select {
     fn custom(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Any) {
         let (start, end) = self.range;
         if let Some(block) = state.downcast_mut::<Block>() {
-            let at = self.count.block();
-            block.skip = !block.selected && !(start.0..=end.0).contains(&at);
+            self.count.block(block);
+            block.skip = !block.selected && !(start.0..=end.0).contains(&block.key);
         } else if let Some(leaf) = state.downcast_mut::<Leaf>() {
             let at = self.count.leaf();
             let (first, last) = ((start.0, start.1), (end.0, end.1));
@@ -709,6 +760,7 @@ impl Widget<Message, Theme, Renderer> for Blocks<'_> {
             .zip(layout.iter_mut(&mut tree.children))
             .zip(&mut known.blocks)
         {
+            block.key = (part.made.turn, part.made.item);
             block.skip = false;
             operation.custom(None, at.bounds(), block);
             if !block.skip {

@@ -534,8 +534,9 @@ impl App {
             .id("message")
             .on_action(Message::Edit)
             .key_binding(|press| {
+                // Iced asks about every key press, also while something else has focus.
                 let enter = press.key == keyboard::Key::Named(Named::Enter);
-                if enter && press.modifiers.is_empty() {
+                if press.is_focused && enter && press.modifiers.is_empty() {
                     Some(text_editor::Binding::Custom(Message::Send))
                 } else {
                     text_editor::Binding::from_key_press(press)

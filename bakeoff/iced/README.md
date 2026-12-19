@@ -87,28 +87,28 @@ ours wraps or replaces one.
 
 | Names Iced | Lines | Why it exists |
 | --- | --- | --- |
-| `ui/transcript.rs` | 712 | **Missing.** One selection across blocks, scrolling past the edge, copying, and skipping settled blocks |
+| `ui/transcript.rs` | 756 | **Missing.** One selection across blocks, scrolling past the edge, copying, and skipping settled blocks |
 | `ui/app.rs` | 506 | The screen: its state, messages, and views |
 | `ui/prose.rs` | 412 | **Partly missing.** A text whose selection outlives its changes, and whose links take focus |
 | `ui/rows.rs` | 362 | **Missing.** The tree and the list |
-| `ui/scope.rs` | 285 | **Missing.** Tab, the dialog that keeps focus and returns it |
-| `ui/focus.rs` | 263 | **Missing.** Moving focus and scrolling to it, the outline |
+| `ui/scope.rs` | 309 | **Missing.** Tab, the dialog that keeps focus and returns it |
+| `ui/focus.rs` | 264 | **Missing.** Moving focus and scrolling to it, the outline |
 | `ui/theme.rs` | 156 | Colors and styles |
 | `ui/markdown.rs` | 154 | How Markdown is drawn, around Iced's parser |
 | `ui/control.rs` | 150 | **Missing.** Focus, Enter, and Space around any widget |
 | `ui/bench.rs` | 146 | Measuring |
-| `ui/regions.rs` | 140 | **Partly missing.** Regions that keep their state while hidden. Iced's `responsive` would drop it |
-| `ui/field.rs` | 119 | **Partly missing.** The still caret, and Enter while composing |
+| `ui/regions.rs` | 164 | **Partly missing.** Regions that keep their state while hidden. Iced's `responsive` would drop it |
+| `ui/field.rs` | 151 | **Partly missing.** The still caret, and Enter and clicks while composing |
 | `main.rs` | 39 | Starting |
-| Total | 3,444 | |
+| Total | 3,569 | |
 
 | Doesn't name Iced | Lines |
 | --- | --- |
 | `model/` | 212, the tree's and list's state and the fixture |
 | `lib.rs`, `ui/mod.rs` | 14 |
 
-This is two and a half times what the other samples needed. About 2,400 of these lines fill gaps:
-nine `Widget` and nine `Operation` implementations. Much of each widget only passes calls on to the one
+This is two and a half times what the other samples needed. About 2,500 of these lines fill gaps:
+nine `Widget` and ten `Operation` implementations. Much of each widget only passes calls on to the one
 inside it.
 
 ## Behavior
@@ -119,15 +119,16 @@ inside it.
 | Tree: lazy, loading row, every key, one Tab stop | Works, with our widget | `tree`, `tree-loading`, test `the_selection_passes_from_the_loading_row_to_the_first_child` |
 | List: 10,000 rows, every key, selected row in view | Works, with our widget | `list`, `list-end` |
 | Answer: Markdown while it streams | Works, with Iced's parser, layout, and table, and our text | `streaming`, `live` |
-| Answer: follows the end unless scrolled up | Works | `live`; `look live --name stream-scrolled --env HOLD=3000` with its step file |
+| Answer: follows the end unless scrolled up | Works, with our own rule | `live`; `look live --name stream-scrolled --env HOLD=3000` with its step file; test `the_view_follows_the_end_until_the_reader_scrolls_up` |
 | Answer: one drag over the table and code, then copy | Works, with our text and selection | `copy`: the log holds the text, pasted into the field and sent. Test `the_whole_answer_is_copied_as_plain_text` |
 | Answer: drags to a block's very start, upward from a table cell, from blank space, and past the top edge | Works | `edges-a` to `edges-d`, each pasted and sent; test `any_drag_copies_the_texts_it_highlights_in_either_direction`, 300 random drags both ways |
-| Answer: a selection survives streaming, and doesn't grow | Works | `look live --name stream-select --env HOLD=4500` with its step file; test `a_selection_made_while_streaming_stays_as_it_was` |
+| Answer: a selection survives streaming, and doesn't grow | Works | `look live --name stream-select --env HOLD=4500` with its step file; tests `a_selection_made_while_streaming_stays_as_it_was`, `a_drag_in_a_question_keeps_its_start_while_the_answer_above_grows` |
 | Field: lines, Enter, Shift+Enter | Works, on Iced's editor | `send`, test `enter_sends_and_keeps_focus_and_shift_enter_breaks_the_line` |
-| Field: neither key acts while composing | Works in Chinese, Japanese, and Korean, after a fix | `ime-pinyin`, `ime-mozc`, `ime-hangul`, with `--ime` `pinyin`, `mozc`, `hangul`; test `enter_does_nothing_while_composing_or_in_the_press_that_accepts` |
+| Field: neither key acts while composing | Works in Chinese, Japanese, and Korean, after two fixes | `ime-pinyin`, `ime-mozc`, `ime-hangul`, with `--ime` `pinyin`, `mozc`, `hangul`; tests `enter_does_nothing_while_composing_or_in_the_press_that_accepts`, `a_quick_enter_after_accepted_text_sends` |
+| Field: a click elsewhere keeps the text being composed | Works, with our wrapper | `ime-click-hangul`; `look main --name ime-click-pinyin --ime pinyin` with `steps/ime-click.txt`, and the same with `mozc`; test `a_click_elsewhere_keeps_the_text_being_composed` |
 | Field: the caret holds still | Works, with our wrapper | Every capture with a focused field |
-| Dialog: first focus, Tab stays, Escape, focus returns | Works, with our root widget | `dialog`, whose log has each outcome; tests `the_dialog_keeps_focus_and_gives_it_back`, `each_button_in_the_dialog_does_its_own_work_on_enter_and_space` |
-| Controls: Tab, visible focus, Enter, Space; one press acts once | Works, with our wrapper | `tab`, `dialog`, `send`; test `a_held_key_acts_once` |
+| Dialog: first focus, Tab stays, Escape, focus returns | Works, with our root widget | `dialog`, whose log has each outcome; `backdrop`; tests `the_dialog_keeps_focus_and_gives_it_back`, `a_press_on_nothing_leaves_focus_in_the_dialog`, `each_button_in_the_dialog_does_its_own_work_on_enter_and_space` |
+| Controls: Tab, visible focus, Enter, Space; one press acts once | Works, with our wrapper | `tab`, `dialog`, `send`; tests `a_held_key_acts_once`, `enter_elsewhere_leaves_the_draft_alone`, `one_control_has_focus_after_the_window_narrows_and_widens` |
 | Theme by button and by `LOOK_THEME` | Works | `theme`, and every screen in both |
 | Link writes its target | Works by click and Enter | `tab` and `theme`: `item:carrier` in the log; test `the_link_takes_tab_and_enter` |
 
@@ -139,11 +140,37 @@ selection, and the selected row's bar have at least 3:1 against what is behind t
 
 ### What failed at first
 
+We found these ourselves:
+
 - **At 720 only one region showed**, because the breakpoint measured the page without its padding.
 - **Every document's name was cut to `document…`** from 720 to 900. The size column now gives way.
 - **Shift+Enter that accepted Hangul also broke the line.** The input method passes the same press on
-  after its text. An Enter within 40 ms of accepted text is now dropped, which rests on timing.
+  after its text. An Enter within 40 ms of accepted text was dropped, which caused the last fault below.
 - **A selected link was unreadable.** Links now have a color that works on both backgrounds.
+
+An independent check found these seven. Each fix has a test that fails without it. A **trap** is a fault
+that Iced's interface invites, and the next author would likely make again. A **slip** is ours alone.
+
+| Fault | Cause | Fix |
+| --- | --- | --- |
+| Enter anywhere on the page sent the draft | **Trap.** Iced asks `key_binding` about every key press, whoever has focus. Its own default checks `is_focused`, and a replacement must too | It checks |
+| One notch of the wheel down at the end stopped the view following, and so did scrolling up and back past the end | **Trap.** Iced's scrollable follows its end only while its offset is relative. Any turn of the wheel makes it absolute, even one that moves nothing, and ends where the end was when the turn began | `Follow` in `transcript.rs` remembers whether to follow. Only scrolling up stops it, and reaching the end as it was starts it |
+| Clicking away while composing lost the text | **Trap.** The click takes focus at once, the input method sends its text after that, and Iced's fields drop what comes without focus | `field.rs` gives the field the composing text itself, before the click |
+| A drag in a question below a growing answer lost its start | **Slip.** The drag remembered a block by its number | By turn, and place in that turn |
+| Two controls had focus after the window narrowed and widened | **Trap**, partly. Every Iced widget drops its own focus on a press elsewhere, so one that gets no events keeps it. Not sending them was ours | `regions.rs` takes focus from a region as it goes out of sight, and `scope.rs` gives it to a control that shows |
+| Clicking the dialog's backdrop left focus nowhere | **Trap**, partly. The same rule, and Iced knows nothing of dialogs | In a dialog, a press on nothing that takes focus does nothing |
+| A quick Enter after accepted Pinyin or Mozc was lost | **Slip.** The 40 ms covered every input method | See below |
+
+Enter is now dropped only as the next key event, within 40 ms, after text accepted exactly as it was
+composed. Hangul's always is, and Pinyin's usually isn't. With real input methods, an Enter 0 to 120 ms after
+Hangul accepted by Space, and 1 to 80 ms after Pinyin by Space or Mozc by Enter, sends at the first press.
+What is left still rests on timing: an input method that keeps its accepting key to itself, and accepts
+unchanged text, would cost a person's own Enter within 40 ms. One that takes longer than 40 ms to pass
+Hangul's Enter on would send.
+
+The field accepts composing text on a click as it stands on the screen, so Pinyin gives `ni hao` and not
+its characters. If Iced passed an input method's text to the field that asked for it, or let a field hold
+focus until then, the wrapper could go.
 
 ### What is less than it should be
 
@@ -152,6 +179,8 @@ selection, and the selected row's bar have at least 3:1 against what is behind t
 - Code has no syntax highlighting. Iced offers it as a feature, which wasn't tried.
 - The width of a tree's rows cuts long names, and nothing shows the rest. Iced has a tooltip, unused.
 - The focus outline also shows after a click.
+- A region that goes out of sight gives its focus up for good: widening the window again doesn't return it.
+- A cancelled dialog doesn't keep its draft, which was decided.
 - Links take focus, but have no identity: after a link opens a dialog, focus would return to its place
   in the Tab order.
 - A Markdown image would show as Iced draws it, outside our selection.
@@ -214,7 +243,7 @@ Read from the sources of 0.12.1, 0.13.1, 0.14.0, and this head for the probe.
 
 - `Widget` changed a little in 0.13, then in 0.14, and heavily at this head: `layout` returns nothing,
   `children` is gone, and `overlay` returns a list. `Operation` changed at every step.
-- So each release, about one a year, means rewriting the method headers of nine widgets and nine
+- So each release, about one a year, means rewriting the method headers of nine widgets and ten
   operations here, in eight files. The compiler points at each one.
 - What the compiler won't catch is more serious. `transcript.rs` relies on Iced keeping sizes and
   positions in the state tree, and on drawing a widget that was never compared with that tree. That is true at
@@ -232,7 +261,7 @@ check` passes.
 
 ## Tests
 
-`cargo test --locked` runs 14 tests without a display, 13 of them in [tests/screen.rs](tests/screen.rs) through
+`cargo test --locked` runs 21 tests without a display, 20 of them in [tests/screen.rs](tests/screen.rs) through
 Iced's simulator and one on the colors. The simulator can't let go of a view to change the app, so the tests
 replay every message into a new app for each step, and leak it.
 
@@ -240,15 +269,18 @@ replay every message into a new app for each step, and leak it.
 
 Iced can carry the full app, at the highest price in our own code and the lowest at run time.
 
-- **For.** It took the least processor time per frame of the three on both adapters, and stays flat as
-  a conversation grows. GPUI's sample also highlights code. The architecture, with one state and
-  messages, fits a client whose state is a stream of events, and tests well. What we write lies behind a
+- **For.** It took the least processor time per frame of the three on both adapters, and grows little with
+  a conversation: 16 to 20% more on the GPU at 200 copies than at 5. GPUI's sample also highlights code.
+  The architecture, with one state and messages, fits a client whose state is a stream of events, and
+  tests well. What we write lies behind a
   public interface, with no fork, and is shared by everything after it: dialogs, menus, pickers,
   and the sessions list reuse the focus, scope, and rows built here.
 - **Against.** We would own a small widget toolkit. `context/parity.md` still needs menus, popovers with
   focus, tabs, selects with keys, drag and drop, and a waterfall. Each gets its look from Iced and its
   keyboard from us. PDF, audio, and video have nothing in Iced. The app would track an unreleased
-  commit of a framework whose maintainer says it is experimental, and the accessibility tree would be ours alone.
+  commit of a framework whose maintainer says it is experimental, and the accessibility tree would be
+  ours alone. Of the seven faults that an independent check found, five were traps of Iced's interface, at
+  least in part, and our own tests had missed them all.
 
 I would choose it if speed and control matter most and accessibility can wait, and not if the smallest
 codebase does.

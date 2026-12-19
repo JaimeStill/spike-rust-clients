@@ -3,9 +3,11 @@ use bakeoff_iced::model::fixture::ANSWER;
 use bakeoff_iced::ui::app::{App, Message, Screen, Setup};
 use bakeoff_iced::ui::prose::Leaf;
 use bakeoff_iced::ui::transcript::Copy;
+use iced::advanced::input_method::Event as Input;
+use iced::advanced::widget::operation::{Focusable, Scrollable};
 use iced::advanced::widget::{Id, Operation};
 use iced::keyboard::{self, Key, Modifiers, key::Named};
-use iced::{Event, Point, Rectangle, Size, Theme, mouse};
+use iced::{Event, Point, Rectangle, Size, Theme, Vector, mouse};
 use iced_test::Simulator;
 use iced_test::simulator::{press_key, release_key};
 use std::any::Any;
@@ -118,6 +120,10 @@ impl Window {
         self.send(Event::Mouse(mouse::Event::ButtonReleased(
             mouse::Button::Left,
         )));
+    }
+
+    fn click(&mut self, at: Point) {
+        self.drag(at, at);
     }
 
     fn selection(&mut self) -> String {
@@ -295,24 +301,284 @@ fn a_drag_ends_where_its_highlight_does() {
     assert_eq!(window.selection(), down, "upward is the same");
 }
 
+fn preedit(text: &str) -> Event {
+    Event::InputMethod(Input::Preedit(text.into(), None))
+}
+
+/// What an input method sends when it accepts text, as one batch, and what follows at once.
+fn accept(window: &mut Window, text: &str, next: &[Event]) {
+    let accepted = [
+        preedit(""),
+        Event::InputMethod(Input::Commit(text.into())),
+        preedit(""),
+    ];
+    let events = accepted.into_iter().chain(next.iter().cloned());
+    window.ui.as_mut().unwrap().simulate(events);
+    window.settle();
+    window.draw();
+}
+
 #[test]
 fn enter_does_nothing_while_composing_or_in_the_press_that_accepts() {
-    use iced::advanced::input_method::Event as Input;
     let mut window = Window::open(Screen::Main);
     window.press(&[Tab; 7]);
-    window.send(Event::InputMethod(Input::Preedit("a".into(), None)));
+    window.send(preedit("\u{ae00}"));
     window.press_with(Enter, Modifiers::SHIFT, false);
-    window.send(Event::InputMethod(Input::Preedit(String::new(), None)));
-    window.ui.as_mut().unwrap().simulate([
-        Event::InputMethod(Input::Commit("b".into())),
-        press_key(Key::Named(Enter), None),
-    ]);
-    window.settle();
-    assert_eq!(window.app.draft.text().trim_end_matches('\n'), "b");
+    let enter = press_key(Key::Named(Enter), None);
+    accept(&mut window, "\u{ae00}", &[enter]);
+    assert_eq!(window.app.draft.text().trim_end_matches('\n'), "\u{ae00}");
     assert_eq!(window.app.last, "");
-    std::thread::sleep(std::time::Duration::from_millis(60));
     window.press(&[Enter]);
-    assert_eq!(window.app.last, "sent: \"b\"");
+    assert_eq!(window.app.last, "sent: \"\u{ae00}\"");
+}
+
+#[test]
+fn a_quick_enter_after_accepted_text_sends() {
+    let enter = press_key(Key::Named(Enter), None);
+    // Pinyin: another text than the one composed.
+    let mut window = Window::open(Screen::Main);
+    window.press(&[Tab; 7]);
+    window.send(preedit("ni hao"));
+    accept(
+        &mut window,
+        "\u{4f60}\u{597d}",
+        std::slice::from_ref(&enter),
+    );
+    assert_eq!(window.app.last, "sent: \"\u{4f60}\u{597d}\"");
+    // Hangul, accepted by another key, and Mozc, whose own Enter was let go.
+    for before in [
+        press_key(Key::Named(Named::ArrowRight), None),
+        release_key(Key::Named(Enter)),
+    ] {
+        window.send(preedit("\u{ae00}"));
+        accept(&mut window, "\u{ae00}", &[before, enter.clone()]);
+        assert_eq!(window.app.last, "sent: \"\u{ae00}\"");
+        window.app.last.clear();
+    }
+}
+
+#[test]
+fn a_click_elsewhere_keeps_the_text_being_composed() {
+    for place in ["send", "list", "answer"] {
+        let mut window = Window::open(Screen::Main);
+        window.click(Point::new(900.0, 670.0));
+        window.text("a");
+        window.send(preedit("\u{ae00}"));
+        window.click_on(place);
+        // The input method's own text comes too late, and must not come twice.
+        accept(&mut window, "\u{ae00}", &[]);
+        if place == "send" {
+            assert_eq!(window.app.last, "sent: \"a\u{ae00}\"");
+        } else {
+            assert_eq!(window.app.draft.text().trim(), "a\u{ae00}", "{place:?}");
+        }
+    }
+    // The dialog's field is Iced's other one.
+    let mut window = Window::open(Screen::Dialog);
+    window.send(preedit("\u{ae00}"));
+    window.click_on("create");
+    assert_eq!(window.app.last, "dialog: created \"\u{ae00}\"");
+}
+
+#[test]
+fn enter_elsewhere_leaves_the_draft_alone() {
+    let mut window = Window::open(Screen::Main);
+    window.press(&[Tab; 7]);
+    window.text("a");
+    window.click(Point::new(100.0, 110.0));
+    window.press(&[Enter]);
+    assert_eq!(window.app.last, "");
+    assert_eq!(window.app.draft.text().trim(), "a");
+}
+
+/// What has focus, and where the conversation is.
+#[derive(Default)]
+struct Look {
+    focused: Vec<Id>,
+    places: Vec<(Id, Rectangle)>,
+    answer: bool,
+    offset: f32,
+    end: f32,
+}
+
+impl Operation for Look {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn focusable(&mut self, id: Option<&Id>, bounds: Rectangle, state: &mut dyn Focusable) {
+        self.places.extend(id.map(|id| (id.clone(), bounds)));
+        self.answer = id == Some(&Id::new("answer"));
+        if state.is_focused() {
+            self.focused.push(id.cloned().unwrap_or_else(Id::unique));
+        }
+    }
+
+    fn scrollable(
+        &mut self,
+        _id: Option<&Id>,
+        bounds: Rectangle,
+        content: Size,
+        translation: Vector,
+        _state: &mut dyn Scrollable,
+    ) {
+        if std::mem::take(&mut self.answer) {
+            self.offset = translation.y;
+            self.end = content.height - bounds.height;
+        }
+    }
+}
+
+impl Window {
+    fn look(&mut self) -> Look {
+        let mut look = Look::default();
+        self.ui.as_mut().unwrap().operate(&mut look);
+        look
+    }
+
+    fn click_on(&mut self, id: &'static str) {
+        let look = self.look();
+        let place = look.places.iter().find(|(of, _)| *of == Id::new(id));
+        self.click(place.expect("a control with this id").1.center());
+    }
+
+    /// Lets the answer grow for this many frames, at about the pace of a real stream.
+    fn stream(&mut self, frames: usize) {
+        for _ in 0..frames {
+            std::thread::sleep(std::time::Duration::from_millis(4));
+            self.message(Message::Tick);
+        }
+    }
+
+    fn wheel(&mut self, y: f32) {
+        self.ui.as_mut().unwrap().point_at(Point::new(900.0, 300.0));
+        let delta = mouse::ScrollDelta::Lines { x: 0.0, y };
+        self.send(Event::Mouse(mouse::Event::WheelScrolled { delta }));
+    }
+
+    fn is_at_end(&mut self) -> bool {
+        let look = self.look();
+        assert!(look.end > 200.0, "it must have room to scroll");
+        look.offset >= look.end - 1.0
+    }
+}
+
+#[test]
+fn the_view_follows_the_end_until_the_reader_scrolls_up() {
+    let mut window = Window::open(Screen::Live);
+    window.stream(130);
+    assert!(window.is_at_end());
+    window.wheel(-1.0);
+    window.stream(100);
+    assert!(
+        window.is_at_end(),
+        "a notch down at the end changes nothing"
+    );
+    window.wheel(1.0);
+    window.stream(100);
+    let up = window.look();
+    assert!(up.offset < up.end - 100.0, "a notch up stops it");
+    window.stream(20);
+    let offset = window.look().offset;
+    assert!((offset - up.offset).abs() < 1.0, "and it stays there");
+    for _ in 0..20 {
+        window.wheel(-1.0);
+    }
+    window.stream(100);
+    assert!(window.is_at_end(), "back past the end, it follows again");
+}
+
+#[test]
+fn a_drag_in_a_question_keeps_its_start_while_the_answer_above_grows() {
+    let mut window = Window::open(Screen::Live);
+    window.stream(30);
+    window.press(&[Tab; 6]);
+    let question = "first second third";
+    window.text(question);
+    window.press(&[Enter]);
+    window.stream(1);
+    let place = |window: &mut Window| {
+        let mut texts = Texts::default();
+        window.ui.as_mut().unwrap().operate(&mut texts);
+        texts.last.expect("the question")
+    };
+    let start = place(&mut window);
+    let from = Point::new(start.x + 1.0, start.y + 8.0);
+    window.ui.as_mut().unwrap().point_at(from);
+    window.send(Event::Mouse(mouse::Event::ButtonPressed(
+        mouse::Button::Left,
+    )));
+    window.stream(60);
+    let now = place(&mut window);
+    let to = Point::new(now.x + now.width + 20.0, now.y + 8.0);
+    window.ui.as_mut().unwrap().point_at(to);
+    window.send(Event::Mouse(mouse::Event::CursorMoved { position: to }));
+    assert_eq!(window.selection(), question);
+}
+
+/// Where the last text of the conversation shows.
+#[derive(Default)]
+struct Texts {
+    last: Option<Rectangle>,
+    offset: Vector,
+    entering: Vector,
+}
+
+impl Operation for Texts {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        let outside = self.offset;
+        self.offset = outside + std::mem::take(&mut self.entering);
+        operate(self);
+        self.offset = outside;
+    }
+
+    fn scrollable(
+        &mut self,
+        _id: Option<&Id>,
+        _bounds: Rectangle,
+        _content: Size,
+        translation: Vector,
+        _state: &mut dyn Scrollable,
+    ) {
+        self.entering = translation;
+    }
+
+    fn custom(&mut self, _id: Option<&Id>, bounds: Rectangle, state: &mut dyn Any) {
+        if state.is::<Leaf>() {
+            self.last = Some(bounds - self.offset);
+        }
+    }
+}
+
+#[test]
+fn one_control_has_focus_after_the_window_narrows_and_widens() {
+    let mut window = Window::open(Screen::Main);
+    window.click(Point::new(900.0, 670.0));
+    for width in [390.0, 1280.0, 390.0, 1280.0] {
+        let ui = window.ui.take().unwrap();
+        window.ui = Some(ui.resize(Size::new(width, 720.0)));
+        window.draw();
+        assert_eq!(window.look().focused.len(), 1, "resized to {width}");
+        window.press(&[Tab]);
+        assert_eq!(window.look().focused.len(), 1, "then Tab at {width}");
+    }
+}
+
+#[test]
+fn a_press_on_nothing_leaves_focus_in_the_dialog() {
+    let mut window = Window::open(Screen::Dialog);
+    // The backdrop, the dialog's own title, and a tree row behind the backdrop.
+    for (i, at) in [(640.0, 60.0), (520.0, 290.0), (100.0, 110.0)]
+        .into_iter()
+        .enumerate()
+    {
+        window.click(Point::new(at.0, at.1));
+        assert_eq!(window.look().focused, [Id::new("name")], "{at:?}");
+        window.text("a");
+        assert_eq!(window.app.name, "a".repeat(i + 1));
+    }
+    assert!(window.app.open);
+    assert_eq!(window.app.tree.selected(), Some(0));
 }
 
 /// Counts the texts whose highlight and copy disagree on whether anything is selected.

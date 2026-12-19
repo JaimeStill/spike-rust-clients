@@ -1,6 +1,7 @@
 //! The three regions: side by side, or one at a time when the window is narrow.
 //!
 //! All three stay in the widget tree, so that one that is out of sight keeps its scroll position.
+use super::focus::Region;
 use iced::advanced::widget::operation::Operation;
 use iced::advanced::widget::{Meta, Widget, tree};
 use iced::advanced::{Layout, Shell, layout, mouse, renderer};
@@ -31,9 +32,20 @@ impl<'a, Message: 'a> Regions<'a, Message> {
     }
 }
 
+/// Which parts showed at the last layout.
+type Showed = [bool; 4];
+
 impl<Message> Meta for Regions<'_, Message> {}
 
 impl<Message> Widget<Message, Theme, Renderer> for Regions<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Showed>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Showed::default())
+    }
+
     fn size(&self) -> Size<Length> {
         Size::new(Length::Fill, Length::Fill)
     }
@@ -45,6 +57,23 @@ impl<Message> Widget<Message, Theme, Renderer> for Regions<'_, Message> {
     fn layout(&mut self, tree: &mut tree::Tree, renderer: &Renderer, limits: &layout::Limits) {
         let room = limits.bounds();
         tree.size = room;
+        for i in 0..self.parts.len() {
+            let shows = self.shows(i, room.width);
+            let showed = &mut tree.state.downcast_mut::<Showed>()[i];
+            if std::mem::replace(showed, shows) && !shows {
+                // Out of sight it hears of no press or key, so it would keep focus as another takes it.
+                let tree = &mut tree.children[i];
+                let layout = Layout::new(tree.size);
+                let mut region = Region {
+                    widget: &mut self.parts[i],
+                    tree,
+                    layout,
+                    viewport: Rectangle::with_size(room),
+                    renderer,
+                };
+                region.focus_at(None);
+            }
+        }
         let mut place = |i: usize, at: Point, size: Size, fixed: bool| {
             let least = if fixed { size } else { Size::ZERO };
             let child = &mut tree.children[i];

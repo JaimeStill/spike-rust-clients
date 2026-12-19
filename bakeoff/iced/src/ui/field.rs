@@ -1,10 +1,11 @@
-//! What Iced's text fields lack: a caret that can hold still, and knowing that text is composing.
+//! What Iced's text fields lack: a caret that can hold still, and care for text that is composing.
 use super::focus::pass_through;
+use iced::advanced::shell::Bus;
 use iced::advanced::widget::operation::Operation;
 use iced::advanced::widget::{Meta, Widget, tree};
 use iced::advanced::{Layout, Shell, input_method, mouse, renderer};
 use iced::keyboard::{self, Key, key::Named};
-use iced::{Element, Event, Rectangle, Renderer, Theme, window};
+use iced::{Element, Event, Rectangle, Renderer, Theme, touch, window};
 use std::time::{Duration, Instant};
 
 /// Wraps a text field.
@@ -23,11 +24,15 @@ impl<'a, Message: 'a> Field<'a, Message> {
     }
 }
 
-/// An input method that accepts its text on Enter may pass that same press on, just after.
+/// Hangul's input method accepts its text on any key, and passes that same press on just after.
 const SAME_PRESS: Duration = Duration::from_millis(40);
 
 struct State {
-    composing: bool,
+    /// The text being composed, or empty.
+    composing: String,
+    /// What was composed last, which is gone by the time it is accepted.
+    composed: String,
+    /// When text was accepted just as it was composed, until the next key.
     accepted: Option<Instant>,
     start: Instant,
 }
@@ -41,7 +46,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Field<'_, Message> {
 
     fn state(&self) -> tree::State {
         tree::State::new(State {
-            composing: false,
+            composing: String::new(),
+            composed: String::new(),
             accepted: None,
             start: Instant::now(),
         })
@@ -78,22 +84,54 @@ impl<Message> Widget<Message, Theme, Renderer> for Field<'_, Message> {
         let state = tree.state.downcast_mut::<State>();
         match event {
             Event::InputMethod(input_method::Event::Preedit(text, _)) => {
-                if state.composing && text.is_empty() {
-                    state.accepted = Some(Instant::now());
+                state.composing.clone_from(text);
+                if !text.is_empty() {
+                    state.composed.clone_from(text);
                 }
-                state.composing = !text.is_empty();
             }
-            Event::InputMethod(input_method::Event::Commit(_)) => {
-                state.composing = false;
-                state.accepted = Some(Instant::now());
+            Event::InputMethod(input_method::Event::Commit(text)) => {
+                state.composing.clear();
+                let same = std::mem::take(&mut state.composed) == *text;
+                state.accepted = same.then(Instant::now);
             }
-            Event::InputMethod(_) => state.composing = false,
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key: Key::Named(Named::Enter),
-                ..
-            }) if state.composing || state.accepted.is_some_and(|at| at.elapsed() < SAME_PRESS) => {
-                shell.capture_event();
-                return;
+            Event::InputMethod(_) => state.composing.clear(),
+            Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) => {
+                let accepted = state.accepted.take();
+                let same_press = accepted.is_some_and(|at| at.elapsed() < SAME_PRESS);
+                if *key == Key::Named(Named::Enter) && (same_press || !state.composing.is_empty()) {
+                    shell.capture_event();
+                    return;
+                }
+            }
+            Event::Keyboard(keyboard::Event::KeyReleased { .. }) => state.accepted = None,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+            | Event::Touch(touch::Event::FingerPressed { .. })
+                if !state.composing.is_empty() && !cursor.is_over(layout.bounds()) =>
+            {
+                // This press takes focus away, and Iced drops what an input method sends after that.
+                // So the field accepts the text first, as it stands.
+                let text = std::mem::take(&mut state.composing);
+                let mut messages = Bus::new();
+                // With a shell of its own, so that the press doesn't count as taken.
+                let mut own = shell.local(&mut messages);
+                for event in [
+                    input_method::Event::Preedit(String::new(), None),
+                    input_method::Event::Commit(text),
+                ] {
+                    self.content.update(
+                        &mut tree.children[0],
+                        &Event::InputMethod(event),
+                        layout,
+                        cursor,
+                        renderer,
+                        &mut own,
+                        viewport,
+                    );
+                }
+                for (message, receipt) in messages.drain() {
+                    shell.forward(message, receipt);
+                }
+                shell.request_redraw();
             }
             _ => {}
         }

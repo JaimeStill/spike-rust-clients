@@ -1,0 +1,5 @@
+click 900 670
+text nihao
+shot 1-composing
+click 1239 670
+shot 2-sent

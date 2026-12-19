@@ -3,8 +3,8 @@
 use super::control::pressed;
 use super::focus::{Focused, Region};
 use iced::advanced::renderer::{Quad, Renderer as _};
-use iced::advanced::widget::operation::Operation;
-use iced::advanced::widget::{Meta, Widget, tree};
+use iced::advanced::widget::operation::{Focusable, Operation};
+use iced::advanced::widget::{Id, Meta, Widget, tree};
 use iced::advanced::{Layout, Shell, layout, mouse, overlay, renderer};
 use iced::keyboard::{self, key::Named};
 use iced::{Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, window};
@@ -48,8 +48,24 @@ struct State {
     open: bool,
     opener: Focused,
     last: Focused,
-    rebuilt: bool,
+    changed: bool,
     key_held: bool,
+}
+
+/// Whether a control that takes focus is under the pointer.
+struct Under {
+    cursor: mouse::Cursor,
+    found: bool,
+}
+
+impl Operation for Under {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn focusable(&mut self, _id: Option<&Id>, bounds: Rectangle, _state: &mut dyn Focusable) {
+        self.found |= self.cursor.is_over(bounds);
+    }
 }
 
 impl<'a, Message: Clone> Scope<'a, Message> {
@@ -91,7 +107,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scope<'_, Message> {
     }
 
     fn diff(&mut self, tree: &mut tree::Tree) {
-        tree.state.downcast_mut::<State>().rebuilt = true;
+        tree.state.downcast_mut::<State>().changed = true;
         tree.diff_children(&mut self.layers);
     }
 
@@ -102,6 +118,8 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scope<'_, Message> {
     fn layout(&mut self, tree: &mut tree::Tree, renderer: &Renderer, limits: &layout::Limits) {
         let window = limits.bounds();
         tree.size = window;
+        // A control can go out of sight with a new size too.
+        tree.state.downcast_mut::<State>().changed = true;
         self.layers[0].layout(&mut tree.children[0], renderer, limits);
         if let Some(dialog) = self.layers.get_mut(1) {
             let tree = &mut tree.children[1];
@@ -152,7 +170,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scope<'_, Message> {
         if state.open != is_open {
             state.open = is_open;
             state.key_held = true;
-            state.rebuilt = false;
+            state.changed = false;
             let mut regions = self.regions(&mut tree.children, layout, renderer, viewport);
             if let Some(mut page) = regions.next() {
                 if is_open {
@@ -169,8 +187,8 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scope<'_, Message> {
             }
             shell.request_redraw();
         }
-        if state.rebuilt {
-            state.rebuilt = false;
+        if state.changed {
+            state.changed = false;
             let mut regions = self.regions(&mut tree.children, layout, renderer, viewport);
             if state.last.place.is_some()
                 && let Some(mut top) = regions.next_back()
@@ -220,6 +238,18 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scope<'_, Message> {
         let Some(mut top) = regions.next() else {
             return;
         };
+        if is_open && is_press {
+            // A press on nothing would take focus out of the dialog.
+            let mut under = Under {
+                cursor,
+                found: false,
+            };
+            top.run(&mut under);
+            if !under.found {
+                shell.capture_event();
+                return;
+            }
+        }
         top.widget.update(
             top.tree, event, top.layout, cursor, renderer, shell, viewport,
         );

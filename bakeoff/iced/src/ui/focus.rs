@@ -126,6 +126,8 @@ impl Operation for Focused {
 /// operation can pass it by. Entering makes its widgets.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Block {
+    /// Which it is: the turn, and the block in that. A number would shift as blocks before it grow.
+    pub key: (usize, usize),
     /// How many links it holds.
     pub links: usize,
     /// Whether one of them has focus.
