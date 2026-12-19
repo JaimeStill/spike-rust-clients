@@ -291,6 +291,43 @@ def gboard_corrects():
     shot("gboard-long-press")
 
 
+def gboard_accent():
+    launch("answer", mode == "shell")
+    tap_field()
+    shell("input motionevent DOWN 270 1724")
+    time.sleep(1)
+    shot("gboard-accents")
+    shell("input motionevent MOVE 320 1600; input motionevent MOVE 380 1590")
+    time.sleep(1)
+    shot("gboard-accent-chosen")
+    shell("input motionevent UP 380 1590")
+    time.sleep(1)
+    note("Gboard, an accent from the popup of e:", field()[0])
+    shot("gboard-accent")
+
+
+def flings():
+    """On a smaller screen: this emulator draws about two large frames a second."""
+    shell("wm size 360x800; wm density 140")
+    time.sleep(4)
+    launch("main", mode == "shell")
+    try:
+        x, y = find("Documents")
+    except LookupError:
+        x, y = 385, 152
+    if y > 120:
+        x, y = x // 3, y // 3
+    tap((x, y))
+    shot("small-list")
+    for length in [100, 200, 300]:
+        shell(f"input swipe 180 600 180 250 {length}")
+        shot(f"small-flung-{length}")
+        time.sleep(3)
+        shot(f"small-flung-{length}-rest")
+    shell("wm size reset; wm density reset")
+    time.sleep(3)
+
+
 def selects():
     launch("answer", mode == "shell")
     tap_field()
@@ -308,7 +345,8 @@ def selects():
     shell(f"input tap {box[0] + 60} {y}; input tap {box[0] + 60} {y}")
     time.sleep(1)
     shot("field-double-tap")
-    shell(f"input swipe {box[0] + 30} {y} {box[0] + 200} {y} 900")
+    tap((box[0] + 600, y))
+    shell(f"input swipe {box[0] + 190} {y} {box[0] + 70} {y} 1500")  # not from the edge: that is Back
     time.sleep(1)
     shot("field-drag")
 
@@ -355,7 +393,7 @@ def goes_back(opened, name):
 
 
 def everything():
-    for work in [opens, touch, opens_keyboard, closes_keyboard, input_text, input_text_closed, gboard_corrects,
+    for work in [opens, touch, opens_keyboard, closes_keyboard, input_text, input_text_closed, gboard_corrects, gboard_accent,
                  selects, gboard_keys, rotates, background, back_button, back_button_finishes]:
         step(work)
 
@@ -416,4 +454,5 @@ adb("logcat", "-G", "16M")
 for mode in ["plain", "shell"]:
     everything()
     step(composes)
+    step(flings)
     finish()
