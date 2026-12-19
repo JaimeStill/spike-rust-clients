@@ -11,6 +11,13 @@ pub const ROWS: usize = 10_000;
 /// How many characters of the answer arrive at a time.
 pub const CHUNK: usize = 12;
 
+/// Where the `streaming` screen stops: inside the table.
+pub const STREAMING: usize = 598;
+
+/// What a refused region says.
+pub const REFUSAL: &str = "You can't read this context. Ask its owner for access.";
+
+const LIVE_REPEATS: usize = 5;
 const LONG_NAME_LENGTH: usize = 120;
 
 /// What the program opens on.
@@ -18,19 +25,21 @@ const LONG_NAME_LENGTH: usize = 120;
 pub enum Screen {
     /// The root open, and the answer complete.
     Main,
-    /// Half of the answer, as if it stopped there.
+    /// The first context open, its children still loading.
+    TreeLoading,
+    /// The answer stopped inside its table.
     Streaming,
     /// The last row of the list selected.
     ListEnd,
     /// The dialog open.
     Dialog,
-    /// The answer, when one region shows at a time.
-    NarrowAnswer,
+    /// As `Main`, with the answer first in a narrow window.
+    Answer,
     /// Nothing in any region.
     Empty,
     /// A refusal in every region.
     Error,
-    /// The answer streams from the start.
+    /// The answer five times over, streamed from the start.
     Live,
 }
 
@@ -52,10 +61,11 @@ impl FromStr for Screen {
     fn from_str(name: &str) -> Result<Self, Self::Err> {
         Ok(match name {
             "main" => Self::Main,
+            "tree-loading" => Self::TreeLoading,
             "streaming" => Self::Streaming,
             "list-end" => Self::ListEnd,
             "dialog" => Self::Dialog,
-            "narrow-answer" => Self::NarrowAnswer,
+            "answer" => Self::Answer,
             "empty" => Self::Empty,
             "error" => Self::Error,
             "live" => Self::Live,
@@ -93,9 +103,9 @@ impl Screen {
     /// The region this screen opens on in a narrow window.
     pub fn region(self) -> Region {
         match self {
-            Self::Streaming | Self::NarrowAnswer | Self::Live => Region::Answer,
-            Self::ListEnd => Region::List,
-            Self::Main | Self::Dialog | Self::Empty | Self::Error => Region::Tree,
+            Self::Main | Self::TreeLoading => Region::Tree,
+            Self::ListEnd | Self::Empty | Self::Error => Region::List,
+            Self::Answer | Self::Streaming | Self::Dialog | Self::Live => Region::Answer,
         }
     }
 }
@@ -126,8 +136,8 @@ pub fn context_name(path: &str) -> String {
         return name;
     }
     name.chars()
-        .chain(" holds the shipment records of every warehouse, carrier, and customs office in the region, by year".chars())
-        .chain(" and by contract".chars().cycle())
+        .chain(" ".chars())
+        .chain("with a long name ".chars().cycle())
         .take(LONG_NAME_LENGTH)
         .collect()
 }
@@ -181,9 +191,9 @@ impl Document {
     }
 }
 
-/// The answer in the pieces it arrives in.
+/// The long answer `live` streams, in the pieces it arrives in.
 pub fn chunks() -> Vec<String> {
-    let characters: Vec<char> = ANSWER.chars().collect();
+    let characters: Vec<char> = ANSWER.repeat(LIVE_REPEATS).chars().collect();
     characters
         .chunks(CHUNK)
         .map(|chunk| chunk.iter().collect())

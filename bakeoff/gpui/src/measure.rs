@@ -1,6 +1,6 @@
-//! Measures frames and memory, when `LOOK_MEASURE` is `scroll` or `stream`, and prints the result.
+//! Measures frames when `LOOK_MEASURE` is `scroll` or `stream`, and prints the result.
 
-use std::{env, fs, time::Duration};
+use std::{env, time::Duration};
 
 use gpui_kit::{
     AnyWindowHandle, App, AsyncApp, Entity, Pixels, Result, Task, TaskExt as _, Window,
@@ -10,8 +10,9 @@ use gpui_kit::{
 use crate::app::Bakeoff;
 
 const SETTLE: Duration = Duration::from_secs(2);
-const SCROLL_FRAMES: usize = 1000;
+const SCROLL_FRAMES: usize = 1001;
 const SCROLL_STEP: Pixels = px(320.);
+const STREAM: Duration = Duration::from_secs(20);
 
 /// Runs the named measurement in a window once it opens, and leaves the window open.
 pub fn start(window: Task<Result<(AnyWindowHandle, Entity<Bakeoff>)>>, cx: &mut App) {
@@ -28,7 +29,6 @@ pub fn start(window: Task<Result<(AnyWindowHandle, Entity<Bakeoff>)>>, cx: &mut 
 
 async fn scroll(handle: AnyWindowHandle, view: Entity<Bakeoff>, cx: &mut AsyncApp) -> Result<()> {
     cx.background_executor().timer(SETTLE).await;
-    println!("resident at rest: {}", resident());
     let before = handle.update(cx, |_, window, _| window.frame_duration_snapshot())?;
     handle.update(cx, |_, _, cx| {
         let documents = view.read(cx).documents.clone();
@@ -50,7 +50,6 @@ async fn scroll(handle: AnyWindowHandle, view: Entity<Bakeoff>, cx: &mut AsyncAp
         documents.update(cx, |documents, cx| documents.take_built(cx))
     })?;
     println!("rows built per frame: {}", built / SCROLL_FRAMES);
-    println!("resident after scrolling: {}", resident());
     Ok(())
 }
 
@@ -67,10 +66,9 @@ fn step(view: Entity<Bakeoff>, left: usize, window: &mut Window) {
 
 async fn stream(handle: AnyWindowHandle, cx: &mut AsyncApp) -> Result<()> {
     let before = handle.update(cx, |_, window, _| window.frame_duration_snapshot())?;
-    cx.background_executor().timer(SETTLE * 3).await;
+    cx.background_executor().timer(STREAM).await;
     let now = handle.update(cx, |_, window, _| window.frame_duration_snapshot())?;
     report("stream", now, &before);
-    println!("resident after the stream: {}", resident());
     Ok(())
 }
 
@@ -106,14 +104,4 @@ fn report(name: &str, now: FrameDurationSnapshot, before: &FrameDurationSnapshot
             milliseconds(times.max()),
         );
     }
-}
-
-fn resident() -> String {
-    fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|status| {
-            let line = status.lines().find(|line| line.starts_with("VmRSS:"))?;
-            Some(line.trim_start_matches("VmRSS:").trim().to_owned())
-        })
-        .unwrap_or_else(|| "unknown".to_owned())
 }

@@ -24,6 +24,7 @@ use crate::{
 };
 
 const LOAD_DELAY: Duration = Duration::from_millis(300);
+const SHORT_NAME: usize = 24;
 const LOADING: &str = "loading:";
 const KEYS: &str = "Contexts > Tree";
 
@@ -47,20 +48,32 @@ pub struct Contexts {
 
 impl Contexts {
     /// Builds the tree a screen shows.
-    pub fn new(screen: Screen, cx: &mut Context<Self>) -> Self {
-        let roots = match screen {
-            Screen::Empty | Screen::Error => Vec::new(),
-            _ => vec![
-                TreeItem::new("", "All contexts")
-                    .folder(true)
-                    .expanded(true)
-                    .children(items("")),
-            ],
+    pub fn new(screen: Screen, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let children = match screen {
+            Screen::Empty => vec![TreeItem::new("note:", "No contexts").disabled(true)],
+            _ => items(""),
         };
+        let mut roots = vec![
+            TreeItem::new("", "All contexts")
+                .folder(true)
+                .expanded(true)
+                .children(children),
+        ];
+        if screen == Screen::TreeLoading
+            && let Some(first) = find(&mut roots, "1")
+        {
+            *first = first.clone().expanded(true).child(loading("1"));
+        }
         let tree = cx.new(|cx| TreeState::new(cx).items(roots.clone()));
         tree.update(cx, |tree, cx| tree.set_selected_index(Some(0), cx));
         let focus = tree.focus_handle(cx).tab_stop(true);
         cx.subscribe(&tree, Self::on_tree).detach();
+        cx.observe_window_bounds(window, |this, _, cx| {
+            if let Some(index) = this.tree.read(cx).selected_index() {
+                this.select(index, cx);
+            }
+        })
+        .detach();
         Self {
             screen,
             roots,
@@ -90,7 +103,7 @@ impl Contexts {
         if !item.children.is_empty() {
             return;
         }
-        item.children = vec![TreeItem::new(format!("{LOADING}{id}"), "Loading").disabled(true)];
+        item.children = vec![loading(id)];
         self.replace_items(cx);
 
         let id = id.clone();
@@ -190,7 +203,9 @@ impl Contexts {
         };
         if tree.selected_entry().is_some_and(TreeEntry::is_expanded) {
             cx.stop_propagation();
-            self.step(index + 1.., cx);
+            if self.parent(index + 1, cx) == Some(index) {
+                self.step(index + 1..index + 2, cx);
+            }
         }
     }
 
@@ -223,15 +238,7 @@ impl Render for Contexts {
             .on_action(cx.listener(Self::on_first))
             .on_action(cx.listener(Self::on_last))
             .map(|this| match self.screen {
-                Screen::Empty => this.child(notice::nothing(
-                    "No contexts",
-                    "Contexts you can read show here.",
-                )),
-                Screen::Error => this.child(notice::refusal(
-                    "The contexts were refused",
-                    "You can't read this workspace. Ask its owner for access.",
-                    cx,
-                )),
+                Screen::Error => this.child(notice::refusal(cx)),
                 _ => this.child(
                     tree(&self.tree, move |index, entry, selected, window, cx| {
                         row(index, entry, selected && focus.is_focused(window), cx)
@@ -250,6 +257,10 @@ fn items(path: &str) -> Vec<TreeItem> {
             TreeItem::new(path.clone(), fixture::context_name(&path)).folder(folder)
         })
         .collect()
+}
+
+fn loading(id: &str) -> TreeItem {
+    TreeItem::new(format!("{LOADING}{id}"), "Loading").disabled(true)
 }
 
 fn find<'a>(items: &'a mut [TreeItem], id: &str) -> Option<&'a mut TreeItem> {
@@ -298,5 +309,7 @@ fn row(index: usize, entry: &TreeEntry, focused: bool, cx: &App) -> ListItem {
                 )
                 .child(div().min_w_0().truncate().child(name.clone())),
         )
-        .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+        .when(name.chars().count() > SHORT_NAME, |this| {
+            this.tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+        })
 }

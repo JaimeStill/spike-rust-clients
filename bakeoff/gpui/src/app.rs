@@ -1,7 +1,8 @@
 //! The whole screen: three regions side by side, or one at a time in a narrow window.
 
-use std::cell::Cell;
+use std::{cell::Cell, time::Duration};
 
+use gpui_kit::base::input::CursorBlink;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, StyledExt as _, Theme, ThemeMode, WindowExt as _,
     button::{Button, ButtonVariants as _},
@@ -12,9 +13,9 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, Role, StatefulInteractiveElement as _,
-    Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, Role,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -24,15 +25,46 @@ use crate::{
     fixture::{Region, Screen},
 };
 
-const NARROW: Pixels = px(800.);
+const NARROW: Pixels = px(720.);
+
+/// Replaces the system's family where it is installed. On Linux the system's can be a variable
+/// font, and GPUI draws those at one weight, with no bold.
+const FAMILY: &str = "Liberation Sans";
+
+/// How the program opens.
+pub struct Options {
+    /// The theme at the start.
+    pub theme: ThemeMode,
+    /// Whether the caret and animations keep still, so that a capture can tell when the picture rests.
+    pub steady: bool,
+    /// How long `live` rests where `streaming` stops.
+    pub hold: Duration,
+}
 
 /// Prepares the framework and the program's own keys.
-pub fn init(theme: ThemeMode, cx: &mut App) {
+pub fn init(options: &Options, cx: &mut App) {
     gpui_kit::init(cx);
     contexts::init(cx);
     documents::init(cx);
     answer::init(cx);
-    Theme::change(theme, None, cx);
+    Theme::change(options.theme, None, cx);
+    let installed = cx
+        .text_system()
+        .all_font_names()
+        .iter()
+        .any(|name| name == FAMILY);
+    let steady = options.steady;
+    if steady {
+        cx.set_reduce_motion(true);
+    }
+    Theme::update(cx, |theme| {
+        if installed {
+            theme.font_family = FAMILY.into();
+        }
+        if steady {
+            theme.cursor_blink = CursorBlink::steady();
+        }
+    });
 }
 
 /// The whole screen.
@@ -44,19 +76,26 @@ pub struct Bakeoff {
     /// The answer and its text field.
     pub answer: Entity<Answer>,
     region: Region,
+    opener: FocusHandle,
 }
 
 impl Bakeoff {
     /// Builds a screen.
-    pub fn new(screen: Screen, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        screen: Screen,
+        hold: Duration,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         if screen == Screen::Dialog {
             cx.defer_in(window, |_, window, cx| open_dialog(window, cx));
         }
         Self {
-            contexts: cx.new(|cx| Contexts::new(screen, cx)),
+            contexts: cx.new(|cx| Contexts::new(screen, window, cx)),
             documents: cx.new(|cx| Documents::new(screen, window, cx)),
-            answer: cx.new(|cx| Answer::new(screen, window, cx)),
+            answer: cx.new(|cx| Answer::new(screen, hold, window, cx)),
             region: screen.region(),
+            opener: cx.focus_handle(),
         }
     }
 
@@ -82,7 +121,11 @@ impl Bakeoff {
                             .outline()
                             .icon(IconName::Plus)
                             .label("New context")
-                            .on_click(|_, window, cx| open_dialog(window, cx)),
+                            .track_focus(&self.opener)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.opener.focus(window, cx);
+                                open_dialog(window, cx);
+                            })),
                     )
                     .child(
                         Button::new("theme")

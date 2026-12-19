@@ -4,7 +4,7 @@ use gpui_kit::base::actions::{
     SelectDown, SelectFirst, SelectLast, SelectPageDown, SelectPageUp, SelectUp,
 };
 use gpui_kit::component::{
-    ActiveTheme as _, IndexPath, StyledExt as _, h_flex,
+    ActiveTheme as _, Colorize as _, IndexPath, StyledExt as _, h_flex,
     list::{List, ListDelegate, ListItem, ListState},
 };
 use gpui_kit::{
@@ -114,6 +114,12 @@ impl Documents {
         list.update(cx, |list, _| {
             list.delegate_mut().focus = Some(focus.clone())
         });
+        cx.observe_window_bounds(window, |this, window, cx| {
+            if let Some(row) = this.selected(cx) {
+                this.select(row, window, cx);
+            }
+        })
+        .detach();
         let mut documents = Self {
             screen,
             list,
@@ -234,11 +240,7 @@ impl Render for Documents {
                     "No documents",
                     "Documents in this context show here.",
                 )),
-                Screen::Error => this.child(notice::refusal(
-                    "The documents were refused",
-                    "You can't read this context. Ask its owner for access.",
-                    cx,
-                )),
+                Screen::Error => this.child(notice::refusal(cx)),
                 _ => this.child(List::new(&self.list).p_1()),
             })
     }
@@ -281,9 +283,11 @@ fn row(index: usize, focused: bool, cx: &App) -> ListItem {
 }
 
 fn status_color(status: Status, cx: &App) -> Hsla {
-    match status {
-        Status::Ready => cx.theme().success,
-        Status::Running => cx.theme().info,
-        Status::Failed => cx.theme().danger,
-    }
+    let theme = cx.theme();
+    let color = match status {
+        Status::Ready => theme.success,
+        Status::Running => theme.info,
+        Status::Failed => theme.danger,
+    };
+    color.mix_oklab(theme.foreground, 0.6)
 }

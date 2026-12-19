@@ -3,18 +3,19 @@
 use std::time::Duration;
 
 use gpui_kit::component::{
-    ActiveTheme as _, IconName, WindowExt as _,
+    ActiveTheme as _, IconName,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{InputEvent, Textarea, TextareaState},
     message_scroller::{MessageScroller, MessageScrollerState},
-    text::{TextView, TextViewState},
+    text::{TextView, TextViewState, TextViewStyle},
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
+    AnyElement, App, AppContext as _, AsyncApp, Context, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, actions, div,
+    SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled as _, Task, WeakEntity,
+    Window, actions, div,
 };
 
 use crate::{
@@ -54,11 +55,16 @@ pub struct Answer {
 }
 
 impl Answer {
-    /// Builds the answer a screen shows, and starts its stream if it has one.
-    pub fn new(screen: Screen, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut chunks = fixture::chunks();
+    /// Builds the answer a screen shows, and starts its stream if it has one. The stream rests for
+    /// `hold` where `streaming` stops.
+    pub fn new(
+        screen: Screen,
+        hold: Duration,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let shown = match screen {
-            Screen::Streaming => chunks.drain(..chunks.len() / 2).collect(),
+            Screen::Streaming => fixture::ANSWER.chars().take(fixture::STREAMING).collect(),
             Screen::Live | Screen::Empty | Screen::Error => String::new(),
             _ => fixture::ANSWER.to_owned(),
         };
@@ -90,17 +96,7 @@ impl Answer {
         .detach();
 
         let stream = if screen == Screen::Live {
-            cx.spawn(async move |this, cx| {
-                for chunk in chunks {
-                    cx.background_executor().timer(CHUNK_DELAY).await;
-                    let pushed = this.update(cx, |this, cx| {
-                        this.text.update(cx, |text, cx| text.push_str(&chunk, cx));
-                    });
-                    if pushed.is_err() {
-                        break;
-                    }
-                }
-            })
+            cx.spawn(async move |this, cx| stream(this, hold, cx).await)
         } else {
             Task::ready(())
         };
@@ -112,6 +108,16 @@ impl Answer {
             field,
             _stream: stream,
         }
+    }
+
+    /// The text field's content.
+    pub fn draft(&self, cx: &App) -> SharedString {
+        self.field.read(cx).value()
+    }
+
+    /// The part of the answer that is selected, as plain text.
+    pub fn selection(&self, cx: &App) -> String {
+        self.text.read(cx).selected_text()
     }
 
     /// The messages sent so far.
@@ -144,9 +150,10 @@ impl Answer {
                 Some(message) => question(message.clone(), cx),
                 None => TextView::new(&text)
                     .text_sm()
-                    .on_link_click(|target, _, window, cx| {
-                        window.push_notification(format!("Open {target}"), cx);
-                    })
+                    .style(TextViewStyle::default().table_head(
+                        StyleRefinement::default().text_color(cx.theme().muted_foreground),
+                    ))
+                    .on_link_click(|target, _, _, _| println!("{target}"))
                     .into_any_element(),
             },
         )
@@ -169,12 +176,7 @@ impl Render for Answer {
                 "Ask a question, and the answer shows here.",
             )
             .into_any_element(),
-            Screen::Error => notice::refusal(
-                "The question was refused",
-                "You can't ask about this context. Ask its owner for access.",
-                cx,
-            )
-            .into_any_element(),
+            Screen::Error => notice::refusal(cx).into_any_element(),
             _ => self.messages(cx),
         };
         v_flex()
@@ -210,6 +212,26 @@ impl Render for Answer {
                             .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
                     ),
             )
+    }
+}
+
+async fn stream(this: WeakEntity<Answer>, hold: Duration, cx: &mut AsyncApp) {
+    let mut arrived = 0;
+    for chunk in fixture::chunks() {
+        let held = arrived < fixture::STREAMING && arrived + fixture::CHUNK >= fixture::STREAMING;
+        let delay = if held {
+            CHUNK_DELAY + hold
+        } else {
+            CHUNK_DELAY
+        };
+        cx.background_executor().timer(delay).await;
+        let pushed = this.update(cx, |this, cx| {
+            this.text.update(cx, |text, cx| text.push_str(&chunk, cx));
+        });
+        if pushed.is_err() {
+            break;
+        }
+        arrived += fixture::CHUNK;
     }
 }
 

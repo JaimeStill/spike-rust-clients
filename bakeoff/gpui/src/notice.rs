@@ -5,9 +5,11 @@ use gpui_kit::component::{
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle},
 };
 use gpui_kit::{
-    App, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    App, Div, InteractiveElement as _, IntoElement, ParentElement as _, Role, Stateful,
     StatefulInteractiveElement as _, Styled as _, div,
 };
+
+use crate::fixture::REFUSAL;
 
 /// Says that a region has nothing in it.
 pub fn nothing(title: &'static str, description: &'static str) -> impl IntoElement {
@@ -19,10 +21,13 @@ pub fn nothing(title: &'static str, description: &'static str) -> impl IntoEleme
 }
 
 /// Says that the service refused a region's content.
-pub fn refusal(title: &'static str, description: &'static str, cx: &App) -> impl IntoElement {
-    notice("refusal", Role::Alert, title, description)
-        .text_color(cx.theme().danger)
-        .child(body(IconName::TriangleAlert, title, description))
+pub fn refusal(cx: &App) -> impl IntoElement {
+    let color = cx.theme().danger;
+    notice("refusal", Role::Alert, "Refused", REFUSAL).child(body(
+        Icon::new(IconName::TriangleAlert).text_color(color),
+        "Refused",
+        REFUSAL,
+    ))
 }
 
 fn notice(
@@ -30,7 +35,7 @@ fn notice(
     role: Role,
     title: &'static str,
     description: &'static str,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+) -> Stateful<Div> {
     div()
         .id(id)
         .role(role)
@@ -41,10 +46,10 @@ fn notice(
         .p_4()
 }
 
-fn body(icon: IconName, title: &'static str, description: &'static str) -> Empty {
+fn body(icon: impl Into<Icon>, title: &'static str, description: &'static str) -> Empty {
     Empty::new().header(
         EmptyHeader::new()
-            .media(EmptyMedia::new().child(Icon::new(icon).large()))
+            .media(EmptyMedia::new().child(icon.into().large()))
             .title(EmptyTitle::new().child(title))
             .description(EmptyDescription::new().child(description)),
     )
