@@ -5,19 +5,24 @@ One small screen, built once per shortlisted framework, so decision 0002 compare
 prove the framework, not our architecture, and none of their code moves to the main workspace as is.
 
 Each lives in `bakeoff/<name>/` as a workspace of its own, with a committed `Cargo.lock` and a
-`deny.toml` that starts as a copy of the main one. It adds itself to `scripts/look-targets.sh`.
+`deny.toml` that starts as a copy of the main one. `cargo deny --locked --all-features check` passes,
+and every difference from the main file is listed. It adds itself to `scripts/look-targets.sh`.
+
+Nothing in a sample is written for Linux alone: CI builds each one on Linux, macOS, and Windows. Its
+release profile is `opt-level = 3`, `lto = "thin"`, `codegen-units = 1`, `strip = true`, and
+`overflow-checks = true`.
 
 ## The screen
 
 At 1280px, three regions side by side: the tree, the list, and the answer with a text field below it.
-At 390px, one region at a time, with a control to change it. Nothing reaches past the window's edge.
+Below 720px, one region at a time, with a control to change it. Nothing reaches past the window's edge.
 
 | Part | Behavior |
 |---|---|
 | Tree | Children load when a row first opens, after a 300ms delay with a loading row. Up, Down, Home, End, Left, Right, Enter. One row in the Tab order |
 | List | 10,000 rows, only the visible ones built. Up, Down, Home, End, and Page keys. The selected row stays in view |
-| Answer | `fixture/answer.md`, streamed 12 characters every 16ms, rendered as Markdown while it arrives. The view follows the end unless the reader scrolled up. One mouse drag selects across blocks, and Ctrl+C copies it |
-| Text field | Several lines. Enter sends, Shift+Enter breaks the line, and neither acts while an input method composes |
+| Answer | `fixture/answer.md`, streamed 12 characters every 16ms, rendered as Markdown while it arrives. The view follows the end unless the reader scrolled up. One mouse drag, from the heading to the last paragraph, crosses the table and the code, and Ctrl+C copies it as plain text. A selection made while the answer streams survives |
+| Text field | Several lines. Enter sends, Shift+Enter breaks the line, and neither acts while an input method composes. The caret doesn't blink when `LOOK_SCREEN` is set, so `look` can tell when the picture rests |
 | Dialog | Opened by a button. Focus starts in its text field, Tab stays inside, Escape closes it, and focus returns to the button |
 | Controls | Every button takes Tab, shows focus, and answers Enter and Space |
 | Theme | Light and dark, switched at run time by a button as well as by `LOOK_THEME` |
@@ -25,28 +30,47 @@ At 390px, one region at a time, with a control to change it. Nothing reaches pas
 ## Fixture
 
 - **Tree:** a root holding `Context 1` to `Context 12`. Each has 8 children, `Context 3.5`, and each
-  of those 5, `Context 3.5.2`. `Context 7` is named with 120 characters, to test long names.
+  of those 5, `Context 3.5.2`. `Context 7` is
+  named `Context 7 `, then `with a long name ` repeated and cut at 120 characters.
 - **List:** row *n*, from 1, is `document-00001.pdf`, its size `(n * 7919) % 5000` KB, and its status
   `ready`, `running`, or `failed` by `n % 3` of 1, 2, or 0.
-- **Answer:** `fixture/answer.md`.
+- **Answer:** `fixture/answer.md`, 1,158 characters. Its link, `item:carrier`, writes its target to
+  standard output.
+- **Refusal:** `You can't read this context. Ask its owner for access.`
 
 ## Screens for `look`
 
-`LOOK_SCREEN` names one: `main` (root open, answer complete), `streaming` (stops halfway through the
-answer), `list-end` (the last row selected), `dialog` (open), `narrow-answer`
-(the answer region when one shows at a time), `empty` (no tree children, rows, or answer), `error`
-(each region shows a refusal), and `live` (the answer streams from the start, then rests).
+`LOOK_SCREEN` names one. The last column is the region that shows when there is room for one.
+
+| Screen | Shows | Narrow |
+|---|---|---|
+| `main` | Root open, answer complete | Tree |
+| `tree-loading` | `Context 1` open, its loading row held | Tree |
+| `list-end` | The last row selected | List |
+| `answer` | As `main` | Answer |
+| `streaming` | The answer stopped after 598 characters, inside the table | Answer |
+| `dialog` | The dialog open | Answer |
+| `empty` | No tree children, rows, or answer | List |
+| `error` | The refusal in each region | List |
+| `live` | The answer five times over, streamed from the start, then at rest | Answer |
 
 ## What to measure and report
 
 Each sample's `README.md` records these, with the command behind each number:
 
-- Release binary size, stripped; resident memory at rest on `main` and after scrolling the whole list;
-  unique crates; clean release build time.
-- The time to draw a frame while the list scrolls and while the answer streams, and how it was
-  taken. Software rendering can't stand for a GPU, so say which was used.
-- Lines of code, and which parts were written or worked around because the framework lacked them.
-- Every row of the table above: works, partly, or not, with its capture or test.
+- Release binary size; clean release build time with `-j 8`; unique packages from `cargo tree --locked
+  -e normal,build` for Linux.
+- Resident memory at rest on `main`, and after scrolling the whole list.
+- The time to draw a frame, as median and 95th percentile, while the list scrolls from end to end
+  and during `live`. Give it on a GPU, with the adapter's name, and on software rendering, both
+  through `look`. If no GPU can be used there, say so and give the second alone.
+- Lines of code by file, without tests, blanks, or comments, split into those that name the framework
+  and those that don't. Say which were written or worked around because the framework lacked the part.
+- Every row of the table above: works, partly, or not, with its capture or test. Copying is proven by
+  pasting into the text field.
 - Typing Chinese or Japanese through `look --ime`, with the composing text and the result captured.
 - What `look --tree` shows for each part.
-- One test that runs without a display.
+- One test that runs without a display, through the framework's own harness: it sends a key or click
+  to the interface, then checks what changed.
+- Whether `cargo check` passes for Android and iOS targets, or what stops it. Install no target for it.
+- For egui, how text looks without its bundled fonts. For GPUI, what its last three releases broke.
