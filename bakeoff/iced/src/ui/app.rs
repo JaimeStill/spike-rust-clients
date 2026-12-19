@@ -13,10 +13,13 @@ use crate::model::tree::{Item, Key, Tree};
 use iced::advanced::widget::Widget as _;
 use iced::keyboard::{self, key::Named};
 use iced::widget::{column, container, markdown, row, space, text, text_editor, text_input};
-use iced::{Center, Color, Element, Fill, Subscription, Task, Theme};
+use iced::{Center, Color, Element, Event, Fill, Subscription, Task, Theme, mouse};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
+
+/// The room around the page.
+pub const EDGE: f32 = 12.0;
 
 /// What `look` can ask for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +105,9 @@ pub struct Setup {
     pub copies: usize,
     /// Whether each copy is a turn of its own.
     pub split: bool,
+    /// Stop the answer with this much still to come, until a button or key is let go, so that a
+    /// capture can act in the middle.
+    pub hold: Option<usize>,
 }
 
 impl Setup {
@@ -114,6 +120,7 @@ impl Setup {
             job: None,
             copies: 0,
             split: false,
+            hold: None,
         }
     }
 }
@@ -157,6 +164,8 @@ pub enum Message {
     ListClick(Click),
     /// More of the answer is due.
     Tick,
+    /// A held answer goes on.
+    Resume,
     /// Edited the message.
     Edit(text_editor::Action),
     /// Pressed Enter in the message, or Send.
@@ -175,6 +184,9 @@ pub enum Message {
     Theme,
     /// Chose a region, in a narrow window.
     Region(usize),
+    /// Learned the graphics adapter's name.
+    #[cfg(feature = "measure")]
+    Adapter(String),
     /// Started timing.
     Busy,
     /// Finished what is timed.
@@ -224,6 +236,11 @@ impl App {
         let start = setup.job.map_or_else(Task::none, |_| {
             Task::perform(wait(Duration::from_millis(1500)), |()| Message::Busy)
         });
+        #[cfg(feature = "measure")]
+        let start = Task::batch([
+            start,
+            iced::system::information().map(|of| Message::Adapter(of.graphics_adapter)),
+        ]);
         (app, start)
     }
 
@@ -234,13 +251,26 @@ impl App {
 
     /// Whether more of the answer is due.
     pub fn is_streaming(&self) -> bool {
-        !self.arriving.is_empty() && (self.setup.job.is_none() || self.start.is_some())
+        !self.arriving.is_empty()
+            && (self.setup.job.is_none() || self.start.is_some())
+            && !self.is_held()
+    }
+
+    fn is_held(&self) -> bool {
+        let left = self.arriving.len();
+        left > 0 && self.setup.hold.is_some_and(|hold| left <= hold)
     }
 
     /// Asks for more of the answer while it arrives.
     pub fn subscription(&self) -> Subscription<Message> {
         if self.is_streaming() {
             iced::time::every(Duration::from_millis(16)).map(|_| Message::Tick)
+        } else if self.is_held() {
+            iced::event::listen_with(|event, _, _| match event {
+                Event::Mouse(mouse::Event::ButtonReleased(_))
+                | Event::Keyboard(keyboard::Event::KeyReleased { .. }) => Some(Message::Resume),
+                _ => None,
+            })
         } else {
             Subscription::none()
         }
@@ -280,6 +310,7 @@ impl App {
             Message::ListKey(..) => {}
             Message::ListClick(click) => self.selected = Some(click.row),
             Message::Tick => self.take_in(),
+            Message::Resume => self.setup.hold = None,
             Message::Edit(action) => self.draft.perform(action),
             Message::Send => {
                 let text = self.draft.text().trim().to_owned();
@@ -316,6 +347,8 @@ impl App {
                 self.theme = theme::theme(self.setup.dark);
             }
             Message::Region(region) => self.region = region,
+            #[cfg(feature = "measure")]
+            Message::Adapter(name) => self.report(format!("adapter: {name}")),
             Message::Busy => self.start = Some(Start::new(self.frames.get())),
             Message::Done => {
                 if let Some(start) = self.start.take() {
@@ -401,7 +434,7 @@ impl App {
             ],
             self.region,
         );
-        let page = column![header, regions].spacing(12).padding(12);
+        let page = column![header, regions].spacing(12).padding(EDGE);
         let scope = Scope::new(page, self.frames.clone());
         if !self.open {
             return scope._boxed();

@@ -33,6 +33,7 @@ pub struct Start {
 impl Start {
     /// Starts the span.
     pub fn new(frames: u64) -> Self {
+        print_memory();
         #[cfg(feature = "measure")]
         profile::take();
         Self {
@@ -59,9 +60,31 @@ impl Start {
             let per_frame = (end - start) as f64 * 10.0 / frames.max(1) as f64;
             println!("bench: processor {per_frame:.2} ms per frame, all threads");
         }
+        print_memory();
         #[cfg(feature = "measure")]
         profile::print();
     }
+}
+
+/// Prints the resident memory, and how much of it is anonymous, where `/proc` tells.
+#[expect(
+    clippy::print_stdout,
+    reason = "the numbers are for the person measuring"
+)]
+fn print_memory() {
+    let Ok(memory) = std::fs::read_to_string("/proc/self/smaps_rollup") else {
+        return;
+    };
+    let of = |name: &str| {
+        let line = memory.lines().find(|line| line.starts_with(name));
+        let kilobytes = line.and_then(|line| line.split_whitespace().nth(1)?.parse().ok());
+        kilobytes.unwrap_or(0_u64) / 1024
+    };
+    println!(
+        "bench: memory {} MB resident, {} MB anonymous",
+        of("Rss:"),
+        of("Anonymous:")
+    );
 }
 
 /// The user and system time of all threads so far, where `/proc` tells.

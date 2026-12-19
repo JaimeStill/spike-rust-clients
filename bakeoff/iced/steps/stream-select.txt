@@ -1,0 +1,6 @@
+# With HOLD, the answer waits in the middle; letting go of the button lets the rest arrive
+drag 760 200 1000 450
+shot 1-after
+key ctrl+c
+click 900 670
+key ctrl+v Return

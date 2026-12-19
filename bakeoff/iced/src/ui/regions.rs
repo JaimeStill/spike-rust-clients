@@ -6,8 +6,8 @@ use iced::advanced::widget::{Meta, Widget, tree};
 use iced::advanced::{Layout, Shell, layout, mouse, renderer};
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 
-/// The width from which all three show.
-pub const WIDE: f32 = 720.0;
+/// The width from which all three show: a window of 720, less [`super::app::EDGE`] on both sides.
+const WIDE: f32 = 720.0 - super::app::EDGE * 2.0;
 const GAP: f32 = 12.0;
 
 /// The bar that switches regions, then the tree, the list, and the answer.

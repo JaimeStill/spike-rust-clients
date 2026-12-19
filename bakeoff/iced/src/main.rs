@@ -14,13 +14,14 @@ fn main() -> ExitCode {
         );
         return ExitCode::FAILURE;
     };
-    let copies = var("BENCH_COPIES").ok().and_then(|n| n.parse().ok());
+    let number = |name| var(name).ok().and_then(|n| n.parse().ok());
     let setup = Setup {
         dark: var("LOOK_THEME").as_deref() == Ok("dark"),
         still: named.is_ok(),
         job: Job::from_env(),
-        copies: copies.unwrap_or(0),
+        copies: number("BENCH_COPIES").unwrap_or(0),
         split: var("BENCH_SPLIT").is_ok(),
+        hold: number("HOLD"),
         ..Setup::new(screen)
     };
     #[cfg(feature = "measure")]

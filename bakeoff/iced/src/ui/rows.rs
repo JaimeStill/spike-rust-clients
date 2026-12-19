@@ -22,6 +22,8 @@ pub const HEIGHT: f32 = 30.0;
 const PADDING: f32 = 10.0;
 const MARK: f32 = 18.0;
 const TEXT: f32 = 14.0;
+/// The room a name keeps before a column gives way to it.
+const NAME: f32 = 138.0;
 
 /// What a row shows.
 pub struct Row {
@@ -31,7 +33,7 @@ pub struct Row {
     pub open: Option<bool>,
     /// Its name, cut with an ellipsis where it must be.
     pub name: String,
-    /// More columns after the name, each with its width.
+    /// More columns after the name, each with its width. In a narrow list the first give way.
     pub columns: Vec<(String, f32)>,
     /// Whether the name stands for something that isn't there yet.
     pub quiet: bool,
@@ -397,6 +399,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Body<'_, Message> {
             left += MARK;
             let mut right = bounds.x + bounds.width - PADDING - 6.0;
             for (content, width) in row.columns.into_iter().rev() {
+                if right - width - left < NAME {
+                    break;
+                }
                 right -= width;
                 write(content, right, width, true, c.muted);
             }

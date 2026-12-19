@@ -5,7 +5,7 @@ use iced::advanced::widget::{Meta, Widget, tree};
 use iced::advanced::{Layout, Shell, input_method, mouse, renderer};
 use iced::keyboard::{self, Key, key::Named};
 use iced::{Element, Event, Rectangle, Renderer, Theme, window};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Wraps a text field.
 pub struct Field<'a, Message> {
@@ -23,8 +23,12 @@ impl<'a, Message: 'a> Field<'a, Message> {
     }
 }
 
+/// An input method that accepts its text on Enter may pass that same press on, just after.
+const SAME_PRESS: Duration = Duration::from_millis(40);
+
 struct State {
     composing: bool,
+    accepted: Option<Instant>,
     start: Instant,
 }
 
@@ -38,6 +42,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Field<'_, Message> {
     fn state(&self) -> tree::State {
         tree::State::new(State {
             composing: false,
+            accepted: None,
             start: Instant::now(),
         })
     }
@@ -73,13 +78,23 @@ impl<Message> Widget<Message, Theme, Renderer> for Field<'_, Message> {
         let state = tree.state.downcast_mut::<State>();
         match event {
             Event::InputMethod(input_method::Event::Preedit(text, _)) => {
+                if state.composing && text.is_empty() {
+                    state.accepted = Some(Instant::now());
+                }
                 state.composing = !text.is_empty();
+            }
+            Event::InputMethod(input_method::Event::Commit(_)) => {
+                state.composing = false;
+                state.accepted = Some(Instant::now());
             }
             Event::InputMethod(_) => state.composing = false,
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Named(Named::Enter),
                 ..
-            }) if state.composing => return,
+            }) if state.composing || state.accepted.is_some_and(|at| at.elapsed() < SAME_PRESS) => {
+                shell.capture_event();
+                return;
+            }
             _ => {}
         }
         let child = &mut tree.children[0];

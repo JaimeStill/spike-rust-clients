@@ -291,3 +291,23 @@ fn a_drag_ends_where_its_highlight_does() {
     window.drag(Point::new(690.0, 221.0), word);
     assert_eq!(window.selection(), down, "upward is the same");
 }
+
+#[test]
+fn enter_does_nothing_while_composing_or_in_the_press_that_accepts() {
+    use iced::advanced::input_method::Event as Input;
+    let mut window = Window::open(Screen::Main);
+    window.press(&[Tab; 7]);
+    window.send(Event::InputMethod(Input::Preedit("a".into(), None)));
+    window.press_with(Enter, Modifiers::SHIFT, false);
+    window.send(Event::InputMethod(Input::Preedit(String::new(), None)));
+    window.ui.as_mut().unwrap().simulate([
+        Event::InputMethod(Input::Commit("b".into())),
+        press_key(Key::Named(Enter), None),
+    ]);
+    window.settle();
+    assert_eq!(window.app.draft.text().trim_end_matches('\n'), "b");
+    assert_eq!(window.app.last, "");
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    window.press(&[Enter]);
+    assert_eq!(window.app.last, "sent: \"b\"");
+}
