@@ -1,9 +1,9 @@
 //! The window, its input, the clipboard, and the link to the system's accessibility tools.
 //!
 //! [`run`] opens one window and hands every [`Event`] to the program, with the [`Window`] to act on.
-//! Three foreign vocabularies pass through as they are, since the layers above speak them already:
-//! `ui-events` for keys and pointers, `accesskit` for the accessibility tree, and
-//! `raw-window-handle` for the GPU.
+//! Four foreign vocabularies pass through as they are, since the layers above speak them already:
+//! `ui-events` for keys and pointers, `cursor-icon` for the pointer's shape, `accesskit` for the
+//! accessibility tree, and `raw-window-handle` for the GPU.
 
 mod accepting;
 mod run;
@@ -11,7 +11,7 @@ mod window;
 
 pub use accepting::Accepting;
 pub use run::{Options, RunError, run};
-pub use window::{Cursor, Surface, Window};
+pub use window::{Surface, Window};
 
 use accesskit::ActionRequest;
 use ui_events::keyboard::KeyboardEvent;

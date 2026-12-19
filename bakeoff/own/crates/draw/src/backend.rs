@@ -1,9 +1,9 @@
 //! The renderer: Vello, on the GPU.
 
 use crate::{DrawError, Gpu};
+use imaging::RgbaImage;
 use imaging::record::Scene;
 use imaging::render::ImageRenderer;
-use imaging::RgbaImage;
 use imaging_vello::VelloRenderer;
 
 /// Draws scenes into textures and images.

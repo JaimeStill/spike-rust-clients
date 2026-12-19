@@ -3,7 +3,11 @@ use imaging::Painter;
 use own_shell::{Event, Options};
 
 fn main() {
-    let options = Options { title: "own".into(), width: 1280.0, height: 720.0 };
+    let options = Options {
+        title: "own".into(),
+        width: 1280.0,
+        height: 720.0,
+    };
     let done = own_shell::run(
         options,
         |window| {
@@ -19,8 +23,15 @@ fn main() {
                     let (w, h) = window.size();
                     canvas.resize(w, h);
                     let mut p = Painter::new(&mut scene);
-                    p.fill_rect(kurbo::Rect::new(0., 0., w.into(), h.into()), peniko::Color::WHITE);
-                    p.fill(kurbo::Circle::new((200., 200.), 90.), peniko::Color::from_rgb8(40, 90, 200)).draw();
+                    p.fill_rect(
+                        kurbo::Rect::new(0., 0., w.into(), h.into()),
+                        peniko::Color::WHITE,
+                    );
+                    p.fill(
+                        kurbo::Circle::new((200., 200.), 90.),
+                        peniko::Color::from_rgb8(40, 90, 200),
+                    )
+                    .draw();
                     canvas.present(&scene, || window.before_present())?;
                 }
                 Event::Resized { .. } => window.request_draw(),

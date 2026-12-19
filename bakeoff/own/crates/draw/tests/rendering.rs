@@ -93,7 +93,10 @@ fn a_transform_moves_and_scales_a_draw() {
 fn half_transparent_paint_mixes_with_what_is_under_it() {
     let Some(image) = draw(|painter| {
         painter.fill_rect(Rect::new(0.0, 0.0, 40.0, 20.0), Color::WHITE);
-        painter.fill_rect(Rect::new(0.0, 0.0, 40.0, 20.0), Color::from_rgba8(0, 0, 0, 128));
+        painter.fill_rect(
+            Rect::new(0.0, 0.0, 40.0, 20.0),
+            Color::from_rgba8(0, 0, 0, 128),
+        );
     }) else {
         return;
     };

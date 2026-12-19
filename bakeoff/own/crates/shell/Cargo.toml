@@ -10,6 +10,7 @@ publish.workspace = true
 accesskit.workspace = true
 accesskit_winit.workspace = true
 arboard.workspace = true
+cursor-icon.workspace = true
 raw-window-handle.workspace = true
 ui-events.workspace = true
 ui-events-winit.workspace = true

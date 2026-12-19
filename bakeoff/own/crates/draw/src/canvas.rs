@@ -1,8 +1,8 @@
 //! A window's surface, and the frames presented on it.
 
+use crate::DrawError;
 use crate::backend::Backend;
 use crate::gpu::Gpu;
-use crate::DrawError;
 use imaging::record::Scene;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::fmt::Debug;
@@ -113,7 +113,7 @@ impl Canvas {
     }
 
     fn acquire(&self) -> Result<Option<wgpu::SurfaceTexture>, DrawError> {
-        use wgpu::CurrentSurfaceTexture::{Occluded, Success, Suboptimal, Timeout};
+        use wgpu::CurrentSurfaceTexture::{Occluded, Suboptimal, Success, Timeout};
         match self.surface.get_current_texture() {
             Success(frame) | Suboptimal(frame) => return Ok(Some(frame)),
             Timeout | Occluded => return Ok(None),

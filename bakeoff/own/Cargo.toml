@@ -25,11 +25,22 @@ arboard = { version = "3.7.0", default-features = false, features = ["wayland-da
 imaging = "=0.0.2"
 imaging_vello = "=0.0.3"
 imaging_wgpu = "=0.0.3"
+cursor-icon = "1.2.0"
+# Not parley's choice: it opens the system's font configuration at run time, so that Linux needs
+# no library to build.
+fontique = { version = "0.12.0", features = ["fontconfig-dlopen"] }
 kurbo = "0.13.2"
 masonry_core = "0.5.0"
+parley = "0.12.0"
 peniko = "0.6.1"
 pollster = "0.4.0"
+pulldown-cmark = { version = "0.13.6", default-features = false }
 raw-window-handle = "0.6.2"
+syntect = { version = "5.3.0", default-features = false, features = [
+  "default-syntaxes",
+  "parsing",
+  "regex-fancy",
+] }
 ui-events = { version = "0.3.0", default-features = false }
 ui-events-winit = { version = "0.3.0", default-features = false, features = ["std"] }
 wgpu = { version = "30.0.2", default-features = false, features = [

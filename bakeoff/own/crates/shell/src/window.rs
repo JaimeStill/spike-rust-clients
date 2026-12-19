@@ -1,6 +1,7 @@
 //! The window, as the program acts on it.
 
 use accesskit::TreeUpdate;
+use cursor_icon::CursorIcon;
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
@@ -22,18 +23,6 @@ impl HasDisplayHandle for Surface {
     fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
         self.0.display_handle()
     }
-}
-
-/// The pointer's shape.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Cursor {
-    /// An arrow.
-    #[default]
-    Arrow,
-    /// A bar, over text that can be selected.
-    Text,
-    /// A hand, over what can be pressed.
-    Hand,
 }
 
 /// The program's window.
@@ -83,19 +72,13 @@ impl Window {
 
     /// Says where the caret is, in logical units, so that an input method's list stays clear of it.
     pub fn set_caret(&self, x: f64, y: f64, width: f64, height: f64) {
-        self.window.set_ime_cursor_area(
-            LogicalPosition::new(x, y),
-            LogicalSize::new(width, height),
-        );
+        self.window
+            .set_ime_cursor_area(LogicalPosition::new(x, y), LogicalSize::new(width, height));
     }
 
     /// Changes the pointer's shape.
-    pub fn set_cursor(&self, cursor: Cursor) {
-        self.window.set_cursor(match cursor {
-            Cursor::Arrow => winit::window::CursorIcon::Default,
-            Cursor::Text => winit::window::CursorIcon::Text,
-            Cursor::Hand => winit::window::CursorIcon::Pointer,
-        });
+    pub fn set_cursor(&self, cursor: CursorIcon) {
+        self.window.set_cursor(cursor);
     }
 
     /// The clipboard's text, if it holds any and the system lets us read it.
