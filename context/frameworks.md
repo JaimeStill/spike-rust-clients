@@ -17,9 +17,28 @@ it.
 | Makepad | Pass, if its git source is allowed | Source only; drew wrongly here | Source only | Partial, source | Pass, source | Yes |
 | Xilem/Masonry | Pass | Linux ran; others by CI | Pass, source | Partial: one widget at a time | Partial: no dialog or focus trap | Yes |
 | Dioxus Native (Blitz) | Pass: 14 MPL-2.0 crates | Linux ran; others by CI | **Partial:** actions do nothing | Pass, source | Partial: no focus trap | Yes |
-| egui | | | | | | Running |
-| Iced | | | | | | Running |
-| Freya | | | | | | Running |
+| egui | Pass, without its bundled fonts | Linux ran; others by CI | Pass, source | Partial: selection across Markdown unproven | Pass, source | Yes |
+| Iced | Pass | Linux ran; others by CI | **Fails:** none | Partial: read-only selection unreleased | Partial: no focus trap | Yes |
+| Freya | Pass for its crates; prebuilt Skia unchecked | Linux ran; others by CI | Pass, source | Partial: one block at a time | Partial: no focus trap found | Yes |
+
+## Shortlist
+
+Samples go to **GPUI** and **egui**. They are the two with no failed gate, a focus trap for dialogs,
+and most of the components the parity matrix needs. They also differ most in how a view is written,
+which makes the comparison useful.
+
+| Cut | Why |
+|---|---|
+| Iced | Fails a gate: no accessibility tree in the release or at the repository's head |
+| Dioxus Native | A screen reader can't activate anything, and it has no dialog or focus trap |
+| Xilem | No dialog, focus trap, Markdown, or tree, so much of the app would be framework work |
+| Makepad | Git only, drew wrongly here, and the highest cost to replace |
+| Freya | An alpha on a beta `winit`, selection stops at each Markdown block, and its Skia is a prebuilt binary from one maintainer's fork |
+
+If both samples fail, Xilem and Freya come next. What the samples must settle first: egui's selection
+across Markdown blocks and its look without bundled fonts; GPUI's pace of breaking changes, and
+that it has no Android backend; and for both, a real input method and a read of the accessibility
+tree.
 
 ## GPUI with gpui-component
 
@@ -117,3 +136,64 @@ May 2025.
 - **Tests (source):** a test harness and offscreen rendering.
 - **Components:** what HTML and CSS give, static Markdown, and images. No virtual list, tree, dialog,
   PDF, audio, or video.
+
+## egui with eframe
+
+`eframe` and `egui` 0.38.1 from crates.io (2026-12-15). Source read at `74e4dac`.
+
+- **Licenses (ran, lead):** with default features, one rejection: `epaint_default_fonts`, which adds
+  OFL-1.1 and Ubuntu-font-1.0. Without `default_fonts` it passes, and so does a set with
+  `egui_commonmark`, `egui_ltreeview`, `egui_virtual_list`, and `egui_kittest`.
+- **Desktops:** a small window drew in headless `sway` (ran, lead saw the capture), with the default
+  fonts. CI covers Linux, Windows, and macOS (source).
+- **Accessibility (source):** AccessKit, on by default, with roles that include dialogs and trees.
+- **Input and selection (source):** preedit and a tracked candidate area, with several input method
+  bugs open. Selection runs across labels; across `egui_commonmark`'s blocks it's unproven.
+- **Focus and theming (source):** programmatic focus, dialogs that limit focus to themselves (lead),
+  and styles that change at run time.
+- **Mobile:** CI only checks that Android and iOS compile.
+- **Size (ran):** 28.9 MB release binary; 236 MB resident.
+- **Health:** 282 crates on Linux. A release every 6 to 10 weeks, and each breaks something.
+- **Tests (source):** a first-party harness that drives the accessibility tree and takes snapshots.
+- **Components:** first-party virtual rows, dialogs, and images; Markdown and a tree from third
+  parties, both current. No PDF, audio, or video.
+
+## Iced
+
+`iced` 0.14.0 from crates.io (2025-12-07). Source read at `1778a67` (2026-12-11), 796 commits later.
+
+- **Licenses (ran, lead):** 0.14.0 passes. The repository's head needs git forks of `winit` and
+  `cosmic-text`, which `deny.toml` refuses as sources.
+- **Desktops:** a small window drew in headless `sway` (ran, lead saw the capture). CI covers all
+  three systems (source).
+- **Accessibility:** none. The source at the head never mentions AccessKit (lead). One pull request
+  is a draft, and another was closed unmerged.
+- **Input and selection (source):** preedit works in the release. Selectable read-only text and
+  Markdown exist only at the head.
+- **Focus and theming (source):** focus operations and themes; a dialog's Tab handling is by hand.
+- **Mobile:** a pull request for it was closed, and the maintainer declined the code.
+- **Size (ran):** 22.3 MB release binary; 216 MB resident.
+- **Health:** 244 crates on Linux. One release in 15 months.
+- **Tests (source):** headless and end-to-end testing.
+- **Components:** first-party Markdown and images. No virtual list, tree, or dialog.
+
+## Freya
+
+`freya` 0.6.0-alpha.5 from crates.io (2026-12-13). The stable release is 0.5.4. Source read at
+`185d877`.
+
+- **Licenses (ran, lead):** `deny.toml` rejects `libfuzzer-sys`, for NCSA, but only a fuzzing build
+  compiles it. Limited to the three desktop targets, the check passes. It can't see inside the Skia
+  binary the build downloads, whose bundled libraries weren't confirmed.
+- **Desktops:** a small window drew in headless `sway` (ran, lead saw the capture). CI covers all
+  three systems (source).
+- **Accessibility (source):** AccessKit, on by default, with roles across its components.
+- **Input and selection (source):** preedit. Each Markdown block selects on its own.
+- **Focus and theming (source):** focus groups and run-time themes. No focus trap was found in its
+  dialog.
+- **Mobile:** CI builds Android, with the on-screen keyboard. iOS is an open pull request.
+- **Size (ran):** 30.2 MB release binary; 165 MB resident.
+- **Health:** 335 crates on Linux. Weekly alphas, and mostly one maintainer.
+- **Tests (source):** an offscreen harness with simulated input.
+- **Components:** first-party virtual lists, Markdown, dialogs, images, and video. No PDF. A tree
+  wasn't looked for.

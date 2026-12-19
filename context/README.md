@@ -2,12 +2,11 @@
 
 **Milestone:** M1, the UI framework ([milestones](milestones.md)).
 
-**Next action:** finish the screen in [frameworks](frameworks.md), on the branch
-`m1-framework-screen`. Four are recorded. A scout is running for egui, Iced, and Freya; if its results
-aren't there, run it again.
+**Next action:** build the `look` harness (`mise run look`), as M1 in [milestones](milestones.md)
+describes it. wgpu apps may need `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1` in headless `sway`.
 
-**After that:** build the `look` harness, then the sample in the best two or three. `bakeoff/`,
-`mise run look`, and decision 0002 don't exist until M1 makes them.
+**After that:** build the sample in GPUI and in egui, the [shortlist](frameworks.md), in `bakeoff/`.
+Then write decision 0002. None of these exist yet.
 
 **Blockers:** none.
 
@@ -17,7 +16,7 @@ aren't there, run it again.
 - The experiment's own Mikoshi runs with `mise run stack:up`; `mise run stack:status` says whether
   it is up now. The stack's gateway keys come from the clone's own fnox setup, which this laptop can
   decrypt, and its `secrets.json` holds only the development stack's passwords.
-- No UI framework is chosen.
+- Seven UI frameworks are screened, and two are shortlisted. None is chosen.
 
 ## Read next
 
