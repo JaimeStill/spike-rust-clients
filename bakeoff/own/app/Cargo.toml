@@ -1,0 +1,17 @@
+[package]
+name = "bakeoff-own"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+imaging.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+own-draw.workspace = true
+own-shell.workspace = true
+
+[lints]
+workspace = true

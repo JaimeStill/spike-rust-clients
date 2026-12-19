@@ -1,0 +1,67 @@
+# The sample of an SDK of our own, for milestone M1. See ../README.md
+[workspace]
+resolver = "3"
+members = ["app", "crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+own-components = { path = "crates/components" }
+own-draw = { path = "crates/draw" }
+own-markdown = { path = "crates/markdown" }
+own-shell = { path = "crates/shell" }
+own-text = { path = "crates/text" }
+own-tree = { path = "crates/tree" }
+
+accesskit = "0.25.2"
+accesskit_winit = "0.34.3"
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
+# masonry_core 0.5.0 takes imaging 0.0.2, and a 0.0 version matches nothing but itself.
+imaging = "=0.0.2"
+imaging_vello = "=0.0.3"
+imaging_wgpu = "=0.0.3"
+kurbo = "0.13.2"
+masonry_core = "0.5.0"
+peniko = "0.6.1"
+pollster = "0.4.0"
+raw-window-handle = "0.6.2"
+ui-events = { version = "0.3.0", default-features = false }
+ui-events-winit = { version = "0.3.0", default-features = false, features = ["std"] }
+wgpu = { version = "30.0.2", default-features = false, features = [
+  "dx12",
+  "gles",
+  "metal",
+  "parking_lot",
+  "std",
+  "vulkan",
+  "wgsl",
+] }
+winit = { version = "0.30.13", default-features = false, features = [
+  "rwh_06",
+  "wayland",
+  "wayland-csd-adwaita-notitle",
+  "wayland-dlopen",
+  "x11",
+] }
+
+[workspace.lints.rust]
+missing_docs = "deny"
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+allow_attributes_without_reason = "deny"
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+overflow-checks = true
