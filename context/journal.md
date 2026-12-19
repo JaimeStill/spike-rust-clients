@@ -1,0 +1,19 @@
+# Journal
+
+Newest first. Failures and dead ends stay in.
+
+## 2026-12-19
+
+- Planned with Jaime: scope, licenses, test data, platforms
+  ([0001](decisions/0001-scope-and-licensing.md)). Wrote a synopsis for general readers, which
+  Jaime approved, and got the go-ahead.
+- Bootstrapped the repository: the workspace, checks, a push guard, CI for three desktop systems,
+  six agent profiles, and the parity matrix. `mise run check` passes locally.
+- The local Mikoshi answers with all twelve readiness checks. The stack script first left its
+  background service holding the caller's output open, so a caller reading it never finished; the
+  service's whole subshell is now redirected.
+- Loaded the demo dataset into the local Mikoshi: 18 contexts, 46 items, 51 placements.
+- Ran the handoff test: a fresh agent, given only the repository, named the next action, the
+  boundaries, and the roles. It found the repository's creation unassigned, the step after M0
+  implied, merging and milestone approval unstated, and no way named to notify a person. All are
+  now written down.

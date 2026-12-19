@@ -1,0 +1,9 @@
+# Untracked: build output, the agent's clones, scratch and state, and secrets.
+/target/
+/.agent/
+.env
+.env.*
+*.pem
+secrets*.json
+mise.local.toml
+.claude/settings.local.json

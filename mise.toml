@@ -1,0 +1,48 @@
+# The toolchain and tasks.
+# See STANDARDS.md
+[settings]
+task.run_auto_install = false
+
+[tools]
+rust = { version = "1.100.1", components = "clippy,rustfmt,rust-analyzer,rust-src" }
+"aqua:EmbarkStudios/cargo-deny" = "0.22.3"
+"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.154"
+shellcheck = "0.12.0"
+actionlint = "1.7.12"
+
+[tasks.check]
+description = "Run every gate CI runs: private details, scripts, workflows, format, lint, tests, docs, dependencies"
+run = [
+  "scripts/lint-private.sh",
+  "shellcheck scripts/*.sh scripts/hooks/*",
+  "actionlint",
+  "cargo fmt --all --check",
+  "cargo clippy --workspace --all-targets --locked -- -D warnings",
+  "cargo nextest run --workspace --locked",
+  "cargo doc --workspace --no-deps --locked",
+  "cargo deny --locked check",
+]
+
+[tasks.fmt]
+description = "Format every crate"
+run = "cargo fmt --all"
+
+[tasks.test]
+description = "Run the hermetic tests"
+run = "cargo nextest run --workspace"
+
+[tasks."stack:up"]
+description = "Start the experiment's own Mikoshi stack and service from the clone in .agent/repos"
+run = "scripts/stack.sh up"
+
+[tasks."stack:load"]
+description = "Load the demo context tree into the experiment's own Mikoshi"
+run = "scripts/stack.sh load"
+
+[tasks."stack:down"]
+description = "Stop the experiment's service and stack, keeping its data"
+run = "scripts/stack.sh down"
+
+[tasks."stack:status"]
+description = "Say whether the experiment's own Mikoshi is ready"
+run = "scripts/stack.sh status"

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Refuses a push from the wrong GitHub account, to another repository, or with private details.
+set -euo pipefail
+url="${2:-}"
+case "$url" in
+  https://github.com/JaimeStill/spike-rust-clients | https://github.com/JaimeStill/spike-rust-clients.git) ;;
+  *)
+    echo "pre-push: unexpected remote $url" >&2
+    exit 1
+    ;;
+esac
+login="$(gh api user --jq .login)"
+if [ "$login" != "JaimeStill" ]; then
+  echo "pre-push: gh is signed in as $login, not JaimeStill" >&2
+  exit 1
+fi
+exec "$(git rev-parse --show-toplevel)/scripts/lint-private.sh"

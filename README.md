@@ -1,0 +1,37 @@
+# spike-rust-clients
+
+An experiment in autonomous agent R&D. An AI agent researches, designs, builds and verifies a
+native client for [Mikoshi](https://github.com/JaimeStill/capstone-mikoshi), a knowledge service
+that has a web client today, in Rust. A person sets the objective and the limits, and reviews the
+result.
+
+It answers two questions:
+
+1. What architecture gives a cross-platform native client the qualities Web Elemental gives a web
+   client: layers that depend downward, few dependencies, and parts that are cheap to replace?
+2. How far can an agent take a project like this when it starts with principles, resources, and a
+   clearly defined objective?
+
+## Where things are
+
+| Path | Holds |
+|------|-------|
+| [`context/README.md`](context/README.md) | The current state and the next action |
+| [`context/parity.md`](context/parity.md) | Every feature of the web client, with its status and evidence |
+| [`context/decisions/`](context/decisions/) | Each decision, with the options rejected |
+| [`context/journal.md`](context/journal.md) | The dated log, failures included |
+| [`context/questions.md`](context/questions.md) | Open questions for a person, each with its default |
+| [`STANDARDS.md`](STANDARDS.md) | The Rust rules the code follows, and the candidates it tests |
+| `crates/` | The code, one crate per layer |
+
+## Working on it
+
+[mise](https://mise.jdx.dev/) provides the toolchain:
+
+```sh
+mise trust && mise install
+git config core.hooksPath scripts/hooks
+mise run check
+```
+
+Licensed under [Apache-2.0](LICENSE).

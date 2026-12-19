@@ -1,0 +1,69 @@
+# Milestones
+
+Each ends with its records updated, its scratch files removed, and a short notification to Jaime.
+
+## M0. Bootstrap
+
+The repository, checks, CI on three desktop systems, agent profiles, and the local Mikoshi.
+
+Ends when CI is green, the stack answers `stack:status`, and the handoff test passes: an agent
+given only the repository names the next action, the boundaries, and the roles, and the gaps it
+finds are fixed.
+
+## M1. The UI framework
+
+1. **Screen on facts:** GPUI with gpui-component, Xilem/Masonry, egui, Dioxus Native (Blitz), Iced,
+   Freya, Makepad. Verify each claim in source or by building, not from a README.
+2. **Build one sample in the best two or three,** each in `bakeoff/<name>/`, outside the main
+   workspace: a lazy context tree, a 10,000-row list, a streaming Markdown answer with selectable
+   text, a text field with an input method, and one modal dialog.
+3. **Decide against the rubric** in `context/decisions/0002`. `architect-reviewer` challenges it
+   before it is final.
+
+| Gate (must pass) | Scored |
+|---|---|
+| Permissive licenses throughout, checked by `cargo-deny` | Mobile: builds, touch, on-screen keyboard |
+| Builds and runs on all three desktop systems | Performance, memory, binary size |
+| Exposes an accessibility tree | Dependency count and release health |
+| Input methods and text selection | Testability without a display |
+| Keyboard focus control and theming | Code clarity, and the cost to replace it |
+
+**Seeing the work** is built here, since the comparison needs it: `mise run look -- <screen>` runs
+an app in its own headless `sway`, opens a screen on fixture data, and captures it with `grim`.
+It never touches the person's desktop session. The standard set for a screen is 1280px and 390px
+wide, light and dark, plus long names, empty lists, and errors, beside the web client's capture of
+the same screen. The harness reads the accessibility tree through AT-SPI to drive and assert.
+
+## M2. The core, without a UI
+
+Dependencies point downward, and only the last two rows know the framework. Names may change.
+
+| Crate | Holds | Study in the web client |
+|---|---|---|
+| `native-sdk` | HTTP, problems, cursor paging, SSE with resume, resumable upload, stored preferences, a read-only mode | `web/src/sdk/`, web-app-sdk |
+| `mikoshi-domain` | Entities and services: contexts, items, search, chat, rules, events | `web/src/domains/` |
+| `mikoshi-state` | View state and actions: selection, routes, session streams, notices, uploads | `web/src/*.ts` |
+| `mikoshi-fixture` | A fake Mikoshi for hermetic tests | `web/test/browser/support/` |
+| `native-foundation`, `native-components` | Tokens, themes, keys; reusable widgets | web-foundation, web-components |
+| `mikoshi-app` | The composition root and each platform's shell | `web/src/main.ts`, `page.ts` |
+
+TLS uses the operating system's trust store, so a private CA works with no certificate here.
+
+## M3. Parity, a vertical slice at a time
+
+1. Shell, context tree and actions, settings, help, keys
+2. Items, the item view and its content, uploads with resume
+3. Search and filters
+4. Chat
+5. Tool rules, notices, stages and retry, the signal-flow view
+
+## M4. Platforms
+
+Desktop packages, then Android, then the iOS simulator, with narrow layouts. A throwaway mobile
+build runs in CI from M1, so a blocker surfaces early.
+
+## M5. The standard and the report
+
+The draft in `standard/`, in the form of `architecture/standards/go-elemental/`: general Rust
+principles, with native clients as a group inside. Then the report, for a general reader.
+Adopting either is Jaime's decision.

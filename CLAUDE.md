@@ -1,0 +1,59 @@
+# spike-rust-clients
+
+A Rust native client for Mikoshi, built autonomously by agents, to draft a Rust standard, native
+clients included. Start from `context/README.md`: it names the current milestone and the next
+action. `STANDARDS.md` holds the code rules, and the principles it
+cites are in `~/architecture/architecture/`.
+
+## Commands
+
+- `mise run check` runs every gate CI runs. It must pass before a commit reaches a pull request.
+- `mise run stack:up`, `stack:load`, `stack:status`, `stack:down` run this experiment's own
+  Mikoshi, at `http://127.0.0.1:18080`, from the clones in `.agent/repos/`.
+
+## The working loop
+
+1. Read `context/README.md`. Do its next action.
+2. Give each bounded task to the agent profile that fits (`.claude/agents/`), with the paths to
+   read. Run one or two at once, in separate worktrees when both write. Run one heavy build at a
+   time: memory is the tightest resource.
+3. The agent that builds something never approves it. `parity-verifier` checks each slice against
+   `context/parity.md`, and `architect-reviewer` reviews its code against `STANDARDS.md`.
+4. Branch, open a pull request, and merge your own when CI is green, the verifier passes its rows,
+   and the reviewer accepts. No person approves a pull request. Only the first commit goes to
+   `main` directly.
+5. With every slice, update `context/README.md`, the parity matrix, and the journal, and commit
+   them. Work that isn't recorded there is lost at the next compaction or handoff.
+6. Record evidence, not claims: a test's name, a capture's path, a measurement with its command.
+   Record failures and dead ends too. The final report needs them.
+
+The lead session decides what its agents propose, writes the decision records, and closes a
+milestone once its end conditions in `context/milestones.md` hold.
+
+At each milestone, notify Jaime in a few lines with the PushNotification tool, and send a contact
+sheet with SendUserFile once there are screens.
+
+## Boundaries
+
+- Only this repository changes. Everything under `~/architecture`, `~/capstones`,
+  `~/lab-platform`, and the other experiments is read-only. Edits for an experiment go in the
+  clones under `.agent/repos/`.
+- Writes go to this experiment's own Mikoshi only. Any other Mikoshi is read-only, through the
+  SDK's read-only mode.
+- No private network detail enters the repository, a pull request, or a capture: hostnames,
+  addresses, machine names, certificates. `scripts/lint-private.sh` checks, and the pre-push hook
+  runs it. Captures use demo or fixture data only.
+- Gateway keys are never printed, logged, or committed.
+- Only the `JaimeStill` GitHub account is used.
+- No `sudo`, no spending, no force-push, no history rewriting, no branch deletion by push.
+- Dependencies are permissively licensed, transitively: `deny.toml`.
+- Build output and scratch files stay under this repository (`target/`, `.agent/`), never in
+  `/tmp`, which is held in memory. Set `TMPDIR` to `.agent/tmp` for tools that write there.
+- Stop only processes this experiment started.
+- Commits and pull requests carry no attribution lines.
+
+## When to stop and ask
+
+Stop and notify Jaime when no UI framework passes the gates, when a boundary blocks the work, or
+when a finding undermines the objective. Put any smaller question in `context/questions.md` with
+a default, and continue on the default.
