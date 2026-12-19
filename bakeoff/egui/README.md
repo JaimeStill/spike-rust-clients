@@ -10,11 +10,12 @@ Captures are in `.agent/shots/egui/NAME/` after the command beside them. `look` 
 ## Measurements
 
 Taken on 2026-12-19, on a laptop with 22 hardware threads, while the other sample was being
-tested. Frame times are the range of three runs.
+tested. Frame times are the range of three runs. Times and memory were taken before the fixes under
+"What failed at first", and not again; the binary's size is after them.
 
 | What | Result | Command |
 | --- | --- | --- |
-| Release binary | 19,434,776 bytes, 1,063 KB of it fonts | `stat -c %s target/release/bakeoff-egui` |
+| Release binary | 19,441,944 bytes, 1,063 KB of it fonts | `stat -c %s target/release/bakeoff-egui` |
 | Clean release build | 74 s (530 s of processor time), downloads not counted | `time CARGO_TARGET_DIR=EMPTY cargo build --locked --release -j 8` |
 | Packages on Linux | 256, this one included | `cargo tree --locked -e normal,build --target x86_64-unknown-linux-gnu --prefix none`, marks removed, `sort -u` |
 | Memory at rest, software | 197 MB resident, 64 MB of it anonymous | `look main --env SAMPLE_MEASURE=scroll --step 'wait 18' --width 1280 --theme light --timeout 60` |
@@ -23,6 +24,28 @@ tested. Frame times are the range of three runs.
 
 Much of the software figure is the software renderer itself, llvmpipe, in the same process. Memory
 is `Rss` from `/proc/self/smaps_rollup`.
+
+### Processor time per frame
+
+An independent check measured these from outside: the process's whole processor time, from
+`/proc/PID/stat`, divided by the frames it drew. **Compare these with GPUI, not eframe's own times
+below**, which leave out the renderer.
+
+| | llvmpipe | Intel Arc Graphics (MTL), Vulkan |
+| --- | --- | --- |
+| List, end to end | 31 ms | 1.3 ms |
+| `live` | 31 ms | 1.2 to 1.5 ms |
+
+The time grows with the answer, because every block is laid out in every frame. On Intel, between an
+answer at rest and one still arriving, it was:
+
+| Copies of the answer | Processor time per frame |
+| --- | --- |
+| 5 | 1.1 to 1.9 ms |
+| 50 | 2.5 to 4.3 ms |
+| 200 | 8.5 to 16 ms, a whole frame at 60 a second |
+
+### eframe's own frame times
 
 | Frames | Median | 95th percentile | Presented |
 | --- | --- | --- | --- |
@@ -46,16 +69,17 @@ Without blanks and comments. Tests (`tests/`) and the comparison (`examples/`) a
 
 | Names egui | Lines | Why it exists |
 | --- | --- | --- |
-| `ui/answer.rs` | 278 | **Missing.** egui_commonmark can't do the selection row |
-| `ui/tree.rs` | 215 | **Partly missing.** Around egui_ltreeview: Home, End, focus outline, roles, repair of a lost selection |
-| `ui/mod.rs` | 211 | The screen, its regions, the focus outline |
+| `ui/answer.rs` | 302 | **Missing.** egui_commonmark can't do the selection row. Includes the workaround for copying |
+| `ui/mod.rs` | 235 | The screen, its regions and their widths, the Tab order, the focus outline |
+| `ui/tree.rs` | 232 | **Partly missing.** Around egui_ltreeview: Home, End, focus outline, roles, repair of a lost selection |
 | `ui/list.rs` | 165 | **Partly missing.** Around egui_extras' table: selection, keys, roles |
 | `ui/bench.rs` | 99 | Measuring |
-| `ui/theme.rs` | 85 | Colors |
-| `ui/composer.rs` | 77 | **Partly missing.** Enter sends, but not while composing |
-| `ui/dialog.rs` | 67 | **Partly missing.** Around `Modal`: first focus and its return |
+| `ui/theme.rs` | 86 | Colors |
+| `ui/dialog.rs` | 84 | **Partly missing.** Around `Modal`: first focus and its return, Enter |
+| `ui/composer.rs` | 57 | The message field |
+| `ui/enter.rs` | 30 | **Missing.** Enter as a command, but not while composing |
 | `main.rs`, `lib.rs`, `ui/fonts.rs` | 80 | Starting, and the fonts |
-| Total | 1,277 | |
+| Total | 1,370 | |
 
 | Doesn't name egui | Lines |
 | --- | --- |
@@ -67,19 +91,41 @@ Without blanks and comments. Tests (`tests/`) and the comparison (`examples/`) a
 
 | Part | Result | Evidence |
 | --- | --- | --- |
-| Layout at 1280 and 390, nothing past the edge | Works | `look SCREEN` for all nine screens; `narrow` for changing region |
-| Tree: lazy, loading row, every key, one Tab stop | Works, with our Home and End | `keys`, `tree-loading` |
+| Layout at 1280 and 390, nothing past the edge | Works, after a fix | `look SCREEN` for all nine screens, `narrow`, `widths`, test `the_regions_share_the_width_above_the_breakpoint` |
+| Tree: lazy, loading row, every key, one Tab stop | Works, with our Home and End, after a fix | `keys`, `tree-loading`, test `a_selected_loading_row_passes_its_selection_on` |
 | List: 10,000 rows, every key, selected row in view | Works, with our keys | `keys`, `list-end`, test `down_and_end_move_the_selected_document` |
 | Answer: Markdown while it streams | Works, with our renderer | `streaming`, `live` |
 | Answer: follows the end unless scrolled up | Works | `scrolled-up`, test `the_view_follows_the_end_unless_scrolled_up` |
-| Answer: one drag over the table and code, then copy | Works, with our renderer | `copy`, `drag-edge`: the log holds the text, pasted into the field and sent |
+| Answer: one drag over the table and code, then copy | Works, with our renderer, after a workaround | `copy`, `drag-edge`, `drag-start`: the log holds the text, pasted into the field and sent. Tests `a_selection_that_ends_where_a_label_starts_leaves_it_out` and `a_drag_past_the_answer_selects_nothing_outside_it` |
 | Answer: a selection survives streaming | Works, with our renderer | `select-streaming`, test `a_selection_made_while_the_answer_streams_survives` |
 | Field: lines, Enter, Shift+Enter | Works | `field` |
 | Field: neither key acts while composing | Works, with our check for Enter | `ime-zh`, `ime-ja`, `ime-shift-pinyin`, `ime-shift-mozc`, test `enter_while_composing_does_not_send` |
-| Dialog: first focus, Tab stays, Escape, focus returns | Works, first and last ours | `dialog-keys`, `dialog-click` |
-| Controls: Tab, visible focus, Enter, Space | Works | `dialog-keys`, `header-tab` |
+| Dialog: first focus, Tab stays, Escape, focus returns | Works, first and last ours; Enter after a fix | `dialog-keys`, `dialog-click`, test `enter_in_the_dialog_creates_only_with_a_name` |
+| Controls: Tab, visible focus, Enter, Space | Works, after a fix | `dialog-keys`, `header-tab`, tests `send_keeps_the_focus_it_had` and `tab_reaches_the_link_before_the_message` |
 | Theme by button and by `LOOK_THEME` | Works | `dialog-keys` |
 | Link writes its target | Works by click, Enter, and Space | `link`, `link-keys`: `item:carrier` in the log |
+
+### What failed at first
+
+This table said "Works" in every row before an independent check found these faults. Each is fixed,
+and each test above failed before its fix.
+
+- **Widths from 720 to about 1030.** The side panels had fixed widths, which crushed the answer and
+  cut off Send. They now grow from 148 and 320 to 280 and 400. egui has no proportional panels.
+- **Send lost focus after the first message.** egui numbers widgets in the order they are drawn, so
+  the new "Sent:" line gave the button another identity. Nothing warns of this.
+- **Enter in the dialog's field** dropped focus and did nothing, which is what egui's text field does by
+  itself. It now creates, as the button does. With a blank name, both leave the field focused.
+- **A selected loading row** took the selection with it when the children arrived, until the next
+  input. The first child now takes it over.
+- **The code block's scroll bar** covered its last line. It now has room of its own, always.
+- **The long name's tooltip** ran past a window of 390: egui's tooltips are 500 wide, however narrow the
+  window.
+- **The answer's link** came after the message field in the Tab order. egui's Tab follows the order
+  of drawing, and a bottom panel must be drawn before what sits above it. So the answer is drawn first,
+  in a space measured in the frame before.
+- **Copying took in a label that wasn't highlighted** when the selection ended at that label's very
+  start. This is egui's own fault, below.
 
 What is less than it should be:
 
@@ -89,7 +135,10 @@ What is less than it should be:
   `selection.stroke`.
 - Wide code scrolls sideways, but its scroll bar shows only under the pointer.
 - Every block of the answer is laid out every frame, because egui drops a selection whose ends it
-  doesn't see. A conversation much longer than `live` would need its own answer to this.
+  doesn't see. See "A long answer" below.
+- Right on a context without children moves to the next row, where a tree should do nothing. That is
+  egui_ltreeview's doing, and is left as it is.
+- At 720, the wider names in the tree are cut short, and the hint beside Send takes two lines.
 
 The commands that aren't a screen's name alone, or a step file's, all at `--width 1280 --theme light`:
 
@@ -99,12 +148,15 @@ look main --name drag-edge --step 'drag 694 71 1270 718' --step 'key ctrl+c' --s
 look live --name select-streaming --env SAMPLE_HOLD=800 --step 'drag 694 150 1000 260' --step 'key ctrl+c' --step 'scroll 900 300 up 400' --step 'shot top' --step 'click 900 640' --step 'key ctrl+v Return'
 look live --name scrolled-up --env SAMPLE_HOLD=1500 --step 'scroll 900 300 up 3' --step 'shot held' --step 'key F9'
 look main --name link --step 'scroll 900 300 down 30' --step 'click 1080 604'
-look main --name link-keys --step 'key Tab Tab Tab Tab Tab Tab Tab' --step 'key Return' --step 'key space'
+look main --name drag-start --step 'drag 760 72 692 196' --step 'key ctrl+c' --step 'click 900 640' --step 'key ctrl+v Return'
+look main --name link-keys --step 'key Tab Tab Tab Tab Tab' --step 'key Return' --step 'key space'
 look main --name header-tab --step 'key Tab' --step 'shot first' --step 'key Tab'
 look main --name ime-zh --ime pinyin --steps bakeoff/egui/steps/ime-zh.txt
 look main --name ime-ja --ime mozc --steps bakeoff/egui/steps/ime-ja.txt
 look main --name ime-shift-mozc --ime mozc --step 'click 900 640' --step 'text toukyou' --step 'key shift+Return' --step 'text x' --step 'key Return' --step 'key Return'
 ```
+
+`widths` is `look main --name widths --width 720,800,900,1030 --theme light`.
 
 `SAMPLE_HOLD` stops the stream at a character, and letting go of a key or button starts it again.
 So the selection is made while the answer is incomplete, and the rest arrives after it.
@@ -124,6 +176,42 @@ egui_ltreeview untouched. The same drag, pasted, has no code block and no list n
 - **egui's `Modal`.** Keeps focus inside, but neither sets it at first nor returns it.
 - **egui_virtual_list 0.14.** Not needed: the rows have one height.
 
+### Copying at a label's edge
+
+In egui 0.38.1, a label where the selection ends without taking a character is copied whole:
+`selected_text` takes an empty range for everything. It is reported as
+[#9184](https://github.com/emilk/egui/issues/9184), and egui's head (74e4dac, 2026-12-17) still has it. One fix was
+closed without merging ([#9276](https://github.com/emilk/egui/pull/9276)), and another is open ([#9303](https://github.com/emilk/egui/pull/9303)).
+
+The sample avoids it without a fork: in the frame of a copy, it hands egui the labels that showed no
+highlight without their text. Two things follow. Copying after a mere click on a label now copies nothing,
+where egui copies the label. And the text egui reports when a selection settles still has the fault.
+
+### A long answer
+
+Could the answer skip the blocks that are off screen, and keep the selection? Yes. A prototype of
+about 40 lines, not part of the sample, remembers each block's height and leaves space in its place. It
+still draws the blocks at the selection's ends, and their neighbors, and draws everything in the frame
+of a copy. The streaming selection test passed with it. Processor time per frame on Intel, one
+run each, with both variants in one binary:
+
+| Copies | At rest | With skipping | Arriving | With skipping |
+| --- | --- | --- | --- | --- |
+| 5 | 1.07 ms | 0.90 ms | 1.22 ms | 1.11 ms |
+| 50 | 2.49 ms | 0.99 ms | 2.87 ms | 1.55 ms |
+| 200 | 7.87 ms | 1.34 ms | 8.64 ms | 2.79 ms |
+
+It was left out because it isn't free:
+
+- Skipped blocks leave the accessibility tree, and Tab can't reach their links. One of the tests
+  failed for this reason. A real one would have to keep the links and headings.
+- A change of width, font, or scale lays everything out again in one frame.
+- The sample parses the whole Markdown again at each arrival, which is probably most of what is left
+  while arriving. That would need to parse only the last block.
+
+egui's own labels drop a selection that is scrolled away, reported as
+[#9191](https://github.com/emilk/egui/issues/9191), with an open fix ([#9284](https://github.com/emilk/egui/pull/9284)).
+
 ## Accessibility tree
 
 From `look SCREEN --tree`:
@@ -137,7 +225,7 @@ From `look SCREEN --tree`:
 | Dialog | `dialog "New context"`, inside a second one without a name |
 | Error | `notification`, with the message |
 
-Rows sit beside their tree or list, not inside it. The roles of the tree, list, headings, regions,
+The window itself has no name. Rows sit beside their tree or list, not inside it. The roles of the tree, list, headings, regions,
 and error are ours. No screen reader was tried.
 
 ## Fonts
@@ -167,9 +255,9 @@ From the source, not from a build:
 
 `deny.toml` is an unchanged copy of the main one, and `cargo deny --locked --all-features check`
 passes. Linux should need no system packages to build: Wayland and fontconfig load at run time, by
-their crates' `dlopen` features, and the binary links only the C library. CI hasn't confirmed it.
+their crates' `dlopen` features, and the binary links only libc, libm, and libgcc_s (`ldd`). CI hasn't confirmed it.
 
 ## Tests
 
-`cargo test --locked --test interface` runs four tests through egui_kittest, without a display.
+`cargo test --locked --test interface` runs eleven tests through egui_kittest, without a display.
 The harness fails on characters no font has, so these allow them: CI machines differ in fonts.
