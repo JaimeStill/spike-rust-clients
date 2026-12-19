@@ -154,6 +154,9 @@ in the captures `fix-scrollbar` and `fix-hover`.
 - **Shift+Enter that accepted Hangul also broke the line.** The log held `가나다\nㅌ`. Plain Enter only
   accepted the text, and the next one sent it. The field now never sees an Enter that accepts composed
   text. Pinyin and Mozc didn't show this.
+  Two limits remain. The check covers an Enter in the same frame as the accepted text; in a later frame
+  it would act again. And if composing ended without an event, every Enter would be held back until the
+  input method's next one; nobody has seen that happen.
 - **Copying took in a label that wasn't highlighted** when the selection ended at that label's very
   start. This is egui's own fault, below.
 

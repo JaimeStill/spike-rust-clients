@@ -1,4 +1,4 @@
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2016
 # What `mise run look` can open, one line each: target NAME BUILD RUN
 #
 # BUILD runs first, from the repository's root, with your own environment; wrap cargo in
@@ -18,12 +18,17 @@
 #
 # Targets for this machine only go in .agent/look-targets.sh, in the same form.
 
-# shellcheck disable=SC2016 # look's own shell expands the lock's path
 target egui \
   'cd bakeoff/egui && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release -j 8' \
   'exec bakeoff/egui/target/release/bakeoff-egui'
 
-# shellcheck disable=SC2016 # look's own shell expands the lock's path
 target egui-as-shipped \
   'cd bakeoff/egui && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release --example as-shipped -j 8' \
   'exec bakeoff/egui/target/release/examples/as-shipped'
+
+target gpui \
+  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build -j 8 --release --locked --manifest-path bakeoff/gpui/Cargo.toml' \
+  'bakeoff/gpui/target/release/bakeoff-gpui'
+target gpui-measure \
+  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build -j 8 --release --locked --features measure --target-dir bakeoff/gpui/target/measure --manifest-path bakeoff/gpui/Cargo.toml' \
+  'bakeoff/gpui/target/measure/release/bakeoff-gpui'

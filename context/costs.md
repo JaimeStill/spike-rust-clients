@@ -10,6 +10,7 @@ A row for each time a person answered, corrected, or unblocked the work after th
 |------|-----------|-----------------|------------------------|
 | 2026-12-19 | M0 | Approval of the command that created the public repository and pushed to it | The session's permission check held it |
 | 2026-12-19 | M1 | Agreement to allow MPL-2.0, and OFL-1.1 for fonts | It changed a decision Jaime had settled |
+| 2026-12-19 | M1 | What the framework is for: a platform for many applications, under our control | The rubric weighed this one app, and the purpose beyond it is Jaime's to set |
 | 2026-12-19 | M1 | Accessibility moved from a gate to a scored column | The rubric was stricter than the audience needs, and only Jaime could say so |
 
 ## Milestones
