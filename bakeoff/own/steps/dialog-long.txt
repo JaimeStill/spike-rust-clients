@@ -1,0 +1,5 @@
+# A name far longer than the field, in the dialog that the screen opens with.
+text Context 7 with a long name with a long name with a long name with a long name and Donaudampfschifffahrtsgesellschaftskapitaenswitwe
+shot long
+key Return
+shot created
