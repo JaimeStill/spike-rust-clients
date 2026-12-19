@@ -1,14 +1,13 @@
 # Context
 
-**Milestone:** M0, bootstrap ([milestones](milestones.md)).
+**Milestone:** M1, the UI framework ([milestones](milestones.md)).
 
-**Next action:** finish M0: make the first commit, create the public repository
-`JaimeStill/spike-rust-clients` (Jaime authorized this), push `main`, and get CI green on all three
-desktop systems.
+**Next action:** screen the seven frameworks on facts: one `scout` per two or three of them, each
+answering every gate and scored column of the rubric with evidence. Record the results in
+`context/frameworks.md`.
 
-**After that:** start M1. Send one `scout` per two or three frameworks to screen them on facts, then
-build the `look` harness and the samples. `bakeoff/`, `mise run look`, and decision 0002 don't exist
-until M1 makes them.
+**After that:** build the `look` harness, then the sample in the best two or three. `bakeoff/`,
+`mise run look`, and decision 0002 don't exist until M1 makes them.
 
 **Blockers:** none.
 
