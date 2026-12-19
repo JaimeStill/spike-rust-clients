@@ -1,0 +1,22 @@
+# Every stop, forward, around the end, and back
+key Tab
+shot 1-theme
+key Tab
+shot 2-open
+key Tab
+shot 3-tree
+key Tab
+shot 4-list
+key Tab
+shot 5-answer
+key Tab
+shot 6-link
+key Return
+key Tab
+shot 7-message
+key Tab
+shot 8-send
+key Tab
+shot 9-around
+key shift+Tab
+shot 10-back

@@ -62,11 +62,30 @@ with each layer a crate, and one swap tried. It fails if any of these holds:
 
 [The sample](../bakeoff/own/README.md) passes conditions 1 to 6 and fails 7, checked independently.
 
-- **The layers held.** Each swap changed its own crate, the workspace's manifest, and the lock file.
-  The drawing swap stayed within `imaging`, so it was an easy one.
-- **One layer doesn't contain its crate.** Every component implements `masonry_core`'s `Widget`, so
-  replacing it rewrites about 2,600 lines. Parley is contained, against what was expected above.
-- **It costs three times the code:** 4,558 lines that name the crates beneath, against egui's 1,500, and
-  without the tree and list that egui's has.
-- **It's as fast as egui at its best, and stays flat with length.** egui needs a module that skips what's
-  off screen to come near. Memory is close once shaders are cached.
+- **Two layers were swapped, the two cheapest.** Each swap changed one source file, manifests, and the
+  lock file. Parley shows no type in our interfaces, but nobody swapped it, nor the tree or the shell.
+- **One layer doesn't contain its crate.** Every component implements `masonry_core`'s `Widget`, and the
+  tree crate passes on about 50 names from beneath it. Replacing it rewrites about 2,600 lines.
+- **It costs about four times the code for the same parts:** some 4,560 lines against egui's 1,100, with
+  Markdown counted on both sides. It does more for that, such as highlighting and table cells in the
+  accessibility tree. A button is 188 lines, where egui's is a call.
+- **On the Intel GPU it's as fast as egui at its best, and stays flat with length.** egui needs a module
+  that skips what's off screen to come near. In software it's slower, 63 ms a frame against 30. The first
+  picture takes 0.88 s on Intel and 4.5 s in software, against about 0.3. Memory is close on Intel once
+  shaders are cached, 82 MB against 64, and far higher in software.
+
+## The same layering on egui
+
+From the architect's review, by reading:
+
+- **Carries over whole:** the Markdown crate, which names nothing beneath it. It also keeps a selection's
+  ends in place while text arrives, which egui's sample has nothing for.
+- **Carries over as design:** selection over our own paragraphs, ported to egui's laid-out text. Owning
+  it would retire the copy workaround and the need to lay out every block.
+- **Carries over as a specification:** the behavior tests, rewritten against egui's test harness.
+- **Doesn't carry over:** the shell, drawing, text, tree, and component bodies.
+- **How far components can hide egui:** from state, logic, startup, fonts, theme, and Markdown, yes. From
+  view code, no, since any layout hands the app egui's `Ui`.
+- **Where it breaks** is in behavior: identity and Tab order follow drawing order, one press can reach
+  several widgets in a frame, and skipped blocks leave the accessibility tree. No wrapper removes
+  these, so the component library's tests have to hold them.

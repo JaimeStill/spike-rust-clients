@@ -1,0 +1,4 @@
+# Scrolled up in the middle, the view stays there while the rest arrives
+scroll 900 300 up 3
+shot 1-held
+key F9
