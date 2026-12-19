@@ -2,12 +2,12 @@
 
 **Milestone:** M1, the UI framework ([milestones](milestones.md)).
 
-**Next action:** build the `look` harness (`mise run look`), as M1 in [milestones](milestones.md)
-describes it. wgpu apps may need `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1` in headless `sway`.
+**Next action:** build the GPUI and egui samples to [the bake-off's spec](../bakeoff/README.md), each by
+a `ui-engineer` in its own worktree. Then the keyboard probe in Iced, as the
+[shortlist](frameworks.md) describes.
 
-**After that:** build the sample in GPUI and egui, and the keyboard probe in Iced, as the
-[shortlist](frameworks.md) describes, in `bakeoff/`. Start the throwaway mobile build in CI.
-Then write decision 0002. None of these exist yet.
+**After that:** start the throwaway mobile build in CI with egui, since GPUI can't target Android, and
+write decision 0002.
 
 **Blockers:** none.
 
@@ -17,6 +17,8 @@ Then write decision 0002. None of these exist yet.
 - The experiment's own Mikoshi runs with `mise run stack:up`; `mise run stack:status` says whether
   it is up now. The stack's gateway keys come from the clone's own fnox setup, which this laptop can
   decrypt, and its `secrets.json` holds only the development stack's passwords.
+- `mise run look -- TARGET SCREEN` opens a target in a private session and captures it, with real
+  input, input methods, and the accessibility tree. `scripts/look.sh` documents it.
 - Seven UI frameworks are screened, two are shortlisted, and Iced awaits a probe. None is chosen.
 
 ## Read next
@@ -38,6 +40,6 @@ Git ignores `.agent/`. On a new machine, recreate it:
   `.agent/repos/capstone-data-intelligence`, whose tooling loads the demo tree. `mise trust` and
   `mise install` each, and the first one's `web/`.
 - `.agent/private-patterns.txt`, one regular expression per private name, which
-  `scripts/lint-private.sh` refuses.
+  `scripts/lint-private.sh` refuses. A new worktree needs a copy of it.
 - `.agent/scratch/` for throwaway files, `.agent/tmp/` for `TMPDIR`, and `.agent/state/` for the
   stack's log and process id.

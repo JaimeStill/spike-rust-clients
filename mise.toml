@@ -15,6 +15,7 @@ description = "Run every gate CI runs: private details, scripts, workflows, form
 run = [
   "scripts/lint-private.sh",
   "shellcheck scripts/*.sh scripts/hooks/*",
+  "python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' scripts/look-*.py",
   "actionlint",
   "cargo fmt --all --check",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
@@ -46,3 +47,11 @@ run = "scripts/stack.sh down"
 [tasks."stack:status"]
 description = "Say whether the experiment's own Mikoshi is ready"
 run = "scripts/stack.sh status"
+
+[tasks.look]
+description = "Open a target's screen in a private headless sway and capture it: look -- TARGET SCREEN [options]"
+run = "scripts/look.sh"
+
+[tasks."look:test"]
+description = "Prove the look harness's isolation, cleanup, and failures; needs sway, so check leaves it out"
+run = "scripts/look-test.sh"

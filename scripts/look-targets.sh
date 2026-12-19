@@ -1,0 +1,19 @@
+# shellcheck shell=bash
+# What `mise run look` can open, one line each: target NAME BUILD RUN
+#
+# BUILD runs first, from the repository's root, with your own environment; wrap cargo in
+# `flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock"`, which every worktree shares. It may
+# be empty. RUN starts the program inside the private session, from the same place, where only /tmp
+# can be written, HOME is empty, and the only files of yours are this checkout's and .agent/scratch.
+# Both are bash.
+#
+# A program reads what to show from its environment, which RUN may also pass on as arguments:
+#   LOOK_SCREEN   the screen to open, by name, on fixture data. Exit with an error if unknown.
+#   LOOK_THEME    light or dark
+#   anything set with `--env NAME=VALUE`, for other state
+# It opens one window, takes the size the compositor gives, and comes to rest: look captures once
+# the picture holds still, and fails if it never does.
+#
+# WGPU_BACKEND=gl and LIBGL_ALWAYS_SOFTWARE=1 are set. RUN overrides either: env WGPU_BACKEND=vulkan ...
+#
+# Targets for this machine only go in .agent/look-targets.sh, in the same form.
