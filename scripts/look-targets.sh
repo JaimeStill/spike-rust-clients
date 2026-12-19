@@ -3,8 +3,9 @@
 #
 # BUILD runs first, from the repository's root, with your own environment; wrap cargo in
 # `flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock"`, which every worktree shares. It may
-# be empty. RUN starts the program inside the private
-# session, from the same place, where only /tmp can be written and HOME is empty. Both are bash.
+# be empty. RUN starts the program inside the private session, from the same place, where only /tmp
+# can be written, HOME is empty, and the only files of yours are this checkout's and .agent/scratch.
+# Both are bash.
 #
 # A program reads what to show from its environment, which RUN may also pass on as arguments:
 #   LOOK_SCREEN   the screen to open, by name, on fixture data. Exit with an error if unknown.

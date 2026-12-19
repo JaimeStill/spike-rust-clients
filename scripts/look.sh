@@ -23,10 +23,20 @@
 # Captures replace the last run's in .agent/shots/TARGET/NAME/: WIDTH-THEME.png after the steps,
 # WIDTH-THEME-SHOT.png for each shot step, sheet.png with all of them, and the program's log.
 #
-# Each capture gets a new session in its own bubblewrap sandbox. The sandbox sees the disk
-# read-only, an empty /run, and a directory under .agent/tmp as /tmp, so it can't reach the
-# person's display, buses, or settings. It has its own process ids, so the kernel ends every
-# process in it when the session ends, however it ends. It shares the network, for the stack.
+# It notes an input step that changed nothing, and warns when light and dark look the same. It fails
+# when the program exits, panics on any thread, or never comes to rest. A second run of the same
+# TARGET and NAME is refused while the first goes on; give it another --name.
+#
+# Each capture gets a new session in its own bubblewrap sandbox. The sandbox holds /usr, a few files
+# of /etc, this checkout without its hidden files, .agent/scratch, and the graphics devices, all
+# read-only. Its /tmp is a directory under .agent/tmp. No home directory, other project, or socket
+# of the person's is in it. It has its own process ids, so the kernel ends every process in it when
+# the session ends, however it ends. What it leaves behind is untrusted: only regular files with
+# expected names are taken, and they are opened in another sandbox.
+#
+# The sandbox shares the network, to reach the stack at 127.0.0.1:18080. So a target can also reach
+# every other service listening on this machine, its abstract Unix sockets, and the internet.
+# BUILD runs with the person's own files and environment, like any other build.
 #
 # `session` and the functions above it run inside the sandbox, and those below it outside.
 #
@@ -85,11 +95,20 @@ window_fault() {
   esac
 }
 
+check_health() {
+  if ! kill -0 "$app" 2>/dev/null; then fail "the program exited"; fi
+  if grep -q 'panicked at' "$log"; then fail "the program panicked"; fi
+  if ! kill -0 "$hand" 2>/dev/null; then
+    log=/tmp/input.log
+    fail "the pointer's process ended"
+  fi
+}
+
 settle() {
   local deadline=$((SECONDS + timeout)) last='' now same=0 fault
   while ((SECONDS < deadline)); do
-    kill -0 "$app" 2>/dev/null || fail "the program exited"
-    grim -t ppm /tmp/picture.ppm
+    check_health
+    grim -t ppm /tmp/picture.ppm || fail "sway gave no picture"
     now="$(sha256sum </tmp/picture.ppm)"
     if [ "$now" != "$last" ]; then
       last="$now" same=0 fault="the picture kept changing"
@@ -101,7 +120,7 @@ settle() {
         fault="the picture is one flat color"
       fi
       if [ -z "$fault" ]; then
-        filled=yes
+        filled=yes seen="$now"
         return
       fi
     fi
@@ -114,7 +133,7 @@ is_name() { [[ $1 =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]; }
 
 shot() {
   settle
-  magick /tmp/picture.ppm "/tmp/shots/$variant$1.png"
+  magick /tmp/picture.ppm -strip "/tmp/shots/$variant$1.png"
 }
 
 tree() {
@@ -139,7 +158,10 @@ point() {
   fi
 }
 
-pointer() { echo "$*" >/tmp/pointer; }
+pointer() {
+  check_health
+  echo "$*" >&5
+}
 
 press_keys() {
   local chord part
@@ -174,7 +196,7 @@ drag() {
 }
 
 run_step() {
-  local verb rest which x y
+  local verb rest which x y before="$seen"
   step="$1"
   read -r verb rest <<<"$step"
   local -a args
@@ -209,7 +231,15 @@ run_step() {
       ;;
     *) fail "step '$step': no such step" ;;
   esac
-  case "$verb" in wait | shot | tree) ;; *) settle ;; esac
+  case "$verb" in
+    wait | shot | tree) ;;
+    *)
+      settle
+      if [ "$seen" = "$before" ]; then
+        echo "look: $LOOK_SCREEN $variant: note: step '$step' left the picture unchanged" >&2
+      fi
+      ;;
+  esac
 }
 
 start_ime() {
@@ -234,7 +264,7 @@ PROFILE
 
 session() {
   width=$1 height=$2 timeout=$3 ime=$4 want_tree=$5 command=$6
-  variant="$width-$LOOK_THEME" filled=
+  variant="$width-$LOOK_THEME" filled='' seen=''
   local line
 
   log=/tmp/bus.log
@@ -249,7 +279,9 @@ session() {
   log=/tmp/input.log
   wtype -s 2000000 2>"$log" &
   mkfifo /tmp/pointer
-  python3 "$root/scripts/look-pointer.py" "$width" "$height" <>/tmp/pointer 2>>"$log" &
+  exec 5<>/tmp/pointer
+  python3 "$root/scripts/look-pointer.py" "$width" "$height" <&5 2>>"$log" &
+  hand=$!
   await "the keyboard and pointer" has_input
   if [ -n "$ime" ]; then start_ime; fi
   if [ "$want_tree" = yes ]; then
@@ -260,7 +292,7 @@ session() {
   fi
 
   log="/tmp/shots/$variant.log"
-  bash -c "$command" >"$log" 2>&1 &
+  bash -c "$command" >"$log" 2>&1 5>&- &
   app=$!
   settle
   while IFS= read -r line <&4 || [ -n "$line" ]; do
@@ -269,33 +301,67 @@ session() {
   done 4</tmp/steps
   shot ''
   if [ "$want_tree" = yes ]; then tree ''; fi
+  check_health
 }
 
 work='' child=''
 
+ended() {
+  local i
+  for ((i = 0; i < 40; i++)); do
+    if ! kill -0 "$child" 2>/dev/null; then return 0; fi
+    sleep 0.05
+  done
+  return 1
+}
+
 stop() {
   trap '' INT TERM HUP
-  local first=''
+  local first
   if [ -n "$child" ]; then
-    first="$(jq -r '."child-pid" // empty' "$work/session/bwrap.json" 2>/dev/null || true)"
-    if [ -n "$first" ]; then kill -KILL "$first"; else kill -TERM -- "-$child"; fi 2>/dev/null || true
-    wait "$child" 2>/dev/null || true
+    first="$(jq -r '."child-pid" // empty' "$work/bwrap.json" 2>/dev/null || true)"
+    if [ -n "$first" ] && [ "$(ps -o ppid= -p "$first" | tr -d ' ')" = "$child" ]; then
+      kill -KILL "$first" 2>/dev/null || true
+    else
+      kill -KILL -- "-$child" 2>/dev/null || true
+    fi
+    ended || kill -KILL -- "-$child" 2>/dev/null || true
   fi
-  if [ -n "$work" ]; then rm -rf "$work"; fi
+  if [ -n "$work" ]; then discard "$work"; fi
+}
+
+discard() {
+  chmod -R u+rwX "$1" 2>/dev/null || true
+  rm -rf "$1"
 }
 
 supervise() {
-  setsid "$@" &
-  child=$!
   local status=0
+  : >"$work/bwrap.json"
+  setsid bwrap --unshare-pid --die-with-parent --json-status-fd 3 "$@" \
+    3>"$work/bwrap.json" 8>&- 9>&- </dev/null &
+  child=$!
   wait "$child" || status=$?
   child=''
   return "$status"
 }
 
+system_view() {
+  local item
+  view=(
+    --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/bin /sbin
+    --symlink usr/lib /lib --symlink usr/lib /lib64 --dev /dev --proc /proc
+  )
+  for item in ld.so.cache ld.so.conf ld.so.conf.d passwd group nsswitch.conf hosts host.conf \
+    localtime fonts ImageMagick-7 X11 xdg gtk-3.0 gtk-4.0 glvnd vulkan egl mozc machine-id; do
+    view+=(--ro-bind-try "/etc/$item" "/etc/$item")
+  done
+  view+=(--ro-bind-try /var/cache/fontconfig /var/cache/fontconfig)
+}
+
 prepare() {
   local dir="$work/session"
-  rm -rf "$dir"
+  discard "$dir"
   mkdir -m 700 "$dir" "$dir"/{run,config,state,cache,data,home,services,shots}
   cp "$work/steps" "$dir/steps"
   cat >"$dir/bus.conf" <<'BUS'
@@ -335,12 +401,33 @@ sandbox() {
   local -a options=()
   local item
   for item in "${env[@]}"; do options+=(--setenv "${item%%=*}" "${item#*=}"); done
+  for item in "$root"/* "$root/.agent/scratch"; do
+    case "${item##*/}" in
+      *.pem | secrets*.json | mise.local.toml) ;;
+      *) options+=(--ro-bind-try "$item" "$item") ;;
+    esac
+  done
+  for item in block bus class dev devices; do options+=(--ro-bind-try "/sys/$item" "/sys/$item"); done
   for item in /dev/dri /dev/nvidia*; do options+=(--dev-bind-try "$item" "$item"); done
-  supervise bwrap --unshare-pid --unshare-ipc --die-with-parent --clearenv \
-    --ro-bind / / --dev /dev --proc /proc --tmpfs /run --bind "$work/session" /tmp \
-    "${options[@]}" --chdir "$root" --json-status-fd 3 \
-    bash "$root/scripts/look.sh" --session "$1" "$height" "$timeout" "$ime" "$tree" "$command" \
-    3>"$work/session/bwrap.json" </dev/null
+  supervise --unshare-ipc --clearenv "${view[@]}" \
+    --bind "$work/session" /tmp "${options[@]}" --chdir "$root" --remount-ro / \
+    bash "$root/scripts/look.sh" --session "$1" "$height" "$timeout" "$ime" "$tree" "$command"
+}
+
+collect() {
+  local from="$work/session/shots" mark file
+  if [ -L "$from" ] || ! [ -d "$from" ]; then
+    echo "look: the program replaced the captures' directory, so nothing was taken from it" >&2
+    return 1
+  fi
+  for mark in '' -failed $(awk '$1 == "shot" || $1 == "tree" { print "-" $2 }' "$work/steps"); do
+    is_name "x$mark" || continue
+    for file in "$1-$2$mark".{png,tree.txt,log}; do
+      if [ -f "$from/$file" ] && ! [ -L "$from/$file" ]; then
+        mv -T "$from/$file" "$work/shots/$file"
+      fi
+    done
+  done
 }
 
 target() {
@@ -405,38 +492,60 @@ check_options() {
 contact_sheet() {
   local -a cells=() suffixes
   local width theme suffix file
-  cd "$work/shots"
   for width in "${widths[@]}"; do
     mapfile -t suffixes < <(
-      find . -name "$width-*.png" -printf '%T@ %f\n' | sort -n |
+      find "$work/shots" -name "$width-*.png" -printf '%T@ %f\n' | sort -n |
         sed -E 's/^[^ ]+ [0-9]+-(light|dark)//' | awk '!seen[$0]++'
     )
     for suffix in "${suffixes[@]}"; do
       for theme in "${themes[@]}"; do
         file="$width-$theme$suffix"
-        if [ -f "$file" ]; then cells+=(-label "${file%.png}" "$file"); else cells+=(null:); fi
+        if [ -f "$work/shots/$file" ]; then cells+=(-label "${file%.png}" "png:$file"); else cells+=(null:); fi
       done
     done
   done
   if [ ${#cells[@]} -gt 0 ]; then
-    PATH=/usr/bin:/bin magick montage -background '#999999' -pointsize 22 "${cells[@]}" \
-      -geometry '+12+12' -tile "${#themes[@]}x" sheet.png
+    supervise --unshare-all --clearenv --setenv PATH /usr/bin "${view[@]}" \
+      --bind "$work/shots" /tmp --chdir /tmp --remount-ro / \
+      magick montage -background '#999999' -pointsize 22 "${cells[@]}" \
+      -geometry '+12+12' -tile "${#themes[@]}x" png:sheet.png
   fi
 }
 
 publish() {
-  (contact_sheet)
-  mkdir -p "${out%/*}"
-  (
-    flock 9
-    rm -rf "$out"
-    mv "$work/shots" "$out"
-  ) 9>"$root/.agent/state/look.lock"
+  local width
+  contact_sheet || echo "look: the contact sheet could not be made" >&2
+  for width in "${widths[@]}"; do
+    if cmp -s "$work/shots/$width-light.png" "$work/shots/$width-dark.png"; then
+      echo "look: $screen $width: warning: light and dark are identical; is LOOK_THEME ignored?" >&2
+    fi
+  done
+  mv -T "$work/shots" "$out"
   printf '%s\n' "${out#"$root"/}"/*
 }
 
+start_work() {
+  local left
+  exec 8>"$root/.agent/state/look.lock"
+  flock 8
+  for left in "$TMPDIR"/look.*/; do
+    if [ -d "$left" ] && flock -n "$left" true; then discard "$left"; fi
+  done
+  work="$(mktemp -d "$TMPDIR/look.XXXXXX")"
+  exec 9<"$work"
+  flock 9
+  exec 8>&-
+}
+
+claim_name() {
+  local claims="$root/.agent/state/look/$name"
+  mkdir -p "$claims"
+  exec 8>"$claims/$label.lock"
+  flock -n 8 || die "another run of '$name $label' is going on; wait for it, or give this one a --name"
+}
+
 main() {
-  local -a widths=(1280 390) themes=(light dark)
+  local -a widths=(1280 390) themes=(light dark) view
   local build='' known='' width theme status=0
   extra=() height=720 timeout=20 ime='' tree=no command=''
   name="${1:-}" screen="${2:-}" label="${2:-}"
@@ -448,7 +557,7 @@ main() {
   trap stop EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
-  work="$(mktemp -d "$TMPDIR/look.XXXXXX")"
+  start_work
   mkdir "$work/shots"
   : >"$work/steps"
   read_options "$@"
@@ -463,13 +572,21 @@ main() {
 
   cd "$root"
   out="$root/.agent/shots/$name/$label"
+  claim_name
+  mkdir -p "${out%/*}"
   rm -rf "$out"
-  if [ -n "$build" ]; then supervise bash -c "$build" >&2 || die "the build failed"; fi
+  system_view
+  if [ -n "$build" ]; then
+    supervise --dev-bind / / --proc /proc bash -c "$build" >&2 || die "the build failed"
+  fi
   for width in "${widths[@]}"; do
     for theme in "${themes[@]}"; do
       prepare "$width"
       sandbox "$width" "$theme" || status=$?
-      mv "$work"/session/shots/* "$work/shots/" 2>/dev/null || true
+      if [ "$status" -gt 128 ]; then
+        echo "look: $screen $width-$theme: the session was killed, with status $status" >&2
+      fi
+      collect "$width" "$theme" || status=1
       [ "$status" -eq 0 ] || break 2
     done
   done

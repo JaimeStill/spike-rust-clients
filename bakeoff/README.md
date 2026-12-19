@@ -60,8 +60,9 @@ Each sample's `README.md` records these, with the command behind each number:
 
 - Release binary size; clean release build time with `-j 8`; unique packages from `cargo tree --locked
   -e normal,build` for Linux.
-- Resident memory at rest on `main`, and after scrolling the whole list.
-- The time to draw a frame, as median and 95th percentile, while the list scrolls from end to end
+- Resident memory at rest on `main`, and after scrolling the whole list, both on software rendering.
+- Frame work time, as median and 95th percentile: from when the framework starts building a frame until
+  its drawing commands are submitted. Beside it, frames presented per second. Take both while the list scrolls from end to end
   and during `live`. Give it on a GPU, with the adapter's name, and on software rendering, both
   through `look`. If no GPU can be used there, say so and give the second alone.
 - Lines of code by file, without tests, blanks, or comments, split into those that name the framework
@@ -72,5 +73,5 @@ Each sample's `README.md` records these, with the command behind each number:
 - What `look --tree` shows for each part.
 - One test that runs without a display, through the framework's own harness: it sends a key or click
   to the interface, then checks what changed.
-- Whether `cargo check` passes for Android and iOS targets, or what stops it. Install no target for it.
+- What its source says about Android and iOS. Building for them is the lead's, in CI.
 - For egui, how text looks without its bundled fonts. For GPUI, what its last three releases broke.

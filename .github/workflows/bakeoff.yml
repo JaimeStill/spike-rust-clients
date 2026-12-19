@@ -1,0 +1,53 @@
+# Builds each framework sample on the three desktop systems, and checks its licenses.
+# See bakeoff/README.md
+name: bakeoff
+
+on:
+  pull_request:
+    paths: ["bakeoff/**", ".github/workflows/bakeoff.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bakeoff-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    outputs:
+      names: ${{ steps.list.outputs.names }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - id: list
+        run: |
+          names=$(find bakeoff -mindepth 2 -maxdepth 2 -name Cargo.toml -printf '%h\n' |
+            xargs -r -n1 basename | sort | jq -Rnc '[inputs]')
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: samples
+    if: needs.samples.outputs.names != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: ${{ fromJSON(needs.samples.outputs.names) }}
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: bakeoff/${{ matrix.sample }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.6.2
+        with:
+          install_args: rust aqua:EmbarkStudios/cargo-deny
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: bakeoff/${{ matrix.sample }}
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked
+      - if: runner.os == 'Linux'
+        run: cargo deny --locked --all-features check
