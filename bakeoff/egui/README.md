@@ -9,59 +9,77 @@ Captures are in `.agent/shots/egui/NAME/` after the command beside them. `look` 
 
 ## Measurements
 
-Taken on 2026-12-19, on a laptop with 22 hardware threads, while the other sample was being
-tested. Frame times are the range of three runs. Times and memory were taken before the fixes under
-"What failed at first", and not again; the binary's size is after them.
+Taken on 2026-12-19 at commit a3cc73a, which has every fix below, on a laptop with 22 hardware threads.
+Each run held the build lock, which every build and measurement in this experiment takes. Figures from several runs
+are the middle of three, with the lowest and highest in brackets.
 
 | What | Result | Command |
 | --- | --- | --- |
-| Release binary | 19,443,352 bytes, 1,063 KB of it fonts | `stat -c %s target/release/bakeoff-egui` |
-| Clean release build | 74 s (530 s of processor time), downloads not counted | `time CARGO_TARGET_DIR=EMPTY cargo build --locked --release -j 8` |
+| Release binary | 19,458,072 bytes, 1,063 KB of it fonts | `stat -c %s target/release/bakeoff-egui` |
+| Clean release build | 71 s (529 s of processor time), downloads not counted | `time CARGO_TARGET_DIR=EMPTY cargo build --locked --release -j 8` |
 | Packages on Linux | 256, this one included | `cargo tree --locked -e normal,build --target x86_64-unknown-linux-gnu --prefix none`, marks removed, `sort -u` |
-| Memory at rest, software | 197 MB resident, 64 MB of it anonymous | `look main --env SAMPLE_MEASURE=scroll --step 'wait 18' --width 1280 --theme light --timeout 60` |
-| Memory after the whole list, software | 197 MB | the same run |
-| Memory at rest and after, GPU | 72 MB, 18 MB of it anonymous | the same, with the GPU options below |
+| Memory, software rendering | 198 MB resident at rest and after the whole list, 65 MB of it anonymous | `python3 bakeoff/egui/measure.py headline` |
+| Memory, Intel GPU | 72 MB at rest and after, 18 MB of it anonymous | the same |
 
 Much of the software figure is the software renderer itself, llvmpipe, in the same process. Memory
 is `Rss` from `/proc/self/smaps_rollup`.
 
 ### Processor time per frame
 
-An independent check measured these from outside: the process's whole processor time, from
-`/proc/PID/stat`, divided by the frames it drew. **Compare these with GPUI, not eframe's own times
-below**, which leave out the renderer.
+**Compare these with GPUI, not eframe's own times below**, which leave out the renderer. They are the
+process's whole processor time, read from outside in `/proc/PID/stat`, over the frames it drew.
+[measure.py](measure.py) takes them, and leaves out startup: the span begins a second after an answer
+starts to stream, or two seconds after the window opens for the list. Its header says what it needs.
 
-| | llvmpipe | Intel Arc Graphics (MTL), Vulkan |
+| | Processor time per frame | Frames a second |
 | --- | --- | --- |
-| List, end to end | 31 ms | 1.3 ms |
-| `live` | 31 ms | 1.2 to 1.5 ms |
+| List, Intel | 1.27 (1.10 to 1.27) ms | 60.7 (60.7 to 61.0) |
+| `live`, Intel | 1.14 (1.14 to 1.19) ms | 61.5 (61.5 to 61.6) |
+| List, llvmpipe | 30.85 (30.82 to 30.85) ms | 62.1 (62.1 to 62.2) |
+| `live`, llvmpipe | 30.33 (30.26 to 30.36) ms | 62.7 (62.5 to 62.7) |
 
-The time grows with the answer, because every block is laid out in every frame. The same check found
-these ranges on Intel:
+Intel is Intel Arc Graphics (MTL) through Vulkan, and llvmpipe draws through GL. The headless display
+refreshes about 60 times a second, which caps the last column.
 
-| Copies of the answer | Processor time per frame |
-| --- | --- |
-| 5 | 1.1 to 1.9 ms |
-| 50 | 2.5 to 4.3 ms |
-| 200 | 8.5 to 16 ms, a whole frame at 60 a second |
+### After a long conversation
+
+`python3 bakeoff/egui/measure.py length` streams `live`, itself five copies of the answer, after more
+copies that are already there, on Intel. `LOOK_EARLIER=N` sets how many. They are one message with the
+stream, or with `LOOK_SPLIT=1` messages of their own. Skipping is the prototype under "A long answer".
+
+| Earlier copies | Shape | Skipping | Processor time per frame, ms | Frames per second |
+| --- | --- | --- | --- | --- |
+| 5 | one message | off | 1.33 (1.33 to 1.38) | 61.6 (61.6 to 61.7) |
+| 5 | one message | on | 1.19 (1.11 to 1.28) | 61.6 (61.5 to 61.6) |
+| 5 | messages of their own | off | 1.26 (1.26 to 1.36) | 61.6 (61.5 to 61.6) |
+| 5 | messages of their own | on | 1.04 (1.01 to 1.06) | 61.6 (61.5 to 61.7) |
+| 50 | one message | off | 3.00 (2.98 to 3.08) | 61.6 |
+| 50 | one message | on | 1.53 (1.50 to 1.72) | 61.5 (61.4 to 61.5) |
+| 50 | messages of their own | off | 2.74 (2.69 to 2.93) | 61.6 (61.5 to 61.6) |
+| 50 | messages of their own | on | 1.14 (1.09 to 1.38) | 61.5 (61.4 to 61.6) |
+| 200 | one message | off | 8.72 (8.62 to 8.96) | 61.5 (61.5 to 61.6) |
+| 200 | one message | on | 3.05 (2.76 to 3.08) | 61.5 (61.5 to 61.6) |
+| 200 | messages of their own | off | 7.29 (7.18 to 7.82) | 61.6 (61.5 to 61.6) |
+| 200 | messages of their own | on | 1.50 (1.50 to 1.69) | 61.5 (61.4 to 61.6) |
+
+Without skipping the time grows with the conversation in both shapes, because every block is laid out in
+every frame. At 200 copies it takes about half of a frame at 60 a second. As one message, the whole text is
+also parsed again at each arrival. As messages of their own, only the stream is.
 
 ### eframe's own frame times
 
-| Frames | Median | 95th percentile | Presented |
-| --- | --- | --- | --- |
-| List, end to end in 10 s, llvmpipe (GL) | 0.91 ms | 1.35 to 1.38 ms | 62 a second |
-| `live`, llvmpipe (GL) | 0.80 to 0.81 ms | 1.15 to 1.22 ms | 63 a second |
-| List, Intel Arc Graphics (MTL), Vulkan | 0.87 to 0.88 ms | 1.22 to 1.27 ms | 61 a second |
-| `live`, Intel Arc Graphics (MTL), Vulkan | 0.72 to 0.79 ms | 1.06 to 1.20 ms | 62 a second |
+From the `headline` runs above:
 
-- The options for the GPU are `--env WLR_RENDERER=gles2 --env WGPU_BACKEND=vulkan --env
-  LIBGL_ALWAYS_SOFTWARE=0`. For `live`, use the `live` screen and `SAMPLE_MEASURE=live`.
-- The time is eframe's `cpu_usage`: building the interface, tessellating it, and encoding the
-  drawing commands. It leaves out the submit call, the wait for the display, and the work of the
-  renderer after it. So llvmpipe's drawing isn't in it, and the two adapters look alike.
-- The headless display refreshes about 60 times a second, which caps the last column. It shows that
-  no frame was missed, not how fast egui could go.
-- The longest frame was 11 ms, in `live`.
+| | Median | 95th percentile |
+| --- | --- | --- |
+| List, Intel | 0.93 (0.80 to 0.94) ms | 1.10 (1.08 to 1.10) ms |
+| `live`, Intel | 0.81 (0.81 to 0.83) ms | 1.13 (1.12 to 1.14) ms |
+| List, llvmpipe | 0.92 (0.91 to 0.92) ms | 1.34 (1.30 to 1.35) ms |
+| `live`, llvmpipe | 0.83 (0.83 to 0.84) ms | 1.20 (1.18 to 1.26) ms |
+
+The time is eframe's `cpu_usage`: building the interface, tessellating it, and encoding the drawing
+commands. It leaves out the submit call, the wait for the display, and the work of the renderer after
+it. So llvmpipe's drawing isn't in it, and the two adapters look alike.
 
 ## Lines of code
 
@@ -69,23 +87,24 @@ Without blanks and comments. Tests (`tests/`) and the comparison (`examples/`) a
 
 | Names egui | Lines | Why it exists |
 | --- | --- | --- |
-| `ui/answer.rs` | 302 | **Missing.** egui_commonmark can't do the selection row. Includes the workaround for copying |
-| `ui/mod.rs` | 250 | The screen, its regions and their widths, the Tab order, the focus outline |
+| `ui/answer.rs` | 307 | **Missing.** egui_commonmark can't do the selection row. Includes the workaround for copying |
+| `ui/mod.rs` | 259 | The screen, its regions and their widths, the Tab order, the focus outline |
 | `ui/tree.rs` | 232 | **Partly missing.** Around egui_ltreeview: Home, End, focus outline, roles, repair of a lost selection |
 | `ui/list.rs` | 165 | **Partly missing.** Around egui_extras' table: selection, keys, roles |
-| `ui/bench.rs` | 99 | Measuring |
+| `ui/bench.rs` | 110 | Measuring |
 | `ui/theme.rs` | 86 | Colors |
 | `ui/dialog.rs` | 91 | **Partly missing.** Around `Modal`: first focus and its return, Enter |
 | `ui/composer.rs` | 57 | The message field |
-| `ui/enter.rs` | 30 | **Missing.** Enter as a command, but not while composing |
-| `main.rs`, `lib.rs`, `ui/fonts.rs` | 80 | Starting, and the fonts |
-| Total | 1,392 | |
+| `ui/enter.rs` | 43 | **Missing.** Enter as a command, but not while composing |
+| `main.rs`, `lib.rs`, `ui/fonts.rs` | 89 | Starting, and the fonts |
+| `ui/skipping.rs` | 61 | The prototype under "A long answer", off by default |
+| Total | 1,500 | |
 
 | Doesn't name egui | Lines |
 | --- | --- |
 | `model/markdown.rs` | 169, needed only because the Markdown crate was replaced |
-| `model/` otherwise | 298 |
-| Total | 467 |
+| `model/` otherwise | 313 |
+| Total | 482 |
 
 ## Behavior
 
@@ -99,7 +118,7 @@ Without blanks and comments. Tests (`tests/`) and the comparison (`examples/`) a
 | Answer: one drag over the table and code, then copy | Works, with our renderer, after a workaround | `copy`, `drag-edge`, `drag-start`: the log holds the text, pasted into the field and sent. Tests `a_selection_that_ends_where_a_label_starts_leaves_it_out` and `a_drag_past_the_answer_selects_nothing_outside_it` |
 | Answer: a selection survives streaming | Works, with our renderer | `select-streaming`, test `a_selection_made_while_the_answer_streams_survives` |
 | Field: lines, Enter, Shift+Enter | Works | `field` |
-| Field: neither key acts while composing | Works, with our check for Enter | `ime-zh`, `ime-ja`, `ime-shift-pinyin`, `ime-shift-mozc`, test `enter_while_composing_does_not_send` |
+| Field: neither key acts while composing | Works in Chinese, Japanese, and Korean, with our check for Enter, after a fix | `ime-zh`, `ime-ja`, `ime-ko`, `ime-shift-pinyin`, `ime-shift-mozc`, tests `enter_while_composing_does_not_send` and `the_enter_that_accepts_composed_text_does_nothing_more` |
 | Dialog: first focus, Tab stays, Escape, focus returns | Works, first and last ours; Enter after a fix | `dialog-keys`, `dialog-click`, test `enter_in_the_dialog_creates_only_with_a_name` |
 | Controls: Tab, visible focus, Enter, Space | Works, after a fix | `dialog-keys`, `header-tab`, tests `send_keeps_the_focus_it_had` and `tab_reaches_the_link_before_the_message` |
 | Theme by button and by `LOOK_THEME` | Works | `dialog-keys` |
@@ -132,11 +151,18 @@ in the captures `fix-scrollbar` and `fix-hover`.
   presses Enter and Space on each kind of control.
 - **Holding Enter** did the same over several frames, as egui's buttons answer a held key's repeats. The
   sample now drops repeats of plain Enter and Space. Test `a_held_key_acts_once`.
+- **Shift+Enter that accepted Hangul also broke the line.** The log held `가나다\nㅌ`. Plain Enter only
+  accepted the text, and the next one sent it. The field now never sees an Enter that accepts composed
+  text. Pinyin and Mozc didn't show this.
 - **Copying took in a label that wasn't highlighted** when the selection ended at that label's very
   start. This is egui's own fault, below.
 
 What is less than it should be:
 
+- Code has no syntax highlighting, only the monospaced face. GPUI's sample has it, so the two samples'
+  line counts and times don't cover the same work.
+- Our Markdown renderer covers the constructs in the fixture, and little else. Images show only their
+  alternative text, HTML shows as plain text, and footnotes, task lists, and math aren't turned on.
 - Copied text loses the indent of nested lists, and a table's cells are joined by single spaces, so
   its columns can't be told apart. egui joins selected labels by their places on the screen.
 - The focus outline of a text field takes the text's color, not the accent: egui draws it from
@@ -163,6 +189,7 @@ look main --name link-keys --step 'key Tab Tab Tab Tab Tab' --step 'key Return' 
 look main --name header-tab --step 'key Tab' --step 'shot first' --step 'key Tab'
 look main --name ime-zh --ime pinyin --steps bakeoff/egui/steps/ime-zh.txt
 look main --name ime-ja --ime mozc --steps bakeoff/egui/steps/ime-ja.txt
+look main --name ime-ko --ime hangul --steps bakeoff/egui/steps/ime-ko.txt
 look main --name ime-shift-mozc --ime mozc --step 'click 900 640' --step 'text toukyou' --step 'key shift+Return' --step 'text x' --step 'key Return' --step 'key Return'
 ```
 
@@ -199,29 +226,28 @@ where egui copies the label. And the text egui reports when a selection settles 
 
 An independent check made 1,500 random drags and compared each copy with what was highlighted: none
 differed, against 262 without the workaround. A shorter form with a fixed seed is the test
-`a_copy_holds_what_is_highlighted`.
+`a_copy_holds_what_is_highlighted`. It compares the two with all whitespace removed, so it says nothing about
+line breaks, indents, or spaces in the copied text.
 
 ### A long answer
 
-Could the answer skip the blocks that are off screen, and keep the selection? Yes. A prototype of
-about 40 lines, not part of the sample, remembers each block's height and leaves space in its place. It
-still draws the blocks at the selection's ends, and their neighbors, and draws everything in the frame
-of a copy. The streaming selection test passed with it. Processor time per frame on Intel, one
-run each, with both variants in one binary:
+Could the answer skip the blocks that are off screen, and keep the selection? Yes. The prototype in
+`ui/skipping.rs`, off unless `SAMPLE_SKIP=1` is set, remembers each block's height and leaves space in its
+place. It still draws the blocks at the selection's ends, and their neighbors, and draws everything in the
+frame of a copy. The test `a_streaming_selection_survives_while_blocks_are_skipped` passes. The table under
+"After a long conversation" has its times: at 200 copies as messages of their own, 1.50 ms against 7.29.
 
-| Copies | At rest | With skipping | Arriving | With skipping |
-| --- | --- | --- | --- | --- |
-| 5 | 1.07 ms | 0.90 ms | 1.22 ms | 1.11 ms |
-| 50 | 2.49 ms | 0.99 ms | 2.87 ms | 1.55 ms |
-| 200 | 7.87 ms | 1.34 ms | 8.64 ms | 2.79 ms |
+It is a prototype because of what it breaks:
 
-It was left out because it isn't free:
+- Skipped blocks leave the accessibility tree, and Tab can't reach their links. The test
+  `earlier_copies_stand_before_the_answer_and_skipping_hides_them_from_the_tree` records it: of four
+  same headings, the tree holds one. A real one would have to keep the links and headings.
+- A change of width lays everything out again in one frame.
+- It doesn't notice a change of font or scale that leaves the width alone, and keeps the old heights of
+  the blocks off screen until they are drawn.
 
-- Skipped blocks leave the accessibility tree, and Tab can't reach their links. One of the tests
-  failed for this reason. A real one would have to keep the links and headings.
-- A change of width, font, or scale lays everything out again in one frame.
-- The sample parses the whole Markdown again at each arrival, which is probably most of what is left
-  while arriving. That would need to parse only the last block.
+One message still costs more than many with skipping on, 3.05 ms against 1.50 at 200 copies, because it is
+parsed whole at each arrival. Parsing only the last block would avoid that.
 
 egui's own labels drop a selection that is scrolled away, reported as
 [#9191](https://github.com/emilk/egui/issues/9191), with an open fix ([#9284](https://github.com/emilk/egui/pull/9284)).
@@ -273,5 +299,5 @@ their crates' `dlopen` features, and the binary links only libc, libm, and libgc
 
 ## Tests
 
-`cargo test --locked` runs 15 tests, in `tests/interface.rs` and `tests/copying.rs`, through egui_kittest, without a display.
+`cargo test --locked` runs 18 tests, in `tests/interface.rs` and `tests/copying.rs`, through egui_kittest, without a display.
 The harness fails on characters no font has, so these allow them: CI machines differ in fonts.

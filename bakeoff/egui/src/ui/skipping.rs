@@ -4,8 +4,9 @@
 //! the selection's ends and the ones beside them, because egui drops a selection whose ends it
 //! doesn't see. It draws every block in the frame of a copy.
 //!
-//! It breaks two things. Blocks left out are missing from the accessibility tree, and Tab can't reach
-//! their links. And a change of width lays out everything in one frame.
+//! It breaks three things. Blocks left out are missing from the accessibility tree, and Tab can't reach
+//! their links. A change of width lays out everything in one frame. And a change of font or scale that
+//! leaves the width alone goes unnoticed, so the blocks off screen keep their old heights.
 
 use eframe::egui::{Event, Id, Rect, Sense, Ui, vec2};
 
