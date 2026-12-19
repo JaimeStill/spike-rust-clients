@@ -21,6 +21,10 @@ Newest first. Failures and dead ends stay in.
 - `architect-reviewer` asked for revisions. The lead had said accessibility was all that held Iced
   back, but its buttons and checkboxes can't take focus at all, so it gets a probe before a sample.
   The cuts were also judged unevenly, and their reasons are rewritten.
+- Screened libcosmic at Jaime's suggestion. Its buttons take keyboard focus, but its fork of Iced has
+  no selectable Markdown and its CI never builds Windows or macOS. Iced's probe uses plain Iced.
+- Jaime asked about a client platform of our own. The plan stays with our own components on a
+  framework; each sample records what we wrote ourselves, so 0002 can weigh a toolkit too.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.
 - Planned with Jaime: scope, licenses, test data, platforms

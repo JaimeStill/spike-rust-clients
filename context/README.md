@@ -6,7 +6,8 @@
 describes it. wgpu apps may need `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1` in headless `sway`.
 
 **After that:** build the sample in GPUI and egui, and the keyboard probe in Iced, as the
-[shortlist](frameworks.md) describes, in `bakeoff/`. Start the throwaway mobile build in CI.
+[shortlist](frameworks.md) describes, in `bakeoff/`. Start the throwaway mobile build in CI
+with egui, since GPUI can't target Android.
 Then write decision 0002. None of these exist yet.
 
 **Blockers:** none.

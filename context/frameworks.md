@@ -29,8 +29,8 @@ are few. **Iced** gets a probe first, because it falls short of the keyboard gat
 text fields, and nothing else.
 
 The probe is one focusable button, worked by Tab, Enter, and Space, inside a dialog that keeps focus.
-If it's cheap, Iced gets a sample too. A scout is checking whether libcosmic, System76's toolkit on a
-fork of Iced, already supplies this; if it does, the probe and the sample use it.
+If it's cheap, Iced gets a sample too. Both
+use Iced itself, not [libcosmic](#libcosmic).
 
 | Cut | Why |
 |---|---|
@@ -219,3 +219,28 @@ May 2025.
 - **Tests (source):** an offscreen harness with simulated input.
 - **Components:** first-party virtual lists, Markdown, dialogs, images, and video. No PDF or
   tree.
+
+## libcosmic
+
+System76's toolkit on its own fork of Iced, screened on 2026-12-19 in case it filled Iced's gaps.
+`libcosmic` `b126d48f` (2026-12-17) and `pop-os/iced` `0fd022eb8` (2026-12-15), from git.
+
+**Not used.** It solves part of the keyboard gap, but its fork lacks the selectable Markdown that is
+Iced's best feature for this app, and Windows isn't something its project tests.
+
+- **Desktops:** CI runs on Ubuntu alone (lead). An issue saying Windows doesn't build has been open
+  since March 2026 (lead); a fix to the fork landed in December, untested here. One app ships for macOS.
+- **Distance from Iced:** the fork left at about 0.14 in December 2025, and upstream is 796 commits
+  ahead. Neither selectable Markdown nor selection across widgets is in it (lead).
+- **Keyboard (ran, lead saw the capture):** Tab reaches buttons and text fields, with a clear focus
+  ring. Enter presses a button, and Space doesn't. Checkboxes, radios, and toggles take no focus
+  (lead, source), and nothing keeps focus inside a dialog.
+- **Accessibility (source):** on by default for buttons, checkboxes, toggles, and sliders. Text inputs
+  and dialogs have none, and a screen reader can activate only buttons.
+- **Components (source):** virtual list, drawer, navigation bar, toasts, table. No tree.
+- **Outside COSMIC (ran):** a small app ran with no settings service, at 390px too.
+- **Licenses (ran):** no crate is refused for its terms, but six name no license, and 33 come from
+  git. Its icons, bundled on Windows and macOS, are CC-BY-SA-4.0, which 0003 doesn't cover.
+- **Health:** 441 crates on Linux. Not on crates.io, and the last tag is from October 2024.
+
+Its button is a working example of focus on top of Iced, so the probe can learn from it.
