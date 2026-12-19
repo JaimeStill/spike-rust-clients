@@ -34,6 +34,10 @@ Newest first. Failures and dead ends stay in.
   outside moved, choose which process was killed, and read the home directory. All are fixed, and
   `mise run look:test` tries them again. The network is still shared, so a program can reach local
   listeners. The review also found the samples' spec too loose to compare by, and it was tightened.
+- Built the GPUI sample (`bakeoff/gpui/README.md`). Every row of the spec works, but its tree and list
+  needed most of their keys written. `live` and scrolling hold 50 to 60 frames a second.
+- The private-details check matched a public crate's name by chance, so it now reads an untracked list
+  of allowed lines.
 - Wrote one spec and fixture for every sample.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.
