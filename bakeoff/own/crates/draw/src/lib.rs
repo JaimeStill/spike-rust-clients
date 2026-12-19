@@ -14,7 +14,6 @@ pub use imaging::record::Scene;
 use backend::Backend;
 use gpu::Gpu;
 use std::fmt;
-use std::sync::{Mutex, PoisonError};
 
 /// Why nothing could be drawn.
 #[derive(Debug)]
@@ -39,18 +38,12 @@ impl fmt::Display for DrawError {
 
 impl std::error::Error for DrawError {}
 
-/// Windows' software adapter crashes the process when several devices draw at once, so drawing in memory
-/// takes turns: <https://github.com/gfx-rs/wgpu/issues/11159>.
-static TURN: Mutex<()> = Mutex::new(());
-
-/// Draws a scene in memory, for tests and captures without a window. Calls from several threads take
-/// turns.
+/// Draws a scene in memory, for tests and captures without a window.
 ///
 /// # Errors
 ///
 /// When no adapter exists, or the renderer refuses the scene.
 pub fn render(scene: &Scene, width: u32, height: u32) -> Result<RgbaImage, DrawError> {
-    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     let gpu = Gpu::without_window()?;
     Backend::new(&gpu)?.render_image(scene, width, height)
 }
