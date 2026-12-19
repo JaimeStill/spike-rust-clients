@@ -1,5 +1,0 @@
-# On a short window, Tab scrolls a link into view.
-key Tab Tab Tab Tab
-shot 01-link-one
-key Tab
-shot 02-link-two

@@ -1,4 +1,0 @@
-# Iced's own Markdown: Tab goes from the field past the links.
-key Tab Tab Tab
-shot 01-field
-key Tab

@@ -1,0 +1,269 @@
+//! The screen, driven by keys and the mouse through Iced's simulator, without a display.
+use bakeoff_iced::model::fixture::ANSWER;
+use bakeoff_iced::ui::app::{App, Message, Screen, Setup};
+use bakeoff_iced::ui::transcript::Copy;
+use iced::keyboard::{self, Key, Modifiers, key::Named};
+use iced::{Event, Point, Size, Theme, mouse};
+use iced_test::Simulator;
+use iced_test::simulator::{press_key, release_key};
+
+/// An app and its window. Each step rebuilds the view, as Iced's runtime does.
+struct Window {
+    setup: Setup,
+    sent: Vec<Message>,
+    app: App,
+    ui: Option<Simulator<'static, Message>>,
+}
+
+impl Window {
+    fn open(screen: Screen) -> Self {
+        Self::sized(screen, 1280.0)
+    }
+
+    fn sized(screen: Screen, width: f32) -> Self {
+        let setup = Setup::new(screen);
+        let view = Self::app(setup, &[]);
+        let mut window = Self {
+            setup,
+            sent: Vec::new(),
+            app: App::new(setup).0,
+            ui: Some(Simulator::with_size(
+                iced::Settings::default(),
+                Size::new(width, 720.0),
+                view.view(),
+            )),
+        };
+        window.draw();
+        window
+    }
+
+    /// The simulator can't let go of a view to change the app, so each view borrows a leaked app
+    /// that went through the same messages.
+    fn app(setup: Setup, sent: &[Message]) -> &'static App {
+        let mut app = App::new(setup).0;
+        for message in sent {
+            drop(app.update(message.clone()));
+        }
+        Box::leak(Box::new(app))
+    }
+
+    fn draw(&mut self) {
+        let ui = self.ui.as_mut().unwrap();
+        ui.draw(&Theme::Light);
+        self.settle();
+    }
+
+    fn settle(&mut self) {
+        let mut ui = self.ui.take().unwrap();
+        let messages: Vec<_> = ui.drain().collect();
+        if !messages.is_empty() {
+            for message in messages {
+                drop(self.app.update(message.clone()));
+                self.sent.push(message);
+            }
+            ui = ui.rebuild(Self::app(self.setup, &self.sent).view());
+        }
+        self.ui = Some(ui);
+    }
+
+    fn send(&mut self, event: Event) {
+        self.ui.as_mut().unwrap().simulate([event]);
+        self.settle();
+        self.draw();
+    }
+
+    fn message(&mut self, message: Message) {
+        drop(self.app.update(message.clone()));
+        self.sent.push(message);
+        let ui = self.ui.take().unwrap();
+        self.ui = Some(ui.rebuild(Self::app(self.setup, &self.sent).view()));
+        self.draw();
+    }
+
+    fn press(&mut self, keys: &[Named]) {
+        for key in keys {
+            self.press_with(*key, Modifiers::empty(), false);
+            self.send(release_key(Key::Named(*key)));
+        }
+    }
+
+    fn press_with(&mut self, key: Named, with: Modifiers, repeats: bool) {
+        let mut event = press_key(Key::Named(key), None);
+        if let Event::Keyboard(keyboard::Event::KeyPressed {
+            modifiers, repeat, ..
+        }) = &mut event
+        {
+            *modifiers = with;
+            *repeat = repeats;
+        }
+        self.send(event);
+    }
+
+    fn text(&mut self, text: &str) {
+        for event in iced_test::simulator::typewrite(text) {
+            self.send(event);
+        }
+    }
+
+    fn drag(&mut self, from: Point, to: Point) {
+        self.ui.as_mut().unwrap().point_at(from);
+        self.send(Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Left,
+        )));
+        self.ui.as_mut().unwrap().point_at(to);
+        self.send(Event::Mouse(mouse::Event::CursorMoved { position: to }));
+        self.send(Event::Mouse(mouse::Event::ButtonReleased(
+            mouse::Button::Left,
+        )));
+    }
+
+    fn selection(&mut self) -> String {
+        let mut copy = Copy::default();
+        self.ui.as_mut().unwrap().operate(&mut copy);
+        copy.text
+    }
+}
+
+use Named::{ArrowDown, ArrowRight, Enter, Escape, Space, Tab};
+
+#[test]
+fn each_button_in_the_dialog_does_its_own_work_on_enter_and_space() {
+    let mut window = Window::open(Screen::Main);
+    window.press(&[Tab, Tab]);
+    for key in [Enter, Space] {
+        window.press(&[key]);
+        window.text("ab");
+        window.press(&[Tab, key]);
+        assert_eq!(window.app.last, "dialog: cancelled");
+        window.press(&[key]);
+        assert_eq!(window.app.name, "", "a draft isn't kept");
+        window.text("cd");
+        window.press(&[Tab, Tab, key]);
+        assert_eq!(window.app.last, "dialog: created \"cd\"");
+        assert!(!window.app.open);
+    }
+}
+
+#[test]
+fn a_held_key_acts_once() {
+    let mut window = Window::open(Screen::Main);
+    window.press(&[Tab, Tab]);
+    window.press_with(Enter, Modifiers::empty(), false);
+    for _ in 0..3 {
+        window.press_with(Enter, Modifiers::empty(), true);
+    }
+    assert!(window.app.open);
+    window.send(release_key(Key::Named(Enter)));
+    window.text("a");
+    window.press_with(Enter, Modifiers::empty(), false);
+    for _ in 0..3 {
+        window.press_with(Enter, Modifiers::empty(), true);
+    }
+    assert_eq!(window.app.last, "dialog: created \"a\"");
+    assert!(!window.app.open);
+}
+
+#[test]
+fn the_dialog_keeps_focus_and_gives_it_back() {
+    let mut window = Window::open(Screen::Main);
+    window.press(&[Tab, Tab, Enter]);
+    window.text("a");
+    window.press(&[Tab, Tab, Tab]);
+    window.text("b");
+    assert_eq!(window.app.name, "ab");
+    window.press(&[Escape, Space]);
+    assert!(window.app.open, "focus returned to the button");
+}
+
+#[test]
+fn enter_sends_and_keeps_focus_and_shift_enter_breaks_the_line() {
+    let mut window = Window::open(Screen::Main);
+    window.press(&[Tab; 7]);
+    window.text("a");
+    window.press_with(Enter, Modifiers::SHIFT, false);
+    window.text("b");
+    window.press(&[Enter]);
+    assert_eq!(window.app.last, "sent: \"a\\nb\"");
+    window.text("c");
+    window.press(&[Tab, Space]);
+    assert_eq!(window.app.last, "sent: \"c\"");
+    window.press_with(Tab, Modifiers::SHIFT, false);
+    window.text("d");
+    assert_eq!(window.app.draft.text().trim(), "d");
+}
+
+#[test]
+fn the_link_takes_tab_and_enter() {
+    let mut window = Window::open(Screen::Main);
+    window.press(&[Tab; 6]);
+    window.press(&[Enter]);
+    assert_eq!(window.app.last, "item:carrier");
+}
+
+#[test]
+fn the_selection_passes_from_the_loading_row_to_the_first_child() {
+    let mut window = Window::open(Screen::Main);
+    window.press(&[Tab, Tab, Tab, ArrowDown, ArrowRight, ArrowRight]);
+    assert_eq!(window.app.tree.selected(), Some(2));
+    window.message(Message::Loaded(vec![1]));
+    let rows = window.app.tree.rows();
+    assert_eq!(
+        rows[window.app.tree.selected().unwrap()].name,
+        "Context 1.1"
+    );
+}
+
+#[test]
+fn a_selection_made_while_streaming_stays_as_it_was() {
+    let mut window = Window::open(Screen::Live);
+    for _ in 0..12 {
+        window.message(Message::Tick);
+    }
+    window.drag(Point::new(760.0, 100.0), Point::new(1200.0, 400.0));
+    let selected = window.selection();
+    assert!(selected.contains("The three contracts"), "{selected:?}");
+    while window.app.is_streaming() {
+        window.message(Message::Tick);
+        assert_eq!(window.selection(), selected);
+    }
+}
+
+#[test]
+fn the_whole_answer_is_copied_as_plain_text() {
+    let mut window = Window::open(Screen::Main);
+    window.press(&[Tab; 5]);
+    let mut event = press_key(Key::Character("a".into()), None);
+    if let Event::Keyboard(keyboard::Event::KeyPressed { modifiers, .. }) = &mut event {
+        *modifiers = Modifiers::COMMAND;
+    }
+    window.send(event);
+    let plain = ANSWER
+        .replace("# Ret", "Ret")
+        .replace("## ", "")
+        .replace("**", "")
+        .replace('*', "")
+        .replace("`section 4.2`", "section 4.2")
+        .replace("   - ", "\u{2022} ")
+        .replace("|---|---|---|\n", "")
+        .replace(" | ", "\t")
+        .replace("| ", "")
+        .replace(" |", "")
+        .replace("> ", "")
+        .replace("```sql\n", "")
+        .replace("```\n", "")
+        .replace(
+            "[the carrier agreement](item:carrier)",
+            "the carrier agreement",
+        );
+    let lines: Vec<_> = plain.lines().filter(|line| !line.is_empty()).collect();
+    assert_eq!(window.selection(), lines.join("\n"));
+}
+
+#[test]
+fn nothing_is_lost_when_a_narrow_window_shows_one_region() {
+    let mut window = Window::sized(Screen::Answer, 390.0);
+    // The theme, the dialog, three regions, the answer, its link, the message.
+    window.press(&[Tab; 8]);
+    window.text("a");
+    assert_eq!(window.app.draft.text().trim(), "a");
+}

@@ -1,8 +1,8 @@
-# The Iced keyboard probe for milestone M1. See README.md
+# The Iced sample for milestone M1. See README.md
 [workspace]
 
 [package]
-name = "iced-probe"
+name = "bakeoff-iced"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
@@ -15,7 +15,14 @@ iced = { git = "https://github.com/iced-rs/iced.git", rev = "1778a675d3183f40c2e
   "advanced",
   "advanced-shaping",
   "markdown",
+  "tokio",
 ] }
+iced_beacon = { git = "https://github.com/iced-rs/iced.git", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734", optional = true }
+tokio = { version = "1", features = ["time"] }
+
+[features]
+# Iced's own profiler, and the name of the graphics adapter. Only for measuring.
+measure = ["dep:iced_beacon", "iced/debug", "iced/sysinfo"]
 
 [dev-dependencies]
 iced_test = { git = "https://github.com/iced-rs/iced.git", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734" }

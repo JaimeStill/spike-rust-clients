@@ -19,6 +19,12 @@
 # Targets for this machine only go in .agent/look-targets.sh, in the same form.
 
 # shellcheck disable=SC2016 # look's own shell expands the lock's path
-target iced-probe \
-  'cd bakeoff/iced-probe && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --release --locked -j 8' \
-  'exec bakeoff/iced-probe/target/release/iced-probe'
+target iced \
+  'cd bakeoff/iced && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --release --locked -j 8' \
+  'exec bakeoff/iced/target/release/bakeoff-iced'
+
+# The same program with Iced's profiler, for bakeoff/iced/README.md.
+# shellcheck disable=SC2016 # look's own shell expands the lock's path
+target iced-measure \
+  'cd bakeoff/iced && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --release --locked -j 8 --features measure --target-dir target/measure' \
+  'exec bakeoff/iced/target/measure/release/bakeoff-iced'

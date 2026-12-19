@@ -1,0 +1,10 @@
+click 980 133
+click 980 133
+shot 1-word
+key ctrl+c
+click 900 670
+key ctrl+v
+click 1000 154
+click 1000 154
+click 1000 154
+shot 2-paragraph

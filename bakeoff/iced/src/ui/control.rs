@@ -1,10 +1,11 @@
 //! Keyboard focus and activation around any clickable widget.
-use crate::focus::draw_ring;
-use iced::advanced::widget::operation::{Focusable, Operation};
+use super::focus::{Flag, draw_ring, pass_through};
+use super::theme::{self, Kind};
+use iced::advanced::widget::operation::Operation;
 use iced::advanced::widget::{Id, Meta, Widget, tree};
-use iced::advanced::{Layout, Shell, layout, mouse, overlay, renderer};
+use iced::advanced::{Layout, Shell, mouse, renderer};
 use iced::keyboard::{self, Key, key::Named};
-use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, touch};
+use iced::{Element, Event, Rectangle, Renderer, Theme, touch};
 
 /// A widget that takes focus, and sends a message on Enter and Space.
 pub struct Control<'a, Message> {
@@ -32,29 +33,19 @@ impl<'a, Message: Clone + 'a> Control<'a, Message> {
 pub fn button<'a, Message: Clone + 'a>(
     id: impl Into<Id>,
     label: &'a str,
-    on_press: Option<Message>,
+    kind: Kind,
+    on_press: Message,
 ) -> Control<'a, Message> {
-    let content = iced::widget::button(iced::widget::text(label)).on_press_maybe(on_press.clone());
-    Control::new(id, content, on_press)
+    let content = iced::widget::button(iced::widget::text(label).size(14))
+        .padding([6, 12])
+        .style(theme::button(kind))
+        .on_press(on_press.clone());
+    Control::new(id, content, Some(on_press))
 }
 
 struct State {
     id: Id,
-    focused: bool,
-}
-
-impl Focusable for State {
-    fn is_focused(&self) -> bool {
-        self.focused
-    }
-
-    fn focus(&mut self) {
-        self.focused = true;
-    }
-
-    fn unfocus(&mut self) {
-        self.focused = false;
-    }
+    focused: Flag,
 }
 
 impl<Message> Meta for Control<'_, Message> {}
@@ -67,7 +58,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Control<'_, Message> {
     fn state(&self) -> tree::State {
         tree::State::new(State {
             id: self.id.clone(),
-            focused: false,
+            focused: Flag(false),
         })
     }
 
@@ -76,19 +67,12 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Control<'_, Message> {
         let state = tree.state.downcast_mut::<State>();
         if state.id != self.id || self.on_activate.is_none() {
             state.id = self.id.clone();
-            state.focused = false;
+            state.focused.0 = false;
         }
         tree.diff_children(std::slice::from_mut(&mut self.content));
     }
 
-    fn size(&self) -> Size<Length> {
-        self.content.size()
-    }
-
-    fn layout(&mut self, tree: &mut tree::Tree, renderer: &Renderer, limits: &layout::Limits) {
-        self.content.layout(&mut tree.children[0], renderer, limits);
-        tree.size = tree.children[0].size;
-    }
+    pass_through!(content);
 
     fn operate(
         &mut self,
@@ -100,7 +84,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Control<'_, Message> {
     ) {
         if self.on_activate.is_some() {
             let state = tree.state.downcast_mut::<State>();
-            operation.focusable(Some(&self.id), layout.bounds(), state);
+            operation.focusable(Some(&self.id), layout.bounds(), &mut state.focused);
         }
         for (layout, tree) in layout.iter_mut(&mut tree.children) {
             self.content
@@ -123,12 +107,12 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Control<'_, Message> {
         | Event::Touch(touch::Event::FingerPressed { .. }) = event
         {
             let focused = self.on_activate.is_some() && cursor.is_over(layout.bounds());
-            if state.focused != focused {
-                state.focused = focused;
+            if state.focused.0 != focused {
+                state.focused.0 = focused;
                 shell.request_redraw();
             }
         }
-        if state.focused
+        if state.focused.0
             && let Some(message) = &self.on_activate
             && let Some(repeat) = pressed(event, &[Named::Enter, Named::Space])
             && !shell.is_event_captured()
@@ -159,40 +143,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Control<'_, Message> {
             self.content
                 .draw(tree, renderer, theme, style, layout, cursor, viewport);
         }
-        if tree.state.downcast_ref::<State>().focused {
-            draw_ring(renderer, theme, layout.bounds(), 4.0);
+        if tree.state.downcast_ref::<State>().focused.0 {
+            draw_ring(renderer, theme, layout.bounds(), 3.0);
         }
-    }
-
-    fn mouse_interaction(
-        &self,
-        tree: &tree::Tree,
-        layout: Layout,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-        renderer: &Renderer,
-    ) -> mouse::Interaction {
-        self.content
-            .mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
-    }
-
-    fn overlay<'b>(
-        &'b mut self,
-        tree: &'b mut tree::Tree,
-        layout: Layout,
-        renderer: &Renderer,
-        viewport: &Rectangle,
-        translation: Vector,
-        window: Size,
-    ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
-        self.content.overlay(
-            &mut tree.children[0],
-            layout,
-            renderer,
-            viewport,
-            translation,
-            window,
-        )
     }
 }
 

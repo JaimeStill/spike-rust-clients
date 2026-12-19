@@ -1,0 +1,32 @@
+# Opened by Enter and by Space; each button inside pressed by each key; a draft isn't kept
+key Tab Tab Return
+shot 1-opened
+key Tab Return
+shot 2-cancelled
+key space
+text kept
+key Tab
+shot 3-cancel
+key space
+key Return
+shot 4-cleared
+text by enter
+key Return
+shot 5-created
+key Return
+text by button
+key Tab Tab
+shot 6-create
+key Return
+key Return
+text by space
+key Tab Tab space
+key Return
+key Tab Tab Tab
+shot 7-around
+key shift+Tab
+shot 8-back
+key Return
+shot 9-blank
+key Escape
+shot 10-escaped
