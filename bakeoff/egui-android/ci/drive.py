@@ -16,8 +16,8 @@ APP = "dev.bakeoff.egui"
 ACTIVITY = f"{APP}/com.google.androidgamesdk.GameActivity"
 LAUNCHER = f"-a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {ACTIVITY}"
 GBOARD = "com.google.android.inputmethod.latin"
-LOGS = ["bakeoff", "gti.InputConnection", "GameActivity", "threaded_app", "TestIme", "RustStdoutStderr",
-        "libc", "DEBUG", "AndroidRuntime", "ActivityManager"]
+# Where things are on this screen, for when the accessibility tree is missing.
+PLACES = {"Contexts": (135, 152), "Documents": (385, 152), "Answer": (622, 152), "Context 1": (222, 354)}
 TEST_IME = "dev.bakeoff.ime/.TestIme"
 mode = ""
 
@@ -68,6 +68,9 @@ def find(label, package=APP):
     for text, described, owner, _, box in nodes():
         if owner == package and label in (text, described):
             return (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+    if label in PLACES:
+        x, y = PLACES[label]
+        return x, y + 126 * (mode == "shell")
     raise LookupError(f"nothing is called {label!r}")
 
 
@@ -76,7 +79,10 @@ def field():
     for text, _, owner, kind, box in nodes():
         if owner == APP and kind == "android.widget.EditText":
             return text, box
-    raise LookupError("no text field")
+    if mode != "shell":
+        return None, [32, 2160, 1048, 2272]
+    shown = re.findall(r'shows "(.*)"', shell("logcat -d -v raw -s bakeoff"))
+    return shown[-1] if shown else "", [32, 2097, 1048, 2209]
 
 
 def tap(where, wait=1.0):
@@ -107,6 +113,11 @@ def launch(screen="", shell_on=False, theme="light", opened=LAUNCHER):
     shell(f"setprop debug.bakeoff.shell {int(shell_on)}")
     note("launch:", re.sub(r"\s+", " ", shell(f"am start -W {opened}")))
     time.sleep(3)
+
+
+def uids():
+    listed = shell("cmd package list packages -U dev.bakeoff")
+    return ",".join(re.findall(r"uid:(\d+)", listed))
 
 
 def pid():
@@ -171,7 +182,9 @@ def step(work):
 def opens():
     launch(shell_on=mode == "shell")
     shot("tree")
-    nodes("tree")
+    for attempt in ["tree", "tree-2", "tree-3"]:
+        note("named nodes:", len([node for node in nodes(attempt) if node[2] == APP and (node[0] or node[1])]))
+        time.sleep(1)
     note(shell("logcat -d -s bakeoff | grep adapter"))
 
 
@@ -230,7 +243,7 @@ def gboard_keys():
     launch("answer", mode == "shell")
     tap_field()
     type_keys("hi")
-    expect("Gboard keys h, i", field()[0].lower(), "hi")
+    expect("Gboard keys h, i", (field()[0] or "").lower(), "hi")
     shot("gboard-hi")
 
 
@@ -240,7 +253,7 @@ def rotates():
     note("pid", pid())
     rotate(0)
     shot("rotated-back")
-    expect("field after rotating", field()[0].lower(), "hi")
+    expect("field after rotating", (field()[0] or "").lower(), "hi")
 
 
 def background():
@@ -324,7 +337,7 @@ def composes():
 
 
 def finish():
-    (OUT / f"{mode}-logcat.txt").write_text(adb("logcat", "-d", "-v", "time", "-s", *LOGS), encoding="utf-8")
+    (OUT / f"{mode}-logcat.txt").write_text(adb("logcat", "-d", "-v", "time", f"--uid={uids()}"), encoding="utf-8")
     adb("logcat", "-c")
 
 

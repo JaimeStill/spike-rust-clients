@@ -5,14 +5,6 @@ use winit::platform::android::activity::{AndroidApp, InsetType};
 
 /// The insets in pixels: left, top, right, bottom.
 pub fn pixels(app: &AndroidApp) -> [i32; 4] {
-    for kind in [
-        InsetType::SystemBars,
-        InsetType::StatusBars,
-        InsetType::DisplayCutout,
-        InsetType::Ime,
-    ] {
-        log::info!("{:?}", app.window_insets(kind));
-    }
     [
         InsetType::SystemBars,
         InsetType::DisplayCutout,

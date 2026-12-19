@@ -4,7 +4,7 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 
 use bakeoff_egui::ui::{Options, Sample};
-use eframe::egui::{Context, FullOutput, RawInput, Ui};
+use eframe::egui::{Context, FullOutput, RawInput, Ui, UiBuilder};
 use eframe::{EframeWinitApplication, UserEvent};
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
@@ -57,7 +57,11 @@ struct Shell {
 
 impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
-        self.sample.ui(ui, frame);
+        // egui's root covers the whole window, behind the bars as well.
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
+        let safe = UiBuilder::new().max_rect(ui.ctx().content_rect());
+        self.sample.ui(&mut ui.new_child(safe), frame);
     }
 
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {

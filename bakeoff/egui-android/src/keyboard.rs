@@ -32,6 +32,8 @@ pub struct Keyboard {
     /// Whether the last events left the field's cursor to be put where the keyboard has it.
     settle: bool,
     enter: bool,
+    /// The field's text in the last frame, to log what it shows.
+    shown: Vec<char>,
 }
 
 impl Keyboard {
@@ -50,6 +52,7 @@ impl Keyboard {
             field: None,
             settle: false,
             enter: false,
+            shown: Vec::new(),
         }
     }
 
@@ -110,6 +113,10 @@ impl Keyboard {
             self.field = None;
             return;
         };
+        if text != self.shown {
+            log::info!("shows {:?}", text.iter().collect::<String>());
+            self.shown.clone_from(&text);
+        }
         let entered = self.field.replace(id) != Some(id);
         let settle = std::mem::take(&mut self.settle);
         let selection = TextEditState::load(ctx, id)
