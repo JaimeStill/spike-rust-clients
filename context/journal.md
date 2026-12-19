@@ -16,6 +16,8 @@ Newest first. Failures and dead ends stay in.
 - Screened egui, Iced, and Freya, which finishes the screen. Shortlisted GPUI and egui. Iced has no
   accessibility tree. Freya's license rejection was a false alarm: the crate compiles only for
   fuzzing.
+- Jaime moved accessibility from a gate to a scored column
+  ([0004](decisions/0004-accessibility-scored.md)). Iced, cut for that gate alone, joins the shortlist.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.
 - Planned with Jaime: scope, licenses, test data, platforms

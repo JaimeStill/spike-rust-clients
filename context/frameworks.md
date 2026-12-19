@@ -18,27 +18,28 @@ it.
 | Xilem/Masonry | Pass | Linux ran; others by CI | Pass, source | Partial: one widget at a time | Partial: no dialog or focus trap | Yes |
 | Dioxus Native (Blitz) | Pass: 14 MPL-2.0 crates | Linux ran; others by CI | **Partial:** actions do nothing | Pass, source | Partial: no focus trap | Yes |
 | egui | Pass, without its bundled fonts | Linux ran; others by CI | Pass, source | Partial: selection across Markdown unproven | Pass, source | Yes |
-| Iced | Pass | Linux ran; others by CI | **Fails:** none | Partial: read-only selection unreleased | Partial: no focus trap | Yes |
+| Iced | Pass | Linux ran; others by CI | None | Partial: read-only selection unreleased | Partial: no focus trap | Yes |
 | Freya | Pass for its crates; prebuilt Skia unchecked | Linux ran; others by CI | Pass, source | Partial: one block at a time | Partial: no focus trap found | Yes |
 
 ## Shortlist
 
-Samples go to **GPUI** and **egui**. They are the two with no failed gate, a focus trap for dialogs,
-and most of the components the parity matrix needs. They also differ most in how a view is written,
-which makes the comparison useful.
+Samples go to **GPUI**, **egui**, and **Iced**. GPUI and egui have no failed gate, a focus trap for
+dialogs, and most of the components the parity matrix needs. Iced was first cut for having no
+accessibility tree, and joined when [0004](decisions/0004-accessibility-scored.md) made that a scored
+column. The three write a view in three different ways, which makes the comparison useful.
 
 | Cut | Why |
 |---|---|
-| Iced | Fails a gate: no accessibility tree in the release or at the repository's head |
 | Dioxus Native | A screen reader can't activate anything, and it has no dialog or focus trap |
 | Xilem | No dialog, focus trap, Markdown, or tree, so much of the app would be framework work |
 | Makepad | Git only, drew wrongly here, and the highest cost to replace |
 | Freya | An alpha on a beta `winit`, selection stops at each Markdown block, and its Skia is a prebuilt binary from one maintainer's fork |
 
-If both samples fail, Xilem and Freya come next. What the samples must settle first: egui's selection
+If all three fail, Xilem and Freya come next. What the samples must settle first: egui's selection
 across Markdown blocks and its look without bundled fonts; GPUI's pace of breaking changes, and
-that it has no Android backend; and for both, a real input method and a read of the accessibility
-tree.
+that it has no Android backend; and Iced's selectable Markdown, which exists only at the
+repository's head, so its sample builds from git with a `deny.toml` of its own. Iced also needs a
+virtual list, a tree, and a dialog written. All three need a try with a real input method.
 
 ## GPUI with gpui-component
 

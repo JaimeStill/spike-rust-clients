@@ -18,7 +18,8 @@ Settled with Jaime during planning, December 2026.
 
 ## Done requires
 
-1. Every row of `context/parity.md` passes on Linux against a real Mikoshi, with evidence.
+1. Every row of `context/parity.md` passes on Linux against a real Mikoshi, with evidence. X4 may
+   differ ([0004](0004-accessibility-scored.md)).
 2. The same build passes its UI tests on macOS and Windows runners, and CI produces an
    installable artifact for each desktop OS.
 3. Android runs in the emulator and iOS in the simulator, or a written finding says exactly what

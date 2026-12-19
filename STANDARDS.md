@@ -45,5 +45,5 @@ These are candidates too, settled by the framework decision and the slices after
 | N1 | Only the component and app crates name the UI framework | Testing | |
 | N2 | View state is plain data in a crate with no UI framework, and is tested there | Testing | |
 | N3 | Every screen and state opens directly, in development builds, for captures and tests | Testing | |
-| N4 | Every control is reachable by keyboard and named in the accessibility tree | Testing | |
+| N4 | Every control is reachable by keyboard and named in the accessibility tree, where the framework has one | Testing | |
 | N5 | One layout adapts from 390px to desktop widths | Testing | |

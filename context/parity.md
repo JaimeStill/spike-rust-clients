@@ -166,7 +166,7 @@ difference with its reason.
 | X1 | 390px and desktop widths, with nothing reaching past the pane | To do | |
 | X2 | Light and dark in every palette | To do | |
 | X3 | Keyboard reaches every control, with visible focus | To do | |
-| X4 | Accessibility tree names every control, with live announcements | To do | |
+| X4 | Accessibility tree names every control, with live announcements; doesn't block completion ([0004](decisions/0004-accessibility-scored.md)) | To do | |
 | X5 | Long names, empty, loading, and error states | To do | |
 | X6 | The demo walk, end to end, against the local Mikoshi | To do | |
 | X7 | A read-only pass over a Mikoshi behind a private certificate authority | To do | |
