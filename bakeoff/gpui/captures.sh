@@ -229,7 +229,7 @@ shot 1-pasted
 STEPS
 
 wide live --name select-growing-cell --env LOOK_HOLD=8 <<'STEPS'
-drag 674 110 1100 427
+drag 674 110 1100 466
 shot 1-dragged-midway
 wait 9
 scroll 960 300 up 900
