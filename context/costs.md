@@ -19,4 +19,4 @@ Wall time is from commit timestamps. Tokens are recorded only when the session r
 | Milestone | Started | Ended | Agents run | Rework after review |
 |-----------|---------|-------|------------|---------------------|
 | M0 | 2026-12-19 | 2026-12-19 | 1, the handoff test | None reviewed; the handoff test's gaps were fixed |
-| M1 | 2026-12-19 | | 4 scouts (443,000 tokens), 1 review (122,000), 1 harness build (185,000 before its fixes), 1 harness review (93,000) so far | Harness: ten faults, two of them escapes. Sample spec: measurements left open. Shortlist: Iced's keyboard gap missed, cuts judged unevenly |
+| M1 | 2026-12-19 | | 4 scouts (443,000 tokens), 1 review (122,000), 1 harness build (185,000 before its fixes), 1 harness review (93,000 before its recheck) so far | Harness: ten faults, two of them escapes. Sample spec: measurements left open. Shortlist: Iced's keyboard gap missed, cuts judged unevenly |
