@@ -201,9 +201,9 @@ impl Editor {
 
     /// Its lines, from the top.
     pub fn lines(&self) -> Vec<Line> {
-        self.editor
-            .try_layout()
-            .map_or_else(Vec::new, paragraph::lines)
+        self.editor.try_layout().map_or_else(Vec::new, |layout| {
+            paragraph::lines(layout, self.shown().len())
+        })
     }
 
     /// Paints the text with its top left corner at `origin`.

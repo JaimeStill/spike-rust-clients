@@ -29,6 +29,8 @@ pub enum Request {
     Caret(Rect),
     /// Put this text on the clipboard.
     Copy(String),
+    /// Copy whatever is selected: the widget with the focus had nothing of its own to copy.
+    CopySelection,
     /// Give the clipboard's text to [`Ui::paste`].
     Paste,
     /// Change the pointer's shape.
@@ -308,6 +310,11 @@ fn request(signal: RenderRootSignal) -> Option<Request> {
         RenderRootSignal::ClipboardStore(text) => Request::Copy(text),
         RenderRootSignal::SetCursor(cursor) => Request::Cursor(cursor),
         RenderRootSignal::Action(action, id) => Request::Action(id, action),
+        RenderRootSignal::UnhandledTextEvent(TextEvent::Keyboard(key))
+            if key.state == KeyState::Down && is_command(&key, "c") =>
+        {
+            Request::CopySelection
+        }
         // The rest moves windows or opens more, which no component here does.
         _ => return None,
     })

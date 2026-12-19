@@ -1,4 +1,5 @@
 //! What any drawing backend must do with a recorded scene.
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use imaging::Painter;
 use kurbo::{Affine, Rect};

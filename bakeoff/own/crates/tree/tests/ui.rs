@@ -1,4 +1,5 @@
 //! What any widget tree must do for the components and the program.
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use own_tree::widget::{
     AccessCtx, Axis, ChildrenIds, Code, EventCtx, Key, KeyState, KeyboardEvent, LayoutCtx, LenReq,

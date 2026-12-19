@@ -6,6 +6,7 @@ use crate::gpu::Gpu;
 use imaging::record::Scene;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::fmt::Debug;
+use std::time::{Duration, Instant};
 use wgpu::util::TextureBlitter;
 
 /// A window to draw on.
@@ -83,8 +84,9 @@ impl Canvas {
         }
     }
 
-    /// Draws a scene and presents it, calling `before_present` just before. Returns whether the
-    /// window had room for a frame: one that is hidden has none.
+    /// Draws a scene and presents it, calling `before_present` just before. Returns how long the
+    /// drawing took, without the wait for the window, or `None` where a hidden window had no room
+    /// for a frame.
     ///
     /// # Errors
     ///
@@ -93,10 +95,11 @@ impl Canvas {
         &mut self,
         scene: &Scene,
         before_present: impl FnOnce(),
-    ) -> Result<bool, DrawError> {
+    ) -> Result<Option<Duration>, DrawError> {
         let Some(frame) = self.acquire()? else {
-            return Ok(false);
+            return Ok(None);
         };
+        let started = Instant::now();
         self.backend.render(scene, &self.picture)?;
         let view = wgpu::TextureViewDescriptor::default();
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
@@ -107,9 +110,10 @@ impl Canvas {
             &frame.texture.create_view(&view),
         );
         self.gpu.queue.submit([encoder.finish()]);
+        let took = started.elapsed();
         before_present();
         self.gpu.queue.present(frame);
-        Ok(true)
+        Ok(Some(took))
     }
 
     fn acquire(&self) -> Result<Option<wgpu::SurfaceTexture>, DrawError> {

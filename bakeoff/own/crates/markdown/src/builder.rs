@@ -9,6 +9,8 @@ pub type Rooted = (usize, Block);
 
 /// The blocks so far, and what is open.
 pub struct Builder<'a> {
+    source: &'a str,
+    base: usize,
     highlighter: &'a Highlighter,
     cache: &'a mut Cache,
     blocks: Vec<Rooted>,
@@ -29,8 +31,16 @@ struct List {
 }
 
 impl<'a> Builder<'a> {
-    pub fn new(highlighter: &'a Highlighter, cache: &'a mut Cache) -> Self {
+    /// Starts on a source that itself starts at `base` in its document.
+    pub fn new(
+        source: &'a str,
+        base: usize,
+        highlighter: &'a Highlighter,
+        cache: &'a mut Cache,
+    ) -> Self {
         Self {
+            source,
+            base,
             highlighter,
             cache,
             blocks: Vec::new(),
@@ -72,7 +82,9 @@ impl<'a> Builder<'a> {
             list.items += 1;
             let look = Look::default();
             if let Some(number) = &mut list.next {
-                marker.push(&format!("{number}."), source, false, &look);
+                let text = format!("{number}.");
+                let exact = self.source[source - self.base..].starts_with(&text);
+                marker.push(&text, source, exact, &look);
                 *number += 1;
             } else {
                 marker.push("•", source, false, &look);

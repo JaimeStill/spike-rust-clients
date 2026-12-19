@@ -7,11 +7,18 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-imaging.workspace = true
-kurbo.workspace = true
-peniko.workspace = true
+own-components.workspace = true
 own-draw.workspace = true
 own-shell.workspace = true
+own-text.workspace = true
+own-tree.workspace = true
+
+[dev-dependencies]
+accesskit.workspace = true
+imaging.workspace = true
+kurbo.workspace = true
+skrifa.workspace = true
+ui-events.workspace = true
 
 [lints]
 workspace = true

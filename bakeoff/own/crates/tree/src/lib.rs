@@ -16,7 +16,10 @@ pub use ui::{Request, Ui};
 /// What a component is written with.
 pub mod widget {
     pub use crate::ui::is_command;
-    pub use accesskit::{Action as AccessAction, Node, NodeId, Role};
+    pub use accesskit::{
+        Action as AccessAction, ActionData as AccessData, Affine as AccessAffine, Node, NodeId,
+        Rect as AccessRect, Role, TextPosition, TextSelection,
+    };
     pub use cursor_icon::CursorIcon;
     pub use imaging::Painter;
     pub use kurbo::{Axis, Point, Rect, RoundedRect, Size, Stroke, Vec2};
@@ -30,4 +33,5 @@ pub mod widget {
         Widget, WidgetId, WidgetMut, WidgetPod,
     };
     pub use masonry_core::layout::{LenReq, Length, SizeDef};
+    pub use ui_events::pointer::PointerState;
 }

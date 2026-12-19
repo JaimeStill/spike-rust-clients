@@ -35,8 +35,9 @@ impl Document {
         }
     }
 
-    /// Adds Markdown at the end. Returns the index of the first block that may have changed.
-    pub fn push(&mut self, highlighter: &Highlighter, more: &str) -> usize {
+    /// Adds Markdown at the end. Returns the index of the first block that may have changed, and
+    /// the blocks that stood from there on.
+    pub fn push(&mut self, highlighter: &Highlighter, more: &str) -> (usize, Vec<Block>) {
         self.source.push_str(more);
         // A reference's definition changes links anywhere, so such a document is read whole.
         self.references |= self.source[self.open.0..].contains("]:");
@@ -45,7 +46,7 @@ impl Document {
         }
         let (start, kept) = self.open;
         let found = parser::parse(&self.source[start..], start, highlighter, &mut self.cache);
-        self.blocks.truncate(kept);
+        let old = self.blocks.split_off(kept);
         // Until its first line is whole, a new block may yet prove to be more of the one before: a
         // table's next row starts as a lone bar.
         let settled = self.source.rfind('\n').unwrap_or(0);
@@ -57,7 +58,7 @@ impl Document {
         }
         self.blocks
             .extend(found.into_iter().map(|(_, block)| block));
-        kept
+        (kept, old)
     }
 
     /// The blocks so far.

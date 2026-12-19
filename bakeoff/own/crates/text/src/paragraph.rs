@@ -10,6 +10,7 @@ use std::ops::Range;
 /// Text in one or more styles, shaped once, and broken into lines for a width.
 pub struct Paragraph {
     layout: Layout<Ink>,
+    length: usize,
     width: Option<f32>,
     widths: (f64, f64),
 }
@@ -39,6 +40,7 @@ impl Paragraph {
         layout.break_all_lines(None);
         Self {
             layout,
+            length: text.len(),
             width: None,
             widths: (f64::from(widths.min).ceil(), f64::from(widths.max).ceil()),
         }
@@ -89,7 +91,7 @@ impl Paragraph {
 
     /// Its lines, from the top.
     pub fn lines(&self) -> Vec<Line> {
-        lines(&self.layout)
+        lines(&self.layout, self.length)
     }
 
     /// Paints it with its top left corner at `origin`.
@@ -103,7 +105,8 @@ impl Paragraph {
     }
 }
 
-pub fn lines(layout: &Layout<Ink>) -> Vec<Line> {
+/// The lines of a layout of `length` bytes. An empty text is shaped as a space, which isn't its own.
+pub fn lines(layout: &Layout<Ink>, length: usize) -> Vec<Line> {
     layout
         .lines()
         .map(|line| {
@@ -120,12 +123,15 @@ pub fn lines(layout: &Layout<Ink>) -> Vec<Line> {
                 .flat_map(|run| run.visual_clusters().collect::<Vec<_>>())
             {
                 let end = x + f64::from(cluster.advance());
-                clusters.push((cluster.text_range(), Rect::new(x, top, end, bottom)));
+                let range = cluster.text_range();
+                if range.end <= length {
+                    clusters.push((range, Rect::new(x, top, end, bottom)));
+                }
                 x = end;
             }
             clusters.sort_by_key(|(range, _)| range.start);
             Line {
-                range: line.text_range(),
+                range: line.text_range().start.min(length)..line.text_range().end.min(length),
                 rect: Rect::new(left, top, x, bottom),
                 clusters,
             }

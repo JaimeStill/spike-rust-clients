@@ -19,7 +19,7 @@ pub fn parse(
     let mut walk = Walk {
         source,
         base,
-        build: Builder::new(highlighter, cache),
+        build: Builder::new(source, base, highlighter, cache),
         depth: 0,
         looks: Vec::new(),
         language: String::new(),

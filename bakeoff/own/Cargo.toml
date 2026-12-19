@@ -36,6 +36,8 @@ peniko = "0.6.1"
 pollster = "0.4.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 raw-window-handle = "0.6.2"
+# For tests alone: what letter a drawn glyph shows.
+skrifa = "0.44.0"
 syntect = { version = "5.3.0", default-features = false, features = [
   "default-syntaxes",
   "parsing",

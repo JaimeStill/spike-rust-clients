@@ -1,4 +1,5 @@
 //! What any Markdown parser must do for the answer.
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use own_markdown::{Align, Block, Document, Highlighter, Kind, Look, Text, Token};
 
@@ -146,10 +147,11 @@ fn text_that_arrives_in_pieces_reads_as_it_does_whole() {
                 let before = document.blocks().to_vec();
                 let piece: String = piece.iter().collect();
                 arrived.push_str(&piece);
-                let changed = document.push(&highlighter, &piece);
+                let (changed, old) = document.push(&highlighter, &piece);
                 let whole = read(&highlighter, &arrived);
                 assert_eq!(document.blocks(), whole.blocks(), "{arrived}");
                 assert_eq!(before[..changed], document.blocks()[..changed]);
+                assert_eq!(before[changed..], old);
             }
         }
     }

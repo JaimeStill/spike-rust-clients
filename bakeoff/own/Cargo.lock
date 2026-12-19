@@ -439,11 +439,16 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 name = "bakeoff-own"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
  "imaging",
  "kurbo",
+ "own-components",
  "own-draw",
  "own-shell",
- "peniko",
+ "own-text",
+ "own-tree",
+ "skrifa 0.44.0",
+ "ui-events",
 ]
 
 [[package]]
@@ -2120,6 +2125,17 @@ checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "own-components"
+version = "0.1.0"
+dependencies = [
+ "kurbo",
+ "own-markdown",
+ "own-text",
+ "own-tree",
+ "peniko",
 ]
 
 [[package]]

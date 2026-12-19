@@ -2,8 +2,7 @@
 
 use crate::widget::{
     AccessCtx, Axis, ChildrenIds, LayoutCtx, LenReq, Length, MeasureCtx, NewWidget, NoAction, Node,
-    PaintCtx, Painter, Point, PropertiesRef, RegisterCtx, Role, Size, Widget, WidgetId, WidgetMut,
-    WidgetPod,
+    PaintCtx, Painter, Point, PropertiesRef, RegisterCtx, Role, Size, Widget, WidgetMut, WidgetPod,
 };
 
 pub struct Layers {
@@ -17,10 +16,6 @@ impl Layers {
             content: content.to_pod(),
             modal: None,
         }
-    }
-
-    pub fn content(&self) -> WidgetId {
-        self.content.id()
     }
 
     /// Puts a modal over the content, in place of any other, or takes it off. The content is
