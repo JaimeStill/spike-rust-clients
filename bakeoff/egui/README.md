@@ -36,8 +36,8 @@ below**, which leave out the renderer.
 | List, end to end | 31 ms | 1.3 ms |
 | `live` | 31 ms | 1.2 to 1.5 ms |
 
-The time grows with the answer, because every block is laid out in every frame. On Intel, between an
-answer at rest and one still arriving, it was:
+The time grows with the answer, because every block is laid out in every frame. The same check found
+these ranges on Intel:
 
 | Copies of the answer | Processor time per frame |
 | --- | --- |
@@ -107,8 +107,9 @@ Without blanks and comments. Tests (`tests/`) and the comparison (`examples/`) a
 
 ### What failed at first
 
-This table said "Works" in every row before an independent check found these faults. Each is fixed,
-and each test above failed before its fix.
+This table said "Works" in every row before an independent check found these faults. Each is fixed.
+A test that failed before the fix covers each, except the scroll bar and the tooltip, which were checked
+in the captures `fix-scrollbar` and `fix-hover`.
 
 - **Widths from 720 to about 1030.** The side panels had fixed widths, which crushed the answer and
   cut off Send. They now grow from 148 and 320 to 280 and 400. egui has no proportional panels.
