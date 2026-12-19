@@ -26,6 +26,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: bakeoff/egui-android
+          key: gradle
+          cache-directories: ~/.gradle/caches
       - run: cargo deny --locked --all-features check
         working-directory: bakeoff/egui-android
       - run: bakeoff/egui-android/ci/build.sh
