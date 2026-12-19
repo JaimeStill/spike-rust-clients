@@ -14,7 +14,7 @@ tested. Frame times are the range of three runs.
 
 | What | Result | Command |
 | --- | --- | --- |
-| Release binary | 19,434,520 bytes, 1,063 KB of it fonts | `stat -c %s target/release/bakeoff-egui` |
+| Release binary | 19,434,776 bytes, 1,063 KB of it fonts | `stat -c %s target/release/bakeoff-egui` |
 | Clean release build | 74 s (530 s of processor time), downloads not counted | `time CARGO_TARGET_DIR=EMPTY cargo build --locked --release -j 8` |
 | Packages on Linux | 256, this one included | `cargo tree --locked -e normal,build --target x86_64-unknown-linux-gnu --prefix none`, marks removed, `sort -u` |
 | Memory at rest, software | 197 MB resident, 64 MB of it anonymous | `look main --env SAMPLE_MEASURE=scroll --step 'wait 18' --width 1280 --theme light --timeout 60` |
@@ -75,7 +75,7 @@ Without blanks and comments. Tests (`tests/`) and the comparison (`examples/`) a
 | Answer: one drag over the table and code, then copy | Works, with our renderer | `copy`, `drag-edge`: the log holds the text, pasted into the field and sent |
 | Answer: a selection survives streaming | Works, with our renderer | `select-streaming`, test `a_selection_made_while_the_answer_streams_survives` |
 | Field: lines, Enter, Shift+Enter | Works | `field` |
-| Field: neither key acts while composing | Enter works, with our check. Shift+Enter wasn't tried | `ime-zh`, `ime-ja`, test `enter_while_composing_does_not_send` |
+| Field: neither key acts while composing | Works, with our check for Enter | `ime-zh`, `ime-ja`, `ime-shift-pinyin`, `ime-shift-mozc`, test `enter_while_composing_does_not_send` |
 | Dialog: first focus, Tab stays, Escape, focus returns | Works, first and last ours | `dialog-keys`, `dialog-click` |
 | Controls: Tab, visible focus, Enter, Space | Works | `dialog-keys`, `header-tab` |
 | Theme by button and by `LOOK_THEME` | Works | `dialog-keys` |
@@ -103,6 +103,7 @@ look main --name link-keys --step 'key Tab Tab Tab Tab Tab Tab Tab' --step 'key 
 look main --name header-tab --step 'key Tab' --step 'shot first' --step 'key Tab'
 look main --name ime-zh --ime pinyin --steps bakeoff/egui/steps/ime-zh.txt
 look main --name ime-ja --ime mozc --steps bakeoff/egui/steps/ime-ja.txt
+look main --name ime-shift-mozc --ime mozc --step 'click 900 640' --step 'text toukyou' --step 'key shift+Return' --step 'text x' --step 'key Return' --step 'key Return'
 ```
 
 `SAMPLE_HOLD` stops the stream at a character, and letting go of a key or button starts it again.
@@ -165,7 +166,8 @@ From the source, not from a build:
 ## License check and packages
 
 `deny.toml` is an unchanged copy of the main one, and `cargo deny --locked --all-features check`
-passes. Linux needs no system packages to build: Wayland, X11, and fontconfig load at run time.
+passes. Linux should need no system packages to build: Wayland and fontconfig load at run time, by
+their crates' `dlopen` features, and the binary links only the C library. CI hasn't confirmed it.
 
 ## Tests
 
