@@ -57,6 +57,10 @@ Newest first. Failures and dead ends stay in.
 - Sizes, in lines without comments or blanks but with tests kept in `src/`: egui, its renderer, and its
   shells come to about 72,000, and GPUI with its components and three platforms to about 377,000.
   Masonry, a toolkit core on the shared libraries, is about 28,500 with its widgets and shell.
+- Jaime likes an SDK of our own more and more: the community crates' edges become its layers, each
+  behind an interface of ours so that it can be replaced, and its shape starts the Rust Elemental
+  principles. It goes into the standard as candidate N6. One small screen on `masonry_core` and
+  `parley` is to test it, beside egui, before decision 0002.
 - Wrote one spec and fixture for every sample.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.
