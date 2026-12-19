@@ -78,6 +78,7 @@ impl Tree {
                 .default_node_height(Some(ROW_HEIGHT))
                 .min_width(width)
                 .max_width(width)
+                .fill_available_height(!self.empty)
                 .show_state(ui, &mut self.view, |builder| {
                     self.rows.clear();
                     let root = Path::default();

@@ -51,6 +51,7 @@ pub struct Sample {
     composer: composer::Composer,
     dialog: dialog::Dialog,
     bench: Option<bench::Bench>,
+    actions_width: f32,
 }
 
 impl Sample {
@@ -80,6 +81,7 @@ impl Sample {
             composer: composer::Composer::default(),
             dialog: dialog::Dialog::new(screen == Screen::Dialog),
             bench: options.measure.map(bench::Bench::new),
+            actions_width: 0.0,
         }
     }
 
@@ -101,15 +103,22 @@ impl Sample {
     fn bar(&mut self, ui: &mut Ui, wide: bool) {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Mikoshi").variation("wght", 650.0).size(16.0));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space((ui.available_width() - self.actions_width).max(0.0));
+            let actions = ui.horizontal(|ui| {
+                self.dialog.button(ui);
                 let dark = ui.visuals().dark_mode;
                 let label = if dark { "Light" } else { "Dark" };
                 if ui.button(label).clicked() {
                     ui.ctx()
                         .set_theme(if dark { Theme::Light } else { Theme::Dark });
                 }
-                self.dialog.button(ui);
             });
+            let width = actions.response.rect.width();
+            if (width - self.actions_width).abs() > 0.5 {
+                self.actions_width = width;
+                ui.ctx()
+                    .request_discard("the header's buttons changed width");
+            }
         });
         if !wide {
             ui.horizontal(|ui| {

@@ -35,13 +35,14 @@ impl Frames {
     }
 }
 
-/// Resident and peak memory as the system reports them, where it has `/proc`.
+/// Resident memory, counted page by page, and its peak, where the system has `/proc`.
 pub fn memory() -> String {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let lines: Vec<_> = status
+    let read = |path| std::fs::read_to_string(path).unwrap_or_default();
+    let text = read("/proc/self/smaps_rollup") + &read("/proc/self/status");
+    let lines: Vec<_> = text
         .lines()
         .filter(|line| {
-            ["VmRSS", "VmHWM", "RssAnon", "RssFile"]
+            ["Rss:", "Pss:", "Anonymous:", "VmHWM:"]
                 .iter()
                 .any(|name| line.starts_with(name))
         })

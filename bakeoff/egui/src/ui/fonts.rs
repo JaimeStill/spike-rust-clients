@@ -24,6 +24,6 @@ pub fn install(ctx: &Context, system_only: bool, locale: Option<&str>) {
     ctx.set_fonts(fonts);
     if locale.is_some() {
         let provider = egui_system_font_provider::SystemFontProvider::new().with_locale(locale);
-        ctx.add_font_provider(Arc::new(provider));
+        ctx.set_font_providers(vec![Arc::new(provider)]);
     }
 }
