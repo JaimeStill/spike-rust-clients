@@ -15,7 +15,7 @@ tested. Frame times are the range of three runs. Times and memory were taken bef
 
 | What | Result | Command |
 | --- | --- | --- |
-| Release binary | 19,441,944 bytes, 1,063 KB of it fonts | `stat -c %s target/release/bakeoff-egui` |
+| Release binary | 19,443,352 bytes, 1,063 KB of it fonts | `stat -c %s target/release/bakeoff-egui` |
 | Clean release build | 74 s (530 s of processor time), downloads not counted | `time CARGO_TARGET_DIR=EMPTY cargo build --locked --release -j 8` |
 | Packages on Linux | 256, this one included | `cargo tree --locked -e normal,build --target x86_64-unknown-linux-gnu --prefix none`, marks removed, `sort -u` |
 | Memory at rest, software | 197 MB resident, 64 MB of it anonymous | `look main --env SAMPLE_MEASURE=scroll --step 'wait 18' --width 1280 --theme light --timeout 60` |
@@ -70,16 +70,16 @@ Without blanks and comments. Tests (`tests/`) and the comparison (`examples/`) a
 | Names egui | Lines | Why it exists |
 | --- | --- | --- |
 | `ui/answer.rs` | 302 | **Missing.** egui_commonmark can't do the selection row. Includes the workaround for copying |
-| `ui/mod.rs` | 235 | The screen, its regions and their widths, the Tab order, the focus outline |
+| `ui/mod.rs` | 250 | The screen, its regions and their widths, the Tab order, the focus outline |
 | `ui/tree.rs` | 232 | **Partly missing.** Around egui_ltreeview: Home, End, focus outline, roles, repair of a lost selection |
 | `ui/list.rs` | 165 | **Partly missing.** Around egui_extras' table: selection, keys, roles |
 | `ui/bench.rs` | 99 | Measuring |
 | `ui/theme.rs` | 86 | Colors |
-| `ui/dialog.rs` | 84 | **Partly missing.** Around `Modal`: first focus and its return, Enter |
+| `ui/dialog.rs` | 91 | **Partly missing.** Around `Modal`: first focus and its return, Enter |
 | `ui/composer.rs` | 57 | The message field |
 | `ui/enter.rs` | 30 | **Missing.** Enter as a command, but not while composing |
 | `main.rs`, `lib.rs`, `ui/fonts.rs` | 80 | Starting, and the fonts |
-| Total | 1,370 | |
+| Total | 1,392 | |
 
 | Doesn't name egui | Lines |
 | --- | --- |
@@ -125,6 +125,13 @@ in the captures `fix-scrollbar` and `fix-hover`.
 - **The answer's link** came after the message field in the Tab order. egui's Tab follows the order
   of drawing, and a bottom panel must be drawn before what sits above it. So the answer is drawn first,
   in a space measured in the frame before.
+- **Enter on "New context" created a kept draft at once**, without showing the dialog. The fix for Enter,
+  above, caused it: the dialog is drawn in the frame of the key press that opens it, and asked whether its
+  field had the focus just after giving it. It now asks before. Tests
+  `the_key_that_opens_the_dialog_does_not_create_its_draft` and `one_press_acts_on_one_control`, which
+  presses Enter and Space on each kind of control.
+- **Holding Enter** did the same over several frames, as egui's buttons answer a held key's repeats. The
+  sample now drops repeats of plain Enter and Space. Test `a_held_key_acts_once`.
 - **Copying took in a label that wasn't highlighted** when the selection ended at that label's very
   start. This is egui's own fault, below.
 
@@ -139,7 +146,9 @@ What is less than it should be:
   doesn't see. See "A long answer" below.
 - Right on a context without children moves to the next row, where a tree should do nothing. That is
   egui_ltreeview's doing, and is left as it is.
-- At 720, the wider names in the tree are cut short, and the hint beside Send takes two lines.
+- At 720, every name on the tree's second and third levels is cut to the same few letters, so they can't
+  be told apart. From 1000 they show in full. The hint beside Send takes two lines.
+- A drag that starts in the blank space below the answer selects nothing.
 
 The commands that aren't a screen's name alone, or a step file's, all at `--width 1280 --theme light`:
 
@@ -187,6 +196,10 @@ closed without merging ([#9276](https://github.com/emilk/egui/pull/9276)), and a
 The sample avoids it without a fork: in the frame of a copy, it hands egui the labels that showed no
 highlight without their text. Two things follow. Copying after a mere click on a label now copies nothing,
 where egui copies the label. And the text egui reports when a selection settles still has the fault.
+
+An independent check made 1,500 random drags and compared each copy with what was highlighted: none
+differed, against 262 without the workaround. A shorter form with a fixed seed is the test
+`a_copy_holds_what_is_highlighted`.
 
 ### A long answer
 
@@ -260,5 +273,5 @@ their crates' `dlopen` features, and the binary links only libc, libm, and libgc
 
 ## Tests
 
-`cargo test --locked --test interface` runs eleven tests through egui_kittest, without a display.
+`cargo test --locked` runs 15 tests, in `tests/interface.rs` and `tests/copying.rs`, through egui_kittest, without a display.
 The harness fails on characters no font has, so these allow them: CI machines differ in fonts.
