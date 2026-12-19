@@ -90,8 +90,12 @@ def main() -> int:
     )
 
     def obey() -> None:
-        for line in sys.stdin:
-            connection.sendall(command(line.split(), extent))
+        try:
+            for line in sys.stdin:
+                connection.sendall(command(line.split(), extent))
+        except (KeyError, ValueError, OSError, struct.error) as error:
+            print(f"the pointer stopped: {error!r}", file=sys.stderr, flush=True)
+            os._exit(1)
 
     threading.Thread(target=obey, daemon=True).start()
     while received := event():
