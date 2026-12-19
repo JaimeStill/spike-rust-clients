@@ -17,3 +17,8 @@
 # WGPU_BACKEND=gl and LIBGL_ALWAYS_SOFTWARE=1 are set. RUN overrides either: env WGPU_BACKEND=vulkan ...
 #
 # Targets for this machine only go in .agent/look-targets.sh, in the same form.
+
+# shellcheck disable=SC2016 # look's own shell expands the lock's path
+target iced-probe \
+  'cd bakeoff/iced-probe && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --release --locked -j 8' \
+  'exec bakeoff/iced-probe/target/release/iced-probe'

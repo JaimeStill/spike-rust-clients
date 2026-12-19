@@ -1,0 +1,38 @@
+# The Iced keyboard probe for milestone M1. See README.md
+[workspace]
+
+[package]
+name = "iced-probe"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+# Selectable Markdown is in no release, so the revision is pinned.
+[dependencies]
+iced = { git = "https://github.com/iced-rs/iced.git", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734", features = [
+  "advanced",
+  "advanced-shaping",
+  "markdown",
+] }
+
+[dev-dependencies]
+iced_test = { git = "https://github.com/iced-rs/iced.git", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734" }
+
+[lints.rust]
+missing_docs = "deny"
+unsafe_code = "deny"
+
+[lints.clippy]
+allow_attributes_without_reason = "deny"
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+overflow-checks = true

@@ -1,0 +1,9 @@
+# One drag across every block, copied, and pasted into the field.
+drag 45 185 600 378
+shot 01-selected
+key ctrl+c
+click 600 133
+key ctrl+v
+shot 02-pasted
+key Home
+shot 03-pasted-start

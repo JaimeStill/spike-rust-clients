@@ -1,0 +1,9 @@
+# Composing in the field, then committing with Space, then Tab must still move focus.
+key Tab Tab Tab
+text nihon
+shot 01-composing
+key space
+shot 02-after-space
+key Return
+shot 03-committed
+key Tab

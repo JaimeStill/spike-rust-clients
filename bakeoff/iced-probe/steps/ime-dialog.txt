@@ -1,0 +1,10 @@
+# Escape while composing cancels the text, and only the next one closes the dialog.
+key Tab Return
+text nihon
+shot 01-composing
+key Escape
+shot 02-escape-once
+key Escape
+shot 03-escape-twice
+key Escape
+shot 04-escape-thrice
