@@ -267,3 +267,27 @@ fn nothing_is_lost_when_a_narrow_window_shows_one_region() {
     window.text("a");
     assert_eq!(window.app.draft.text().trim(), "a");
 }
+
+#[test]
+fn a_double_click_selects_a_word_and_a_triple_click_the_block() {
+    let mut window = Window::open(Screen::Main);
+    let at = Point::new(980.0, 133.0);
+    window.drag(at, at);
+    assert_eq!(window.selection(), "");
+    window.drag(at, at);
+    assert_eq!(window.selection(), "minimum");
+    window.drag(at, at);
+    assert!(window.selection().starts_with("The three contracts"));
+    assert!(window.selection().ends_with("date of delivery."));
+}
+
+#[test]
+fn a_drag_ends_where_its_highlight_does() {
+    let mut window = Window::open(Screen::Main);
+    let word = Point::new(760.0, 133.0);
+    window.drag(word, Point::new(690.0, 221.0));
+    assert!(window.selection().ends_with("date of delivery."));
+    let down = window.selection();
+    window.drag(Point::new(690.0, 221.0), word);
+    assert_eq!(window.selection(), down, "upward is the same");
+}
