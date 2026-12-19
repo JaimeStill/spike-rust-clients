@@ -4,6 +4,7 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 
 use bakeoff_egui::ui::{Options, Sample};
+use eframe::egui::accesskit::Rect;
 use eframe::egui::{Context, FullOutput, RawInput, Ui, UiBuilder};
 use eframe::{EframeWinitApplication, UserEvent};
 use winit::application::ApplicationHandler;
@@ -70,6 +71,17 @@ impl eframe::App for Shell {
     }
 
     fn output_hook(&mut self, ctx: &Context, output: &mut FullOutput) {
+        // Android takes a view without bounds for an invisible one, and skips all it holds.
+        if let Some(tree) = &mut output.platform_output.accesskit_update {
+            let window = ctx.viewport_rect();
+            let bounds = Rect::new(0.0, 0.0, window.width().into(), window.height().into());
+            let root = tree.tree.as_ref().map(|info| info.root);
+            for (id, node) in &mut tree.nodes {
+                if Some(*id) == root {
+                    node.set_bounds(bounds);
+                }
+            }
+        }
         self.keyboard
             .write(ctx, output.platform_output.accesskit_update.as_ref());
     }

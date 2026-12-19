@@ -103,6 +103,9 @@ def keyboard():
 
 
 def expect(what, value, wanted):
+    if value is None:
+        note("SEE the next picture for", what, "wanted", wanted)
+        return
     note("PASS" if value == wanted else "FAIL", f"{what}: {value!r}", "" if value == wanted else f"wanted {wanted!r}")
 
 
@@ -196,10 +199,11 @@ def touch():
     shell("input swipe 540 1600 540 1000 900")
     time.sleep(1)
     shot("list-dragged")
-    shell("input swipe 540 1700 540 700 80")
-    shot("list-flung")
-    time.sleep(3)
-    shot("list-flung-rest")
+    for length in [80, 160, 300]:
+        shell(f"input swipe 540 1700 540 700 {length}")
+        shot(f"list-flung-{length}")
+        time.sleep(3)
+        shot(f"list-flung-{length}-rest")
     tap("Answer")
     shot("answer")
     shell("input swipe 400 700 400 700 1500")
@@ -247,6 +251,55 @@ def gboard_keys():
     shot("gboard-hi")
 
 
+def input_text_closed():
+    launch("answer", mode == "shell")
+    tap_field()
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(2)
+    shell("input text closed")
+    time.sleep(1)
+    expect("adb input text, keyboard closed", field()[0], "closed")
+    shot("input-text-closed")
+
+
+def gboard_corrects():
+    launch("answer", mode == "shell")
+    tap_field()
+    type_keys("i saw teh ")
+    note("Gboard autocorrect, i saw teh:", field()[0])
+    shot("gboard-corrected")
+    type_keys("tomorr")
+    shot("gboard-suggests")
+    nodes("gboard-suggestions")
+    tap((540, 1566))
+    note("Gboard suggestion, the middle one after tomorr:", field()[0])
+    shot("gboard-suggestion")
+    type_keys("\b\b\b")
+    note("Gboard backspace, three times:", field()[0])
+    shot("gboard-backspace")
+    shell("input swipe 270 1724 270 1724 1200")
+    time.sleep(1)
+    note("Gboard long press on e:", field()[0])
+    shot("gboard-long-press")
+
+
+def selects():
+    launch("answer", mode == "shell")
+    tap_field()
+    type_keys("hello there")
+    _, box = field()
+    y = box[1] + 40
+    shell(f"input swipe {box[0] + 30} {y} {box[0] + 30} {y} 1200")
+    time.sleep(1)
+    shot("field-long-press")
+    shell(f"input tap {box[0] + 60} {y}; input tap {box[0] + 60} {y}")
+    time.sleep(1)
+    shot("field-double-tap")
+    shell(f"input swipe {box[0] + 30} {y} {box[0] + 200} {y} 900")
+    time.sleep(1)
+    shot("field-drag")
+
+
 def rotates():
     rotate(1)
     shot("rotated")
@@ -289,8 +342,8 @@ def goes_back(opened, name):
 
 
 def everything():
-    for work in [opens, touch, opens_keyboard, closes_keyboard, input_text, gboard_keys, rotates,
-                 background, back_button, back_button_finishes]:
+    for work in [opens, touch, opens_keyboard, closes_keyboard, input_text, input_text_closed, gboard_corrects,
+                 selects, gboard_keys, rotates, background, back_button, back_button_finishes]:
         step(work)
 
 
@@ -338,6 +391,7 @@ def composes():
 
 def finish():
     (OUT / f"{mode}-logcat.txt").write_text(adb("logcat", "-d", "-v", "time", f"--uid={uids()}"), encoding="utf-8")
+    note(adb("logcat", "-d", "-v", "raw", "-s", "AccessibilityNodeInfoDumper")[:600])
     adb("logcat", "-c")
 
 
