@@ -40,8 +40,9 @@ pub fn run(app: AndroidApp, options: Options) -> eframe::Result {
     );
     let mut waker = Waker {
         inner,
-        seen: (insets::pixels(&app), String::new()),
+        seen: Default::default(),
         app,
+        open: false,
         context,
     };
     event_loop.run_app(&mut waker)?;
@@ -77,10 +78,23 @@ struct Waker<'a> {
     app: AndroidApp,
     context: Rc<OnceCell<Context>>,
     seen: ([i32; 4], String),
+    /// Whether there is a window. android-activity crashes when it is asked for the insets or the
+    /// text while the activity is still being created.
+    open: bool,
 }
 
 impl ApplicationHandler<UserEvent> for Waker<'_> {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if !self.open {
+            if destroyed(&self.app) {
+                // winit neither ends its loop nor can make a second one, and Android waits for
+                // this thread. A process left behind would hang when the app is opened again.
+                log::info!("the activity is gone");
+                std::process::exit(0);
+            }
+            self.inner.about_to_wait(event_loop);
+            return;
+        }
         let now = (
             insets::pixels(&self.app),
             format!("{:?}", self.app.text_input_state()),
@@ -88,6 +102,7 @@ impl ApplicationHandler<UserEvent> for Waker<'_> {
         if now != self.seen
             && let Some(context) = self.context.get()
         {
+            log::info!("insets: {:?}", now.0);
             context.request_repaint();
             self.seen = now;
         }
@@ -99,10 +114,12 @@ impl ApplicationHandler<UserEvent> for Waker<'_> {
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        self.open = true;
         self.inner.resumed(event_loop);
     }
 
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        self.open = false;
         self.inner.suspended(event_loop);
     }
 
@@ -125,4 +142,31 @@ impl ApplicationHandler<UserEvent> for Waker<'_> {
     fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
         self.inner.memory_warning(event_loop);
     }
+}
+
+#[allow(
+    unsafe_code,
+    reason = "android-activity gives the virtual machine and the activity as pointers"
+)]
+fn destroyed(app: &AndroidApp) -> bool {
+    // SAFETY: both pointers stay valid while `app` is held, which its documentation promises.
+    let (machine, activity) = unsafe {
+        (
+            jni::JavaVM::from_raw(app.vm_as_ptr().cast()),
+            app.activity_as_ptr().cast(),
+        )
+    };
+    machine
+        .attach_current_thread(|env| {
+            // SAFETY: as above, and nothing here deletes the reference.
+            let activity = unsafe { jni::objects::JObject::from_raw(env, activity) };
+            env.call_method(
+                &activity,
+                jni::jni_str!("isDestroyed"),
+                jni::jni_sig!("()Z"),
+                &[],
+            )?
+            .z()
+        })
+        .unwrap_or(false)
 }

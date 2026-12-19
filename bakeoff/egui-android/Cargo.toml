@@ -13,6 +13,11 @@ publish = false
 crate-type = ["cdylib"]
 
 [target.'cfg(target_os = "android")'.dependencies]
+# Only for its feature: egui-winit leaves Android's accessibility out.
+accesskit_winit = { version = "0.34.3", default-features = false, features = [
+  "accesskit_android",
+  "rwh_06",
+] }
 android_logger = { version = "0.15.1", default-features = false }
 android_system_properties = "0.1.7"
 bakeoff-egui = { path = "../egui" }
@@ -21,6 +26,7 @@ eframe = { version = "0.38.1", default-features = false, features = [
   "android-game-activity",
   "wgpu",
 ] }
+jni = "0.22.5"
 log = "0.4.35"
 winit = { version = "0.30.13", default-features = false }
 

@@ -14,7 +14,10 @@ from pathlib import Path
 OUT = Path(sys.argv[1])
 APP = "dev.bakeoff.egui"
 ACTIVITY = f"{APP}/com.google.androidgamesdk.GameActivity"
+LAUNCHER = f"-a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {ACTIVITY}"
 GBOARD = "com.google.android.inputmethod.latin"
+LOGS = ["bakeoff", "gti.InputConnection", "GameActivity", "threaded_app", "TestIme", "RustStdoutStderr",
+        "libc", "DEBUG", "AndroidRuntime", "ActivityManager"]
 TEST_IME = "dev.bakeoff.ime/.TestIme"
 mode = ""
 
@@ -38,6 +41,7 @@ def note(*words):
 def shot(name):
     picture = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60)
     (OUT / f"{mode}-{name}.png").write_bytes(picture.stdout)
+    note("shot", name)
 
 
 def nodes(keep=None):
@@ -96,12 +100,12 @@ def expect(what, value, wanted):
     note("PASS" if value == wanted else "FAIL", f"{what}: {value!r}", "" if value == wanted else f"wanted {wanted!r}")
 
 
-def launch(screen="", shell_on=False, theme="light"):
+def launch(screen="", shell_on=False, theme="light", opened=LAUNCHER):
     shell(f"am force-stop {APP}")
     shell(f"setprop debug.bakeoff.screen '{screen}'")
     shell(f"setprop debug.bakeoff.theme '{theme}'")
     shell(f"setprop debug.bakeoff.shell {int(shell_on)}")
-    note("launch:", re.sub(r"\s+", " ", shell(f"am start -W -n {ACTIVITY}")))
+    note("launch:", re.sub(r"\s+", " ", shell(f"am start -W {opened}")))
     time.sleep(3)
 
 
@@ -110,7 +114,7 @@ def pid():
 
 
 def top():
-    return shell("dumpsys activity activities | grep -m1 -E 'topResumedActivity|ResumedActivity'")
+    return shell("dumpsys activity activities | grep topResumedActivity=")
 
 
 def rotate(quarter):
@@ -243,28 +247,37 @@ def background():
     before = pid()
     shell("input keyevent KEYCODE_HOME")
     time.sleep(3)
-    shell(f"am start -n {ACTIVITY}")
+    shell(f"am start {LAUNCHER}")
     time.sleep(3)
     shot("foreground")
     expect("same process after the background", pid(), before)
 
 
 def back_button():
-    launch("main", mode == "shell")
+    goes_back(LAUNCHER, "back")
+
+
+def back_button_finishes():
+    """Opened by something else than the launcher, Back destroys the activity."""
+    goes_back(f"-n {ACTIVITY}", "back-finished")
+
+
+def goes_back(opened, name):
+    launch("main", mode == "shell", opened=opened)
     before = pid()
     shell("input keyevent KEYCODE_BACK")
     time.sleep(2)
-    shot("back")
+    shot(name)
     note("after back:", top(), "pid", pid(), "was", before)
-    note(shell(f"am start -W -n {ACTIVITY}"))
+    note(re.sub(r"\s+", " ", shell(f"am start -W {opened}")))
     time.sleep(4)
-    shot("back-reopened")
+    shot(f"{name}-reopened")
     note("reopened:", top(), "pid", pid())
 
 
 def everything():
     for work in [opens, touch, opens_keyboard, closes_keyboard, input_text, gboard_keys, rotates,
-                 background, back_button]:
+                 background, back_button, back_button_finishes]:
         step(work)
 
 
@@ -311,7 +324,7 @@ def composes():
 
 
 def finish():
-    (OUT / f"{mode}-logcat.txt").write_text(adb("logcat", "-d", "-v", "time"), encoding="utf-8")
+    (OUT / f"{mode}-logcat.txt").write_text(adb("logcat", "-d", "-v", "time", "-s", *LOGS), encoding="utf-8")
     adb("logcat", "-c")
 
 
