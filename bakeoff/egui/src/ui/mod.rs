@@ -211,8 +211,11 @@ impl eframe::App for Sample {
 fn refusal(ui: &mut Ui) {
     let color = ui.visuals().error_fg_color;
     let label = ui.label(RichText::new(REFUSAL).color(color));
-    ui.ctx()
-        .accesskit_node_builder(label.id, |node| node.set_role(Role::Alert));
+    ui.ctx().accesskit_node_builder(label.id, |node| {
+        node.set_role(Role::Alert);
+        node.clear_value();
+        node.set_label(REFUSAL);
+    });
 }
 
 fn has_focus(ui: &Ui, id: Id) -> bool {
