@@ -16,6 +16,7 @@ fn open_at(screen: Screen, width: f32) -> Harness<'static, Sample> {
     Harness::builder()
         .with_size(vec2(width, 720.0))
         .with_step_dt(0.016)
+        .with_theme(Theme::Light)
         .allow_missing_glyphs()
         .build_eframe(|creation| {
             Sample::new(
@@ -270,4 +271,108 @@ fn a_drag_past_the_answer_selects_nothing_outside_it() {
     harness.run();
     let text = copied(&mut harness).unwrap_or_default();
     assert!(text.ends_with("for the full wording."), "{text}");
+}
+
+fn type_text(harness: &mut Harness<'_, Sample>, text: &str) {
+    harness.event(Event::Text(text.to_owned()));
+    harness.run();
+}
+
+fn hold(harness: &mut Harness<'_, Sample>, key: Key) {
+    for repeat in [false, true, true, true] {
+        harness.event(Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run();
+    }
+}
+
+fn dialog_is_open(harness: &Harness<'_, Sample>) -> bool {
+    harness.query_by_label("Create").is_some()
+}
+
+#[test]
+fn the_key_that_opens_the_dialog_does_not_create_its_draft() {
+    for key in [Key::Enter, Key::Space] {
+        let mut harness = open(Screen::Dialog);
+        harness.run();
+        type_text(&mut harness, "draft");
+        harness.key_press(Key::Escape);
+        harness.run();
+        assert!(!dialog_is_open(&harness));
+        assert!(harness.get_by_label("New context").is_focused());
+        harness.key_press(key);
+        harness.run();
+        assert!(dialog_is_open(&harness), "{key:?}");
+        assert_eq!(harness.state().created(), None, "{key:?}");
+    }
+}
+
+#[test]
+fn a_held_key_acts_once() {
+    for key in [Key::Enter, Key::Space] {
+        let mut harness = open(Screen::Dialog);
+        harness.run();
+        type_text(&mut harness, "draft");
+        harness.key_press(Key::Escape);
+        harness.run();
+        hold(&mut harness, key);
+        assert!(dialog_is_open(&harness), "{key:?} opens it");
+        assert_eq!(harness.state().created(), None, "{key:?} creates nothing");
+    }
+    let mut harness = open(Screen::Dialog);
+    harness.run();
+    type_text(&mut harness, "draft");
+    hold(&mut harness, Key::Enter);
+    assert_eq!(harness.state().created(), Some("draft"));
+    assert!(!dialog_is_open(&harness), "creating doesn't open it again");
+}
+
+#[test]
+fn one_press_acts_on_one_control() {
+    use egui::Role;
+    let controls = [
+        (Role::Button, "New context"),
+        (Role::Button, "Dark"),
+        (Role::Tree, "Contexts"),
+        (Role::ListBox, "Documents"),
+        (Role::Link, "the carrier agreement"),
+        (Role::MultilineTextInput, "Message"),
+        (Role::Button, "Send"),
+    ];
+    for (role, name, key) in controls
+        .into_iter()
+        .flat_map(|(role, name)| [(role, name, Key::Enter), (role, name, Key::Space)])
+    {
+        let mut harness = open(Screen::Dialog);
+        harness.run();
+        type_text(&mut harness, "draft");
+        harness.key_press(Key::Escape);
+        harness.run();
+        harness.get_by_label("Message").focus();
+        harness.run();
+        type_text(&mut harness, "hello");
+        harness.get_by_role_and_label(role, name).focus();
+        harness.run();
+        harness.key_press(key);
+        harness.run();
+        let sends = name == "Send" || (name == "Message" && key == Key::Enter);
+        let state = harness.state();
+        assert_eq!(state.sent().is_some(), sends, "{name} {key:?}");
+        assert_eq!(state.created(), None, "{name} {key:?}");
+        assert_eq!(
+            dialog_is_open(&harness),
+            name == "New context",
+            "{name} {key:?}"
+        );
+        if name != "New context" {
+            let light = harness.query_by_label("Dark").is_some();
+            assert_eq!(light, name != "Dark", "{name} {key:?}");
+        }
+        assert_eq!(state.selected_document(), None, "{name} {key:?}");
+    }
 }

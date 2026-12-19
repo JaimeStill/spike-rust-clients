@@ -10,6 +10,7 @@ pub struct Dialog {
     opening: bool,
     closing: bool,
     name: String,
+    created: Option<String>,
     enter: Enter,
 }
 
@@ -20,8 +21,14 @@ impl Dialog {
             opening: open,
             closing: false,
             name: String::new(),
+            created: None,
             enter: Enter::default(),
         }
+    }
+
+    /// The last name created.
+    pub fn created(&self) -> Option<&str> {
+        self.created.as_deref()
     }
 
     pub fn button(&mut self, ui: &mut Ui) {
@@ -70,10 +77,10 @@ impl Dialog {
                     .return_key(None),
             )
             .labelled_by(label.id);
+        let entered = self.enter.pressed(ui) && field.has_focus();
         if std::mem::take(&mut self.opening) {
             field.request_focus();
         }
-        let entered = self.enter.pressed(ui) && field.has_focus();
         let (cancel, create) = ui
             .horizontal(|ui| {
                 let cancel = ui.button("Cancel").clicked();
@@ -87,7 +94,9 @@ impl Dialog {
             field.request_focus();
             return false;
         }
-        println!("created {:?}", std::mem::take(&mut self.name));
+        let name = std::mem::take(&mut self.name);
+        println!("created {name:?}");
+        self.created = Some(name);
         true
     }
 }

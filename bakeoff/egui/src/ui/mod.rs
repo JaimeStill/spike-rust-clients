@@ -11,8 +11,8 @@ mod theme;
 mod tree;
 
 use eframe::egui::{
-    self, Button, CentralPanel, Context, Event, Frame, Id, Margin, Panel, RichText, Role, Theme,
-    Ui, UiBuilder,
+    self, Button, CentralPanel, Context, Event, Frame, Id, Key, Margin, Panel, RichText, Role,
+    Theme, Ui, UiBuilder,
 };
 
 use crate::model::screen::{Region, Screen};
@@ -92,6 +92,11 @@ impl Sample {
     /// The last message sent.
     pub fn sent(&self) -> Option<&str> {
         self.composer.sent()
+    }
+
+    /// The name the dialog last created.
+    pub fn created(&self) -> Option<&str> {
+        self.dialog.created()
     }
 
     /// The answer, as far as it has arrived.
@@ -180,6 +185,7 @@ impl Sample {
 
 impl eframe::App for Sample {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        ui.input_mut(|input| input.events.retain(|event| !repeats_command(event)));
         let now = ui.input(|input| input.time);
         self.stream.poll(now);
         let released = ui.input(|input| {
@@ -232,6 +238,19 @@ impl eframe::App for Sample {
         }
         self.dialog.show(ui.ctx());
     }
+}
+
+/// Whether a held key would press a button again, perhaps one that has only just taken the focus.
+fn repeats_command(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Key {
+            key: Key::Enter | Key::Space,
+            repeat: true,
+            modifiers,
+            ..
+        } if modifiers.is_none()
+    )
 }
 
 fn refusal(ui: &mut Ui) {
