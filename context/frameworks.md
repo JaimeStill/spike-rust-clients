@@ -29,8 +29,7 @@ are few. **Iced** gets a probe first, because it falls short of the keyboard gat
 text fields, and nothing else.
 
 The probe is one focusable button, worked by Tab, Enter, and Space, inside a dialog that keeps focus.
-If it's cheap, Iced gets a sample too. Both
-use Iced itself, not [libcosmic](#libcosmic).
+If it's cheap, Iced gets a sample too. Both use Iced itself, not [libcosmic](#libcosmic).
 
 | Cut | Why |
 |---|---|
@@ -75,6 +74,7 @@ search, and [0003](decisions/0003-licenses.md) refuses LGPL, which common media 
   LIBGL_ALWAYS_SOFTWARE=1` because this machine has no software Vulkan driver.
 - **Accessibility (source):** AccessKit on all three desktops, in the released version: 0.24.1
   there and 0.25.2 at the repository's head (lead). About 80 components set roles. No `aria_disabled`.
+  `look` read a working tree from a running window (ran).
 - **Input and selection (source):** `text-input-v3` preedit, commit, and cursor rectangle. The
   Markdown view is selectable by default, across blocks.
 - **Focus and theming (source):** tab order, programmatic focus, a focus trap, JSON themes.
@@ -165,7 +165,8 @@ May 2025.
   `egui_commonmark`, `egui_ltreeview`, `egui_virtual_list`, and `egui_kittest`.
 - **Desktops:** a small window drew in headless `sway` (ran, lead saw the capture), with the default
   fonts. CI covers Linux, Windows, and macOS (source).
-- **Accessibility (source):** AccessKit, on by default. The third-party tree widget sets no roles, so
+- **Accessibility:** AccessKit, on by default, and `look` read its tree from a running window (ran, lead).
+  The third-party tree widget sets no roles, so
   a screen reader wouldn't see its rows.
 - **Input and selection (source):** preedit and a tracked candidate area, with several input method
   bugs open. Selection runs across labels; across `egui_commonmark`'s blocks it's unproven.

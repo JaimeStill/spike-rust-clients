@@ -25,6 +25,12 @@ Newest first. Failures and dead ends stay in.
   no selectable Markdown and its CI never builds Windows or macOS. Iced's probe uses plain Iced.
 - Jaime asked about a client platform of our own. The plan stays with our own components on a
   framework; each sample records what we wrote ourselves, so 0002 can weigh a toolkit too.
+- Built the `look` harness. Dead ends: headless `sway` has no pointer device, so clicks sent by
+  `swaymsg seat` reach nobody, and `look` drives a virtual pointer itself. The accessibility bus
+  fails under `dbus-broker` in a private session, so it runs under `dbus-daemon`.
+- Typed Chinese, Japanese, and Korean through real input methods in `look`, in a GTK test program. No
+  Rust framework has been tried that way yet.
+- Wrote one spec and fixture for every sample.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.
 - Planned with Jaime: scope, licenses, test data, platforms

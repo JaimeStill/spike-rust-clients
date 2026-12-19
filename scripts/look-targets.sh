@@ -2,7 +2,8 @@
 # What `mise run look` can open, one line each: target NAME BUILD RUN
 #
 # BUILD runs first, from the repository's root, with your own environment; wrap cargo in
-# `flock .agent/state/build.lock`. It may be empty. RUN starts the program inside the private
+# `flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock"`, which every worktree shares. It may
+# be empty. RUN starts the program inside the private
 # session, from the same place, where only /tmp can be written and HOME is empty. Both are bash.
 #
 # A program reads what to show from its environment, which RUN may also pass on as arguments:
