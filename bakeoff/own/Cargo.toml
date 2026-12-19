@@ -23,7 +23,7 @@ accesskit_winit = "0.34.3"
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 # masonry_core 0.5.0 takes imaging 0.0.2, and a 0.0 version matches nothing but itself.
 imaging = "=0.0.2"
-imaging_vello = "=0.0.3"
+imaging_vello_cpu = "=0.0.3"
 cursor-icon = "1.2.0"
 # Not parley's choice: it opens the system's font configuration at run time, so that Linux needs
 # no library to build.
