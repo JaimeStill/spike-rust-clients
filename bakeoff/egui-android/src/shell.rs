@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use bakeoff_egui::ui::{Options, Sample};
 use eframe::egui::accesskit::Rect;
-use eframe::egui::{Context, FullOutput, RawInput, Ui, UiBuilder};
+use eframe::egui::{Context, Event, FullOutput, RawInput, Ui, UiBuilder};
 use eframe::{EframeWinitApplication, UserEvent};
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
@@ -66,6 +66,17 @@ impl eframe::App for Shell {
     }
 
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
+        let touches: Vec<_> = input
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Touch { phase, pos, .. } => Some((phase, pos.y)),
+                _ => None,
+            })
+            .collect();
+        if !touches.is_empty() {
+            log::info!("touches in one frame at {:?}: {touches:?}", input.time);
+        }
         input.safe_area_insets = Some(insets::safe_area(&self.app, ctx.pixels_per_point()));
         self.keyboard.read(ctx, input);
     }

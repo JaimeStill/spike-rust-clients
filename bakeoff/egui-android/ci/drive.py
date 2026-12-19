@@ -199,7 +199,10 @@ def touch():
     shell("input swipe 540 1600 540 1000 900")
     time.sleep(1)
     shot("list-dragged")
-    for length in [80, 160, 300]:
+    shell("input swipe 540 1600 540 1000 900")
+    time.sleep(1)
+    shot("list-dragged-again")
+    for length in [80, 160, 300, 600]:
         shell(f"input swipe 540 1700 540 700 {length}")
         shot(f"list-flung-{length}")
         time.sleep(3)
@@ -260,6 +263,11 @@ def input_text_closed():
     time.sleep(1)
     expect("adb input text, keyboard closed", field()[0], "closed")
     shot("input-text-closed")
+    if "mInputShown=true" in keyboard():
+        note("typing opened the keyboard again")
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(2)
+        shot("input-text-closed-again")
 
 
 def gboard_corrects():
@@ -288,7 +296,12 @@ def selects():
     tap_field()
     type_keys("hello there")
     _, box = field()
-    y = box[1] + 40
+    if mode == "plain":  # the keyboard covers it
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(2)
+        shot("field-typed")
+        return
+    y = box[1] - (820 if box[1] > 1400 else 0) + 40
     shell(f"input swipe {box[0] + 30} {y} {box[0] + 30} {y} 1200")
     time.sleep(1)
     shot("field-long-press")
@@ -391,7 +404,7 @@ def composes():
 
 def finish():
     (OUT / f"{mode}-logcat.txt").write_text(adb("logcat", "-d", "-v", "time", f"--uid={uids()}"), encoding="utf-8")
-    note(adb("logcat", "-d", "-v", "raw", "-s", "AccessibilityNodeInfoDumper")[:600])
+    (OUT / f"{mode}-dumper.txt").write_text(adb("logcat", "-d", "-s", "AccessibilityNodeInfoDumper"), encoding="utf-8")
     adb("logcat", "-c")
 
 
