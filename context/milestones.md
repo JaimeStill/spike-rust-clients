@@ -29,7 +29,7 @@ finds are fixed.
 | | Code clarity, and the cost to replace it |
 | | Accessibility tree, or the cost to add one ([0004](decisions/0004-accessibility-scored.md)) |
 
-**Seeing the work** is built here, since the comparison needs it: `mise run look -- <screen>` runs
+**Seeing the work** is built here, since the comparison needs it: `mise run look -- <target> <screen>` runs
 an app in its own headless `sway`, opens a screen on fixture data, and captures it with `grim`.
 It never touches the person's desktop session. The standard set for a screen is 1280px and 390px
 wide, light and dark, plus long names, empty lists, and errors, beside the web client's capture of

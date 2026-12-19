@@ -232,7 +232,8 @@ Iced's best feature for this app, and Windows isn't something its project tests.
 - **Desktops:** CI runs on Ubuntu alone (lead). An issue saying Windows doesn't build has been open
   since March 2026 (lead); a fix to the fork landed in December, untested here. One app ships for macOS.
 - **Distance from Iced:** the fork left at about 0.14 in December 2025, and upstream is 796 commits
-  ahead. Neither selectable Markdown nor selection across widgets is in it (lead).
+  ahead. Neither selectable Markdown nor selection across widgets is in it (lead). It can
+  select and copy plain read-only text within one widget.
 - **Keyboard (ran, lead saw the capture):** Tab reaches buttons and text fields, with a clear focus
   ring. Enter presses a button, and Space doesn't. Checkboxes, radios, and toggles take no focus
   (lead, source), and nothing keeps focus inside a dialog.
@@ -240,8 +241,8 @@ Iced's best feature for this app, and Windows isn't something its project tests.
   and dialogs have none, and a screen reader can activate only buttons.
 - **Components (source):** virtual list, drawer, navigation bar, toasts, table. No tree.
 - **Outside COSMIC (ran):** a small app ran with no settings service, at 390px too.
-- **Licenses (ran):** no crate is refused for its terms, but six name no license, and 33 come from
-  git. Its icons, bundled on Windows and macOS, are CC-BY-SA-4.0, which 0003 doesn't cover.
+- **Licenses (ran):** no crate is refused for its terms, but six name no license, and dozens
+  come from git. Its icons, bundled on Windows and macOS, are CC-BY-SA-4.0, which 0003 doesn't cover.
 - **Health:** 441 crates on Linux. Not on crates.io, and the last tag is from October 2024.
 
 Its button is a working example of focus on top of Iced, so the probe can learn from it.
