@@ -17,3 +17,11 @@
 # WGPU_BACKEND=gl and LIBGL_ALWAYS_SOFTWARE=1 are set. RUN overrides either: env WGPU_BACKEND=vulkan ...
 #
 # Targets for this machine only go in .agent/look-targets.sh, in the same form.
+
+target egui \
+  'cd bakeoff/egui && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --release -j 8' \
+  'exec bakeoff/egui/target/release/bakeoff-egui'
+
+target egui-as-shipped \
+  'cd bakeoff/egui && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --release --example as-shipped -j 8' \
+  'exec bakeoff/egui/target/release/examples/as-shipped'

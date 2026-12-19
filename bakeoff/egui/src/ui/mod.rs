@@ -1,0 +1,213 @@
+//! The interface, in egui.
+
+mod answer;
+mod bench;
+mod composer;
+mod dialog;
+mod fonts;
+mod list;
+mod theme;
+mod tree;
+
+use eframe::egui::{
+    self, Button, CentralPanel, Context, Frame, Id, Margin, Panel, RichText, Role, Theme, Ui,
+    UiBuilder,
+};
+
+use crate::model::screen::{Region, Screen};
+use crate::model::stream::Stream;
+use crate::model::{ANSWER, REFUSAL};
+
+pub use bench::Measure;
+
+const WIDE: f32 = 720.0;
+
+/// What a run starts with.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// The screen to open.
+    pub screen: Screen,
+    /// Light or dark. The system's, if unset.
+    pub theme: Option<Theme>,
+    /// Whether the text cursor blinks, which keeps the picture from resting.
+    pub blink: bool,
+    /// Uses the system's fonts alone, to show how they look.
+    pub system_fonts_only: bool,
+    /// The locale that picks between Chinese and Japanese fonts. The system's, if unset.
+    pub locale: Option<String>,
+    /// What to measure, if anything.
+    pub measure: Option<Measure>,
+}
+
+/// The sample.
+pub struct Sample {
+    screen: Screen,
+    region: Region,
+    tree: tree::Tree,
+    list: list::List,
+    stream: Stream,
+    composer: composer::Composer,
+    dialog: dialog::Dialog,
+    bench: Option<bench::Bench>,
+}
+
+impl Sample {
+    /// Builds the interface on a fresh context.
+    pub fn new(ctx: &Context, options: Options) -> Self {
+        fonts::install(ctx, options.system_fonts_only, options.locale.as_deref());
+        theme::install(ctx, options.theme, options.blink);
+        let screen = options.screen;
+        let stream = match screen {
+            Screen::Streaming => Stream::stopped(ANSWER, 598),
+            Screen::Empty | Screen::Error => Stream::default(),
+            Screen::Live => Stream::live(
+                [ANSWER.trim_end(); 5].join("\n\n"),
+                ctx.input(|input| input.time),
+            ),
+            _ => Stream::stopped(ANSWER, usize::MAX),
+        };
+        Self {
+            screen,
+            region: screen.region(),
+            tree: tree::Tree::new(screen),
+            list: list::List::new(screen),
+            stream,
+            composer: composer::Composer::default(),
+            dialog: dialog::Dialog::new(screen == Screen::Dialog),
+            bench: options.measure.map(bench::Bench::new),
+        }
+    }
+
+    /// The last message sent.
+    pub fn sent(&self) -> Option<&str> {
+        self.composer.sent()
+    }
+
+    /// The list's selected row, counted from zero.
+    pub fn selected_document(&self) -> Option<usize> {
+        self.list.selected()
+    }
+
+    fn bar(&mut self, ui: &mut Ui, wide: bool) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Mikoshi").variation("wght", 650.0).size(16.0));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let dark = ui.visuals().dark_mode;
+                let label = if dark { "Light" } else { "Dark" };
+                if ui.button(label).clicked() {
+                    ui.ctx()
+                        .set_theme(if dark { Theme::Light } else { Theme::Dark });
+                }
+                self.dialog.button(ui);
+            });
+        });
+        if !wide {
+            ui.horizontal(|ui| {
+                for region in Region::ALL {
+                    let chosen = self.region == region;
+                    let button = Button::selectable(chosen, region.title());
+                    if ui.add(button).clicked() {
+                        self.region = region;
+                    }
+                }
+            });
+        }
+    }
+
+    fn region(&mut self, ui: &mut Ui, region: Region) {
+        let named = UiBuilder::new()
+            .id_salt(region.title())
+            .accessibility_role(Role::Region)
+            .accessibility_label(region.title());
+        ui.scope_builder(named, |ui| {
+            if self.screen == Screen::Error {
+                refusal(ui);
+                return;
+            }
+            match region {
+                Region::Contexts => self.tree.show(ui),
+                Region::Documents => {
+                    let offset = self.bench.as_ref().and_then(bench::Bench::list_offset);
+                    self.list.show(ui, self.tree.opened(), offset);
+                }
+                Region::Answer => answer::show(ui, &self.stream),
+            }
+        });
+    }
+}
+
+impl eframe::App for Sample {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        let now = ui.input(|input| input.time);
+        self.stream.poll(now);
+        if self.stream.is_live() {
+            ui.ctx().request_repaint();
+        }
+        if let Some(bench) = &mut self.bench {
+            bench.frame(ui.ctx(), frame, self.stream.is_live());
+        }
+
+        let wide = ui.available_width() >= WIDE;
+        let pane = Frame::new()
+            .fill(ui.visuals().panel_fill)
+            .inner_margin(Margin::same(12));
+        Panel::top("bar")
+            .frame(pane.inner_margin(Margin::symmetric(12, 8)))
+            .show(ui, |ui| self.bar(ui, wide));
+
+        let composes = wide || self.region == Region::Answer;
+        if wide {
+            for (region, width) in [(Region::Contexts, 280.0), (Region::Documents, 400.0)] {
+                Panel::left(region.title())
+                    .exact_size(width)
+                    .resizable(false)
+                    .frame(pane)
+                    .show(ui, |ui| self.region(ui, region));
+            }
+        }
+        if composes {
+            Panel::bottom("composer")
+                .resizable(false)
+                .frame(pane)
+                .show(ui, |ui| self.composer.show(ui));
+        }
+        CentralPanel::default().frame(pane).show(ui, |ui| {
+            let region = if wide { Region::Answer } else { self.region };
+            self.region(ui, region);
+        });
+        self.dialog.show(ui.ctx());
+    }
+}
+
+fn refusal(ui: &mut Ui) {
+    let color = ui.visuals().error_fg_color;
+    let label = ui.label(RichText::new(REFUSAL).color(color));
+    ui.ctx()
+        .accesskit_node_builder(label.id, |node| node.set_role(Role::Alert));
+}
+
+fn has_focus(ui: &Ui, id: Id) -> bool {
+    ui.memory(|memory| memory.has_focus(id))
+}
+
+fn hold_arrows(ui: &Ui, id: Id) {
+    ui.memory_mut(|memory| {
+        memory.set_focus_lock_filter(
+            id,
+            egui::EventFilter {
+                vertical_arrows: true,
+                horizontal_arrows: true,
+                ..Default::default()
+            },
+        );
+    });
+}
+
+fn ring(ui: &Ui, rect: egui::Rect) {
+    ui.painter().rect_stroke(
+        rect,
+        4.0,
+        ui.visuals().widgets.active.bg_stroke,
+        egui::StrokeKind::Inside,
+    );
+}
