@@ -8,30 +8,36 @@ use eframe::egui::{
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 
+fn options(screen: Screen) -> Options {
+    Options {
+        screen,
+        theme: Some(Theme::Light),
+        blink: false,
+        system_fonts_only: false,
+        locale: None,
+        hold: None,
+        earlier: 0,
+        split: false,
+        skip: false,
+        measure: None,
+    }
+}
+
 fn open(screen: Screen) -> Harness<'static, Sample> {
     open_at(screen, 1280.0)
 }
 
 fn open_at(screen: Screen, width: f32) -> Harness<'static, Sample> {
+    open_with(options(screen), width)
+}
+
+fn open_with(options: Options, width: f32) -> Harness<'static, Sample> {
     Harness::builder()
         .with_size(vec2(width, 720.0))
         .with_step_dt(0.016)
         .with_theme(Theme::Light)
         .allow_missing_glyphs()
-        .build_eframe(|creation| {
-            Sample::new(
-                &creation.egui_ctx,
-                Options {
-                    screen,
-                    theme: Some(Theme::Light),
-                    blink: false,
-                    system_fonts_only: false,
-                    locale: None,
-                    hold: None,
-                    measure: None,
-                },
-            )
-        })
+        .build_eframe(|creation| Sample::new(&creation.egui_ctx, options))
 }
 
 fn button(harness: &Harness<'_, Sample>, pos: Pos2, pressed: bool) {
@@ -71,7 +77,20 @@ fn down_and_end_move_the_selected_document() {
 
 #[test]
 fn a_selection_made_while_the_answer_streams_survives() {
-    let mut harness = open(Screen::Live);
+    keeps_a_streaming_selection(false);
+}
+
+#[test]
+fn a_streaming_selection_survives_while_blocks_are_skipped() {
+    keeps_a_streaming_selection(true);
+}
+
+fn keeps_a_streaming_selection(skip: bool) {
+    let live = Options {
+        skip,
+        ..options(Screen::Live)
+    };
+    let mut harness = open_with(live, 1280.0);
     harness.run_steps(40);
     assert!(harness.state().stream().is_live());
     let words = harness.get_by_label("What each contract says").rect();
@@ -374,5 +393,25 @@ fn one_press_acts_on_one_control() {
             assert_eq!(light, name != "Dark", "{name} {key:?}");
         }
         assert_eq!(state.selected_document(), None, "{name} {key:?}");
+    }
+}
+
+#[test]
+fn earlier_copies_stand_before_the_answer_and_skipping_hides_them_from_the_tree() {
+    for (split, skip) in [(false, false), (true, false), (false, true), (true, true)] {
+        let answer = Options {
+            earlier: 3,
+            split,
+            skip,
+            ..options(Screen::Answer)
+        };
+        let mut harness = open_with(answer, 1280.0);
+        harness.run();
+        let count = harness.get_all_by_label("What each contract says").count();
+        assert_eq!(
+            count,
+            if skip { 1 } else { 4 },
+            "split {split}, skip {skip}"
+        );
     }
 }

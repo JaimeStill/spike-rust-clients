@@ -14,6 +14,8 @@ pub struct Stream {
     started: Option<f64>,
     hold: Option<usize>,
     blocks: Vec<Block>,
+    lead: usize,
+    earlier: Vec<Block>,
 }
 
 impl Stream {
@@ -34,6 +36,22 @@ impl Stream {
             started: Some(now),
             ..Self::default()
         }
+    }
+
+    /// Puts copies of an answer before this one, already there: as messages of their own, which are
+    /// parsed once, or as the start of this one, which is parsed whole at each arrival.
+    pub fn after(mut self, copies: usize, answer: &str, split: bool) -> Self {
+        if split {
+            let copy = markdown::parse(answer);
+            self.earlier = std::iter::repeat_n(copy, copies).flatten().collect();
+        } else {
+            let lead = format!("{}\n\n", answer.trim_end()).repeat(copies);
+            self.lead = lead.chars().count();
+            self.text.insert_str(0, &lead);
+            self.arrived = 0;
+            self.advance(self.count);
+        }
+        self
     }
 
     /// Stops the arrival at the given number of characters, until [`Self::resume`].
@@ -60,9 +78,9 @@ impl Stream {
         self.started.is_some()
     }
 
-    /// What has arrived, parsed.
-    pub fn blocks(&self) -> &[Block] {
-        &self.blocks
+    /// What has arrived, parsed, after what came before it.
+    pub fn blocks(&self) -> impl Iterator<Item = &Block> {
+        self.earlier.iter().chain(&self.blocks)
     }
 
     /// Takes in what has arrived by now.
@@ -81,7 +99,7 @@ impl Stream {
         let arrived = self
             .text
             .char_indices()
-            .nth(characters)
+            .nth(self.lead.saturating_add(characters))
             .map_or(self.text.len(), |(index, _)| index);
         self.count = characters;
         if arrived != self.arrived {

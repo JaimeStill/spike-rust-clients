@@ -3,6 +3,9 @@
 //! `SAMPLE_MEASURE` is `scroll`, `live`, or `rest`. `SAMPLE_SYSTEM_FONTS` leaves the bundled fonts
 //! out, and `SAMPLE_LOCALE` picks between the system's Chinese and Japanese fonts. `SAMPLE_HOLD`
 //! stops a live answer at that many characters, until a key or a button is let go.
+//!
+//! `LOOK_EARLIER` puts that many copies of the answer before the one shown, and `LOOK_SPLIT=1` makes
+//! each a message of its own. `SAMPLE_SKIP` turns on the prototype in `ui/skipping.rs`.
 
 use std::env;
 use std::process::ExitCode;
@@ -49,10 +52,10 @@ fn options() -> Result<Options, String> {
         },
         system_fonts_only: env::var_os("SAMPLE_SYSTEM_FONTS").is_some(),
         locale: env::var("SAMPLE_LOCALE").ok(),
-        hold: match env::var("SAMPLE_HOLD") {
-            Ok(count) => Some(count.parse().map_err(|_| format!("no number '{count}'"))?),
-            Err(_) => None,
-        },
+        hold: number("SAMPLE_HOLD")?,
+        earlier: number("LOOK_EARLIER")?.unwrap_or(0),
+        split: env::var("LOOK_SPLIT").as_deref() == Ok("1"),
+        skip: env::var_os("SAMPLE_SKIP").is_some(),
         measure: match env::var("SAMPLE_MEASURE").as_deref() {
             Ok("scroll") => Some(Measure::Scroll),
             Ok("live") => Some(Measure::Live),
@@ -61,4 +64,14 @@ fn options() -> Result<Options, String> {
             Err(_) => None,
         },
     })
+}
+
+fn number(name: &str) -> Result<Option<usize>, String> {
+    match env::var(name) {
+        Ok(count) => match count.parse() {
+            Ok(count) => Ok(Some(count)),
+            Err(_) => Err(format!("{name} is no number: '{count}'")),
+        },
+        Err(_) => Ok(None),
+    }
 }

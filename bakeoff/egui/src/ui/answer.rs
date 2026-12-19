@@ -7,8 +7,8 @@ use eframe::egui::epaint::text::VariationCoords;
 use eframe::egui::text::{CCursor, LayoutJob, TextFormat};
 use eframe::egui::text_selection::LabelSelectionState;
 use eframe::egui::{
-    CursorIcon, Event, FontId, Frame, Galley, Grid, Label, Margin, Pos2, Rect, Role, ScrollArea,
-    Sense, Shape, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo,
+    CursorIcon, FontId, Frame, Galley, Grid, Label, Margin, Pos2, Rect, Role, ScrollArea, Sense,
+    Shape, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo,
 };
 
 use eframe::egui::{style::ScrollAnimation, vec2};
@@ -16,12 +16,14 @@ use eframe::egui::{style::ScrollAnimation, vec2};
 use crate::model::markdown::{Block, Style, Text};
 use crate::model::stream::Stream;
 
+use super::skipping::{Skipping, copies};
+
 const INDENT: f32 = 22.0;
 const EDGE_SPEED: f32 = 24.0;
 
 /// Shows the answer, following its end while it arrives.
-pub fn show(ui: &mut Ui, stream: &Stream) {
-    if stream.blocks().is_empty() && !stream.is_live() {
+pub fn show(ui: &mut Ui, stream: &Stream, skipping: Option<&mut Skipping>) {
+    if stream.blocks().next().is_none() && !stream.is_live() {
         ui.weak("No answer yet.");
         return;
     }
@@ -37,7 +39,11 @@ pub fn show(ui: &mut Ui, stream: &Stream) {
         .show(ui, |ui| {
             scroll_at_edge(ui, view);
             ui.spacing_mut().item_spacing.y = 10.0;
-            for (index, block) in stream.blocks().iter().enumerate() {
+            if let Some(skipping) = skipping {
+                skipping.show(ui, stream.blocks(), show_block);
+                return;
+            }
+            for (index, block) in stream.blocks().enumerate() {
                 ui.push_id(index, |ui| show_block(ui, block));
             }
         });
@@ -240,12 +246,8 @@ fn selectable(ui: &mut Ui, label: Label) -> (eframe::egui::Id, Pos2, Arc<Galley>
     let (pos, galley, response) = label.selectable(true).layout_in_ui(ui);
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, galley.text()));
     let color = ui.visuals().text_color();
-    let copies = ui.input(|input| {
-        let mut events = input.events.iter();
-        events.any(|event| matches!(event, Event::Copy | Event::Cut))
-    });
     let mut given = galley.clone();
-    if copies && !ui.data(|data| data.get_temp(response.id)).unwrap_or(false) {
+    if copies(ui) && !ui.data(|data| data.get_temp(response.id)).unwrap_or(false) {
         let bare = Arc::make_mut(&mut given);
         Arc::make_mut(&mut bare.job).text.clear();
     }
@@ -264,7 +266,11 @@ fn selectable(ui: &mut Ui, label: Label) -> (eframe::egui::Id, Pos2, Arc<Galley>
             _ => None,
         }
     });
-    ui.data_mut(|data| data.insert_temp(response.id, highlighted.unwrap_or(false)));
+    let highlighted = highlighted.unwrap_or(false);
+    ui.data_mut(|data| data.insert_temp(response.id, highlighted));
+    if highlighted {
+        Skipping::mark(ui);
+    }
     (response.id, pos, galley)
 }
 

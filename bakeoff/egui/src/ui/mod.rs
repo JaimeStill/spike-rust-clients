@@ -7,6 +7,7 @@ mod dialog;
 mod enter;
 mod fonts;
 mod list;
+mod skipping;
 mod theme;
 mod tree;
 
@@ -39,6 +40,12 @@ pub struct Options {
     pub locale: Option<String>,
     /// Stops a live answer at this many characters, until a key or a button is let go.
     pub hold: Option<usize>,
+    /// How many copies of the answer stand before the one shown.
+    pub earlier: usize,
+    /// Makes each of those copies a message of its own.
+    pub split: bool,
+    /// Skips the answer's blocks that are off screen. A prototype: see `ui/skipping.rs`.
+    pub skip: bool,
     /// What to measure, if anything.
     pub measure: Option<Measure>,
 }
@@ -52,6 +59,7 @@ pub struct Sample {
     stream: Stream,
     composer: composer::Composer,
     dialog: dialog::Dialog,
+    skipping: Option<skipping::Skipping>,
     bench: Option<bench::Bench>,
     actions_width: f32,
     composer_height: f32,
@@ -72,6 +80,9 @@ impl Sample {
             ),
             _ => Stream::stopped(ANSWER, usize::MAX),
         };
+        if options.earlier > 0 {
+            stream = stream.after(options.earlier, ANSWER, options.split);
+        }
         if let Some(characters) = options.hold {
             stream.hold(characters);
         }
@@ -83,6 +94,7 @@ impl Sample {
             stream,
             composer: composer::Composer::default(),
             dialog: dialog::Dialog::new(screen == Screen::Dialog),
+            skipping: options.skip.then(skipping::Skipping::default),
             bench: options.measure.map(bench::Bench::new),
             actions_width: 0.0,
             composer_height: 0.0,
@@ -177,7 +189,7 @@ impl Sample {
                     let offset = self.bench.as_ref().and_then(bench::Bench::list_offset);
                     self.list.show(ui, self.tree.opened(), offset);
                 }
-                Region::Answer => answer::show(ui, &self.stream),
+                Region::Answer => answer::show(ui, &self.stream, self.skipping.as_mut()),
             }
         });
     }

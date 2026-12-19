@@ -119,6 +119,9 @@ fn a_copy_holds_what_is_highlighted() {
                     system_fonts_only: false,
                     locale: None,
                     hold: None,
+                    earlier: 0,
+                    split: false,
+                    skip: false,
                     measure: None,
                 },
             )

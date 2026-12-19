@@ -9,6 +9,7 @@ use crate::model::documents::COUNT;
 use crate::model::stats::{Frames, memory};
 
 const REST: Duration = Duration::from_secs(2);
+const WARM: Duration = Duration::from_secs(1);
 const SCROLL_SECONDS: f32 = 10.0;
 
 /// What to measure.
@@ -24,6 +25,7 @@ pub enum Measure {
 
 enum Phase {
     Waiting(Instant),
+    Warming(Instant),
     Moving(Instant),
     Settling(Instant),
     Done,
@@ -56,17 +58,22 @@ impl Bench {
         match self.phase {
             Phase::Waiting(since) => {
                 if self.measure == Measure::Live && live {
-                    self.phase = Phase::Moving(Instant::now());
+                    self.phase = Phase::Warming(Instant::now());
                 } else if since.elapsed() >= REST {
                     println!("{}", adapter(frame));
                     println!("at rest: {}", memory());
                     self.phase = match self.measure {
-                        Measure::Scroll => Phase::Moving(Instant::now()),
+                        Measure::Scroll => begin(),
                         Measure::Rest | Measure::Live => Phase::Done,
                     };
                     ctx.request_repaint();
                 } else {
                     ctx.request_repaint_after(REST);
+                }
+            }
+            Phase::Warming(since) => {
+                if since.elapsed() >= WARM {
+                    self.phase = begin();
                 }
             }
             Phase::Moving(since) => {
@@ -83,8 +90,8 @@ impl Bench {
                 if moving {
                     ctx.request_repaint();
                 } else {
+                    println!("end {:?}: {}", self.measure, self.frames.summary());
                     println!("{}", adapter(frame));
-                    println!("{:?}: {}", self.measure, self.frames.summary());
                     self.phase = Phase::Settling(Instant::now());
                     ctx.request_repaint_after(REST);
                 }
@@ -101,6 +108,12 @@ impl Bench {
             Phase::Done => {}
         }
     }
+}
+
+/// Starts the span, and says so to a process that measures from outside.
+fn begin() -> Phase {
+    println!("begin");
+    Phase::Moving(Instant::now())
 }
 
 fn adapter(frame: &eframe::Frame) -> String {

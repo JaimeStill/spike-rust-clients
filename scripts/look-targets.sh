@@ -20,10 +20,10 @@
 
 # shellcheck disable=SC2016 # look's own shell expands the lock's path
 target egui \
-  'cd bakeoff/egui && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --release -j 8' \
+  'cd bakeoff/egui && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release -j 8' \
   'exec bakeoff/egui/target/release/bakeoff-egui'
 
 # shellcheck disable=SC2016 # look's own shell expands the lock's path
 target egui-as-shipped \
-  'cd bakeoff/egui && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --release --example as-shipped -j 8' \
+  'cd bakeoff/egui && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release --example as-shipped -j 8' \
   'exec bakeoff/egui/target/release/examples/as-shipped'
