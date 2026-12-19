@@ -30,6 +30,10 @@ Newest first. Failures and dead ends stay in.
   fails under `dbus-broker` in a private session, so it runs under `dbus-daemon`.
 - Typed Chinese, Japanese, and Korean through real input methods in `look`, in a GTK test program. No
   Rust framework has been tried that way yet.
+- `architect-reviewer` broke the harness's isolation by test: a sandboxed program could have files
+  outside moved, choose which process was killed, and read the home directory. All are fixed, and
+  `mise run look:test` tries them again. The network is still shared, so a program can reach local
+  listeners. The review also found the samples' spec too loose to compare by, and it was tightened.
 - Wrote one spec and fixture for every sample.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.

@@ -40,6 +40,6 @@ Git ignores `.agent/`. On a new machine, recreate it:
   `.agent/repos/capstone-data-intelligence`, whose tooling loads the demo tree. `mise trust` and
   `mise install` each, and the first one's `web/`.
 - `.agent/private-patterns.txt`, one regular expression per private name, which
-  `scripts/lint-private.sh` refuses.
+  `scripts/lint-private.sh` refuses. A new worktree needs a copy of it.
 - `.agent/scratch/` for throwaway files, `.agent/tmp/` for `TMPDIR`, and `.agent/state/` for the
   stack's log and process id.
