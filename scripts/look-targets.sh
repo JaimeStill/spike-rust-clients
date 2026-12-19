@@ -1,4 +1,4 @@
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2016
 # What `mise run look` can open, one line each: target NAME BUILD RUN
 #
 # BUILD runs first, from the repository's root, with your own environment; wrap cargo in
@@ -17,3 +17,10 @@
 # WGPU_BACKEND=gl and LIBGL_ALWAYS_SOFTWARE=1 are set. RUN overrides either: env WGPU_BACKEND=vulkan ...
 #
 # Targets for this machine only go in .agent/look-targets.sh, in the same form.
+
+target gpui \
+  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build -j 8 --release --locked --manifest-path bakeoff/gpui/Cargo.toml' \
+  'bakeoff/gpui/target/release/bakeoff-gpui'
+target gpui-measure \
+  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build -j 8 --release --locked --features measure --target-dir bakeoff/gpui/target/measure --manifest-path bakeoff/gpui/Cargo.toml' \
+  'bakeoff/gpui/target/measure/release/bakeoff-gpui'
