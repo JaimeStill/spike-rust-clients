@@ -103,3 +103,42 @@ fn half_transparent_paint_mixes_with_what_is_under_it() {
     };
     assert_near(pixel(&image, 20, 10), Color::from_rgb8(127, 127, 127));
 }
+
+/// How far the ink of the top half of the picture stands to the right of the bottom half's.
+fn lean(glyph_transform: Option<Affine>) -> Option<f64> {
+    let font = include_bytes!("../../../app/fonts/inter/Inter.ttf");
+    let font = peniko::FontData::new(peniko::Blob::new(std::sync::Arc::new(font)), 0);
+    let image = draw(|painter| {
+        let glyphs = painter.glyphs(&font, RED).font_size(24.0);
+        // Glyph 736 is Inter's lowercase l.
+        glyphs
+            .transform(Affine::translate((15.0, 19.0)))
+            .glyph_transform(glyph_transform)
+            .draw(
+                &peniko::Style::Fill(peniko::Fill::NonZero),
+                [imaging::record::Glyph {
+                    id: 736,
+                    x: 0.0,
+                    y: 0.0,
+                }],
+            );
+    })?;
+    let middle = |rows: std::ops::Range<usize>| {
+        let ink = rows.flat_map(|y| (0..40).map(move |x| (x, y)));
+        let ink = ink.map(|(x, y)| (x as f64, f64::from(pixel(&image, x, y)[3])));
+        let (sum, weight) = ink.fold((0.0, 0.0), |(sum, all), (x, a)| (sum + x * a, all + a));
+        sum / weight
+    };
+    Some(middle(0..10) - middle(10..20))
+}
+
+#[test]
+fn a_skew_to_the_right_leans_a_letter_to_the_right() {
+    let (Some(upright), Some(leaning)) = (lean(None), lean(Some(Affine::skew(0.25, 0.0)))) else {
+        return;
+    };
+    assert!(
+        leaning > upright + 1.0,
+        "{upright} upright, {leaning} leaning"
+    );
+}
