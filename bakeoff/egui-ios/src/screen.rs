@@ -1,10 +1,13 @@
 //! The screen: the fixture's answer, and a field to type into, on our toolkit.
 
 use eframe::egui::Context;
+use eframe::egui_wgpu::WgpuSetup;
+use eframe::wgpu::DeviceDescriptor;
 use native_components::{LinkKey, Names, Theme, Transcript};
 use native_markdown::{Command, Speaker};
 use native_router::Role;
 use native_toolkit::{App, Backend, Control, Field, Page, Rect, Style, Ui};
+use std::sync::Arc;
 
 /// The answer every sample shows.
 const ANSWER: &str = include_str!("../../fixture/answer.md");
@@ -101,9 +104,19 @@ impl App for Screen {
 
 /// Opens the window, and returns when it is gone.
 pub fn run() -> eframe::Result {
+    let mut options = eframe::NativeOptions::default();
+    // egui-wgpu asks for WebGPU's default limits, and the simulator's Metal has 15 variables between stages, not
+    // 16, so it would end there. What the adapter has is enough.
+    if let WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        setup.device_descriptor = Arc::new(|adapter| DeviceDescriptor {
+            label: Some("egui wgpu device"),
+            required_limits: adapter.limits(),
+            ..DeviceDescriptor::default()
+        });
+    }
     eframe::run_native(
         "bakeoff-egui-ios",
-        eframe::NativeOptions::default(),
+        options,
         Box::new(|creation| {
             if let Some(render) = &creation.wgpu_render_state {
                 eprintln!("adapter: {:?}", render.adapter.get_info());

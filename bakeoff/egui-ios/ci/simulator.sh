@@ -28,7 +28,7 @@ xcrun simctl boot "$udid" || echo "already booted"
 keep() {
   xcrun simctl spawn "$udid" log show --last 10m --style compact \
     --predicate 'process == "bakeoff-egui-ios" OR eventMessage CONTAINS "bakeoff"' >"$out/system.log" 2>&1 || true
-  ls -lt ~/Library/Logs/DiagnosticReports | head -n 10 || true
+  find ~/Library/Logs/DiagnosticReports -newer "$app" -print 2>/dev/null || true
   cp ~/Library/Logs/DiagnosticReports/*bakeoff* "$out/" 2>/dev/null || true
   echo "--- the system's log of the app, last lines"
   grep -v "bakeoff-egui-ios\[" "$out/system.log" | tail -n 40
