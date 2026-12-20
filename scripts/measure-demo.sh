@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Measures the demonstration app on the Intel GPU, and prints what each run says.
 #
-# usage: scripts/measure-demo.sh [RUNS] [WHAT] [CORES]
+# usage: scripts/measure-demo.sh [RUNS] [WHAT] [CORES] [NAMES]
 #
-# Each of RUNS (1) goes without and with an accessibility tool listening through WHAT:
+# Each of RUNS (1) goes with and without an accessibility tool listening through WHAT:
 #
 #   parts   The conversation alone: `live`, `scroll`, and `changes`, after 200 earlier answers that differ from
 #           each other, in one message and in a message each.
@@ -11,6 +11,7 @@
 #           dialog, 5,000 contexts opening, in a narrow window the drawer, and a tool that comes while it runs.
 #
 # CORES, such as 0-3, are the processor's that it may use. `lscpu --extended` tells the quick from the slow ones.
+# NAMES, such as 'dialog drawer', are what to measure of the whole screen, where that isn't all.
 # crates/demo/src/bench.rs says what is counted. It holds the build lock, so that no build disturbs it.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -52,7 +53,7 @@ measure() {
 
 cores="${3:-}"
 for ((run = 1; run <= ${1:-1}; run++)); do
-  for tool in without with; do
+  for tool in with without; do
     tree=()
     [ "$tool" = without ] || tree=(--tree)
     case "${2:-parts}" in
@@ -67,7 +68,7 @@ for ((run = 1; run <= ${1:-1}; run++)); do
         done
         ;;
       screen)
-        for what in live scroll dialog tree drawer connect; do
+        for what in ${4:-dialog drawer live scroll tree connect}; do
           [ "$what$tool" != connectwithout ] || continue
           width=1280 wait=20
           case "$what" in live) wait=22 ;; dialog | drawer) wait=36 ;; esac
