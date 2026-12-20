@@ -117,8 +117,6 @@ pub struct Toolkit<I> {
     pub(crate) drags: Vec<(I, Drag)>,
     /// When and where the pointer last went down, and how often in a row.
     last: Option<(f64, Point, u32)>,
-    /// What the first of those was on.
-    first: Option<I>,
     /// The letter of the key that is down, where that was a command.
     spent: Option<char>,
     /// The lists that a press or a turn of the wheel at the pointer is for, or `None` where nothing is drawn.
@@ -168,7 +166,6 @@ impl<I> Default for Toolkit<I> {
             held: None,
             drags: Vec::new(),
             last: None,
-            first: None,
             spent: None,
             reached: None,
             pointer: None,
@@ -487,15 +484,6 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.reached = lists;
         let hit = self.hit(at).filter(|hit| !page.covers(&hit.id));
         let hit = hit.map(|hit| (hit.id.clone(), hit.part));
-        let on = hit.as_ref().map(|(id, _)| id);
-        if last.is_none() {
-            self.first = on.cloned();
-        } else if self.first.as_ref() != on {
-            // The click before has put something else here, for which this one wasn't meant. The next one is: by
-            // then a person has seen what it is, as where each click takes away the row it's on.
-            self.first = on.cloned();
-            return None;
-        }
         let (id, part) = hit?;
         let mut drawn = self.drawn.iter().rev().filter(|it| it.drags && !is_finger);
         let around = around.unwrap_or_default();

@@ -4,6 +4,9 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **Each click acts on what is under it, however soon it follows the one before** (Jaime). A double click on Send that
+  also stopped the answer is the person's to avoid, and not the program's to guess at. Two rules that refused such
+  clicks were taken out again the same afternoon.
 - **0002 is settled again:** egui, beneath our own toolkit layer. The dialog's stall came from hiding what it covers, which
   made Linux's adapter remove and add 28,935 nodes. Covered nodes now stay, under a modal dialog, and the worst frame is
   5.0 ms where it was 90. A gap of three times between two ways of timing came from the test screen: 200 "Save answer"
