@@ -118,6 +118,14 @@ impl Rect {
     }
 }
 
-/// A color, without transparency.
+/// A color: red, green, blue, and how much it covers, from 0 to 255. The first three are as they would be if it
+/// covered everything.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Color(pub u8, pub u8, pub u8);
+pub struct Color(pub u8, pub u8, pub u8, pub u8);
+
+impl Color {
+    /// One that covers all that is behind it.
+    pub const fn new(red: u8, green: u8, blue: u8) -> Self {
+        Self(red, green, blue, 255)
+    }
+}

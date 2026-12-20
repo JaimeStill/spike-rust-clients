@@ -1,11 +1,14 @@
 //! A window without a screen, for tests.
 
 use crate::Program;
-use eframe::egui::{self, Modifiers, PointerButton, Pos2, Ui, Vec2};
+use eframe::egui::{
+    self, Context, Event, FullOutput, ImeEvent, Modifiers, MouseWheelSource, MouseWheelUnit,
+    Plugin, PointerButton, Pos2, TouchPhase, Ui, Vec2,
+};
 use egui_kittest::Harness;
-use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::router::Key;
-use native_toolkit::{App, Point};
+use native_toolkit::contract::{Driver, Heard, Watched};
+use native_toolkit::router::{self, Key};
+use native_toolkit::{App, Point, Wheel};
 
 /// A program that tests show, and drive with egui's events.
 pub type Window<A> = Harness<'static, Option<Program<A>>>;
@@ -16,6 +19,7 @@ pub fn open<A: App + 'static>(size: (f32, f32), app: A) -> Window<A> {
     let show = move |ui: &mut Ui, program: &mut Option<Program<A>>| {
         if let Some(app) = app.take() {
             *program = Some(Program::new(ui.ctx(), app, true));
+            ui.ctx().add_plugin(Ears::default());
             // The fonts are there from the next frame on.
             ui.ctx().request_repaint();
         } else if let Some(program) = program {
@@ -61,24 +65,51 @@ impl<A: App> Shown<A> for Window<A> {
     }
 }
 
-/// A [`Window`] that the toolkit's contract is kept in.
-pub struct Contract<A: App>(Window<Watched<A>>);
+/// A [`Window`] that the toolkit's contract is kept in, driven with the events that egui-winit sends.
+pub struct Contract<A: App>(pub Window<Watched<A>>);
 
-impl<A: App> Contract<A> {
-    /// Where the focus is.
-    pub fn focus(&self) -> Option<&A::Id> {
-        self.0.program().focus()
+/// Hears what egui hands on to accessibility tools.
+#[derive(Default)]
+struct Ears(Heard);
+
+impl Plugin for Ears {
+    fn debug_name(&self) -> &'static str {
+        "ears"
     }
 
-    /// As egui-winit sends a key, which never says that it repeats.
-    fn send(&mut self, key: egui::Key, pressed: bool, modifiers: Modifiers) {
-        self.0.event(egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers,
-        });
+    fn output_hook(&mut self, _ctx: &Context, output: &mut FullOutput) {
+        if let Some(update) = &output.platform_output.accesskit_update {
+            self.0.hear(update.nodes.iter().cloned(), update.focus);
+        }
+    }
+}
+
+fn pos(at: Point) -> Pos2 {
+    Pos2::new(at.x, at.y)
+}
+
+/// egui's name for a key.
+fn known(key: Key) -> Option<egui::Key> {
+    Some(match key {
+        Key::Enter => egui::Key::Enter,
+        Key::Space => egui::Key::Space,
+        Key::Escape => egui::Key::Escape,
+        Key::Up => egui::Key::ArrowUp,
+        Key::Down => egui::Key::ArrowDown,
+        Key::Left => egui::Key::ArrowLeft,
+        Key::Right => egui::Key::ArrowRight,
+        Key::Home => egui::Key::Home,
+        Key::End => egui::Key::End,
+        Key::PageUp => egui::Key::PageUp,
+        Key::PageDown => egui::Key::PageDown,
+        Key::Char(typed) => return egui::Key::from_name(&typed.to_uppercase().to_string()),
+    })
+}
+
+impl<A: App> Contract<A> {
+    /// Adds to what the next frame gets. egui's harness would show a frame for each event.
+    fn event(&mut self, event: Event) {
+        self.0.input_mut().events.push(event);
     }
 }
 
@@ -95,35 +126,39 @@ impl<A: App + 'static> Driver<A> for Contract<A> {
         self.0.set_size(size.into());
     }
 
-    fn key(&mut self, key: Key, is_down: bool) {
-        let known = match key {
-            Key::Enter => egui::Key::Enter,
-            Key::Space => egui::Key::Space,
-            Key::Escape => egui::Key::Escape,
-            Key::Up => egui::Key::ArrowUp,
-            Key::Down => egui::Key::ArrowDown,
-            Key::Left => egui::Key::ArrowLeft,
-            Key::Right => egui::Key::ArrowRight,
-            Key::Home => egui::Key::Home,
-            Key::End => egui::Key::End,
-            Key::PageUp => egui::Key::PageUp,
-            Key::PageDown => egui::Key::PageDown,
-            Key::Char(typed) => {
-                let name = typed.to_uppercase().to_string();
-                let Some(known) = egui::Key::from_name(&name) else {
-                    return;
-                };
-                known
-            }
+    fn key(&mut self, key: Key, held: router::Modifiers, is_down: bool) {
+        let modifiers = Modifiers {
+            alt: held.alt,
+            ctrl: held.control,
+            shift: held.shift,
+            mac_cmd: false,
+            command: held.control,
         };
-        self.send(known, is_down, Modifiers::NONE);
+        if key == Key::Char('c') && held.control {
+            // It says what the keys mean, and not which they were.
+            if is_down {
+                self.event(Event::Copy);
+            }
+            return;
+        }
+        if let Some(key) = known(key) {
+            self.event(Event::Key {
+                key,
+                physical_key: None,
+                pressed: is_down,
+                // It never says that a key repeats.
+                repeat: false,
+                modifiers,
+            });
+        }
         let typed = match key {
             Key::Char(typed) => Some(typed),
             Key::Space => Some(' '),
             _ => None,
         };
-        if let Some(typed) = typed.filter(|_| is_down) {
-            self.0.event(egui::Event::Text(typed.to_string()));
+        let is_typing = is_down && !held.control && !held.alt;
+        if let Some(typed) = typed.filter(|_| is_typing) {
+            self.event(Event::Text(typed.to_string()));
         }
     }
 
@@ -133,23 +168,75 @@ impl<A: App + 'static> Driver<A> for Contract<A> {
         } else {
             Modifiers::NONE
         };
-        for is_down in [true, false] {
-            self.send(egui::Key::Tab, is_down, modifiers);
+        for pressed in [true, false] {
+            self.event(Event::Key {
+                key: egui::Key::Tab,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            });
         }
     }
 
-    fn button(&mut self, at: Point, is_down: bool) {
-        let pos = Pos2::new(at.x, at.y);
-        self.0.event(egui::Event::PointerMoved(pos));
-        self.0.event(egui::Event::PointerButton {
-            pos,
+    fn text(&mut self, text: &str) {
+        self.event(Event::Text(text.to_owned()));
+    }
+
+    fn compose(&mut self, text: &str) {
+        for text in [text, ""] {
+            self.event(Event::Ime(ImeEvent::Preedit {
+                text: text.to_owned(),
+                active_range_chars: None,
+            }));
+        }
+        self.event(Event::Ime(ImeEvent::Commit(text.to_owned())));
+        for is_down in [true, false] {
+            self.key(Key::Enter, router::Modifiers::NONE, is_down);
+        }
+    }
+
+    fn point(&mut self, at: Point) {
+        self.event(Event::PointerMoved(pos(at)));
+    }
+
+    fn button(&mut self, at: Point, shift: bool, is_down: bool) {
+        self.event(Event::PointerButton {
+            pos: pos(at),
             button: PointerButton::Primary,
             pressed: is_down,
-            modifiers: Modifiers::NONE,
+            modifiers: if shift {
+                Modifiers::SHIFT
+            } else {
+                Modifiers::NONE
+            },
         });
+    }
+
+    fn wheel(&mut self, by: Wheel) {
+        for (unit, by) in [
+            (MouseWheelUnit::Line, by.lines),
+            (MouseWheelUnit::Point, by.points),
+        ] {
+            self.event(Event::MouseWheel {
+                unit,
+                delta: Vec2::new(0.0, by),
+                phase: TouchPhase::Move,
+                source: MouseWheelSource::Wheel,
+                modifiers: Modifiers::NONE,
+            });
+        }
     }
 
     fn app(&self) -> &Watched<A> {
         &self.0.program().app
+    }
+
+    fn app_mut(&mut self) -> &mut Watched<A> {
+        self.0.app()
+    }
+
+    fn told<T>(&self, read: impl FnOnce(&Heard) -> T) -> T {
+        read(&self.0.ctx.plugin::<Ears>().lock().0)
     }
 }

@@ -1,7 +1,7 @@
 //! What a component is shown with.
 
 use crate::toolkit::{Drawn, Toolkit};
-use crate::{Backend, Budget, Field, Input, Job, Laid, Point, Rect, Style, node_id};
+use crate::{Backend, Budget, Control, Field, Input, Job, Laid, Point, Rect, Style, node_id};
 use accesskit::{Action, Node, NodeId};
 use native_router::Key;
 use std::hash::Hash;
@@ -69,6 +69,13 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.backend.lay(Job::new(text, style))
     }
 
+    /// A control as the page declared it for this frame, without its commands. Those in lists aren't found.
+    pub fn control(&self, id: &I) -> Option<Control<()>> {
+        let mut all = self.toolkit.controls.iter();
+        let found = all.find(|(own, _)| own == id);
+        found.map(|(_, control)| control.clone())
+    }
+
     /// Where the focus is.
     pub fn focus(&self) -> Option<&I> {
         self.toolkit.focus.as_ref()
@@ -112,13 +119,13 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     }
 
     /// Shows a field for a control, which is named in the accessibility tree by the backend.
-    pub fn edit(&mut self, id: &I, mut field: Field<'_>) -> bool {
-        let rect = field.rect;
-        self.place(id, rect);
-        field.node = node_id(id);
-        field.focused = self.focus() == Some(id);
-        self.toolkit.fields.insert(field.node);
-        self.backend.edit(field)
+    pub fn edit(&mut self, id: &I, field: Field<'_>) -> bool {
+        self.place(id, field.rect);
+        let node = node_id(id);
+        self.toolkit.fields.insert(node);
+        let typed = self.input.events.get(self.toolkit.own..);
+        let typed = typed.filter(|_| self.focus() == Some(id));
+        self.backend.edit(node, field, typed)
     }
 
     /// The node that an accessibility tool asks to have in view.

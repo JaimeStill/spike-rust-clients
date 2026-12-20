@@ -4,18 +4,23 @@
 use eframe::egui::accesskit::{Action, Affine, Node, NodeId, TreeInfo};
 use eframe::egui::{
     self, Color32, Context, FontId, FullOutput, Galley, Id, ImeEvent, Key as Pressed, Modifiers,
-    Plugin, PointerButton, Pos2, RawInput, TouchPhase,
+    MouseWheelUnit, Plugin, PointerButton, Pos2, RawInput, TouchPhase,
 };
 use native_toolkit::router::{self, Key, Press};
-use native_toolkit::{Event, Field, Point, ROOT};
+use native_toolkit::{Event, Own, Point, ROOT, Wheel};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+
+/// How many of a wheel's lines count as a page.
+const PAGE: f32 = 12.0;
 
 /// Both directions, and what is kept between frames for them.
 #[derive(Default)]
 pub struct Bridge {
     events: Vec<Event>,
-    /// What waits for the next frame, so that a field has the letters before it first.
+    wheel: Wheel,
+    /// What waits for the next frame from a press on, since egui's field puts its caret where the press is
+    /// before it takes the letters typed earlier.
     later: Vec<egui::Event>,
     /// The keys that are down. winit's own word for a repeat doesn't reach egui's input.
     down: Vec<Pressed>,
@@ -40,8 +45,8 @@ pub fn with<T>(ctx: &Context, use_it: impl FnOnce(&mut Bridge) -> T) -> T {
 }
 
 impl Bridge {
-    /// Returns what happened since the last frame.
-    pub fn start_frame(&mut self, ctx: &Context) -> Vec<Event> {
+    /// Returns what happened since the last frame, and how far the wheel turned.
+    pub fn start_frame(&mut self, ctx: &Context) -> (Vec<Event>, Wheel) {
         self.fields.clear();
         self.is_typing = false;
         let sample = ctx.fonts_mut(|fonts| {
@@ -55,13 +60,16 @@ impl Bridge {
             self.sample = Some((sample, scale));
             self.fonts += 1;
         }
-        std::mem::take(&mut self.events)
+        (
+            std::mem::take(&mut self.events),
+            std::mem::take(&mut self.wheel),
+        )
     }
 
-    /// Notes that a field shows.
-    pub fn shows(&mut self, field: &Field<'_>, id: Id) {
-        self.fields.push((field.node, id, field.name.to_owned()));
-        self.is_typing |= field.focused;
+    /// Notes that a field shows, and whether it has the focus.
+    pub fn shows(&mut self, field: (NodeId, Id, String), is_focused: bool) {
+        self.fields.push(field);
+        self.is_typing |= is_focused;
     }
 
     pub fn tell(&mut self, nodes: Vec<(NodeId, Node)>, focus: NodeId) {
@@ -96,7 +104,10 @@ impl Bridge {
                 if let Some(key) = meant(*key, *modifiers) {
                     self.press(key, is_composed);
                 }
-                *key != Pressed::Escape
+                if *key != Pressed::Escape {
+                    self.keep(event);
+                }
+                false
             }
             egui::Event::Text(text) => {
                 let mut letters = text.chars();
@@ -105,12 +116,36 @@ impl Bridge {
                 {
                     self.press(Key::Char(letter), is_composed);
                 }
-                true
+                self.events.push(Event::Text(std::mem::take(text)));
+                false
             }
-            egui::Event::Copy if !self.is_typing => {
+            egui::Event::Paste(text) => {
+                self.events.push(Event::Text(std::mem::take(text)));
+                false
+            }
+            egui::Event::Copy => {
                 self.last = (Modifiers::COMMAND, false);
                 self.press(Key::Char('c'), false);
+                self.keep(event);
                 false
+            }
+            egui::Event::Cut | egui::Event::Ime(_) => {
+                self.keep(event);
+                false
+            }
+            egui::Event::MouseWheel {
+                unit,
+                delta,
+                phase: TouchPhase::Move,
+                modifiers,
+                ..
+            } if !modifiers.shift && !modifiers.command => {
+                match unit {
+                    MouseWheelUnit::Point => self.wheel.points += delta.y,
+                    MouseWheelUnit::Line => self.wheel.lines += delta.y,
+                    MouseWheelUnit::Page => self.wheel.lines += delta.y * PAGE,
+                }
+                true
             }
             egui::Event::PointerMoved(at) => self.pass(Event::Moved(point(*at))),
             egui::Event::PointerButton {
@@ -146,7 +181,8 @@ impl Bridge {
                 if let Some((_, id, _)) = field.filter(|_| !is_ours) {
                     // Only egui can change what is in a field.
                     request.target_node = id.accesskit_id();
-                    return true;
+                    self.keep(event);
+                    return false;
                 }
                 self.events.push(Event::Asked(request.action, node));
                 // A part of a field, such as a run of its text, is egui's.
@@ -159,6 +195,11 @@ impl Bridge {
     fn pass(&mut self, event: Event) -> bool {
         self.events.push(event);
         true
+    }
+
+    /// Hands on what only egui's field understands.
+    fn keep(&mut self, event: &egui::Event) {
+        self.events.push(Event::Own(Own::new(event.clone())));
     }
 
     fn press(&mut self, key: Key, composed: bool) {
@@ -177,18 +218,15 @@ impl Bridge {
     }
 }
 
-/// Whether an event must find what was typed before it in the field.
-fn needs_letters(event: &egui::Event) -> bool {
-    matches!(
-        event,
-        egui::Event::PointerButton { pressed: true, .. }
-            | egui::Event::AccessKitActionRequest(_)
-            | egui::Event::Key {
-                key: Pressed::Tab | Pressed::Enter | Pressed::Escape,
-                pressed: true,
-                ..
-            }
-    )
+/// What was typed into a field, as egui's takes it.
+pub fn theirs(event: &Event) -> Option<egui::Event> {
+    match event {
+        // A field of one line makes spaces of the line breaks in what is pasted.
+        Event::Text(text) if text.contains('\n') => Some(egui::Event::Paste(text.clone())),
+        Event::Text(text) => Some(egui::Event::Text(text.clone())),
+        Event::Own(own) => own.get().cloned(),
+        _ => None,
+    }
 }
 
 fn point(at: Pos2) -> Point {
@@ -230,7 +268,7 @@ impl Plugin for Bridge {
         let mut is_typed = false;
         let mut is_composed = self.is_composing;
         while let Some(mut event) = events.next() {
-            if is_typed && needs_letters(&event) {
+            if is_typed && matches!(event, egui::Event::PointerButton { pressed: true, .. }) {
                 self.later.push(event);
                 self.later.extend(events);
                 ctx.request_repaint();

@@ -41,10 +41,10 @@ impl<A: App> Program<A> {
         let ctx = ui.ctx().clone();
         let is_heard = ctx.accesskit_node_builder(Id::unique("toolkit"), |_| {});
         let listener = is_heard.map(|()| window::times_tree_requested(&ctx));
-        let events = bridge::with(&ctx, |bridge| bridge.start_frame(&ctx));
+        let (events, wheel) = bridge::with(&ctx, |bridge| bridge.start_frame(&ctx));
         let input = ctx.input(|input| Input {
             events,
-            wheel: input.smooth_scroll_delta.y,
+            wheel,
             held: input.pointer.primary_down(),
             time: input.time,
             step: input.stable_dt.min(0.1),
@@ -52,7 +52,7 @@ impl<A: App> Program<A> {
             listener,
         });
         self.toolkit
-            .frame(&mut self.app, &input, &mut Frame::new(ui));
+            .frame(&mut self.app, input, &mut Frame::new(ui));
     }
 }
 

@@ -3,18 +3,20 @@
 use crate::{Color, Job, Laid, Point, Rect, Style};
 use accesskit::{Action, Node, NodeId};
 use native_router::Press;
+use std::any::Any;
+use std::fmt;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
 /// Lays text out, paints, edits text, and reaches the system. It is there for one frame.
 pub trait Backend {
-    /// Lays a text out. Asking for the text of the last frame again has to be quick, since a component does.
+    /// Lays a text out. A component asks for the same one in every frame, so asking again has to cost next to
+    /// nothing, which the contract checks.
     fn lay(&mut self, job: Job) -> Rc<Laid>;
     /// Changes whenever a text laid out earlier can't be painted any more, or would come out otherwise.
     fn fonts(&self) -> u64;
 
-    /// Says whether what follows is light on dark. Letters are blended by it, so all of a window is one or the
-    /// other.
-    fn darken(&mut self, is_dark: bool);
     /// Keeps all that is painted from here on inside a box.
     fn clip(&mut self, rect: Rect);
     /// Fills a box, with its corners rounded.
@@ -24,15 +26,22 @@ pub trait Backend {
     /// Paints a text with its top left corner at a place, all in one color where one is given.
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>);
 
-    /// Shows a field and lets the person edit it. Returns whether the text has changed.
-    fn edit(&mut self, field: Field<'_>) -> bool;
+    /// Shows a field and lets the person edit it. Returns whether the text has changed. The backend tells
+    /// `node` itself, with the text in it. `typed` is there while the field has the focus, and is what
+    /// happened since it got it: the field takes these events, and none that it finds elsewhere, since what
+    /// comes after them may not be for it.
+    fn edit(&mut self, node: NodeId, field: Field<'_>, typed: Option<&[Event]>) -> bool;
 
     /// Changes the pointer's shape, for this frame.
     fn point(&mut self, shape: Shape);
     /// Puts a text on the clipboard.
     fn copy(&mut self, text: String);
+    /// Asks for another frame after a time, or earlier.
+    fn wake_after(&mut self, time: Duration);
     /// Asks for another frame.
-    fn wake(&mut self);
+    fn wake(&mut self) {
+        self.wake_after(Duration::ZERO);
+    }
     /// Closes the window.
     fn close(&mut self);
     /// Hands on the nodes of the accessibility tree that have changed, and the one with the focus.
@@ -51,9 +60,7 @@ pub enum Shape {
 /// A field of text to edit.
 #[derive(Debug)]
 pub struct Field<'a> {
-    /// What names it in the accessibility tree. The backend tells its node.
-    pub node: NodeId,
-    /// Its name there.
+    /// Its name in the accessibility tree.
     pub name: &'a str,
     /// The text.
     pub text: &'a mut String,
@@ -63,8 +70,6 @@ pub struct Field<'a> {
     pub style: Style,
     /// Behind selected letters, and the caret.
     pub marks: (Color, Color),
-    /// Whether it has the focus.
-    pub focused: bool,
     /// Whether it takes several lines, and Shift with Enter starts one. Enter alone is the program's.
     pub lines: bool,
 }
@@ -74,8 +79,8 @@ pub struct Field<'a> {
 pub struct Input {
     /// What happened, in order.
     pub events: Vec<Event>,
-    /// How far the wheel, or two fingers, moved what is under the pointer. Down is less than 0.
-    pub wheel: f32,
+    /// How far the wheel turned, or two fingers moved.
+    pub wheel: Wheel,
     /// Whether the pointer's main button is down.
     pub held: bool,
     /// The time, in seconds.
@@ -88,11 +93,25 @@ pub struct Input {
     pub listener: Option<u64>,
 }
 
+/// How far what is under the pointer is asked to move since the last frame, as the system says it and not
+/// smoothed. Down the page is less than 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wheel {
+    /// In the lines that a wheel's notches stand for. A list glides over them.
+    pub lines: f32,
+    /// In logical units, where fingers move it. A list moves with them at once.
+    pub points: f32,
+}
+
 /// One thing that happened.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum Event {
-    /// A key went down, or goes on being held. A letter that goes to a field is one too.
+    /// A key went down, or goes on being held. One that types a letter is followed by its [`Event::Text`].
     Key(Press),
+    /// Text was typed, or pasted.
+    Text(String),
+    /// Something for a field that only its backend understands.
+    Own(Own),
     /// Tab, or with Shift.
     Tab {
         /// Whether it goes back.
@@ -115,4 +134,27 @@ pub enum Event {
     Left,
     /// An accessibility tool acts on a node.
     Asked(Action, NodeId),
+}
+
+/// Something that a backend keeps for its own field, such as Backspace, or text that is being composed. It comes
+/// back to it in [`Backend::edit`], in its place among what was typed.
+#[derive(Clone)]
+pub struct Own(Arc<dyn Any + Send + Sync>);
+
+impl Own {
+    /// Wraps it.
+    pub fn new(what: impl Any + Send + Sync) -> Self {
+        Self(Arc::new(what))
+    }
+
+    /// What it is, for the backend that made it.
+    pub fn get<T: Any>(&self) -> Option<&T> {
+        self.0.downcast_ref()
+    }
+}
+
+impl fmt::Debug for Own {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Own")
+    }
 }

@@ -1,6 +1,6 @@
 //! One frame of egui, as the toolkit uses it.
 
-use crate::bridge;
+use crate::bridge::{self, theirs};
 use crate::shaped::{self, Text, color};
 use eframe::egui::accesskit::{Node, NodeId};
 use eframe::egui::{
@@ -8,8 +8,9 @@ use eframe::egui::{
     Rect as Box2, ScrollArea, Stroke, StrokeKind, TextEdit, Theme, Ui, UiBuilder, ViewportCommand,
     pos2,
 };
-use native_toolkit::{Backend, Color, Field, Job, Laid, Point, Rect, Shape};
+use native_toolkit::{Backend, Color, Event, Field, Job, Laid, Point, Rect, Shape};
 use std::rc::Rc;
+use std::time::Duration;
 
 pub struct Frame<'a> {
     ui: &'a mut Ui,
@@ -44,18 +45,20 @@ impl Backend for Frame<'_> {
         bridge::with(self.ui.ctx(), |bridge| bridge.fonts)
     }
 
-    fn darken(&mut self, is_dark: bool) {
-        self.ui
-            .ctx()
-            .set_theme(if is_dark { Theme::Dark } else { Theme::Light });
-    }
-
     fn clip(&mut self, rect: Rect) {
         self.painter = self.ui.painter().with_clip_rect(area(rect));
     }
 
     fn fill(&mut self, rect: Rect, round: f32, ink: Color) {
-        self.painter.rect_filled(area(rect), round, color(ink));
+        let rect = area(rect);
+        if ink.3 == 255 && rect.contains_rect(self.ui.ctx().content_rect()) {
+            // egui blends every letter in the window by whether it is light on dark.
+            let light = u16::from(ink.0) + u16::from(ink.1) + u16::from(ink.2);
+            let is_dark = light < 3 * 128;
+            let theme = if is_dark { Theme::Dark } else { Theme::Light };
+            self.ui.ctx().set_theme(theme);
+        }
+        self.painter.rect_filled(rect, round, color(ink));
     }
 
     fn edge(&mut self, rect: Rect, round: f32, width: f32, ink: Color) {
@@ -79,16 +82,22 @@ impl Backend for Frame<'_> {
         }
     }
 
-    fn edit(&mut self, field: Field<'_>) -> bool {
-        let id = Id::unique(("field", field.node.0));
+    fn edit(&mut self, node: NodeId, field: Field<'_>, typed: Option<&[Event]>) -> bool {
+        let id = Id::unique(("field", node.0));
         self.ui.memory_mut(|memory| {
-            if field.focused && !memory.has_focus(id) {
+            if typed.is_some() && !memory.has_focus(id) {
                 memory.request_focus(id);
-            } else if !field.focused {
+            } else if typed.is_none() {
                 memory.surrender_focus(id);
             }
         });
-        bridge::with(self.ui.ctx(), |bridge| bridge.shows(&field, id));
+        bridge::with(self.ui.ctx(), |bridge| {
+            bridge.shows((node, id, field.name.to_owned()), typed.is_some());
+        });
+        if let Some(typed) = typed {
+            let typed: Vec<_> = typed.iter().filter_map(theirs).collect();
+            self.ui.input_mut(|input| input.events.extend(typed));
+        }
         let inside = UiBuilder::new()
             .id_salt(id)
             .max_rect(area(field.rect.inset(3.0, 3.0)));
@@ -135,8 +144,8 @@ impl Backend for Frame<'_> {
         self.ui.ctx().copy_text(text);
     }
 
-    fn wake(&mut self) {
-        self.ui.ctx().request_repaint();
+    fn wake_after(&mut self, time: Duration) {
+        self.ui.ctx().request_repaint_after(time);
     }
 
     fn close(&mut self) {

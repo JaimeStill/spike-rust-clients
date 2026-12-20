@@ -4,15 +4,26 @@
 
 mod reading;
 
-use egui::accesskit::Role;
-use egui::{Context, FullOutput, Key, Modifiers, Plugin, Rect, Vec2, vec2};
-use egui_kittest::kittest::NodeT as _;
+use egui::{Context, FullOutput, Plugin};
 use native_components::Theme;
-use native_egui::testing::Shown as _;
+use native_egui::testing::Contract;
 use native_markdown::Speaker;
-use reading::{ANSWER, Reading, Transcript, key, move_to, open, painted, press};
+use native_toolkit::accesskit::{Affine, NodeId, Rect as Bounds, Role};
+use native_toolkit::contract::{Driver, Heard};
+use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::{Point, ROOT, Rect};
+use reading::{ANSWER, CONTROL, Transcript, Window, change, frames, open, painted, shown};
 
-const SIZE: Vec2 = vec2(820.0, 500.0);
+on_each_backend!(
+    every_block_of_two_hundred_answers_is_in_the_tree,
+    what_arrives_while_much_has_moved_is_told_too,
+    tab_reaches_every_link_and_back,
+    a_link_opens_by_a_click_and_not_by_a_drag,
+    escape_lets_go_of_the_selection_and_keeps_the_keyboard,
+    a_link_opens_once_while_its_key_is_held,
+);
+
+const SIZE: (f32, f32) = (820.0, 500.0);
 const COPIES: usize = 200;
 
 fn written(copies: usize, split: bool) -> Transcript {
@@ -35,42 +46,43 @@ fn linked(copy: usize) -> String {
     linked
 }
 
-/// The messages' parts as a tool reads them, each with its depth, role, words, and place.
-fn read(reading: &Reading) -> Vec<(usize, Role, String, Option<Rect>)> {
-    let root = reading.root();
-    let nodes: Vec<_> = root.children_recursive().collect();
-    let log = nodes
-        .iter()
-        .find(|node| node.accesskit_node().role() == Role::Log);
+/// A node as a tool reads it: how deep in the messages it is, its role, words, and box in the window.
+type Read = (usize, Role, String, Option<Bounds>);
+
+/// The messages' parts, in order.
+fn read(heard: &Heard) -> Vec<Read> {
     let mut read = Vec::new();
-    walk(log.unwrap(), 0, &mut read);
+    walk(heard, ROOT, Affine::IDENTITY, None, &mut read);
     read
 }
 
-fn walk(
-    node: &egui_kittest::Node<'_>,
-    depth: usize,
-    read: &mut Vec<(usize, Role, String, Option<Rect>)>,
-) {
+/// Reads what is in a node, with its depth in the messages where it's in them.
+fn walk(heard: &Heard, id: NodeId, around: Affine, depth: Option<usize>, read: &mut Vec<Read>) {
+    let node = &heard.nodes[&id];
+    let within = around * node.transform().copied().unwrap_or(Affine::IDENTITY);
+    if let Some(depth) = depth {
+        let words = node.label().or_else(|| node.value()).unwrap_or_default();
+        let place = node.bounds().map(|it| within.transform_rect_bbox(it));
+        read.push((depth, node.role(), words.to_owned(), place));
+    }
+    let inner = match depth {
+        Some(depth) => Some(depth + 1),
+        None => (node.role() == Role::Log).then_some(0),
+    };
     for child in node.children() {
-        let inner = child.accesskit_node();
-        let words = inner.label().or_else(|| inner.value()).unwrap_or_default();
-        let place = inner.bounding_box().map(|_| child.rect());
-        read.push((depth, inner.role(), words, place));
-        walk(&child, depth + 1, read);
+        walk(heard, *child, within, inner, read);
     }
 }
 
-fn words(reading: &Reading) -> Vec<(usize, Role, String)> {
-    let read = read(reading).into_iter();
+fn words(reading: &impl Driver<Window>) -> Vec<(usize, Role, String)> {
+    let read = reading.told(read).into_iter();
     read.map(|(depth, role, words, _)| (depth, role, words))
         .collect()
 }
 
-#[test]
-fn every_block_of_two_hundred_answers_is_in_the_tree() {
+fn every_block_of_two_hundred_answers_is_in_the_tree<D: Driver<Window>>() {
     for split in [false, true] {
-        let reading = open(SIZE, written(COPIES, split));
+        let reading = open::<D>(SIZE, written(COPIES, split));
         let all = words(&reading);
         for (depth, role, _) in all.iter().filter(|(depth, ..)| *depth < 3) {
             assert_eq!(*role, [Role::Section, Role::Article, Role::Section][*depth]);
@@ -144,57 +156,54 @@ Paragraph
 
 #[test]
 fn a_tree_told_in_parts_is_the_one_told_whole() {
-    let mut reading = open(SIZE, written(3, true));
+    let mut reading = open::<Contract<_>>(SIZE, written(3, true));
     let text: Vec<char> = linked(3).chars().collect();
-    let message = reading.app().transcript.add(Speaker::Answer);
+    let message = change(&mut reading).transcript.add(Speaker::Answer);
     for (count, piece) in text.chunks(12).enumerate() {
         let piece: String = piece.iter().collect();
-        reading.app().transcript.push(message, &piece);
+        change(&mut reading).transcript.push(message, &piece);
         if count % 5 == 0 {
             // egui throws this pass away.
-            reading.ctx.request_discard("a test");
+            reading.0.ctx.request_discard("a test");
         }
         match count {
-            20 => reading.app().theme.text = 18.0,
-            30 => drop(reading.set_size(vec2(400.0, 500.0))),
-            40 => reading.app().theme = Theme::new(true),
-            50 => drop(reading.set_pixels_per_point(1.5)),
+            20 => change(&mut reading).theme.text = 18.0,
+            30 => reading.resize((400.0, 500.0)),
+            40 => change(&mut reading).theme = Theme::new(true),
+            50 => drop(reading.0.set_pixels_per_point(1.5)),
             _ => {}
         }
-        reading.step();
+        reading.frame();
     }
-    reading.app().transcript.push(message, "\n");
-    reading.run_steps(150);
-    let mut fresh = open(vec2(400.0, 500.0), written(4, true));
-    fresh.app().theme = Theme::new(true);
-    fresh.set_pixels_per_point(1.5);
-    fresh.run_steps(150);
-    let parts = read(&reading);
-    let whole = read(&fresh);
+    change(&mut reading).transcript.push(message, "\n");
+    frames(&mut reading, 150);
+    let mut fresh = open::<Contract<_>>((400.0, 500.0), written(4, true));
+    change(&mut fresh).theme = Theme::new(true);
+    fresh.0.set_pixels_per_point(1.5);
+    frames(&mut fresh, 150);
+    let parts = reading.told(read);
+    let whole = fresh.told(read);
     assert_eq!(parts.len(), whole.len());
     for (a, b) in parts.iter().zip(&whole) {
         assert_eq!((a.0, a.1, &a.2), (b.0, b.1, &b.2));
         // A part of a block has a place once it was in view; a block always has one.
         if (1..4).contains(&a.0) {
             let (a, b) = (a.3.unwrap(), b.3.unwrap());
-            assert!(
-                (a.min - b.min).length() < 0.6 && (a.max - b.max).length() < 0.6,
-                "{a:?} {b:?}"
-            );
+            let off = [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1];
+            assert!(off.iter().all(|off| off.abs() < 0.6), "{a:?} {b:?}");
         }
     }
 }
 
-#[test]
-fn what_arrives_while_much_has_moved_is_told_too() {
-    let mut reading = open(SIZE, written(60, false));
+fn what_arrives_while_much_has_moved_is_told_too<D: Driver<Window>>() {
+    let mut reading = open::<D>(SIZE, written(60, false));
     for width in [700.0, 420.0, 900.0] {
-        reading.set_size(vec2(width, 500.0));
+        reading.resize((width, 500.0));
         for piece in linked(60).split_inclusive(' ') {
-            reading.app().transcript.push(0, piece);
-            reading.step();
+            change(&mut reading).transcript.push(0, piece);
+            reading.frame();
         }
-        reading.app().transcript.push(0, "\n\n");
+        change(&mut reading).transcript.push(0, "\n\n");
     }
     let links = words(&reading)
         .into_iter()
@@ -202,95 +211,79 @@ fn what_arrives_while_much_has_moved_is_told_too() {
     assert_eq!(links.count(), 63);
 }
 
-/// The words of what has the keyboard, and what it leads to.
-fn focused(reading: &Reading) -> Option<(String, Option<String>)> {
-    let root = reading.root();
-    let focus = root
-        .children_recursive()
-        .find(|node| node.accesskit_node().is_focused())?;
-    let node = focus.accesskit_node();
-    Some((
-        node.label().unwrap_or_default(),
-        node.data().url().map(str::to_owned),
-    ))
+/// The words of what a tool is told has the keyboard, and what it leads to.
+fn focused(reading: &impl Driver<Window>) -> (String, Option<String>) {
+    reading.told(|heard| {
+        let node = &heard.nodes[&heard.focus.unwrap()];
+        let name = node.label().unwrap_or_default().to_owned();
+        (name, node.url().map(str::to_owned))
+    })
 }
 
-#[test]
-fn tab_reaches_every_link_and_back() {
+fn tab(reading: &mut impl Driver<Window>, back: bool) {
+    reading.tab(back);
+    reading.frame();
+}
+
+fn tab_reaches_every_link_and_back<D: Driver<Window>>() {
     for split in [false, true] {
-        let mut reading = open(SIZE, written(COPIES, split));
+        let mut reading = open::<D>(SIZE, written(COPIES, split));
         // The focus is never nowhere.
-        assert_eq!(focused(&reading).unwrap().0, "Conversation");
-        key(&mut reading, Key::Home, Modifiers::NONE);
+        assert_eq!(focused(&reading).0, "Conversation");
+        reading.press(Key::Home, Modifiers::NONE);
         for copy in 0..COPIES {
-            key(&mut reading, Key::Tab, Modifiers::NONE);
-            let (words, target) = focused(&reading).unwrap();
+            tab(&mut reading, false);
+            let (words, target) = focused(&reading);
             assert_eq!(words, "the carrier agreement");
             let target = target.unwrap();
             assert!(
                 target.starts_with(&format!("copy-{copy}:")),
                 "{target} at {copy}"
             );
-            let view = Rect::from_min_size(egui::Pos2::ZERO, SIZE);
+            let view = Rect::sized(Point::ZERO, SIZE.0, SIZE.1);
             let at = painted(&reading).find("the carrier agreement");
             assert!(view.contains(at), "{at:?}");
-            key(&mut reading, Key::Enter, Modifiers::NONE);
-            assert_eq!(reading.program().app.opened.last(), Some(&target));
-            assert_eq!(reading.program().app.opened.len(), copy + 1);
+            reading.press(Key::Enter, Modifiers::NONE);
+            assert_eq!(shown(&reading).opened.last(), Some(&target));
+            assert_eq!(shown(&reading).opened.len(), copy + 1);
         }
         for copy in (0..COPIES - 1).rev() {
-            key(&mut reading, Key::Tab, Modifiers::SHIFT);
-            let (_, target) = focused(&reading).unwrap();
+            tab(&mut reading, true);
+            let (_, target) = focused(&reading);
             assert!(target.unwrap().starts_with(&format!("copy-{copy}:")));
         }
-        key(&mut reading, Key::Tab, Modifiers::SHIFT);
-        assert_eq!(focused(&reading).unwrap().0, "Conversation");
+        tab(&mut reading, true);
+        assert_eq!(focused(&reading).0, "Conversation");
     }
 }
 
-#[test]
-fn a_link_opens_by_a_click_and_not_by_a_drag() {
-    let mut reading = open(SIZE, written(2, false));
+fn a_link_opens_by_a_click_and_not_by_a_drag<D: Driver<Window>>() {
+    let mut reading = open::<D>(SIZE, written(2, false));
     let at = painted(&reading).find("carrier agr|eement for");
-    press(&reading, at, Modifiers::NONE);
-    reading.step();
-    reading::let_go(&reading, at);
-    reading.step();
-    assert_eq!(reading.program().app.opened.len(), 1);
-    assert_eq!(focused(&reading).unwrap().0, "the carrier agreement");
-    press(&reading, at, Modifiers::NONE);
-    reading.step();
-    move_to(&reading, at + vec2(-40.0, 0.0));
-    reading::let_go(&reading, at + vec2(-40.0, 0.0));
-    reading.step();
-    assert_eq!(reading.program().app.opened.len(), 1);
+    reading.click(at);
+    assert_eq!(shown(&reading).opened.len(), 1);
+    assert_eq!(focused(&reading).0, "the carrier agreement");
+    reading.drag(at, at.moved(-40.0, 0.0));
+    assert_eq!(shown(&reading).opened.len(), 1);
 }
 
-#[test]
-fn escape_lets_go_of_the_selection_and_keeps_the_keyboard() {
-    let mut reading = open(SIZE, written(2, false));
-    key(&mut reading, Key::A, Modifiers::COMMAND);
-    assert!(reading.program().app.transcript.selected().is_some());
-    key(&mut reading, Key::Escape, Modifiers::NONE);
-    assert_eq!(reading.program().app.transcript.selected(), None);
-    assert_eq!(focused(&reading).unwrap().0, "Conversation");
+fn escape_lets_go_of_the_selection_and_keeps_the_keyboard<D: Driver<Window>>() {
+    let mut reading = open::<D>(SIZE, written(2, false));
+    reading.press(Key::Char('a'), CONTROL);
+    assert!(shown(&reading).transcript.selected().is_some());
+    reading.press(Key::Escape, Modifiers::NONE);
+    assert_eq!(shown(&reading).transcript.selected(), None);
+    assert_eq!(focused(&reading).0, "Conversation");
 }
 
-#[test]
-fn a_link_opens_once_while_its_key_is_held() {
-    let mut reading = open(SIZE, written(2, false));
-    key(&mut reading, Key::Tab, Modifiers::NONE);
-    for (held, name) in [(false, Key::Enter), (true, Key::Enter), (true, Key::Enter)] {
-        reading.event(egui::Event::Key {
-            key: name,
-            physical_key: None,
-            pressed: true,
-            repeat: held,
-            modifiers: Modifiers::NONE,
-        });
-        reading.step();
+fn a_link_opens_once_while_its_key_is_held<D: Driver<Window>>() {
+    let mut reading = open::<D>(SIZE, written(2, false));
+    tab(&mut reading, false);
+    for _ in 0..3 {
+        reading.key(Key::Enter, Modifiers::NONE, true);
+        reading.frame();
     }
-    assert_eq!(reading.program().app.opened.len(), 1);
+    assert_eq!(shown(&reading).opened.len(), 1);
 }
 
 /// Counts the nodes that each pass tells.
@@ -310,12 +303,12 @@ impl Plugin for Counting {
 
 #[test]
 fn a_change_of_look_does_not_tell_everything_anew() {
-    let mut reading = open(SIZE, written(COPIES, false));
-    let ctx = reading.ctx.clone();
+    let mut reading = open::<Contract<_>>(SIZE, written(COPIES, false));
+    let ctx = reading.0.ctx.clone();
     ctx.add_plugin(Counting::default());
     for text in [15.0, 18.0] {
-        let dark = !reading.program().app.theme.dark;
-        reading.app().theme = Theme {
+        let dark = !shown(&reading).theme.dark;
+        change(&mut reading).theme = Theme {
             text,
             ..Theme::new(dark)
         };
@@ -324,7 +317,7 @@ fn a_change_of_look_does_not_tell_everything_anew() {
                 // As panels do that come out at another size than they had.
                 ctx.request_discard("a test");
             }
-            reading.step();
+            reading.frame();
         }
     }
     let told = ctx.plugin::<Counting>().lock().0.clone();

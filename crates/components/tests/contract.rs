@@ -3,9 +3,8 @@
 mod reading;
 
 use native_components::{Kind, Theme, button};
-use native_egui::testing::Contract;
 use native_markdown::Speaker;
-use native_toolkit::contract::keep;
+use native_toolkit::contract::{Driver, Form, Mark, Watched, keep, keep_backend};
 use native_toolkit::{App, Backend, Control, Page, Point, Ui};
 use reading::{ANSWER, Window, transcript};
 
@@ -38,31 +37,56 @@ impl App for Buttons {
 
     fn show(&mut self, ui: &mut Ui<'_, u8>) -> Vec<u8> {
         let window = ui.window();
-        ui.backend.darken(self.0.dark);
         ui.backend.fill(window, 0.0, self.0.colors.background);
         let mut left = 12.0;
         for id in 0..3 {
             let kind = if id == 1 { Kind::Primary } else { Kind::Plain };
             let at = |_, _| Point::new(left, 12.0);
-            let control = Self::control(id);
-            let shown = button(ui, &self.0, kind, (&id, &control), at);
+            let shown = button(ui, &self.0, kind, &id, at);
             left = shown.right + 10.0;
         }
         Vec::new()
     }
 }
 
-#[test]
-fn the_button_keeps_the_contract() {
-    let report = keep::<Contract<_>, _>(|dark| Buttons(Theme::new(dark)));
+on_each_backend!(
+    the_backend_keeps_the_contract,
+    the_button_keeps_the_contract,
+    a_button_says_what_was_declared_and_whether_it_can_be_used,
+    the_transcript_keeps_the_contract,
+);
+
+fn the_backend_keeps_the_contract<D: Driver<Form>>() {
+    keep_backend::<D>();
+}
+
+fn the_button_keeps_the_contract<D: Driver<Buttons>>() {
+    let report = keep::<D, _>(|dark| Buttons(Theme::new(dark)));
     println!("{report:?}");
     // Enter and Space, and a click, on the two that can be used.
     assert_eq!((report.controls, report.sent), (3, 6));
 }
 
-#[test]
-fn the_transcript_keeps_the_contract() {
-    let report = keep::<Contract<_>, _>(|dark| {
+fn a_button_says_what_was_declared_and_whether_it_can_be_used<D: Driver<Buttons>>() {
+    let theme = Theme::new(false);
+    let mut page = D::open((400.0, 100.0), Watched::new(Buttons(theme)));
+    page.frame();
+    let marks = page.app().marks().iter();
+    let texts = marks.filter_map(|mark| match mark {
+        Mark::Text(text) => Some((text.text.as_str(), text.color)),
+        _ => None,
+    });
+    let colors = theme.colors;
+    let expected = [
+        ("Cancel", Some(colors.text)),
+        ("Save", Some(colors.on_accent)),
+        ("Delete", Some(colors.muted)),
+    ];
+    assert_eq!(texts.collect::<Vec<_>>(), expected);
+}
+
+fn the_transcript_keeps_the_contract<D: Driver<Window>>() {
+    let report = keep::<D, _>(|dark| {
         let mut transcript = transcript();
         for _ in 0..4 {
             let message = transcript.add(Speaker::Answer);

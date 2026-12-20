@@ -2,14 +2,23 @@
 
 use crate::app::{App, Id, Options, Screen};
 use crate::contexts::{Contexts, Stock};
-use native_egui::testing::Contract;
 use native_toolkit::Many as _;
 use native_toolkit::contract::{Driver, Watched};
 use native_toolkit::router::Key::{self, Down, End, Enter, Home, Left, Right, Space, Up};
+use native_toolkit::router::Modifiers;
 
-struct Tree(Contract<App>);
+on_each_backend!(
+    t1_the_root_is_open_and_children_come_a_page_at_a_time,
+    t2_a_click_opens_closes_chooses_and_reads_on,
+    t3_each_key_goes_where_it_should_and_tab_stops_once,
+    t4_it_opens_down_to_the_chosen_context_however_many_pages_that_takes,
+    t5_a_query_says_so_and_does_not_open,
+    the_root_closes_and_opens_by_key,
+);
 
-impl Tree {
+struct Tree<D>(D);
+
+impl<D: Driver<App>> Tree<D> {
     /// Opens a window with the focus on the tree's one stop.
     fn open(stock: Stock) -> Self {
         let options = Options {
@@ -23,7 +32,7 @@ impl Tree {
             measure: None,
         };
         let app = Watched::new(App::new(options, "none"));
-        let mut tree = Self(Contract::open((1000.0, 700.0), app));
+        let mut tree = Self(D::open((1000.0, 700.0), app));
         for _ in 0..5 {
             // Send, Smaller, Larger, Dark, and the tree.
             tree.0.tab(false);
@@ -34,10 +43,7 @@ impl Tree {
 
     fn press(&mut self, keys: &[Key]) {
         for key in keys {
-            self.0.key(*key, true);
-            self.0.key(*key, false);
-            self.0.frame();
-            self.0.frame();
+            self.0.press(*key, Modifiers::NONE);
         }
     }
 
@@ -62,7 +68,7 @@ impl Tree {
             .side
             .as_ref()
             .and_then(|side| Contexts::new(&side.state));
-        let focus = self.0.focus();
+        let focus = self.0.app().focus();
         rows.zip(focus)
             .and_then(|(rows, id)| Some(rows.control(rows.index(id)?).name))
             .unwrap_or_default()
@@ -85,10 +91,7 @@ impl Tree {
         let Some(at) = found else {
             panic!("{name} isn't shown");
         };
-        for is_down in [true, false] {
-            self.0.button(at, is_down);
-            self.0.frame();
-        }
+        self.0.click(at);
         self.0.frame();
     }
 }
@@ -103,9 +106,8 @@ const ROOT: [&str; 7] = [
     " Nothing in it, explicit",
 ];
 
-#[test]
-fn t1_the_root_is_open_and_children_come_a_page_at_a_time() {
-    let mut tree = Tree::open(Stock::Some);
+fn t1_the_root_is_open_and_children_come_a_page_at_a_time<D: Driver<App>>() {
+    let mut tree = Tree::<D>::open(Stock::Some);
     assert_eq!(tree.rows(), ROOT);
     tree.press(&[Down, Down, Right]);
     let rows = tree.rows();
@@ -122,9 +124,8 @@ fn t1_the_root_is_open_and_children_come_a_page_at_a_time() {
     );
 }
 
-#[test]
-fn t2_a_click_opens_closes_chooses_and_reads_on() {
-    let mut tree = Tree::open(Stock::Some);
+fn t2_a_click_opens_closes_chooses_and_reads_on<D: Driver<App>>() {
+    let mut tree = Tree::<D>::open(Stock::Some);
     tree.click("Agreements, explicit", true);
     assert_eq!(tree.rows()[2], "  Carriers, explicit");
     assert_eq!(tree.rows()[0], "root, explicit*", "opening doesn't choose");
@@ -141,9 +142,8 @@ fn t2_a_click_opens_closes_chooses_and_reads_on() {
     assert!(!tree.rows().iter().any(|row| row.contains("Try again")));
 }
 
-#[test]
-fn t3_each_key_goes_where_it_should_and_tab_stops_once() {
-    let mut tree = Tree::open(Stock::Some);
+fn t3_each_key_goes_where_it_should_and_tab_stops_once<D: Driver<App>>() {
+    let mut tree = Tree::<D>::open(Stock::Some);
     assert_eq!(tree.on(), "root, explicit");
     for (key, on) in [
         (Down, "Agreements, explicit"),
@@ -170,7 +170,7 @@ fn t3_each_key_goes_where_it_should_and_tab_stops_once() {
     tree.0.tab(false);
     tree.0.frame();
     assert_eq!(
-        tree.0.focus(),
+        tree.0.app().focus(),
         Some(&Id::Conversation),
         "Tab leaves the tree"
     );
@@ -179,9 +179,8 @@ fn t3_each_key_goes_where_it_should_and_tab_stops_once() {
     assert_eq!(tree.on(), "Invoices, explicit", "and comes back to its row");
 }
 
-#[test]
-fn t4_it_opens_down_to_the_chosen_context_however_many_pages_that_takes() {
-    let tree = Tree::open(Stock::Deep);
+fn t4_it_opens_down_to_the_chosen_context_however_many_pages_that_takes<D: Driver<App>>() {
+    let tree = Tree::<D>::open(Stock::Deep);
     let rows = tree.rows();
     assert!(
         rows.contains(&"  Invoice 2120, explicit*".to_owned()),
@@ -190,9 +189,8 @@ fn t4_it_opens_down_to_the_chosen_context_however_many_pages_that_takes() {
     assert_eq!(rows[2], " Invoices, explicit");
 }
 
-#[test]
-fn t5_a_query_says_so_and_does_not_open() {
-    let mut tree = Tree::open(Stock::Some);
+fn t5_a_query_says_so_and_does_not_open<D: Driver<App>>() {
+    let mut tree = Tree::<D>::open(Stock::Some);
     tree.press(&[Down, Down, Down]);
     assert_eq!(tree.on(), "Waiting for a signature, query");
     tree.press(&[Right]);
@@ -200,9 +198,8 @@ fn t5_a_query_says_so_and_does_not_open() {
     assert_eq!(tree.rows(), ROOT);
 }
 
-#[test]
-fn the_root_closes_and_opens_by_key() {
-    let mut tree = Tree::open(Stock::Some);
+fn the_root_closes_and_opens_by_key<D: Driver<App>>() {
+    let mut tree = Tree::<D>::open(Stock::Some);
     tree.press(&[Left]);
     assert_eq!(tree.rows(), ["root, explicit*"]);
     tree.press(&[Right]);

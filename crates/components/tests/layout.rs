@@ -4,11 +4,20 @@
 
 mod reading;
 
-use egui::{Key, Modifiers, Rect, Vec2, pos2, vec2};
 use native_components::Theme;
-use native_egui::testing::Shown as _;
+use native_egui::testing::Contract;
 use native_markdown::Speaker;
-use reading::{ANSWER, Reading, Transcript, key, open, painted, transcript};
+use native_toolkit::contract::{Driver, Mark};
+use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::{Point, Rect, Wheel};
+use reading::{ANSWER, Transcript, Window, change, fingers, frames, open, painted, transcript};
+
+on_each_backend!(
+    a_change_of_theme_measures_nothing_anew_and_colors_everything,
+    the_line_at_the_top_stays_while_all_above_it_is_measured,
+    a_view_at_the_end_follows_and_one_above_it_stays,
+    fingers_move_it_at_once_and_a_wheel_in_a_few_frames,
+);
 
 fn written() -> Transcript {
     let mut transcript = reading::transcript();
@@ -23,38 +32,31 @@ fn written() -> Transcript {
 
 #[derive(Clone, Copy, Debug)]
 struct Look {
-    size: Vec2,
+    size: (f32, f32),
     text: f32,
     scale: f32,
     dark: bool,
 }
 
 const LOOK: Look = Look {
-    size: vec2(820.0, 500.0),
+    size: (820.0, 500.0),
     text: 15.0,
     scale: 1.0,
     dark: false,
 };
 
-fn wear(reading: &mut Reading, look: Look) {
-    reading.app().theme = Theme {
+/// Changes everything but the scale, which is the system's.
+fn wear(reading: &mut impl Driver<Window>, look: Look) {
+    change(reading).theme = Theme {
         text: look.text,
         ..Theme::new(look.dark)
     };
-    reading.set_pixels_per_point(look.scale);
-    reading.set_size(look.size);
+    reading.resize(look.size);
 }
 
-fn lines(reading: &Reading) -> Vec<(String, Rect)> {
+fn lines(reading: &impl Driver<Window>) -> Vec<(String, Rect)> {
     let lines = painted(reading).lines.into_iter();
-    lines
-        .map(|line| {
-            (
-                line.letters.iter().map(|(letter, _)| *letter).collect(),
-                line.rect,
-            )
-        })
-        .collect()
+    lines.map(|line| (line.words(), line.rect)).collect()
 }
 
 fn same(a: &[(String, Rect)], b: &[(String, Rect)], what: &str) {
@@ -62,10 +64,17 @@ fn same(a: &[(String, Rect)], b: &[(String, Rect)], what: &str) {
     assert_eq!(a.len(), b.len(), "{what}");
     for (a, b) in a.iter().zip(b) {
         assert_eq!(a.0, b.0, "{what}");
-        let off = (a.1.min - b.1.min)
-            .length()
-            .max((a.1.max - b.1.max).length());
-        assert!(off < 0.01, "{what}: {a:?} and {b:?}");
+        let (one, other) = (a.1, b.1);
+        let off = [
+            one.left - other.left,
+            one.top - other.top,
+            one.right - other.right,
+            one.bottom - other.bottom,
+        ];
+        assert!(
+            off.iter().all(|off| off.abs() < 0.01),
+            "{what}: {a:?} and {b:?}"
+        );
     }
 }
 
@@ -73,11 +82,11 @@ fn same(a: &[(String, Rect)], b: &[(String, Rect)], what: &str) {
 fn the_first_frame_after_a_change_is_exact() {
     let changes = [
         Look {
-            size: vec2(390.0, 500.0),
+            size: (390.0, 500.0),
             ..LOOK
         },
         Look {
-            size: vec2(700.0, 500.0),
+            size: (700.0, 500.0),
             ..LOOK
         },
         Look { text: 19.0, ..LOOK },
@@ -86,32 +95,36 @@ fn the_first_frame_after_a_change_is_exact() {
         Look { scale: 2.0, ..LOOK },
         Look { dark: true, ..LOOK },
         Look {
-            size: vec2(500.0, 640.0),
+            size: (500.0, 640.0),
             text: 17.0,
             scale: 1.0,
             dark: true,
         },
     ];
     for look in changes {
-        let mut reading = open(LOOK.size, written());
+        let mut reading: Contract<_> = open(LOOK.size, written());
+        reading.0.set_pixels_per_point(look.scale);
         wear(&mut reading, look);
-        reading.step();
+        reading.frame();
         let first = lines(&reading);
-        reading.run_steps(200);
+        frames(&mut reading, 200);
         let settled = lines(&reading);
-        let mut fresh = open(look.size, transcript());
+        let mut fresh: Contract<_> = open(look.size, transcript());
+        fresh.0.set_pixels_per_point(look.scale);
         wear(&mut fresh, look);
-        fresh.step();
-        fresh.app().transcript = written();
-        fresh.run_steps(200);
+        fresh.frame();
+        change(&mut fresh).transcript = written();
+        frames(&mut fresh, 200);
         same(&first, &settled, &format!("{look:?}, later"));
         same(&first, &lines(&fresh), &format!("{look:?}, from the start"));
         // And so is all that was out of view.
-        key(&mut reading, Key::Tab, Modifiers::NONE);
-        key(&mut fresh, Key::Tab, Modifiers::NONE);
+        for reading in [&mut reading, &mut fresh] {
+            reading.tab(false);
+            reading.frame();
+        }
         for _ in 0..12 {
-            key(&mut reading, Key::PageUp, Modifiers::NONE);
-            key(&mut fresh, Key::PageUp, Modifiers::NONE);
+            reading.press(Key::PageUp, Modifiers::NONE);
+            fresh.press(Key::PageUp, Modifiers::NONE);
             same(
                 &lines(&reading),
                 &lines(&fresh),
@@ -121,70 +134,98 @@ fn the_first_frame_after_a_change_is_exact() {
     }
 }
 
-#[test]
-fn a_change_of_theme_measures_nothing_anew_and_colors_everything() {
-    let mut reading = open(LOOK.size, written());
-    reading.run_steps(200);
+fn a_change_of_theme_measures_nothing_anew_and_colors_everything<D: Driver<Window>>() {
+    let mut reading: D = open(LOOK.size, written());
+    frames(&mut reading, 200);
     let before = lines(&reading);
     wear(&mut reading, Look { dark: true, ..LOOK });
-    reading.step();
+    reading.frame();
     same(&before, &lines(&reading), "dark");
     let ink = Theme::new(true).colors;
-    let ink = [ink.text, ink.muted, ink.link].map(reading::shade);
-    for clipped in &reading.output().shapes {
-        if let egui::Shape::Text(text) = &clipped.shape {
-            for section in &text.galley.job.sections {
-                let color = section.format.color;
+    let ink = [ink.text, ink.muted, ink.link];
+    for mark in reading.app().marks() {
+        if let Mark::Text(text) = mark {
+            for color in text.inks() {
                 assert!(ink.contains(&color), "{color:?}");
             }
         }
     }
 }
 
-#[test]
-fn the_line_at_the_top_stays_while_all_above_it_is_measured() {
-    let mut reading = open(LOOK.size, written());
-    reading.run_steps(200);
-    key(&mut reading, Key::Tab, Modifiers::NONE);
+fn the_line_at_the_top_stays_while_all_above_it_is_measured<D: Driver<Window>>() {
+    let mut reading: D = open(LOOK.size, written());
+    frames(&mut reading, 200);
+    reading.tab(false);
+    reading.frame();
     for _ in 0..20 {
-        key(&mut reading, Key::PageUp, Modifiers::NONE);
+        reading.press(Key::PageUp, Modifiers::NONE);
     }
-    reading.run_steps(20);
+    frames(&mut reading, 20);
     wear(
         &mut reading,
         Look {
-            size: vec2(430.0, 500.0),
+            size: (430.0, 500.0),
             ..LOOK
         },
     );
-    reading.step();
+    reading.frame();
     let first = lines(&reading);
-    reading.run_steps(200);
+    frames(&mut reading, 200);
     same(&first, &lines(&reading), "later");
 }
 
-#[test]
-fn a_view_at_the_end_follows_and_one_above_it_stays() {
-    let mut reading = open(LOOK.size, written());
+fn a_view_at_the_end_follows_and_one_above_it_stays<D: Driver<Window>>() {
+    let mut reading: D = open(LOOK.size, written());
     let more = "\n\nMore of it, at some length, so that another line is needed for it here.";
-    reading.app().transcript.push(59, more);
-    reading.step();
+    change(&mut reading).transcript.push(59, more);
+    reading.frame();
     let last = lines(&reading).pop().unwrap();
-    assert!(last.0.ends_with("here.") && last.1.bottom() < LOOK.size.y);
-    reading::move_to(&reading, pos2(300.0, 200.0));
-    reading::wheel(&reading, 300.0);
-    reading.run_steps(40);
+    assert!(last.0.ends_with("here.") && last.1.bottom < LOOK.size.1);
+    reading.point(Point::new(300.0, 200.0));
+    reading.wheel(fingers(300.0));
+    frames(&mut reading, 40);
     let before = lines(&reading);
     for _ in 0..20 {
-        reading.app().transcript.push(59, more);
-        reading.step();
+        change(&mut reading).transcript.push(59, more);
+        reading.frame();
     }
     let after = lines(&reading);
     let shown = before.len().min(after.len());
     same(&before[..shown], &after[..shown], "above the end");
-    reading::wheel(&reading, -9000.0);
-    reading.run_steps(40);
-    reading.app().transcript.push(59, "\n\nThe last.");
-    reading.step();
+    reading.wheel(fingers(-9000.0));
+    frames(&mut reading, 40);
+    change(&mut reading).transcript.push(59, "\n\nThe last.");
+    reading.frame();
     assert_eq!(lines(&reading).pop().unwrap().0, "The last.");
+}
+
+fn fingers_move_it_at_once_and_a_wheel_in_a_few_frames<D: Driver<Window>>() {
+    let mut reading: D = open(LOOK.size, written());
+    frames(&mut reading, 200);
+    reading.point(Point::new(300.0, 200.0));
+    let follow = |reading: &mut D, by: Wheel| {
+        let before = lines(reading);
+        reading.wheel(by);
+        let mut moved = Vec::new();
+        for _ in 0..60 {
+            reading.frame();
+            let now = lines(reading);
+            let same = |line: &&(String, Rect)| line.0 == before[8].0 && line.0.len() > 20;
+            moved.extend(now.iter().find(same).map(|it| it.1.top - before[8].1.top));
+        }
+        moved
+    };
+    let by = Wheel {
+        lines: 0.0,
+        points: 90.0,
+    };
+    let moved = follow(&mut reading, by);
+    assert!(moved.iter().all(|it| (it - 90.0).abs() < 1.0), "{moved:?}");
+    let by = Wheel {
+        lines: 3.0,
+        points: 0.0,
+    };
+    let moved = follow(&mut reading, by);
+    assert!(moved[0] > 1.0 && moved[0] < 60.0, "{moved:?}");
+    assert!(moved.is_sorted() && moved[59] > 118.0, "{moved:?}");
 }

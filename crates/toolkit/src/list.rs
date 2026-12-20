@@ -14,6 +14,9 @@ use std::rc::Rc;
 const BAR: f32 = 12.0;
 /// What an arrow key scrolls by.
 const STEP: f64 = 60.0;
+/// What one of a wheel's lines scrolls by, and how much of the way is left after a time, in seconds.
+const LINE: f64 = 40.0;
+const GLIDE: (f64, f64) = (0.1, 0.1);
 /// Around what is brought into view.
 const SPACE: f32 = 24.0;
 
@@ -80,6 +83,8 @@ pub struct List<K, T> {
     held: Option<f32>,
     /// Where a finger that scrolls was.
     finger: Option<Point>,
+    /// How far the wheel has still to take it.
+    glide: f64,
     version: Option<u64>,
     pub(crate) teller: Teller,
 }
@@ -108,6 +113,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             shown: 0..0,
             held: None,
             finger: None,
+            glide: 0.0,
             version: None,
             teller: Teller::default(),
         }
@@ -479,11 +485,9 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
 
     /// Follows the wheel, a finger on the view, and a drag of the scroll bar. The keyboard moves the view
     /// with the focus, or by commands.
-    pub fn scroll<I: Clone + PartialEq + Hash>(&mut self, ui: &Ui<'_, I>, rect: Rect) {
+    pub fn scroll<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) {
         let (view, track) = Self::divide(rect);
-        if ui.pointer_in(rect).is_some() && ui.input.wheel != 0.0 {
-            self.scroll_by(-f64::from(ui.input.wheel));
-        }
+        self.turn(ui, rect);
         for event in &ui.input.events {
             match *event {
                 Event::Down { at, touch, .. } if ui.pointer_in(rect).is_some() => {
@@ -511,6 +515,29 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         }
         if !ui.input.held {
             (self.held, self.finger) = (None, None);
+        }
+    }
+
+    /// Follows the wheel: fingers at once, and notches over a few frames.
+    fn turn<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) {
+        let mut by = 0.0;
+        if ui.pointer_in(rect).is_some() {
+            by = -f64::from(ui.input.wheel.points);
+            self.glide -= f64::from(ui.input.wheel.lines) * LINE;
+        }
+        let left = GLIDE.0.powf(f64::from(ui.input.step) / GLIDE.1);
+        let part = if self.glide.abs() < 1.0 {
+            self.glide
+        } else {
+            self.glide * (1.0 - left)
+        };
+        self.glide -= part;
+        by += part;
+        if by != 0.0 {
+            self.scroll_by(by);
+        }
+        if self.glide != 0.0 {
+            ui.backend.wake();
         }
     }
 

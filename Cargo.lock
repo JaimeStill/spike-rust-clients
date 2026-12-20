@@ -2073,7 +2073,6 @@ name = "native-components"
 version = "0.1.0"
 dependencies = [
  "egui",
- "egui_kittest",
  "native-egui",
  "native-markdown",
  "native-toolkit",
@@ -2099,6 +2098,7 @@ version = "0.1.0"
 dependencies = [
  "accesskit_winit",
  "eframe",
+ "egui",
  "egui_kittest",
  "native-toolkit",
  "unicode-segmentation",

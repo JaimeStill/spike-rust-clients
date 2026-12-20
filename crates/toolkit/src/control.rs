@@ -122,6 +122,20 @@ impl<C> Control<C> {
     }
 }
 
+impl<C: Clone> Control<C> {
+    /// The same without its commands.
+    fn plain(&self) -> Control<()> {
+        Control {
+            name: self.name.clone(),
+            role: self.role.clone().map(|_| ()),
+            refused: self.refused.clone(),
+            stop: self.stop,
+            access: self.access,
+            branch: self.branch,
+        }
+    }
+}
+
 /// Many controls in a [`List`](crate::List), each asked for only when it's needed.
 pub trait Many<I, C> {
     /// How many there are.
@@ -151,7 +165,7 @@ enum Item<'a, I, C> {
 pub struct Page<'a, I, C> {
     items: Vec<Item<'a, I, C>>,
     /// Where Tab goes from a control, where that isn't the next one.
-    detours: Vec<(I, I)>,
+    pub(crate) detours: Vec<(I, I)>,
     /// Keys heard wherever the focus is, but where they are letters.
     pub keys: Vec<(Press, C)>,
     /// Letters that mean a command.
@@ -216,11 +230,29 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         })
     }
 
+    /// Every key that is heard around controls.
+    #[cfg(feature = "contract")]
+    pub(crate) fn around(&self) -> impl Iterator<Item = &Press> {
+        let regions = self.items.iter().filter_map(|item| match item {
+            Item::Open(_, _, keys) => Some(keys),
+            _ => None,
+        });
+        let all = regions.flatten().chain(&self.keys);
+        all.map(|(known, _)| known)
+    }
+
     fn singles(&self) -> impl Iterator<Item = (&I, &Control<C>)> {
         self.items.iter().filter_map(|item| match item {
             Item::Open(id, control, _) | Item::One(id, control) => Some((id, control)),
             _ => None,
         })
+    }
+
+    /// The controls that aren't in a list, without their commands.
+    pub(crate) fn plain(&self) -> Vec<(I, Control<()>)> {
+        let all = self.singles();
+        all.map(|(id, control)| (id.clone(), control.plain()))
+            .collect()
     }
 
     fn lists(&self) -> impl Iterator<Item = &dyn Many<I, C>> {

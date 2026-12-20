@@ -1,16 +1,23 @@
-//! The keyboard, on the path the real app takes: keys as egui-winit sends them, through the same plugins.
+//! The keyboard, on the path the real app takes.
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 mod reading;
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Shape, pos2, vec2};
-use egui_kittest::kittest::Queryable as _;
 use native_components::{Kind, Theme, button};
-use native_egui::testing::{self, Shown as _};
 use native_markdown::Speaker;
-use native_toolkit::router::Role;
-use native_toolkit::{App, Backend, Control, Field, Page, Point, Rect, Ui, node_id};
+use native_toolkit::contract::{Driver, Mark, Watched};
+use native_toolkit::router::{Key, Modifiers, Role};
+use native_toolkit::{App, Backend, Control, Field, Page, Point, Rect, Ui};
+use reading::Window;
+
+on_each_backend!(
+    a_held_key_presses_a_button_once,
+    typing_goes_on_after_escape_and_after_a_button_is_clicked,
+    escape_on_a_button_leaves_the_focus_there,
+    a_drag_that_starts_on_a_link_shows_no_ring,
+    enter_sends_a_draft_and_shift_with_it_starts_a_line,
+);
 
 #[derive(Default)]
 struct Form {
@@ -50,17 +57,14 @@ impl App for Form {
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) -> Vec<()> {
         let theme = Theme::new(false);
-        let send = Control::button("Send", ());
         let at = |_, _| Point::new(20.0, 20.0);
-        button(ui, &theme, Kind::Plain, (&Id::Send, &send), at);
+        button(ui, &theme, Kind::Plain, &Id::Send, at);
         let field = Field {
-            node: node_id(&Id::Draft),
             name: "Draft",
             text: &mut self.draft,
             rect: Rect::new(20.0, 80.0, 300.0, 140.0),
             style: theme.words(theme.colors.text),
             marks: (theme.colors.selection, theme.colors.accent),
-            focused: false,
             lines: true,
         };
         ui.edit(&Id::Draft, field);
@@ -68,133 +72,105 @@ impl App for Form {
     }
 }
 
-type Shown = testing::Window<Form>;
-
-fn page() -> Shown {
-    testing::open((400.0, 200.0), Form::default())
+fn page<D: Driver<Form>>() -> D {
+    D::open((400.0, 200.0), Watched::new(Form::default()))
 }
 
-/// As egui-winit sends a key, which never says that it repeats.
-fn key(page: &mut Shown, key: Key, pressed: bool) {
-    page.event(Event::Key {
-        key,
-        physical_key: None,
-        pressed,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    });
-    page.step();
+fn form(page: &impl Driver<Form>) -> &Form {
+    &page.app().app
 }
 
-fn click(page: &mut Shown, pos: Pos2) {
-    page.event(Event::PointerMoved(pos));
-    for pressed in [true, false] {
-        page.event(Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-        page.step();
-    }
-}
-
-#[test]
-fn a_held_key_presses_a_button_once() {
+fn a_held_key_presses_a_button_once<D: Driver<Form>>() {
     for held in [Key::Enter, Key::Space] {
-        let mut page = page();
-        key(&mut page, Key::Tab, true);
-        page.run_steps(2);
+        let mut page: D = page();
+        page.tab(false);
+        page.frame();
         for _ in 0..5 {
-            key(&mut page, held, true);
+            page.key(held, Modifiers::NONE, true);
+            page.frame();
         }
-        assert_eq!(page.program().app.sent, 1, "{held:?}");
-        key(&mut page, held, false);
-        key(&mut page, held, true);
-        assert_eq!(page.program().app.sent, 2, "{held:?}, pressed again");
+        assert_eq!(form(&page).sent, 1, "{held:?}");
+        page.key(held, Modifiers::NONE, false);
+        page.frame();
+        page.press(held, Modifiers::NONE);
+        assert_eq!(form(&page).sent, 2, "{held:?}, pressed again");
     }
 }
 
-#[test]
-fn typing_goes_on_after_escape_and_after_a_button_is_clicked() {
-    let mut page = page();
-    page.event(Event::Text("one".into()));
-    page.step();
-    key(&mut page, Key::Escape, true);
-    page.event(Event::Text(" two".into()));
-    page.step();
-    let button = page.get_by_label("Send").rect().center();
-    click(&mut page, button);
-    page.event(Event::Text(" three".into()));
-    page.step();
-    assert_eq!(page.program().app.sent, 1);
-    assert_eq!(page.program().app.draft, "one two three");
+fn typing_goes_on_after_escape_and_after_a_button_is_clicked<D: Driver<Form>>() {
+    let mut page: D = page();
+    page.text("one");
+    page.frame();
+    page.press(Key::Escape, Modifiers::NONE);
+    page.text(" two");
+    page.frame();
+    let mut places = page.app().places();
+    let button = places.find(|(id, ..)| **id == Id::Send).unwrap().1;
+    drop(places);
+    page.click(button.center());
+    page.text(" three");
+    page.frame();
+    assert_eq!(form(&page).sent, 1);
+    assert_eq!(form(&page).draft, "one two three");
 }
 
-#[test]
-fn escape_on_a_button_leaves_the_focus_there() {
-    let mut page = page();
-    key(&mut page, Key::Tab, true);
-    page.run_steps(2);
-    key(&mut page, Key::Escape, true);
-    page.step();
-    key(&mut page, Key::Enter, true);
-    assert_eq!(page.program().app.sent, 1);
+fn escape_on_a_button_leaves_the_focus_there<D: Driver<Form>>() {
+    let mut page: D = page();
+    page.tab(false);
+    page.frame();
+    page.press(Key::Escape, Modifiers::NONE);
+    page.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(form(&page).sent, 1);
 }
 
-#[test]
-fn a_drag_that_starts_on_a_link_shows_no_ring() {
+fn a_drag_that_starts_on_a_link_shows_no_ring<D: Driver<Window>>() {
     let mut transcript = reading::transcript();
     let message = transcript.add(Speaker::Answer);
     transcript.push(message, "See [the carrier agreement](item:1) for it.");
-    let mut reading = reading::open(vec2(500.0, 200.0), transcript);
-    let ringed = |reading: &reading::Reading| {
-        let mut shapes = reading.output().shapes.iter();
-        shapes.any(|it| matches!(&it.shape, Shape::Rect(rect) if rect.stroke.width > 1.5))
+    let mut reading: D = reading::open((500.0, 200.0), transcript);
+    let ringed = |reading: &D| {
+        let mut marks = reading.app().marks().iter();
+        marks.any(|mark| matches!(mark, Mark::Edge(_, width) if *width > 1.5))
     };
     let at = reading::painted(&reading).find("carrier agr|eement");
-    reading::press(&reading, at, Modifiers::NONE);
-    reading.step();
-    reading::move_to(&reading, at + vec2(60.0, 0.0));
-    reading.run_steps(2);
+    reading.point(at);
+    reading.button(at, false, true);
+    reading.frame();
+    reading.point(at.moved(60.0, 0.0));
+    reading::frames(&mut reading, 2);
     assert!(!ringed(&reading), "while it is dragged");
-    reading::let_go(&reading, at + vec2(60.0, 0.0));
-    reading.run_steps(2);
+    reading.button(at.moved(60.0, 0.0), false, false);
+    reading::frames(&mut reading, 2);
     assert!(!ringed(&reading), "afterwards");
-    let elsewhere = pos2(400.0, 150.0);
-    reading::press(&reading, elsewhere, Modifiers::NONE);
-    reading::let_go(&reading, elsewhere);
-    reading.step();
+    reading.click(Point::new(400.0, 150.0));
     for _ in 0..2 {
-        reading::key(&mut reading, Key::Tab, Modifiers::NONE);
+        reading.tab(false);
+        reading.frame();
     }
     assert!(ringed(&reading), "Tab shows where the keyboard is");
 }
 
-#[test]
-fn enter_sends_a_draft_and_shift_with_it_starts_a_line() {
-    let mut page = page();
-    let enter = |page: &mut Shown, modifiers: Modifiers| {
+fn enter_sends_a_draft_and_shift_with_it_starts_a_line<D: Driver<Form>>() {
+    let mut page: D = page();
+    let enter = |page: &mut D, modifiers: Modifiers| {
         for pressed in [true, true, false] {
-            page.event(Event::Key {
-                key: Key::Enter,
-                physical_key: None,
-                pressed,
-                repeat: false,
-                modifiers,
-            });
-            page.step();
+            page.key(Key::Enter, modifiers, pressed);
+            page.frame();
         }
     };
-    page.event(Event::Text("one".to_owned()));
-    enter(&mut page, Modifiers::SHIFT);
-    page.run();
-    let draft = page.app().draft.clone();
+    page.text("one");
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    };
+    enter(&mut page, shift);
+    page.frame();
+    let draft = form(&page).draft.clone();
     assert!(draft.starts_with("one\n"), "{draft:?}");
-    assert_eq!(page.app().sent, 0);
-    for modifiers in [Modifiers::NONE, Modifiers::CTRL, Modifiers::COMMAND] {
+    assert_eq!(form(&page).sent, 0);
+    for modifiers in [Modifiers::NONE, reading::CONTROL] {
         enter(&mut page, modifiers);
     }
-    assert_eq!(page.app().draft, draft, "only Shift starts a line");
-    assert_eq!(page.app().sent, 3, "once for each, however long it's held");
+    assert_eq!(form(&page).draft, draft, "only Shift starts a line");
+    assert_eq!(form(&page).sent, 2, "once for each, however long it's held");
 }

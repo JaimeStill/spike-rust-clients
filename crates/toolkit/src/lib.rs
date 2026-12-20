@@ -32,7 +32,7 @@ pub use accesskit;
 pub use native_router as router;
 
 pub use access::Groups;
-pub use backend::{Backend, Event, Field, Input, Shape};
+pub use backend::{Backend, Event, Field, Input, Own, Shape, Wheel};
 pub use budget::Budget;
 pub use control::{Branch, Control, Many, Page, node_id};
 pub use geometry::{Color, Point, Rect};

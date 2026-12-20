@@ -12,7 +12,7 @@ use native_markdown::{self as markdown, Speaker};
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Place, Press, Role, route};
 use native_toolkit::{
-    Backend, Control, Event, Field, Input, Many as _, Page, Point, Rect, Style, Ui, node_id,
+    Backend, Control, Event, Field, Input, Many as _, Page, Point, Rect, Style, Ui,
 };
 
 const ANSWER: &str = include_str!("../../../bakeoff/fixture/answer.md");
@@ -299,8 +299,7 @@ impl App {
         let mut right = rect.right;
         for id in [Id::Dark, Id::Larger, Id::Smaller] {
             let place = |width: f32, height: f32| Point::new(right - width, middle - height / 2.0);
-            let control = self.control(id);
-            let shown = button(ui, &theme, Kind::Plain, (&id, &control), place);
+            let shown = button(ui, &theme, Kind::Plain, &id, place);
             right = shown.left - 10.0;
         }
     }
@@ -323,20 +322,17 @@ impl App {
         };
         ui.backend.edge(field, 6.0, width, edge);
         let field = Field {
-            node: node_id(&Id::Message),
             name: "Message",
             text: &mut self.draft,
             rect: field,
             style: theme.words(theme.colors.text),
             marks: (theme.colors.selection, theme.colors.accent),
-            focused: false,
             lines: true,
         };
         ui.edit(&Id::Message, field);
         let middle = f32::midpoint(row, rect.bottom);
-        let send = self.control(Id::Send);
         let place = |width: f32, height: f32| Point::new(rect.right - width, middle - height / 2.0);
-        button(ui, &theme, Kind::Primary, (&Id::Send, &send), place);
+        button(ui, &theme, Kind::Primary, &Id::Send, place);
     }
 }
 
@@ -441,7 +437,6 @@ impl native_toolkit::App for App {
     fn show(&mut self, ui: &mut Ui<'_, Id>) -> Vec<Command> {
         let theme = self.theme;
         let whole = ui.window();
-        ui.backend.darken(theme.dark);
         ui.backend.fill(whole, 0.0, theme.colors.background);
         let header = whole.top + theme.scaled(34.0) + 20.0;
         let composer = (whole.bottom - theme.scaled(100.0)).max(header);

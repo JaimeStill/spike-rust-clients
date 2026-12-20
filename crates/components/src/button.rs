@@ -1,7 +1,7 @@
 //! A button.
 
 use crate::Theme;
-use native_toolkit::{Control, Point, Rect, Ui};
+use native_toolkit::{Point, Rect, Ui};
 use std::hash::Hash;
 
 /// How much a button asks to be pressed.
@@ -13,22 +13,26 @@ pub enum Kind {
     Plain,
 }
 
-/// Shows a control as a button. `place` says where its top left corner goes, given how wide and high it is.
-pub fn button<I: Clone + PartialEq + Hash, C>(
+/// Shows a control of the page as a button. `place` says where its top left corner goes, given how wide and
+/// high it is.
+pub fn button<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     kind: Kind,
-    (id, control): (&I, &Control<C>),
+    id: &I,
     place: impl FnOnce(f32, f32) -> Point,
 ) -> Rect {
     let colors = theme.colors;
-    let words = ui.words(&control.name, theme.words(colors.text));
+    // One that isn't on the page has no name and can't be used.
+    let control = ui.control(id);
+    let name = control.as_ref().map_or("", |control| &control.name);
+    let words = ui.words(name, theme.words(colors.text));
     let (across, down) = (theme.scaled(12.0), theme.scaled(4.0));
     let width = (words.width + 2.0 * across).ceil();
     let height = (words.height + 2.0 * down).ceil();
     let rect = Rect::sized(place(width, height), width, height);
     ui.place(id, rect);
-    let is_usable = control.refused.is_none();
+    let is_usable = control.is_some_and(|control| control.refused.is_none());
     let (fill, edge, ink) = match kind {
         _ if !is_usable => (colors.raised, colors.line, colors.muted),
         Kind::Primary => (colors.accent, colors.accent, colors.on_accent),

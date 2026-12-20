@@ -2,8 +2,15 @@
 
 use crate::app::{App, Options, Screen};
 use crate::contexts::Stock;
-use native_egui::testing::Contract;
-use native_toolkit::contract::{Report, keep};
+use native_toolkit::contract::{Driver, Report, keep};
+
+on_each_backend!(
+    a_tree_keeps_the_contract,
+    a_long_tree_keeps_the_contract,
+    #[cfg_attr(debug_assertions, ignore = "takes minutes without optimizations")]
+    a_tree_of_five_thousand_keeps_the_contract,
+    a_tree_that_is_empty_loading_or_failed_keeps_the_contract,
+);
 
 fn app(stock: Stock, dark: bool) -> App {
     let options = Options {
@@ -19,33 +26,28 @@ fn app(stock: Stock, dark: bool) -> App {
     App::new(options, "none")
 }
 
-fn kept(stock: Stock) -> Report {
-    let report = keep::<Contract<_>, _>(|dark| app(stock, dark));
+fn kept<D: Driver<App>>(stock: Stock) -> Report {
+    let report = keep::<D, _>(|dark| app(stock, dark));
     println!("{stock:?} {report:?}");
     report
 }
 
-#[test]
-fn a_tree_keeps_the_contract() {
-    assert!(kept(Stock::Some).sent > 0);
+fn a_tree_keeps_the_contract<D: Driver<App>>() {
+    assert!(kept::<D>(Stock::Some).sent > 0);
 }
 
-#[test]
-fn a_long_tree_keeps_the_contract() {
-    let report = kept(Stock::Many(200));
+fn a_long_tree_keeps_the_contract<D: Driver<App>>() {
+    let report = kept::<D>(Stock::Many(200));
     assert!(report.undrawn > 150, "{report:?}");
 }
 
-#[test]
-#[cfg_attr(debug_assertions, ignore = "takes minutes without optimizations")]
-fn a_tree_of_five_thousand_keeps_the_contract() {
-    let report = kept(Stock::Many(5000));
+fn a_tree_of_five_thousand_keeps_the_contract<D: Driver<App>>() {
+    let report = kept::<D>(Stock::Many(5000));
     assert!(report.undrawn > 4900, "{report:?}");
 }
 
-#[test]
-fn a_tree_that_is_empty_loading_or_failed_keeps_the_contract() {
+fn a_tree_that_is_empty_loading_or_failed_keeps_the_contract<D: Driver<App>>() {
     for stock in [Stock::Empty, Stock::Silent, Stock::Broken] {
-        kept(stock);
+        kept::<D>(stock);
     }
 }

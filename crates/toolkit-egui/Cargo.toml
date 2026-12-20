@@ -21,5 +21,12 @@ native-toolkit.workspace = true
 unicode-segmentation.workspace = true
 winit.workspace = true
 
+[dev-dependencies]
+egui.workspace = true
+
+[[test]]
+name = "frame"
+required-features = ["testing"]
+
 [lints]
 workspace = true

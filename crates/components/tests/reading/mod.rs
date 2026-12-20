@@ -1,14 +1,24 @@
 //! A transcript in a window without a screen, with a pointer, and eyes that read what is painted.
 #![allow(dead_code, reason = "each test file uses some of it")]
 
-use egui::{
-    Color32, Event, Key, Modifiers, MouseWheelUnit, OutputCommand, PointerButton, Pos2, Rect,
-    Shape, TouchPhase, Vec2, pos2, vec2,
-};
 use native_components::{LinkKey, Names, Theme};
-use native_egui::testing::{self, Shown as _};
 use native_markdown::Command;
-use native_toolkit::{App, Backend, Input, Page, Ui};
+use native_toolkit::contract::{Driver, Mark, Watched};
+use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::{App, Backend, Input, Page, Point, Rect, Ui, Wheel};
+
+/// Makes a test on each backend of a function that takes one.
+#[macro_export]
+macro_rules! on_each_backend {
+    ($($test:ident),* $(,)?) => {
+        mod on_egui {
+            $(#[test]
+            fn $test() {
+                super::$test::<native_egui::testing::Contract<_>>();
+            })*
+        }
+    };
+}
 
 pub const ANSWER: &str = include_str!("../../../../bakeoff/fixture/answer.md");
 
@@ -71,88 +81,72 @@ impl App for Window {
     }
 }
 
-pub type Reading = testing::Window<Window>;
-
-pub fn open(size: Vec2, transcript: Transcript) -> Reading {
+pub fn open<D: Driver<Window>>(size: (f32, f32), transcript: Transcript) -> D {
     let window = Window {
         transcript,
         theme: Theme::new(false),
         opened: Vec::new(),
         asked: Vec::new(),
     };
-    testing::open((size.x, size.y), window)
+    let mut reading = D::open(size, Watched::new(window));
+    reading.frame();
+    reading
 }
 
-pub fn press(reading: &Reading, at: Pos2, modifiers: Modifiers) {
-    button(reading, at, true, modifiers);
+/// What is shown.
+pub fn shown(reading: &impl Driver<Window>) -> &Window {
+    &reading.app().app
 }
 
-pub fn let_go(reading: &Reading, at: Pos2) {
-    button(reading, at, false, Modifiers::NONE);
+/// It, to change.
+pub fn change(reading: &mut impl Driver<Window>) -> &mut Window {
+    &mut reading.app_mut().app
 }
 
-fn button(reading: &Reading, pos: Pos2, pressed: bool, modifiers: Modifiers) {
-    reading.event(Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers,
-    });
-}
-
-pub fn move_to(reading: &Reading, at: Pos2) {
-    reading.event(Event::PointerMoved(at));
-}
-
-pub fn wheel(reading: &Reading, distance: f32) {
-    reading.event(Event::MouseWheel {
-        unit: MouseWheelUnit::Point,
-        delta: vec2(0.0, distance),
-        phase: TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: Modifiers::NONE,
-    });
-}
-
-pub fn key(reading: &mut Reading, key: Key, modifiers: Modifiers) {
-    for pressed in [true, false] {
-        reading.event(Event::Key {
-            key,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers,
-        });
-        reading.step();
+pub fn frames(reading: &mut impl Driver<Window>, count: usize) {
+    for _ in 0..count {
+        reading.frame();
     }
 }
 
-/// What a copy puts on the clipboard.
-pub fn copied(reading: &mut Reading) -> String {
-    reading.event(Event::Copy);
-    reading.step();
-    let commands = &reading.output().platform_output.commands;
-    let texts = commands.iter().find_map(|command| match command {
-        OutputCommand::CopyText(text) => Some(text.clone()),
-        _ => None,
-    });
-    texts.unwrap_or_default()
+pub const CONTROL: Modifiers = Modifiers {
+    control: true,
+    ..Modifiers::NONE
+};
+
+/// Two fingers that move as far as this.
+pub fn fingers(points: f32) -> Wheel {
+    Wheel { lines: 0.0, points }
 }
 
-pub fn shade(color: native_toolkit::Color) -> Color32 {
-    Color32::from_rgb(color.0, color.1, color.2)
+/// What a copy puts on the clipboard.
+pub fn copied(reading: &mut impl Driver<Window>) -> String {
+    reading.app_mut().take_copied();
+    reading.key(Key::Char('c'), CONTROL, true);
+    reading.key(Key::Char('c'), CONTROL, false);
+    reading.frame();
+    reading.app_mut().take_copied().unwrap_or_default()
 }
 
 /// A line of text as painted.
 pub struct Line {
     /// Its letters, each with where it is.
-    pub letters: Vec<(char, Rect)>,
+    pub letters: Vec<(String, Rect)>,
     pub rect: Rect,
     /// Which of the painted texts it's in.
     pub text: usize,
     /// What of the window it was painted in, and after how many shapes.
     clip: Rect,
     order: usize,
+}
+
+impl Line {
+    pub fn words(&self) -> String {
+        self.letters
+            .iter()
+            .map(|(letter, _)| letter.as_str())
+            .collect()
+    }
 }
 
 /// A filled box, as far as its clip let it show.
@@ -170,101 +164,76 @@ pub struct Painted {
     pub left: f32,
 }
 
-pub fn painted(reading: &Reading) -> Painted {
+pub fn painted(reading: &impl Driver<Window>) -> Painted {
     let mut painted = Painted {
         lines: Vec::new(),
         fills: Vec::new(),
         left: f32::MAX,
     };
-    let color = shade(reading.program().app.theme.colors.selection);
-    let (mut texts, mut order) = (0, 0);
-    for clipped in &reading.output().shapes {
-        let mut eye = Eye {
-            clip: clipped.clip_rect,
-            color,
-            texts: &mut texts,
-            order: &mut order,
-            painted: &mut painted,
-        };
-        eye.collect(&clipped.shape);
-    }
-    let lefts = painted.lines.iter().map(|line| line.rect.left());
-    painted.left = lefts.fold(f32::MAX, f32::min);
-    painted
-}
-
-struct Eye<'a> {
-    clip: Rect,
-    color: Color32,
-    texts: &'a mut usize,
-    order: &'a mut usize,
-    painted: &'a mut Painted,
-}
-
-impl Eye<'_> {
-    fn collect(&mut self, shape: &Shape) {
-        *self.order += 1;
-        match shape {
-            Shape::Vec(shapes) => {
-                for shape in shapes {
-                    self.collect(shape);
-                }
-            }
-            Shape::Rect(rect) if rect.fill.a() > 0 => self.painted.fills.push(Fill {
-                rect: rect.rect.intersect(self.clip),
-                order: *self.order,
-                marks: rect.fill == self.color,
+    let color = shown(reading).theme.colors.selection;
+    let mut texts = 0;
+    for (order, mark) in reading.app().marks().iter().enumerate() {
+        match mark {
+            Mark::Fill(rect, fill) => painted.fills.push(Fill {
+                rect: *rect,
+                order,
+                marks: *fill == color,
             }),
             // What has a color of its own is painted again in another where it's selected.
-            Shape::Text(text) if text.override_text_color.is_none() => {
-                for row in &text.galley.rows {
-                    let at = text.pos + row.pos.to_vec2();
-                    let y = at.y..=at.y + row.row.size.y;
-                    let letters: Vec<_> = row
-                        .row
-                        .glyphs
-                        .iter()
-                        .map(|glyph| {
-                            let x = at.x + glyph.pos.x;
-                            let x = x..=x + glyph.advance_width;
-                            (glyph.chr, Rect::from_x_y_ranges(x, y.clone()))
-                        })
-                        .collect();
-                    let start = pos2(at.x, at.y);
-                    let end = letters.last().map_or(at.x, |(_, rect)| rect.right());
-                    self.painted.lines.push(Line {
+            Mark::Text(text) if text.color.is_none() => {
+                for line in &text.lines {
+                    let (top, bottom) = (text.rect.top + line.top, text.rect.top + line.bottom);
+                    let letters = line.stops.windows(2).map(|ends| {
+                        let [(from, left), (to, right)] = [ends[0], ends[1]];
+                        let x = text.rect.left;
+                        let rect = Rect::new(x + left, top, x + right, bottom);
+                        (text.text[from..to].to_owned(), rect)
+                    });
+                    let letters: Vec<_> = letters.collect();
+                    let end = letters
+                        .last()
+                        .map_or(text.rect.left, |(_, rect)| rect.right);
+                    painted.lines.push(Line {
                         letters,
-                        rect: Rect::from_min_max(start, pos2(end, *y.end())),
-                        text: *self.texts,
-                        clip: self.clip,
-                        order: *self.order,
+                        rect: Rect::new(text.rect.left, top, end, bottom),
+                        text: texts,
+                        clip: text.clip,
+                        order,
                     });
                 }
-                *self.texts += 1;
+                texts += 1;
             }
             _ => {}
         }
     }
+    let lefts = painted.lines.iter().map(|line| line.rect.left);
+    painted.left = lefts.fold(f32::MAX, f32::min);
+    painted
+}
+
+/// How much of their height two boxes share.
+fn beside(a: &Rect, b: &Rect) -> f32 {
+    a.bottom.min(b.bottom) - a.top.max(b.top)
 }
 
 /// A line's letters, whether each is highlighted, and whether its line break is.
-type Seen = (Vec<(char, bool)>, bool);
+type Seen = (Vec<(String, bool)>, bool);
 
 impl Painted {
     /// Whether a place across a line is highlighted, from the line's top to its bottom, as far as it shows.
     /// `None` where too little of the line shows to say.
     fn is_lit(&self, line: &Line, x: f32) -> Option<bool> {
-        let shown = line.rect.y_range().intersection(line.clip.y_range());
-        if shown.span() < 4.0 {
+        let shown = line.rect.cut(&line.clip);
+        if beside(&line.rect, &line.clip) < 4.0 {
             return None;
         }
         let top = |y: f32| {
-            let at = pos2(x, y);
+            let at = Point::new(x, y);
             let over = self.fills.iter().filter(|fill| fill.rect.contains(at));
             let top = over.max_by_key(|fill| fill.order);
             top.is_some_and(|fill| fill.marks && fill.order < line.order)
         };
-        let lit = [shown.min + 1.0, shown.center(), shown.max - 1.0].map(top);
+        let lit = [shown.top + 1.0, shown.center().y, shown.bottom - 1.0].map(top);
         assert!(
             lit == [lit[0]; 3],
             "a line is highlighted in part of its height: {lit:?} at {x} in {:?}",
@@ -276,17 +245,17 @@ impl Painted {
     fn seen(&self, line: &Line) -> Option<Seen> {
         let letters = line.letters.iter().map(|(letter, rect)| {
             let lit = self.is_lit(line, rect.center().x)?;
-            Some((*letter, lit))
+            Some((letter.clone(), lit))
         });
         let letters = letters.collect::<Option<Vec<_>>>()?;
         let broken = self.fills.iter().any(|fill| {
             let mark = fill.rect;
             fill.marks
-                && line.rect.y_range().contains(mark.center().y)
-                && (mark.left() - line.rect.right()).abs() < 0.1
+                && (line.rect.top..=line.rect.bottom).contains(&mark.center().y)
+                && (mark.left - line.rect.right).abs() < 0.1
                 && (mark.width() - 6.0).abs() < 0.1
         });
-        let broken = broken && self.is_lit(line, line.rect.right() + 3.0)?;
+        let broken = broken && self.is_lit(line, line.rect.right + 3.0)?;
         Some((letters, broken))
     }
 
@@ -299,7 +268,7 @@ impl Painted {
                 continue;
             };
             let chosen = letters.iter().filter(|(_, lit)| *lit);
-            read.extend(chosen.map(|(letter, _)| *letter));
+            read.extend(chosen.map(|(letter, _)| letter.as_str()));
             if broken {
                 read += &self.between(index);
             }
@@ -317,17 +286,13 @@ impl Painted {
             panic!("nothing shows: {told}");
         };
         let same = |a: &Line, b: &Line, down: f32| {
-            let off = b.rect.min - a.rect.min;
-            off.x.abs() < 0.1
-                && (off.y - down).abs() < 0.6
+            (b.rect.left - a.rect.left).abs() < 0.1
+                && (b.rect.top - a.rect.top - down).abs() < 0.6
                 && a.letters.len() == b.letters.len()
                 && a.letters.iter().zip(&b.letters).all(|(a, b)| a.0 == b.0)
         };
         let find = |line: &Line, down: f32| whole.lines.iter().find(|it| same(line, it, down));
-        let downs = whole
-            .lines
-            .iter()
-            .map(|it| it.rect.top() - first.rect.top());
+        let downs = whole.lines.iter().map(|it| it.rect.top - first.rect.top);
         let mut places: Vec<f32> = downs
             .filter(|down| shown.iter().all(|(line, _)| find(line, *down).is_some()))
             .collect();
@@ -351,19 +316,15 @@ impl Painted {
         if line.text == next.text {
             return "\n".to_owned();
         }
-        let beside = |a: &Line, b: &Line| {
-            let shared = a.rect.y_range().intersection(b.rect.y_range());
-            shared.span() > 2.0 && a.text != b.text
-        };
-        let letters = |line: &Line| line.letters.iter().map(|(letter, _)| *letter).collect();
+        let beside = |a: &Line, b: &Line| beside(&a.rect, &b.rect) > 2.0 && a.text != b.text;
         let marks = |line: &Line| {
-            let letters: String = letters(line);
+            let letters = line.words();
             letters == "•"
                 || letters
                     .strip_suffix('.')
                     .is_some_and(|it| it.parse::<u32>().is_ok())
         };
-        if beside(line, next) && line.rect.right() < next.rect.left() + 0.5 {
+        if beside(line, next) && line.rect.right < next.rect.left + 0.5 {
             return if marks(line) { " " } else { "\t" }.to_owned();
         }
         let celled = |index: usize| {
@@ -375,24 +336,24 @@ impl Painted {
         if celled(index) && celled(index + 1) {
             return "\n".to_owned();
         }
-        let indent = ((next.rect.left() - self.left + 1.0) / 26.0) as usize;
-        let gap = next.rect.top() - line.rect.bottom();
+        let indent = ((next.rect.left - self.left + 1.0) / 26.0) as usize;
+        let gap = next.rect.top - line.rect.bottom;
         let lines = if gap < 5.0 { "\n" } else { "\n\n" };
         lines.to_owned() + &"  ".repeat(indent)
     }
 
     /// The place between two letters, shown by a bar in some words that stand on one line.
-    pub fn find(&self, words: &str) -> Pos2 {
+    pub fn find(&self, words: &str) -> Point {
         let bar = words.chars().position(|letter| letter == '|').unwrap_or(0);
         let words = words.replace('|', "");
         for line in &self.lines {
-            let letters: String = line.letters.iter().map(|(letter, _)| *letter).collect();
+            let letters = line.words();
             if let Some(at) = letters.find(&words) {
                 let at = letters[..at].chars().count() + bar;
                 let y = line.rect.center().y;
                 return line.letters.get(at).map_or_else(
-                    || pos2(line.rect.right(), y),
-                    |(_, rect)| pos2(rect.left(), y),
+                    || Point::new(line.rect.right, y),
+                    |(_, rect)| Point::new(rect.left, y),
                 );
             }
         }

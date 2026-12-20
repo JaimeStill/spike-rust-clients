@@ -81,6 +81,12 @@ pub struct Toolkit<I> {
     pub(crate) fields: HashSet<NodeId>,
     /// What an accessibility tool asked of nodes that aren't controls.
     pub(crate) asked: Vec<(Action, NodeId)>,
+    /// What happened after something was typed, and waits until the field has it.
+    later: Vec<Event>,
+    /// Which of the frame's events the control with the focus got while it had it.
+    pub(crate) own: usize,
+    /// The page's controls in this frame, but for those in lists, without their commands.
+    pub(crate) controls: Vec<(I, Control<()>)>,
 }
 
 impl<I> Default for Toolkit<I> {
@@ -102,6 +108,9 @@ impl<I> Default for Toolkit<I> {
             lists: HashSet::new(),
             fields: HashSet::new(),
             asked: Vec::new(),
+            later: Vec::new(),
+            own: 0,
+            controls: Vec::new(),
         }
     }
 }
@@ -124,20 +133,41 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     }
 
     /// Shows a frame of `app`: does what a person asked for, in order, and draws what came of it.
-    pub fn frame<A: App<Id = I>>(&mut self, app: &mut A, input: &Input, backend: &mut dyn Backend) {
+    ///
+    /// A field takes what was typed while it's shown, so what comes after that and means something outside of
+    /// it waits for the next frame, such as the Enter that sends the text.
+    pub fn frame<A: App<Id = I>>(
+        &mut self,
+        app: &mut A,
+        mut input: Input,
+        backend: &mut dyn Backend,
+    ) {
+        input.events.splice(0..0, std::mem::take(&mut self.later));
         self.budget.start_frame();
         self.frame += 1;
         self.asked.clear();
-        app.begin(input, backend);
+        app.begin(&input, backend);
         self.keep_focus(app);
+        self.own = 0;
+        let mut is_typed = false;
         // Each event finds the program as the one before left it.
-        for event in &input.events {
+        for (index, event) in input.events.iter().enumerate() {
+            if is_typed && ends_typing(event) {
+                self.later = input.events.split_off(index);
+                backend.wake();
+                break;
+            }
+            let before = self.focus.clone();
             self.is_by_keyboard = match event {
                 Event::Key(_) | Event::Tab { .. } | Event::Asked(..) => true,
                 Event::Down { .. } => false,
                 _ => self.is_by_keyboard,
             };
-            let outcome = self.take(event, &app.page());
+            let page = app.page();
+            let is_for_field = matches!(event, Event::Text(_) | Event::Own(_));
+            is_typed |= is_for_field && self.is_in_field(&page);
+            let outcome = self.take(event, &page);
+            drop(page);
             match outcome {
                 Outcome::Nothing => continue,
                 Outcome::Command(command) => app.run(command, backend),
@@ -147,21 +177,30 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 }
             }
             self.keep_focus(app);
+            if self.focus != before {
+                self.own = index + 1;
+            }
         }
         self.drawn.clear();
+        self.controls = app.page().plain();
         let before = self.focus.clone();
-        let asked = app.show(&mut Ui::new(self, input, backend));
+        let asked = app.show(&mut Ui::new(self, &input, backend));
         self.has_gone = false;
         if self.focus != before
             && let Some(focus) = &self.focus
         {
             app.focus_is(focus);
         }
-        self.tell(&app.page(), input, backend);
+        self.tell(&app.page(), &input, backend);
         for command in asked {
             app.run(command, backend);
             backend.wake();
         }
+    }
+
+    fn is_in_field<C: Clone>(&self, page: &Page<'_, I, C>) -> bool {
+        let control = self.focus.as_ref().and_then(|id| page.find(id));
+        control.is_some_and(|control| is_text(&control.role))
     }
 
     pub(crate) fn go(&mut self, id: I, by_keyboard: bool) {
@@ -244,6 +283,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                     .map(Outcome::Command)
             }
             Event::Asked(action, node) => self.ask(action, node, page),
+            // The field takes them when it's shown.
+            Event::Text(_) | Event::Own(_) => None,
         };
         found.unwrap_or(Outcome::Nothing)
     }
@@ -359,7 +400,7 @@ where
     C: Clone,
 {
     let control = page.find(id)?;
-    let is_text = matches!(control.role, Role::Field { .. } | Role::Area { .. });
+    let is_text = is_text(&control.role);
     let mut place = Place {
         role: control.role,
         leave: None,
@@ -382,6 +423,23 @@ where
     place.leave.clone_from(&page.leave);
     place.hears_shortcuts = true;
     route(press, &place, &page.shortcuts)
+}
+
+pub(crate) fn is_text<C>(role: &Role<C>) -> bool {
+    matches!(role, Role::Field { .. } | Role::Area { .. })
+}
+
+/// Whether an event can mean something outside of the field that has the focus.
+fn ends_typing(event: &Event) -> bool {
+    match event {
+        Event::Key(press) => {
+            let (modifiers, key) = (press.modifiers, press.key);
+            let is_held = modifiers.control || modifiers.alt || modifiers.meta;
+            is_held || matches!(key, Key::Enter | Key::Escape)
+        }
+        Event::Tab { .. } | Event::Down { .. } | Event::Asked(..) => true,
+        _ => false,
+    }
 }
 
 /// Whether a field uses a press itself.

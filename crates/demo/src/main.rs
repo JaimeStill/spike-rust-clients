@@ -9,6 +9,20 @@
 //! `BENCH` measures: `live` while an answer streams, `scroll` from the first message to the last, and
 //! `changes` around each change of width, text size, and theme while an answer streams.
 
+/// Makes a test on each backend of a function that takes one.
+#[cfg(test)]
+macro_rules! on_each_backend {
+    ($($(#[$meta:meta])* $test:ident),* $(,)?) => {
+        mod on_egui {
+            $(#[test]
+            $(#[$meta])*
+            fn $test() {
+                super::$test::<native_egui::testing::Contract<_>>();
+            })*
+        }
+    };
+}
+
 mod app;
 mod bench;
 mod contexts;
