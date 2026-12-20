@@ -3,6 +3,12 @@
 Settled on 2026-12-19 by the lead session, after `architect-reviewer` challenged it twice. Jaime set what it
 is judged by, and leaned the same way.
 
+**Reopened the same evening by its own rules.** Check 2 fails with an accessibility tool listening: 56 of 13,775
+frames took more than 4 ms, 5.62 ms at worst. The module also has eight workarounds for egui, where more than five
+reopens the choice. Check 1 passes, and so does check 2 with no tool ([evidence](../foundation-proof.md)). The
+limits stay as they were written. An independent check measures again, then the choice is weighed again. Work that
+names no toolkit goes on.
+
 Native clients are built on a client SDK of our own, with egui as the toolkit beneath it. Components,
 theme, Markdown, text selection, and the code that carries typing on each platform are ours. Windows,
 drawing, layout, focus, and events are egui's. The full Mikoshi client is built on it, and its riskiest
