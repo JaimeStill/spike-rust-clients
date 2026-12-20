@@ -3,9 +3,12 @@
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20, with its
 [report](reports.md).
 
-**Next action:** M3 opens with design, not screens: assess the web client's interface into `context/interface.md`, and
-design the token system into `context/tokens.md`, reviewed, as [milestones](milestones.md) says. Then the first slice,
-whose list there is long: take what decides first, and leave the rest to the slices that touch it.
+**Next action:** M3's first slice, from [tokens](tokens.md) §6 and the long list in [milestones](milestones.md): the
+token resolver first, then settings joined to the theme, the screen through the real path to the experiment's own
+Mikoshi, and C14 written in each crate. Its screens follow [interface](interface.md)'s proposals.
+
+**M3's design is done:** the web client's interface is assessed ([interface](interface.md), 26 proposals decided), and
+the token system is designed and reviewed ([tokens](tokens.md)). Questions A6 to A12 wait on Jaime, each with a default.
 
 **0002 is settled:** egui, beneath our own toolkit layer. Its speed misses are dated for M3's first slice. Both phones
 pass their checks, and stay in scope; iOS text composition and a real device are M4's open risks.
