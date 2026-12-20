@@ -10,7 +10,32 @@ Evidence for the first two checks of [0002](decisions/0002-foundation.md). Check
 | 2. Every block in the tree, and every link reached by Tab | Passes, in both shapes |
 
 **A trigger of 0002 is met all the same:** it reopens the choice at more than five workarounds for faults in
-egui, and there are eight ([below](#workarounds-for-egui)). That is the lead's to weigh.
+egui, and the builder counted eight
+([below](#workarounds-for-egui)). The independent check counts five.
+
+## The independent check
+
+By a second agent, at `f84f473`, on the same laptop. It corrects the builder's account below.
+
+| | Builder | Checked again |
+|---|---|---|
+| 1. By use | pass | Pass: every paste compared matched its capture |
+| 1. The 1,500 drags | pass | **Weak evidence:** the highlight is read only after the window is resized to 14,000 high, so hiding it at every size the drags use still passed |
+| 2. No tool | worst 3.64 ms | Pass, with a thin margin: 0 of 20,671 over, worst 3.77 |
+| 2. Tool listening | 56 of 13,775 over, worst 5.62 | **Fails, narrowly:** 16 of 34,471 over, worst 5.10. It is the code, and the frames that could be placed are width changes |
+
+- **The slow scrolling run was most likely a low-power core.** Pinned there, the same run gives a median of 3.29 ms
+  and 65 of 450 over; on performance cores 0.88 and none. The builder hadn't recorded the core. Over 13 unpinned
+  runs, none landed there, but a person's could. Limits must name the core they are measured on.
+- **Workaround 8 does nothing in the real app.** A held key still presses a button again and again: egui-winit always
+  sends `repeat: false`, and egui sets it later. The test set the flag itself, so it passed.
+- **Focus is often nowhere:** after Escape, and after a click on a header button. What is typed next is lost.
+- **When a tool connects,** one frame takes 40 ms and the next 11 to 15. Places out of view settle in 10.7 s.
+- **Workarounds, counted strictly: five faults in egui** (3, 4, 5, 7, and 8). 1 and 2 are parts we'd own anyway, and 6
+  comes from our own design. So the trigger of more than five isn't met, by one.
+- **Beside the samples,** with a tool and 200 earlier answers while one streams: egui's sample 123 to 126 ms a frame,
+  our own toolkit's 1.4 to 3.3, this module 0.73 to 0.91. One run each, measured differently, so compare loosely.
+- **Not measured:** a change while scrolled up, a real screen reader, and scrolling past answer 134 of 200.
 
 ## What was built
 
