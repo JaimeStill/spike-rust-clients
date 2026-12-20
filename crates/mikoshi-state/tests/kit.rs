@@ -64,6 +64,13 @@ fn roles() -> Vec<(Role<Word>, Means)> {
             Role::Field { submit: "submit" },
             vec![(Key::Enter, "submit")],
         ),
+        (
+            Role::Area {
+                submit: "submit",
+                urgent: "urgent",
+            },
+            vec![(Key::Enter, "submit")],
+        ),
         (choice(None), vec![(Key::Down, "one"), (Key::Right, "one")]),
         (
             choice(Some(1)),
@@ -132,13 +139,19 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
                         let is_plain = modifiers == Modifiers::NONE;
                         let own = means.iter().find(|(known, _)| *known == key);
                         let own = own.map(|(_, command)| *command).filter(|_| is_plain);
+                        let is_command = !modifiers.shift
+                            && !modifiers.alt
+                            && (modifiers.control != modifiers.meta);
+                        let is_area = matches!(role, Role::Area { .. });
+                        let is_urgent = is_area && is_command && key == Key::Enter;
+                        let own = if is_urgent { Some("urgent") } else { own };
                         let goes_on = ["one", "two", "three", "above", "last"];
                         let shift_at_most = Modifiers {
                             shift: false,
                             ..modifiers
                         } == Modifiers::NONE;
                         let takes_letters =
-                            matches!(role, Role::Field { .. } | Role::Choice { .. });
+                            is_area || matches!(role, Role::Field { .. } | Role::Choice { .. });
                         let anywhere = match key {
                             Key::Escape if is_plain => leave,
                             Key::Char('t' | 'T') if is_plain => Some("tree"),
@@ -164,7 +177,7 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
             }
         }
     }
-    assert_eq!(tried, 9 * 4 * 15 * 16 * 4);
+    assert_eq!(tried, 10 * 4 * 15 * 16 * 4);
 }
 
 #[test]

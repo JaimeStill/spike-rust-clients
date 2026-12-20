@@ -50,7 +50,10 @@ fn options() -> Result<Options, String> {
             None | Some("main" | "answer") => Screen::Answer,
             Some("contexts") => Screen::Contexts(Stock::Some),
             Some("contexts-deep") => Screen::Contexts(Stock::Deep),
-            Some("contexts-many") => Screen::Contexts(Stock::Many(5000)),
+            Some("contexts-many") => {
+                let count = number("DEMO_ROWS")?.unwrap_or(5000);
+                Screen::Contexts(Stock::Many(count as u64))
+            }
             Some("contexts-empty") => Screen::Contexts(Stock::Empty),
             Some("contexts-loading") => Screen::Contexts(Stock::Silent),
             Some("contexts-failed") => Screen::Contexts(Stock::Broken),
@@ -73,6 +76,7 @@ fn options() -> Result<Options, String> {
         measure: match env::var("BENCH").as_deref() {
             Ok("live") => Some(Measure::Live),
             Ok("scroll") => Some(Measure::Scroll),
+            Ok("tree") => Some(Measure::Tree),
             Ok("changes") => Some(Measure::Changes),
             Ok(name) => return Err(format!("nothing to measure called '{name}'")),
             Err(_) => None,

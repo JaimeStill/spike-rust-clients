@@ -359,7 +359,7 @@ where
     C: Clone,
 {
     let control = page.find(id)?;
-    let is_text = matches!(control.role, Role::Field { .. } | Role::Area);
+    let is_text = matches!(control.role, Role::Field { .. } | Role::Area { .. });
     let mut place = Place {
         role: control.role,
         leave: None,

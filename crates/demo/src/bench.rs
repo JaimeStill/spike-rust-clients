@@ -4,6 +4,7 @@
 use crate::app::App;
 use native_components::Theme;
 use native_markdown::{self as markdown, Scroll};
+use native_toolkit::router::Key;
 use native_toolkit::{Backend, Input};
 use rustix::time::{ClockId, clock_gettime};
 use std::process::Command;
@@ -26,6 +27,8 @@ pub enum Measure {
     Scroll,
     /// Changes of width, text size, and theme, while an answer arrives.
     Changes,
+    /// The focus going down the tree, a row each frame, then the root closing and opening.
+    Tree,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +50,9 @@ pub struct Bench {
     phase: Phase,
     before: Duration,
     frames: Vec<f64>,
+    /// What the thread that draws took of each, which is what a person waits for.
+    drawing: Vec<f64>,
+    thread: Duration,
     started: Instant,
     /// The kernel's count of hundredths of a second when the run began.
     ticks: u64,
@@ -69,6 +75,8 @@ impl Bench {
             phase: Phase::Waiting(Instant::now()),
             before: used(),
             frames: Vec::new(),
+            drawing: Vec::new(),
+            thread: Duration::ZERO,
             started: Instant::now(),
             ticks: 0,
             change: None,
@@ -83,6 +91,9 @@ impl Bench {
         let now = used();
         let took = (now - self.before).as_secs_f64() * 1000.0;
         self.before = now;
+        let thread = time_on(ClockId::ThreadCPUTime);
+        let drawn = (thread - self.thread).as_secs_f64() * 1000.0;
+        self.thread = thread;
         let width = input.size.0;
         let resized = (width - self.width).abs() > 0.5;
         self.width = width;
@@ -103,10 +114,12 @@ impl Bench {
             }
             Phase::Running => {
                 self.frames.push(took);
+                self.drawing.push(drawn);
                 let more = match self.measure {
                     Measure::Live => app.stream.as_ref().is_some_and(|stream| !stream.done()),
                     Measure::Scroll => self.scroll(app, backend),
                     Measure::Changes => self.change(app, resized),
+                    Measure::Tree => self.walk(app, backend),
                 };
                 if more {
                     backend.wake();
@@ -134,6 +147,27 @@ impl Bench {
         };
         app.transcript.run(markdown::Command::Scroll(way), backend);
         elapsed < Duration::from_millis(7500)
+    }
+
+    fn walk(&mut self, app: &mut App, backend: &mut dyn Backend) -> bool {
+        let elapsed = self.started.elapsed();
+        let frame = self.frames.len();
+        if elapsed < Duration::from_secs(5) {
+            app.press_in_tree(Key::Down, backend);
+        } else {
+            if !self.paging {
+                println!("closing and opening from frame {frame}");
+                app.press_in_tree(Key::Home, backend);
+                self.paging = true;
+            }
+            match frame % 60 {
+                0 => app.press_in_tree(Key::Left, backend),
+                // Where it's still open, this would go on to the first row in it.
+                30 if app.rows_in_tree() == 1 => app.press_in_tree(Key::Right, backend),
+                _ => {}
+            }
+        }
+        elapsed < Duration::from_secs(10)
     }
 
     /// Makes one change after another. Returns whether there are more to come.
@@ -214,6 +248,7 @@ impl Bench {
             ticks as f64 * 10.0 / self.frames.len() as f64
         );
         println!("over {LIMIT} ms: {}: {}", over.len(), over.join(", "));
+        println!("drawing thread: {}", self::summary(&self.drawing));
         for kind in [Change::Width, Change::Size, Change::Theme] {
             let of_kind = || self.changes.iter().filter(|(change, _)| *change == kind);
             if of_kind().next().is_none() {
@@ -260,7 +295,11 @@ fn summary(frames: &[f64]) -> String {
 
 /// The processor time this process has used, on every thread.
 fn used() -> Duration {
-    let time = clock_gettime(ClockId::ProcessCPUTime);
+    time_on(ClockId::ProcessCPUTime)
+}
+
+fn time_on(clock: ClockId) -> Duration {
+    let time = clock_gettime(clock);
     Duration::new(time.tv_sec.unsigned_abs(), time.tv_nsec as u32)
 }
 

@@ -335,7 +335,8 @@ fn each<I, C>(many: &dyn Many<I, C>) -> impl Iterator<Item = (I, Control<C>)> {
 fn untold<A: App<Id: Debug>>(app: &Watched<A>) -> Option<String> {
     let mut all = controls(&app.page());
     // A field is told of by its backend, with the text in it.
-    let is_field = |control: &Control<_>| matches!(control.role, Role::Area | Role::Field { .. });
+    let is_field =
+        |control: &Control<_>| matches!(control.role, Role::Area { .. } | Role::Field { .. });
     let fields = all.iter().filter(|(_, control)| is_field(control));
     let fields: HashSet<NodeId> = fields.map(|(id, _)| node_id(id)).collect();
     all.retain(|(_, control)| !is_field(control));

@@ -4,8 +4,9 @@ use crate::bridge;
 use crate::shaped::{self, Text, color};
 use eframe::egui::accesskit::{Node, NodeId};
 use eframe::egui::{
-    CursorIcon, Frame as Around, Id, Margin, Painter, Pos2, Rect as Box2, ScrollArea, Stroke,
-    StrokeKind, TextEdit, Theme, Ui, UiBuilder, ViewportCommand, pos2,
+    CursorIcon, Frame as Around, Id, Key, KeyboardShortcut, Margin, Modifiers, Painter, Pos2,
+    Rect as Box2, ScrollArea, Stroke, StrokeKind, TextEdit, Theme, Ui, UiBuilder, ViewportCommand,
+    pos2,
 };
 use native_toolkit::{Backend, Color, Field, Job, Laid, Point, Rect, Shape};
 use std::rc::Rc;
@@ -98,7 +99,9 @@ impl Backend for Frame<'_> {
             visuals.selection.stroke = Stroke::new(1.0, ink);
             visuals.text_cursor.stroke = Stroke::new(2.0, color(field.marks.1));
             let mut edit = if field.lines {
-                TextEdit::multiline(field.text).desired_rows(1)
+                TextEdit::multiline(field.text)
+                    .desired_rows(1)
+                    .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
             } else {
                 TextEdit::singleline(field.text)
             };

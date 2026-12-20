@@ -199,3 +199,12 @@ fn t5_a_query_says_so_and_does_not_open() {
     assert_eq!(tree.on(), "Waiting for a signature, query");
     assert_eq!(tree.rows(), ROOT);
 }
+
+#[test]
+fn the_root_closes_and_opens_by_key() {
+    let mut tree = Tree::open(Stock::Some);
+    tree.press(&[Left]);
+    assert_eq!(tree.rows(), ["root, explicit*"]);
+    tree.press(&[Right]);
+    assert_eq!(tree.rows(), ROOT);
+}

@@ -10,9 +10,9 @@ use mikoshi_state::tree::RowKey;
 use native_components::{Kind, LinkKey, Names, Theme, Transcript, Tree, button};
 use native_markdown::{self as markdown, Speaker};
 use native_toolkit::accesskit::Role as Access;
-use native_toolkit::router::{Key, Modifiers, Press, Role};
+use native_toolkit::router::{Key, Modifiers, Place, Press, Role, route};
 use native_toolkit::{
-    Backend, Control, Event, Field, Input, Page, Point, Rect, Style, Ui, node_id,
+    Backend, Control, Event, Field, Input, Many as _, Page, Point, Rect, Style, Ui, node_id,
 };
 
 const ANSWER: &str = include_str!("../../../bakeoff/fixture/answer.md");
@@ -209,6 +209,32 @@ impl App {
         }
     }
 
+    /// How many rows the tree has, for a bench.
+    pub fn rows_in_tree(&self) -> usize {
+        let rows = self
+            .side
+            .as_ref()
+            .and_then(|side| Contexts::new(&side.state));
+        rows.map_or(0, |rows| rows.count())
+    }
+
+    /// Does what a key means on the tree's row with the focus, for a bench.
+    pub fn press_in_tree(&mut self, key: Key, backend: &mut dyn Backend) {
+        let rows = self
+            .side
+            .as_ref()
+            .and_then(|side| Contexts::new(&side.state));
+        let row = rows.and_then(|rows| Some(rows.control(rows.stop()?)));
+        let place = row.map(|row| Place {
+            role: row.role,
+            leave: None,
+            hears_shortcuts: false,
+        });
+        if let Some(command) = place.and_then(|place| route(&key.into(), &place, &[])) {
+            native_toolkit::App::run(self, command, backend);
+        }
+    }
+
     /// Holds the live answer back.
     pub fn rest(&mut self) {
         if let Some(stream) = &mut self.stream {
@@ -248,7 +274,13 @@ impl App {
             }
             Id::Answer => Control::inert("Answer", Access::Region),
             Id::Nothing => Control::inert("No messages yet", Access::Label),
-            Id::Message => Control::new("Message", Role::Area),
+            Id::Message => Control::new(
+                "Message",
+                Role::Area {
+                    submit: Command::Send,
+                    urgent: Command::Send,
+                },
+            ),
             Id::Send => Control::button("Send", Command::Send),
             Id::Side => Control::inert("Contexts", Access::Navigation),
             Id::Contexts | Id::Row(_) | Id::Conversation | Id::Link(_) => {

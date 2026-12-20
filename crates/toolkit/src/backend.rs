@@ -65,7 +65,7 @@ pub struct Field<'a> {
     pub marks: (Color, Color),
     /// Whether it has the focus.
     pub focused: bool,
-    /// Whether it takes several lines, and Enter starts one.
+    /// Whether it takes several lines, and Shift with Enter starts one. Enter alone is the program's.
     pub lines: bool,
 }
 

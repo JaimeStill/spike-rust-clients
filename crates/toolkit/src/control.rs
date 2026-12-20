@@ -81,7 +81,7 @@ impl<C> Control<C> {
             Role::Link(_) => Access::Link,
             Role::Check { .. } => Access::CheckBox,
             Role::Field { .. } => Access::TextInput,
-            Role::Area => Access::MultilineTextInput,
+            Role::Area { .. } => Access::MultilineTextInput,
             Role::Choice { .. } => Access::RadioGroup,
             Role::Row { .. } => Access::TreeItem,
         });

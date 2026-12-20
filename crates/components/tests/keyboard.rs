@@ -30,7 +30,16 @@ impl App for Form {
 
     fn page(&self) -> Page<'_, Id, ()> {
         let mut page = Page::default();
-        page.add(Id::Draft, Control::new("Draft", Role::Area));
+        page.add(
+            Id::Draft,
+            Control::new(
+                "Draft",
+                Role::Area {
+                    submit: (),
+                    urgent: (),
+                },
+            ),
+        );
         page.add(Id::Send, Control::button("Send", ()));
         page
     }
@@ -160,4 +169,32 @@ fn a_drag_that_starts_on_a_link_shows_no_ring() {
         reading::key(&mut reading, Key::Tab, Modifiers::NONE);
     }
     assert!(ringed(&reading), "Tab shows where the keyboard is");
+}
+
+#[test]
+fn enter_sends_a_draft_and_shift_with_it_starts_a_line() {
+    let mut page = page();
+    let enter = |page: &mut Shown, modifiers: Modifiers| {
+        for pressed in [true, true, false] {
+            page.event(Event::Key {
+                key: Key::Enter,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            });
+            page.step();
+        }
+    };
+    page.event(Event::Text("one".to_owned()));
+    enter(&mut page, Modifiers::SHIFT);
+    page.run();
+    let draft = page.app().draft.clone();
+    assert!(draft.starts_with("one\n"), "{draft:?}");
+    assert_eq!(page.app().sent, 0);
+    for modifiers in [Modifiers::NONE, Modifiers::CTRL, Modifiers::COMMAND] {
+        enter(&mut page, modifiers);
+    }
+    assert_eq!(page.app().draft, draft, "only Shift starts a line");
+    assert_eq!(page.app().sent, 3, "once for each, however long it's held");
 }

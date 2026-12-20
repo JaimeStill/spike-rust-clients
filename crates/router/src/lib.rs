@@ -57,6 +57,11 @@ impl Modifiers {
         alt: false,
         meta: false,
     };
+
+    /// Whether Control alone is held, or Command alone, which is the same to a person on macOS.
+    fn is_command(self) -> bool {
+        !self.shift && !self.alt && self.control != self.meta
+    }
 }
 
 /// One press of a key, as the toolkit reports it.
@@ -117,8 +122,14 @@ pub enum Role<C> {
         /// What it is for.
         submit: C,
     },
-    /// Several lines of text. Every key is text, Enter included.
-    Area,
+    /// Several lines of text. Enter sends them, and every other key is text, Shift with Enter a new line among
+    /// them.
+    Area {
+        /// What it is for.
+        submit: C,
+        /// What Control or Command with Enter does.
+        urgent: C,
+    },
     /// One of a few options, such as a group of radio buttons or a list that opens. The arrows choose the
     /// one before or after. It has one place in the Tab order.
     Choice {
@@ -146,7 +157,7 @@ impl<C> Role<C> {
             Self::Button(command) | Self::Link(command) => Some(command),
             Self::Check { toggle, .. } => Some(toggle),
             Self::Row { activate, .. } => activate.as_ref(),
-            Self::Inert | Self::Field { .. } | Self::Area | Self::Choice { .. } => None,
+            Self::Inert | Self::Field { .. } | Self::Area { .. } | Self::Choice { .. } => None,
         }
     }
 
@@ -175,7 +186,10 @@ impl<C> Role<C> {
             Self::Field { submit } => Role::Field {
                 submit: change(submit),
             },
-            Self::Area => Role::Area,
+            Self::Area { submit, urgent } => Role::Area {
+                submit: change(submit),
+                urgent: change(urgent),
+            },
             Self::Choice { chosen, options } => Role::Choice {
                 chosen,
                 options: options
@@ -221,7 +235,13 @@ impl<C> Role<C> {
                 },
                 Key::Space,
             )
-            | (Self::Field { submit: command }, Key::Enter) => Some(command),
+            | (
+                Self::Field { submit: command }
+                | Self::Area {
+                    submit: command, ..
+                },
+                Key::Enter,
+            ) => Some(command),
             (Self::Row { activate, .. }, Key::Enter | Key::Space) => activate.as_ref(),
             (Self::Row { acts, .. }, key) => keyed(acts, key),
             _ => None,
@@ -229,7 +249,10 @@ impl<C> Role<C> {
     }
 
     fn takes_letters(&self) -> bool {
-        matches!(self, Self::Field { .. } | Self::Area | Self::Choice { .. })
+        matches!(
+            self,
+            Self::Field { .. } | Self::Area { .. } | Self::Choice { .. }
+        )
     }
 }
 
@@ -287,6 +310,12 @@ pub fn route<C: Clone>(press: &Press, place: &Place<C>, shortcuts: &[Shortcut<C>
     }
     if plain && let Some(act) = place.role.act(press.key) {
         return Some(act.clone());
+    }
+    if let Role::Area { urgent, .. } = &place.role
+        && press.key == Key::Enter
+        && press.modifiers.is_command()
+    {
+        return Some(urgent.clone());
     }
     if plain && press.key == Key::Escape {
         return place.leave.clone();
