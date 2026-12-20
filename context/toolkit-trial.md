@@ -283,7 +283,7 @@ same place.
 
 | Question | Answer | Broken on purpose |
 |---|---|---|
-| What is covered | `Page::cover`, which the screen fills from the state's `covers()`. Tab passes it by, nothing reaches it, and it's hidden from tools. Nothing else decides it | Tab, the press, the wheel, the hidden flag, and the order of drawing: 4 to 6 tests each |
+| What is covered | `Page::cover`, which the screen fills from the state's `covers()`. Tab passes it by, and nothing reaches it. It was hidden from tools, and [isn't any more](toolkit-layer.md#what-an-accessibility-tool-is-told-of). Nothing else decides it | Tab, the press, the wheel, the hidden flag, and the order of drawing: 4 to 6 tests each |
 | Hover that ignores what covers it | `Ui::pointer_on` asks what is on top, and `pointer_in` isn't public any more. What comes under a pointer that rests is lit | 6, and 1 for that last part |
 | A press on a dialog's empty area | Does nothing, since the ground is placed as a region without a command | 2, by the notices, which cover nothing. Under the dialog a press is stopped by the cover already |
 | A surface that isn't a control | The same | |

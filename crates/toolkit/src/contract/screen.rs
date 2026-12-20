@@ -1,7 +1,10 @@
 //! What came out on the screen, against what was asked for.
 
-use super::{Mark, Painted};
-use crate::{Color, Point, Rect, Style};
+use super::{Mark, Painted, Seen, Watched};
+use crate::toolkit::Part;
+use crate::{App, Color, Point, Rect, Style};
+use native_router::Role;
+use std::fmt::Debug;
 
 /// Something on the screen, as whatever draws it is told.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,8 +29,9 @@ pub enum Ink {
 /// Letters that look alike.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Letters {
-    /// Where each starts, on its baseline. What has no ink, such as a space, may be among them or not.
-    pub starts: Vec<Point>,
+    /// Each, and where it starts, on its baseline. What has no ink, such as a space, may be among them or not. It's
+    /// the letter that is drawn, whatever was asked for, or `None` for a shape that stands for no letter alone.
+    pub all: Vec<(Option<char>, Point)>,
     /// Their size.
     pub size: f32,
     /// Their color.
@@ -116,13 +120,16 @@ struct Wanted {
 impl Wanted {
     fn is_in(&self, letters: &Letters) -> bool {
         let looks = [letters.code, letters.strong, letters.lean];
-        let is_here = |at: &Point| {
-            (at.x - self.left).abs() < NEAR && at.y > self.line.0 && at.y < self.line.1
+        let is_here = |(letter, at): &(Option<char>, Point)| {
+            // Some fonts have other shapes for signs, by what stands beside them.
+            let is_it = letter.map_or(!self.letter.is_ascii_alphanumeric(), |it| it == self.letter);
+            let is_near = (at.x - self.left).abs() < NEAR;
+            is_it && is_near && at.y > self.line.0 && at.y < self.line.1
         };
         looks == self.looks
             && (letters.size - self.size).abs() < 0.1
             && is_like(letters.color, self.color)
-            && letters.starts.iter().any(is_here)
+            && letters.all.iter().any(is_here)
     }
 }
 
@@ -178,6 +185,81 @@ fn is_like(one: Color, other: Color) -> bool {
     let parts = |it: Color| [it.0, it.1, it.2, it.3];
     let mut both = parts(one).into_iter().zip(parts(other));
     both.all(|(one, other)| one.abs_diff(other) <= 2)
+}
+
+/// How far a text may reach out of the place of what it names.
+const SLACK: f32 = 2.0;
+
+/// A control that a person uses somewhere else than where they see it. Its name, or what of it is painted, has to
+/// lie in its place, and a field has its edge there.
+pub(super) fn apart<A: App<Id: Debug>>(app: &Watched<A>) -> Option<String> {
+    let page = app.page();
+    let is_in = |inner: &Rect, outer: &Rect| {
+        inner.left >= outer.left - SLACK
+            && inner.top >= outer.top - SLACK
+            && inner.right <= outer.right + SLACK
+            && inner.bottom <= outer.bottom + SLACK
+    };
+    let is_away = |it: &&Seen<A::Id>| {
+        let Some(control) = page.find(&it.id) else {
+            return false;
+        };
+        let name = match (&it.part, &control.role) {
+            (Part::Whole, Role::Field { .. } | Role::Area { .. }) => {
+                return !app.marks.iter().any(
+                    |mark| matches!(mark, Mark::Edge(edge, ..) if is_in(edge, &it.rect) && is_in(&it.rect, edge)),
+                );
+            }
+            (Part::Whole, Role::Inert) | (Part::Key(_), _) => return false,
+            (Part::Option(index), Role::Choice { options, .. }) => &options[*index].0,
+            _ => &control.name,
+        };
+        let mut texts = app.marks.iter().filter_map(|mark| match mark {
+            Mark::Text(text) => Some(text),
+            _ => None,
+        });
+        !texts.any(|text| named(text, name).iter().any(|own| is_in(own, &it.rect)))
+    };
+    let seen = app.drawn.iter().filter(|it| it.shown.height() > 1.0);
+    let away = seen.into_iter().find(is_away)?;
+    let (id, rect) = (&away.id, away.rect);
+    Some(format!(
+        "{id:?} is used at {rect:?}, and isn't painted there"
+    ))
+}
+
+/// Where a text says a name, or the start of one, on each line that it does.
+fn named(text: &Painted, name: &str) -> Vec<Rect> {
+    let own = text.text.trim();
+    if !own.is_empty() && name.starts_with(own) {
+        return vec![text.rect];
+    }
+    // A row says more than its name, in other words.
+    let start = own.split("  ").next().unwrap_or(own);
+    let (name, is_start) = if !start.is_empty() && name.starts_with(start) {
+        (start, true)
+    } else {
+        (name, false)
+    };
+    let mut places = Vec::new();
+    for (from, _) in text.text.match_indices(name) {
+        let range = from..from + name.len();
+        for line in &text.lines {
+            let stops = line
+                .stops
+                .iter()
+                .filter(|(at, _)| *at >= range.start && *at <= range.end);
+            let across: Vec<f32> = stops.map(|(_, x)| *x).collect();
+            if let [first, .., last] = across[..] {
+                let at = text.rect.corner();
+                places.push(Rect::new(first, line.top, last, line.bottom).moved(at.x, at.y));
+            }
+        }
+        if is_start {
+            break;
+        }
+    }
+    places
 }
 
 /// Two texts that are painted over each other, where nothing lies between them.

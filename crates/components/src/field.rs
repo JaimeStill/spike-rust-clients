@@ -38,18 +38,18 @@ fn cut<I: Clone + PartialEq + Hash>(
     ui.words(&format!("{}\u{2026}", text[..end].trim_end()), style)
 }
 
-/// Shows a control of the page as a field, and lets the person edit `text`. Its name shows above it, or with
-/// `hint`, which shows while there is no text, only to accessibility tools. Returns whether the text has changed.
+/// Shows a control of the page as a field with this text in it. What a person makes of that is the page's command.
+/// Its name shows above it, or with `hint`, which shows while there is no text, only to accessibility tools.
 pub fn field<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,
     rect: Rect,
-    (text, hint): (&mut String, Option<&str>),
-) -> bool {
+    (text, hint): (&str, Option<&str>),
+) {
     let colors = theme.colors;
     let Some(control) = ui.control(id) else {
-        return false;
+        return;
     };
     let mut place = rect;
     if hint.is_none() {
@@ -76,11 +76,11 @@ pub fn field<I: Clone + PartialEq + Hash>(
     let lines = matches!(control.role, Role::Area { .. });
     let field = Field {
         name: &control.name,
-        text,
+        text: &mut text.to_owned(),
         rect: place,
         style,
         marks: (colors.selection, colors.accent),
         lines,
     };
-    ui.edit(id, field)
+    ui.edit(id, field);
 }

@@ -12,7 +12,9 @@ use describe::Describing;
 use native_markdown::{At, Command, Conversation, Reference, Scroll, Selection, Speaker};
 use native_toolkit::accesskit::{Node, Role as Access};
 use native_toolkit::router::{Key, Modifiers, Press, Role};
-use native_toolkit::{Backend, Control, Groups, List, Many, Page, Point, Rect, Shape, Ui, node_id};
+use native_toolkit::{
+    Backend, Control, Groups, List, Many, Page, Point, Rect, Shape, Stop, Ui, node_id,
+};
 use pointer::Pointer;
 use rows::{PADDING, QUOTED, around, estimate, inset};
 use shaped::Shaped;
@@ -204,7 +206,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         keys.push((all, wrap(Command::SelectAll)));
         keys.push((Key::Escape.into(), wrap(Command::ClearSelection)));
         let whole = Control {
-            stop: true,
+            stop: Stop::Tab,
             ..Control::inert("Conversation", Access::Log)
         };
         page.open(self.names.whole.clone(), whole, keys);
@@ -334,7 +336,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
 
     /// Brings into view the link that the keyboard has just reached, and what an accessibility tool asks for.
     fn reveal(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, view: View) {
-        let wanted = ui.wanted();
+        let wanted = ui.wanted(self.name);
         let focus = ui.focus().filter(|_| ui.has_gone());
         let link = focus.and_then(|id| self.link(id)).or_else(|| {
             let is_it = |link: &Reference| Some(node_id(&self.name_of(link))) == wanted;

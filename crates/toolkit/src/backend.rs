@@ -81,9 +81,12 @@ pub struct Doing<'a> {
     /// What the pointer did to it, with the press that gave it the focus, for a backend whose field doesn't follow
     /// the pointer itself.
     pub drags: &'a [Drag],
-    /// Whether the pointer is over it and on something that lies over it, so that a field that follows the pointer
+    /// Whether something covers it, or the pointer is over it and on something that lies over it, so that a field that follows the pointer
     /// itself must not.
     pub is_under: bool,
+    /// Whether the last frame didn't show it. It starts with the caret at its end then, and keeps nothing of what
+    /// was shown under its name before.
+    pub is_new: bool,
 }
 
 /// What happened since the last frame, and how things stand.

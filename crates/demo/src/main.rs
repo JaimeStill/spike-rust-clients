@@ -7,7 +7,9 @@
 //! or a button is let go.
 //!
 //! `BENCH` measures: `live` while an answer streams, `scroll` from the first message to the last, and
-//! `changes` around each change of width, text size, and theme while an answer streams.
+//! `changes` around each change of width, text size, and theme while an answer streams. On the whole screen,
+//! which `LOOK_SCREEN=client` is, it measures `live` beside the tree, `scroll`, `tree`, `dialog`, and, in a
+//! narrow window, `drawer`. `connect` measures an accessibility tool that comes while the app runs, on either. There `DEMO_ROWS` says how many contexts there are.
 
 /// Makes a test on each backend of a function that takes one.
 #[cfg(test)]
@@ -54,7 +56,7 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let outcome = match client() {
         Ok(Some((options, window))) => {
-            native_egui::open(window, move |_| client::Client::new(options))
+            native_egui::open(window, move |adapter| client::Client::new(options, adapter))
                 .map_err(|fault| fault.to_string())
         }
         Ok(None) => show(),
@@ -79,8 +81,15 @@ fn client() -> Result<Option<(client::Options, native_egui::Options<'static>)>, 
     };
     let mut options = client::Options {
         theme: Theme::new(is_dark()?),
+        measure: measure()?,
         ..client::Options::default()
     };
+    if let Some(rows) = number("DEMO_ROWS")? {
+        options.stock = Stock::Many(rows as u64);
+    }
+    if let Some(copies) = number("BENCH_COPIES")? {
+        options.talk = Talk::Many(copies);
+    }
     match which {
         "" => {}
         "-drawer" => (options.open, options.is_wide) = (Open::Drawer, false),
@@ -138,15 +147,26 @@ fn options() -> Result<Options, String> {
         split: env::var("BENCH_SPLIT").as_deref() == Ok("1"),
         distinct: env::var("BENCH_DISTINCT").as_deref() == Ok("1"),
         hold: number("DEMO_HOLD")?,
-        measure: match env::var("BENCH").as_deref() {
-            Ok("live") => Some(Measure::Live),
-            Ok("scroll") => Some(Measure::Scroll),
-            Ok("tree") => Some(Measure::Tree),
-            Ok("changes") => Some(Measure::Changes),
-            Ok(name) => return Err(format!("nothing to measure called '{name}'")),
-            Err(_) => None,
-        },
+        measure: measure()?,
     })
+}
+
+fn measure() -> Result<Option<Measure>, String> {
+    let measure = match env::var("BENCH").as_deref() {
+        Ok("live") => Measure::Live,
+        Ok("scroll") => Measure::Scroll,
+        Ok("tree") => Measure::Tree,
+        Ok("changes") => Measure::Changes,
+        Ok("dialog") => Measure::Dialog,
+        Ok("drawer") => Measure::Drawer,
+        Ok("connect") => Measure::Connect,
+        Ok(name) => return Err(format!("nothing to measure called '{name}'")),
+        Err(_) => return Ok(None),
+    };
+    if !bench::CAN_MEASURE {
+        return Err("this system has no clock that says what a program used".to_owned());
+    }
+    Ok(Some(measure))
 }
 
 fn is_dark() -> Result<bool, String> {

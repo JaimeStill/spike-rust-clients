@@ -3,8 +3,8 @@
 
 use super::{Driver, Heard, LINES, Open, Seen, controls, focus, settle, start};
 use crate::toolkit::Part;
-use crate::{App, Point, ROOT, Wheel, node_id};
-use accesskit::NodeId;
+use crate::{App, Point, ROOT, Stop, Wheel, node_id};
+use accesskit::{Action, NodeId, Role as Access};
 use native_router::{Key, Modifiers, Role};
 use std::collections::HashSet;
 use std::fmt::Debug;
@@ -52,7 +52,7 @@ where
         // Tab stops at each, so a person gets there with the keyboard alone.
         let is_row = matches!(control.role, Role::Row { .. });
         assert!(
-            control.stop || is_row || page.covers(&it.id),
+            control.stop == Stop::Tab || is_row || page.covers(&it.id),
             "keys: no Tab stops at {:?}",
             it.id
         );
@@ -99,7 +99,8 @@ fn page_refuses<A: App>(window: &impl Driver<A>, id: &A::Id) -> bool {
 
 /// Nothing that a person does reaches what is covered, or goes through something that does nothing, such as a
 /// dialog's ground: not a click, a tap, a drag, the wheel, or the pointer that only passes. Nothing covered is drawn
-/// over what covers it, and an accessibility tool is shown all the rest, and none of it.
+/// over what covers it. An accessibility tool is told of all of it, has the focus in a dialog that says it's modal, and
+/// can't do anything with what is covered.
 pub fn nothing_reaches_what_is_covered<D, A>(open: &Open<'_, A>)
 where
     D: Driver<A>,
@@ -120,24 +121,28 @@ where
     }
     let shown = window.told(shown);
     for (id, _) in controls(&page) {
-        let (is_shown, is_covered) = (shown.contains(&node_id(&id)), page.covers(&id));
         // A row that isn't in view may be told of later.
-        assert!(
-            !(is_shown && is_covered),
-            "cover: a tool is shown {id:?}, which is covered"
-        );
         let is_drawn = app.drawn.iter().any(|it| it.id == id);
         assert!(
-            is_shown || is_covered || !is_drawn,
+            shown.contains(&node_id(&id)) || !is_drawn,
             "cover: a tool isn't shown {id:?}"
         );
     }
+    let covered: Vec<A::Id> = controls(&page)
+        .into_iter()
+        .filter_map(|(id, _)| page.covers(&id).then_some(id))
+        .collect();
+    let is_modal = covered.is_empty() || window.told(is_in_modal);
+    assert!(
+        is_modal,
+        "cover: a tool isn't told that the focus is in a modal dialog"
+    );
     let mut places: Vec<Point> = Vec::new();
-    let covered = app
+    let beneath = app
         .drawn
         .iter()
         .filter(|it| is_covered(it) && it.shown.width() > 1.0);
-    places.extend(covered.take(40).map(|it| it.shown.center()));
+    places.extend(beneath.take(40).map(|it| it.shown.center()));
     for part in 0..ACROSS * DOWN {
         let (column, row) = (f32::from(part % ACROSS), f32::from(part / ACROSS));
         let (wide, high) = (
@@ -147,6 +152,46 @@ where
         places.push(Point::new((column + 0.5) * wide, (row + 0.5) * high));
     }
     drop(page);
+    let actions = [
+        Action::Click,
+        Action::Focus,
+        Action::Expand,
+        Action::Collapse,
+        Action::ScrollIntoView,
+    ];
+    for id in covered.iter().take(40) {
+        let before = (focus(&window, "it opened"), window.app().ran);
+        for action in actions {
+            window.ask(action, node_id(id));
+            settle(&mut window);
+        }
+        let after = (focus(&window, "a tool asked"), window.app().ran);
+        assert!(
+            before == after,
+            "cover: a tool can do something with {id:?}, which is covered"
+        );
+    }
+    // What is in a list may be no control, such as a text.
+    let beneath: Vec<NodeId> = window.told(|heard| {
+        let nodes = heard.nodes.iter();
+        let mut modal = nodes.filter(|(_, node)| node.role() == Access::Dialog && node.is_modal());
+        let over = modal.next().map(|(id, _)| within(heard, *id));
+        let all = within(heard, ROOT).into_iter();
+        over.map_or(Vec::new(), |over| {
+            all.filter(|id| *id != ROOT && !over.contains(id)).collect()
+        })
+    });
+    window.rest();
+    let before = window.screen();
+    for node in &beneath {
+        window.ask(Action::ScrollIntoView, *node);
+    }
+    window.frame();
+    window.rest();
+    assert!(
+        window.screen() == before,
+        "cover: a tool can scroll what is covered"
+    );
     for at in places {
         through::<D, A>(&mut window, at);
     }
@@ -163,7 +208,8 @@ where
         Some(hit) => {
             let page = window.app().page();
             let control = page.find(&hit.id);
-            let is_ground = control.is_some_and(|it| !it.stop && matches!(it.role, Role::Inert));
+            let is_ground =
+                control.is_some_and(|it| it.stop != Stop::Tab && matches!(it.role, Role::Inert));
             (is_ground, page.covers(&hit.id))
         }
     };
@@ -233,10 +279,25 @@ where
     }
 }
 
+/// Whether the focus is in a dialog that keeps a tool in it.
+fn is_in_modal(heard: &Heard) -> bool {
+    let Some(focus) = heard.focus else {
+        return false;
+    };
+    heard.nodes.iter().any(|(id, node)| {
+        let is_modal = node.role() == Access::Dialog && node.is_modal();
+        is_modal && within(heard, *id).contains(&focus)
+    })
+}
+
 /// Every node that a tool shows a person.
 fn shown(heard: &Heard) -> HashSet<NodeId> {
+    within(heard, ROOT)
+}
+
+fn within(heard: &Heard, top: NodeId) -> HashSet<NodeId> {
     let mut shown = HashSet::new();
-    let mut left = vec![ROOT];
+    let mut left = vec![top];
     while let Some(id) = left.pop() {
         if let Some(node) = heard.nodes.get(&id).filter(|node| !node.is_hidden()) {
             shown.insert(id);
@@ -290,9 +351,12 @@ where
             window
         });
         // What is no drag is a click where the button went up.
+        let (lost, heard) = (lost.screen(), heard.screen());
+        let mut both = lost.iter().zip(&heard);
+        let other = both.find(|(lost, heard)| lost != heard);
         assert!(
-            !is_drag || lost.screen() == heard.screen(),
-            "lost: a drag on {id:?} goes on after the window went away"
+            !is_drag || lost == heard,
+            "lost: a drag on {id:?} goes on after the window went away, at first {other:?}"
         );
         let mut window = start::<D, A>(open);
         window.point(at);

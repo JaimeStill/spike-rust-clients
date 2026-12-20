@@ -1,11 +1,13 @@
 //! What a person does in the dialog and the drawer, from the first key to the last.
 
 use crate::client::{Client, Id, Open, Options, Region};
-use mikoshi_state::command::Task;
-use mikoshi_state::focus::{InDialog, InHeader, InPane};
+use crate::session::Talk;
+use mikoshi_state::command::{Field, Task};
+use mikoshi_state::focus::{InDialog, InHeader, InPane, InView};
+use mikoshi_state::location::Location;
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::router::{Key, Modifiers};
-use native_toolkit::{Point, Rect, Wheel};
+use native_toolkit::{App as _, Point, Rect, Wheel};
 
 on_each_backend!(
     a_context_is_made_by_keys_and_by_clicks,
@@ -14,6 +16,15 @@ on_each_backend!(
     the_drawer_opens_and_closes_and_gives_the_focus_back,
     a_sheet_takes_what_is_done_on_it_from_the_conversation_below,
     what_comes_under_a_pointer_that_rests_is_lit,
+    what_cant_be_done_says_why_until_something_can,
+    a_session_that_takes_no_message_shows,
+    an_answer_that_grows_keeps_what_is_selected,
+    a_second_click_is_not_for_what_the_first_put_there,
+    tab_passes_by_headings_and_what_has_no_room,
+    the_notices_leave_the_focus_where_it_was,
+    a_name_is_written_at_its_end_whatever_was_written_before,
+    what_a_dialog_covers_is_told_of_as_it_was,
+    the_key_that_goes_to_the_search_is_not_typed_there,
 );
 
 const CREATE: Id = Id::Pane(InPane::Begin(Task::CreateContext));
@@ -25,7 +36,7 @@ fn open<D: Driver<Client>>(size: (f32, f32), open: Open) -> D {
         is_wide: size.0 > 768.0,
         ..Options::default()
     };
-    let mut window = D::open(size, Watched::new(Client::new(options)));
+    let mut window = D::open(size, Watched::new(Client::new(options, "none")));
     window.rest();
     window
 }
@@ -47,6 +58,19 @@ fn press<D: Driver<Client>>(window: &mut D, key: Key) {
     window.rest();
 }
 
+/// Presses Tab until the focus is on a control.
+fn tab_to<D: Driver<Client>>(window: &mut D, id: &Id) {
+    let most = window.app().page().stops();
+    for _ in 0..=most {
+        if window.app().focus() == Some(id) {
+            return;
+        }
+        window.tab(false);
+        window.frame();
+    }
+    panic!("Tab never comes to {id:?}");
+}
+
 fn says<D: Driver<Client>>(window: &D, words: &str) -> bool {
     let mut marks = window.app().marks().iter();
     marks.any(|mark| matches!(mark, Mark::Text(text) if text.text.contains(words)))
@@ -56,10 +80,7 @@ fn a_context_is_made_by_keys_and_by_clicks<D: Driver<Client>>() {
     let [by_keys, by_clicks] = [true, false].map(|is_by_keys| {
         let mut window = open::<D>((1280.0, 720.0), Open::Nothing);
         if is_by_keys {
-            while window.app().focus() != Some(&CREATE) {
-                window.tab(false);
-                window.frame();
-            }
+            tab_to(&mut window, &CREATE);
             press(&mut window, Key::Enter);
         } else {
             click(&mut window, &CREATE);
@@ -180,13 +201,213 @@ fn what_comes_under_a_pointer_that_rests_is_lit<D: Driver<Client>>() {
         });
         fills.collect()
     };
-    while window.app().focus() != Some(&CREATE) {
-        window.tab(false);
-        window.frame();
-    }
+    tab_to(&mut window, &CREATE);
     window.key(Key::Enter, Modifiers::NONE, true);
     window.frame();
     window.rest();
     let lit = window.app().app.theme.colors.hover;
     assert_eq!(fills(&window).last(), Some(&lit), "the pointer is on it");
+}
+
+fn what_cant_be_done_says_why_until_something_can<D: Driver<Client>>() {
+    let mut window = open::<D>((390.0, 720.0), Open::Nothing);
+    tab_to(&mut window, &Id::Header(InHeader::Contexts));
+    let alert = Id::Region(Region::Refusal);
+    assert!(place(&window, &alert).is_none());
+    // Uploads come later, and no button for them shows here.
+    press(&mut window, Key::Char('u'));
+    assert!(says(&window, "doesn't have that yet"));
+    assert!(place(&window, &alert).is_some());
+    press(&mut window, Key::Char('n'));
+    assert!(
+        !says(&window, "doesn't have that yet"),
+        "the notices opened"
+    );
+}
+
+fn a_session_that_takes_no_message_shows<D: Driver<Client>>() {
+    for (talk, words) in [
+        (Talk::Silent, "Loading"),
+        (Talk::Broken, "can't be reached"),
+    ] {
+        let options = Options {
+            talk,
+            ..Options::default()
+        };
+        let mut client = Client::new(options, "none");
+        // Away from the session, there is nothing to write in.
+        let elsewhere = talk == Talk::Broken;
+        assert!(says(&shown::<D>(client), words), "{talk:?}");
+        client = Client::new(options, "none");
+        if elsewhere {
+            let home = mikoshi_state::command::Command::Open(Location::HOME);
+            assert_eq!(client.state.run(home), Ok(()));
+            let window = shown::<D>(client);
+            assert!(says(&window, "shows only sessions"));
+            assert!(place(&window, &Id::View(InView::Message)).is_none());
+        }
+    }
+}
+
+fn shown<D: Driver<Client>>(client: Client) -> D {
+    let mut window = D::open((1280.0, 720.0), Watched::new(client));
+    window.rest();
+    window
+}
+
+fn an_answer_that_grows_keeps_what_is_selected<D: Driver<Client>>() {
+    let mut window = shown::<D>(Client::new(Options::default(), "none"));
+    let Some(at) = place(&window, &Id::Region(Region::Conversation)) else {
+        panic!("the conversation isn't in view");
+    };
+    let from = Point::new(at.left + 60.0, at.center().y);
+    window.drag(from, from.moved(200.0, 60.0));
+    window.rest();
+    let before = window.app().app.transcript.selected();
+    let messages = |window: &D| window.app().app.transcript.conversation().messages().len();
+    let count = messages(&window);
+    assert!(before.is_some());
+    for _ in 0..4 {
+        assert!(window.app_mut().app.answer_on());
+        window.frame();
+    }
+    window.rest();
+    assert_eq!(window.app().app.transcript.selected(), before);
+    assert_eq!(
+        messages(&window),
+        count + 2,
+        "what was sent, and its answer"
+    );
+}
+
+fn a_second_click_is_not_for_what_the_first_put_there<D: Driver<Client>>() {
+    let mut window = open::<D>((1280.0, 720.0), Open::Nothing);
+    let (message, send, stop) = (
+        Id::View(InView::Message),
+        Id::View(InView::Send),
+        Id::View(InView::Stop),
+    );
+    click(&mut window, &message);
+    window.text("And now?");
+    window.frame();
+    window.rest();
+    let Some(at) = place(&window, &send).map(|rect| rect.center()) else {
+        panic!("there is nothing to send it with");
+    };
+    for _ in 0..2 {
+        window.click(at);
+    }
+    let is_there = |window: &D| place(window, &stop).is_some_and(|rect| rect.contains(at));
+    assert!(
+        is_there(&window),
+        "Stop isn't where Send was, or it stopped"
+    );
+    // Later it's another click.
+    for _ in 0..30 {
+        window.frame();
+    }
+    window.click(at);
+    window.rest();
+    assert!(!is_there(&window), "it didn't stop");
+}
+
+fn tab_passes_by_headings_and_what_has_no_room<D: Driver<Client>>() {
+    let mut client = Client::new(
+        Options {
+            is_wide: false,
+            ..Options::default()
+        },
+        "none",
+    );
+    client.theme.text = native_components::Theme::LARGEST;
+    let mut window = D::open((320.0, 720.0), Watched::new(client));
+    window.rest();
+    let whole = Id::Region(Region::Conversation);
+    assert!(place(&window, &whole).is_none(), "there is room for it");
+    let mut seen: Vec<Id> = Vec::new();
+    loop {
+        window.tab(false);
+        window.frame();
+        window.rest();
+        let Some(focus) = window.app().focus().cloned() else {
+            panic!("the focus is nowhere");
+        };
+        assert!(place(&window, &focus).is_some(), "{focus:?} isn't in view");
+        assert_ne!(focus, Id::View(InView::Top), "it's a heading");
+        if seen.first() == Some(&focus) {
+            break;
+        }
+        assert!(!seen.contains(&focus), "Tab comes to {focus:?} twice");
+        seen.push(focus);
+    }
+    assert!(seen.contains(&Id::View(InView::Message)), "{seen:?}");
+}
+
+fn the_notices_leave_the_focus_where_it_was<D: Driver<Client>>() {
+    let mut window = open::<D>((1280.0, 720.0), Open::Nothing);
+    let whole = Id::Region(Region::Conversation);
+    tab_to(&mut window, &whole);
+    let notices = Id::Region(Region::Notices);
+    for is_open in [true, false] {
+        press(&mut window, Key::Char('n'));
+        assert_eq!(place(&window, &notices).is_some(), is_open);
+        assert_eq!(window.app().focus(), Some(&whole));
+    }
+}
+
+fn a_name_is_written_at_its_end_whatever_was_written_before<D: Driver<Client>>() {
+    let mut window = open::<D>((1280.0, 720.0), Open::Dialog);
+    window.text("Harbors");
+    window.frame();
+    press(&mut window, Key::Home);
+    press(&mut window, Key::Escape);
+    let rename = mikoshi_state::command::Command::Begin(Task::RenameContext);
+    assert_eq!(window.app_mut().app.state.run(rename), Ok(()));
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().focus(), Some(&NAME));
+    let name = |window: &D| {
+        let dialog = window.app().app.state.dialog();
+        dialog.and_then(|dialog| dialog.text(Field::Name).map(str::to_owned))
+    };
+    let before = name(&window);
+    window.text("X");
+    window.frame();
+    window.rest();
+    assert_eq!(name(&window), before.map(|name| name + "X"));
+}
+
+/// The Linux adapter tells of every node that is hidden or shown again, each with several messages, which took
+/// 39 ms with 200 answers.
+fn what_a_dialog_covers_is_told_of_as_it_was<D: Driver<Client>>() {
+    let options = Options {
+        talk: Talk::Many(12),
+        ..Options::default()
+    };
+    let mut window = shown::<D>(Client::new(options, "none"));
+    let told = |window: &D| window.told(|heard| heard.nodes.clone());
+    let before = told(&window);
+    click(&mut window, &CREATE);
+    let after = told(&window);
+    let is_other = |id| {
+        before
+            .get(id)
+            .is_some_and(|node| after.get(id) != Some(node))
+    };
+    let others = before.keys().filter(|id| is_other(id)).count();
+    // The window, which has a dialog in it now, and little more.
+    assert!(others < 5, "{others} of {} are told anew", before.len());
+}
+
+fn the_key_that_goes_to_the_search_is_not_typed_there<D: Driver<Client>>() {
+    let mut window = open::<D>((1280.0, 720.0), Open::Nothing);
+    click(&mut window, &CREATE);
+    press(&mut window, Key::Escape);
+    press(&mut window, Key::Char('/'));
+    let search = Id::Header(InHeader::Search);
+    assert_eq!(window.app().focus(), Some(&search));
+    let text = |window: &D| window.app().app.state.query().to_owned();
+    assert_eq!(text(&window), "");
+    press(&mut window, Key::Char('/'));
+    assert_eq!(text(&window), "/", "the next one is for the field");
 }

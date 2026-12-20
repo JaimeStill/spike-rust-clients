@@ -13,12 +13,19 @@ use reading::Window;
 
 on_each_backend!(
     a_held_key_presses_a_button_once,
-    typing_goes_on_after_escape_and_after_a_button_is_clicked,
+    typing_goes_on_after_escape_and_a_click_takes_the_focus,
     escape_on_a_button_leaves_the_focus_there,
     a_drag_that_starts_on_a_link_shows_no_ring,
     enter_sends_a_draft_and_shift_with_it_starts_a_line,
     the_click_that_goes_to_a_field_puts_the_caret_there,
 );
+
+/// What a person can do in the form.
+#[derive(Clone, Debug, PartialEq)]
+enum Act {
+    Write(String),
+    Send,
+}
 
 #[derive(Default)]
 struct Form {
@@ -34,26 +41,30 @@ enum Id {
 
 impl App for Form {
     type Id = Id;
-    type Command = ();
+    type Command = Act;
 
-    fn page(&self) -> Page<'_, Id, ()> {
+    fn page(&self) -> Page<'_, Id, Act> {
         let mut page = Page::default();
         page.add(
             Id::Draft,
             Control::new(
                 "Draft",
                 Role::Area {
-                    submit: (),
-                    urgent: (),
+                    submit: Act::Send,
+                    urgent: Act::Send,
                 },
             ),
         );
-        page.add(Id::Send, Control::button("Send", ()));
+        page.add(Id::Send, Control::button("Send", Act::Send));
+        page.write = Some(|_, text| Some(Act::Write(text)));
         page
     }
 
-    fn run(&mut self, (): (), _backend: &mut dyn Backend) {
-        self.sent += 1;
+    fn run(&mut self, act: Act, _backend: &mut dyn Backend) {
+        match act {
+            Act::Write(text) => self.draft = text,
+            Act::Send => self.sent += 1,
+        }
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
@@ -62,7 +73,7 @@ impl App for Form {
         button(ui, &theme, Kind::Plain, &Id::Send, at);
         let field = Field {
             name: "Draft",
-            text: &mut self.draft,
+            text: &mut self.draft.clone(),
             rect: Rect::new(20.0, 80.0, 300.0, 140.0),
             style: theme.words(theme.colors.text),
             marks: (theme.colors.selection, theme.colors.accent),
@@ -97,7 +108,7 @@ fn a_held_key_presses_a_button_once<D: Driver<Form>>() {
     }
 }
 
-fn typing_goes_on_after_escape_and_after_a_button_is_clicked<D: Driver<Form>>() {
+fn typing_goes_on_after_escape_and_a_click_takes_the_focus<D: Driver<Form>>() {
     let mut page: D = page();
     page.text("one");
     page.frame();
@@ -108,10 +119,13 @@ fn typing_goes_on_after_escape_and_after_a_button_is_clicked<D: Driver<Form>>() 
     let button = places.find(|(id, ..)| **id == Id::Send).unwrap().1;
     drop(places);
     page.click(button.center());
+    assert_eq!(form(&page).sent, 1);
+    assert_eq!(page.app().focus(), Some(&Id::Send));
     page.text(" three");
     page.frame();
-    assert_eq!(form(&page).sent, 1);
-    assert_eq!(form(&page).draft, "one two three");
+    assert_eq!(form(&page).draft, "one two");
+    page.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(form(&page).sent, 2, "the button has the focus");
 }
 
 fn escape_on_a_button_leaves_the_focus_there<D: Driver<Form>>() {
@@ -191,4 +205,20 @@ fn the_click_that_goes_to_a_field_puts_the_caret_there<D: Driver<Form>>() {
     page.text(" out");
     page.frame();
     assert_eq!(form(&page).draft, "in one two out");
+}
+
+/// A page that names a control twice is wrong, and the contract says so. A person isn't caught by it all the same.
+#[test]
+fn tab_goes_past_a_control_that_was_added_twice() {
+    let mut page: Page<'_, char, ()> = Page::default();
+    for id in ['a', 'b', 'a', 'c'] {
+        page.add(id, Control::button("One", ()));
+    }
+    for (back, way) in [(false, "abca"), (true, "acba")] {
+        let mut at = 'a';
+        for next in way.chars().skip(1) {
+            at = page.next(&at, back).unwrap();
+            assert_eq!(at, next, "back: {back}");
+        }
+    }
 }

@@ -285,11 +285,11 @@ impl State {
 
 /// Commands.
 impl State {
-    /// Whether `command` can be run now, and why not. Every control and every way of giving a command asks
-    /// here.
+    /// Whether `command` can be run now, and why not. Every way of giving a command asks here, and nothing runs
+    /// that it refuses.
     ///
     /// While a dialog or the drawer is open, what it covers is out of reach for a palette and a script too:
-    /// they get [`Refusal::Covered`], as the covered controls do. So the answer doesn't depend on who asks, and
+    /// they get [`Refusal::Covered`], as a key or a click on a covered control does. So the answer doesn't depend on who asks, and
     /// nobody's half-filled dialog is closed or overtaken by a command that never mentions it. Whoever means to
     /// leave it sends [`Command::Close`] first.
     ///
@@ -300,6 +300,11 @@ impl State {
         if !self.reaches(command) {
             return Err(Refusal::Covered);
         }
+        self.check_uncovered(command)
+    }
+
+    /// The same, as if nothing were open over what it acts on, which is what a control offers.
+    pub(crate) fn check_uncovered(&self, command: &Command) -> Result<(), Refusal> {
         match command {
             Command::Open(_)
             | Command::Reload

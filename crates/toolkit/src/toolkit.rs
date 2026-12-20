@@ -117,6 +117,10 @@ pub struct Toolkit<I> {
     pub(crate) drags: Vec<(I, Drag)>,
     /// When and where the pointer last went down, and how often in a row.
     last: Option<(f64, Point, u32)>,
+    /// What the first of those was on.
+    first: Option<I>,
+    /// The letter of the key that is down, where that was a command.
+    spent: Option<char>,
     /// The lists that a press or a turn of the wheel at the pointer is for, or `None` where nothing is drawn.
     pub(crate) reached: Option<Vec<&'static str>>,
     pub(crate) pointer: Option<Point>,
@@ -125,6 +129,8 @@ pub struct Toolkit<I> {
     pub(crate) under: Option<Reach<I>>,
     /// The lists that are covered.
     pub(crate) covered: Vec<&'static str>,
+    /// The lists that the last frame had no room for.
+    pub(crate) cramped: Vec<&'static str>,
     pub(crate) budget: Budget,
     /// The frame's number, and how often a tool had asked for everything by the last.
     pub(crate) frame: u64,
@@ -134,14 +140,19 @@ pub struct Toolkit<I> {
     pub(crate) nodes: Vec<(NodeId, Node)>,
     pub(crate) lists: HashSet<&'static str>,
     pub(crate) fields: HashSet<NodeId>,
+    /// The fields of the last frame.
+    pub(crate) known: HashSet<NodeId>,
+    /// What the frame's fields say now, where a person has changed it.
+    pub(crate) edits: Vec<(I, String)>,
     /// What an accessibility tool asked of nodes that aren't controls.
     pub(crate) asked: Vec<(Action, NodeId)>,
     /// What happened after something was typed, and waits until the field has it.
     later: Vec<Event>,
     /// Which of the frame's events the control with the focus got while it had it.
     pub(crate) own: usize,
-    /// The page's controls in this frame, but for those in lists, without their commands.
-    pub(crate) controls: Vec<(I, Control<()>)>,
+    /// The page's controls in this frame, but for those in lists, without their commands, and whether something
+    /// covers them.
+    pub(crate) controls: Vec<(I, Control<()>, bool)>,
 }
 
 impl<I> Default for Toolkit<I> {
@@ -157,10 +168,13 @@ impl<I> Default for Toolkit<I> {
             held: None,
             drags: Vec::new(),
             last: None,
+            first: None,
+            spent: None,
             reached: None,
             pointer: None,
             under: None,
             covered: Vec::new(),
+            cramped: Vec::new(),
             budget: Budget::default(),
             frame: 0,
             listener: None,
@@ -168,6 +182,8 @@ impl<I> Default for Toolkit<I> {
             nodes: Vec::new(),
             lists: HashSet::new(),
             fields: HashSet::new(),
+            known: HashSet::new(),
+            edits: Vec::new(),
             asked: Vec::new(),
             later: Vec::new(),
             own: 0,
@@ -212,12 +228,17 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.keep_focus(app);
         self.own = 0;
         let mut is_typed = false;
+        let mut dropped = Vec::new();
         // Each event finds the program as the one before left it.
         for (index, event) in input.events.iter().enumerate() {
             if is_typed && ends_typing(event) {
                 self.later = input.events.split_off(index);
                 backend.wake();
                 break;
+            }
+            if self.is_spent(event) {
+                dropped.push(index);
+                continue;
             }
             let before = self.focus.clone();
             self.is_by_keyboard = match event {
@@ -235,7 +256,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             drop(page);
             match outcome {
                 Outcome::Nothing => continue,
-                Outcome::Command(command) => app.run(command, backend),
+                Outcome::Command(command) => {
+                    self.spent = letter(event).or(self.spent);
+                    app.run(command, backend);
+                }
                 Outcome::Focus(id, by_keyboard) => {
                     app.focus_is(&id);
                     self.go(id, by_keyboard);
@@ -245,6 +269,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             if self.focus != before {
                 self.own = index + 1;
             }
+        }
+        for index in dropped.into_iter().rev() {
+            input.events.remove(index);
+            self.own -= usize::from(index < self.own);
         }
         if !input.held && self.later.is_empty() {
             // It ended where we weren't told.
@@ -262,9 +290,18 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         drop(page);
         self.drawn.clear();
+        self.cramped.clear();
         let before = self.focus.clone();
         app.show(&mut Ui::new(self, &input, backend));
         self.has_gone = false;
+        for (id, text) in std::mem::take(&mut self.edits) {
+            let write = app.page().write;
+            if let Some(command) = write.and_then(|write| write(&id, text)) {
+                app.run(command, backend);
+            }
+            // Others may look otherwise for it, and so does the field where the text wasn't taken.
+            backend.wake();
+        }
         if self.focus != before
             && let Some(focus) = &self.focus
         {
@@ -276,6 +313,48 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             backend.wake();
         }
         self.tell(&page, &input, backend);
+    }
+
+    /// Whether an event is what a key types that has just been a command. The command may have moved the focus to a
+    /// field, and the letter isn't for that, however long the key is held.
+    fn is_spent(&mut self, event: &Event) -> bool {
+        match event {
+            Event::Text(text) => {
+                let mut letters = text.chars();
+                self.spent.is_some() && letters.next() == self.spent && letters.next().is_none()
+            }
+            // A backend's own key says nothing of what it types.
+            Event::Own(_) => false,
+            Event::Key(press) if press.repeated => false,
+            _ => {
+                self.spent = None;
+                false
+            }
+        }
+    }
+
+    /// Whether there is room on the screen for a control. What is only scrolled out of view has some.
+    fn has_room<C: Clone>(&self, page: &Page<'_, I, C>, id: &I) -> bool {
+        let (_, lists) = page.reach(id);
+        if lists.is_empty() {
+            let mut own = self.drawn.iter().filter(|it| it.id == *id).peekable();
+            let shows = |it: &Drawn<I>| it.shown.width() >= 1.0 && it.shown.height() >= 1.0;
+            own.peek().is_none() || own.any(shows)
+        } else {
+            !lists.iter().any(|list| self.cramped.contains(list))
+        }
+    }
+
+    /// Where Tab goes from a control: to the next for which there is room.
+    fn next<C: Clone>(&self, page: &Page<'_, I, C>, from: &I, back: bool) -> Option<I> {
+        let mut next = page.next(from, back)?;
+        for _ in 0..page.stops() {
+            if self.has_room(page, &next) {
+                return Some(next);
+            }
+            next = page.next(&next, back)?;
+        }
+        None
     }
 
     /// What the pointer reaches of what was drawn last.
@@ -334,7 +413,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             }
             Event::Tab { back } => {
                 let id = self.focus.as_ref();
-                let next = id.and_then(|id| page.next(id, back));
+                let next = id.and_then(|id| self.next(page, id, back));
                 next.map(|id| Outcome::Focus(id, true))
             }
             Event::Moved(at) => {
@@ -399,17 +478,23 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         // The one before ended where we weren't told.
         self.let_go(None);
         self.pressed = None;
-        let count = match self.last {
-            Some((then, before, count)) if now - then <= AGAIN.0 && away(at, before) <= AGAIN.1 => {
-                count % 3 + 1
-            }
-            _ => 1,
-        };
+        let last = self
+            .last
+            .filter(|(then, before, _)| now - then <= AGAIN.0 && away(at, *before) <= AGAIN.1);
+        let count = last.map_or(1, |(.., count)| count % 3 + 1);
         self.last = Some((now, at, count));
         let (around, lists) = self.reach(page).unzip();
         self.reached = lists;
         let hit = self.hit(at).filter(|hit| !page.covers(&hit.id));
-        let (id, part) = hit.map(|hit| (hit.id.clone(), hit.part))?;
+        let hit = hit.map(|hit| (hit.id.clone(), hit.part));
+        let on = hit.as_ref().map(|(id, _)| id);
+        if last.is_none() {
+            self.first = on.cloned();
+        } else if self.first.as_ref() != on {
+            // The click before has put something else here, for which this one wasn't meant.
+            return None;
+        }
+        let (id, part) = hit?;
         let mut drawn = self.drawn.iter().rev().filter(|it| it.drags && !is_finger);
         let around = around.unwrap_or_default();
         let drags = drawn.find(|it| it.shown.contains(at) && around.contains(&it.id));
@@ -494,6 +579,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let mut nodes = std::mem::take(&mut self.nodes);
         let lists = std::mem::take(&mut self.lists);
         let fields = std::mem::take(&mut self.fields);
+        self.known.clone_from(&fields);
         let Some(is_new) = is_new else {
             return;
         };
@@ -501,13 +587,6 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             self.told.clear();
         }
         let mut open = vec![(ROOT, Node::new(Access::Window), Vec::new())];
-        let node_of = |id: &I, control: &Control<C>, is_covered: bool| {
-            let mut node = node_of(&self.drawn, id, control);
-            if is_covered {
-                node.set_hidden();
-            }
-            node
-        };
         let mut there = HashSet::new();
         let mut add = |id, node| {
             there.insert(id);
@@ -522,13 +601,14 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 break;
             };
             match told {
-                Told::Open(id, control, is_covered) => {
+                Told::Open(id, control) => {
                     around.push(node_id(id));
-                    open.push((node_id(id), node_of(id, control, is_covered), Vec::new()));
+                    let node = node_of(&self.drawn, id, control);
+                    open.push((node_id(id), node, Vec::new()));
                 }
-                Told::One(id, control, is_covered) => {
+                Told::One(id, control) => {
                     around.push(node_id(id));
-                    let mut node = node_of(id, control, is_covered);
+                    let mut node = node_of(&self.drawn, id, control);
                     for (option, told) in options(&self.drawn, id, control) {
                         node.push_child(option);
                         add(option, told);
@@ -568,6 +648,21 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.told.retain(|id, _| there.contains(id));
         let focus = focus.or(self.focus.as_ref().map(node_id)).unwrap_or(ROOT);
         backend.tell(nodes, focus);
+    }
+}
+
+/// The letter that a key types.
+fn letter(event: &Event) -> Option<char> {
+    match event {
+        Event::Key(Press {
+            key: Key::Char(letter),
+            modifiers,
+            ..
+        }) if !modifiers.control && !modifiers.alt && !modifiers.meta => Some(*letter),
+        Event::Key(Press {
+            key: Key::Space, ..
+        }) => Some(' '),
+        _ => None,
     }
 }
 

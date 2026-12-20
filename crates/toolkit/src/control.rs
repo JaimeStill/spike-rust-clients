@@ -15,12 +15,23 @@ pub struct Control<C> {
     pub role: Role<C>,
     /// Why it can't be used now.
     pub refused: Option<String>,
-    /// Whether Tab stops at it.
-    pub stop: bool,
+    /// What can take the focus there.
+    pub stop: Stop,
     /// What it is to an accessibility tool, where `role` doesn't say.
     pub access: Option<Access>,
     /// Its place, where it's a row of a tree.
     pub branch: Option<Branch>,
+}
+
+/// What can take the focus to a control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// Tab, a click, and the program.
+    Tab,
+    /// The program alone, as to a heading where reading starts. Tab goes on from there.
+    Program,
+    /// Nothing.
+    Never,
 }
 
 /// Where a row stands in its tree.
@@ -45,7 +56,7 @@ impl<C> Control<C> {
             name: name.into(),
             role,
             refused: None,
-            stop: true,
+            stop: Stop::Tab,
             access: None,
             branch: None,
         }
@@ -59,19 +70,15 @@ impl<C> Control<C> {
     /// Something to read, or a region around others, which Tab passes by.
     pub fn inert(name: impl Into<String>, access: Access) -> Self {
         Self {
-            stop: false,
+            stop: Stop::Never,
             access: Some(access),
             ..Self::new(name, Role::Inert)
         }
     }
 
-    /// Whether a click gives it the focus. A button leaves the focus where it is, so that typing goes on.
+    /// Whether a click gives it the focus.
     pub(crate) fn takes_focus(&self) -> bool {
-        let is_pressed = matches!(
-            self.role,
-            Role::Button(_) | Role::Check { .. } | Role::Choice { .. }
-        );
-        self.stop && !is_pressed
+        self.stop == Stop::Tab
     }
 
     /// What an accessibility tool is told of it.
@@ -98,7 +105,7 @@ impl<C> Control<C> {
         if role == Access::Dialog {
             node.set_modal();
         }
-        if self.stop {
+        if self.stop != Stop::Never {
             node.add_action(Action::Focus);
         }
         if let Some(reason) = &self.refused {
@@ -182,7 +189,12 @@ pub struct Page<'a, I, C> {
     pub shortcuts: Vec<Shortcut<C>>,
     /// What Escape does.
     pub leave: Option<C>,
+    /// The command that says what is now in a field, whenever a person has changed that.
+    pub write: Option<Write<I, C>>,
 }
+
+/// Makes the command for the text that is in a field now, or none where the field isn't one.
+pub type Write<I, C> = fn(&I, String) -> Option<C>;
 
 impl<I, C> Default for Page<'_, I, C> {
     fn default() -> Self {
@@ -193,22 +205,24 @@ impl<I, C> Default for Page<'_, I, C> {
             keys: Vec::new(),
             shortcuts: Vec::new(),
             leave: None,
+            write: None,
         }
     }
 }
 
-/// What stands where in the accessibility tree, and whether it's covered.
+/// What stands where in the accessibility tree.
 pub(crate) enum Told<'p, I, C> {
-    Open(&'p I, &'p Control<C>, bool),
+    Open(&'p I, &'p Control<C>),
     Close,
-    One(&'p I, &'p Control<C>, bool),
+    One(&'p I, &'p Control<C>),
     List(&'static str, &'p (dyn Many<I, C> + 'p)),
 }
 
 impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     /// Says that something covers all that is added from here on, and why it can't be used then, or with `None`
-    /// that nothing does. A list is covered with a region around it. What is covered is drawn as before. Tab passes it by, no press, click, key, or wheel
-    /// reaches it, and it's hidden from accessibility tools.
+    /// that nothing does. A list is covered with a region around it. What is covered is drawn as before. Tab passes it
+    /// by, and no press, click, key, or wheel reaches it, nor what an accessibility tool asks for. A tool is told of it as
+    /// before too, so what covers it has to be a dialog, which says that it's modal.
     pub fn cover(&mut self, reason: Option<String>) {
         self.cover = reason.map(Rc::from);
     }
@@ -257,12 +271,11 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     }
 
     pub(crate) fn told(&self) -> impl Iterator<Item = Told<'_, I, C>> {
-        self.items.iter().filter_map(|(cover, item)| {
-            let is_covered = cover.is_some();
+        self.items.iter().filter_map(|(_, item)| {
             Some(match item {
-                Item::Open(id, control, _) => Told::Open(id, control, is_covered),
+                Item::Open(id, control, _) => Told::Open(id, control),
                 Item::Close => Told::Close,
-                Item::One(id, control) => Told::One(id, control, is_covered),
+                Item::One(id, control) => Told::One(id, control),
                 Item::Many(list, many) => Told::List(list, &**many),
                 Item::Scrolls(_) => return None,
             })
@@ -287,10 +300,11 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         })
     }
 
-    /// The controls that aren't in a list, without their commands, as they are but for what covers them.
-    pub(crate) fn plain(&self) -> Vec<(I, Control<()>)> {
+    /// The controls that aren't in a list, without their commands, as they are but for what covers them, and whether
+    /// something does.
+    pub(crate) fn plain(&self) -> Vec<(I, Control<()>, bool)> {
         let all = self.singles();
-        all.map(|(id, control, _)| (id.clone(), control.plain()))
+        all.map(|(id, control, cover)| (id.clone(), control.plain(), cover.is_some()))
             .collect()
     }
 
@@ -322,7 +336,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         Some(match cover {
             Some(reason) => Control {
                 refused: Some(reason.to_string()),
-                stop: false,
+                stop: Stop::Never,
                 ..control
             },
             None => control,
@@ -373,7 +387,9 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
             return 0;
         }
         match item {
-            Item::Open(_, control, _) | Item::One(_, control) => usize::from(control.stop),
+            Item::Open(_, control, _) | Item::One(_, control) => {
+                usize::from(control.stop == Stop::Tab)
+            }
             Item::Close | Item::Scrolls(_) => 0,
             Item::Many(_, many) => match many.stop() {
                 Some(_) => many.count().min(1),
@@ -398,14 +414,15 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         None
     }
 
-    /// Where a control stands among the stops. A row stands where its tree's one stop does.
+    /// Where a control that can have the focus stands among the stops. A row stands where its tree's one stop does,
+    /// and what Tab passes by where the next one does.
     pub fn place(&self, id: &I) -> Option<usize> {
         let mut before = 0;
         for item in &self.items {
             let is_covered = item.0.is_some();
             match &item.1 {
                 Item::Open(own, control, _) | Item::One(own, control) if own == id => {
-                    return (control.stop && !is_covered).then_some(before);
+                    return (control.stop != Stop::Never && !is_covered).then_some(before);
                 }
                 Item::Many(_, many) => {
                     if let Some(index) = many.index(id) {
@@ -428,10 +445,21 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         {
             return Some(to.clone());
         }
-        let count = self.stops();
+        let count = self.stops().max(1);
         let place = self.place(from)?;
-        let step = if back { count - 1 } else { 1 };
-        self.stop((place + step) % count)
+        let is_passed = self.find(from)?.stop != Stop::Tab;
+        let step = match (back, is_passed) {
+            (true, _) => count - 1,
+            (false, true) => 0,
+            (false, false) => 1,
+        };
+        // Of what was added twice under one name only the first is a stop. The focus can't be on the second, and would
+        // go from there to what follows the first, again and again.
+        (0..count).find_map(|more| {
+            let way = if back { count - more } else { more };
+            let at = (place + step + way) % count;
+            self.stop(at).filter(|id| self.place(id) == Some(at))
+        })
     }
 
     /// The regions around a control, itself included, and the lists that it's in or that are in it.

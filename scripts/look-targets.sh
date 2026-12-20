@@ -54,3 +54,7 @@ target demo \
 
 # The same without building it, for scripts/measure-demo.sh, which holds the build lock.
 target demo-built '' 'exec target/release/native-demo'
+
+# The same with no accessibility tool listening at first, for BENCH=connect.
+target demo-built-unheard '' \
+  'gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled "<false>" >/dev/null; exec target/release/native-demo'

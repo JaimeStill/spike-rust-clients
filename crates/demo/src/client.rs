@@ -4,22 +4,27 @@
 //! Everything a person can use comes from the state: what there is and in which order, what each control says
 //! and sends, what covers what, and where the focus goes. Here is only where it all stands.
 
+use crate::app::{ANSWER, PIECE, QUESTION};
+use crate::bench::{Bench, Measure};
 use crate::contexts::{Contexts, Service, Stock};
 use crate::session::{self, Talk};
+use mikoshi_domain::chat::answer::Update;
 use mikoshi_state::command::{Command as Asked, Field, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView, Offer};
 use mikoshi_state::location::Location;
+use mikoshi_state::request::{Heard, Listen, Source};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::view::View;
 use native_components::{
     Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size, check, check_size, choice,
     choice_height, field, field_height, flow,
 };
-use native_markdown as markdown;
+use native_markdown::{self as markdown, Scroll};
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Press, Role, Shortcut};
-use native_toolkit::{Backend, Color, Control, Input, Job, List, Page, Point, Rect, Style, Ui};
-use std::collections::HashMap;
+use native_toolkit::{
+    Backend, Color, Control, Input, Job, List, Many as _, Page, Point, Rect, Stop, Style, Ui,
+};
 
 /// How wide a window is at least that has room for the contexts beside the conversation.
 const WIDE: f32 = 768.0;
@@ -27,6 +32,8 @@ const WIDE: f32 = 768.0;
 const PANE: f32 = 320.0;
 const DIALOG: f32 = 560.0;
 const GAP: f32 = 8.0;
+/// What is said of something that the client will have, and this screen hasn't.
+const MISSING: &str = "This screen doesn't have that yet.";
 /// What lies over all that a dialog or the drawer covers.
 const SHADE: Color = Color(0, 0, 0, 110);
 
@@ -56,6 +63,8 @@ pub enum Region {
     /// What the open dialog is about, and why it couldn't go ahead.
     Subject,
     Trouble,
+    /// Why the last thing that was asked for couldn't be done.
+    Refusal,
 }
 
 /// What a person can do here.
@@ -89,6 +98,7 @@ impl Default for Options {
             open: Open::default(),
             is_wide: true,
             theme: Theme::new(false),
+            measure: None,
         }
     }
 }
@@ -101,6 +111,7 @@ pub struct Options {
     pub open: Open,
     pub is_wide: bool,
     pub theme: Theme,
+    pub measure: Option<Measure>,
 }
 
 pub struct Client {
@@ -108,13 +119,15 @@ pub struct Client {
     pub theme: Theme,
     service: Service,
     tree: Tree<Id>,
-    transcript: Transcript<Id>,
-    /// Which edition of which session the transcript shows.
-    shown: Option<session::Edition>,
+    pub transcript: Transcript<Id>,
+    /// What the transcript shows.
+    shown: Option<session::Shown>,
     body: Body,
-    /// Why each control couldn't be used before something covered it. The state doesn't say while it's covered,
-    /// and nothing is to look otherwise for being covered.
-    refused: HashMap<Id, String>,
+    /// Why the last thing that was asked for couldn't be done, until something else is asked for.
+    refusal: Option<String>,
+    bench: Option<Bench>,
+    /// What is still to come of a bench's answer.
+    answer: std::vec::IntoIter<char>,
 }
 
 /// What of the open dialog scrolls, as one row.
@@ -171,7 +184,7 @@ fn field_of(id: &Id) -> Option<Field> {
     })
 }
 
-/// Why none of what a control offers can be done. What is covered says so for itself.
+/// Why none of what a control offers can be done.
 fn refusal(role: &Role<Offer>) -> Option<&Refusal> {
     let offer = match role {
         Role::Inert => return None,
@@ -184,8 +197,25 @@ fn refusal(role: &Role<Offer>) -> Option<&Refusal> {
             .find(|it| it.is_err())?,
         Role::Row { activate, .. } => activate.as_ref()?,
     };
-    let refusal = offer.as_ref().err();
-    refusal.filter(|refusal| **refusal != Refusal::Covered)
+    offer.as_ref().err()
+}
+
+/// The contexts as the side pane's tree.
+fn rows(state: &State) -> Option<Contexts<'_, Id, Command>> {
+    let name = |key| Id::Pane(InPane::Row(key));
+    let key = |id: &Id| match id {
+        Id::Pane(InPane::Row(key)) => Some(*key),
+        _ => None,
+    };
+    Contexts::new(state, (name, key), offered)
+}
+
+/// Whether a control of the view stands below the conversation.
+fn is_below(id: &Id) -> bool {
+    matches!(
+        id,
+        Id::View(InView::Message | InView::Send | InView::Interrupt | InView::Stop)
+    )
 }
 
 /// Whether a control opens something that has a tree of its own, which isn't drawn here.
@@ -206,7 +236,7 @@ fn asked(command: Asked) -> Command {
 }
 
 impl Client {
-    pub fn new(options: Options) -> Self {
+    pub fn new(options: Options, adapter: &str) -> Self {
         let mut client = Self {
             state: State::new(Start {
                 location: session::location().unwrap_or(Location::HOME),
@@ -222,7 +252,9 @@ impl Client {
                 list: List::new(BODY, false),
                 height: 0.0,
             },
-            refused: HashMap::new(),
+            refusal: None,
+            answer: Vec::new().into_iter(),
+            bench: options.measure.map(|measure| Bench::new(measure, adapter)),
         };
         client.settle();
         let opening: &[Asked] = match options.open {
@@ -242,58 +274,102 @@ impl Client {
     }
 
     fn ask(&mut self, command: Asked) {
-        // What can't be done now says why where it shows.
-        _ = self.state.run(command);
+        let refused = self.state.run(command).err();
+        self.refusal = refused.map(|refusal| refusal.to_string());
         self.settle();
+    }
+
+    /// Opens the dialog that makes a context, or closes it, for a bench. Returns whether it did.
+    pub fn open_dialog(&mut self, opens: bool) -> bool {
+        self.ask(if opens {
+            Asked::Begin(Task::CreateContext)
+        } else {
+            Asked::Close
+        });
+        self.state.dialog().is_some() == opens
+    }
+
+    /// The same of the drawer.
+    pub fn open_drawer(&mut self, opens: bool) -> bool {
+        if self.state.has_drawer() && self.state.shows_contexts() != opens {
+            self.ask(Asked::ToggleContexts);
+        }
+        self.state.has_drawer() && self.state.shows_contexts() == opens
+    }
+
+    /// Scrolls the conversation, for a bench.
+    pub fn scroll(&mut self, way: Scroll, backend: &mut dyn Backend) {
+        self.transcript.run(markdown::Command::Scroll(way), backend);
+    }
+
+    /// Sends a message, and then takes a little of its answer each time, for a bench. Returns whether there is
+    /// more to come.
+    pub fn answer_on(&mut self) -> bool {
+        let is_post = |it: &Listen| matches!(it.source, Source::Message(..));
+        let post = self.state.listens().into_iter().find(is_post);
+        let Some(post) = post else {
+            self.ask(Asked::Write(Field::Message, QUESTION.to_owned()));
+            let send = self.state.control(&Focus::View(InView::Send));
+            let send = send.and_then(|it| it.role.click().cloned());
+            if let Some(Ok(send)) = send {
+                self.ask(send);
+            }
+            let post = self.state.listens().into_iter().find(is_post);
+            if let Some(post) = &post {
+                self.state.hear(post, Heard::Started);
+                if let Ok(message) = "00000000-0000-0000-0000-000000000061".parse() {
+                    let text = QUESTION.to_owned();
+                    let took = Update::Took {
+                        agent: None,
+                        message,
+                        text,
+                    };
+                    self.state.hear(post, Heard::Update(took));
+                }
+            }
+            let letters = [ANSWER.trim_end(); 5].join("\n\n");
+            self.answer = letters.chars().collect::<Vec<_>>().into_iter();
+            return post.is_some();
+        };
+        let delta: String = self.answer.by_ref().take(PIECE).collect();
+        let is_over = delta.is_empty();
+        let heard = Heard::Update(Update::Text { agent: None, delta });
+        self.state.hear(&post, heard);
+        session::follow(&self.state, &mut self.shown, &mut self.transcript, blank);
+        !is_over
+    }
+
+    /// How many rows the tree has, for a bench.
+    pub fn rows_in_tree(&self) -> usize {
+        rows(&self.state).map_or(0, |rows| rows.count())
+    }
+
+    /// Does what a key means on the tree's row with the focus, for a bench.
+    pub fn press_in_tree(&mut self, key: Key, backend: &mut dyn Backend) {
+        if let Some(command) = rows(&self.state).and_then(|rows| rows.press(key)) {
+            native_toolkit::App::run(self, command, backend);
+        }
     }
 
     fn settle(&mut self) {
         let service = &self.service;
         self.state.settle_with(|request| service.answer(request));
         session::follow(&self.state, &mut self.shown, &mut self.transcript, blank);
-        self.remember();
-    }
-
-    fn remember(&mut self) {
-        let mut refused = HashMap::new();
-        for at in self.state.stops() {
-            let Some(id) = name(&at) else {
-                continue;
-            };
-            let why = if self.state.covers(&at) {
-                self.refused.remove(&id)
-            } else {
-                let control = self.state.control(&at);
-                control.and_then(|it| refusal(&it.role).map(ToString::to_string))
-            };
-            refused.extend(why.map(|why| (id, why)));
-        }
-        self.refused = refused;
-    }
-
-    fn rows(&self) -> Option<Contexts<'_, Id, Command>> {
-        let name = |key| Id::Pane(InPane::Row(key));
-        let key = |id: &Id| match id {
-            Id::Pane(InPane::Row(key)) => Some(*key),
-            _ => None,
-        };
-        Contexts::new(&self.state, (name, key), asked)
     }
 
     /// One of the state's controls as the toolkit has it.
     fn control(&self, at: &Focus) -> Option<Control<Command>> {
         let own = self.state.control(at)?;
-        let mut refused = if self.state.covers(at) {
-            name(at).and_then(|id| self.refused.get(&id).cloned())
+        let refused = if is_missing(at) {
+            Some(MISSING.to_owned())
         } else {
             refusal(&own.role).map(ToString::to_string)
         };
-        if is_missing(at) {
-            refused = Some("This screen doesn't have that yet.".to_owned());
-        }
-        let is_heading = own.role == Role::Inert;
+        let is_heading = self.state.is_heading(at);
+        let stop = if is_heading { Stop::Program } else { Stop::Tab };
         Some(Control {
             refused,
+            stop,
             access: is_heading.then_some(Access::Heading),
             ..Control::new(own.label, own.role.map(offered))
         })
@@ -302,7 +378,15 @@ impl Client {
     fn region(&self, region: Region) -> Control<Command> {
         let (label, access) = match region {
             Region::Header => ("Header".to_owned(), Access::Header),
-            Region::Pane => ("Contexts".to_owned(), Access::Navigation),
+            Region::Pane => {
+                // As a drawer it covers the rest, as a dialog does.
+                let access = if self.state.has_drawer() {
+                    Access::Dialog
+                } else {
+                    Access::Navigation
+                };
+                ("Contexts".to_owned(), access)
+            }
             Region::Contexts => ("Context tree".to_owned(), Access::Tree),
             Region::View => ("Session".to_owned(), Access::Main),
             Region::Conversation => ("Conversation".to_owned(), Access::Log),
@@ -314,6 +398,7 @@ impl Client {
             }
             Region::Subject => (self.subject().unwrap_or_default(), Access::Label),
             Region::Trouble => (self.state.trouble().unwrap_or_default(), Access::Alert),
+            Region::Refusal => (self.refusal.clone().unwrap_or_default(), Access::Alert),
         };
         Control::inert(label, access)
     }
@@ -335,6 +420,12 @@ impl Client {
         }
     }
 
+    /// Declares the conversation, and how it stands.
+    fn talk<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
+        self.transcript.declare(page, Command::Conversation);
+        page.add(Id::Region(Region::Standing), self.region(Region::Standing));
+    }
+
     fn subject(&self) -> Option<String> {
         use mikoshi_state::dialog::Dialog;
         match self.state.dialog()? {
@@ -350,8 +441,8 @@ impl Client {
 
     /// The controls of a region that stand there now, in order, but for rows.
     fn ids(&self, is_it: impl Fn(&Id) -> bool) -> Vec<Id> {
-        let stops = self.state.stops().into_iter();
-        let ids = stops.filter_map(|focus| name(&focus));
+        let order = self.state.order().into_iter();
+        let ids = order.filter_map(|focus| name(&focus));
         ids.filter(|id| !matches!(id, Id::Pane(InPane::Row(_))) && is_it(id))
             .collect()
     }
@@ -361,8 +452,12 @@ impl native_toolkit::App for Client {
     type Id = Id;
     type Command = Command;
 
-    fn begin(&mut self, input: &Input, _backend: &mut dyn Backend) {
+    fn begin(&mut self, input: &Input, backend: &mut dyn Backend) {
         self.state.set_wide(input.size.0 >= WIDE);
+        if let Some(mut bench) = self.bench.take() {
+            bench.frame(self, input, backend);
+            self.bench = Some(bench);
+        }
     }
 
     fn page(&self) -> Page<'_, Id, Command> {
@@ -378,12 +473,16 @@ impl native_toolkit::App for Client {
             _ => Region::Dialog,
         };
         let mut open = None;
-        for at in state.stops() {
+        let mut has_talk = self.has_conversation();
+        for at in state.order() {
             let Some(id) = name(&at) else {
                 continue;
             };
             let around = region(&id);
             if open != Some(around) {
+                if open == Some(Region::View) && std::mem::take(&mut has_talk) {
+                    self.talk(&mut page);
+                }
                 if open.is_some() {
                     page.close();
                 }
@@ -402,16 +501,13 @@ impl native_toolkit::App for Client {
             }
             match &id {
                 Id::Pane(InPane::Row(_)) => {
-                    if let Some(rows) = self.rows() {
+                    if let Some(rows) = rows(state) {
                         let tree = Id::Region(Region::Contexts);
                         self.tree.declare(&mut page, (tree, "Context tree"), rows);
                     }
                     continue;
                 }
-                Id::View(InView::Message) if self.has_conversation() => {
-                    self.transcript.declare(&mut page, Command::Conversation);
-                    page.add(Id::Region(Region::Standing), self.region(Region::Standing));
-                }
+                id if is_below(id) && std::mem::take(&mut has_talk) => self.talk(&mut page),
                 _ => {}
             }
             if let Some(control) = self.control(&at) {
@@ -429,6 +525,9 @@ impl native_toolkit::App for Client {
                 }
             }
         }
+        if open == Some(Region::View) && has_talk {
+            self.talk(&mut page);
+        }
         page.close();
         let control = Modifiers {
             control: true,
@@ -440,36 +539,34 @@ impl native_toolkit::App for Client {
         };
         page.cover(None);
         page.hear(quit, Command::Quit);
+        page.write = Some(|id, text| Some(asked(Asked::Write(field_of(id)?, text))));
+        if self.refusal.is_some() {
+            page.add(Id::Region(Region::Refusal), self.region(Region::Refusal));
+        }
         let place = state.place(state.focus());
         page.leave = place.leave.map(offered);
         if place.hears_shortcuts {
             let shortcuts = state.shortcuts().into_iter();
-            let shortcuts = shortcuts.filter(|it| {
-                let opens = matches!(
-                    it.command,
-                    Ok(Asked::Begin(
-                        Task::Upload | Task::MoveContext | Task::EditRules
-                    ))
-                );
-                it.command.is_ok() && !opens
-            });
-            page.shortcuts = shortcuts
-                .map(|it| Shortcut {
+            let shortcuts = shortcuts.map(|it| {
+                let opens = matches!(it.command, Ok(Asked::Begin(Task::Upload)));
+                let missing = Err(Refusal::Unfinished(MISSING.to_owned()));
+                Shortcut {
                     character: it.character,
-                    command: offered(it.command),
-                })
-                .collect();
+                    command: offered(if opens { missing } else { it.command }),
+                }
+            });
+            page.shortcuts = shortcuts.collect();
         }
         page
     }
 
     fn run(&mut self, command: Command, backend: &mut dyn Backend) {
         match command {
-            Command::Mikoshi(offer) => {
-                if let Ok(command) = *offer {
-                    self.ask(command);
-                }
-            }
+            Command::Mikoshi(offer) => match *offer {
+                // One that can't be done is shown as such, and some keys have nowhere to show it.
+                Ok(command) => self.ask(command),
+                Err(refusal) => self.refusal = Some(refusal.to_string()),
+            },
             Command::Conversation(command) => {
                 let left = self.transcript.run(command, backend);
                 if let Some(markdown::Command::Open(target)) = left {
@@ -532,6 +629,7 @@ impl native_toolkit::App for Client {
         if self.state.dialog().is_some() {
             self.dialog(ui, window);
         }
+        self.refusal(ui, window);
     }
 }
 
@@ -600,12 +698,7 @@ impl Client {
             right: pane.right - 1.0,
             ..pane
         };
-        let name = |key| Id::Pane(InPane::Row(key));
-        let key = |id: &Id| match id {
-            Id::Pane(InPane::Row(key)) => Some(*key),
-            _ => None,
-        };
-        if let Some(contexts) = Contexts::new(&self.state, (name, key), asked) {
+        if let Some(contexts) = self::rows(&self.state) {
             self.tree.show(ui, &theme, rows, &contexts);
         }
     }
@@ -613,14 +706,8 @@ impl Client {
     fn view(&mut self, ui: &mut Ui<'_, Id>, view: Rect) {
         let theme = self.theme;
         let inside = view.inset(12.0, 10.0);
-        let is_last = |id: &Id| {
-            matches!(
-                id,
-                Id::View(InView::Message | InView::Send | InView::Interrupt | InView::Stop)
-            )
-        };
         let has_conversation = self.has_conversation();
-        let tools = self.ids(|id| matches!(id, Id::View(_)) && !(has_conversation && is_last(id)));
+        let tools = self.ids(|id| matches!(id, Id::View(_)) && !(has_conversation && is_below(id)));
         let top = self.put_all(ui, &tools, inside) + 10.0;
         let standing = ui.control(&Id::Region(Region::Standing));
         let standing = standing.map(|it| it.name).unwrap_or_default();
@@ -631,11 +718,19 @@ impl Client {
             ui.backend.text(at, &words, None);
             return;
         }
-        let sends = self.ids(is_last);
-        let sizes: Vec<_> = sends[1..].iter().map(|id| self.size(ui, id, 0.0)).collect();
+        // Not every session takes a message.
+        let message = Id::View(InView::Message);
+        let (fields, buttons): (Vec<Id>, Vec<Id>) = self
+            .ids(is_below)
+            .into_iter()
+            .partition(|id| *id == message);
+        let sizes: Vec<_> = buttons.iter().map(|id| self.size(ui, id, 0.0)).collect();
         let wide = sizes.iter().map(|it| it.0).fold(0.0, f32::max);
-        let high = sizes.iter().map(|it| it.1 + GAP).sum::<f32>() - GAP;
-        let height = field_height(&theme, 2, true).max(high + theme.notes().line + 4.0);
+        let mut height = sizes.iter().map(|it| it.1 + GAP).sum::<f32>();
+        if !fields.is_empty() {
+            let beside = height - GAP + theme.notes().line + 4.0;
+            height = field_height(&theme, 2, true).max(beside);
+        }
         let composer = Rect {
             top: (inside.bottom - height).max(top),
             ..inside
@@ -644,9 +739,11 @@ impl Client {
             right: composer.right - wide - 10.0,
             ..composer
         };
-        self.put(ui, &sends[0], field);
+        for id in &fields {
+            self.put(ui, id, field);
+        }
         let mut bottom = composer.bottom;
-        for (id, (_, height)) in sends[1..].iter().zip(&sizes).rev() {
+        for (id, (_, height)) in buttons.iter().zip(&sizes).rev() {
             let place = Rect::new(
                 composer.right - wide,
                 bottom - height,
@@ -680,6 +777,23 @@ impl Client {
         let words = ui.words("No notices", theme.words(theme.colors.muted));
         ui.backend
             .text(sheet.inset(16.0, 18.0).corner(), &words, None);
+    }
+
+    /// Says at the bottom, over everything, why the last thing couldn't be done.
+    fn refusal(&self, ui: &mut Ui<'_, Id>, window: Rect) {
+        let Some(why) = ui.control(&Id::Region(Region::Refusal)) else {
+            return;
+        };
+        let theme = self.theme;
+        let (edge, most) = (theme.scaled(12.0), window.width() - 24.0);
+        let mut job = Job::new(why.name, theme.words(theme.colors.danger));
+        job.width = most - 2.0 * edge;
+        let words = ui.backend.lay(job);
+        let (wide, high) = (words.width + 2.0 * edge, words.height + 2.0 * edge);
+        let corner = Point::new(window.center().x - wide / 2.0, window.bottom - high - 12.0);
+        let sheet = Rect::sized(corner, wide, high);
+        self.sheet(ui, Region::Refusal, sheet);
+        ui.backend.text(corner.moved(edge, edge), &words, None);
     }
 
     /// The ground of something that lies over the rest. A press on it is a press on nothing.
@@ -855,8 +969,8 @@ impl Client {
         }
     }
 
-    /// Shows a field with the state's text in it, and tells the state when that changes.
-    fn edit(&mut self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
+    /// Shows a field with the state's text in it.
+    fn edit(&self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
         let Some(which) = field_of(id) else {
             return;
         };
@@ -870,12 +984,7 @@ impl Client {
                 .and_then(|dialog| dialog.text(which))
                 .unwrap_or(""),
         };
-        let mut text = text.to_owned();
-        if field(ui, &self.theme, id, rect, (&mut text, hint.as_deref())) {
-            // What the state won't take is gone from the field in the next frame.
-            _ = self.state.run(Asked::Write(which, text));
-            ui.backend.wake();
-        }
+        field(ui, &self.theme, id, rect, (text, hint.as_deref()));
     }
 }
 

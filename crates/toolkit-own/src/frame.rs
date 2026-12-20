@@ -69,9 +69,14 @@ impl Frame<'_> {
                         metrics.strikethrough_size,
                     ));
                 }
-                let glyphs = run.positioned_glyphs();
+                let letters = self.kit.fonts.letters(run.run().font());
+                let glyphs = run.positioned_glyphs().map(|glyph| {
+                    let letter = letters.get(&glyph.id).copied();
+                    (letter, at.moved(glyph.x, glyph.y))
+                });
+                let all = glyphs.collect();
                 self.paint(Ink::Letters(Letters {
-                    starts: glyphs.map(|glyph| at.moved(glyph.x, glyph.y)).collect(),
+                    all,
                     size: run.run().font_size(),
                     color,
                     code: is_code(run.run().font()),
@@ -119,7 +124,7 @@ impl Backend for Frame<'_> {
     fn edit(&mut self, node: NodeId, mut field: Field<'_>, doing: Doing<'_>) -> bool {
         let Doing { typed, drags, .. } = doing;
         let kit = &mut *self.kit;
-        let kept = kit.fields.remove(&node);
+        let kept = kit.fields.remove(&node).filter(|_| !doing.is_new);
         let mut kept = kept.unwrap_or_else(|| Kept::new(&mut kit.fonts, &field));
         let copy = &mut |text| kit.copied = Some(text);
         let is_changed = kept.follow(&mut kit.fonts, &mut field, (typed, drags), copy);

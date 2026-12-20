@@ -225,9 +225,17 @@ fn what_is_covered_offers_nothing_and_never_keeps_the_focus() {
     let mut covered = 0;
     for (kind, state) in states() {
         for focus in state.controls() {
-            let role = state.control(&focus).unwrap().role;
-            assert_eq!(state.place(&focus).role, role, "{kind}: {focus:?}");
+            let own = state.control(&focus).unwrap().role;
+            let role = state.place(&focus).role;
             let is_covered = is_covered(&state, &focus);
+            assert_eq!(state.covers(&focus), is_covered, "{kind}: {focus:?}");
+            if !is_covered {
+                assert_eq!(role, own, "{kind}: {focus:?}");
+            }
+            for offer in offered(own) {
+                let is_hidden = offer == Err(Refusal::Covered);
+                assert!(!is_hidden, "{kind}: {focus:?} hides why, or that it can");
+            }
             for offer in offered(role.clone()) {
                 let is_refused = offer == Err(Refusal::Covered);
                 assert_eq!(is_refused, is_covered, "{kind}: {focus:?} {offer:?}");
@@ -303,6 +311,8 @@ fn tab_stops_at_every_control_and_once_in_each_tree() {
         let current: Vec<Focus> = current.collect();
         let mut controls = state.controls();
         controls.retain(|focus| !is_row(focus) || current.contains(focus));
+        assert_eq!(state.order(), controls, "{kind}");
+        controls.retain(|focus| !state.is_heading(focus));
         assert_eq!(state.stops(), controls, "{kind}");
     }
 }

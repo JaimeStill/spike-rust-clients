@@ -493,6 +493,9 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     /// with the focus, or by commands.
     pub fn scroll<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) {
         let (view, track) = Self::divide(rect);
+        if view.height() < 1.0 || view.width() < 1.0 {
+            ui.toolkit.cramped.push(self.name);
+        }
         if ui.is_covered(self.name) {
             (self.held, self.finger, self.glide) = (None, None, 0.0);
             return;
@@ -621,7 +624,7 @@ impl<K: Clone + PartialEq + Hash> List<K, Option<Rc<Laid>>> {
         let focus = ui.focus().filter(|_| ui.has_gone());
         let focus = focus.and_then(|id| many.index(id));
         if let Some(row) = focus.or_else(|| {
-            let node = ui.wanted()?;
+            let node = ui.wanted(self.name)?;
             self.rows.iter().position(|row| node_id(&row.key) == node)
         }) {
             self.settle(ui.budget(), view, look, &mut lay);

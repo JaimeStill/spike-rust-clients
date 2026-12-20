@@ -88,7 +88,8 @@ Both are built, on egui ([evidence](toolkit-trial.md)), and an independent revie
 
 - **The size condition failed:** 2,276 lines, where the limit was 2,000. Without comments and blank lines it is 1,742;
   the limit didn't say which it meant, so it counts as failed. The contract adds 635 and the router 328. The layer is
-  kept all the same: the tree took 170 lines, and little in the toolkit has one user only.
+  kept all the same, since the tree took 170 lines. This note also said that little in the toolkit has one user only,
+  which was wrong ([the list](#parts-with-one-user)).
 - **Where the layer stops,** since focus, events, hit-testing, and scrolling are already ours: no widget tree, no
   layout engine beyond help with rectangles, no styling system. A text editor of our own only if phones force it.
 - **Four rules of the contract passed while broken,** and text was outside it. They are mended before step 3.
@@ -108,13 +109,103 @@ decides what the window holds, so that no component solves this again.
 |---|---|
 | Layout | Yes. What is out of view has an estimated height, measured a little in each frame |
 | Paint | Yes |
-| The accessibility tree | No: every row is told, which is the likely cause of the stall when a dialog opens |
+| The accessibility tree | No, and it stays so: every row is told, for the reasons below |
 | Reading from the service | Not yet. M3's lists of items need it |
 
 - **The window is derived and read-only.** A second copy that something could write to would drift from the first.
 - **What works on everything reads the state,** and not the window: copying, searching, and sending.
-- **The limit is what a tool can ask for.** A screen reader has to be able to read from the first row to the last, so
-  narrowing its tree needs the count of rows, the position of each, and more rows as it nears the edge.
-- **Accessibility is a module of its own, above the state and the UI, that derives from both** (Jaime, 2026-12-20; being
-  weighed). Names, roles, order, and counts come from the state, and places from the layout. What changes in neither has
-  nothing to tell, such as a conversation that a dialog opens over. It owns only what the tool was last told.
+- **Accessibility is above the state and the UI, and derives from both** (Jaime, 2026-12-20). Names, roles, order, and
+  counts come from the state, and places from the layout. What changes in neither has nothing to tell. That mended the
+  stall: a conversation that a dialog opens over stays as it was told, and the dialog is marked modal.
+- **Its tree isn't narrowed to the window.** By their source, Orca's navigation never asks for more rows and its
+  reading stops where the tree does, and the macOS adapter passes on no position or count.
+
+## Parts with one user
+
+Counted on 2026-12-20, in `crates/components` and `crates/demo`, tests apart. 0002 lets a part stay with one user when it
+is listed here with a date. What isn't listed has two or more.
+
+| Part | Its one user | The second that is expected |
+|---|---|---|
+| `List::tell` with `Groups`: groups that differ, and rows that hold text and links | Transcript | Anything long that is read, such as an item's content. The code under it has two: a list of controls goes through the same one |
+| `Backend`'s and `Laid`'s `longest_word` | Transcript, for a table's columns | Tables of items |
+| `Ui::place_drag` and `Ui::drags` | Transcript, for its selection | Scroll bars, and the edge between two panes |
+| `Page::detour` | Transcript, from a link to the next | None known |
+| `List::scroll_by`, `scroll_lines`, `scroll_pages`, `scroll_to`, `is_at_end` | Transcript | A dialog that is read and scrolled by keys |
+| `List::set_around` | Transcript, for the space between messages | None known |
+| `Backend::copy` and `Backend::point` | Transcript | A button that copies, and any link |
+| `Ui::place_key` | Tree, for the mark that opens a row | None known. A second tree would use it through the same component |
+| `Ui::place_option` | Choice | Tabs |
+| `Page::cover` and `Page::scrolls` | The whole screen | Every screen that has a dialog |
+
+**Not moved: telling a list's rows to an accessibility tool** (`access.rs`). The review took the transcript for its
+only user. `List::tell_controls` calls the same code for every list of controls, the tree among them, as one group
+with parts of 32 rows. To move it, the transcript would need to see eight things that only the toolkit sees now: what was
+told of each row, the rows in view, the list's width, its place on the screen, the number of the drawing, the first row
+that changed, whether a tool listens, and a way to hand over nodes. The tree would need its own copy of what keeps the cost
+of 5,000 rows down. That is a wider interface for about 150 lines moved, and those lines twice.
+
+## What an accessibility tool is told of
+
+Decided for the stall that the second verifier found: with 200 answers and a tool, opening or closing a dialog took up to
+54 ms. **The cause, measured** for each part (release, cores 0-11, 9,642 nodes): covering hid every node beneath.
+AccessKit's Linux adapter then takes each away and puts each back, with three messages to its D-Bus thread for each:
+28,935 to open and 19,308 to close. That took 39 ms in the adapter, 2 to 4 in our own frame, and 0.1 in
+`accesskit_consumer`. With 20 answers it was a tenth.
+
+| | What a person with a screen reader gets | What it costs |
+|---|---|---|
+| Hide what is covered (as it was) | Can't leave the dialog | The stall |
+| **Keep it as it is, and mark the dialog modal** (chosen) | Reads everything from first to last. VoiceOver stays in the dialog, since the macOS adapter passes `isAccessibilityModal` on. Orca's flat review and its jumps between headings and buttons stay in it too. Orca's and NVDA's object navigation can walk out of it, and read what is beneath, but do nothing there | 40 and 48 messages, however long the conversation. The adapter takes 0.03 ms |
+| Tell only of the rows in view, and some around them | Can't read from first to last on Linux. Orca takes the next object from the tree, and its object navigation never asks to scroll. Its Say All looks up what comes next before it reads on, and stops where the tree does. Its jump to a heading looks through the tree, and says that there are no more. The place in the list, "12 of 200", would be said on Linux and Windows. The macOS adapter passes on neither number, and the Windows one has no pattern for rows that aren't there | The least, also for 5,000 rows that open |
+
+Read in Orca's main branch (`object_navigator.py`, `say_all_presenter.py`, `structural_navigator.py`, `flat_review.py`)
+and the adapters' sources. **No screen reader was run.**
+
+- **One state, two projections.** The picture and the tree both come from the state. `tell` is close to that: names, roles,
+  order, and counts come from the page and from what a list's rows say of themselves, in view or not, and opening a dialog
+  changes none of it. Two things still come from the picture: the places, and the parts of a row, such as a link's place,
+  once it has been laid out. A place is told in the same node as the name, so a list that moves is told again, some
+  rows a frame. Places as nodes of their own would end that. The stall doesn't need it.
+- **What covers others must be a dialog.** The drawer was told as navigation, and is a modal dialog now, as on the web.
+  The contract checks that the focus is in one wherever something is covered, and that no action on a covered node does
+  anything.
+- **The window onto the rows stays the list's alone.** Layout and paint follow it, and no component decides what is in view.
+  The tree of contexts uses the same telling, as one group. Loading from the service as the window moves (M3) fits:
+  the list knows its rows in view and those around them, and `Many` gives a row by its place. It needs a row for what isn't
+  loaded yet, and a count that is known before the rows are. A tool would be told of rows that only say that they load.
+
+## One table for a screen
+
+A proposal for the start of M3. Some 60 screens will copy whatever the first does, and the demonstration's screen does it
+badly: `page` says in which order its parts come, and `show` says again where they are. Nothing but the contract's tests
+keeps the two alike.
+
+**A screen gives a list of its parts, once, and both read it.** Each part has a name, says what it holds, and says where it
+goes. It is plain data that is made anew each frame, as the page is:
+
+```rust
+fn parts(&self, window: Window) -> Vec<Part<Region>> {
+    vec![
+        Part::row(Region::Header, Edge::Top),
+        Part::list(Region::Contexts, Edge::Left(PANE)).when(window.is_wide),
+        Part::list(Region::Conversation, Edge::Rest),
+        Part::row(Region::Composer, Edge::Bottom),
+        Part::over(Region::Dialog, Over::Middle(DIALOG)).when(self.state.dialog().is_some()),
+    ]
+}
+```
+
+- **The order of the table is the order of Tab and of the tree.** Where a part stands is an edge it is cut from, so a
+  composer at the bottom can come after the conversation in both. A part that lies over the others covers those before
+  it, and nobody says that a second time.
+- **What a part holds comes from the state**, as now: `State::order` names the controls of a region in order, and
+  `State::control` says what each is. A part lists no controls itself, but for text that only the screen has.
+- **Four ways to fill a part, and no more:** a row of controls that wraps, a column, a list that scrolls, and one that a
+  function draws. The last is the way out for what doesn't fit, such as the transcript.
+- **One function walks the table twice**, to declare the page and to cut the window. It is no widget tree: parts don't
+  nest, nothing is measured and then arranged again, and nothing is kept between frames.
+- **It lives in the components, not in the toolkit**, until two screens use it.
+- **The test of it:** the demonstration's screen gets shorter, its order in the narrow header is right without a
+  special case, and the second screen of M3 needs no fifth way. If it needs one, this is wrong, and the two functions
+  stay apart with the contract between them.

@@ -6,6 +6,7 @@ use parley::{
     Cluster, FontContext, FontData, FontFamily, FontFamilyName, FontStyle, FontWeight,
     GenericFamily, Layout, LayoutContext, LineHeight, OverflowWrap, StyleProperty,
 };
+use skrifa::{FontRef, MetadataProvider as _};
 use std::any::Any;
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -23,6 +24,8 @@ pub struct Fonts {
     pub layouts: LayoutContext<Color>,
     text: String,
     code: String,
+    /// Of each font, by its data and its place in that, the letter that each shape stands for.
+    letters: HashMap<(u64, u32), HashMap<u32, char>>,
     /// Each text by what was asked for, and whether this frame asked for it.
     laid: HashMap<u64, (Rc<Laid>, bool)>,
 }
@@ -56,8 +59,25 @@ impl Fonts {
             layouts: LayoutContext::new(),
             text,
             code,
+            letters: HashMap::new(),
             laid: HashMap::new(),
         }
+    }
+
+    /// The letters that a font's shapes stand for. Where one stands for several, it's the first in Unicode's order.
+    pub fn letters(&mut self, font: &FontData) -> &HashMap<u32, char> {
+        let key = (font.data.id(), font.index);
+        self.letters.entry(key).or_insert_with(|| {
+            let mut letters = HashMap::new();
+            if let Ok(font) = FontRef::from_index(font.data.as_ref(), font.index) {
+                for (letter, shape) in font.charmap().mappings() {
+                    if let Some(letter) = char::from_u32(letter) {
+                        letters.entry(shape.to_u32()).or_insert(letter);
+                    }
+                }
+            }
+            letters
+        })
     }
 
     /// Forgets every text that the last frame didn't ask for.
