@@ -2,8 +2,9 @@
 //! one to the start of the next, so that drawing, accessibility, and every thread are in it.
 
 use crate::app::App;
-use eframe::egui::{Context, Event, Key, Modifiers};
+use eframe::egui::Context;
 use native_components::Theme;
+use native_markdown::{self as markdown, Scroll};
 use rustix::time::{ClockId, clock_gettime};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -21,7 +22,7 @@ const ROUNDS: usize = 8;
 pub enum Measure {
     /// An answer arriving.
     Live,
-    /// The conversation scrolling past.
+    /// The conversation scrolling past, by steps and by pages.
     Scroll,
     /// Changes of width, text size, and theme, while an answer arrives.
     Changes,
@@ -54,7 +55,8 @@ pub struct Bench {
     /// Each change made, and what its frames took.
     changes: Vec<(Change, Vec<f64>)>,
     width: f32,
-    scrolled: f32,
+    /// Whether it has gone over to whole pages.
+    paging: bool,
 }
 
 impl Bench {
@@ -69,7 +71,7 @@ impl Bench {
             change: None,
             changes: Vec::new(),
             width: 0.0,
-            scrolled: 0.0,
+            paging: false,
         }
     }
 
@@ -100,7 +102,7 @@ impl Bench {
                 self.frames.push(took);
                 let more = match self.measure {
                     Measure::Live => app.stream.as_ref().is_some_and(|stream| !stream.done()),
-                    Measure::Scroll => self.scroll(ctx),
+                    Measure::Scroll => self.scroll(app, ctx),
                     Measure::Changes => self.change(app, ctx, resized),
                 };
                 if more {
@@ -113,25 +115,22 @@ impl Bench {
         }
     }
 
-    /// Keeps Page Down pressed, from the start.
-    fn scroll(&mut self, ctx: &Context) -> bool {
-        self.scrolled += 1.0;
-        let press = |key| Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
+    /// Goes through the conversation from the start, a step each frame, then a page each frame.
+    fn scroll(&mut self, app: &mut App, ctx: &Context) -> bool {
+        let elapsed = self.started.elapsed();
+        let way = if self.frames.len() == 1 {
+            Scroll::Start
+        } else if elapsed < Duration::from_secs(5) {
+            Scroll::Down
+        } else {
+            if !self.paging {
+                println!("paging from frame {}", self.frames.len());
+                self.paging = true;
+            }
+            Scroll::PageDown
         };
-        let first = self.frames.len() == 1;
-        ctx.input_mut(|input| {
-            input.events.push(if first {
-                press(Key::Home)
-            } else {
-                press(Key::ArrowDown)
-            });
-        });
-        self.started.elapsed() < Duration::from_secs(10)
+        app.transcript.run(ctx, markdown::Command::Scroll(way));
+        elapsed < Duration::from_millis(7500)
     }
 
     /// Makes one change after another. Returns whether there are more to come.
