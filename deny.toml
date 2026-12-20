@@ -27,6 +27,8 @@ unused-allowed-license = "allow"
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
+# One executor, Tokio, as candidate C8 in STANDARDS.md asks.
+deny = ["async-std", "futures-executor", "pollster", "smol"]
 
 [sources]
 unknown-registry = "deny"
