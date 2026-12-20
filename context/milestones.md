@@ -90,6 +90,7 @@ TLS uses the operating system's trust store, so a private CA works with no certi
 **Each slice records how the strategy is holding up,** in the journal, for the report:
 
 - what it reused from the foundation, what it added, and what it had to change there
+- which operations have a second caller, and which were written twice or tied to one screen (C12)
 - which layers one feature touched, and any place a lower crate's types leaked upward
 - faults found by the verifier, and whether a test or the compiler could have caught them
 - build time, program size, and memory, so that growth shows
