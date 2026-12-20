@@ -464,6 +464,36 @@ fn a_slow_reader_holds_the_work_back_and_loses_nothing() {
     assert_eq!(piece(&mut streams, &bell), (1, Piece::End(End::Finished)));
 }
 
+/// The reader is away for as long as the work goes on, as a hidden window is. Only where the work stands is kept.
+#[test]
+fn what_is_shown_gives_way_to_the_next_and_holds_nothing_back() {
+    let runtime = Arc::new(runtime());
+    let (mut streams, bell) = streams(&runtime);
+    let (done, is_done) = channel();
+    streams.keep(vec![1], move |_, mut sink| {
+        let done = done.clone();
+        async move {
+            let slot = sink.slot();
+            (0..1000).for_each(|number| slot.show(number));
+            sink.send(5000).await;
+            (6000..7000).for_each(|number| slot.show(number));
+            _ = done.send(slot);
+            sink
+        }
+    });
+    let slot = is_done.recv_timeout(SOON).unwrap();
+    for expected in [999, 5000, 6999] {
+        assert_eq!(piece(&mut streams, &bell), (1, Piece::Item(expected)));
+    }
+    assert_eq!(piece(&mut streams, &bell), (1, Piece::End(End::Finished)));
+    slot.show(1);
+    assert_eq!(
+        streams.next(|_, _| true),
+        None,
+        "nothing comes after the end"
+    );
+}
+
 #[test]
 fn a_fast_stream_leaves_the_others_their_turn() {
     let runtime = Arc::new(runtime());
@@ -600,6 +630,24 @@ fn a_list_longer_than_a_page_shows_whole_until_it_is_read_again_as_far() {
         103,
         "nothing is left of one that was begun"
     );
+}
+
+#[test]
+fn a_list_is_read_again_to_its_last_entry_and_no_further() {
+    for (held, pages) in [(99, 1), (100, 1), (101, 2), (200, 2), (201, 3)] {
+        let mut list: Growing<u32, ServiceError> = Growing::reading();
+        list.settle(&PageRequest::default(), Ok(page(0, held, Some("more"))));
+        list.restart(again(held.try_into().unwrap(), 20, 100));
+        let mut read = 0;
+        while let Some(asked) = list.awaited().cloned() {
+            let size = asked.size.map_or(20, |size| size.get().into());
+            read += 1;
+            let next = read.to_string();
+            list.settle(&asked, Ok(page(read * size, size, Some(&next))));
+        }
+        assert_eq!(read, pages, "{held}");
+        assert!(list.entries().len() >= held.try_into().unwrap(), "{held}");
+    }
 }
 
 #[test]

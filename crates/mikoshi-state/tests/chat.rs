@@ -14,7 +14,7 @@ use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey,
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::router::{Key, Modifiers, Press, route};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Heard, Request, Source, Trouble};
+use mikoshi_state::request::{Heard, Request, Source, Trouble, Wait};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use support::chat::{
@@ -739,4 +739,42 @@ fn a_session_that_cannot_be_read_again_still_shows() {
     let other: SessionId = mikoshi_fixture::chat::numbered(999).parse().unwrap();
     let state = world.open(&chat_path(other));
     assert!(state.shown_chat().unwrap().thread().error().is_some());
+}
+
+/// A read of the session is under way when a message goes out. Its answer holds what the stream told already, so it
+/// must not come in beside that.
+#[test]
+fn a_read_under_way_when_a_message_goes_out_tells_nothing_twice() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(plain()));
+    run(&mut state, [Command::Reload]);
+    let is_read = |wait: &&Wait| matches!(wait.request, Request::Session(..));
+    let read = state.waits_for().iter().find(is_read).unwrap().clone();
+    run(&mut state, [say(here(plain()), "next")]);
+    assert!(!state.waits_for().contains(&read), "it is cancelled");
+    let post = posts(&state).remove(0);
+    hear(
+        &mut state,
+        &post,
+        [
+            Heard::Started,
+            took(61, "next"),
+            text(None, "well"),
+            committed(),
+        ],
+    );
+    {
+        let mut chats = world.chats.borrow_mut();
+        let kept = turn(2, &[asked("next"), answered("well")]);
+        chats.held(plain()).turns.push(kept);
+    }
+    let late = world.answer(&read.request).unwrap();
+    state.answer(&read, late);
+    hear(&mut state, &post, [text(None, "more")]);
+    assert_eq!(said(&state, plain(), None), "One more|Yes.|next|well|more");
+    hear(&mut state, &post, [ended(Ending::Done)]);
+    assert!(
+        state.waits_for().iter().any(|wait| is_read(&wait)),
+        "its end asks for it"
+    );
 }
