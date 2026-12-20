@@ -1,0 +1,21 @@
+[package]
+name = "own-draw"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+imaging.workspace = true
+imaging_vello.workspace = true
+peniko.workspace = true
+pollster.workspace = true
+raw-window-handle.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+kurbo.workspace = true
+
+[lints]
+workspace = true

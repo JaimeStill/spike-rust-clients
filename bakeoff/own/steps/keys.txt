@@ -1,0 +1,23 @@
+# Tab through every control, the link's own keys, and the conversation's.
+key Tab Tab Tab
+shot conversation
+key Page_Down
+key Home
+key Tab
+shot link
+key Return
+key space
+key Tab
+shot message
+key Tab
+shot send
+text not typed anywhere
+key shift+Tab
+key shift+Tab
+key shift+Tab
+key ctrl+a
+shot all
+key ctrl+c
+key Tab Tab
+key ctrl+v
+shot pasted
