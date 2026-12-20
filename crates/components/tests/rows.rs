@@ -8,7 +8,7 @@ use native_toolkit::{App, Backend, Control, Page, Point, Ui, node_id};
 
 on_each_backend!(
     a_name_that_comes_twice_is_told_of_once,
-    every_other_of_many_fast_clicks_takes_a_row_away,
+    each_of_many_fast_clicks_takes_a_row_away,
 );
 
 /// A row for each letter, and a click takes away those that have its letter.
@@ -65,9 +65,10 @@ fn a_name_that_comes_twice_is_told_of_once<D: Driver<Rows>>() {
     }
 }
 
-fn every_other_of_many_fast_clicks_takes_a_row_away<D: Driver<Rows>>() {
+fn each_of_many_fast_clicks_takes_a_row_away<D: Driver<Rows>>() {
     let mut window: D = open("abcd");
-    for left in ["bcd", "bcd", "cd", "cd", "d"] {
+    // Each click is for what is under it then, however soon it comes after the one before (Jaime, 2026-12-20).
+    for left in ["bcd", "cd", "d", ""] {
         window.click(Point::new(30.0, 30.0));
         let rows: String = window.app().app.0.iter().collect();
         assert_eq!(rows, left);

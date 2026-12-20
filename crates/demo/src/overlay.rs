@@ -19,7 +19,6 @@ on_each_backend!(
     what_cant_be_done_says_why_until_something_can,
     a_session_that_takes_no_message_shows,
     an_answer_that_grows_keeps_what_is_selected,
-    a_second_click_is_not_for_what_the_first_put_there,
     tab_passes_by_headings_and_what_has_no_room,
     the_notices_leave_the_focus_where_it_was,
     a_name_is_written_at_its_end_whatever_was_written_before,
@@ -278,37 +277,6 @@ fn an_answer_that_grows_keeps_what_is_selected<D: Driver<Client>>() {
         count + 2,
         "what was sent, and its answer"
     );
-}
-
-fn a_second_click_is_not_for_what_the_first_put_there<D: Driver<Client>>() {
-    let mut window = open::<D>((1280.0, 720.0), Open::Nothing);
-    let (message, send, stop) = (
-        Id::View(InView::Message),
-        Id::View(InView::Send),
-        Id::View(InView::Stop),
-    );
-    click(&mut window, &message);
-    window.text("And now?");
-    window.frame();
-    window.rest();
-    let Some(at) = place(&window, &send).map(|rect| rect.center()) else {
-        panic!("there is nothing to send it with");
-    };
-    for _ in 0..2 {
-        window.click(at);
-    }
-    let is_there = |window: &D| place(window, &stop).is_some_and(|rect| rect.contains(at));
-    assert!(
-        is_there(&window),
-        "Stop isn't where Send was, or it stopped"
-    );
-    // Later it's another click.
-    for _ in 0..30 {
-        window.frame();
-    }
-    window.click(at);
-    window.rest();
-    assert!(!is_there(&window), "it didn't stop");
 }
 
 fn tab_passes_by_headings_and_what_has_no_room<D: Driver<Client>>() {
