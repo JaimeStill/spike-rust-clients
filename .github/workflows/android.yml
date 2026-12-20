@@ -4,7 +4,15 @@ name: android
 
 on:
   pull_request:
-    paths: ["bakeoff/egui-android/**", ".github/workflows/android.yml"]
+    paths:
+      - bakeoff/egui-android/**
+      - bakeoff/fixture/**
+      - crates/components/**
+      - crates/markdown/**
+      - crates/router/**
+      - crates/toolkit/**
+      - crates/toolkit-egui/**
+      - .github/workflows/android.yml
   workflow_dispatch:
 
 permissions:

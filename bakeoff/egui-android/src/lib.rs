@@ -3,13 +3,16 @@
 //! It reads system properties, as Android gives an app no environment: `debug.bakeoff.screen` and
 //! `debug.bakeoff.theme` stand for `LOOK_SCREEN` and `LOOK_THEME`. With `debug.bakeoff.shell` set
 //! to `1` it adds what `insets.rs` and `keyboard.rs` do, which eframe and winit leave out.
-//! Without it, the sample runs on eframe alone.
+//! Without it, the sample runs on eframe alone. `debug.bakeoff.app` set to `transcript` shows the fixture's
+//! answer in our transcript component instead, on our toolkit, with the shell.
 
 #![cfg(target_os = "android")]
 
+mod clipboard;
 mod insets;
 mod keyboard;
 mod shell;
+mod transcript;
 
 use android_system_properties::AndroidSystemProperties;
 use bakeoff_egui::model::screen::Screen;
@@ -53,9 +56,22 @@ fn android_main(app: AndroidApp) {
         measure: None,
     };
     let with_shell = property("shell").as_deref() == Some("1");
-    log::info!("starting, shell {with_shell}");
-    let outcome = if with_shell {
-        shell::run(app, options)
+    let is_ours = property("app").as_deref() == Some("transcript");
+    log::info!("starting, shell {with_shell}, transcript {is_ours}");
+    let outcome = if is_ours {
+        let dark = options.theme == Some(Theme::Dark);
+        shell::run(
+            app,
+            Box::new(move |ctx| {
+                let reading = transcript::Reading::new(ctx, dark);
+                Box::new(native_egui::Program::new(ctx, reading, false))
+            }),
+        )
+    } else if with_shell {
+        shell::run(
+            app,
+            Box::new(move |ctx| Box::new(Sample::new(ctx, options))),
+        )
     } else {
         run_plain(app, options)
     };

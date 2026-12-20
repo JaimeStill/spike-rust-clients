@@ -22,6 +22,8 @@ allow = [
   "Zlib",
 ]
 unused-allowed-license = "allow"
+# Our toolkit carries its fonts.
+exceptions = [{ allow = ["OFL-1.1"], crate = "native-egui" }]
 
 [bans]
 multiple-versions = "allow"

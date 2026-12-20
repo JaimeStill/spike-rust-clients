@@ -28,6 +28,10 @@ eframe = { version = "0.38.1", default-features = false, features = [
 ] }
 jni = "0.22.5"
 log = "0.4.35"
+native-components = { path = "../../crates/components" }
+native-egui = { path = "../../crates/toolkit-egui" }
+native-markdown = { path = "../../crates/markdown" }
+native-toolkit = { path = "../../crates/toolkit" }
 winit = { version = "0.30.13", default-features = false }
 
 [lints.rust]

@@ -439,6 +439,10 @@ dependencies = [
  "eframe",
  "jni",
  "log",
+ "native-components",
+ "native-egui",
+ "native-markdown",
+ "native-toolkit",
  "winit",
 ]
 
@@ -1783,6 +1787,45 @@ dependencies = [
  "indexmap",
  "rustc-hash 1.1.0",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "native-components"
+version = "0.1.0"
+dependencies = [
+ "native-markdown",
+ "native-toolkit",
+]
+
+[[package]]
+name = "native-egui"
+version = "0.1.0"
+dependencies = [
+ "accesskit_winit",
+ "eframe",
+ "native-toolkit",
+ "unicode-segmentation",
+ "winit",
+]
+
+[[package]]
+name = "native-markdown"
+version = "0.1.0"
+dependencies = [
+ "pulldown-cmark",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "native-router"
+version = "0.1.0"
+
+[[package]]
+name = "native-toolkit"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "native-router",
 ]
 
 [[package]]

@@ -120,7 +120,9 @@ impl Kept {
         match drag {
             // The text under composition is the input method's to change.
             _ if self.editor.is_composing() => {}
-            Drag::Began { at, shift, count } => {
+            Drag::Began {
+                at, shift, count, ..
+            } => {
                 self.editor.press(fonts, from_text(at), count, shift);
             }
             Drag::Moved(at) => self.editor.drag(fonts, from_text(at)),

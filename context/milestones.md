@@ -183,6 +183,16 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   outside lists already do.
 - An accessibility tool's own actions on a covered field go straight to egui (`bridge.rs`), and no test sets a text so.
 - One frame on an efficiency core is split into page, show, tell, and egui, before and after the screen is rewritten.
+- **From the review of selection by touch** (check 5): a selection made by touch can be dismissed by a tap without
+  copying; a long press doesn't select under a dialog (`hold_long` checks `page.covers`); the start handle hangs left
+  and the end handle right, so both can be grabbed on a short word; a finger held after a long press extends the
+  selection instead of scrolling; the handles aren't told as buttons that do nothing; Copy stays inside the view; and
+  whether Ctrl+C on a touch screen should drop the selection. The backend owns the window's loop, so no shell has to
+  call `note_request` (N6), and `Program` keeps to the safe area. `move_end` and `ends` move out of the transcript
+  when a second thing selects text; until then they, `place_handle`, and `Drag::Began::finger` are in the one-user
+  table. Only one touch selection is alive on a screen at a time.
+- A contract rule: a click on a control that then goes away doesn't move a list. `keep_focus` now scrolls only after a
+  key; nothing but `touch.rs` guards it.
 - **A control may declare that it settles** (Jaime, 2026-12-20): for a time after it appears or changes what it
   does, it takes no input, by pointer, key, or accessibility tool alike, as Stop does after it takes Send's place. The
   toolkit enforces it the same way everywhere, and nothing settles that doesn't declare it. The time is a motion token,
