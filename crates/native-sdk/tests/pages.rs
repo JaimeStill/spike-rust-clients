@@ -3,7 +3,10 @@
 #[cfg(test)]
 mod support;
 
+use std::num::{NonZeroU16, NonZeroU64};
+
 use native_sdk::error::Error;
+use native_sdk::page::{At, Page, PageRequest};
 use support::{Service, json, problem, runtime};
 
 #[test]
@@ -75,4 +78,44 @@ fn a_list_that_cannot_go_on_is_an_error_and_not_its_end() {
             }
         }
     });
+}
+
+#[test]
+fn one_page_is_read_by_plain_data_and_names_the_one_after_it() {
+    let service =
+        Service::new(&[|stream| json(stream, r#"{"items":[1],"size":1,"more":true,"next":"c"}"#)]);
+    let (runtime, client) = (runtime(), service.client());
+    let size = NonZeroU16::new(50);
+    let read = |request: &PageRequest| -> Page<u32> {
+        let page = client.page(&["x"], &[("text", "a")], request);
+        runtime.block_on(page).unwrap()
+    };
+    let first = PageRequest {
+        size,
+        ..PageRequest::default()
+    };
+    let second = first.following(&read(&first)).unwrap().unwrap();
+    assert_eq!(
+        second,
+        PageRequest {
+            at: At::After("c".into()),
+            size
+        }
+    );
+    let same = second.following(&read(&second));
+    assert!(matches!(same, Err(Error::Decode { .. })), "{same:?}");
+    let third = PageRequest {
+        at: At::Number(NonZeroU64::new(3).unwrap()),
+        size: None,
+    };
+    assert_eq!(
+        third.following(&read(&third)).unwrap().unwrap().at,
+        At::After("c".into())
+    );
+    for sent in ["&size=50", "&cursor=c&size=50", "&page=3"] {
+        assert_eq!(
+            service.received().line,
+            format!("GET /api/x?text=a{sent} HTTP/1.1")
+        );
+    }
 }

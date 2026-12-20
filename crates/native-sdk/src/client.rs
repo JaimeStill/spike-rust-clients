@@ -9,7 +9,7 @@ use serde::{Deserializer, Serialize};
 
 use crate::error::Error;
 use crate::events::{EVENT_STREAM, EventStream, Follow, Reconnect};
-use crate::page::Pages;
+use crate::page::{Page, PageRequest, Pages};
 use crate::problem::Problem;
 use crate::runtime::within;
 use crate::transport::{Answer, Outgoing, Transport, Verb, base};
@@ -153,6 +153,19 @@ impl Client {
     ) -> Result<T, Error> {
         let target = self.target(path, query)?;
         self.call(Verb::Delete, target, None).await
+    }
+
+    /// Reads one page of the list at `path`.
+    pub async fn page<T: DeserializeOwned>(
+        &self,
+        path: &[&str],
+        query: &[(&str, &str)],
+        page: &PageRequest,
+    ) -> Result<Page<T>, Error> {
+        let page = page.query();
+        let page = page.iter().map(|(name, value)| (*name, value.as_str()));
+        let query: Vec<(&str, &str)> = query.iter().copied().chain(page).collect();
+        self.get(path, &query).await
     }
 
     /// Reads the list at `path` a page at a time, by cursor. Nothing is sent until the first page is

@@ -1,6 +1,7 @@
 //! Lists read a page at a time, each page naming the cursor the next one starts after.
 
 use std::marker::PhantomData;
+use std::num::{NonZeroU16, NonZeroU64};
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -29,21 +30,72 @@ pub struct Page<T> {
     pub total: Option<u64>,
 }
 
-/// A list being read forward, one page at each call.
+/// Which page of a list to read, as plain data, so that a command or a saved view can hold it. The
+/// default is the first, at the service's own size.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PageRequest {
+    /// Where the page starts.
+    pub at: At,
+    /// The most entries it holds. The service has a default, and a largest size it refuses to pass.
+    pub size: Option<NonZeroU16>,
+}
+
+/// Where a page starts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum At {
+    /// At the list's first entry.
+    #[default]
+    First,
+    /// After the page whose [`next`](Page::next) cursor this is. Nothing is skipped or repeated when
+    /// the list changes meanwhile.
+    After(String),
+    /// At the page with this number, counted from 1.
+    Number(NonZeroU64),
+}
+
+impl PageRequest {
+    /// What to ask for after `page`, which answered this request, or `None` when the list ends there.
+    /// A page that says the list goes on, and not how, is an error.
+    pub fn following<T>(&self, page: &Page<T>) -> Result<Option<Self>, Error> {
+        let stuck = |detail: &str| {
+            Err(Error::Decode {
+                status: 200,
+                detail: detail.to_owned(),
+            })
+        };
+        match &page.next {
+            _ if !page.more => Ok(None),
+            None => stuck("the list goes on, and the page names no cursor"),
+            Some(next) if self.at == At::After(next.clone()) => {
+                stuck("the page names its own cursor as the next")
+            }
+            Some(next) => Ok(Some(Self {
+                at: At::After(next.clone()),
+                size: self.size,
+            })),
+        }
+    }
+
+    pub(crate) fn query(&self) -> Vec<(&'static str, String)> {
+        let at = match &self.at {
+            At::First => None,
+            At::After(cursor) => Some(("cursor", cursor.clone())),
+            At::Number(number) => Some(("page", number.to_string())),
+        };
+        let size = self.size.map(|size| ("size", size.to_string()));
+        at.into_iter().chain(size).collect()
+    }
+}
+
+/// A list being read forward, one page at each call. It holds its client, so it is no part of a
+/// command or of a view's state. Those hold a [`PageRequest`].
 #[derive(Debug)]
 pub struct Pages<T> {
     client: Client,
     path: Vec<String>,
     query: Vec<(String, String)>,
-    position: Position,
+    next: Option<PageRequest>,
     items: PhantomData<fn() -> T>,
-}
-
-#[derive(Debug)]
-enum Position {
-    Start,
-    After(String),
-    End,
 }
 
 impl<T: DeserializeOwned> Pages<T> {
@@ -55,7 +107,7 @@ impl<T: DeserializeOwned> Pages<T> {
                 .iter()
                 .map(|&(name, value)| (name.to_owned(), value.to_owned()))
                 .collect(),
-            position: Position::Start,
+            next: Some(PageRequest::default()),
             items: PhantomData,
         }
     }
@@ -63,34 +115,17 @@ impl<T: DeserializeOwned> Pages<T> {
     /// Reads the next page, or returns `None` after the last. A page that fails, or is cancelled, is
     /// the one the next call reads.
     pub async fn next(&mut self) -> Result<Option<Page<T>>, Error> {
-        let after = match &self.position {
-            Position::Start => None,
-            Position::After(cursor) => Some(cursor.as_str()),
-            Position::End => return Ok(None),
+        let Some(request) = &self.next else {
+            return Ok(None);
         };
         let path: Vec<&str> = self.path.iter().map(String::as_str).collect();
         let query: Vec<(&str, &str)> = self
             .query
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_str()))
-            .chain(after.map(|cursor| ("cursor", cursor)))
             .collect();
-        let page: Page<T> = self.client.get(&path, &query).await?;
-        let position = match (&page.next, page.more) {
-            (_, false) => Position::End,
-            (Some(next), true) if Some(next.as_str()) != after => Position::After(next.clone()),
-            (next, true) => {
-                return Err(Error::Decode {
-                    status: 200,
-                    detail: match next {
-                        Some(_) => "the page names its own cursor as the next",
-                        None => "the list goes on, and the page names no cursor",
-                    }
-                    .to_owned(),
-                });
-            }
-        };
-        self.position = position;
+        let page = self.client.page(&path, &query, request).await?;
+        self.next = request.following(&page)?;
         Ok(Some(page))
     }
 }
