@@ -98,6 +98,16 @@ narrow, light and dark, and holds them against the standards they were built to:
 and where a standard is wrong, silent, or not followed. The lead decides each finding for the native client: parity keeps
 what a person can do, and a better way to do it is marked **Differs**, with its reason. Larger changes go to Jaime.
 
+**The first slice joins settings to the theme.** Both exist and nothing connects them: `mikoshi-state` holds and stores
+the choices, and `native-components` has one `Theme`, light or dark, with a text size.
+
+- One function makes a `Theme` from the settings, the system's scheme, and the text size. Components read its tokens
+  (colors, sizes, spaces, font families) and never a setting. Nothing else names a color, a space, or a font.
+- A palette is data and not code. The four are web-foundation's, with a test of contrast for each in both schemes.
+- The choices every client has (palette, scheme, space, type, code lines) move out of `mikoshi-state` to a shared layer.
+  What is Mikoshi's own stays.
+- `Look::paint` tells only dark from light today. It must change with everything that changes what is painted.
+
 **Each slice records how the strategy is holding up,** in the journal, for the report:
 
 - what it reused from the foundation, what it added, and what it had to change there
