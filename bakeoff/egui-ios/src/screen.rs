@@ -3,7 +3,7 @@
 use eframe::egui::Context;
 use eframe::egui_wgpu::WgpuSetup;
 use eframe::wgpu::DeviceDescriptor;
-use native_components::{LinkKey, Names, Theme, Transcript};
+use native_components::{Grip, LinkKey, Names, Theme, Transcript};
 use native_markdown::{Command, Speaker};
 use native_router::Role;
 use native_toolkit::{App, Backend, Control, Field, Page, Rect, Style, Ui};
@@ -20,6 +20,7 @@ pub enum Id {
     Whole,
     Link(LinkKey),
     Draft,
+    Grip(Grip),
 }
 
 /// What a person can ask for.
@@ -128,8 +129,9 @@ pub fn run() -> eframe::Result {
                 link: Id::Link,
                 read: |id| match id {
                     Id::Link(link) => Some(*link),
-                    Id::Whole | Id::Draft => None,
+                    Id::Whole | Id::Draft | Id::Grip(_) => None,
                 },
+                touch: Id::Grip,
             };
             let mut transcript = Transcript::new("answer", names);
             let message = transcript.add(Speaker::Answer);

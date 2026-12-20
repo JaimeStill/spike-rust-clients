@@ -1,13 +1,14 @@
 # Context
 
-**Milestone:** M2, the core without a UI ([milestones](milestones.md)), with the foundation's proof beside it.
+**Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20, with its
+[report](reports.md).
 
-**Next action:** 0002's checks 5 and 6, the Android emulator and the iOS simulator (`platform-engineer`), and a
-recommendation to Jaime. Then close M2: [costs](costs.md), the journal, M2's [report](reports.md), a notification, and
-clearing old worktrees.
+**Next action:** M3 opens with design, not screens: assess the web client's interface into `context/interface.md`, and
+design the token system into `context/tokens.md`, reviewed, as [milestones](milestones.md) says. Then the first slice,
+whose list there is long: take what decides first, and leave the rest to the slices that touch it.
 
-**0002 is settled again:** egui, beneath our own toolkit layer. Its speed limits aren't all met, and each miss is dated
-for M3's first slice. Pull request 16 merges when CI is green on all three systems.
+**0002 is settled:** egui, beneath our own toolkit layer. Its speed misses are dated for M3's first slice. Both phones
+pass their checks, and stay in scope; iOS text composition and a real device are M4's open risks.
 
 **The core is done:** the network layer, contexts, items, search, commands, chat, tool rules, events, uploads, content,
 and settings. Real model answers and real uploads are untested, since both may cost money.
@@ -25,9 +26,9 @@ to, by an id that isn't secret, once keys are stored (A4).
 
 ## State
 
-- A new session is shown this file from the repository's main folder, so that folder has to stand at the newest record.
-  It's on `m2-foundation`'s commits, detached, until that merges, and on `main` after. Move it with each update here:
-  `git checkout --detach m2-foundation`. Left on an M1 branch, it had told a session that M1 was under way.
+- A new session is shown this file from the repository's main folder, so that folder has to stand at the newest record:
+  `git checkout --detach origin/main` after each merge. Left on an M1 branch, it had told a session that M1 was under
+  way.
 - The workspace holds `native-sdk`, `mikoshi-domain`, `mikoshi-state`, and `mikoshi-fixture`. The proof's branch
   adds `native-markdown`, `native-components`, and a demonstration.
 - The experiment's own Mikoshi runs with `mise run stack:up`; `mise run stack:status` says whether

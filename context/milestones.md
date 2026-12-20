@@ -196,6 +196,12 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   asks for the adapter's); the clipboard and system fonts are off on iOS, since arboard builds Wayland's code there, so
   a bundled CJK fallback font is needed; the on-screen keyboard covers the lower half, with no insets from winit 0.30.
   A test on a real iPhone needs an Apple developer account, which is Jaime's to decide.
+- **C14 written down, in M3's first slice:** each crate's documentation says what it owns, what it derives and from
+  what, and what it keeps. The M2 report's map had to be pieced together from the code.
+- **The demonstration never reaches the network:** it answers from a made-up service through `State::settle_with`
+  (`crates/demo/src/client.rs`). The real path, through `Client`, `Runtime`, and `mikoshi_state::App`, runs only in
+  `mikoshi-state`'s tests. M3's first slice drives the screen through it, against the experiment's own Mikoshi.
+- `scripts/lint-private.sh` takes a file that Git doesn't track, for reports.
 - A contract rule: a click on a control that then goes away doesn't move a list. `keep_focus` now scrolls only after a
   key; nothing but `touch.rs` guards it.
 - **A control may declare that it settles** (Jaime, 2026-12-20): for a time after it appears or changes what it

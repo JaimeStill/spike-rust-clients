@@ -4,6 +4,12 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **M2 closes.** Its report: [Agent R&D: Milestone 2](reports.md). Looking back on the day: the rounds that went best had
+  one outcome and four items or fewer (the second review of 0002 took three minutes); the worst held thirteen and ran
+  four hours. Most waste came from test harnesses, not from the code: six CI rounds on the phones and a measured
+  screen that hid what it timed. The one change worth making is already made: the checklist in `platform-engineer`'s
+  profile, and "a capture is looked at before its numbers count". Joining branches cost two clashes in the records;
+  merging each branch soon after it passes keeps them small.
 - **0002's check 6 passes:** our screen opens, draws, and takes typed text on CI's iPhone simulator, in 234 lines against
   800, through eframe's own UIKit path. Four rounds of ten minutes: two were the test harness (captures resolved after
   `cd`, no logger installed, so the app died silently). A `cargo check` for the simulator's target on Linux caught the

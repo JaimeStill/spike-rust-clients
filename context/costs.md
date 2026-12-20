@@ -14,6 +14,11 @@ A row for each time a person answered, corrected, or unblocked the work after th
 | 2026-12-19 | M1 | Accessibility moved from a gate to a scored column | The rubric was stricter than the audience needs, and only Jaime could say so |
 | 2026-12-19 | M1 | To weigh a client SDK of our own, and community crates in it | The lead had answered the question too briefly, and had priced it as if we would write most of it |
 | 2026-12-19 | M1 | That the full client is the evidence for the strategy | The lead had recorded it as not the goal |
+| 2026-12-20 | M2 | Accepting looser speed limits, measured on the whole screen | The limits were Jaime's, and the first measurement missed them |
+| 2026-12-20 | M2 | Keys and clicks send the same commands, and operations are made reusable (N7, C12) | A convention for the whole platform, beyond what the slice asked |
+| 2026-12-20 | M2 | State decoupled from what is drawn; each module states what it owns, derives, and keeps (C14) | An architectural direction, which is Jaime's to set |
+| 2026-12-20 | M2 | How agents' work is scoped, and that the lead keeps improving it | The waste showed only over several rounds, and the rule is Jaime's |
+| 2026-12-20 | M2 | Each click acts on what is under it; controls may declare a time to settle | The lead had made the toolkit guess at a person's intent |
 
 ## Milestones
 
@@ -23,3 +28,4 @@ Wall time is from commit timestamps. Tokens are recorded only when the session r
 |-----------|---------|-------|------------|---------------------|
 | M0 | 2026-12-19 | 2026-12-19 | 1, the handoff test | None reviewed; the handoff test's gaps were fixed |
 | M1 | 2026-12-19 | 2026-12-19 | 20: 5 scouts, 6 builders, 4 verifiers, 4 reviewers, 1 for the progress report. About 4.4 million tokens, adding each agent's largest report; every report added together, resumed agents included, gives 7.3 million. The lead session isn't counted | Every sample that claimed to work had faults, found by use. Harness: ten faults, two of them escapes. 0002: sent back twice |
+| M2 | 2026-12-19 | 2026-12-20 | About 20: builders, reviewers, and verifiers for each slice, two for the phones, and one for the progress report. About 4.7 million tokens, adding each agent's largest report; approximate. The lead session isn't counted. About 22 hours from pull request 10 to 19 | Every slice was sent back once by its review. 0002 was reopened by its own check and settled again. One round held 13 items and ran four hours, which led to the rules in CLAUDE.md. The phone checks lost six CI rounds of 10 to 18 minutes to their test scripts |
