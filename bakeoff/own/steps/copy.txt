@@ -1,0 +1,9 @@
+# One drag up from the last line to the first, past the top edge, then back as text.
+scroll 640 300 down 30
+drag 700 560 640 57
+key ctrl+c
+shot selected
+click 640 645
+key ctrl+v
+shot pasted
+key Return

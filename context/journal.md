@@ -61,6 +61,14 @@ Newest first. Failures and dead ends stay in.
   behind an interface of ours so that it can be replaced, and its shape starts the Rust Elemental
   principles. It goes into the standard as candidate N6. One small screen on `masonry_core` and
   `parley` is to test it, beside egui, before decision 0002.
+- Iced's sample: fastest in the list and long conversations, and the most code of the three frameworks. The check found seven faults, such
+  as Enter anywhere sending a draft. All are fixed. The
+  architect counts three as traps in Iced's design, and two from its having no owner of focus.
+- Our own SDK, on `masonry_core`: [six of seven conditions](client-sdk.md). It works, at about
+  four times egui's code for the same parts. The lead had told Jaime it takes 240 MB; that is a first launch, and later ones take 82.
+- Four checks the spec lacked join the list for any component library: Enter in one control never acts in
+  another, reaching the end resumes following, text being composed is never lost, and focus is never on
+  something hidden or gone.
 - Wrote one spec and fixture for every sample.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.

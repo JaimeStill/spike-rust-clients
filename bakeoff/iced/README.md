@@ -269,8 +269,8 @@ replay every message into a new app for each step, and leak it.
 
 Iced can carry the full app, at the highest price in our own code and the lowest at run time.
 
-- **For.** It took the least processor time per frame of the three on both adapters, and grows little with
-  a conversation: 16 to 20% more on the GPU at 200 copies than at 5. GPUI's sample also highlights code.
+- **For.** It took the least processor time per frame of the three for the list, in software, and in long
+  conversations; for `live` on Intel, egui took slightly less. It grows little with a conversation: 16 to 20% more on the GPU at 200 copies than at 5. GPUI's sample also highlights code.
   The architecture, with one state and messages, fits a client whose state is a stream of events, and
   tests well. What we write lies behind a
   public interface, with no fork, and is shared by everything after it: dialogs, menus, pickers,
