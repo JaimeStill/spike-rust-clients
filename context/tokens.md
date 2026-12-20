@@ -182,7 +182,7 @@ base = [1.0, 1.125]                    # em, at 360 and 1280 px
 |---|---|---|
 | ours | selector subset, `@layer`/`@import`, `var()` with fallbacks and cycles, `light-dark()`, `calc()` over rem/px/%/vi/svb/lh, `min()`, `progress()`, hex/rgb/oklch/`color-mix()`, line numbers: about 550–650 lines, at the limit before `extends` | serde types, colors as hex or `oklch()`, `extends` merging, spans for errors: about 250 lines |
 | `extends` | no meaning in CSS: a browser layers every profile over the root's, so a file that says it extends Everforest would differ between web and native | a field |
-| shared with the web | only for files that state every step: the worked-out steps need a contrast search, which CSS can't do (`contrast-color()` is not broadly shipped) | one-way: a generator writes web-foundation's profile CSS from the TOML, about 80 lines, as a proposal |
+| shared with the web | only for files that state every step: the worked-out steps need a contrast search, which CSS can't do (`contrast-color()` is not broadly shipped) | both read one schema at runtime: the web applies a resolved set to its CSS tokens, through the Rust resolver compiled to WebAssembly (A11), as a proposal |
 | for a person | must learn which CSS is honored and which is silently a browser's | one documented table of names |
 
 So the trial's condition, that web-foundation's files resolve as a browser does, would prove a sharing that the hue
@@ -311,7 +311,7 @@ Left for the slice from the review: a second distance test on colors simulated f
 time `resolve` takes in Rust, measured before it is kept; ship only tokens a native reader reads (`space.xl`,
 `size.2xl`, `size.3xl`, and heading leading have one or two web readers each); a width change of 16 px doesn't re-key
 what depends only on color; a test that the shipped files' source-marked values equal a checked-in snapshot of
-web-foundation 0.6.0's, and the name map from web tokens to ours that the CSS generator needs; and a note that tints of
+web-foundation 0.6.0's, and the name map from web tokens to ours that the web needs to apply a set; and a note that tints of
 different hues stand only 0.004 to 0.013 apart, so a tag isn't told by its tint alone.
 
 Questions for Jaime, each with a default taken: drop the CSS trial (default: drop it, TOML); hues kept apart
