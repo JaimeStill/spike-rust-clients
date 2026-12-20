@@ -1,0 +1,301 @@
+//! What passes between egui and the toolkit outside a frame: what a person did, on the way in, and what an
+//! accessibility tool is told, on the way out.
+
+use eframe::egui::accesskit::{Action, Affine, Node, NodeId, TreeInfo};
+use eframe::egui::{
+    self, Color32, Context, FontId, FullOutput, Galley, Id, ImeEvent, Key as Pressed, Modifiers,
+    Plugin, PointerButton, Pos2, RawInput, TouchPhase,
+};
+use native_toolkit::router::{self, Key, Press};
+use native_toolkit::{Event, Field, Point, ROOT};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// Both directions, and what is kept between frames for them.
+#[derive(Default)]
+pub struct Bridge {
+    events: Vec<Event>,
+    /// What waits for the next frame, so that a field has the letters before it first.
+    later: Vec<egui::Event>,
+    /// The keys that are down. winit's own word for a repeat doesn't reach egui's input.
+    down: Vec<Pressed>,
+    /// The modifiers of the key that went down last, and whether it repeats, for the letter it types.
+    last: (Modifiers, bool),
+    is_composing: bool,
+    is_touched: bool,
+    /// The fields of the last frame: each one's node, id, and name.
+    fields: Vec<(NodeId, Id, String)>,
+    is_typing: bool,
+    nodes: Vec<(NodeId, Node)>,
+    focus: Option<NodeId>,
+    root: Option<(Node, f32)>,
+    /// A text that egui lays out anew only when every other has to be too, and the scale.
+    sample: Option<(Arc<Galley>, f32)>,
+    /// Counts those times.
+    pub fonts: u64,
+}
+
+pub fn with<T>(ctx: &Context, use_it: impl FnOnce(&mut Bridge) -> T) -> T {
+    use_it(&mut ctx.plugin_or_default::<Bridge>().lock())
+}
+
+impl Bridge {
+    /// Returns what happened since the last frame.
+    pub fn start_frame(&mut self, ctx: &Context) -> Vec<Event> {
+        self.fields.clear();
+        self.is_typing = false;
+        let sample = ctx.fonts_mut(|fonts| {
+            fonts.layout_no_wrap("Aa".to_owned(), FontId::proportional(14.0), Color32::BLACK)
+        });
+        let scale = ctx.pixels_per_point();
+        let is_same = self.sample.as_ref().is_some_and(|(before, then)| {
+            Arc::ptr_eq(before, &sample) && then.to_bits() == scale.to_bits()
+        });
+        if !is_same {
+            self.sample = Some((sample, scale));
+            self.fonts += 1;
+        }
+        std::mem::take(&mut self.events)
+    }
+
+    /// Notes that a field shows.
+    pub fn shows(&mut self, field: &Field<'_>, id: Id) {
+        self.fields.push((field.node, id, field.name.to_owned()));
+        self.is_typing |= field.focused;
+    }
+
+    pub fn tell(&mut self, nodes: Vec<(NodeId, Node)>, focus: NodeId) {
+        self.nodes.extend(nodes);
+        self.focus = Some(focus);
+    }
+
+    /// Takes over what the toolkit decides. Returns whether egui sees the event too.
+    fn take(&mut self, event: &mut egui::Event, is_composed: bool) -> bool {
+        match event {
+            egui::Event::Key {
+                key,
+                pressed,
+                repeat,
+                modifiers,
+                ..
+            } => {
+                let is_held = self.down.contains(key);
+                self.down.retain(|down| down != key);
+                if !*pressed {
+                    return true;
+                }
+                self.down.push(*key);
+                self.last = (*modifiers, is_held || *repeat);
+                if *key == Pressed::Tab {
+                    let back = modifiers.shift;
+                    if !modifiers.command && !modifiers.ctrl && !modifiers.alt {
+                        self.events.push(Event::Tab { back });
+                    }
+                    return false;
+                }
+                if let Some(key) = meant(*key, *modifiers) {
+                    self.press(key, is_composed);
+                }
+                *key != Pressed::Escape
+            }
+            egui::Event::Text(text) => {
+                let mut letters = text.chars();
+                if let (Some(letter), None) = (letters.next(), letters.next())
+                    && letter != ' '
+                {
+                    self.press(Key::Char(letter), is_composed);
+                }
+                true
+            }
+            egui::Event::Copy if !self.is_typing => {
+                self.last = (Modifiers::COMMAND, false);
+                self.press(Key::Char('c'), false);
+                false
+            }
+            egui::Event::PointerMoved(at) => self.pass(Event::Moved(point(*at))),
+            egui::Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers,
+            } => {
+                let at = point(*pos);
+                self.pass(if *pressed {
+                    Event::Down {
+                        at,
+                        shift: modifiers.shift,
+                        touch: self.is_touched,
+                    }
+                } else {
+                    Event::Up(at)
+                })
+            }
+            egui::Event::PointerGone => self.pass(Event::Left),
+            egui::Event::Touch { phase, .. } => {
+                self.is_touched = matches!(phase, TouchPhase::Start | TouchPhase::Move);
+                true
+            }
+            egui::Event::WindowFocused(false) => {
+                self.down.clear();
+                true
+            }
+            egui::Event::AccessKitActionRequest(request) => {
+                let node = request.target_node;
+                let field = self.fields.iter().find(|(own, ..)| *own == node);
+                let is_ours = matches!(request.action, Action::Focus | Action::Click);
+                if let Some((_, id, _)) = field.filter(|_| !is_ours) {
+                    // Only egui can change what is in a field.
+                    request.target_node = id.accesskit_id();
+                    return true;
+                }
+                self.events.push(Event::Asked(request.action, node));
+                // A part of a field, such as a run of its text, is egui's.
+                field.is_none() && !is_ours
+            }
+            _ => true,
+        }
+    }
+
+    fn pass(&mut self, event: Event) -> bool {
+        self.events.push(event);
+        true
+    }
+
+    fn press(&mut self, key: Key, composed: bool) {
+        let (modifiers, repeated) = self.last;
+        self.events.push(Event::Key(Press {
+            key,
+            modifiers: router::Modifiers {
+                shift: modifiers.shift,
+                control: modifiers.ctrl || modifiers.command,
+                alt: modifiers.alt,
+                meta: false,
+            },
+            repeated,
+            composed,
+        }));
+    }
+}
+
+/// Whether an event must find what was typed before it in the field.
+fn needs_letters(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::PointerButton { pressed: true, .. }
+            | egui::Event::AccessKitActionRequest(_)
+            | egui::Event::Key {
+                key: Pressed::Tab | Pressed::Enter | Pressed::Escape,
+                pressed: true,
+                ..
+            }
+    )
+}
+
+fn point(at: Pos2) -> Point {
+    Point::new(at.x, at.y)
+}
+
+/// A key that can mean a command. What types a letter comes as that letter, unless it's held with another.
+fn meant(key: Pressed, modifiers: Modifiers) -> Option<Key> {
+    Some(match key {
+        Pressed::Enter => Key::Enter,
+        Pressed::Space => Key::Space,
+        Pressed::Escape => Key::Escape,
+        Pressed::ArrowUp => Key::Up,
+        Pressed::ArrowDown => Key::Down,
+        Pressed::ArrowLeft => Key::Left,
+        Pressed::ArrowRight => Key::Right,
+        Pressed::Home => Key::Home,
+        Pressed::End => Key::End,
+        Pressed::PageUp => Key::PageUp,
+        Pressed::PageDown => Key::PageDown,
+        _ if modifiers.command || modifiers.ctrl => {
+            let mut letters = key.name().chars();
+            let letter = letters.next().filter(|_| letters.next().is_none())?;
+            Key::Char(letter.to_ascii_lowercase())
+        }
+        _ => return None,
+    })
+}
+
+impl Plugin for Bridge {
+    fn debug_name(&self) -> &'static str {
+        "the toolkit's bridge"
+    }
+
+    fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
+        let mut events = std::mem::take(&mut self.later);
+        events.append(&mut input.events);
+        let mut events = events.into_iter();
+        let mut is_typed = false;
+        let mut is_composed = self.is_composing;
+        while let Some(mut event) = events.next() {
+            if is_typed && needs_letters(&event) {
+                self.later.push(event);
+                self.later.extend(events);
+                ctx.request_repaint();
+                break;
+            }
+            match &event {
+                egui::Event::Text(_) | egui::Event::Paste(_) => is_typed = self.is_typing,
+                egui::Event::Ime(ImeEvent::Preedit { text, .. }) => {
+                    self.is_composing = !text.is_empty();
+                    is_composed |= self.is_composing;
+                }
+                egui::Event::Ime(ImeEvent::Commit(_)) => {
+                    (self.is_composing, is_composed) = (false, true);
+                }
+                _ => {}
+            }
+            if self.take(&mut event, is_composed) {
+                input.events.push(event);
+            }
+        }
+    }
+
+    fn output_hook(&mut self, _ctx: &Context, output: &mut FullOutput) {
+        let nodes = std::mem::take(&mut self.nodes);
+        let Some(update) = &mut output.platform_output.accesskit_update else {
+            return;
+        };
+        if self.root.is_none() && nodes.is_empty() {
+            // Nothing has been shown yet.
+            return;
+        }
+        // Of egui's own nodes only the fields are kept, with what is in them.
+        let mut theirs: BTreeMap<NodeId, Node> =
+            std::mem::take(&mut update.nodes).into_iter().collect();
+        for (node, id, name) in &self.fields {
+            let Some(mut field) = theirs.remove(&id.accesskit_id()) else {
+                continue;
+            };
+            field.set_label(name.as_str());
+            field.clear_labelled_by();
+            let mut inside = field.children().to_vec();
+            while let Some(id) = inside.pop() {
+                if let Some(part) = theirs.remove(&id) {
+                    inside.extend(part.children());
+                    update.nodes.push((id, part));
+                }
+            }
+            update.nodes.push((*node, field));
+        }
+        let scale = output.pixels_per_point;
+        for (id, node) in nodes {
+            if id == ROOT {
+                self.root = Some((node, 0.0));
+            } else {
+                update.nodes.push((id, node));
+            }
+        }
+        if let Some((root, told)) = &mut self.root
+            && told.to_bits() != scale.to_bits()
+        {
+            *told = scale;
+            root.set_transform(Affine::scale(f64::from(scale)));
+            update.nodes.push((ROOT, root.clone()));
+        }
+        update.tree = Some(TreeInfo::new(ROOT));
+        update.focus = self.focus.unwrap_or(ROOT);
+    }
+}

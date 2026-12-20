@@ -4,13 +4,14 @@
 
 mod reading;
 
-use eframe::egui::{Key, Modifiers, Rect, Vec2, pos2, vec2};
-use native_components::{Theme, Transcript};
+use egui::{Key, Modifiers, Rect, Vec2, pos2, vec2};
+use native_components::Theme;
+use native_egui::testing::Shown as _;
 use native_markdown::Speaker;
-use reading::{ANSWER, Reading, key, open, painted};
+use reading::{ANSWER, Reading, Transcript, key, open, painted, transcript};
 
 fn written() -> Transcript {
-    let mut transcript = Transcript::new("test");
+    let mut transcript = reading::transcript();
     for _ in 0..30 {
         let message = transcript.add(Speaker::Person);
         transcript.push(message, "How long?\n\nAnd from *when*?");
@@ -36,7 +37,7 @@ const LOOK: Look = Look {
 };
 
 fn wear(reading: &mut Reading, look: Look) {
-    reading.state_mut().theme = Theme {
+    reading.app().theme = Theme {
         text: look.text,
         ..Theme::new(look.dark)
     };
@@ -98,10 +99,10 @@ fn the_first_frame_after_a_change_is_exact() {
         let first = lines(&reading);
         reading.run_steps(200);
         let settled = lines(&reading);
-        let mut fresh = open(look.size, Transcript::new("test"));
+        let mut fresh = open(look.size, transcript());
         wear(&mut fresh, look);
         fresh.step();
-        fresh.state_mut().transcript = written();
+        fresh.app().transcript = written();
         fresh.run_steps(200);
         same(&first, &settled, &format!("{look:?}, later"));
         same(&first, &lines(&fresh), &format!("{look:?}, from the start"));
@@ -129,14 +130,12 @@ fn a_change_of_theme_measures_nothing_anew_and_colors_everything() {
     reading.step();
     same(&before, &lines(&reading), "dark");
     let ink = Theme::new(true).colors;
+    let ink = [ink.text, ink.muted, ink.link].map(reading::shade);
     for clipped in &reading.output().shapes {
-        if let eframe::egui::Shape::Text(text) = &clipped.shape {
+        if let egui::Shape::Text(text) = &clipped.shape {
             for section in &text.galley.job.sections {
                 let color = section.format.color;
-                assert!(
-                    [ink.text, ink.muted, ink.link].contains(&color),
-                    "{color:?}"
-                );
+                assert!(ink.contains(&color), "{color:?}");
             }
         }
     }
@@ -168,7 +167,7 @@ fn the_line_at_the_top_stays_while_all_above_it_is_measured() {
 fn a_view_at_the_end_follows_and_one_above_it_stays() {
     let mut reading = open(LOOK.size, written());
     let more = "\n\nMore of it, at some length, so that another line is needed for it here.";
-    reading.state_mut().transcript.push(59, more);
+    reading.app().transcript.push(59, more);
     reading.step();
     let last = lines(&reading).pop().unwrap();
     assert!(last.0.ends_with("here.") && last.1.bottom() < LOOK.size.y);
@@ -177,7 +176,7 @@ fn a_view_at_the_end_follows_and_one_above_it_stays() {
     reading.run_steps(40);
     let before = lines(&reading);
     for _ in 0..20 {
-        reading.state_mut().transcript.push(59, more);
+        reading.app().transcript.push(59, more);
         reading.step();
     }
     let after = lines(&reading);
@@ -185,7 +184,7 @@ fn a_view_at_the_end_follows_and_one_above_it_stays() {
     same(&before[..shown], &after[..shown], "above the end");
     reading::wheel(&reading, -9000.0);
     reading.run_steps(40);
-    reading.state_mut().transcript.push(59, "\n\nThe last.");
+    reading.app().transcript.push(59, "\n\nThe last.");
     reading.step();
     assert_eq!(lines(&reading).pop().unwrap().0, "The last.");
 }

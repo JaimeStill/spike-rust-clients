@@ -192,6 +192,20 @@ impl State {
     /// Every control there is now, the ones under a dialog included, in reading order. Tab follows this order,
     /// with one stop for each tree.
     pub fn controls(&self) -> Vec<Focus> {
+        self.in_order(|tree| self.row_focuses(tree))
+    }
+
+    /// Where Tab stops, in order: every control, but of each tree only the row a person was last on. It costs
+    /// the same however many rows there are.
+    pub fn stops(&self) -> Vec<Focus> {
+        self.in_order(|tree| {
+            let current = self.tree(tree).map(Tree::current);
+            let current = current.map(|key| Focus::row(tree, key));
+            current.into_iter().collect()
+        })
+    }
+
+    fn in_order(&self, rows: impl Fn(TreeId) -> Vec<Focus>) -> Vec<Focus> {
         use InHeader::{Contexts, Help, Notices, Search, Signals};
         let header = [Contexts, Search, Notices, Signals, Help].map(Focus::Header);
         let tasks = [
@@ -211,9 +225,9 @@ impl State {
             .into_iter()
             .chain(notices.map(Focus::Notices))
             .chain(pane.map(Focus::Pane))
-            .chain(self.row_focuses(TreeId::Side))
+            .chain(rows(TreeId::Side))
             .chain(self.view_controls().into_iter().map(Focus::View))
-            .chain(self.dialog_controls())
+            .chain(self.dialog_controls(rows(TreeId::Target)))
             .filter(|focus| self.control(focus).is_some())
             .collect()
     }
@@ -590,7 +604,7 @@ impl State {
         })
     }
 
-    fn dialog_controls(&self) -> Vec<Focus> {
+    fn dialog_controls(&self, rows: Vec<Focus>) -> Vec<Focus> {
         let Some(dialog) = self.dialog() else {
             return Vec::new();
         };
@@ -601,7 +615,7 @@ impl State {
             InDialog::Kind,
         ];
         let mut controls: Vec<Focus> = controls.drain(..).map(Focus::Dialog).collect();
-        controls.extend(self.row_focuses(TreeId::Target));
+        controls.extend(rows);
         let drafts = dialog.filter().map_or(&[][..], FilterDraft::drafts);
         let filter = drafts.iter().enumerate().flat_map(|(index, draft)| {
             let words = match draft.field().kind {

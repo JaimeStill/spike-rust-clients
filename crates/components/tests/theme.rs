@@ -1,10 +1,10 @@
 //! The colors can be told apart.
 
-use eframe::egui::Color32;
 use native_components::Theme;
+use native_toolkit::Color;
 
-fn luminance(color: Color32) -> f32 {
-    let [r, g, b] = [color.r(), color.g(), color.b()].map(|part| {
+fn luminance(color: Color) -> f32 {
+    let [r, g, b] = [color.0, color.1, color.2].map(|part| {
         let part = f32::from(part) / 255.0;
         if part <= 0.040_45 {
             part / 12.92
@@ -15,7 +15,7 @@ fn luminance(color: Color32) -> f32 {
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-fn contrast(a: Color32, b: Color32) -> f32 {
+fn contrast(a: Color, b: Color) -> f32 {
     let (a, b) = (luminance(a), luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }

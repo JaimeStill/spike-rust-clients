@@ -1,0 +1,16 @@
+//! egui beneath the toolkit: its window, text, painting, and text fields.
+//!
+//! egui's own widgets aren't used, but for the field. What a key means, where the focus is, and what an
+//! accessibility tool reads are the toolkit's, so this takes them from egui before it acts on them.
+
+mod bridge;
+mod fonts;
+mod frame;
+mod program;
+mod shaped;
+#[cfg(feature = "testing")]
+pub mod testing;
+mod window;
+
+pub use program::Program;
+pub use window::{Options, open};

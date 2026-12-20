@@ -1,70 +1,70 @@
 //! A conversation: messages, answers that grow, and one selection across all of them.
 //!
-//! The selection, its highlight, and what is copied are our own, in [`native_markdown::Selection`].
-//! egui's own selection of labels is off.
+//! The selection, its highlight, and what is copied are in [`native_markdown::Selection`].
 
-mod keys;
+mod describe;
+mod pointer;
 mod rows;
 mod shaped;
-mod tree;
 
-use crate::{Theme, button};
-use eframe::egui::accesskit::{Action, NodeId};
-use eframe::egui::{
-    Context, CursorIcon, Event, EventFilter, FocusDirection, Id, Key, Modifiers, PointerButton,
-    Pos2, Rect, Sense, Ui, pos2, vec2,
-};
-use native_markdown::{At, Command, Conversation, Grain, Reference, Scroll, Selection, Speaker};
-use rows::Rows;
+use crate::{Theme, ring};
+use describe::Describing;
+use native_markdown::{At, Command, Conversation, Reference, Scroll, Selection, Speaker};
+use native_toolkit::accesskit::{Node, Role as Access};
+use native_toolkit::router::{Key, Modifiers, Press, Role};
+use native_toolkit::{Backend, Control, Groups, List, Many, Page, Point, Rect, Shape, Ui, node_id};
+use pointer::Pointer;
+use rows::{PADDING, QUOTED, around, estimate, inset};
+use shaped::Shaped;
+use std::hash::Hash;
 use std::ops::Range;
-use tree::{Place, Tree, link_id};
 
 /// The widest the text gets, and the space beside it where it's narrower.
 const WIDEST: f32 = 720.0;
 const MARGIN: f32 = 16.0;
-/// How wide the scroll bar is, with the space around it.
-const BAR: f32 = 12.0;
-/// What an arrow key scrolls by.
-const STEP: f64 = 60.0;
+
+/// A link, by its message and where it stands in the message's source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LinkKey {
+    /// The message's number.
+    pub message: usize,
+    /// The link's place in it.
+    pub source: usize,
+}
+
+/// What the program calls the controls of a transcript.
+#[derive(Clone, Copy, Debug)]
+pub struct Names<I> {
+    /// The conversation itself.
+    pub whole: I,
+    /// A link in it.
+    pub link: fn(LinkKey) -> I,
+    /// The link that a name is of.
+    pub read: fn(&I) -> Option<LinkKey>,
+}
 
 /// Shows a [`Conversation`], and lets the person read, select, copy, and follow links.
 ///
 /// Where the end is in view, it stays in view as more arrives, until the person scrolls up or selects
 /// something.
-pub struct Transcript {
-    id: Id,
+pub struct Transcript<I> {
+    name: &'static str,
+    names: Names<I>,
     conversation: Conversation,
-    rows: Rows,
-    tree: Tree,
-    /// The links of each message, and the id of each.
-    links: Vec<Vec<(Reference, Id)>>,
+    /// Every block, by its message and its place there.
+    list: List<(usize, usize), Shaped>,
+    /// The first row of each message.
+    starts: Vec<usize>,
+    /// Every link, in order.
+    links: Vec<Reference>,
+    version: u64,
     selection: Option<Selection>,
-    press: Press,
-    /// How far down the scroll bar's handle the pointer holds it.
-    held: Option<f32>,
-    pointer: Pos2,
-    /// The link that had the keyboard in the last pass.
-    focused: Option<Id>,
-    typing: bool,
-    /// The link that is a widget of egui's in this pass.
-    widget: Option<Id>,
+    pointer: Pointer,
+    /// The size of the text it was last shown in.
+    text: f32,
 }
 
-/// The pointer's button.
-#[derive(Default)]
-struct Press {
-    /// Whether it's down, on a press that began here.
-    held: bool,
-    /// Whether the end was in view when it went down.
-    at_end: bool,
-    /// The link it went down on.
-    link: Option<Id>,
-    /// When and where it last went down, and how often in a row.
-    last: Option<(f64, Pos2)>,
-    count: u32,
-}
-
-/// Where everything is on the screen in this pass.
+/// Where everything is on the screen in this frame.
 #[derive(Clone, Copy)]
 struct View {
     /// What shows the conversation, without the scroll bar.
@@ -74,23 +74,20 @@ struct View {
     width: f32,
 }
 
-impl Transcript {
-    /// An empty one. `name` tells it from others in the same window.
-    pub fn new(name: &str) -> Self {
-        let id = Id::unique(("transcript", name));
+impl<I: Clone + PartialEq + Hash> Transcript<I> {
+    /// An empty one. `name` tells it from other lists in the same window.
+    pub fn new(name: &'static str, names: Names<I>) -> Self {
         Self {
-            id,
+            name,
+            names,
             conversation: Conversation::default(),
-            rows: Rows::new(Theme::new(false)),
-            tree: Tree::new(id),
+            list: List::new(name, true),
+            starts: Vec::new(),
             links: Vec::new(),
+            version: 0,
             selection: None,
-            press: Press::default(),
-            held: None,
-            pointer: Pos2::ZERO,
-            focused: None,
-            typing: false,
-            widget: None,
+            pointer: Pointer::default(),
+            text: Theme::new(false).text,
         }
     }
 
@@ -105,11 +102,20 @@ impl Transcript {
         Some(self.conversation.copy(range))
     }
 
+    /// Lets go of the selection.
+    pub fn deselect(&mut self) {
+        self.selection = None;
+    }
+
     /// Starts a message, and returns its number.
     pub fn add(&mut self, speaker: Speaker) -> usize {
-        self.links.push(Vec::new());
         let message = self.conversation.add(speaker);
-        self.rows.changed(&self.conversation, message, 0);
+        self.starts.push(self.list.rows().len());
+        self.changed(message, 0);
+        if let Some(row) = self.starts[message].checked_sub(1) {
+            // It isn't the last any more.
+            self.space(row);
+        }
         message
     }
 
@@ -120,396 +126,196 @@ impl Transcript {
     /// If there is no such message.
     pub fn push(&mut self, message: usize, text: &str) {
         let from = self.conversation.push(message, text);
-        self.rows.changed(&self.conversation, message, from);
-        let links = &mut self.links[message];
-        links.truncate(links.partition_point(|(link, _)| link.at.block < from));
-        let more = self.conversation.links(message, from).into_iter();
-        links.extend(more.map(|link| {
-            let id = link_id(self.id, message, link.source);
-            (link, id)
-        }));
+        self.changed(message, from);
+        let before = |at: At| (at.message, at.block) < (message, from);
+        let start = self.links.partition_point(|link| before(link.at));
+        let end = self
+            .links
+            .partition_point(|link| link.at.message <= message);
+        let more = self.conversation.links(message, from);
+        self.links.splice(start..end, more);
+        self.version += 1;
     }
 
-    /// Goes to the end, and stays there as more arrives.
-    pub fn follow(&mut self) {
-        self.rows.anchor = rows::Anchor::End;
+    /// Takes over a message's blocks, of which those from `from` on have changed.
+    fn changed(&mut self, message: usize, from: usize) {
+        let old = self.rows_of(message);
+        let blocks = self.conversation.messages()[message].blocks();
+        let width = self.list.width().unwrap_or(700.0);
+        let rows = blocks.iter().enumerate().skip(from).map(|(index, block)| {
+            let height = estimate(block, width, self.text);
+            let around = around(&self.conversation, message, index);
+            ((message, index), height, around)
+        });
+        let rows: Vec<_> = rows.collect();
+        let new = old.start + from + rows.len();
+        self.list.replace(old.start + from..old.end, rows);
+        for start in &mut self.starts[message + 1..] {
+            *start = *start + new - old.end;
+        }
+        if from > 0 {
+            self.space(old.start + from - 1);
+        }
     }
 
-    /// Shows it in all the space there is. Returns what the person asked for, which [`Self::run`] does.
+    fn space(&mut self, row: usize) {
+        let (message, block) = self.list.rows()[row].key;
+        let around = around(&self.conversation, message, block);
+        self.list.set_around(row, around);
+    }
+
+    fn rows_of(&self, message: usize) -> Range<usize> {
+        let end = self.starts.get(message + 1).copied();
+        self.starts[message]..end.unwrap_or(self.list.rows().len())
+    }
+
+    /// Declares its controls: itself, with the keys that are heard in it, and each link.
+    pub fn declare<'a, C: Clone + 'a>(&'a self, page: &mut Page<'a, I, C>, wrap: fn(Command) -> C) {
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::NONE
+        };
+        let control = Modifiers {
+            control: true,
+            ..Modifiers::NONE
+        };
+        let scrolls = [
+            (Key::Up, Modifiers::NONE, Scroll::Up),
+            (Key::Down, Modifiers::NONE, Scroll::Down),
+            (Key::Home, Modifiers::NONE, Scroll::Start),
+            (Key::End, Modifiers::NONE, Scroll::End),
+            (Key::PageUp, Modifiers::NONE, Scroll::PageUp),
+            (Key::PageDown, Modifiers::NONE, Scroll::PageDown),
+            (Key::Space, shift, Scroll::PageUp),
+            (Key::Space, Modifiers::NONE, Scroll::PageDown),
+        ];
+        let press = |key, modifiers, repeated| Press {
+            key,
+            modifiers,
+            repeated,
+            composed: false,
+        };
+        let scrolls = scrolls.map(|(key, modifiers, scroll)| {
+            let press = press(key, modifiers, true);
+            (press, wrap(Command::Scroll(scroll)))
+        });
+        let mut keys = Vec::from(scrolls);
+        let all = press(Key::Char('a'), control, false);
+        keys.push((all, wrap(Command::SelectAll)));
+        keys.push((Key::Escape.into(), wrap(Command::ClearSelection)));
+        let whole = Control {
+            stop: true,
+            ..Control::inert("Conversation", Access::Log)
+        };
+        page.open(self.names.whole.clone(), whole, keys);
+        page.add_many(
+            self.name,
+            Links {
+                transcript: self,
+                wrap,
+            },
+        );
+        page.close();
+        // What is selected can be copied from anywhere.
+        let copy = press(Key::Char('c'), control, false);
+        page.keys.push((copy, wrap(Command::Copy)));
+        if let Some(first) = self.first_link() {
+            page.detour(self.names.whole.clone(), first);
+        }
+    }
+
+    /// Where Tab goes from the whole: to the first link after the selection, or else in view. Those above
+    /// are a Shift and Tab away.
+    fn first_link(&self) -> Option<I> {
+        let selection = self.selection;
+        let selection = selection.and_then(|selection| selection.place(&self.conversation));
+        let from = selection.or_else(|| {
+            let row = self.list.rows().get(self.list.shown().start)?;
+            let (message, block) = row.key;
+            Some(At {
+                message,
+                block,
+                text: 0,
+                offset: 0,
+            })
+        })?;
+        let link = self.links.partition_point(|link| link.at < from);
+        self.links.get(link).map(|link| self.name_of(link))
+    }
+
+    fn name_of(&self, link: &Reference) -> I {
+        (self.names.link)(LinkKey {
+            message: link.at.message,
+            source: link.source,
+        })
+    }
+
+    fn link(&self, id: &I) -> Option<usize> {
+        let key = (self.names.read)(id)?;
+        let from = |message| self.links.partition_point(|link| link.at.message < message);
+        let own = from(key.message)..from(key.message + 1);
+        let place = self.links[own.clone()]
+            .iter()
+            .position(|link| link.source == key.source)?;
+        Some(own.start + place)
+    }
+
+    /// Shows it. Returns what the person asked for, which [`Self::run`] does.
     #[must_use = "nothing the person asks for happens until it is run"]
-    pub fn show(&mut self, ui: &mut Ui, theme: &Theme) -> Vec<Command> {
-        let outer = ui.available_rect_before_wrap();
-        ui.advance_cursor_after_rect(outer);
-        let bar = outer.with_min_x((outer.right() - BAR).max(outer.left() + 1.0));
-        let rect = outer.with_max_x(bar.left());
+    pub fn show(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, outer: Rect) -> Vec<Command> {
+        let (rect, track) = List::<(usize, usize), Shaped>::divide(outer);
         let margin = theme.scaled(MARGIN);
         let width = (rect.width() - 2.0 * margin).clamp(1.0, theme.scaled(WIDEST));
         let view = View {
             rect,
-            left: (rect.left() + ((rect.width() - width) / 2.0)).round(),
+            left: (rect.left + ((rect.width() - width) / 2.0)).round(),
             width: width.floor(),
         };
-        let whole = ui.interact(rect, self.id, Sense::click());
+        self.text = theme.text;
+        ui.place(&self.names.whole, rect);
         self.settle(ui, theme, view);
-
-        self.tab_stops(ui, theme, view);
-        let mut asked = self.requests(ui, theme, view);
-        asked.extend(self.events(ui, view));
-        self.scroll(ui, view, outer);
-        self.drag(ui, view);
+        self.reveal(ui, theme, view);
+        let asked = self.follow_pointer(ui, theme, view);
+        self.list.scroll(ui, outer);
+        self.drag(ui, theme, view);
         self.settle(ui, theme, view);
-        self.bar(ui, theme, bar);
-        self.settle(ui, theme, view);
-        self.paint(ui, theme, view);
-
-        let keyboard = whole.focused_via();
-        if matches!(
-            keyboard,
-            Some(FocusDirection::Next | FocusDirection::Previous)
-        ) {
-            button::ring(ui, theme, rect.shrink(4.0));
+        ui.within(rect, |ui| self.paint(ui, theme, view));
+        self.list.paint_bar(ui, track);
+        if ui.is_marked(&self.names.whole) {
+            ring(ui, theme, rect.inset(4.0, 4.0));
         }
-        self.tell(ui, view);
-        if self.rows.measure(ui.ctx(), &self.conversation) {
-            ui.ctx().request_repaint();
+        self.tell(ui, theme, view);
+        let mut lay = lay(&self.conversation, theme, view.width);
+        if self.list.measure(ui.budget(), &mut lay) {
+            ui.backend.wake();
         }
         asked
     }
 
     /// Does what was asked for, by a person or by a program. Returns a command that isn't the
     /// conversation's to run: where a link leads is for the rest of the program to know.
-    pub fn run(&mut self, ctx: &Context, command: Command) -> Option<Command> {
-        ctx.request_repaint();
-        let rows = &mut self.rows;
-        let page = (rows.view() - STEP).max(STEP);
+    pub fn run(&mut self, command: Command, backend: &mut dyn Backend) -> Option<Command> {
+        backend.wake();
+        let list = &mut self.list;
         match command {
-            Command::Copy => self.copy(ctx),
+            Command::Copy => self.copy(backend),
             Command::SelectAll => {
-                rows.hold();
+                list.hold();
                 self.selection = Selection::all(&self.conversation);
             }
             Command::ClearSelection => self.selection = None,
-            Command::Scroll(Scroll::Start) => rows.scroll_to(0.0),
-            Command::Scroll(Scroll::End) => self.follow(),
-            Command::Scroll(Scroll::Up) => rows.scroll_by(-STEP),
-            Command::Scroll(Scroll::Down) => rows.scroll_by(STEP),
-            Command::Scroll(Scroll::PageUp) => rows.scroll_by(-page),
-            Command::Scroll(Scroll::PageDown) => rows.scroll_by(page),
+            Command::Scroll(Scroll::Start) => list.scroll_to(0.0),
+            Command::Scroll(Scroll::End) => list.follow(),
+            Command::Scroll(Scroll::Up) => list.scroll_lines(-1.0),
+            Command::Scroll(Scroll::Down) => list.scroll_lines(1.0),
+            Command::Scroll(Scroll::PageUp) => list.scroll_pages(-1.0),
+            Command::Scroll(Scroll::PageDown) => list.scroll_pages(1.0),
             Command::Open(_) => return Some(command),
         }
         None
     }
 
-    /// Follows the wheel, and a finger on the text.
-    fn scroll(&mut self, ui: &Ui, view: View, outer: Rect) {
-        let mut by = 0.0;
-        if ui.rect_contains_pointer(outer) {
-            by = ui.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta.y));
-        }
-        by += ui.input(|input| {
-            let began = input.pointer.press_origin();
-            let ours = input.any_touches() && began.is_some_and(|pos| view.rect.contains(pos));
-            if ours && input.pointer.primary_down() {
-                input.pointer.delta().y
-            } else {
-                0.0
-            }
-        });
-        if by != 0.0 {
-            self.rows.scroll_by(-f64::from(by));
-        }
-    }
-
-    /// The scroll bar, for the pointer. The keyboard scrolls the text itself.
-    ///
-    /// egui's own scroll area takes an offset back that it's given before it has seen how much has
-    /// arrived, so the end wouldn't stay in view.
-    fn bar(&mut self, ui: &Ui, theme: &Theme, track: Rect) {
-        let length = self.rows.length();
-        let response = ui.interact(track, self.id.with("bar"), Sense::DRAG);
-        if length <= 0.0 {
-            return;
-        }
-        let track = track.shrink2(vec2(2.0, 4.0));
-        let share = f64::from(track.height()) / (length + f64::from(track.height()));
-        let size =
-            (track.height() * share as f32).clamp(28.0_f32.min(track.height()), track.height());
-        let travel = track.height() - size;
-        let top = |rows: &Rows| track.top() + travel * (rows.offset / length) as f32;
-        if response.drag_started()
-            && let Some(pos) = response.interact_pointer_pos()
-        {
-            let pos = ui
-                .input(|input| input.pointer.press_origin())
-                .unwrap_or(pos);
-            let into = pos.y - top(&self.rows);
-            // A press beside the handle brings it there.
-            self.held = Some(if (0.0..=size).contains(&into) {
-                into
-            } else {
-                size / 2.0
-            });
-        }
-        if !response.dragged() && !response.is_pointer_button_down_on() {
-            self.held = None;
-        }
-        if let (Some(held), Some(pos)) = (self.held, response.interact_pointer_pos()) {
-            let along = (pos.y - held - track.top()) / travel.max(1.0);
-            self.rows
-                .scroll_to(length * f64::from(along.clamp(0.0, 1.0)));
-            self.rows.place_view();
-        }
-        let handle = Rect::from_min_size(
-            pos2(track.left(), top(&self.rows)),
-            vec2(track.width(), size),
-        );
-        let color = if self.held.is_some() || response.hovered() {
-            theme.colors.text
-        } else {
-            theme.colors.border
-        };
-        ui.painter().rect_filled(handle, 4.0, color);
-    }
-
-    fn settle(&mut self, ui: &Ui, theme: &Theme, view: View) {
-        let height = view.rect.height();
-        self.rows
-            .settle(ui.ctx(), &self.conversation, theme, view.width, height);
-    }
-
-    fn tell(&mut self, ui: &Ui, view: View) {
-        let top = f64::from(view.rect.top()) - self.rows.offset;
-        let place = Place {
-            conversation: &self.conversation,
-            width: view.width,
-            origin: vec2(view.left, top as f32),
-            widget: self.widget,
-            focused: ui
-                .memory(|memory| memory.focused())
-                .filter(|id| self.link(*id).is_some()),
-        };
-        self.tree.tell(ui.ctx(), &mut self.rows, &place);
-    }
-
-    fn link(&self, id: Id) -> Option<&Reference> {
-        let mut links = self.links.iter().flatten();
-        links.find(|(_, own)| *own == id).map(|(link, _)| link)
-    }
-
-    /// Makes every link a stop for Tab, in view or not, and shows the one that has the keyboard.
-    fn tab_stops(&mut self, ui: &Ui, theme: &Theme, view: View) {
-        let layer = ui.layer_id();
-        let before = ui.memory(|memory| memory.focused());
-        self.widget = before.filter(|id| self.link(*id).is_some());
-        let tab = ui.input(|input| {
-            let tab = |event: &Event| {
-                matches!(event, Event::Key { key: Key::Tab, pressed: true, modifiers, .. }
-                    if modifiers.is_none())
-            };
-            input.events.iter().any(tab)
-        });
-        // From the whole, Tab goes to the first link after the selection, or else in view. Those above
-        // are a Shift and Tab away.
-        if tab && before == Some(self.id) {
-            self.enter(ui);
-        } else {
-            let links = self.links.iter().flatten().map(|(_, id)| *id);
-            let focused = self.widget;
-            let (first, rest): (Vec<Id>, Vec<Id>) = match focused {
-                Some(focused) => {
-                    let all: Vec<Id> = links.collect();
-                    let at = all.iter().position(|id| *id == focused).unwrap_or(0);
-                    (all[..at].to_vec(), all[at + 1..].to_vec())
-                }
-                None => (links.collect(), Vec::new()),
-            };
-            let interested = |ids: Vec<Id>| {
-                ui.memory_mut(|memory| {
-                    for id in ids {
-                        memory.interested_in_focus(id, layer);
-                    }
-                });
-            };
-            interested(first);
-            if let Some(focused) = focused {
-                // What has the keyboard must be a widget, or egui takes the keyboard from it.
-                let rect = self.link_rects(view, focused);
-                let rect = rect.into_iter().reduce(Rect::union);
-                let nowhere = Rect::from_min_size(view.rect.min, vec2(1.0, 1.0));
-                ui.interact(rect.unwrap_or(nowhere), focused, Sense::click());
-                // egui looks for the pointer on widgets of the last pass, and where a press has just
-                // made the link one, takes the press for one elsewhere.
-                if self.press.held && self.press.link == Some(focused) {
-                    ui.memory_mut(|memory| memory.request_focus(focused));
-                }
-            }
-            interested(rest);
-        }
-
-        let focused = ui.memory(|memory| memory.focused());
-        let link = focused.filter(|id| self.link(*id).is_some());
-        if link != self.focused
-            && let Some(at) = link.and_then(|id| self.link(id)).cloned()
-        {
-            if !self.press.held {
-                self.reveal(ui, theme, view, &at);
-            }
-            ui.ctx().request_repaint();
-        }
-        self.focused = link;
-        if let Some(own) = focused.filter(|id| *id == self.id || link.is_some()) {
-            let filter = EventFilter {
-                tab: false,
-                horizontal_arrows: true,
-                vertical_arrows: true,
-                escape: true,
-            };
-            ui.memory_mut(|memory| memory.set_focus_lock_filter(own, filter));
-        }
-    }
-
-    /// Makes only the links Tab should reach from the whole stops, so that it goes to the first.
-    fn enter(&self, ui: &Ui) {
-        let selection = self
-            .selection
-            .and_then(|selection| selection.place(&self.conversation));
-        let top = self.rows.all().get(self.rows.shown.start);
-        let Some(from) = selection.or(top.map(|row| At {
-            message: row.message,
-            block: row.block,
-            text: 0,
-            offset: 0,
-        })) else {
-            return;
-        };
-        let layer = ui.layer_id();
-        ui.memory_mut(|memory| {
-            for (link, id) in self.links.iter().flatten() {
-                if link.at >= from {
-                    memory.interested_in_focus(*id, layer);
-                }
-            }
-        });
-    }
-
-    fn reveal(&mut self, ui: &Ui, theme: &Theme, view: View, link: &Reference) {
-        let Some(row) = self.rows.row(link.at.message, link.at.block) else {
-            return;
-        };
-        let block = &self.conversation.messages()[link.at.message].blocks()[link.at.block];
-        let part = |shaped: &shaped::Shaped| {
-            let rects = shaped.rects(block, link.at.text, &(link.at.offset..link.end));
-            rects.into_iter().reduce(Rect::union)
-        };
-        self.rows.reveal(ui.ctx(), &self.conversation, row, part);
-        self.settle(ui, theme, view);
-    }
-
-    /// What an accessibility tool asks for. Where the keyboard goes and what is in view are this
-    /// component's own.
-    fn requests(&mut self, ui: &Ui, theme: &Theme, view: View) -> Vec<Command> {
-        let requests: Vec<(Action, NodeId)> = ui.input(|input| {
-            let requests = input.events.iter().filter_map(|event| match event {
-                Event::AccessKitActionRequest(request) => {
-                    Some((request.action, request.target_node))
-                }
-                _ => None,
-            });
-            requests.collect()
-        });
-        let mut asked = Vec::new();
-        for (action, node) in requests {
-            let mut links = self.links.iter().flatten();
-            let link = links.find(|(_, id)| id.accesskit_id() == node).cloned();
-            match (action, link) {
-                (Action::Click, Some((link, _))) => asked.push(Command::Open(link.target)),
-                (Action::Focus, Some((_, id))) => {
-                    ui.memory_mut(|memory| memory.request_focus(id));
-                    ui.ctx().request_repaint();
-                }
-                (Action::ScrollIntoView, Some((link, _))) => {
-                    self.reveal(ui, theme, view, &link);
-                }
-                (Action::ScrollIntoView, None) => {
-                    if let Some(row) = self.tree.find(&self.rows, node) {
-                        self.rows
-                            .reveal(ui.ctx(), &self.conversation, row, |_| None);
-                        self.settle(ui, theme, view);
-                    }
-                }
-                _ => {}
-            }
-        }
-        asked
-    }
-
-    /// The pointer and the keyboard, in the order things happened.
-    fn events(&mut self, ui: &Ui, view: View) -> Vec<Command> {
-        let events = ui.input(|input| input.events.clone());
-        let mut asked = Vec::new();
-        for event in events {
-            match event {
-                Event::PointerMoved(pos) => {
-                    self.pointer = pos;
-                    if self.press.held {
-                        self.extend(view);
-                    }
-                }
-                Event::PointerButton {
-                    pos,
-                    button: PointerButton::Primary,
-                    pressed: true,
-                    modifiers,
-                } => {
-                    let ours = ui.ctx().layer_id_at(pos) == Some(ui.layer_id());
-                    if ours && view.rect.contains(pos) && !ui.input(|input| input.any_touches()) {
-                        self.pointer = pos;
-                        self.press(ui, view, modifiers);
-                    }
-                }
-                Event::PointerButton {
-                    pos,
-                    button: PointerButton::Primary,
-                    pressed: false,
-                    ..
-                } if self.press.held => {
-                    self.pointer = pos;
-                    self.extend(view);
-                    asked.extend(self.release(view));
-                }
-                Event::Copy if !ui.ctx().text_edit_focused() => asked.push(Command::Copy),
-                Event::Key {
-                    key,
-                    pressed: true,
-                    repeat,
-                    modifiers,
-                    ..
-                } => {
-                    let focused = ui.memory(|memory| memory.focused());
-                    let link = focused.and_then(|id| self.link(id));
-                    if focused == Some(self.id) || link.is_some() {
-                        let command = keys::command(key, modifiers, link);
-                        let once = |command: &Command| matches!(command, Command::Open(_));
-                        asked.extend(command.filter(|command| !repeat || !once(command)));
-                    }
-                }
-                _ => {}
-            }
-        }
-        // A press that ended where we weren't told.
-        if self.press.held && !ui.input(|input| input.pointer.primary_down()) {
-            asked.extend(self.release(view));
-        }
-        let typing = ui.ctx().text_edit_focused();
-        if typing && !self.typing {
-            // Text is selected there now, and nowhere else.
-            asked.push(Command::ClearSelection);
-        }
-        self.typing = typing;
-        asked
-    }
-
-    fn copy(&mut self, ctx: &Context) {
+    fn copy(&mut self, backend: &mut dyn Backend) {
         let Some(selection) = self.selection else {
             return;
         };
@@ -518,276 +324,233 @@ impl Transcript {
             self.selection = Some(clicked);
         }
         if let Some(text) = self.selected() {
-            ctx.copy_text(text);
+            backend.copy(text);
         }
     }
 
-    fn press(&mut self, ui: &Ui, view: View, modifiers: Modifiers) {
-        let now = ui.input(|input| input.time);
-        let options = ui.options(|options| options.input_options);
-        let (delay, reach) = (options.max_double_click_delay, options.max_click_dist);
-        let again = self
-            .press
-            .last
-            .is_some_and(|(time, pos)| now - time <= delay && pos.distance(self.pointer) <= reach);
-        let count = if again { self.press.count % 3 + 1 } else { 1 };
-        let link = self.link_at(view, self.pointer);
-        self.press = Press {
-            held: true,
-            at_end: self.rows.at_end(),
-            link,
-            last: Some((now, self.pointer)),
-            count,
-        };
-        ui.memory_mut(|memory| memory.request_focus(link.unwrap_or(self.id)));
-        self.rows.hold();
-        let grain = match count {
-            1 => Grain::Letter,
-            2 => Grain::Word,
-            _ => Grain::Passage,
-        };
-        if modifiers.shift && self.selection.is_some() {
-            self.extend(view);
-        } else if let Some((near, under)) = self.hit(view, self.pointer) {
-            self.selection = Selection::new(&self.conversation, near, under, grain);
-        }
+    fn settle(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, view: View) {
+        let mut lay = lay(&self.conversation, theme, view.width);
+        let look = theme.look(view.width);
+        self.list.settle(ui.budget(), view.rect, &look, &mut lay);
     }
 
-    fn extend(&mut self, view: View) {
-        if let (Some(mut selection), Some((near, under))) =
-            (self.selection, self.hit(view, self.pointer))
+    /// Brings into view the link that the keyboard has just reached, and what an accessibility tool asks for.
+    fn reveal(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, view: View) {
+        let wanted = ui.wanted();
+        let focus = ui.focus().filter(|_| ui.has_gone());
+        let link = focus.and_then(|id| self.link(id)).or_else(|| {
+            let is_it = |link: &Reference| Some(node_id(&self.name_of(link))) == wanted;
+            self.links
+                .iter()
+                .position(|link| wanted.is_some() && is_it(link))
+        });
+        let (row, part) = if let Some(link) = link {
+            let link = &self.links[link];
+            let row = self.starts[link.at.message] + link.at.block;
+            (row, Some((link.at.text, link.at.offset..link.end)))
+        } else {
+            let mut rows = self.list.rows().iter();
+            let is_it = |key| Some(node_id(&(self.name, key))) == wanted;
+            let Some(row) = wanted.and_then(|_| rows.position(|row| is_it(row.key))) else {
+                return;
+            };
+            (row, None)
+        };
         {
-            selection.extend(&self.conversation, near, under);
-            self.selection = Some(selection);
+            let mut lay = lay(&self.conversation, theme, view.width);
+            self.list.reveal(ui.budget(), row, &mut lay, |shaped| {
+                let (text, range) = part?;
+                let rects = shaped.rects(text, &range).into_iter();
+                rects.reduce(Rect::join).map(|it| (it.top, it.bottom))
+            });
         }
+        self.settle(ui, theme, view);
     }
 
-    /// Asks for a link that was clicked.
-    fn release(&mut self, view: View) -> Option<Command> {
-        self.press.held = false;
-        let marked = self.selection.and_then(|it| it.range(&self.conversation));
-        if marked.is_some() {
-            return None;
-        }
-        if self.press.at_end {
-            self.follow();
-        }
-        let still = self.selection.is_none_or(|it| it.is_click());
-        let link = self.press.link.filter(|_| still)?;
-        let same = self.link_at(view, self.pointer) == Some(link);
-        self.link(link)
-            .filter(|_| same)
-            .map(|link| Command::Open(link.target.clone()))
-    }
-
-    /// Scrolls while a selection is drawn past an edge, and takes it along with whatever moved.
-    fn drag(&mut self, ui: &Ui, view: View) {
-        if !self.press.held {
-            return;
-        }
-        let y = self.pointer.y;
-        let over = (y - view.rect.bottom()).max(0.0) + (y - view.rect.top()).min(0.0);
-        if over != 0.0 {
-            let speed = (over * 12.0).clamp(-1800.0, 1800.0);
-            let time = ui.input(|input| input.stable_dt.min(0.1));
-            // At least a point, which is what the view moves by.
-            let by = (speed * time).abs().max(1.0).copysign(over);
-            self.rows.scroll_by(f64::from(by));
-            self.rows.hold();
-            ui.ctx().request_repaint();
-        }
-        self.extend(view);
-    }
-
-    /// The gap between letters that is nearest to a point, and the start of the letter under it.
-    fn hit(&self, view: View, point: Pos2) -> Option<(At, At)> {
-        let (first, last) = self.conversation.ends()?;
-        let shown = self.rows.shown.clone();
-        let rows = self.rows.all();
-        let y = f64::from(point.y - view.rect.top()) + self.rows.offset;
-        let end = rows.last()?;
-        if y > end.top + f64::from(end.height) {
-            return Some((last, last));
-        }
-        if y < rows.first()?.top {
-            return Some((first, first));
-        }
-        let y = y.clamp(
-            self.rows.offset,
-            self.rows.offset + f64::from(view.rect.height()),
-        );
-        let off = |row: &rows::Row| {
-            (row.top - y)
-                .max(y - row.top - f64::from(row.height))
-                .max(0.0)
+    fn tell(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, view: View) {
+        let messages = self.conversation.messages();
+        let groups = Groups {
+            starts: &self.starts,
+            node: &|message| {
+                let mut node = Node::new(Access::Article);
+                node.set_label(match messages[message].speaker {
+                    Speaker::Person => "You",
+                    Speaker::Answer => "Answer",
+                    Speaker::Refusal => "Refusal",
+                });
+                node
+            },
+            part: Access::Section,
+            moving: 4,
         };
-        let with_text = |row: &usize| {
-            let shaped = self.rows.shaped(*row);
-            shaped.is_some_and(|shaped| !shaped.texts.is_empty())
-        };
-        let nearest = shown
-            .filter(with_text)
-            .min_by(|a, b| off(&rows[*a]).total_cmp(&off(&rows[*b])))?;
-        let row = &rows[nearest];
-        let said = &self.conversation.messages()[row.message];
-        let point = pos2(
-            point.x - view.left - self.rows.inset(said.speaker),
-            (y - row.top) as f32,
-        );
-        let (text, hit) = self
-            .rows
-            .shaped(nearest)?
-            .hit(&said.blocks()[row.block], point)?;
-        let at = |offset| At {
-            message: row.message,
-            block: row.block,
-            text,
-            offset,
-        };
-        Some((at(hit.near), at(hit.under)))
+        let (name, names) = (self.name, &self.names);
+        let id = |key: &(usize, usize)| node_id(&(name, *key));
+        self.list
+            .tell(ui, view.left, &groups, id, |key, shaped, nodes| {
+                let (message, block) = *key;
+                let link = |source| node_id(&(names.link)(LinkKey { message, source }));
+                let describing = Describing {
+                    id: id(key),
+                    link: &link,
+                    block: &messages[message].blocks()[block],
+                    shaped,
+                    nodes,
+                };
+                let mut node = describing.block();
+                let speaker = messages[message].speaker;
+                if speaker == Speaker::Refusal {
+                    node.set_role(Access::Alert);
+                }
+                (node, inset(theme, speaker))
+            });
     }
 
     /// The boxes around a link on the screen, where it's in view.
-    fn link_rects(&self, view: View, id: Id) -> Vec<Rect> {
-        self.link(id)
-            .map(|link| self.rects_of(view, link))
-            .unwrap_or_default()
-    }
-
-    fn rects_of(&self, view: View, link: &Reference) -> Vec<Rect> {
-        let row = self.rows.row(link.at.message, link.at.block);
-        let Some((row, shaped)) = row.and_then(|row| Some((row, self.rows.shaped(row)?))) else {
+    fn rects_of(&self, theme: &Theme, view: View, link: &Reference) -> Vec<Rect> {
+        let row = self.starts[link.at.message] + link.at.block;
+        if !self.list.shown().contains(&row) {
             return Vec::new();
-        };
-        let origin = self.origin(view, row).to_vec2();
-        let block = &self.conversation.messages()[link.at.message].blocks()[link.at.block];
-        let rects = shaped.rects(block, link.at.text, &(link.at.offset..link.end));
-        rects
-            .into_iter()
-            .map(|rect| rect.translate(origin))
-            .collect()
-    }
-
-    fn link_at(&self, view: View, point: Pos2) -> Option<Id> {
-        if !view.rect.contains(point) {
-            return None;
         }
-        for row in &self.rows.all()[self.rows.shown.clone()] {
-            let links = &self.links[row.message];
-            let start = links.partition_point(|(link, _)| link.at.block < row.block);
-            for (link, id) in &links[start..] {
-                if link.at.block > row.block {
-                    break;
-                }
-                let rects = self.rects_of(view, link);
-                if rects.iter().any(|rect| rect.contains(point)) {
-                    return Some(*id);
-                }
-            }
-        }
-        None
+        let origin = self.origin(theme, view, row);
+        let shaped = &self.list.rows()[row].laid;
+        let rects = shaped.rects(link.at.text, &(link.at.offset..link.end));
+        let rects = rects.into_iter();
+        rects.map(|rect| rect.moved(origin.x, origin.y)).collect()
     }
 
     /// The top left corner of a row on the screen.
-    fn origin(&self, view: View, row: usize) -> Pos2 {
-        let row = &self.rows.all()[row];
-        let said = &self.conversation.messages()[row.message];
-        pos2(
-            view.left + self.rows.inset(said.speaker),
-            view.rect.top() + (row.top - self.rows.offset) as f32,
-        )
+    fn origin(&self, theme: &Theme, view: View, row: usize) -> Point {
+        let (message, _) = self.list.rows()[row].key;
+        let speaker = self.conversation.messages()[message].speaker;
+        Point::new(view.left + inset(theme, speaker), self.list.top(row))
     }
 
-    fn paint(&self, ui: &Ui, theme: &Theme, view: View) {
-        let painter = ui.painter().with_clip_rect(view.rect);
-        let range = self
-            .selection
-            .and_then(|selection| selection.range(&self.conversation));
-        self.paint_boxes(&painter, theme, view);
-        for index in self.rows.shown.clone() {
-            let Some(shaped) = self.rows.shaped(index) else {
-                continue;
-            };
-            let row = &self.rows.all()[index];
-            let block = &self.conversation.messages()[row.message].blocks()[row.block];
+    fn paint(&self, ui: &mut Ui<'_, I>, theme: &Theme, view: View) {
+        let range = self.selection;
+        let range = range.and_then(|selection| selection.range(&self.conversation));
+        self.paint_boxes(ui.backend, theme, view);
+        for index in self.list.shown() {
+            let row = &self.list.rows()[index];
+            let (message, number) = row.key;
+            let block = &self.conversation.messages()[message].blocks()[number];
             let selected = |text: usize| -> Option<(Range<usize>, bool)> {
                 let range = range?;
                 let at = At {
-                    message: row.message,
-                    block: row.block,
+                    message,
+                    block: number,
                     text,
                     offset: 0,
                 };
                 let part = self.conversation.part(range, at)?;
                 Some((part, at < range.1.start()))
             };
-            let origin = self.origin(view, index);
-            shaped.paint(&painter, theme, origin, block, selected);
+            let origin = self.origin(theme, view, index);
+            let backend = &mut *ui.backend;
+            row.laid
+                .paint(backend, view.rect, theme, origin, block, selected);
         }
-        let over = ui.ctx().layer_id_at(self.pointer) == Some(ui.layer_id())
-            && ui.input(|input| input.pointer.latest_pos().is_some());
-        if self.press.held || (over && view.rect.contains(self.pointer)) {
-            let link = self.link_at(view, self.pointer);
-            let dragging = self.press.held && range.is_some();
-            ui.ctx().set_cursor_icon(if link.is_some() && !dragging {
-                CursorIcon::PointingHand
-            } else {
-                CursorIcon::Text
-            });
+        let is_held = self.pointer.is_held();
+        if let Some(at) = ui.pointer_in(view.rect).or_else(|| self.pointer.held_at()) {
+            let is_dragging = is_held && range.is_some();
+            let link = self.link_at(theme, view, at).filter(|_| !is_dragging);
+            let shape = link.map_or(Shape::Text, |_| Shape::Hand);
+            ui.backend.point(shape);
         }
-        let by_keyboard = matches!(
-            ui.memory(|memory| memory.focused_via()),
-            Some(FocusDirection::Next | FocusDirection::Previous)
-        );
-        if let Some(link) = self.focused.filter(|_| by_keyboard) {
-            for rect in self.link_rects(view, link) {
-                button::ring_in(&painter, theme, rect);
+        let marked = ui.focus().filter(|id| ui.is_marked(id));
+        if let Some(link) = marked.and_then(|id| self.link(id)) {
+            for rect in self.rects_of(theme, view, &self.links[link]) {
+                ring(ui, theme, rect);
             }
         }
     }
 
     /// The boxes behind what the person wrote, and behind quotes.
-    fn paint_boxes(&self, painter: &eframe::egui::Painter, theme: &Theme, view: View) {
-        let rows = self.rows.all();
+    fn paint_boxes(&self, backend: &mut dyn Backend, theme: &Theme, view: View) {
+        let rows = self.list.rows();
         let block = |row: usize| {
-            let row = &rows[row];
-            &self.conversation.messages()[row.message].blocks()[row.block]
+            let (message, block) = rows[row].key;
+            &self.conversation.messages()[message].blocks()[block]
         };
-        let mut next = self.rows.shown.start;
-        while next < self.rows.shown.end {
-            let message = rows[next].message;
-            let own = self.rows.of(message);
-            let person = self.conversation.messages()[message].speaker == Speaker::Person;
-            let (from, to) = if person {
+        let mut next = self.list.shown().start;
+        while next < self.list.shown().end {
+            let (message, _) = rows[next].key;
+            let own = self.rows_of(message);
+            let is_person = self.conversation.messages()[message].speaker == Speaker::Person;
+            let (from, to) = if is_person {
                 (own.start, own.end)
             } else if block(next).quotes > 0 {
-                let quoted = |row: &usize| block(*row).quotes > 0;
-                let before = (own.start..next).rev().take_while(quoted).count();
-                let after = (next..own.end).take_while(quoted).count();
+                let is_quoted = |row: &usize| block(*row).quotes > 0;
+                let before = (own.start..next).rev().take_while(is_quoted).count();
+                let after = (next..own.end).take_while(is_quoted).count();
                 (next - before, next + after)
             } else {
                 next += 1;
                 continue;
             };
-            let padding = if person {
-                self.rows.inset(Speaker::Person)
-            } else {
-                self.rows.quoted()
-            };
             let depth = (from..to).map(|row| block(row).depth).min().unwrap_or(0);
-            let left = if person {
-                0.0
+            let (padding, left) = if is_person {
+                (theme.scaled(PADDING), 0.0)
             } else {
-                shaped::list_indent(theme, depth)
+                (theme.scaled(QUOTED), shaped::list_indent(theme, depth))
             };
-            let last = &rows[to - 1];
-            let y = |y: f64| view.rect.top() + (y - self.rows.offset) as f32;
-            let whole = Rect::from_min_max(
-                pos2(view.left + left, y(rows[from].top) - padding),
-                pos2(view.left + view.width, y(last.top) + last.height + padding),
+            let whole = Rect::new(
+                view.left + left,
+                self.list.top(from) - padding,
+                view.left + view.width,
+                self.list.top(to - 1) + rows[to - 1].height + padding,
             );
-            painter.rect_filled(whole, 6.0, theme.colors.raised);
+            backend.fill(whole, 6.0, theme.colors.raised);
             next = to;
         }
+    }
+}
+
+/// Lays a block out, as a list asks for it.
+fn lay<'a>(
+    conversation: &'a Conversation,
+    theme: &'a Theme,
+    width: f32,
+) -> impl FnMut(&mut dyn Backend, &(usize, usize), &mut Shaped) -> f32 + 'a {
+    move |backend, (message, block), shaped| {
+        let said = &conversation.messages()[*message];
+        let width = width - 2.0 * inset(theme, said.speaker);
+        let block = &said.blocks()[*block];
+        let earlier = std::mem::take(shaped);
+        *shaped = Shaped::new(backend, theme, said.speaker, block, width, earlier);
+        shaped.height
+    }
+}
+
+/// The links of a transcript, each a control.
+struct Links<'a, I, C> {
+    transcript: &'a Transcript<I>,
+    wrap: fn(Command) -> C,
+}
+
+impl<I: Clone + PartialEq + Hash, C> Many<I, C> for Links<'_, I, C> {
+    fn count(&self) -> usize {
+        self.transcript.links.len()
+    }
+
+    fn id(&self, index: usize) -> I {
+        self.transcript.name_of(&self.transcript.links[index])
+    }
+
+    fn index(&self, id: &I) -> Option<usize> {
+        self.transcript.link(id)
+    }
+
+    fn control(&self, index: usize) -> Control<C> {
+        let link = &self.transcript.links[index];
+        let open = (self.wrap)(Command::Open(link.target.clone()));
+        Control::new(link.words.as_str(), Role::Link(open))
+    }
+
+    fn version(&self) -> u64 {
+        self.transcript.version
+    }
+
+    fn stop(&self) -> Option<usize> {
+        None
     }
 }

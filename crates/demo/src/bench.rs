@@ -2,9 +2,9 @@
 //! one to the start of the next, so that drawing, accessibility, and every thread are in it.
 
 use crate::app::App;
-use eframe::egui::Context;
 use native_components::Theme;
 use native_markdown::{self as markdown, Scroll};
+use native_toolkit::{Backend, Input};
 use rustix::time::{ClockId, clock_gettime};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -57,11 +57,14 @@ pub struct Bench {
     width: f32,
     /// Whether it has gone over to whole pages.
     paging: bool,
+    /// What draws the window.
+    adapter: String,
 }
 
 impl Bench {
-    pub fn new(measure: Measure) -> Self {
+    pub fn new(measure: Measure, adapter: &str) -> Self {
         Self {
+            adapter: adapter.to_owned(),
             measure,
             phase: Phase::Waiting(Instant::now()),
             before: used(),
@@ -76,17 +79,17 @@ impl Bench {
     }
 
     /// Called as each frame starts.
-    pub fn frame(&mut self, app: &mut App, ctx: &Context, frame: &eframe::Frame) {
+    pub fn frame(&mut self, app: &mut App, input: &Input, backend: &mut dyn Backend) {
         let now = used();
         let took = (now - self.before).as_secs_f64() * 1000.0;
         self.before = now;
-        let width = ctx.content_rect().width();
+        let width = input.size.0;
         let resized = (width - self.width).abs() > 0.5;
         self.width = width;
         match self.phase {
             Phase::Waiting(since) => {
                 if since.elapsed() >= REST {
-                    println!("{}", adapter(frame));
+                    println!("adapter {}", self.adapter);
                     println!("begin");
                     self.phase = Phase::Running;
                     self.started = Instant::now();
@@ -96,17 +99,17 @@ impl Bench {
                 } else {
                     app.rest();
                 }
-                ctx.request_repaint();
+                backend.wake();
             }
             Phase::Running => {
                 self.frames.push(took);
                 let more = match self.measure {
                     Measure::Live => app.stream.as_ref().is_some_and(|stream| !stream.done()),
-                    Measure::Scroll => self.scroll(app, ctx),
-                    Measure::Changes => self.change(app, ctx, resized),
+                    Measure::Scroll => self.scroll(app, backend),
+                    Measure::Changes => self.change(app, resized),
                 };
                 if more {
-                    ctx.request_repaint();
+                    backend.wake();
                 } else {
                     self.finish();
                 }
@@ -116,7 +119,7 @@ impl Bench {
     }
 
     /// Goes through the conversation from the start, a step each frame, then a page each frame.
-    fn scroll(&mut self, app: &mut App, ctx: &Context) -> bool {
+    fn scroll(&mut self, app: &mut App, backend: &mut dyn Backend) -> bool {
         let elapsed = self.started.elapsed();
         let way = if self.frames.len() == 1 {
             Scroll::Start
@@ -129,12 +132,12 @@ impl Bench {
             }
             Scroll::PageDown
         };
-        app.transcript.run(ctx, markdown::Command::Scroll(way));
+        app.transcript.run(markdown::Command::Scroll(way), backend);
         elapsed < Duration::from_millis(7500)
     }
 
     /// Makes one change after another. Returns whether there are more to come.
-    fn change(&mut self, app: &mut App, ctx: &Context, resized: bool) -> bool {
+    fn change(&mut self, app: &mut App, resized: bool) -> bool {
         app.stream_on();
         let frame = self.frames.len();
         match self.change {
@@ -178,7 +181,6 @@ impl Bench {
             }
             1 => {
                 app.theme.text = if odd { 15.0 } else { 18.0 };
-                app.restyle(ctx);
                 self.change = Some((Change::Size, frame, Some(frame)));
             }
             _ => {
@@ -187,7 +189,6 @@ impl Bench {
                     text,
                     ..Theme::new(!app.theme.dark)
                 };
-                app.restyle(ctx);
                 self.change = Some((Change::Theme, frame, Some(frame)));
             }
         }
@@ -269,17 +270,4 @@ fn ticks() -> u64 {
     let fields = stat.rsplit(") ").next().unwrap_or_default().split(' ');
     let used = fields.skip(11).take(2);
     used.filter_map(|field| field.parse::<u64>().ok()).sum()
-}
-
-fn adapter(frame: &eframe::Frame) -> String {
-    frame.wgpu_render_state().map_or_else(
-        || "no adapter".to_owned(),
-        |state| {
-            let info = state.adapter.get_info();
-            format!(
-                "adapter {} ({:?}), {}",
-                info.name, info.backend, info.driver_info
-            )
-        },
-    )
 }

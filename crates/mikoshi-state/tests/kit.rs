@@ -379,5 +379,5 @@ fn the_kit_names_nothing_of_mikoshis() {
         }
         read += 1;
     }
-    assert_eq!(read, 7);
+    assert_eq!(read, 6);
 }

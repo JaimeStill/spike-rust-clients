@@ -1,57 +1,86 @@
 //! A transcript in a window without a screen, with a pointer, and eyes that read what is painted.
 #![allow(dead_code, reason = "each test file uses some of it")]
 
-use eframe::egui::{
+use egui::{
     Color32, Event, Key, Modifiers, MouseWheelUnit, OutputCommand, PointerButton, Pos2, Rect,
-    Shape, TouchPhase, Ui, Vec2, pos2, vec2,
+    Shape, TouchPhase, Vec2, pos2, vec2,
 };
-use egui_kittest::Harness;
-use native_components::{Theme, Transcript};
+use native_components::{LinkKey, Names, Theme};
+use native_egui::testing::{self, Shown as _};
 use native_markdown::Command;
+use native_toolkit::{App, Backend, Input, Page, Ui};
 
 pub const ANSWER: &str = include_str!("../../../../bakeoff/fixture/answer.md");
+
+/// What the window has for a person to use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Id {
+    Whole,
+    Link(LinkKey),
+}
+
+pub type Transcript = native_components::Transcript<Id>;
+
+pub fn transcript() -> Transcript {
+    let read = |id: &Id| match id {
+        Id::Link(link) => Some(*link),
+        Id::Whole => None,
+    };
+    let names = Names {
+        whole: Id::Whole,
+        link: Id::Link,
+        read,
+    };
+    Transcript::new("test", names)
+}
 
 /// What the window shows.
 pub struct Window {
     pub transcript: Transcript,
     pub theme: Theme,
-    pub installed: Option<Theme>,
     pub opened: Vec<String>,
+    /// What a program asks for in the next frame.
+    pub asked: Vec<Command>,
 }
 
-pub type Reading = Harness<'static, Window>;
+impl App for Window {
+    type Id = Id;
+    type Command = Command;
+
+    fn begin(&mut self, _input: &Input, backend: &mut dyn Backend) {
+        for command in std::mem::take(&mut self.asked) {
+            self.run(command, backend);
+        }
+    }
+
+    fn page(&self) -> Page<'_, Id, Command> {
+        let mut page = Page::default();
+        self.transcript.declare(&mut page, |command| command);
+        page
+    }
+
+    fn run(&mut self, command: Command, backend: &mut dyn Backend) {
+        if let Some(Command::Open(target)) = self.transcript.run(command, backend) {
+            self.opened.push(target.to_string());
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, Id>) -> Vec<Command> {
+        let rect = ui.window();
+        self.transcript.show(ui, &self.theme, rect)
+    }
+}
+
+pub type Reading = testing::Window<Window>;
 
 pub fn open(size: Vec2, transcript: Transcript) -> Reading {
     let window = Window {
         transcript,
         theme: Theme::new(false),
-        installed: None,
         opened: Vec::new(),
+        asked: Vec::new(),
     };
-    let show = |ui: &mut Ui, window: &mut Window| {
-        if window.installed.is_none() {
-            Theme::prepare(ui.ctx());
-        }
-        if window.installed != Some(window.theme) {
-            window.theme.install(ui.ctx());
-            window.installed = Some(window.theme);
-            ui.ctx().request_repaint();
-        }
-        let theme = window.theme;
-        for command in window.transcript.show(ui, &theme) {
-            if let Some(Command::Open(target)) = window.transcript.run(ui.ctx(), command) {
-                window.opened.push(target.to_string());
-            }
-        }
-    };
-    let mut reading = Harness::builder()
-        .with_size(size)
-        .with_step_dt(0.016)
-        .with_max_steps(5000)
-        .allow_missing_glyphs()
-        .build_ui_state(show, window);
-    reading.run_steps(3);
-    reading
+    testing::open((size.x, size.y), window)
 }
 
 pub fn press(reading: &Reading, at: Pos2, modifiers: Modifiers) {
@@ -80,7 +109,7 @@ pub fn wheel(reading: &Reading, distance: f32) {
         unit: MouseWheelUnit::Point,
         delta: vec2(0.0, distance),
         phase: TouchPhase::Move,
-        source: eframe::egui::MouseWheelSource::Wheel,
+        source: egui::MouseWheelSource::Wheel,
         modifiers: Modifiers::NONE,
     });
 }
@@ -108,6 +137,10 @@ pub fn copied(reading: &mut Reading) -> String {
         _ => None,
     });
     texts.unwrap_or_default()
+}
+
+pub fn shade(color: native_toolkit::Color) -> Color32 {
+    Color32::from_rgb(color.0, color.1, color.2)
 }
 
 /// A line of text as painted.
@@ -143,7 +176,7 @@ pub fn painted(reading: &Reading) -> Painted {
         fills: Vec::new(),
         left: f32::MAX,
     };
-    let color = reading.state().theme.colors.selection;
+    let color = shade(reading.program().app.theme.colors.selection);
     let (mut texts, mut order) = (0, 0);
     for clipped in &reading.output().shapes {
         let mut eye = Eye {

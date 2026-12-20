@@ -1,0 +1,63 @@
+//! One of the toolkit's programs, shown by egui.
+
+use crate::bridge::{self, Bridge};
+use crate::frame::Frame;
+use crate::{fonts, window};
+use eframe::egui::{self, Context, Id, Ui};
+use native_toolkit::{App, Input, Toolkit};
+use std::num::NonZeroUsize;
+
+/// A program and what the toolkit keeps of it.
+pub struct Program<A: App> {
+    /// The program.
+    pub app: A,
+    toolkit: Toolkit<A::Id>,
+}
+
+impl<A: App> Program<A> {
+    /// Takes over egui's input, fonts, and accessibility tree. A still one's caret doesn't blink.
+    pub fn new(ctx: &Context, app: A, is_still: bool) -> Self {
+        fonts::install(ctx);
+        ctx.add_plugin(Bridge::default());
+        ctx.options_mut(|options| {
+            // A frame does what was asked for, so it can't be thrown away and shown again.
+            options.max_passes = NonZeroUsize::MIN;
+            options.input_options.surrender_focus_on = egui::SurrenderFocusOn::Never;
+        });
+        ctx.all_styles_mut(|style| style.visuals.text_cursor.blink = !is_still);
+        Self {
+            app,
+            toolkit: Toolkit::default(),
+        }
+    }
+
+    /// Where the focus is.
+    pub fn focus(&self) -> Option<&A::Id> {
+        self.toolkit.focus()
+    }
+
+    /// Shows a frame.
+    pub fn show(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let is_heard = ctx.accesskit_node_builder(Id::unique("toolkit"), |_| {});
+        let listener = is_heard.map(|()| window::times_tree_requested(&ctx));
+        let events = bridge::with(&ctx, |bridge| bridge.start_frame(&ctx));
+        let input = ctx.input(|input| Input {
+            events,
+            wheel: input.smooth_scroll_delta.y,
+            held: input.pointer.primary_down(),
+            time: input.time,
+            step: input.stable_dt.min(0.1),
+            size: input.content_rect().size().into(),
+            listener,
+        });
+        self.toolkit
+            .frame(&mut self.app, &input, &mut Frame::new(ui));
+    }
+}
+
+impl<A: App> eframe::App for Program<A> {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+    }
+}

@@ -19,9 +19,14 @@ eframe = { version = "0.38.1", default-features = false, features = [
   "wgpu",
   "x11",
 ] }
+egui = { version = "0.38.1", default-features = false }
 egui_kittest = { version = "0.38.1", features = ["eframe"] }
 native-components = { path = "crates/components" }
 native-markdown = { path = "crates/markdown" }
+native-egui = { path = "crates/toolkit-egui" }
+native-router = { path = "crates/router" }
+native-toolkit = { path = "crates/toolkit" }
+accesskit = "0.25.2"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 rustix = { version = "1.1.6", features = ["time"] }
 serde = { version = "1.0.230", features = ["derive"] }

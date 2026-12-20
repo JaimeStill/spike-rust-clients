@@ -1,0 +1,25 @@
+# See STANDARDS.md
+[package]
+name = "native-egui"
+version = "0.1.0"
+description = "egui beneath the toolkit: its window, text, painting, and text fields"
+edition.workspace = true
+rust-version.workspace = true
+# The fonts in fonts/ are under OFL-1.1, with their license beside them.
+license = "Apache-2.0 AND OFL-1.1"
+publish.workspace = true
+
+[features]
+# A window without a screen, for use in tests alone.
+testing = ["dep:egui_kittest"]
+
+[dependencies]
+accesskit_winit.workspace = true
+eframe.workspace = true
+egui_kittest = { workspace = true, optional = true }
+native-toolkit.workspace = true
+unicode-segmentation.workspace = true
+winit.workspace = true
+
+[lints]
+workspace = true

@@ -216,6 +216,24 @@ fn every_control_is_told_from_every_other() {
 }
 
 #[test]
+fn tab_stops_at_every_control_and_once_in_each_tree() {
+    for (kind, state) in states() {
+        let is_row = |focus: &Focus| {
+            matches!(
+                focus,
+                Focus::Pane(InPane::Row(_)) | Focus::Dialog(InDialog::Row(_))
+            )
+        };
+        let current = [TreeId::Side, TreeId::Target].into_iter();
+        let current = current.filter_map(|id| Some(Focus::row(id, state.tree(id)?.current())));
+        let current: Vec<Focus> = current.collect();
+        let mut controls = state.controls();
+        controls.retain(|focus| !is_row(focus) || current.contains(focus));
+        assert_eq!(state.stops(), controls, "{kind}");
+    }
+}
+
+#[test]
 fn enter_on_cancel_never_creates_and_enter_on_a_row_never_sends_the_dialog() {
     let states = states();
     let find = |kind| &states.iter().find(|(known, _)| *known == kind).unwrap().1;

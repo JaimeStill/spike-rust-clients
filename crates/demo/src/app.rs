@@ -1,12 +1,13 @@
 //! The window: a bar, the conversation, and a field for the next message.
 
 use crate::bench::{Bench, Measure};
-use eframe::egui::{
-    Align, CentralPanel, Context, Event, FontId, Frame, Id, Key, Layout, Margin, Panel, RichText,
-    Role, ScrollArea, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, vec2,
-};
-use native_components::{Kind, Theme, Transcript, button};
+use native_components::{Kind, LinkKey, Names, Theme, Transcript, button};
 use native_markdown::{self as markdown, Speaker};
+use native_toolkit::accesskit::Role as Access;
+use native_toolkit::router::{Key, Modifiers, Press, Role};
+use native_toolkit::{
+    Backend, Control, Event, Field, Input, Page, Point, Rect, Style, Ui, node_id,
+};
 
 const ANSWER: &str = include_str!("../../../bakeoff/fixture/answer.md");
 const REFUSAL: &str = "You can't ask about this context: it needs the access level \"Confidential\", and yours is \"Internal\".";
@@ -49,8 +50,25 @@ pub struct Options {
     pub measure: Option<Measure>,
 }
 
+/// What there is to use, and the regions it's in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Id {
+    Title,
+    Smaller,
+    Larger,
+    Dark,
+    Answer,
+    Conversation,
+    Link(LinkKey),
+    /// What shows where there are no messages.
+    Nothing,
+    Message,
+    Send,
+}
+
 /// What a person can do here.
-enum Command {
+#[derive(Clone)]
+pub enum Command {
     /// Something in the conversation.
     Conversation(markdown::Command),
     /// Change from light to dark, or back.
@@ -59,6 +77,7 @@ enum Command {
     Enlarge(f32),
     /// Send the draft.
     Send,
+    Quit,
 }
 
 /// An answer as it arrives.
@@ -72,18 +91,24 @@ pub struct Stream {
 
 pub struct App {
     pub theme: Theme,
-    pub transcript: Transcript,
+    pub transcript: Transcript<Id>,
     pub stream: Option<Stream>,
-    still: bool,
     draft: String,
     bench: Option<Bench>,
-    bar: f32,
+    wanted: Option<Id>,
 }
 
 impl App {
-    pub fn new(ctx: &Context, options: Options) -> Self {
-        Theme::prepare(ctx);
-        let mut transcript = Transcript::new("conversation");
+    pub fn new(options: Options, adapter: &str) -> Self {
+        let names = Names {
+            whole: Id::Conversation,
+            link: Id::Link,
+            read: |id| match id {
+                Id::Link(link) => Some(*link),
+                _ => None,
+            },
+        };
+        let mut transcript = Transcript::new("conversation", names);
         let mut message = None;
         for copy in 0..options.copies {
             if options.split || message.is_none() {
@@ -139,25 +164,14 @@ impl App {
                 transcript.push(message, REFUSAL);
             }
         }
-        let app = Self {
+        Self {
             theme: Theme::new(options.dark),
             transcript,
             stream,
-            still: options.still,
             draft: String::new(),
-            bench: options.measure.map(Bench::new),
-            bar: 0.0,
-        };
-        app.restyle(ctx);
-        ctx.memory_mut(|memory| memory.request_focus(Id::unique("message")));
-        app
-    }
-
-    /// Takes the theme up.
-    pub fn restyle(&self, ctx: &Context) {
-        self.theme.install(ctx);
-        let blink = !self.still;
-        ctx.all_styles_mut(|style| style.visuals.text_cursor.blink = blink);
+            bench: options.measure.map(|measure| Bench::new(measure, adapter)),
+            wanted: Some(Id::Message),
+        }
     }
 
     /// Starts another live answer, for as long as a bench needs one.
@@ -176,38 +190,141 @@ impl App {
         }
     }
 
-    fn arrive(&mut self, ui: &Ui) {
+    fn arrive(&mut self, input: &Input, backend: &mut dyn Backend) {
         let Some(stream) = &mut self.stream else {
             return;
         };
-        let let_go = |event: &Event| {
-            matches!(
-                event,
-                Event::Key { pressed: false, .. } | Event::PointerButton { pressed: false, .. }
-            )
+        let lets_go = |event: &Event| match event {
+            Event::Key(_) | Event::Tab { .. } | Event::Up(_) => true,
+            Event::Moved(_) => input.held,
+            _ => false,
         };
-        let dragged = ui.input(|input| input.pointer.primary_down() && input.pointer.is_moving());
-        if dragged || ui.input(|input| input.events.iter().any(let_go)) {
+        if input.events.iter().any(lets_go) {
             stream.hold = None;
         }
-        let now = ui.input(|input| input.time);
-        let more = stream.take(now);
+        let more = stream.take(input.time);
         if !more.is_empty() {
             self.transcript.push(stream.message, &more);
         }
         if !stream.done() {
-            ui.ctx().request_repaint();
+            backend.wake();
         }
     }
 
+    fn control(&self, id: Id) -> Control<Command> {
+        match id {
+            Id::Title => Control::inert("Mikoshi", Access::Heading),
+            Id::Smaller => Control::button("Smaller", Command::Enlarge(-1.0)),
+            Id::Larger => Control::button("Larger", Command::Enlarge(1.0)),
+            Id::Dark => {
+                let name = if self.theme.dark { "Light" } else { "Dark" };
+                Control::button(name, Command::SwitchTheme)
+            }
+            Id::Answer => Control::inert("Answer", Access::Region),
+            Id::Nothing => Control::inert("No messages yet", Access::Label),
+            Id::Message => Control::new("Message", Role::Area),
+            Id::Send => Control::button("Send", Command::Send),
+            Id::Conversation | Id::Link(_) => Control::inert("", Access::Unknown),
+        }
+    }
+
+    fn header(&self, ui: &mut Ui<'_, Id>, rect: Rect) {
+        let theme = self.theme;
+        let middle = rect.center().y;
+        let title = Style::new(theme.scaled(18.0).round(), theme.colors.text);
+        let title = ui.words("Mikoshi", title);
+        let at = Point::new(rect.left, middle - title.height / 2.0);
+        ui.backend.text(at, &title, None);
+        let mut right = rect.right;
+        for id in [Id::Dark, Id::Larger, Id::Smaller] {
+            let place = |width: f32, height: f32| Point::new(right - width, middle - height / 2.0);
+            let control = self.control(id);
+            let shown = button(ui, &theme, Kind::Plain, (&id, &control), place);
+            right = shown.left - 10.0;
+        }
+    }
+
+    fn composer(&mut self, ui: &mut Ui<'_, Id>, rect: Rect) {
+        let theme = self.theme;
+        let label = Style {
+            color: theme.colors.text,
+            ..theme.notes()
+        };
+        let label = ui.words("Message", label);
+        ui.backend.text(rect.corner(), &label, None);
+        let row = rect.top + label.height + 4.0;
+        let split = rect.right - theme.scaled(72.0);
+        let field = Rect::new(rect.left, row, split, rect.bottom);
+        let (width, edge) = if ui.focus() == Some(&Id::Message) {
+            (2.0, theme.colors.accent)
+        } else {
+            (1.0, theme.colors.border)
+        };
+        ui.backend.edge(field, 6.0, width, edge);
+        let field = Field {
+            node: node_id(&Id::Message),
+            name: "Message",
+            text: &mut self.draft,
+            rect: field,
+            style: theme.words(theme.colors.text),
+            marks: (theme.colors.selection, theme.colors.accent),
+            focused: false,
+            lines: true,
+        };
+        ui.edit(&Id::Message, field);
+        let middle = f32::midpoint(row, rect.bottom);
+        let send = self.control(Id::Send);
+        let place = |width: f32, height: f32| Point::new(rect.right - width, middle - height / 2.0);
+        button(ui, &theme, Kind::Primary, (&Id::Send, &send), place);
+    }
+}
+
+impl native_toolkit::App for App {
+    type Id = Id;
+    type Command = Command;
+
+    fn begin(&mut self, input: &Input, backend: &mut dyn Backend) {
+        if let Some(mut bench) = self.bench.take() {
+            bench.frame(self, input, backend);
+            self.bench = Some(bench);
+        }
+        self.arrive(input, backend);
+    }
+
+    fn page(&self) -> Page<'_, Id, Command> {
+        let mut page = Page::default();
+        for id in [Id::Title, Id::Smaller, Id::Larger, Id::Dark] {
+            page.add(id, self.control(id));
+        }
+        page.open(Id::Answer, self.control(Id::Answer), Vec::new());
+        self.transcript.declare(&mut page, Command::Conversation);
+        if self.transcript.conversation().messages().is_empty() {
+            page.add(Id::Nothing, self.control(Id::Nothing));
+        }
+        page.close();
+        for id in [Id::Message, Id::Send] {
+            page.add(id, self.control(id));
+        }
+        let control = Modifiers {
+            control: true,
+            ..Modifiers::NONE
+        };
+        let quit = Press {
+            modifiers: control,
+            ..Key::Char('q').into()
+        };
+        page.keys.push((quit, Command::Quit));
+        page
+    }
+
     /// The one place where anything is done.
-    fn run(&mut self, ctx: &Context, command: Command) {
+    fn run(&mut self, command: Command, backend: &mut dyn Backend) {
         match command {
             Command::Conversation(command) => {
-                if let Some(markdown::Command::Open(target)) = self.transcript.run(ctx, command) {
+                let left = self.transcript.run(command, backend);
+                if let Some(markdown::Command::Open(target)) = left {
                     println!("opened {target}");
                 }
-                return;
             }
             Command::SwitchTheme => {
                 self.theme = Theme {
@@ -216,138 +333,57 @@ impl App {
                 };
             }
             Command::Enlarge(by) => self.theme.text = (self.theme.text + by).clamp(11.0, 24.0),
-            Command::Send if self.draft.trim().is_empty() => return,
+            Command::Send if self.draft.trim().is_empty() => {}
             Command::Send => println!("sent {:?}", std::mem::take(&mut self.draft)),
+            Command::Quit => backend.close(),
         }
-        self.restyle(ctx);
-        ctx.request_repaint();
+        backend.wake();
     }
 
-    fn header(&mut self, ui: &mut Ui, asked: &mut Vec<Command>) {
-        let theme = self.theme;
-        let row = vec2(ui.available_width(), theme.scaled(34.0));
-        ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
-            ui.label(RichText::new("Mikoshi").heading());
-            ui.add_space((ui.available_width() - self.bar).max(0.0));
-            let name = if theme.dark { "Light" } else { "Dark" };
-            let pressed = [
-                (
-                    button(ui, &theme, Kind::Plain, "Smaller"),
-                    Command::Enlarge(-1.0),
-                ),
-                (
-                    button(ui, &theme, Kind::Plain, "Larger"),
-                    Command::Enlarge(1.0),
-                ),
-                (button(ui, &theme, Kind::Plain, name), Command::SwitchTheme),
-            ];
-            let width = pressed[2].0.rect.right() - pressed[0].0.rect.left();
-            let pressed = pressed.into_iter().filter(|(button, _)| button.clicked());
-            asked.extend(pressed.map(|(_, command)| command));
-            if (width - self.bar).abs() > 0.5 {
-                self.bar = width;
-                ui.ctx().request_discard("the buttons changed width");
-            }
-        });
+    fn take_focus(&mut self) -> Option<Id> {
+        self.wanted.take()
     }
 
-    fn composer(&mut self, ui: &mut Ui, asked: &mut Vec<Command>) {
+    fn focus_is(&mut self, id: &Id) {
+        if *id == Id::Message {
+            // Text is selected there now, and nowhere else.
+            self.transcript.deselect();
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, Id>) -> Vec<Command> {
         let theme = self.theme;
-        let label = ui.label(RichText::new("Message").small());
-        // The button comes after the field for Tab, so the field leaves room for it.
-        let row = ui.available_rect_before_wrap();
-        let split = row.right() - theme.scaled(72.0);
-        let id = Id::unique("message");
-        let focused = ui.memory(|memory| memory.has_focus(id));
-        let edge = if focused {
-            Stroke::new(2.0, theme.colors.accent)
-        } else {
-            Stroke::new(1.0, theme.colors.border)
-        };
-        ui.painter().rect(
-            row.with_max_x(split),
-            6.0,
-            theme.colors.background,
-            edge,
-            StrokeKind::Inside,
+        let whole = ui.window();
+        ui.backend.darken(theme.dark);
+        ui.backend.fill(whole, 0.0, theme.colors.background);
+        let header = whole.top + theme.scaled(34.0) + 20.0;
+        let composer = (whole.bottom - theme.scaled(100.0)).max(header);
+        let inside = whole.inset(12.0, 10.0);
+        self.header(
+            ui,
+            Rect {
+                bottom: header - 10.0,
+                ..inside
+            },
         );
-        let inside = row.with_max_x(split).shrink(3.0);
-        ui.scope_builder(UiBuilder::new().max_rect(inside), |ui| {
-            ScrollArea::vertical()
-                .min_scrolled_height(0.0)
-                .show(ui, |ui| {
-                    let field = TextEdit::multiline(&mut self.draft)
-                        .id(id)
-                        .font(FontId::proportional(theme.text))
-                        .frame(Frame::NONE.inner_margin(Margin::symmetric(5, 3)))
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(2);
-                    ui.add(field).labelled_by(label.id);
-                });
-        });
-        let right = UiBuilder::new()
-            .max_rect(row.with_min_x(split))
-            .layout(Layout::right_to_left(Align::Center));
-        ui.scope_builder(right, |ui| {
-            if button(ui, &theme, Kind::Primary, "Send").clicked() {
-                asked.push(Command::Send);
-            }
-        });
-    }
-}
-
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
-        if let Some(mut bench) = self.bench.take() {
-            bench.frame(self, ui.ctx(), frame);
-            self.bench = Some(bench);
-        }
-        self.arrive(ui);
-        let theme = self.theme;
-        let mut asked = Vec::new();
-        let pane = Frame::new()
-            .fill(theme.colors.background)
-            .inner_margin(Margin::symmetric(12, 10));
-        Panel::top("header")
-            .frame(pane)
-            .show_separator_line(false)
-            .show(ui, |ui| self.header(ui, &mut asked));
-        let body = Frame::new().fill(theme.colors.background);
-        // The field comes after the conversation for Tab, and before it for the space it takes.
-        let field = theme.scaled(100.0);
-        CentralPanel::default().frame(body).show(ui, |ui| {
-            let whole = ui.available_rect_before_wrap();
-            let split = (whole.bottom() - field).max(whole.top());
-            let above = whole.with_max_y(split);
-            let region = UiBuilder::new()
-                .id_salt("answer")
-                .max_rect(above)
-                .accessibility_role(Role::Region)
-                .accessibility_label("Answer");
-            ui.scope_builder(region, |ui| {
-                let commands = self.transcript.show(ui, &theme).into_iter();
-                asked.extend(commands.map(Command::Conversation));
-            });
-            let below = whole.with_min_y(split).shrink2([12.0, 10.0].into());
-            let region = UiBuilder::new().id_salt("composer").max_rect(below);
-            ui.scope_builder(region, |ui| self.composer(ui, &mut asked));
-        });
+        let answer = Rect::new(whole.left, header, whole.right, composer);
+        let asked = self.transcript.show(ui, &theme, answer).into_iter();
+        let asked = asked.map(Command::Conversation).collect();
         if self.transcript.conversation().messages().is_empty() {
-            let at = ui.max_rect().center();
-            let font = FontId::proportional(theme.text);
-            let middle = eframe::egui::Align2::CENTER_CENTER;
-            ui.painter()
-                .text(at, middle, "No messages yet", font, theme.colors.muted);
+            let words = ui.words("No messages yet", theme.words(theme.colors.muted));
+            let at = answer
+                .center()
+                .moved(-words.width / 2.0, -words.height / 2.0);
+            ui.backend.text(at, &words, None);
         }
-        for command in asked {
-            self.run(ui.ctx(), command);
-        }
-        let quit =
-            |input: &eframe::egui::InputState| input.modifiers.command && input.key_pressed(Key::Q);
-        if ui.input(quit) {
-            ui.ctx()
-                .send_viewport_cmd(eframe::egui::ViewportCommand::Close);
-        }
+        self.composer(
+            ui,
+            Rect {
+                top: composer + 10.0,
+                ..inside
+            },
+        );
+        asked
     }
 }
 

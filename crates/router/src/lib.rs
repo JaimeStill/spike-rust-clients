@@ -28,6 +28,10 @@ pub enum Key {
     Home,
     /// End.
     End,
+    /// Page up.
+    PageUp,
+    /// Page down.
+    PageDown,
     /// The character the key types on the person's own keyboard layout.
     Char(char),
 }
@@ -113,6 +117,8 @@ pub enum Role<C> {
         /// What it is for.
         submit: C,
     },
+    /// Several lines of text. Every key is text, Enter included.
+    Area,
     /// One of a few options, such as a group of radio buttons or a list that opens. The arrows choose the
     /// one before or after. It has one place in the Tab order.
     Choice {
@@ -140,7 +146,7 @@ impl<C> Role<C> {
             Self::Button(command) | Self::Link(command) => Some(command),
             Self::Check { toggle, .. } => Some(toggle),
             Self::Row { activate, .. } => activate.as_ref(),
-            Self::Inert | Self::Field { .. } | Self::Choice { .. } => None,
+            Self::Inert | Self::Field { .. } | Self::Area | Self::Choice { .. } => None,
         }
     }
 
@@ -169,6 +175,7 @@ impl<C> Role<C> {
             Self::Field { submit } => Role::Field {
                 submit: change(submit),
             },
+            Self::Area => Role::Area,
             Self::Choice { chosen, options } => Role::Choice {
                 chosen,
                 options: options
@@ -222,7 +229,7 @@ impl<C> Role<C> {
     }
 
     fn takes_letters(&self) -> bool {
-        matches!(self, Self::Field { .. } | Self::Choice { .. })
+        matches!(self, Self::Field { .. } | Self::Area | Self::Choice { .. })
     }
 }
 

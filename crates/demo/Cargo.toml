@@ -9,9 +9,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-eframe.workspace = true
 native-components.workspace = true
+native-egui.workspace = true
 native-markdown.workspace = true
+native-toolkit.workspace = true
 rustix.workspace = true
 
 [lints]

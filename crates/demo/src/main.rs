@@ -19,7 +19,12 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let outcome = options().and_then(|options| {
-        native_components::open("Mikoshi", [1280.0, 720.0], |ctx| App::new(ctx, options))
+        let window = native_egui::Options {
+            title: "Mikoshi",
+            size: (1280.0, 720.0),
+            is_still: options.still,
+        };
+        native_egui::open(window, |adapter| App::new(options, adapter))
             .map_err(|fault| fault.to_string())
     });
     match outcome {

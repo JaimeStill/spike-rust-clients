@@ -38,6 +38,7 @@ pub struct Tree {
     goal: Vec<ContextId>,
     layout: Vec<Place>,
     places: HashMap<RowKey, usize>,
+    version: u64,
 }
 
 /// Where a row is. The tree lays its rows out once for each change, so that a frame asks for the ones in
@@ -159,6 +160,7 @@ impl Tree {
             goal: Vec::new(),
             layout: Vec::new(),
             places: HashMap::new(),
+            version: 0,
         };
         tree.open(ContextId::ROOT);
         tree
@@ -167,6 +169,11 @@ impl Tree {
     /// The rows that show, in order.
     pub fn rows(&self) -> impl DoubleEndedIterator<Item = Row<'_>> {
         self.layout.iter().filter_map(|place| self.at(place))
+    }
+
+    /// Changes whenever a row may have, so that a UI that keeps something of each row asks for them only then.
+    pub fn version(&self) -> u64 {
+        self.version
     }
 
     /// How many rows show.
@@ -216,6 +223,7 @@ impl Tree {
     }
 
     fn lay_out(&mut self) {
+        self.version += 1;
         let mut layout: Vec<Place> = Vec::with_capacity(self.layout.len());
         let mut waiting = vec![Place {
             key: RowKey::Context(ContextId::ROOT),
@@ -366,6 +374,7 @@ impl Tree {
     pub(crate) fn read_more(&mut self, id: ContextId) {
         if let Some(branch) = self.branches.get_mut(&id) {
             branch.read_on();
+            self.version += 1;
         }
     }
 

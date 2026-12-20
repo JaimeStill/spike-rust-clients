@@ -1,0 +1,614 @@
+//! Rows of any height in a view that scrolls, however many there are.
+//!
+//! Only what is in view is laid out and kept. A row out of view has the height it was measured at, and one
+//! that isn't measured for the present width, scale, and fonts has an estimate, which a little of each frame
+//! replaces. The view holds on to a row, so it doesn't move meanwhile.
+
+use crate::access::{Teller, Told};
+use crate::{Backend, Budget, Color, Event, Laid, Many, Point, Rect, Ui, node_id};
+use std::hash::Hash;
+use std::ops::Range;
+use std::rc::Rc;
+
+/// How wide the scroll bar is, with the space around it.
+const BAR: f32 = 12.0;
+/// What an arrow key scrolls by.
+const STEP: f64 = 60.0;
+/// Around what is brought into view.
+const SPACE: f32 = 24.0;
+
+/// What rows depend on, besides themselves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// How wide they are.
+    pub width: f32,
+    /// What lengths and letters are multiplied by.
+    pub scale: f32,
+    /// Changes with what only painting depends on, such as the theme.
+    pub paint: u64,
+    /// The scroll bar, and it while it's under the pointer.
+    pub bar: (Color, Color),
+}
+
+/// A row's place.
+#[derive(Debug)]
+pub struct Row<K, T> {
+    /// What names it.
+    pub key: K,
+    /// Its top, from the top of everything.
+    pub top: f64,
+    /// How high it is, as far as it's known.
+    pub height: f32,
+    /// What it was laid out as, where it's in view.
+    pub laid: T,
+    /// The space above and below that belongs to it, before it's scaled.
+    around: (f32, f32),
+    /// The looks it was measured and laid out in, counted from 1.
+    measured: u64,
+    drawn: u64,
+    pub(crate) told: Option<Told>,
+}
+
+/// What the view holds on to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Anchor {
+    /// The end, however much arrives.
+    End,
+    /// A row, and how far its top is above the view's.
+    Row(usize, f32),
+}
+
+/// The rows, what is known of each, and which are in view. `K` names a row, and `T` is what it's laid out as.
+pub struct List<K, T> {
+    pub(crate) name: &'static str,
+    pub(crate) rows: Vec<Row<K, T>>,
+    anchor: Anchor,
+    /// Whether it goes back to the end when it's scrolled there.
+    follows: bool,
+    look: Option<(Look, u64)>,
+    measure: u64,
+    pub(crate) draw: u64,
+    /// Whether a top is out of date, and whether a height may be.
+    moved: bool,
+    unmeasured: bool,
+    /// From the top of everything to the bottom, and to the top of the view.
+    height: f64,
+    offset: f64,
+    pub(crate) view: Rect,
+    pub(crate) shown: Range<usize>,
+    /// How far down the scroll bar's handle the pointer holds it.
+    held: Option<f32>,
+    /// Where a finger that scrolls was.
+    finger: Option<Point>,
+    version: Option<u64>,
+    pub(crate) teller: Teller,
+}
+
+impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
+    /// An empty one. `name` tells it from others in the window. One that follows stays at its end as more
+    /// arrives, until the person scrolls up.
+    pub fn new(name: &'static str, follows: bool) -> Self {
+        Self {
+            name,
+            rows: Vec::new(),
+            anchor: if follows {
+                Anchor::End
+            } else {
+                Anchor::Row(0, 0.0)
+            },
+            follows,
+            look: None,
+            measure: 0,
+            draw: 0,
+            moved: true,
+            unmeasured: false,
+            height: 0.0,
+            offset: 0.0,
+            view: Rect::default(),
+            shown: 0..0,
+            held: None,
+            finger: None,
+            version: None,
+            teller: Teller::default(),
+        }
+    }
+
+    /// Every row.
+    pub fn rows(&self) -> &[Row<K, T>] {
+        &self.rows
+    }
+
+    /// The rows in view.
+    pub fn shown(&self) -> Range<usize> {
+        self.shown.clone()
+    }
+
+    /// The width rows were last laid out for.
+    pub fn width(&self) -> Option<f32> {
+        self.look.map(|(look, _)| look.width)
+    }
+
+    /// Where a row is in the window.
+    pub fn top(&self, row: usize) -> f32 {
+        self.on_screen(self.rows[row].top)
+    }
+
+    /// Where a distance from the top of everything is in the window.
+    pub fn on_screen(&self, y: f64) -> f32 {
+        self.view.top + (y - self.offset) as f32
+    }
+
+    /// The distance from the top of everything of a place in the window.
+    pub fn distance(&self, y: f32) -> f64 {
+        f64::from(y - self.view.top) + self.offset
+    }
+
+    /// Puts rows in place of others: what names each, its estimated height, and the space around it. What
+    /// the rows there were laid out as goes over to the new ones, in order, for them to start from.
+    pub fn replace(&mut self, range: Range<usize>, with: Vec<(K, f32, (f32, f32))>) {
+        let (from, old, new) = (range.start, range.len(), with.len());
+        let earlier = self.rows[range.clone()].iter_mut();
+        let earlier: Vec<_> = earlier
+            .map(|row| (std::mem::take(&mut row.laid), row.height))
+            .collect();
+        let mut earlier = earlier.into_iter();
+        let rows = with.into_iter().map(|(key, estimate, around)| {
+            let (laid, height) = earlier.next().unwrap_or((T::default(), estimate));
+            Row {
+                key,
+                top: 0.0,
+                height,
+                laid,
+                around,
+                measured: 0,
+                drawn: 0,
+                told: None,
+            }
+        });
+        let rows: Vec<_> = rows.collect();
+        self.rows.splice(range, rows);
+        let changed = self.teller.changed.unwrap_or(usize::MAX);
+        self.teller.changed = Some(changed.min(from));
+        if let Anchor::Row(row, shift) = &mut self.anchor
+            && *row >= from
+        {
+            if *row >= from + old {
+                *row = *row + new - old;
+            } else if *row >= from + new {
+                (*row, *shift) = ((from + new).saturating_sub(1), 0.0);
+            }
+        }
+        self.moved = true;
+        self.unmeasured = true;
+    }
+
+    /// Changes the space around a row.
+    pub fn set_around(&mut self, row: usize, around: (f32, f32)) {
+        self.rows[row].around = around;
+        self.moved = true;
+    }
+
+    /// Takes over the rows there are now, and keeps what it knows of those that stay. Rows that come or go in
+    /// several places at once cost those between them too.
+    fn sync(&mut self, count: usize, key: impl Fn(usize) -> K, estimate: f32) {
+        let old = self.rows.len();
+        let both = old.min(count);
+        let same = |index: &usize| self.rows[*index].key == key(*index);
+        let first = (0..both).take_while(same).count();
+        let same = |back: &usize| self.rows[old - back].key == key(count - back);
+        let last = (1..=both - first).take_while(same).count();
+        if (first, last) != (old, 0) || old != count {
+            let new = (first..count - last).map(|index| (key(index), estimate, (0.0, 0.0)));
+            let new = new.collect();
+            self.replace(first..old - last, new);
+        }
+        for row in &mut self.rows {
+            // What it says may be another thing now.
+            row.measured = 0;
+            row.drawn = 0;
+            if let Some(told) = &mut row.told {
+                told.is_stale = true;
+            }
+        }
+        self.unmeasured = true;
+    }
+
+    /// Fits everything to a view, and lays out what is in it with `lay`, which returns a row's height.
+    pub fn settle(
+        &mut self,
+        (budget, backend): (&mut Budget, &mut dyn Backend),
+        view: Rect,
+        look: &Look,
+        lay: &mut dyn FnMut(&mut dyn Backend, &K, &mut T) -> f32,
+    ) {
+        self.refresh(backend, look);
+        self.view = view;
+        let before = self.shown.clone();
+        budget.spend(|| {
+            loop {
+                self.place();
+                self.offset = self.anchored();
+                self.shown = self.within(self.offset, f64::from(view.height()));
+                // From what the view holds on to, so that no more is laid out than it has room for.
+                let undrawn = |row: &usize| self.rows[*row].drawn != self.draw;
+                let mut rows = self.shown.clone();
+                let next = if self.anchor == Anchor::End {
+                    rows.rfind(undrawn)
+                } else {
+                    rows.find(undrawn)
+                };
+                let Some(row) = next else {
+                    return;
+                };
+                self.lay(backend, row, lay);
+            }
+        });
+        for row in before {
+            if !self.shown.contains(&row)
+                && let Some(row) = self.rows.get_mut(row)
+            {
+                row.laid = T::default();
+                row.drawn = 0;
+            }
+        }
+    }
+
+    /// Notices what changed in how everything looks.
+    fn refresh(&mut self, backend: &dyn Backend, look: &Look) {
+        let now = (*look, backend.fonts());
+        if self.look == Some(now) {
+            return;
+        }
+        let is_measured = self.look.is_some_and(|(before, fonts)| {
+            (before.width, before.scale, fonts) == (look.width, look.scale, now.1)
+        });
+        if self.look.is_none_or(|(_, fonts)| fonts != now.1) {
+            // Their letters may be gone.
+            for row in &mut self.rows {
+                row.laid = T::default();
+            }
+        }
+        self.look = Some(now);
+        self.draw += 1;
+        if !is_measured {
+            self.measure += 1;
+            self.unmeasured = true;
+            // The space around rows follows the scale.
+            self.moved = true;
+        }
+    }
+
+    /// Works out every top.
+    fn place(&mut self) {
+        if !std::mem::take(&mut self.moved) {
+            return;
+        }
+        let scale = self.look.map_or(1.0, |(look, _)| look.scale);
+        let mut y = 0.0;
+        for row in &mut self.rows {
+            y += f64::from((row.around.0 * scale).round());
+            row.top = y;
+            y += f64::from(row.height + (row.around.1 * scale).round());
+        }
+        self.height = y;
+    }
+
+    /// How far there is to scroll.
+    fn length(&self) -> f64 {
+        (self.height - f64::from(self.view.height())).max(0.0)
+    }
+
+    fn anchored(&self) -> f64 {
+        let offset = match self.anchor {
+            Anchor::End => self.length(),
+            Anchor::Row(row, shift) => {
+                let row = self.rows.get(row);
+                row.map_or(0.0, |row| row.top + f64::from(shift))
+            }
+        };
+        offset.clamp(0.0, self.length()).round()
+    }
+
+    fn within(&self, offset: f64, height: f64) -> Range<usize> {
+        let bottom = |row: &Row<K, T>| row.top + f64::from(row.height);
+        let start = self.rows.partition_point(|row| bottom(row) < offset);
+        let end = self.rows.partition_point(|row| row.top <= offset + height);
+        start..end.max(start)
+    }
+
+    fn lay(
+        &mut self,
+        backend: &mut dyn Backend,
+        row: usize,
+        lay: &mut dyn FnMut(&mut dyn Backend, &K, &mut T) -> f32,
+    ) {
+        let own = &mut self.rows[row];
+        if own.drawn != self.draw {
+            let height = lay(backend, &own.key, &mut own.laid);
+            own.drawn = self.draw;
+            self.measured(row, height);
+        }
+    }
+
+    /// Notes a row's height.
+    fn measured(&mut self, row: usize, height: f32) {
+        let own = &mut self.rows[row];
+        own.measured = self.measure;
+        let old = std::mem::replace(&mut own.height, height);
+        if old.to_bits() == height.to_bits() {
+            return;
+        }
+        if let Some(told) = &mut own.told {
+            told.has_parts = false;
+        }
+        // The line at the top of the view stays there, about as far down its row as it was.
+        if let Anchor::Row(held, shift) = &mut self.anchor
+            && *held == row
+            && *shift > 0.0
+            && *shift < old
+        {
+            *shift *= height / old;
+        }
+        self.moved = true;
+    }
+
+    /// Spends a little time on measuring what is out of view. Returns whether some is left to measure.
+    pub fn measure(
+        &mut self,
+        (budget, backend): (&mut Budget, &mut dyn Backend),
+        lay: &mut dyn FnMut(&mut dyn Backend, &K, &mut T) -> f32,
+    ) -> bool {
+        if !self.unmeasured {
+            return false;
+        }
+        // From the view outwards, since the next to be seen is near.
+        let (mut above, mut below) = (self.shown.start, self.shown.start);
+        let mut is_below = false;
+        self.unmeasured = budget.work(|| {
+            let behind = |row: &usize| self.rows[*row].measured != self.measure;
+            is_below = !is_below;
+            let next = if is_below {
+                let next = (below..self.rows.len()).find(behind);
+                below = next.map_or(self.rows.len(), |row| row + 1);
+                next
+            } else {
+                let next = (0..above).rfind(behind);
+                above = next.unwrap_or(0);
+                next
+            };
+            if let Some(row) = next {
+                let height = lay(backend, &self.rows[row].key, &mut T::default());
+                self.measured(row, height);
+            }
+            above > 0 || below < self.rows.len()
+        });
+        self.unmeasured
+    }
+
+    /// Moves the view to an offset from the top of everything.
+    pub fn scroll_to(&mut self, offset: f64) {
+        if self.follows && offset >= self.length() - 1.0 {
+            self.anchor = Anchor::End;
+        } else {
+            self.hold_at(offset.clamp(0.0, self.length()));
+        }
+    }
+
+    /// Moves the view, from where it's going to be after what has moved it already.
+    pub fn scroll_by(&mut self, distance: f64) {
+        self.scroll_to(self.anchored() + distance);
+    }
+
+    /// Moves the view by a line, or by nearly a view. Less than 0 is up.
+    pub fn scroll_lines(&mut self, count: f64) {
+        self.scroll_by(STEP * count);
+    }
+
+    /// See [`Self::scroll_lines`].
+    pub fn scroll_pages(&mut self, count: f64) {
+        let page = f64::from(self.view.height()) - STEP;
+        self.scroll_by(page.max(STEP) * count);
+    }
+
+    /// Goes to the end, and stays there as more arrives.
+    pub fn follow(&mut self) {
+        self.anchor = Anchor::End;
+    }
+
+    /// Stays where the view is, also when more arrives.
+    pub fn hold(&mut self) {
+        if self.anchor == Anchor::End && self.length() > 0.0 {
+            self.hold_at(self.offset);
+        }
+    }
+
+    /// Holds on to the first row in a view that starts at an offset.
+    fn hold_at(&mut self, offset: f64) {
+        let above = |row: &Row<K, T>| row.top + f64::from(row.height) <= offset;
+        let row = self.rows.partition_point(above);
+        if let Some(own) = self.rows.get(row) {
+            self.anchor = Anchor::Row(row, (offset - own.top) as f32);
+        }
+    }
+
+    /// Whether the end is in view.
+    pub fn is_at_end(&self) -> bool {
+        self.offset >= self.length() - 1.0
+    }
+
+    /// Brings a part of a row into view, from its own top, with some space around it. `None` is all of it.
+    pub fn reveal(
+        &mut self,
+        (budget, backend): (&mut Budget, &mut dyn Backend),
+        row: usize,
+        lay: &mut dyn FnMut(&mut dyn Backend, &K, &mut T) -> f32,
+        part: impl FnOnce(&T) -> Option<(f32, f32)>,
+    ) {
+        budget.spend(|| self.lay(backend, row, lay));
+        self.place();
+        let space = SPACE.min(self.view.height() / 4.0);
+        let own = &self.rows[row];
+        let (top, bottom) = part(&own.laid).unwrap_or((0.0, own.height));
+        let (first, last) = (top - space, bottom + space - self.view.height());
+        let shift = if own.top + f64::from(first) < self.offset {
+            first
+        } else if own.top + f64::from(last) > self.offset {
+            last
+        } else {
+            return;
+        };
+        self.anchor = Anchor::Row(row, shift);
+        // It is dropped again if it isn't in view after all.
+        self.shown = self.shown.start.min(row)..self.shown.end.max(row + 1);
+    }
+
+    /// Divides a place into the view and the scroll bar beside it.
+    pub fn divide(rect: Rect) -> (Rect, Rect) {
+        let split = (rect.right - BAR).max(rect.left + 1.0);
+        (
+            Rect {
+                right: split,
+                ..rect
+            },
+            Rect {
+                left: split,
+                ..rect
+            },
+        )
+    }
+
+    /// Follows the wheel, a finger on the view, and a drag of the scroll bar. The keyboard moves the view
+    /// with the focus, or by commands.
+    pub fn scroll<I: Clone + PartialEq + Hash>(&mut self, ui: &Ui<'_, I>, rect: Rect) {
+        let (view, track) = Self::divide(rect);
+        if ui.pointer_in(rect).is_some() && ui.input.wheel != 0.0 {
+            self.scroll_by(-f64::from(ui.input.wheel));
+        }
+        for event in &ui.input.events {
+            match *event {
+                Event::Down { at, touch, .. } if ui.pointer_in(rect).is_some() => {
+                    if track.contains(at) && self.length() > 0.0 {
+                        let (handle, _) = self.handle(track);
+                        // A press beside the handle brings it there.
+                        let into = at.y - handle.top;
+                        let is_on = (0.0..=handle.height()).contains(&into);
+                        self.held = Some(if is_on { into } else { handle.height() / 2.0 });
+                        self.drag_bar(track, at);
+                    } else if touch && view.contains(at) {
+                        self.finger = Some(at);
+                    }
+                }
+                Event::Moved(at) => {
+                    self.drag_bar(track, at);
+                    if let Some(finger) = &mut self.finger {
+                        let from = std::mem::replace(finger, at);
+                        self.scroll_by(f64::from(from.y - at.y));
+                    }
+                }
+                Event::Up(_) | Event::Left => (self.held, self.finger) = (None, None),
+                _ => {}
+            }
+        }
+        if !ui.input.held {
+            (self.held, self.finger) = (None, None);
+        }
+    }
+
+    fn drag_bar(&mut self, track: Rect, at: Point) {
+        if let Some(held) = self.held {
+            let (_, travel) = self.handle(track);
+            let along = (at.y - held - bar_in(track).top) / travel.max(1.0);
+            self.scroll_to(self.length() * f64::from(along.clamp(0.0, 1.0)));
+            self.offset = self.anchored();
+        }
+    }
+
+    /// Where the scroll bar's handle is, and how far it can go.
+    fn handle(&self, track: Rect) -> (Rect, f32) {
+        let (track, length) = (bar_in(track), self.length());
+        let room = track.height();
+        let share = f64::from(room) / (length + f64::from(room));
+        let size = (room * share as f32).clamp(28.0_f32.min(room), room);
+        let travel = room - size;
+        let top = track.top + travel * (self.offset / length.max(1.0)) as f32;
+        let handle = Rect::sized(Point::new(track.left, top), track.width(), size);
+        (handle, travel)
+    }
+
+    /// Paints the scroll bar, where there is something to scroll.
+    pub fn paint_bar<I: Clone + PartialEq + Hash>(&self, ui: &mut Ui<'_, I>, track: Rect) {
+        let Some((look, _)) = self.look.filter(|_| self.length() > 0.0) else {
+            return;
+        };
+        let is_hot = self.held.is_some() || ui.pointer_in(track).is_some();
+        let color = if is_hot { look.bar.1 } else { look.bar.0 };
+        ui.backend.fill(self.handle(track).0, 4.0, color);
+    }
+}
+
+/// What the rows of a list of controls are laid out and painted by.
+pub trait Painter<I> {
+    /// Lays a row out, and returns it with its height.
+    fn lay(&self, backend: &mut dyn Backend, index: usize) -> (Rc<Laid>, f32);
+    /// Paints it.
+    fn paint(&self, ui: &mut Ui<'_, I>, index: usize, rect: Rect, laid: &Laid);
+}
+
+impl<K: Clone + PartialEq + Hash> List<K, Option<Rc<Laid>>> {
+    /// Shows a list whose every row is a control: scrolls, follows the focus, takes clicks, and tells
+    /// accessibility tools, out of view or not. `painter` gives the rows their look.
+    pub fn show<C>(
+        &mut self,
+        ui: &mut Ui<'_, K>,
+        rect: Rect,
+        look: &Look,
+        many: &dyn Many<K, C>,
+        painter: &dyn Painter<K>,
+    ) {
+        if self.version != Some(many.version()) {
+            self.version = Some(many.version());
+            self.sync(many.count(), |index| many.id(index), look.scale * 30.0);
+        }
+        let (view, track) = Self::divide(rect);
+        let mut lay = |backend: &mut dyn Backend, key: &K, laid: &mut Option<Rc<Laid>>| {
+            let Some(index) = many.index(key) else {
+                return 0.0;
+            };
+            let (text, height) = painter.lay(backend, index);
+            *laid = Some(text);
+            height
+        };
+        self.settle(ui.budget(), view, look, &mut lay);
+        self.scroll(ui, rect);
+        let focus = ui.focus().filter(|_| ui.has_gone());
+        let focus = focus.and_then(|id| many.index(id));
+        if let Some(row) = focus.or_else(|| {
+            let node = ui.wanted()?;
+            self.rows.iter().position(|row| node_id(&row.key) == node)
+        }) {
+            self.settle(ui.budget(), view, look, &mut lay);
+            self.reveal(ui.budget(), row, &mut lay, |_| None);
+        }
+        self.settle(ui.budget(), view, look, &mut lay);
+        ui.within(view, |ui| {
+            for index in self.shown.clone() {
+                let row = &self.rows[index];
+                let at = Point::new(view.left, self.top(index));
+                let rect = Rect::sized(at, look.width, row.height);
+                ui.place(&row.key, rect);
+                if let Some(laid) = &row.laid {
+                    painter.paint(ui, index, rect, laid);
+                }
+            }
+        });
+        self.paint_bar(ui, track);
+        self.tell_controls(ui, many);
+        if self.measure(ui.budget(), &mut lay) {
+            ui.backend.wake();
+        }
+    }
+}
+
+fn bar_in(track: Rect) -> Rect {
+    track.inset(2.0, 4.0)
+}

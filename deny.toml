@@ -23,7 +23,7 @@ allow = [
 ]
 unused-allowed-license = "allow"
 # Each crate that bundles a font, and no other.
-exceptions = [{ allow = ["OFL-1.1"], crate = "native-components" }]
+exceptions = [{ allow = ["OFL-1.1"], crate = "native-egui" }]
 
 [bans]
 multiple-versions = "allow"

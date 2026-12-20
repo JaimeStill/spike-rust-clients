@@ -1,0 +1,291 @@
+//! A list's rows as accessibility tools read them, in view or not.
+//!
+//! Only what changed is told. Rows stand in parts, and where most of them moved, a few are told of their
+//! new place in each frame, those in view first.
+
+use crate::list::Row;
+use crate::{List, Many, Rect, Ui, node_id};
+use accesskit::{Affine, Node, NodeId, Rect as Bounds, Role};
+use std::hash::Hash;
+use std::ops::Range;
+use std::rc::Rc;
+
+/// How many rows stand in one node. AccessKit compares every child of a node that changed with every other,
+/// which takes milliseconds for thousands of them.
+const TOGETHER: usize = 32;
+/// How many groups, and parts of them, a frame tells the new places of.
+const SPANS: usize = 1;
+/// How many rows that are controls a frame tells anew, beside those in view.
+const CONTROLS: usize = 32;
+
+/// Where a row was when a tool was last told of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Told {
+    top: f64,
+    height: f32,
+    width: f32,
+    /// Whether it was told where the row's parts are.
+    pub has_parts: bool,
+    /// Whether the row may say another thing now.
+    pub is_stale: bool,
+}
+
+/// How the rows of a list are grouped, such as the blocks of a message.
+pub struct Groups<'a> {
+    /// The first row of each group.
+    pub starts: &'a [usize],
+    /// What a tool is told of a group.
+    pub node: &'a dyn Fn(usize) -> Node,
+    /// What each run of rows in a group is to a tool.
+    pub part: Role,
+    /// How many rows a frame tells the new places of, beside those in view.
+    pub moving: usize,
+}
+
+/// What has been told of a list.
+#[derive(Default)]
+pub(crate) struct Teller {
+    /// The frame it was last told in.
+    last: Option<u64>,
+    /// Of each group, where it and each part of it are.
+    groups: Vec<Vec<Span>>,
+    content: Option<(f32, f64, usize)>,
+    /// Whether this frame leaves new places for the next, since laying out took its time. Only a change of
+    /// look does so twice in a row, which ends by itself.
+    is_waiting: bool,
+    draw: u64,
+    /// The first row that has come or gone since.
+    pub changed: Option<usize>,
+}
+
+/// How many nodes stand in one, and where it starts and ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Span {
+    count: usize,
+    top: f64,
+    bottom: f64,
+}
+
+/// The node that a list's rows are in.
+pub(crate) fn content_id(list: &str) -> NodeId {
+    node_id(&(list, "content"))
+}
+
+impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
+    /// Tells accessibility tools of every row. `describe` gives a row's node and how far it's set in, and
+    /// adds the nodes inside it, with places from the row's corner where it is given what was laid out.
+    /// Rows start at `left`.
+    pub fn tell<I: Clone + PartialEq + Hash>(
+        &mut self,
+        ui: &mut Ui<'_, I>,
+        left: f32,
+        groups: &Groups<'_>,
+        id: impl Fn(&K) -> NodeId,
+        mut describe: impl FnMut(&K, Option<&T>, &mut Vec<(NodeId, Node)>) -> (Node, f32),
+    ) {
+        let (frame, listener) = ui.listener();
+        let Some(is_new) = listener else {
+            return;
+        };
+        let teller = &mut self.teller;
+        // A tool that has just come knows nothing, and neither does one for which the list was gone.
+        if is_new || teller.last.is_none_or(|last| last + 1 != frame) {
+            *teller = Teller::default();
+            for row in &mut self.rows {
+                row.told = None;
+            }
+        }
+        teller.last = Some(frame);
+        let is_changed = std::mem::replace(&mut teller.draw, self.draw) != self.draw;
+        let is_busy = !ui.budget().0.is_left();
+        teller.is_waiting = is_changed || is_busy && !teller.is_waiting;
+
+        let mut nodes = Vec::new();
+        let origin = f64::from(self.on_screen(0.0));
+        let content = Some((left, origin, groups.starts.len()));
+        if self.teller.content != content {
+            self.teller.content = content;
+            let mut node = Node::new(groups.part);
+            node.set_transform(Affine::translate((f64::from(left), origin)));
+            let ids = (0..groups.starts.len()).map(|group| self.group_id(group));
+            node.set_children(ids.collect::<Vec<_>>());
+            nodes.push((content_id(self.name), node));
+        }
+        let are_left = self.tell_rows(groups.moving, &id, &mut describe, &mut nodes);
+        if self.tell_groups(groups, &id, &mut nodes) || are_left {
+            ui.backend.wake();
+        }
+        ui.tell(self.name, nodes);
+    }
+
+    /// Returns whether some have moved and weren't told of.
+    fn tell_rows(
+        &mut self,
+        moving: usize,
+        id: &impl Fn(&K) -> NodeId,
+        describe: &mut impl FnMut(&K, Option<&T>, &mut Vec<(NodeId, Node)>) -> (Node, f32),
+        nodes: &mut Vec<(NodeId, Node)>,
+    ) -> bool {
+        let width = self.width().unwrap_or(0.0);
+        let shown = self.shown.clone();
+        let is_waiting = self.teller.is_waiting;
+        let mut others = if is_waiting { 0 } else { moving };
+        let mut are_left = false;
+        let rest = (0..self.rows.len()).filter(|index| !shown.contains(index));
+        for index in shown.clone().chain(rest) {
+            let is_seen = shown.contains(&index);
+            let row = &mut self.rows[index];
+            // Whether what is in it stands where it did, which is told from the row's own corner.
+            let is_same = row.told.is_some_and(|told| {
+                !told.is_stale
+                    && told.height.to_bits() == row.height.to_bits()
+                    && told.width.to_bits() == width.to_bits()
+                    && (told.has_parts || !is_seen)
+            });
+            let is_there = |told: Told| told.top.to_bits() == row.top.to_bits();
+            if is_same && row.told.is_some_and(is_there) {
+                continue;
+            }
+            if let Some(told) = row.told {
+                // What it says can't wait while it's in view.
+                let can_wait = !is_seen || is_waiting && !told.is_stale;
+                if others == 0 && can_wait {
+                    are_left = true;
+                    continue;
+                }
+                others = others.saturating_sub(1);
+            }
+            let laid = is_seen.then_some(&row.laid);
+            let before = nodes.len();
+            let (mut node, inset) = describe(&row.key, laid, nodes);
+            if is_same {
+                nodes.truncate(before);
+            }
+            node.set_transform(Affine::translate((f64::from(inset), row.top)));
+            let size = (f64::from(width - 2.0 * inset), f64::from(row.height));
+            node.set_bounds(Bounds::from_origin_size((0.0, 0.0), size));
+            nodes.push((id(&row.key), node));
+            row.told = Some(Told {
+                top: row.top,
+                height: row.height,
+                width,
+                has_parts: is_seen || is_same && row.told.is_some_and(|told| told.has_parts),
+                is_stale: false,
+            });
+        }
+        are_left
+    }
+
+    /// Returns whether some have moved and weren't told of.
+    fn tell_groups(
+        &mut self,
+        groups: &Groups<'_>,
+        id: &impl Fn(&K) -> NodeId,
+        nodes: &mut Vec<(NodeId, Node)>,
+    ) -> bool {
+        let width = f64::from(self.width().unwrap_or(0.0));
+        let changed = self.teller.changed.take().unwrap_or(usize::MAX);
+        let mut others = if self.teller.is_waiting { 0 } else { SPANS };
+        let mut are_left = false;
+        let mut all = std::mem::take(&mut self.teller.groups);
+        all.resize(groups.starts.len(), Vec::new());
+        for (group, known) in all.iter_mut().enumerate() {
+            let start = groups.starts[group];
+            let end = groups.starts.get(group + 1).copied();
+            let own = start..end.unwrap_or(self.rows.len());
+            let parts = own.len().div_ceil(TOGETHER);
+            let mut tell = |number: usize, now: Span, is_changed: bool, node: &dyn Fn() -> _| {
+                let told = known.get(number).copied();
+                if told == Some(now) && !is_changed {
+                    return;
+                }
+                if told.is_some_and(|told| told.count == now.count) && !is_changed {
+                    if others == 0 {
+                        are_left = true;
+                        return;
+                    }
+                    others -= 1;
+                }
+                match known.get_mut(number) {
+                    Some(known) => *known = now,
+                    None => known.push(now),
+                }
+                let (id, mut node): (NodeId, Node) = node();
+                node.set_bounds(Bounds::new(0.0, now.top, width, now.bottom));
+                nodes.push((id, node));
+            };
+            let whole = span(parts, &self.rows[own.clone()]);
+            tell(0, whole, false, &|| {
+                let mut node = (groups.node)(group);
+                let ids = (0..parts).map(|part| self.part_id(group, part));
+                node.set_children(ids.collect::<Vec<_>>());
+                (self.group_id(group), node)
+            });
+            for part in 0..parts {
+                let first = own.start + part * TOGETHER;
+                let range: Range<usize> = first..own.end.min(first + TOGETHER);
+                let rows = &self.rows[range.clone()];
+                tell(
+                    part + 1,
+                    span(rows.len(), rows),
+                    range.end > changed,
+                    &|| {
+                        let mut node = Node::new(groups.part);
+                        let ids = rows.iter().map(|row| id(&row.key));
+                        node.set_children(ids.collect::<Vec<_>>());
+                        (self.part_id(group, part), node)
+                    },
+                );
+            }
+            known.truncate(parts + 1);
+        }
+        self.teller.groups = all;
+        are_left
+    }
+
+    fn group_id(&self, group: usize) -> NodeId {
+        node_id(&(self.name, "group", group))
+    }
+
+    fn part_id(&self, group: usize, part: usize) -> NodeId {
+        node_id(&(self.name, "part", group, part))
+    }
+}
+
+impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
+    /// Tells of a list whose every row is a control.
+    pub(crate) fn tell_controls<C>(&mut self, ui: &mut Ui<'_, K>, many: &dyn Many<K, C>) {
+        let groups = Groups {
+            starts: &[0],
+            node: &|_| Node::new(Role::GenericContainer),
+            part: Role::GenericContainer,
+            moving: CONTROLS,
+        };
+        let left = self.view.left;
+        self.tell(ui, left, &groups, node_id, |key, _, _| {
+            let index = many.index(key);
+            let node = index.map(|index| many.control(index).node());
+            (node.unwrap_or_default(), 0.0)
+        });
+    }
+}
+
+fn span<K, T>(count: usize, rows: &[Row<K, T>]) -> Span {
+    let bottom = |row: &Row<K, T>| row.top + f64::from(row.height);
+    Span {
+        count,
+        top: rows.first().map_or(0.0, |row| row.top),
+        bottom: rows.last().map_or(0.0, bottom),
+    }
+}
+
+impl From<Rect> for Bounds {
+    fn from(rect: Rect) -> Self {
+        Self::new(
+            f64::from(rect.left),
+            f64::from(rect.top),
+            f64::from(rect.right),
+            f64::from(rect.bottom),
+        )
+    }
+}

@@ -8,4 +8,5 @@ pub mod jobs;
 pub mod load;
 pub mod notices;
 pub mod resend;
-pub mod router;
+
+pub use native_router as router;

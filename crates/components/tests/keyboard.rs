@@ -4,48 +4,69 @@
 
 mod reading;
 
-use eframe::egui::{
-    Event, Id, Key, Modifiers, PointerButton, Pos2, Shape, TextEdit, Ui, pos2, vec2,
-};
-use egui_kittest::{Harness, kittest::Queryable as _};
-use native_components::{Kind, Theme, Transcript, button};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Shape, pos2, vec2};
+use egui_kittest::kittest::Queryable as _;
+use native_components::{Kind, Theme, button};
+use native_egui::testing::{self, Shown as _};
 use native_markdown::Speaker;
+use native_toolkit::router::Role;
+use native_toolkit::{App, Backend, Control, Field, Page, Point, Rect, Ui, node_id};
 
 #[derive(Default)]
-struct Page {
-    prepared: bool,
+struct Form {
     draft: String,
     sent: usize,
 }
 
-fn page() -> Harness<'static, Page> {
-    let show = |ui: &mut Ui, page: &mut Page| {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Id {
+    Draft,
+    Send,
+}
+
+impl App for Form {
+    type Id = Id;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, Id, ()> {
+        let mut page = Page::default();
+        page.add(Id::Draft, Control::new("Draft", Role::Area));
+        page.add(Id::Send, Control::button("Send", ()));
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {
+        self.sent += 1;
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, Id>) -> Vec<()> {
         let theme = Theme::new(false);
-        if !page.prepared {
-            Theme::prepare(ui.ctx());
-            theme.install(ui.ctx());
-            // Or the window never comes to rest.
-            ui.ctx()
-                .all_styles_mut(|style| style.visuals.text_cursor.blink = false);
-            ui.memory_mut(|memory| memory.request_focus(Id::unique("draft")));
-            page.prepared = true;
-            ui.ctx().request_repaint();
-        }
-        page.sent += usize::from(button(ui, &theme, Kind::Plain, "Send").clicked());
-        let label = ui.label("Draft").id;
-        ui.add(TextEdit::singleline(&mut page.draft).id(Id::unique("draft")))
-            .labelled_by(label);
-    };
-    let mut page = Harness::builder()
-        .with_size(vec2(400.0, 200.0))
-        .allow_missing_glyphs()
-        .build_ui_state(show, Page::default());
-    page.run_steps(3);
-    page
+        let send = Control::button("Send", ());
+        let at = |_, _| Point::new(20.0, 20.0);
+        button(ui, &theme, Kind::Plain, (&Id::Send, &send), at);
+        let field = Field {
+            node: node_id(&Id::Draft),
+            name: "Draft",
+            text: &mut self.draft,
+            rect: Rect::new(20.0, 80.0, 300.0, 140.0),
+            style: theme.words(theme.colors.text),
+            marks: (theme.colors.selection, theme.colors.accent),
+            focused: false,
+            lines: true,
+        };
+        ui.edit(&Id::Draft, field);
+        Vec::new()
+    }
+}
+
+type Shown = testing::Window<Form>;
+
+fn page() -> Shown {
+    testing::open((400.0, 200.0), Form::default())
 }
 
 /// As egui-winit sends a key, which never says that it repeats.
-fn key(page: &mut Harness<'_, Page>, key: Key, pressed: bool) {
+fn key(page: &mut Shown, key: Key, pressed: bool) {
     page.event(Event::Key {
         key,
         physical_key: None,
@@ -56,7 +77,7 @@ fn key(page: &mut Harness<'_, Page>, key: Key, pressed: bool) {
     page.step();
 }
 
-fn click(page: &mut Harness<'_, Page>, pos: Pos2) {
+fn click(page: &mut Shown, pos: Pos2) {
     page.event(Event::PointerMoved(pos));
     for pressed in [true, false] {
         page.event(Event::PointerButton {
@@ -78,10 +99,10 @@ fn a_held_key_presses_a_button_once() {
         for _ in 0..5 {
             key(&mut page, held, true);
         }
-        assert_eq!(page.state().sent, 1, "{held:?}");
+        assert_eq!(page.program().app.sent, 1, "{held:?}");
         key(&mut page, held, false);
         key(&mut page, held, true);
-        assert_eq!(page.state().sent, 2, "{held:?}, pressed again");
+        assert_eq!(page.program().app.sent, 2, "{held:?}, pressed again");
     }
 }
 
@@ -97,8 +118,8 @@ fn typing_goes_on_after_escape_and_after_a_button_is_clicked() {
     click(&mut page, button);
     page.event(Event::Text(" three".into()));
     page.step();
-    assert_eq!(page.state().sent, 1);
-    assert_eq!(page.state().draft, "one two three");
+    assert_eq!(page.program().app.sent, 1);
+    assert_eq!(page.program().app.draft, "one two three");
 }
 
 #[test]
@@ -109,12 +130,12 @@ fn escape_on_a_button_leaves_the_focus_there() {
     key(&mut page, Key::Escape, true);
     page.step();
     key(&mut page, Key::Enter, true);
-    assert_eq!(page.state().sent, 1);
+    assert_eq!(page.program().app.sent, 1);
 }
 
 #[test]
 fn a_drag_that_starts_on_a_link_shows_no_ring() {
-    let mut transcript = Transcript::new("test");
+    let mut transcript = reading::transcript();
     let message = transcript.add(Speaker::Answer);
     transcript.push(message, "See [the carrier agreement](item:1) for it.");
     let mut reading = reading::open(vec2(500.0, 200.0), transcript);

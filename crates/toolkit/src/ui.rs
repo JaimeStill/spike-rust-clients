@@ -1,0 +1,133 @@
+//! What a component is shown with.
+
+use crate::toolkit::{Drawn, Toolkit};
+use crate::{Backend, Budget, Field, Input, Job, Laid, Point, Rect, Style, node_id};
+use accesskit::{Action, Node, NodeId};
+use native_router::Key;
+use std::hash::Hash;
+use std::rc::Rc;
+
+/// One frame, as a component sees it: what happened, where the focus is, and the backend to paint with.
+pub struct Ui<'a, I> {
+    /// Paints, and lays text out.
+    pub backend: &'a mut dyn Backend,
+    /// What happened.
+    pub input: &'a Input,
+    toolkit: &'a mut Toolkit<I>,
+    clip: Rect,
+}
+
+impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
+    pub(crate) fn new(
+        toolkit: &'a mut Toolkit<I>,
+        input: &'a Input,
+        backend: &'a mut dyn Backend,
+    ) -> Self {
+        let (width, height) = input.size;
+        Self {
+            backend,
+            input,
+            toolkit,
+            clip: Rect::sized(Point::ZERO, width, height),
+        }
+    }
+
+    /// The whole window.
+    pub fn window(&self) -> Rect {
+        let (width, height) = self.input.size;
+        Rect::sized(Point::ZERO, width, height)
+    }
+
+    /// Says where a control is drawn, so that a click there is a click on it.
+    pub fn place(&mut self, id: &I, rect: Rect) {
+        self.draw(id, rect, None);
+    }
+
+    /// Says where a part of a control is drawn that does what one of its keys does.
+    pub fn place_key(&mut self, id: &I, rect: Rect, key: Key) {
+        self.draw(id, rect, Some(key));
+    }
+
+    fn draw(&mut self, id: &I, rect: Rect, key: Option<Key>) {
+        self.toolkit.drawn.push(Drawn {
+            id: id.clone(),
+            rect,
+            shown: rect.cut(&self.clip),
+            key,
+        });
+    }
+
+    /// Lays out a text in one style, on one line.
+    pub fn words(&mut self, text: &str, style: Style) -> Rc<Laid> {
+        self.backend.lay(Job::new(text, style))
+    }
+
+    /// Where the focus is.
+    pub fn focus(&self) -> Option<&I> {
+        self.toolkit.focus.as_ref()
+    }
+
+    /// Whether a control is to be marked as the one with the keyboard.
+    pub fn is_marked(&self, id: &I) -> bool {
+        self.toolkit.is_marked && self.focus() == Some(id)
+    }
+
+    /// Whether the focus has just gone somewhere that may be out of view.
+    pub fn has_gone(&self) -> bool {
+        self.toolkit.has_gone
+    }
+
+    /// Gives a control the focus, for a click that only the component can tell from others.
+    pub fn go(&mut self, id: I) {
+        self.toolkit.go(id, false);
+    }
+
+    /// Where the pointer is, if it's in a box that isn't covered.
+    pub fn pointer_in(&self, rect: Rect) -> Option<Point> {
+        let shown = rect.cut(&self.clip);
+        self.toolkit.pointer.filter(|at| shown.contains(*at))
+    }
+
+    /// What is left of the frame's time.
+    pub fn budget(&mut self) -> (&mut Budget, &mut dyn Backend) {
+        (&mut self.toolkit.budget, self.backend)
+    }
+
+    /// Keeps what `show` paints and places inside a box.
+    pub fn within<T>(&mut self, rect: Rect, show: impl FnOnce(&mut Self) -> T) -> T {
+        let around = self.clip;
+        self.clip = rect.cut(&around);
+        self.backend.clip(self.clip);
+        let shown = show(self);
+        self.clip = around;
+        self.backend.clip(around);
+        shown
+    }
+
+    /// Shows a field for a control, which is named in the accessibility tree by the backend.
+    pub fn edit(&mut self, id: &I, mut field: Field<'_>) -> bool {
+        let rect = field.rect;
+        self.place(id, rect);
+        field.node = node_id(id);
+        field.focused = self.focus() == Some(id);
+        self.toolkit.fields.insert(field.node);
+        self.backend.edit(field)
+    }
+
+    /// The node that an accessibility tool asks to have in view.
+    pub fn wanted(&self) -> Option<NodeId> {
+        let mut asked = self.toolkit.asked.iter();
+        let wanted = asked.rfind(|(action, _)| *action == Action::ScrollIntoView);
+        wanted.map(|(_, node)| *node)
+    }
+
+    /// The frame's number, and whether a tool is listening and knows nothing yet.
+    pub(crate) fn listener(&self) -> (u64, Option<bool>) {
+        (self.toolkit.frame, self.toolkit.listener(self.input))
+    }
+
+    pub(crate) fn tell(&mut self, list: &'static str, nodes: Vec<(NodeId, Node)>) {
+        self.toolkit.lists.insert(list);
+        self.toolkit.nodes.extend(nodes);
+    }
+}

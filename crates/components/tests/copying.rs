@@ -4,10 +4,13 @@
 
 mod reading;
 
-use eframe::egui::{Modifiers, Pos2, Vec2, pos2, vec2};
-use native_components::{Theme, Transcript};
+use egui::{Modifiers, Pos2, Vec2, pos2, vec2};
+use native_components::Theme;
+use native_egui::testing::Shown as _;
 use native_markdown::{Command, Speaker};
-use reading::{ANSWER, Random, Reading, copied, let_go, move_to, open, painted, press, wheel};
+use reading::{
+    ANSWER, Random, Reading, Transcript, copied, let_go, move_to, open, painted, press, wheel,
+};
 
 /// A window tall enough to show everything at once.
 const TALL: f32 = 14_000.0;
@@ -53,7 +56,7 @@ fn numbered(copy: usize) -> String {
 }
 
 fn written(copies: usize, split: bool) -> Transcript {
-    let mut transcript = Transcript::new("test");
+    let mut transcript = reading::transcript();
     let mut message = transcript.add(Speaker::Answer);
     for copy in 0..copies {
         if split && copy > 0 {
@@ -81,8 +84,14 @@ impl Arriving {
         let to = (self.sent + 12).min(self.letters.len());
         if to > self.sent {
             let more: String = self.letters[self.sent..to].iter().collect();
-            let messages = reading.state().transcript.conversation().messages().len();
-            reading.state_mut().transcript.push(messages - 1, &more);
+            let messages = reading
+                .program()
+                .app
+                .transcript
+                .conversation()
+                .messages()
+                .len();
+            reading.app().transcript.push(messages - 1, &more);
             self.sent = to;
         }
         reading.step();
@@ -112,17 +121,17 @@ fn drags(size: Vec2, seed: u64) {
             round += 1;
             match random.below(20) {
                 0 => {
-                    let dark = !reading.state().theme.dark;
-                    reading.state_mut().theme = Theme::new(dark);
+                    let dark = !reading.program().app.theme.dark;
+                    reading.app().theme = Theme::new(dark);
                 }
-                1 => reading.state_mut().theme.text = 13.0 + random.below(6) as f32,
-                _ => reading.state_mut().theme.text = 15.0,
+                1 => reading.app().theme.text = 13.0 + random.below(6) as f32,
+                _ => reading.app().theme.text = 15.0,
             }
             let what = drag(&mut random, &mut reading, &mut arriving, size);
             let text = copied(&mut reading);
             let told = format!("round {round}: {what}");
             let (read, shown) = highlighted(&mut reading, size, &told);
-            if reading.state().theme.text == 15.0 {
+            if reading.program().app.theme.text == 15.0 {
                 assert_eq!(text, read, "{told}");
             } else {
                 // Distances differ there, so only the letters can be read.
@@ -273,7 +282,7 @@ fn everything_copies_as_it_reads() {
         press(&reading, pos2(40.0, 30.0), Modifiers::NONE);
         let_go(&reading, pos2(40.0, 30.0));
         reading.step();
-        reading::key(&mut reading, eframe::egui::Key::A, Modifiers::COMMAND);
+        reading::key(&mut reading, egui::Key::A, Modifiers::COMMAND);
         assert_eq!(copied(&mut reading), WHOLE);
         assert_eq!(highlighted(&mut reading, size, "all").0, WHOLE);
     }
@@ -377,12 +386,16 @@ fn a_drag_past_the_edge_scrolls_while_the_answer_grows() {
 #[test]
 fn a_program_sends_the_commands_that_keys_do() {
     let mut reading = open(vec2(820.0, 600.0), written(1, false));
-    let ctx = reading.ctx.clone();
-    let transcript = &mut reading.state_mut().transcript;
-    assert_eq!(transcript.run(&ctx, Command::SelectAll), None);
-    assert_eq!(transcript.selected().as_deref(), Some(WHOLE));
-    assert_eq!(transcript.run(&ctx, Command::ClearSelection), None);
-    assert_eq!(transcript.selected(), None);
-    let open = Command::Open("item:carrier".into());
-    assert_eq!(transcript.run(&ctx, open.clone()), Some(open));
+    let mut ask = |command: Command| {
+        reading.app().asked.push(command);
+        reading.step();
+        let app = &reading.program().app;
+        (app.transcript.selected(), app.opened.clone())
+    };
+    assert_eq!(ask(Command::SelectAll).0.as_deref(), Some(WHOLE));
+    assert_eq!(ask(Command::ClearSelection).0, None);
+    assert_eq!(
+        ask(Command::Open("item:carrier".into())).1,
+        ["item:carrier"]
+    );
 }

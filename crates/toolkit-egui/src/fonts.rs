@@ -11,7 +11,7 @@ const MONO: &[u8] = include_bytes!("../fonts/jetbrains-mono/JetBrainsMono.ttf");
 const STRONG: f32 = 650.0;
 
 /// Installs the fonts. egui's own aren't built in.
-pub fn install(ctx: &Context) {
+pub(crate) fn install(ctx: &Context) {
     let mut fonts = FontDefinitions::empty();
     for (name, data, family) in [
         ("Inter", SANS, FontFamily::Proportional),
@@ -25,6 +25,6 @@ pub fn install(ctx: &Context) {
 }
 
 /// The place on both fonts' weight axis for strong text.
-pub fn strong() -> VariationCoords {
+pub(crate) fn strong() -> VariationCoords {
     VariationCoords::new([("wght", STRONG)])
 }

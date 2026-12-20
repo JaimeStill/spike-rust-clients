@@ -1978,6 +1978,7 @@ version = "0.1.0"
 dependencies = [
  "mikoshi-domain",
  "mikoshi-fixture",
+ "native-router",
  "native-sdk",
  "serde_json",
 ]
@@ -2071,22 +2072,34 @@ dependencies = [
 name = "native-components"
 version = "0.1.0"
 dependencies = [
- "accesskit_winit",
- "eframe",
+ "egui",
  "egui_kittest",
+ "native-egui",
  "native-markdown",
- "unicode-segmentation",
- "winit",
+ "native-toolkit",
 ]
 
 [[package]]
 name = "native-demo"
 version = "0.1.0"
 dependencies = [
- "eframe",
  "native-components",
+ "native-egui",
  "native-markdown",
+ "native-toolkit",
  "rustix 1.1.6",
+]
+
+[[package]]
+name = "native-egui"
+version = "0.1.0"
+dependencies = [
+ "accesskit_winit",
+ "eframe",
+ "egui_kittest",
+ "native-toolkit",
+ "unicode-segmentation",
+ "winit",
 ]
 
 [[package]]
@@ -2096,6 +2109,10 @@ dependencies = [
  "pulldown-cmark",
  "unicode-segmentation",
 ]
+
+[[package]]
+name = "native-router"
+version = "0.1.0"
 
 [[package]]
 name = "native-sdk"
@@ -2112,6 +2129,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "native-toolkit"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "native-router",
 ]
 
 [[package]]
