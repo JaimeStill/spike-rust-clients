@@ -20,10 +20,10 @@ it, and an independent agent used each one and tried to prove its claims wrong.
 | Our lines that name what's beneath, whole sample | 1,342 | 1,500 | 3,569 | Not built |
 | The same, for the answer, field, and dialog alone | Not counted | about 1,100, Markdown included | Not counted | about 4,560 |
 | Binary | 54 MB | 19 MB | 17 MB | 20 MB |
-| Processor time a frame, 200 earlier answers, a message each | 2.5 ms | 7.3 ms, or 1.5 with a prototype | 1.3 ms | 1.2 ms |
+| Processor time a frame, 200 earlier answers, a message each | 2.5 ms | 7.3 ms, or 1.5 with a prototype | 1.2 ms | 1.2 ms |
 | The same, as one message | 104 to 117 ms, an upper bound | 8.6 ms, or 2.8 | 1.2 ms | 1.2 ms |
-| Memory on Intel, first launch | 169 to 173 MiB while streaming | 72 MB, then 64 | 61 MB | 244 MB, then 82 |
-| Drawn in CI, offscreen | Not tested | Linux, macOS, Windows | Not tested | Linux, macOS; crashed on Windows |
+| Memory on Intel, first launch | 169 to 173 MiB while streaming | 72 MB, then 64 | 61 MB | 240 MB, then 82 |
+| Drawn in CI, offscreen | Not tested | Linux, macOS, Windows | Not tested | macOS; crashed on Windows, and skipped on Linux for want of a driver |
 | Android | No backend | [Emulator, with 475 lines of ours](../../bakeoff/egui-android/README.md) | Not claimed, not tested | Not tested |
 | Accessibility tree | Yes | Yes | None | Yes |
 | Right-to-left text | Not checked | **None** | Not checked | In Parley, not tested |
@@ -46,7 +46,7 @@ Fault counts aren't compared, because the checks differed in depth and grew as t
 
 - **GPUI** gives the most ready-made, which counts least here. What it gives is also what we can't change, its
   types reach into our data, and it has no Android backend.
-- **Iced** keeps a tree of widgets, is flat with length, and is the smallest. It would be the closest rival, but
+- **Iced** keeps a tree of widgets, is flat with length, and has the smallest binary. It would be the closest rival, but
   it needs an unreleased commit and four git sources, has no accessibility tree (400 to 700 lines of ours,
   *estimate*, plus a change in Iced for text fields), and no owner of focus.
 - **Our own toolkit** gives the most control: its tree decides order, where egui's drawing does. Today it rests
@@ -73,7 +73,7 @@ focus, text, and five platforms better than it does, and our own sample had focu
 
 - **Order comes from drawing.** Three of the sample's faults came from it, and the compiler sees none of it.
   That modules and the page component contain it is a hope until the proof and the first slices show it.
-- **A breaking release every 6 to 11 weeks,** five since March, which `egui_extras` and `egui_ltreeview` must
+- **A breaking release every 6 to 13 weeks,** five since March, which `egui_extras` and `egui_ltreeview` must
   follow too. The tree widget is one of the first to replace with our own.
 - **One maintainer writes most of egui,** sponsored by Rerun, whose product is built on it.
 - **No right-to-left text.** Arabic and Hebrew would need work in egui itself ([questions](../questions.md)).
@@ -92,18 +92,22 @@ Beside M2, which names no toolkit, build the Markdown and selection module and t
    with every block in the accessibility tree and every link reachable by Tab, and right after a change of
    width, font size, and theme.
 3. On a whole screen: Tab follows a declared order, and one press acts once, for every control.
-4. The egui sample ported to egui's newest development commit, with the lines and tokens it took.
+4. The egui sample ported to egui's newest development commit, changing at most a tenth of the lines that
+   name egui, with every test passing.
 5. On the Android emulator, selection by touch with handles and a copy menu, in at most 600 lines.
-6. The sample opens, draws, and takes typed text on the iOS simulator, or a finding says what is missing.
+6. The sample opens, draws, and takes plain typed text on the iOS simulator, in at most 800 lines of ours.
 
 **If 1, 2, or 3 fails, the choice is reopened** before M3, with Iced and `masonry_core` weighed again on what
-has been released by then. If 4, 5, or 6 fails, the cost is recorded here and the choice looked at again.
+has been released by then. If 4 fails,
+the same. If 5 or 6 fails, the cost goes to Jaime with a recommendation, since phones are wanted and don't block
+completion ([0001](0001-scope-and-licensing.md)).
 
 ## What reopens it later
 
 - **Focus and order:** the verifier counts the faults of this kind that our tests missed, in each slice. If the
-  second slice doesn't have fewer than the first, or any later one has more than two.
-- **Workarounds:** more than five for faults in egui at once, or one that changes what a person can do.
+  second slice has more than the first, or any slice after the first has more than two.
+- **Workarounds:** more than five for faults in egui at once, or one that changes what a person can do. Copying nothing after
+  a plain click is one already, and check 1 has to remove it.
 - **Upgrades:** the one M3 plans takes more than a tenth of the tokens of the slice before it.
 - **A fork** of egui, for any reason.
 
