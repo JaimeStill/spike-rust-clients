@@ -17,7 +17,8 @@ and [M1](https://claude.ai/artifact/4cAXG1AZdLmTMdVxjFxfTg). Never fold two mile
 earlier report. It gives the milestone's full story: what was built and checked, pictures, decisions with what
 they give up, corrections, what it cost, and what is open. From M2 on it also holds a map of the
 signal flow: what happens from a key press to the service and back, which layer owns each step, and what each layer
-promises the next. Jaime steers from the layers, not the syntax, so a layer that can't be explained there is badly drawn. It links to the report before it. Check its figures
+promises the next. Jaime steers from the layers, not the syntax, so a layer that can't be explained there is badly drawn. For each
+module the map says what data it owns, what it derives and from where, and what it keeps (C14). It links to the report before it. Check its figures
 against the records.
 
 ## M0. Bootstrap
@@ -198,7 +199,7 @@ across all of them.
 
 1. **Find waste and friction.** Work from measurements and from the slices' records, not from taste: operations written
    twice, layers that only pass things on, types that leak upward, parts with one user, tests that repeat each other,
-   what is allocated and computed in each frame, start time, memory, program size, build time, and how many files one
+   facts with two owners, copies with no reason, what is allocated and computed in each frame, start time, memory, program size, build time, and how many files one
    feature touches. Agents who haven't built any of it each add the same small feature, and what slows them is recorded.
 2. **Look for conventions.** The model is N7: a button no longer does a thing, it sends a command, and so do a key and
    an accessibility tool. Separating those two removed whole kinds of fault. Ask of each friction whether two things are

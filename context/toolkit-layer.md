@@ -115,6 +115,6 @@ decides what the window holds, so that no component solves this again.
 - **What works on everything reads the state,** and not the window: copying, searching, and sending.
 - **The limit is what a tool can ask for.** A screen reader has to be able to read from the first row to the last, so
   narrowing its tree needs the count of rows, the position of each, and more rows as it nears the edge.
-- **Accessibility may be a projection of its own** (Jaime, 2026-12-20): derived from the state beside the picture, and not
-  from the picture. Names, roles, order, and counts come from the state, and only places come from layout. What doesn't
-  change in the state then has nothing to tell, such as a conversation that a dialog opens over.
+- **Accessibility is a module of its own, above the state and the UI, that derives from both** (Jaime, 2026-12-20; being
+  weighed). Names, roles, order, and counts come from the state, and places from the layout. What changes in neither has
+  nothing to tell, such as a conversation that a dialog opens over. It owns only what the tool was last told.
