@@ -16,8 +16,8 @@ use mikoshi_state::request::{Heard, Listen, Source};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::view::View;
 use native_components::{
-    Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size, check, check_size, choice,
-    choice_height, field, field_height, flow,
+    Grip, Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size, check, check_size,
+    choice, choice_height, field, field_height, flow,
 };
 use native_markdown::{self as markdown, Scroll};
 use native_toolkit::accesskit::Role as Access;
@@ -46,6 +46,8 @@ pub enum Id {
     Dialog(InDialog),
     Region(Region),
     Link(LinkKey),
+    /// What selects by touch.
+    Grip(Grip),
 }
 
 /// What others are in, or that says something.
@@ -143,6 +145,7 @@ fn blank() -> Transcript<Id> {
     let names = Names {
         whole: Id::Region(Region::Conversation),
         link: Id::Link,
+        touch: Id::Grip,
         read: |id| match id {
             Id::Link(link) => Some(*link),
             _ => None,
@@ -168,7 +171,7 @@ fn focus(id: &Id) -> Focus {
         Id::Pane(control) => Focus::Pane(*control),
         Id::View(control) => Focus::View(control.clone()),
         Id::Dialog(control) => Focus::Dialog(*control),
-        Id::Region(_) | Id::Link(_) => Focus::Elsewhere,
+        Id::Region(_) | Id::Link(_) | Id::Grip(_) => Focus::Elsewhere,
     }
 }
 

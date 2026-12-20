@@ -22,4 +22,8 @@ timeout 120 adb wait-for-device
 timeout 300 adb shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
 adb install "$apks"/app/build/outputs/apk/release/app-x86_64-release.apk
 adb install "$apks"/ime/build/outputs/apk/release/ime-release.apk
+# Selection by touch fails the job when it copies the wrong text. The older steps only take notes.
+selected=0
+timeout 600 python3 "$(dirname "$0")/select.py" "$out" || selected=$?
 python3 "$(dirname "$0")/drive.py" "$out"
+exit "$selected"

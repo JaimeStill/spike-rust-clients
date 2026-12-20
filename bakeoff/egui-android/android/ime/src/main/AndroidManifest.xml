@@ -10,5 +10,6 @@
             </intent-filter>
             <meta-data android:name="android.view.im" android:resource="@xml/method" />
         </service>
+        <receiver android:name=".ClipReader" android:exported="true" />
     </application>
 </manifest>

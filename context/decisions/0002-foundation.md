@@ -23,7 +23,8 @@ hold M3.
 | 2. Speed | **Not all met**, below. A miss is work for our own code, by the rule below, and none lies in egui |
 | 3. A whole screen, one press for one command | Passes on both backends, and by hand in the real window: every control tried sent one command, the same by key and by click |
 | 4. egui's newest commit | Passes with no line changed, which is weak proof: it is 19 commits after a release |
-| 5 and 6. Android and iOS | Not run yet |
+| 5. Android: selection by touch, at most 600 lines | **Passes,** in 251 lines, on CI's emulator (run 50682634304): a long press and both handles, and Copy puts exactly what is selected on Android's clipboard. [Evidence](../../bakeoff/egui-android/README.md) |
+| 6. iOS | Being run |
 
 **Check 2, on the whole screen, at `1510ef5`,** with 200 earlier answers, two runs each, pinned. Performance cores are
 0 to 11, efficiency cores 12 to 19. [The table and its commands](../foundation-proof.md).

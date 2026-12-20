@@ -511,7 +511,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                         let is_on = (0.0..=handle.height()).contains(&into);
                         self.held = Some(if is_on { into } else { handle.height() / 2.0 });
                         self.drag_bar(track, at);
-                    } else if touch && view.contains(at) {
+                    } else if touch && view.contains(at) && !ui.toolkit.is_dragged() {
                         self.finger = Some(at);
                     }
                 }

@@ -85,13 +85,19 @@ struct Loop<'a> {
     context: Rc<OnceCell<Context>>,
 }
 
+/// Notes it where a tool asks for the tree anew, for a loop that isn't [`open`]'s, such as a phone's.
+pub fn note_request(context: &Context, event: &UserEvent) {
+    if let UserEvent::AccessKitActionRequest(request) = event
+        && let accesskit_winit::WindowEvent::InitialTreeRequested = request.window_event
+    {
+        context.data_mut(|data| *data.get_temp_mut_or_default::<u64>(counter()) += 1);
+    }
+}
+
 impl ApplicationHandler<UserEvent> for Loop<'_> {
     fn user_event(&mut self, events: &ActiveEventLoop, event: UserEvent) {
-        if let UserEvent::AccessKitActionRequest(request) = &event
-            && let accesskit_winit::WindowEvent::InitialTreeRequested = request.window_event
-            && let Some(context) = self.context.get()
-        {
-            context.data_mut(|data| *data.get_temp_mut_or_default::<u64>(counter()) += 1);
+        if let Some(context) = self.context.get() {
+            note_request(context, &event);
         }
         self.inner.user_event(events, event);
     }
