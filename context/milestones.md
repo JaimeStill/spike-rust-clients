@@ -183,6 +183,11 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   outside lists already do.
 - An accessibility tool's own actions on a covered field go straight to egui (`bridge.rs`), and no test sets a text so.
 - One frame on an efficiency core is split into page, show, tell, and egui, before and after the screen is rewritten.
+- **A control may declare that it settles** (Jaime, 2026-12-20): for a time after it appears or changes what it
+  does, it takes no input, by pointer, key, or accessibility tool alike, as Stop does after it takes Send's place. The
+  toolkit enforces it the same way everywhere, and nothing settles that doesn't declare it. The time is a motion token,
+  `--duration-s`'s 120 ms to start with, which Jaime tunes in M5. The control shows it by fading in, and doesn't look
+  disabled for so short a time. A test covers each kind of input.
 - Answers to save are kept in a dialog, as the web client does, and not as a button each in the toolbar.
 - The demonstration prints a trace of each frame and each command, when asked to by its environment. Checks patched
   that into copies by hand.
