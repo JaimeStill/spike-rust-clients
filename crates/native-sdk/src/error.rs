@@ -1,0 +1,72 @@
+//! Everything that can go wrong between a call and its answer.
+
+use std::fmt;
+
+use crate::problem::Problem;
+
+/// Why a call gave no answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Error {
+    /// The client or its runtime could not be made: a base URL that isn't one, or a trust store that
+    /// can't be read.
+    Setup(String),
+    /// A request that can't be written as asked. Nothing was sent.
+    Request(String),
+    /// A request that could write, refused because the client is read-only. Nothing was sent.
+    ReadOnly,
+    /// The service answered, and refused.
+    Refused(Problem),
+    /// The service doesn't know the cursor a read asked to resume after, which is carried here. What
+    /// was read before it may no longer match, so the reader starts over with a new read.
+    UnknownCursor(String),
+    /// The connection could not be made, or broke.
+    Network(String),
+    /// The service took too long to answer, or a stream went silent.
+    Timeout,
+    /// The service sent more than the client reads at once, so the rest was not read.
+    TooLarge {
+        /// The most bytes it reads.
+        limit: usize,
+    },
+    /// The service's answer isn't what was asked for.
+    Decode {
+        /// The HTTP status it came with.
+        status: u16,
+        /// What is wrong with it.
+        detail: String,
+    },
+}
+
+impl Error {
+    /// Whether the same request may succeed later with nothing changed: the network, a timeout, and
+    /// a service that is busy or failing.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Self::Network(_) | Self::Timeout => true,
+            Self::Refused(problem) => problem.status == 429 || problem.status >= 500,
+            _ => false,
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Setup(detail) => write!(f, "can't set up the client: {detail}"),
+            Self::Request(detail) => write!(f, "can't send the request: {detail}"),
+            Self::ReadOnly => f.write_str("the client is read-only"),
+            Self::Refused(problem) => problem.fmt(f),
+            Self::UnknownCursor(_) => f.write_str("the service no longer knows where to resume"),
+            Self::Network(detail) => write!(f, "network error: {detail}"),
+            Self::Timeout => f.write_str("the service took too long"),
+            Self::TooLarge { limit } => {
+                write!(f, "the service sent more than {limit} bytes at once")
+            }
+            Self::Decode { status, detail } => {
+                write!(f, "can't read the service's answer ({status}): {detail}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {}

@@ -169,4 +169,4 @@ difference with its reason.
 | X4 | Accessibility tree names every control, with live announcements; doesn't block completion ([0004](decisions/0004-accessibility-scored.md)) | To do | |
 | X5 | Long names, empty, loading, and error states | To do | |
 | X6 | The demo walk, end to end, against the local Mikoshi | To do | |
-| X7 | A read-only pass over a Mikoshi behind a private certificate authority | To do | |
+| X7 | A read-only pass over a Mikoshi behind a private certificate authority, with evidence for each system, since each checks certificates its own way | To do | |

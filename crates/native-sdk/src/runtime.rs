@@ -1,0 +1,141 @@
+//! The threads the client's futures run on, and the tasks that own them.
+//!
+//! The composition root makes one [`Runtime`] and keeps it. A UI thread only spawns on it: the work
+//! hands its results back through whatever the caller gave it, such as a channel.
+//!
+//! This is the one module that names the async runtime.
+
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::sync::{Arc, OnceLock};
+use std::task::Poll;
+use std::time::Duration;
+
+use tokio::runtime::{Builder, Handle};
+use tokio::task::JoinHandle;
+
+use crate::error::Error;
+
+const WORKERS: usize = 2;
+
+/// A small pool of threads for the client's futures. Dropping it cancels whatever still runs, and
+/// doesn't wait.
+#[derive(Debug)]
+pub struct Runtime {
+    handle: Handle,
+    pool: Option<tokio::runtime::Runtime>,
+}
+
+impl Runtime {
+    /// Starts the threads.
+    pub fn new() -> Result<Self, Error> {
+        let pool = Builder::new_multi_thread()
+            .worker_threads(WORKERS)
+            .thread_name("native-sdk")
+            .enable_io()
+            .enable_time()
+            .build()
+            .map_err(|error| Error::Setup(error.to_string()))?;
+        Ok(Self {
+            handle: pool.handle().clone(),
+            pool: Some(pool),
+        })
+    }
+
+    /// Runs `work` on the pool and returns at once with the task that owns it.
+    #[must_use = "dropping the task cancels its work"]
+    pub fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) -> Task {
+        let end = Arc::new(OnceLock::new());
+        let record = Record(Arc::clone(&end));
+        let work = self.handle.spawn(async move {
+            let record = record;
+            work.await;
+            _ = record.0.set(End::Finished);
+        });
+        Task { work, end }
+    }
+
+    /// Runs `work` and blocks the calling thread until it ends, for tests and command-line tools. A
+    /// UI thread never calls this.
+    pub fn block_on<F: Future>(&self, work: F) -> F::Output {
+        self.handle.block_on(work)
+    }
+}
+
+impl Drop for Runtime {
+    /// The pool's own drop would wait for a name lookup in progress, and this may be the UI thread.
+    fn drop(&mut self) {
+        if let Some(pool) = self.pool.take() {
+            pool.shutdown_background();
+        }
+    }
+}
+
+/// Work running on a [`Runtime`]. Dropping it cancels the work.
+#[derive(Debug)]
+pub struct Task {
+    work: JoinHandle<()>,
+    end: Arc<OnceLock<End>>,
+}
+
+/// How a [`Task`]'s work ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// It ran to its end.
+    Finished,
+    /// It panicked.
+    Panicked,
+    /// Its [`Runtime`] was dropped first.
+    Cancelled,
+}
+
+impl Task {
+    /// How the work ended, or `None` while it runs.
+    pub fn end(&self) -> Option<End> {
+        self.end.get().copied()
+    }
+}
+
+/// Travels with a task's work, and is dropped with it however it ends.
+struct Record(Arc<OnceLock<End>>);
+
+impl Drop for Record {
+    fn drop(&mut self) {
+        // A finished task has already said so, and the first word stands.
+        _ = self.0.set(if std::thread::panicking() {
+            End::Panicked
+        } else {
+            End::Cancelled
+        });
+    }
+}
+
+impl Drop for Task {
+    fn drop(&mut self) {
+        self.work.abort();
+    }
+}
+
+/// Runs `work` for at most `limit`. With no time left it is still polled once, and that poll decides.
+/// The runtime's own timer needs a second poll to notice, which never comes to a caller that cancels
+/// after each one.
+pub(crate) async fn within<T>(
+    limit: Duration,
+    work: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
+    if limit.is_zero() {
+        let mut work = pin!(work);
+        return poll_fn(|context| match work.as_mut().poll(context) {
+            Poll::Pending => Poll::Ready(Err(Error::Timeout)),
+            ready => ready,
+        })
+        .await;
+    }
+    tokio::time::timeout(limit, work)
+        .await
+        .unwrap_or(Err(Error::Timeout))
+}
+
+pub(crate) async fn pause(length: Duration) {
+    tokio::time::sleep(length).await;
+}
