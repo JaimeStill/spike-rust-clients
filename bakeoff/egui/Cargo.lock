@@ -396,6 +396,7 @@ dependencies = [
  "egui_kittest",
  "egui_ltreeview",
  "egui_system_font_provider",
+ "image",
  "pulldown-cmark",
 ]
 
@@ -893,10 +894,14 @@ checksum = "be56f03a22813b10801b61e4f4e7e1ee26fae0f461c617920387bde44749f101"
 dependencies = [
  "eframe",
  "egui",
+ "egui-wgpu",
+ "image",
  "kittest",
  "log",
+ "pollster",
  "serde",
  "toml",
+ "wgpu",
 ]
 
 [[package]]

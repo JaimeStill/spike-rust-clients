@@ -1,6 +1,7 @@
 # 0002: Our own client SDK, in layers, on egui
 
-Proposed on 2026-12-19 by the lead session, and revised after `architect-reviewer` challenged it.
+Settled on 2026-12-19 by the lead session, after `architect-reviewer` challenged it twice. Jaime set what it
+is judged by, and leaned the same way.
 
 Native clients are built on a client SDK of our own, with egui as the toolkit beneath it. Components,
 theme, Markdown, text selection, and the code that carries typing on each platform are ours. Windows,
@@ -97,17 +98,16 @@ Beside M2, which names no toolkit, build the Markdown and selection module and t
 5. On the Android emulator, selection by touch with handles and a copy menu, in at most 600 lines.
 6. The sample opens, draws, and takes plain typed text on the iOS simulator, in at most 800 lines of ours.
 
-**If 1, 2, or 3 fails, the choice is reopened** before M3, with Iced and `masonry_core` weighed again on what
-has been released by then. If 4 fails,
-the same. If 5 or 6 fails, the cost goes to Jaime with a recommendation, since phones are wanted and don't block
-completion ([0001](0001-scope-and-licensing.md)).
+**If 1, 2, 3, or 4 fails, the choice is reopened** before M3, with Iced and `masonry_core` weighed again on
+what has been released by then. If 5 or 6 fails, the cost goes to Jaime with a recommendation, since phones
+are wanted and don't block completion ([0001](0001-scope-and-licensing.md)).
 
 ## What reopens it later
 
 - **Focus and order:** the verifier counts the faults of this kind that our tests missed, in each slice. If the
   second slice has more than the first, or any slice after the first has more than two.
-- **Workarounds:** more than five for faults in egui at once, or one that changes what a person can do. Copying nothing after
-  a plain click is one already, and check 1 has to remove it.
+- **Workarounds:** more than five for faults in egui at once, or one that changes what a person can do.
+  Copying nothing after a plain click is one already, and check 1 has to remove it.
 - **Upgrades:** the one M3 plans takes more than a tenth of the tokens of the slice before it.
 - **A fork** of egui, for any reason.
 

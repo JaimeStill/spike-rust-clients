@@ -1,19 +1,16 @@
 # Context
 
-**Milestone:** M1, the UI framework ([milestones](milestones.md)).
+**Milestone:** M2, the core without a UI ([milestones](milestones.md)), with the foundation's proof beside it.
 
-**Next action:** finish the Iced sample in `bakeoff/iced/` on `m1-probe-iced`, in the worktree
-`.agent/worktrees/probe-iced`. Have `parity-verifier` use it, and `architect-reviewer` read it.
+**Next action:** two tracks, in separate worktrees.
 
-**Before the decision:** study what our own client SDK would take beside egui with our modules, as step
-3 of M1 says. Then run the egui sample on an Android emulator, in CI: does it open, take touch,
-bring up the on-screen keyboard, and accept text from an input method? egui's own CI only checks that
-Android compiles, and it has open faults with mobile text input.
+1. **The core:** `native-sdk` first, then domain, state, and fixture, as M2 lists them (`core-engineer`).
+2. **The proof:** the six checks in [0002](decisions/0002-foundation.md), starting with the Markdown and
+   selection module and the page component (`ui-engineer`). `bakeoff/own/crates/markdown` is its start.
 
-**After that:** write decision 0002 from the three samples' READMEs, weighed as
-[milestones](milestones.md) says. Jaime leans to egui.
+**Gate:** M3 doesn't start until checks 1 to 4 pass. If one fails, 0002 is reopened.
 
-**Then build the full Mikoshi client,** M2 to M4. The framework decision is a step, not the end.
+**Then build the full Mikoshi client,** M3 and M4. It is the evidence for the foundation.
 
 **Blockers:** none.
 
@@ -25,7 +22,8 @@ Android compiles, and it has open faults with mobile text input.
   decrypt, and its `secrets.json` holds only the development stack's passwords.
 - `mise run look -- TARGET SCREEN` opens a target in a private session and captures it, with real
   input, input methods, and the accessibility tree. `scripts/look.sh` documents it.
-- Seven UI frameworks are screened, two are shortlisted, and Iced awaits a probe. None is chosen.
+- The foundation is our own client SDK, in layers, on egui. Five samples stay in `bakeoff/` as evidence for
+  it: GPUI, egui, Iced, our own toolkit, and egui on Android.
 
 ## Read next
 

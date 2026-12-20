@@ -69,6 +69,17 @@ Newest first. Failures and dead ends stay in.
 - Four checks the spec lacked join the list for any component library: Enter in one control never acts in
   another, reaching the end resumes following, text being composed is never lost, and focus is never on
   something hidden or gone.
+- Android: the egui sample [runs on an emulator](../bakeoff/egui-android/README.md). Unchanged, it receives
+  no typed text and hangs when reopened. 475 lines of our own, with no fork, fix both. Touch selection
+  is the hardest part left, and no real phone has been tried.
+- No sample but our own SDK's drew anything in CI, so egui gained a test that draws through wgpu.
+- Our own sample crashed Windows' software adapter from inside Vello's shaders. egui drew on the same
+  adapter. The lead first told Jaime that tests drawing at once were the likely cause, which was wrong.
+- Our own sample's drawing tests had passed on Linux in CI by skipping, for want of a driver. A test
+  that skips must say so where someone looks.
+- `architect-reviewer` challenged decision 0002 and sent it back twice. The choice stood. The proof of its
+  riskiest module moved ahead of every view, and each condition got a number it can fail.
+- Settled [0002](decisions/0002-foundation.md): our own client SDK, in layers, on egui. This closes M1.
 - Wrote one spec and fixture for every sample.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.

@@ -1,0 +1,30 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace = 'dev.bakeoff.egui'
+    compileSdk = 36
+    defaultConfig {
+        minSdk = 30
+        targetSdk = 36
+        versionCode = 1
+        versionName = '0.1.0'
+    }
+    buildTypes {
+        release { signingConfig = signingConfigs.debug }
+    }
+    splits {
+        abi {
+            enable = true
+            reset()
+            include 'arm64-v8a', 'x86_64'
+        }
+    }
+}
+
+dependencies {
+    // android-activity 0.6.2 compiles the native half of this exact version.
+    implementation 'androidx.games:games-activity:4.4.0'
+    // games-activity uses these, and its own metadata leaves them out.
+    implementation 'androidx.appcompat:appcompat:1.7.1'
+    implementation 'androidx.core:core:1.16.0'
+}

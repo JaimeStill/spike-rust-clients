@@ -70,7 +70,7 @@ Dependencies point downward, and only the last two rows know the framework. Name
 | `mikoshi-app` | The composition root and each platform's shell | `web/src/main.ts`, `page.ts` |
 
 **The foundation's proof comes beside M2 and before M3:** the six checks in
-[0002](decisions/0002-foundation.md). M3 doesn't start until the first three pass.
+[0002](decisions/0002-foundation.md). M3 doesn't start until the first four pass.
 
 TLS uses the operating system's trust store, so a private CA works with no certificate here.
 
