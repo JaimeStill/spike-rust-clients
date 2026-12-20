@@ -4,6 +4,11 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **Agents were given too much at once.** One builder's round after the review held 13 items, then 8 more, and ran past
+  four hours before its first report. Its scripts plant 91 faults, most of them run through six crates' tests, and older
+  ones were run again in code that hadn't changed. Two tests hung for 15 minutes with no limit. The measurement that
+  decides 0002 came last. The verifier had meanwhile checked code that the review was about to change. The rules in
+  `CLAUDE.md`, "Spending agents well", come from this.
 - The whole screen was used by hand and timed at `98273f3`. Without an accessibility tool no frame passed 2.2 ms. With
   one, streaming stays under 3.4 ms, but opening the dialog or the drawer takes up to 54 ms on performance cores and 90
   on efficiency cores, and it grows with the conversation. That misses the limit set the same morning, so 0002 isn't
