@@ -1,6 +1,5 @@
 //! Typed requests to one service, and the answers they get.
 
-use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,6 +7,7 @@ use serde::de::{DeserializeOwned, Visitor};
 use serde::{Deserializer, Serialize};
 
 use crate::error::Error;
+use crate::escape::escape;
 use crate::events::{EVENT_STREAM, EventStream, Follow, Reconnect};
 use crate::page::{Page, PageRequest, Pages};
 use crate::problem::Problem;
@@ -313,28 +313,15 @@ impl Client {
                 )));
             }
             target.push('/');
-            escape(&mut target, segment);
+            target.push_str(&escape(segment));
         }
         for (index, (name, value)) in query.iter().enumerate() {
             target.push(if index == 0 { '?' } else { '&' });
-            escape(&mut target, name);
+            target.push_str(&escape(name));
             target.push('=');
-            escape(&mut target, value);
+            target.push_str(&escape(value));
         }
         Ok(target)
-    }
-}
-
-/// Percent-encodes every byte but RFC 3986's unreserved characters.
-fn escape(target: &mut String, text: &str) {
-    for byte in text.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                target.push(char::from(byte));
-            }
-            // Writing to a String can't fail.
-            _ => _ = write!(target, "%{byte:02X}"),
-        }
     }
 }
 

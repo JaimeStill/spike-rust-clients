@@ -3,6 +3,7 @@
 //! The crate knows no UI framework and no particular service. A [`client::Client`] sends requests to
 //! one base URL, and [`page`] and [`events`] read what comes back in parts. [`gather`] runs several
 //! requests at once, up to a limit. Everything that can go wrong is one [`error::Error`], a service's own refusal among them as a [`problem::Problem`].
+//! [`escape`] writes text into a URL as the client does.
 //!
 //! The futures here run on a [`runtime::Runtime`], which the composition root makes and owns.
 //! Dropping a future, a stream, or a [`runtime::Task`] cancels its request and closes its connection.
@@ -13,6 +14,7 @@
 
 pub mod client;
 pub mod error;
+pub mod escape;
 pub mod events;
 pub mod gather;
 pub mod page;
