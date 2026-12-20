@@ -103,7 +103,17 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
 
 - One function makes a `Theme` from the settings, the system's scheme, and the text size. Components read its tokens
   (colors, sizes, spaces, font families) and never a setting. Nothing else names a color, a space, or a font.
-- A palette is data and not code. The four are web-foundation's, with a test of contrast for each in both schemes.
+- **Palettes and fonts are open sets** (Jaime, 2026-12-20): a native client isn't held to what a server sends, as the web
+  client is. One catalog of resources has three sources: what ships in the program, what the system has installed, and
+  what a person adds to the application's data folder. The installation itself is never written to, since signed
+  packages and phones forbid it. Components can't tell the sources apart.
+- A palette is data and not code, in a documented file, and a setting holds its name and not a member of an enum. One
+  that is missing or damaged falls back to the default and says so, and the choice is kept for when it returns.
+- The shipped palettes are web-foundation's four, tested for contrast in both schemes. One that a person adds is
+  measured too, and they are warned and not refused.
+- Any installed font can be chosen for text and for code. What the chosen one lacks comes from the shipped fonts, then
+  the system's. Text is measured anew when a font changes. Files from outside are untrusted: limits on size, and no
+  crash on a damaged one. Only shipped fonts need a license of ours ([0003](decisions/0003-licenses.md)).
 - The choices every client has (palette, scheme, space, type, code lines) move out of `mikoshi-state` to a shared layer.
   What is Mikoshi's own stays.
 - `Look::paint` tells only dark from light today. It must change with everything that changes what is painted.
