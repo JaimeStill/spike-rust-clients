@@ -1,0 +1,20 @@
+# See STANDARDS.md
+[package]
+name = "native-toolkit"
+version = "0.1.0"
+description = "Controls, focus, accessibility, and long lists for native clients, over any backend"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The tests that every component runs, for use in tests alone.
+contract = []
+
+[dependencies]
+accesskit.workspace = true
+native-router.workspace = true
+
+[lints]
+workspace = true

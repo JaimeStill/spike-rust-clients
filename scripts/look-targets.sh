@@ -46,3 +46,15 @@ target gpui \
 target gpui-measure \
   'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build -j 8 --release --locked --features measure --target-dir bakeoff/gpui/target/measure --manifest-path bakeoff/gpui/Cargo.toml' \
   'bakeoff/gpui/target/measure/release/bakeoff-gpui'
+
+# The product's components on fixture data. crates/demo/src/main.rs says what it reads.
+target demo \
+  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release -p native-demo -j 8' \
+  'exec target/release/native-demo'
+
+# The same without building it, for scripts/measure-demo.sh, which holds the build lock.
+target demo-built '' 'exec target/release/native-demo'
+
+# The same with no accessibility tool listening at first, for BENCH=connect.
+target demo-built-unheard '' \
+  'gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled "<false>" >/dev/null; exec target/release/native-demo'

@@ -33,6 +33,36 @@ milestone once its end conditions in `context/milestones.md` hold.
 At each milestone, notify Jaime in a few lines with the PushNotification tool, and send a contact
 sheet with SendUserFile once there are screens.
 
+## Spending agents well
+
+Asked for by Jaime, 2026-12-20. Work is worth an agent's time when it decides something, builds what a milestone needs,
+or could change what is done next.
+
+- **One outcome for each brief,** with at most five items and what ends it. List what is left out. A new task gets a new
+  agent, unless what the old one remembers is worth more than its long history costs.
+- **What decides goes first.** Measure or try the riskiest thing before polishing anything around it.
+- **An agent reports within about an hour,** finished or not, so that the lead can redirect it.
+- **Mend now only** what blocks the milestone, loses or leaks a person's work, or would be copied into later code. The
+  rest goes on the list of the slice that will touch it.
+- **Check once, on code that is done.** First the review and its changes, then the check by use. A second round looks at
+  what changed and nothing else.
+- **Plant a fault for each new or changed test, once,** running only the tests that should see it. Older ones aren't run
+  again unless their test or the code under it has changed.
+- **`mise run check` runs once, before a push.** While working, run the tests of the crate at hand. Every command that
+  could hang has a time limit.
+- **Match the depth to the stakes.** What sends, deletes, or stores a person's work is checked exhaustively. A screen
+  that will be replaced isn't.
+
+**Improve this as the work goes on** (Jaime, 2026-12-20). The lead is to its agents what Jaime is to the lead: it gives
+them the purpose and not only the task, and wants to hear where it is wrong.
+
+- **An agent questions its brief.** It says at once when an item isn't worth its cost, when another order is better, or
+  when a rule gets in the way, and proposes what to do instead. It goes on with the rest meanwhile.
+- **Each report ends with what slowed the work,** in a line or two, and what would have prevented it.
+- **After each slice the lead looks back,** in the journal: time, tokens, rework, and waste, and the one change worth
+  making. A change that helps becomes a rule here or in an agent's profile. A rule that didn't help is taken out, so
+  that this list stays short.
+
 ## Boundaries
 
 - Only this repository changes. Everything under `~/architecture`, `~/capstones`,

@@ -2,13 +2,18 @@
 
 **Milestone:** M2, the core without a UI ([milestones](milestones.md)), with the foundation's proof beside it.
 
-**Next action:** the toolkit trial (`ui-engineer`): [the toolkit layer](toolkit-layer.md), on `m2-toolkit`, not merged.
-[0002](decisions/0002-foundation.md) is reopened, and this trial decides it. Then its checks 3 to 6.
+**Next action:** 0002's checks 5 and 6, the Android emulator and the iOS simulator (`platform-engineer`), and a
+recommendation to Jaime. Then close M2: [costs](costs.md), the journal, M2's [report](reports.md), a notification, and
+clearing old worktrees.
+
+**0002 is settled again:** egui, beneath our own toolkit layer. Its speed limits aren't all met, and each miss is dated
+for M3's first slice. Pull request 16 merges when CI is green on all three systems.
 
 **The core is done:** the network layer, contexts, items, search, commands, chat, tool rules, events, uploads, content,
 and settings. Real model answers and real uploads are untested, since both may cost money.
 
-**Gate:** M3 doesn't start until 0002 is settled again and its checks 1 to 4 pass.
+**M3 opens with design, not screens:** the web client's interface is assessed, and the token system is designed, as
+[milestones](milestones.md) says. M5 is a review of the whole, with Jaime as its user, and M6 the standard.
 
 **Then build the full Mikoshi client,** M3 and M4. It is the evidence for the foundation.
 
@@ -20,6 +25,9 @@ to, by an id that isn't secret, once keys are stored (A4).
 
 ## State
 
+- A new session is shown this file from the repository's main folder, so that folder has to stand at the newest record.
+  It's on `m2-foundation`'s commits, detached, until that merges, and on `main` after. Move it with each update here:
+  `git checkout --detach m2-foundation`. Left on an M1 branch, it had told a session that M1 was under way.
 - The workspace holds `native-sdk`, `mikoshi-domain`, `mikoshi-state`, and `mikoshi-fixture`. The proof's branch
   adds `native-markdown`, `native-components`, and a demonstration.
 - The experiment's own Mikoshi runs with `mise run stack:up`; `mise run stack:status` says whether
@@ -39,6 +47,7 @@ to, by an id that isn't secret, once keys are stored (A4).
   [0001](decisions/0001-scope-and-licensing.md).
 - [Journal](journal.md): what happened, newest first.
 - [Questions](questions.md): what waits on Jaime, each with its default.
+- [Reports](reports.md): each milestone's artifact, and how to make the next.
 - [Costs](costs.md): time, agents, and interventions, for the report.
 
 ## Local pieces

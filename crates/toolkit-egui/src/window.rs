@@ -1,0 +1,130 @@
+//! The program's window, around eframe's.
+//!
+//! eframe doesn't tell its app when an accessibility tool asks for the tree anew, and an app that isn't told
+//! sends only what changed since, on which AccessKit panics. So this notes it.
+
+use crate::Program;
+use eframe::egui::{Context, Id, ViewportBuilder};
+use eframe::{CreationContext, EframeWinitApplication, NativeOptions, UserEvent};
+use native_toolkit::App;
+use std::cell::OnceCell;
+use std::rc::Rc;
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::window::WindowId;
+
+/// How a window starts.
+#[derive(Clone, Copy, Debug)]
+pub struct Options<'a> {
+    /// Its title.
+    pub title: &'a str,
+    /// How wide and high it is.
+    pub size: (f32, f32),
+    /// Whether the caret stays lit, so that a picture of the window comes to rest.
+    pub is_still: bool,
+}
+
+/// Opens a window, and returns when it has closed. `build` makes what it shows, from the name of what draws it.
+///
+/// # Errors
+///
+/// If there is no display, or nothing to draw with.
+pub fn open<A: App + 'static>(
+    options: Options<'_>,
+    build: impl FnOnce(&str) -> A + 'static,
+) -> eframe::Result {
+    let native = NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_title(options.title)
+            .with_inner_size([options.size.0, options.size.1])
+            .with_min_inner_size([320.0, 240.0]),
+        ..NativeOptions::default()
+    };
+    let is_still = options.is_still;
+    let events = EventLoop::<UserEvent>::with_user_event().build()?;
+    let context = Rc::new(OnceCell::new());
+    let kept = context.clone();
+    let inner = eframe::create_native(
+        options.title,
+        native,
+        Box::new(move |creation| {
+            kept.get_or_init(|| creation.egui_ctx.clone());
+            let app = build(&adapter(creation));
+            Ok(Box::new(Program::new(&creation.egui_ctx, app, is_still)))
+        }),
+        &events,
+    );
+    events.run_app(&mut Loop { inner, context })?;
+    Ok(())
+}
+
+fn adapter(creation: &CreationContext<'_>) -> String {
+    let state = creation.wgpu_render_state.as_ref();
+    state.map_or_else(
+        || "no adapter".to_owned(),
+        |state| {
+            let info = state.adapter.get_info();
+            format!("{} ({:?}), {}", info.name, info.backend, info.driver_info)
+        },
+    )
+}
+
+/// How often an accessibility tool has asked for the tree.
+pub(crate) fn times_tree_requested(ctx: &Context) -> u64 {
+    ctx.data(|data| data.get_temp(counter())).unwrap_or(0)
+}
+
+fn counter() -> Id {
+    Id::unique("times an accessibility tool asked for the tree")
+}
+
+/// eframe's program, which passes every event on and notes one kind.
+struct Loop<'a> {
+    inner: EframeWinitApplication<'a>,
+    context: Rc<OnceCell<Context>>,
+}
+
+impl ApplicationHandler<UserEvent> for Loop<'_> {
+    fn user_event(&mut self, events: &ActiveEventLoop, event: UserEvent) {
+        if let UserEvent::AccessKitActionRequest(request) = &event
+            && let accesskit_winit::WindowEvent::InitialTreeRequested = request.window_event
+            && let Some(context) = self.context.get()
+        {
+            context.data_mut(|data| *data.get_temp_mut_or_default::<u64>(counter()) += 1);
+        }
+        self.inner.user_event(events, event);
+    }
+
+    fn new_events(&mut self, events: &ActiveEventLoop, cause: StartCause) {
+        self.inner.new_events(events, cause);
+    }
+
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        self.inner.resumed(events);
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, window: WindowId, event: WindowEvent) {
+        self.inner.window_event(events, window, event);
+    }
+
+    fn device_event(&mut self, events: &ActiveEventLoop, device: DeviceId, event: DeviceEvent) {
+        self.inner.device_event(events, device, event);
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        self.inner.about_to_wait(events);
+    }
+
+    fn suspended(&mut self, events: &ActiveEventLoop) {
+        self.inner.suspended(events);
+    }
+
+    fn exiting(&mut self, events: &ActiveEventLoop) {
+        self.inner.exiting(events);
+    }
+
+    fn memory_warning(&mut self, events: &ActiveEventLoop) {
+        self.inner.memory_warning(events);
+    }
+}

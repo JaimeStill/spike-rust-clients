@@ -1,0 +1,208 @@
+//! What a component is shown with.
+
+use crate::toolkit::{Drag, Drawn, Part, Toolkit};
+use crate::{
+    Backend, Budget, Control, Doing, Field, Input, Job, Laid, Point, Rect, Style, node_id,
+};
+use accesskit::{Action, Node, NodeId};
+use native_router::Key;
+use std::hash::Hash;
+use std::rc::Rc;
+
+/// One frame, as a component sees it: what happened, where the focus is, and the backend to paint with.
+pub struct Ui<'a, I> {
+    /// Paints, and lays text out.
+    pub backend: &'a mut dyn Backend,
+    /// What happened. Components don't see it: what it means is decided before they are shown.
+    pub(crate) input: &'a Input,
+    pub(crate) toolkit: &'a mut Toolkit<I>,
+    clip: Rect,
+}
+
+impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
+    pub(crate) fn new(
+        toolkit: &'a mut Toolkit<I>,
+        input: &'a Input,
+        backend: &'a mut dyn Backend,
+    ) -> Self {
+        let (width, height) = input.size;
+        Self {
+            backend,
+            input,
+            toolkit,
+            clip: Rect::sized(Point::ZERO, width, height),
+        }
+    }
+
+    /// The whole window.
+    pub fn window(&self) -> Rect {
+        let (width, height) = self.input.size;
+        Rect::sized(Point::ZERO, width, height)
+    }
+
+    /// What a frame takes, in seconds, for what moves by itself.
+    pub fn step(&self) -> f32 {
+        self.input.step
+    }
+
+    /// Says where a control is drawn, so that a click there is a click on it. Something with no command takes the
+    /// click all the same, and does nothing: the ground of a dialog is such a one.
+    pub fn place(&mut self, id: &I, rect: Rect) {
+        self.draw(id, rect, Part::Whole, false);
+    }
+
+    /// Says where a control is drawn that follows a drag, such as text to select. [`Self::drags`] says what it
+    /// does. A drag may begin on a control inside it, and then isn't a click on that.
+    pub fn place_drag(&mut self, id: &I, rect: Rect) {
+        self.draw(id, rect, Part::Whole, true);
+    }
+
+    /// What was dragged on a control since the last frame, in order. A finger scrolls instead.
+    pub fn drags(&self, id: &I) -> Vec<Drag> {
+        let all = self.toolkit.drags.iter();
+        all.filter(|(own, _)| own == id)
+            .map(|(_, drag)| *drag)
+            .collect()
+    }
+
+    /// Whether a press or a turn of the wheel at the pointer is for a list, and not for what lies over it.
+    pub(crate) fn reaches(&self, list: &str) -> bool {
+        let reached = self.toolkit.reached.as_ref();
+        reached.is_none_or(|lists| lists.contains(&list))
+    }
+
+    /// The same for the pointer that only hovers.
+    pub(crate) fn points_at(&self, list: &str) -> bool {
+        let under = self.toolkit.under.as_ref();
+        !self.is_covered(list) && under.is_none_or(|(_, lists)| lists.contains(&list))
+    }
+
+    pub(crate) fn is_covered(&self, list: &str) -> bool {
+        self.toolkit.covered.contains(&list)
+    }
+
+    /// Says where a part of a control is drawn that does what one of its keys does.
+    pub fn place_key(&mut self, id: &I, rect: Rect, key: Key) {
+        self.draw(id, rect, Part::Key(key), false);
+    }
+
+    /// Says where one of a choice's options is drawn, by its place among them.
+    pub fn place_option(&mut self, id: &I, index: usize, rect: Rect) {
+        self.draw(id, rect, Part::Option(index), false);
+    }
+
+    fn draw(&mut self, id: &I, rect: Rect, part: Part, drags: bool) {
+        self.toolkit.drawn.push(Drawn {
+            id: id.clone(),
+            rect,
+            shown: rect.cut(&self.clip),
+            part,
+            drags,
+        });
+    }
+
+    /// Lays out a text in one style, on one line.
+    pub fn words(&mut self, text: &str, style: Style) -> Rc<Laid> {
+        self.backend.lay(Job::new(text, style))
+    }
+
+    /// A control as the page declared it for this frame, without its commands. Those in lists aren't found.
+    pub fn control(&self, id: &I) -> Option<Control<()>> {
+        let mut all = self.toolkit.controls.iter();
+        let found = all.find(|(own, ..)| own == id);
+        found.map(|(_, control, _)| control.clone())
+    }
+
+    /// Where the focus is.
+    pub fn focus(&self) -> Option<&I> {
+        self.toolkit.focus.as_ref()
+    }
+
+    /// Whether a control is to be marked as the one with the keyboard.
+    pub fn is_marked(&self, id: &I) -> bool {
+        self.toolkit.is_marked && self.focus() == Some(id)
+    }
+
+    /// Whether the focus has just gone somewhere that may be out of view.
+    pub fn has_gone(&self) -> bool {
+        self.toolkit.has_gone
+    }
+
+    /// Where the pointer is, if a control is under it, or a region around that. What lies over it, or covers it,
+    /// keeps the pointer from it.
+    pub fn pointer_on(&self, id: &I) -> Option<Point> {
+        let (around, _) = self.toolkit.under.as_ref()?;
+        self.toolkit.pointer.filter(|_| around.contains(id))
+    }
+
+    /// Where the pointer is, if it's in a box, whatever lies over that.
+    pub(crate) fn pointer_in(&self, rect: Rect) -> Option<Point> {
+        let shown = rect.cut(&self.clip);
+        self.toolkit.pointer.filter(|at| shown.contains(*at))
+    }
+
+    /// What is left of the frame's time.
+    pub fn budget(&mut self) -> (&mut Budget, &mut dyn Backend) {
+        (&mut self.toolkit.budget, self.backend)
+    }
+
+    /// Keeps what `show` paints and places inside a box.
+    pub fn within<T>(&mut self, rect: Rect, show: impl FnOnce(&mut Self) -> T) -> T {
+        let around = self.clip;
+        self.clip = rect.cut(&around);
+        self.backend.clip(self.clip);
+        let shown = show(self);
+        self.clip = around;
+        self.backend.clip(around);
+        shown
+    }
+
+    /// Shows a field for a control, which is named in the accessibility tree by the backend. What a person changes
+    /// in it is run as the command that [`Page::write`](crate::Page::write) makes of it, once everything is shown.
+    pub fn edit(&mut self, id: &I, field: Field<'_>) {
+        self.place_drag(id, field.rect);
+        let drags = self.drags(id);
+        let node = node_id(id);
+        self.toolkit.fields.insert(node);
+        let is_new = !self.toolkit.known.contains(&node);
+        let typed = self.input.events.get(self.toolkit.own..);
+        let typed = typed.filter(|_| self.focus() == Some(id));
+        let at = self.pointer_in(field.rect);
+        let mut controls = self.toolkit.controls.iter();
+        let is_covered = controls.any(|(own, _, is_covered)| own == id && *is_covered);
+        let doing = Doing {
+            typed,
+            drags: &drags,
+            is_under: is_covered || at.is_some() && self.pointer_on(id).is_none(),
+            is_new,
+        };
+        let Field { text, .. } = field;
+        let field = Field {
+            text: &mut *text,
+            ..field
+        };
+        if self.backend.edit(node, field, doing) {
+            self.toolkit.edits.push((id.clone(), text.clone()));
+        }
+    }
+
+    /// The node that an accessibility tool asks a list to have in view.
+    pub fn wanted(&self, list: &str) -> Option<NodeId> {
+        if self.is_covered(list) {
+            return None;
+        }
+        let mut asked = self.toolkit.asked.iter();
+        let wanted = asked.rfind(|(action, _)| *action == Action::ScrollIntoView);
+        wanted.map(|(_, node)| *node)
+    }
+
+    /// The frame's number, and whether a tool is listening and knows nothing yet.
+    pub(crate) fn listener(&self) -> (u64, Option<bool>) {
+        (self.toolkit.frame, self.toolkit.listener(self.input))
+    }
+
+    pub(crate) fn tell(&mut self, list: &'static str, nodes: Vec<(NodeId, Node)>) {
+        self.toolkit.lists.insert(list);
+        self.toolkit.nodes.extend(nodes);
+    }
+}

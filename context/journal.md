@@ -4,6 +4,34 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **0002 is settled again:** egui, beneath our own toolkit layer. The dialog's stall came from hiding what it covers, which
+  made Linux's adapter remove and add 28,935 nodes. Covered nodes now stay, under a modal dialog, and the worst frame is
+  5.0 ms where it was 90. A gap of three times between two ways of timing came from the test screen: 200 "Save answer"
+  buttons that hid the answer being timed. Four limits are still missed, all in our own code, each dated for M3.
+- The second review took three minutes against fifteen, with a brief of four items in place of eight.
+- **Agents were given too much at once.** One builder's round after the review held 13 items, then 8 more, and ran past
+  four hours before its first report. Its scripts plant 91 faults, most of them run through six crates' tests, and older
+  ones were run again in code that hadn't changed. Two tests hung for 15 minutes with no limit. The measurement that
+  decides 0002 came last. The verifier had meanwhile checked code that the review was about to change. The rules in
+  `CLAUDE.md`, "Spending agents well", come from this.
+- The whole screen was used by hand and timed at `98273f3`. Without an accessibility tool no frame passed 2.2 ms. With
+  one, streaming stays under 3.4 ms, but opening the dialog or the drawer takes up to 54 ms on performance cores and 90
+  on efficiency cores, and it grows with the conversation. That misses the limit set the same morning, so 0002 isn't
+  settled. A check of the conversation alone could never have shown it.
+- Used by hand, `/` sent its command and typed itself too, and a double click on Send also pressed the Stop that took its
+  place. Every test had passed: they press keys without the text a window sends along, and click once.
+- Jaime asked for a review of the finished whole before the standard is written, to find waste and the conventions worth
+  teaching, as commands apart from controls was. It is M5 now, and the standard and the report are M6.
+- Jaime asked for the interface itself to be evaluated, the web client and its standards included. It comes twice: the web
+  client before M3's first slice, so that weak spots aren't copied, and both clients in M5.
+- Jaime will test the client in M5 as its user, with about three variants to compare and combine.
+- 0002's first draft was sent back: its new speed limit was too loose to fail. Jaime accepted the stricter one.
+- The toolkit layer was checked independently. Pinned to performance cores, no frame of 20,677 passed 4 ms with an
+  accessibility tool listening; unpinned, 6 of 18,783 did, so check 2 still fails as written, by less than half a
+  millisecond. The same components run on our own text and editor with no change to them.
+- **A refactoring had blinded the tests.** When they moved onto the shared driver, they began to read what components
+  ask to be painted, and no longer what egui paints. All 94 passed with no text drawn at all. A test that is moved has
+  to be seen failing again.
 - The core is complete. The resume fault was real: a half-written note was read as a whole one, and a write that
   outlived its client held no lock, so a file could be sent twice. The test had failed 393 of 1,500 runs under load,
   and fails none of 1,000 now. CI had shown it by chance.

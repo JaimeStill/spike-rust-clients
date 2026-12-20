@@ -1,0 +1,176 @@
+//! One frame: lays out, and records what is painted.
+
+use crate::field::Kept;
+use crate::text::{Fonts, Text, is_code};
+use native_toolkit::accesskit::{Node, NodeId};
+use native_toolkit::contract::{Ink, Letters, Out};
+use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Point, Rect, Shape};
+use parley::{Layout, PositionedLayoutItem};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// What outlives the frames.
+pub struct Kit {
+    pub fonts: Fonts,
+    pub fields: HashMap<NodeId, Kept>,
+    /// What the last frame painted, as a painter would be told it.
+    pub painted: Vec<Out>,
+    /// What an accessibility tool is told next, and where the focus is.
+    pub nodes: Vec<(NodeId, Node)>,
+    pub focus: NodeId,
+    pub copied: Option<String>,
+    /// When the next frame is wanted, the pointer's shape, and whether the window is to close.
+    pub wake: Option<Duration>,
+    pub shape: Option<Shape>,
+    pub is_closed: bool,
+}
+
+impl Kit {
+    /// Forgets what holds for one frame.
+    pub fn start_frame(&mut self) {
+        self.fonts.start_frame();
+        self.painted.clear();
+        (self.wake, self.shape) = (None, None);
+    }
+}
+
+pub struct Frame<'a> {
+    pub kit: &'a mut Kit,
+    pub clip: Rect,
+}
+
+impl Frame<'_> {
+    fn paint(&mut self, what: Ink) {
+        let clip = self.clip;
+        self.kit.painted.push(Out { clip, what });
+    }
+
+    fn letters(&mut self, layout: &Layout<Color>, at: Point, color: Option<Color>) {
+        for line in layout.lines() {
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(run) = item else {
+                    continue;
+                };
+                let color = color.unwrap_or(run.style().brush);
+                let metrics = *run.run().font_metrics();
+                let (left, across) = (at.x + run.offset(), run.advance());
+                let rule = |offset: f32, size: f32| {
+                    let top = at.y + (run.baseline() - offset).round();
+                    let rect = Rect::sized(Point::new(left, top), across, size.round().max(1.0));
+                    Ink::Fill(rect, color)
+                };
+                if run.style().underline.is_some() {
+                    self.paint(rule(metrics.underline_offset, metrics.underline_size));
+                }
+                if run.style().strikethrough.is_some() {
+                    self.paint(rule(
+                        metrics.strikethrough_offset,
+                        metrics.strikethrough_size,
+                    ));
+                }
+                let letters = self.kit.fonts.letters(run.run().font());
+                let glyphs = run.positioned_glyphs().map(|glyph| {
+                    let letter = letters.get(&glyph.id).copied();
+                    (letter, at.moved(glyph.x, glyph.y))
+                });
+                let all = glyphs.collect();
+                self.paint(Ink::Letters(Letters {
+                    all,
+                    size: run.run().font_size(),
+                    color,
+                    code: is_code(run.run().font()),
+                    // The fonts have one weight that isn't asked for, and all others are moved from it.
+                    strong: run
+                        .run()
+                        .normalized_coords()
+                        .iter()
+                        .any(|it| it.to_bits() != 0),
+                    lean: run.run().synthesis().skew().is_some(),
+                }));
+            }
+        }
+    }
+}
+
+impl Backend for Frame<'_> {
+    fn lay(&mut self, job: Job) -> Rc<Laid> {
+        self.kit.fonts.lay(job)
+    }
+
+    fn fonts(&self) -> u64 {
+        // They are there from the start, and never change.
+        1
+    }
+
+    fn clip(&mut self, rect: Rect) {
+        self.clip = rect;
+    }
+
+    fn fill(&mut self, rect: Rect, _round: f32, color: Color) {
+        self.paint(Ink::Fill(rect, color));
+    }
+
+    fn edge(&mut self, rect: Rect, _round: f32, width: f32, color: Color) {
+        self.paint(Ink::Edge(rect, width, color));
+    }
+
+    fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {
+        if let Some(text) = laid.shaped().downcast_ref::<Text>() {
+            self.letters(&text.layout, at, color);
+        }
+    }
+
+    fn edit(&mut self, node: NodeId, mut field: Field<'_>, doing: Doing<'_>) -> bool {
+        let Doing { typed, drags, .. } = doing;
+        let kit = &mut *self.kit;
+        let kept = kit.fields.remove(&node).filter(|_| !doing.is_new);
+        let mut kept = kept.unwrap_or_else(|| Kept::new(&mut kit.fonts, &field));
+        let copy = &mut |text| kit.copied = Some(text);
+        let is_changed = kept.follow(&mut kit.fonts, &mut field, (typed, drags), copy);
+        kept.tell(node, field.name, field.lines, &mut kit.nodes);
+
+        let (inner, origin, editor) = (kept.inner(), kept.origin(), kept.editor());
+        let around = self.clip;
+        self.clip = inner.cut(&around);
+        let mut fill = |rect: Rect, color| {
+            self.paint(Ink::Fill(rect.moved(origin.x, origin.y), color));
+        };
+        if typed.is_some() {
+            for rect in editor.highlight() {
+                fill(rect, field.marks.0);
+            }
+            if let Some(caret) = editor.caret() {
+                fill(caret, field.marks.1);
+            }
+        }
+        if let Some(layout) = editor.layout() {
+            self.letters(layout, origin, None);
+        }
+        self.clip = around;
+        self.kit.fields.insert(node, kept);
+        is_changed
+    }
+
+    fn point(&mut self, shape: Shape) {
+        self.kit.shape = Some(shape);
+    }
+
+    fn copy(&mut self, text: String) {
+        self.kit.copied = Some(text);
+    }
+
+    // Its window shows a frame whenever a test asks for one, and says when it would have itself.
+    fn wake_after(&mut self, time: Duration) {
+        self.kit.wake = Some(self.kit.wake.map_or(time, |wake| wake.min(time)));
+    }
+
+    fn close(&mut self) {
+        self.kit.is_closed = true;
+    }
+
+    fn tell(&mut self, nodes: Vec<(NodeId, Node)>, focus: NodeId) {
+        self.kit.nodes.extend(nodes);
+        self.kit.focus = focus;
+    }
+}

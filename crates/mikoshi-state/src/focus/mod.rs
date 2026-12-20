@@ -1,7 +1,9 @@
 //! Every control there is, what it is to a person, and what using it sends.
 //!
 //! A [`Focus`] names a region and the control in it. The UI draws [`State::control`] for each, and reports
-//! which one has the focus. A click and a key both go through [`State::place`], so they can't differ.
+//! which one has the focus. Whether it can be used now is two facts: what it offers itself, and whether something
+//! [covers](State::covers) it. A click and a key both go through [`State::place`], which joins them, so they can't
+//! differ.
 
 mod chat;
 mod dialog;
@@ -17,7 +19,7 @@ use crate::command::{Command, NoticeKey, Refusal, Task};
 use crate::kit::router::{Place, Role, Shortcut};
 use crate::location::{Location, Terms};
 use crate::state::State;
-use crate::tree::{RowKey, TreeId};
+use crate::tree::{RowKey, Tree, TreeId};
 use crate::uploads::UploadId;
 use crate::view::View;
 
@@ -249,20 +251,10 @@ pub struct Control {
 }
 
 impl State {
-    /// The control `focus` names, or `None` when there is none now. Under an open dialog or drawer every
-    /// command it has is [refused](Refusal::Covered).
+    /// The control `focus` names, or `None` when there is none now. It offers what it would with nothing open
+    /// over it, so that it's drawn the same under a dialog or the drawer. Whether one [covers](Self::covers) it
+    /// is another question, and [`place`](Self::place) answers both.
     pub fn control(&self, focus: &Focus) -> Option<Control> {
-        let control = self.uncovered(focus)?;
-        if !self.covers(focus) {
-            return Some(control);
-        }
-        Some(Control {
-            role: control.role.map(|_| Err(Refusal::Covered)),
-            ..control
-        })
-    }
-
-    fn uncovered(&self, focus: &Focus) -> Option<Control> {
         match focus {
             Focus::Elsewhere => None,
             Focus::Header(control) => Some(self.header_control(*control)),
@@ -278,6 +270,35 @@ impl State {
     /// Every control there is now, the ones under a dialog included, in reading order. Tab follows this order,
     /// with one stop for each tree.
     pub fn controls(&self) -> Vec<Focus> {
+        self.in_order(|tree| self.row_focuses(tree))
+    }
+
+    /// Where Tab stops, in order: every control, but no heading, and of each tree only the row a person was last on.
+    pub fn stops(&self) -> Vec<Focus> {
+        let mut stops = self.order();
+        stops.retain(|focus| !self.is_heading(focus));
+        stops
+    }
+
+    /// Whether `focus` is a heading. The state moves the focus there where something opens, and no key does.
+    pub fn is_heading(&self, focus: &Focus) -> bool {
+        matches!(
+            focus,
+            Focus::View(InView::Top) | Focus::Dialog(InDialog::Top)
+        )
+    }
+
+    /// Every [control](Self::controls), but of each tree only the row a person was last on. It costs the same
+    /// however many rows there are.
+    pub fn order(&self) -> Vec<Focus> {
+        self.in_order(|tree| {
+            let current = self.tree(tree).map(Tree::current);
+            let current = current.map(|key| Focus::row(tree, key));
+            current.into_iter().collect()
+        })
+    }
+
+    fn in_order(&self, rows: impl Fn(TreeId) -> Vec<Focus>) -> Vec<Focus> {
         use InHeader::{Contexts, Help, Notices, Search, Settings, Signals, Upload};
         let header = [Contexts, Search, Upload, Notices, Signals, Help, Settings];
         let header = header.map(Focus::Header);
@@ -299,22 +320,26 @@ impl State {
             .into_iter()
             .chain(notices.map(Focus::Notices))
             .chain(pane.map(Focus::Pane))
-            .chain(self.row_focuses(TreeId::Side))
+            .chain(rows(TreeId::Side))
             .chain(self.view_controls().into_iter().map(Focus::View))
-            .chain(self.dialog_controls())
+            .chain(self.dialog_controls(rows(TreeId::Target)))
             .filter(|focus| self.control(focus).is_some())
             .collect()
     }
 
     /// What keys and clicks do at `focus`: what its [`control`](Self::control) does, and what leaves it. Under
-    /// an open dialog or drawer, Escape still closes that.
+    /// an open dialog or drawer every command is [refused](Refusal::Covered), and Escape still closes that.
     pub fn place(&self, focus: &Focus) -> Place<Offer> {
         let has_modal = self.has_modal();
+        let control = self.control(focus);
+        let role = control.map_or(Role::Inert, |control| control.role);
         let is_search = *focus == Focus::Header(InHeader::Search);
         Place {
-            role: self
-                .control(focus)
-                .map_or(Role::Inert, |control| control.role),
+            role: if self.covers(focus) {
+                role.map(|_| Err(Refusal::Covered))
+            } else {
+                role
+            },
             leave: if has_modal || self.shows_notices() {
                 Some(Ok(Command::Close))
             } else if is_search {
@@ -343,7 +368,7 @@ impl State {
         ];
         let shortcuts = shortcuts.into_iter().map(|(character, command)| Shortcut {
             character,
-            command: self.offer(command),
+            command: self.check(&command).map(|()| command),
         });
         shortcuts.collect()
     }
@@ -354,8 +379,9 @@ impl State {
         names.map_or("Search".to_owned(), |names| format!("Search {names}"))
     }
 
+    /// What a control offers, whatever covers it.
     fn offer(&self, command: Command) -> Offer {
-        self.check(&command).map(|()| command)
+        self.check_uncovered(&command).map(|()| command)
     }
 
     fn button(&self, label: impl Into<String>, command: Command) -> Control {

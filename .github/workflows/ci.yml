@@ -22,6 +22,7 @@ jobs:
       - run: shellcheck scripts/*.sh scripts/hooks/*
       - run: python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' scripts/look-*.py
       - run: actionlint
+      - run: scripts/lint-toolkit.sh
       - run: cargo fmt --all --check
       - run: cargo deny --locked check
 

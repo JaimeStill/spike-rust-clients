@@ -22,13 +22,24 @@ allow = [
   "Zlib",
 ]
 unused-allowed-license = "allow"
+# Each crate that bundles a font, and no other.
+exceptions = [
+  { allow = ["OFL-1.1"], crate = "native-egui" },
+  { allow = ["OFL-1.1"], crate = "native-own" },
+]
 
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
 # One executor, Tokio, as candidate C8 in STANDARDS.md asks.
-deny = ["async-std", "futures-executor", "pollster", "smol"]
+deny = [
+  "async-std",
+  "futures-executor",
+  # eframe alone may use it, to wait for the graphics card as the window opens. Nothing of ours runs on it.
+  { crate = "pollster", wrappers = ["eframe"] },
+  "smol",
+]
 
 [sources]
 unknown-registry = "deny"

@@ -1,0 +1,22 @@
+# See STANDARDS.md
+[package]
+name = "native-own"
+version = "0.1.0"
+description = "Our own text and text fields beneath the toolkit, in a window without a screen"
+edition.workspace = true
+rust-version.workspace = true
+# It builds in the fonts of native-egui, which are under OFL-1.1, with their license beside them.
+license = "Apache-2.0 AND OFL-1.1"
+publish.workspace = true
+
+[dependencies]
+# Not parley's choice: it opens the system's font configuration at run time, so that Linux needs no library
+# to build.
+fontique = { version = "0.12.0", features = ["fontconfig-dlopen"] }
+native-toolkit = { workspace = true, features = ["contract"] }
+parley = "0.12.0"
+# The same as parley's, to say which letter a shape in a font stands for.
+skrifa = { version = "0.44.0", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

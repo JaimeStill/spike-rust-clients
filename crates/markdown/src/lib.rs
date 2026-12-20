@@ -1,0 +1,118 @@
+//! Markdown as blocks of styled text, parsed while it arrives.
+//!
+//! Every type here is our own. Each [`Text`] knows where its letters stand in the source, so that a
+//! [`Place`] in it still names the same letter after more has arrived and the text was parsed anew.
+
+mod builder;
+mod command;
+mod conversation;
+mod document;
+mod parser;
+mod selection;
+mod text;
+
+pub use command::{Command, Scroll};
+pub use conversation::{At, Conversation, Message, Reference, Speaker, Spot};
+pub use document::Document;
+pub use selection::{Grain, Selection};
+use std::sync::Arc;
+pub use text::{Link, Look, Place, Text};
+
+/// A heading, a paragraph, or another piece of a document that stands on lines of its own. Lists and
+/// quotes aren't nested: each block says how deep in them it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    /// What it is.
+    pub kind: Kind,
+    /// The number or bullet before it, on the first block of a list's item.
+    pub marker: Option<Text>,
+    /// How many lists it is in.
+    pub depth: usize,
+    /// How many quotes it is in.
+    pub quotes: usize,
+    /// Whether it belongs close under the block before it.
+    pub close: bool,
+    /// Where it starts in the source.
+    pub(crate) source: usize,
+}
+
+/// What a block is, and its text.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    /// A heading of a level from 1 to 6.
+    Heading(u8, Text),
+    /// Running text.
+    Paragraph(Text),
+    /// Code, a text to each line.
+    Code {
+        /// The language it claims to be in, or nothing.
+        language: String,
+        /// Its lines, without their line breaks.
+        lines: Vec<Text>,
+    },
+    /// A table. The first row is its head.
+    Table {
+        /// How each column is aligned.
+        columns: Vec<Align>,
+        /// The cells of each row.
+        rows: Vec<Vec<Text>>,
+    },
+    /// An image that stands alone. One among words shows as its words.
+    Image {
+        /// Where the image is.
+        target: Arc<str>,
+        /// What it shows, in words.
+        words: Text,
+    },
+    /// A line across.
+    Rule,
+}
+
+/// Where a table's column puts its text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Align {
+    /// At the left.
+    #[default]
+    Left,
+    /// In the middle.
+    Center,
+    /// At the right.
+    Right,
+}
+
+impl Block {
+    /// Every text in it, in reading order.
+    pub fn texts(&self) -> impl Iterator<Item = &Text> {
+        let (one, many, rows): (_, &[Text], &[Vec<Text>]) = match &self.kind {
+            Kind::Heading(_, text) | Kind::Paragraph(text) | Kind::Image { words: text, .. } => {
+                (Some(text), &[], &[])
+            }
+            Kind::Code { lines, .. } => (None, lines, &[]),
+            Kind::Table { rows, .. } => (None, &[], rows),
+            Kind::Rule => (None, &[], &[]),
+        };
+        let texts = one.into_iter().chain(many).chain(rows.iter().flatten());
+        self.marker.iter().chain(texts)
+    }
+}
+
+/// What stands between a text of a block and the one before it when both are copied. `index` counts as
+/// [`Block::texts`] does, and for the first text the one before is in the block above.
+pub(crate) fn separator(block: &Block, index: usize) -> String {
+    let marked = usize::from(block.marker.is_some());
+    if index == 0 {
+        let lines = if block.close { "\n" } else { "\n\n" };
+        return lines.to_owned() + &"  ".repeat(block.depth.saturating_sub(marked));
+    }
+    if index == marked {
+        return " ".to_owned();
+    }
+    let within_row = match &block.kind {
+        Kind::Table { rows, .. } => {
+            let columns = rows.first().map_or(1, Vec::len).max(1);
+            !(index - marked).is_multiple_of(columns)
+        }
+        _ => false,
+    };
+    if within_row { "\t" } else { "\n" }.to_owned()
+}

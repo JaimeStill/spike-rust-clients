@@ -1,0 +1,38 @@
+# Reports
+
+Each milestone ends with a progress report for general readers, a Claude artifact of its own. What one holds is in
+[milestones](milestones.md). This page is how a new session finds them and makes the next.
+
+| Report | Link | Who can open it | Made |
+|---|---|---|---|
+| Autonomous Agent R&D, the article it all follows | [SEZTZSYVCmzq84WC5hXrjT](https://claude.ai/artifact/SEZTZSYVCmzq84WC5hXrjT) | Anyone | 2026-12-19 |
+| Agent R&D: Milestone 0 | [Rm1CAZ85aQrPR9Fu2VhvjY](https://claude.ai/artifact/Rm1CAZ85aQrPR9Fu2VhvjY) | Jaime | 2026-12-20 |
+| Agent R&D: Milestone 1 | [4cAXG1AZdLmTMdVxjFxfTg](https://claude.ai/artifact/4cAXG1AZdLmTMdVxjFxfTg) | Jaime | 2026-12-20 |
+| Agent R&D: Milestone 2 | Not made | | When M2 ends |
+
+"Who can open it" is as of 2026-12-20. Only Jaime changes that, so ask the artifact tools and don't trust this table.
+
+## Rules Jaime set
+
+- One artifact for each milestone. Never combine two, and never replace an earlier one. A correction to a report goes
+  in that same artifact, as a new version.
+- The same style and format as the article and the reports before it, for general readers, in plain words.
+- Each links to the one before it.
+- From M2 on, each holds a map of the signal flow, and of what data each module owns, derives, and keeps (C14).
+- Jaime is told of it with a notification and gets the link.
+
+## Making the next one
+
+1. Read the report before it with `read_artifact`, for the style and the structure. The artifact is the source of
+   truth. Copies and the scripts that built them are in `.agent/reports/m0/` and `.agent/reports/m1/`, which Git
+   ignores, so another machine won't have them. Start from the last report's page and not from its `build.py`, which
+   reads an old session's transcript.
+2. Build in `.agent/reports/mN/`: `index.html` with its pictures beside it as `.webp`. Pictures show demo data only.
+3. Check each figure against the records: the journal, [costs](costs.md), the decisions, and `git log`.
+4. Run the private patterns (`scripts/lint-private.sh`) over its text. It has to pass here too.
+5. Look at it in a browser, wide and narrow, light and dark.
+6. Create it with `publish_files`, titled `Agent R&D: Milestone N`, without a `slug`. Read the tool's guide first.
+7. Add its row here in the same commit as the milestone's close.
+
+For the signal flow, Jaime has made maps of this kind for other systems. `list_artifacts` finds them by "signal", and
+their form is worth reading first. They are private, so nothing from them goes into this repository.

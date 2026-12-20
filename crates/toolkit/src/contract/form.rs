@@ -1,0 +1,426 @@
+//! What a backend promises of its own, kept with a form of a field and a button.
+
+use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
+use crate::{App, Backend, Color, Control, Field, Job, Page, Point, Rect, Shape, Style, Ui};
+use native_router::{Key, Modifiers, Role};
+use std::time::{Duration, Instant};
+
+/// A field and a button, to keep [`keep_backend`] with.
+#[derive(Default)]
+pub struct Form {
+    /// What is in the field.
+    pub draft: String,
+    /// What was sent, each time.
+    pub sent: Vec<String>,
+    /// Whether the field isn't there now.
+    hides: bool,
+    /// What is said to the backend in each frame.
+    say: Option<fn(&mut dyn Backend)>,
+    /// What is laid out twice in each frame, and how long the two took.
+    long: Option<Job>,
+    took: Vec<[Duration; 2]>,
+}
+
+const DRAFT: u8 = 0;
+const SEND: u8 = 1;
+const FIELD: Rect = Rect::new(10.0, 60.0, 300.0, 160.0);
+const INK: Style = Style {
+    size: 15.0,
+    line: 22.0,
+    color: Color::new(0, 0, 0),
+    code: false,
+    strong: false,
+    lean: false,
+    under: false,
+    strike: false,
+};
+
+/// What a person can do in a [`Form`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    /// The field says this now.
+    Write(String),
+    /// Send it.
+    Send,
+}
+
+impl App for Form {
+    type Id = u8;
+    type Command = Act;
+
+    fn page(&self) -> Page<'_, u8, Act> {
+        let mut page = Page::default();
+        let (submit, urgent) = (Act::Send, Act::Send);
+        if !self.hides {
+            page.add(DRAFT, Control::new("Draft", Role::Area { submit, urgent }));
+        }
+        page.add(SEND, Control::button("Send", Act::Send));
+        page.write = Some(|_, text| Some(Act::Write(text)));
+        page
+    }
+
+    fn run(&mut self, act: Act, _backend: &mut dyn Backend) {
+        match act {
+            Act::Write(text) => self.draft = text,
+            Act::Send => self.sent.push(std::mem::take(&mut self.draft)),
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let window = ui.window();
+        ui.backend.fill(window, 0.0, Color::new(255, 255, 255));
+        ui.place(&SEND, Rect::new(10.0, 10.0, 90.0, 40.0));
+        let field = Field {
+            name: "Draft",
+            text: &mut self.draft.clone(),
+            rect: FIELD,
+            style: INK,
+            marks: (Color::new(200, 200, 255), INK.color),
+            lines: true,
+        };
+        if !self.hides {
+            ui.edit(&DRAFT, field);
+        }
+        if let Some(say) = self.say {
+            say(ui.backend);
+        }
+        if let Some(job) = &self.long {
+            self.took.push([(); 2].map(|()| {
+                let (job, started) = (job.clone(), Instant::now());
+                ui.backend.lay(job);
+                started.elapsed()
+            }));
+        }
+    }
+}
+
+/// Keeps every rule that a backend has to fill and [`keep`](super::keep) doesn't see, or panics. The two together are all
+/// that a backend promises.
+///
+/// # Panics
+///
+/// At the first rule that is broken.
+pub fn keep_backend<D: Driver<Form>>() {
+    let app = |_| Form::default();
+    let width = 400.0;
+    fields_take_text::<D, _>(&Open { app: &app, width });
+    text_comes_in_order::<D>();
+    the_same_text_is_laid_out_once::<D>();
+    keys_work_in_a_field::<D>();
+    a_field_that_opens_anew_starts_at_its_end::<D>();
+    a_field_shows_its_text::<D>();
+    what_is_asked_for_comes_out::<D>();
+    styles_come_out::<D>();
+}
+
+/// Opens the form with the focus on the field.
+fn form<D: Driver<Form>>(long: Option<Job>) -> D {
+    let form = Form {
+        long,
+        ..Form::default()
+    };
+    let mut window = D::open((400.0, 300.0), Watched::new(form));
+    settle(&mut window);
+    window
+}
+
+/// Everything that was typed before a key is in the field when it's heard, and nothing after it, however much
+/// comes at once.
+fn text_comes_in_order<D: Driver<Form>>() {
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    };
+    let check = |window: &D, sent: &[&str], draft: &str, what: &str| {
+        let form = &window.app().app;
+        assert!(
+            form.sent == sent && form.draft == draft,
+            "text: {what} sent {:?} and left {:?}, not {sent:?} and {draft:?}",
+            form.sent,
+            form.draft
+        );
+    };
+    let mut window = form::<D>(None);
+    window.text("one");
+    window.text(" two");
+    window.key(Key::Enter, Modifiers::NONE, true);
+    window.key(Key::Enter, Modifiers::NONE, false);
+    window.text("three");
+    settle(&mut window);
+    check(&window, &["one two"], "three", "letters around Enter");
+
+    let mut window = form::<D>(None);
+    window.compose("\u{6771}\u{4eac}");
+    settle(&mut window);
+    check(&window, &[], "\u{6771}\u{4eac}", "composed text");
+
+    let mut window = form::<D>(None);
+    window.text("one");
+    window.key(Key::Enter, shift, true);
+    window.key(Key::Enter, shift, false);
+    window.text("two");
+    settle(&mut window);
+    check(&window, &[], "one\ntwo", "Shift and Enter");
+
+    let mut window = form::<D>(None);
+    window.text("one");
+    window.tab(false);
+    window.text("two");
+    window.tab(true);
+    window.text("three");
+    settle(&mut window);
+    settle(&mut window);
+    check(&window, &[], "onethree", "letters around Tab");
+}
+
+/// A component asks for its texts in every frame.
+fn the_same_text_is_laid_out_once<D: Driver<Form>>() {
+    let words = ["a word or so "; 4000].concat();
+    let mut job = Job::new(words, INK);
+    job.width = 300.0;
+    let mut window = form::<D>(Some(job));
+    window.frame();
+    let took = &window.app().app.took;
+    let first = took[0][0];
+    let again = took.iter().skip(1).flatten().min().copied();
+    let again = again.unwrap_or(Duration::MAX).min(took[0][1]);
+    assert!(
+        again * 5 < first,
+        "time: a text takes {first:?} to lay out, and {again:?} the next time"
+    );
+}
+
+const SHIFT: Modifiers = Modifiers {
+    shift: true,
+    ..Modifiers::NONE
+};
+
+/// Each key that moves the caret or selects does what it says.
+fn keys_work_in_a_field<D: Driver<Form>>() {
+    use Key::{Char, Down, End, Home, Left, Right, Up};
+    const NONE: Modifiers = Modifiers::NONE;
+    let Keys {
+        word,
+        command,
+        start,
+        end,
+        line,
+    } = Keys::of(D::MAC);
+    // The bar is typed after the keys, and stands where the caret was.
+    let cases: [(&[(Key, Modifiers)], &str); 14] = [
+        (&[], "one two\none two\none two|"),
+        (&[(Left, NONE)], "one two\none two\none tw|o"),
+        (
+            &[(Left, NONE), (Left, NONE), (Right, NONE)],
+            "one two\none two\none tw|o",
+        ),
+        (&[(Home, NONE)], "one two\none two\n|one two"),
+        (&[(Home, NONE), (End, NONE)], "one two\none two\none two|"),
+        (&[(Up, NONE)], "one two\none two|\none two"),
+        (
+            &[(Up, NONE), (Up, NONE), (Down, NONE)],
+            "one two\none two|\none two",
+        ),
+        (&[line], "one two\none two\n|one two"),
+        (&[(Left, word)], "one two\none two\none |two"),
+        (&[(Home, NONE), (Right, word)], "one two\none two\none| two"),
+        (&[start], "|one two\none two\none two"),
+        (&[start, end], "one two\none two\none two|"),
+        (&[(Home, SHIFT)], "one two\none two\n|"),
+        (&[(Char('a'), command)], "|"),
+    ];
+    for (keys, due) in cases {
+        let mut window = form::<D>(None);
+        window.text("one two\none two\none two");
+        settle(&mut window);
+        for (key, modifiers) in keys {
+            window.press(*key, *modifiers);
+        }
+        window.text("|");
+        settle(&mut window);
+        let draft = &window.app().app.draft;
+        assert!(draft == due, "keys: {keys:?} left {draft:?}, not {due:?}");
+    }
+    for (back, word, due) in [
+        (true, false, "one tw"),
+        (true, true, "one "),
+        (false, false, "ne two"),
+        // Systems differ in whether the space after it goes too.
+        (false, true, "two"),
+    ] {
+        let mut window = form::<D>(None);
+        window.text("one two");
+        settle(&mut window);
+        if !back {
+            window.press(Home, NONE);
+        }
+        window.erase(back, word);
+        settle(&mut window);
+        let draft = window.app().app.draft.trim_start();
+        let what = if back { "Backspace" } else { "Delete" };
+        assert!(
+            draft == due,
+            "keys: {what}, by the word: {word}, left {draft:?}, not {due:?}"
+        );
+    }
+    for (letter, left) in [('c', "one two"), ('x', "")] {
+        let mut window = form::<D>(None);
+        window.text("one two");
+        settle(&mut window);
+        window.press(Char('a'), command);
+        window.press(Char(letter), command);
+        let (copied, draft) = (window.copied(), &window.app().app.draft);
+        assert!(
+            copied.as_deref() == Some("one two") && draft == left,
+            "keys: {letter} copied {copied:?} and left {draft:?}"
+        );
+    }
+}
+
+/// What is shown under the name of a field that was there before is another field.
+fn a_field_that_opens_anew_starts_at_its_end<D: Driver<Form>>() {
+    // It may hold the very same text.
+    for text in ["another", "one two"] {
+        let mut window = form::<D>(None);
+        window.text("one two");
+        settle(&mut window);
+        window.press(Key::Home, Modifiers::NONE);
+        window.press(Key::Right, SHIFT);
+        window.app_mut().app.hides = true;
+        settle(&mut window);
+        let form = &mut window.app_mut().app;
+        (form.hides, form.draft) = (false, text.to_owned());
+        settle(&mut window);
+        window.app_mut().goes = Some(DRAFT);
+        settle(&mut window);
+        window.text("|");
+        settle(&mut window);
+        let (draft, due) = (&window.app().app.draft, format!("{text}|"));
+        assert!(*draft == due, "keys: it left {draft:?}, not {due:?}");
+    }
+}
+
+/// What is typed is painted inside the field, with the caret after it.
+fn a_field_shows_its_text<D: Driver<Form>>() {
+    let mut window = form::<D>(None);
+    window.text("typed");
+    settle(&mut window);
+    let screen = window.screen();
+    let mut letters: Vec<Point> = Vec::new();
+    for out in &screen {
+        if let Ink::Letters(some) = &out.what
+            && out.clip.cut(&FIELD) == out.clip
+        {
+            letters.extend(some.all.iter().map(|(_, at)| at));
+        }
+    }
+    letters.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let are_in = letters.iter().all(|at| FIELD.contains(*at));
+    assert!(
+        letters.len() == 5 && are_in,
+        "screen: five letters in the field came out at {letters:?}"
+    );
+    let caret = |window: &D| {
+        let screen = window.screen();
+        let mut fills = screen.iter().filter_map(|out| match out.what {
+            Ink::Fill(rect, color) if color == INK.color && rect.width() < 4.0 => Some(rect),
+            _ => None,
+        });
+        fills.find(|rect| FIELD.contains(rect.center()))
+    };
+    let after = caret(&window);
+    let is_after = after.is_some_and(|it| it.left > letters[4].x && it.left < letters[4].x + 16.0);
+    assert!(
+        is_after,
+        "screen: the caret after {letters:?} is at {after:?}"
+    );
+    window.press(Key::Home, Modifiers::NONE);
+    let before = caret(&window);
+    let is_before = before.is_some_and(|it| (it.center().x - letters[0].x).abs() < 3.0);
+    assert!(
+        is_before,
+        "screen: the caret before {letters:?} is at {before:?}"
+    );
+}
+
+/// The clipboard, the next frame, the pointer's shape, and the window's end are asked of the system.
+fn what_is_asked_for_comes_out<D: Driver<Form>>() {
+    let said = |say: fn(&mut dyn Backend)| {
+        let mut window = form::<D>(None);
+        window.rest();
+        window.copied();
+        window.app_mut().app.say = Some(say);
+        window.frame();
+        window
+    };
+    let mut window = said(|backend| backend.copy("a word".to_owned()));
+    let copied = window.copied();
+    assert!(
+        copied.as_deref() == Some("a word"),
+        "clipboard: it has {copied:?}"
+    );
+    assert!(!window.is_closed(), "close: nothing asked for it");
+    let wakes = window.wakes();
+    assert!(
+        wakes.is_none(),
+        "wake: nothing asked for one after {wakes:?}"
+    );
+    let wakes = said(|backend| backend.wake()).wakes();
+    assert!(wakes == Some(Duration::ZERO), "wake: at once is {wakes:?}");
+    let wakes = said(|backend| {
+        backend.wake_after(Duration::from_secs(2));
+        backend.wake_after(Duration::from_secs(9));
+    });
+    let wakes = wakes.wakes();
+    let around = Duration::from_secs(1)..=Duration::from_secs(2);
+    assert!(
+        wakes.is_some_and(|wakes| around.contains(&wakes)),
+        "wake: the first of 2 and 9 seconds is {wakes:?}"
+    );
+    let shape = said(|backend| backend.point(Shape::Hand)).shape();
+    assert!(shape == Some(Shape::Hand), "pointer: a hand is {shape:?}");
+    assert!(
+        said(|backend| backend.close()).is_closed(),
+        "close: it goes on"
+    );
+}
+
+/// Letters come out as large, heavy, and slanted as they were asked for, where the backend says they are, also
+/// over several lines; boxes and edges too, and no more of any than the clip lets through.
+fn styles_come_out<D: Driver<Form>>() {
+    let mut window = form::<D>(None);
+    window.app_mut().app.say = Some(|backend| {
+        let mut job = Job::new("Plain words, ", INK);
+        for style in [
+            Style {
+                strong: true,
+                ..INK
+            },
+            Style { lean: true, ..INK },
+            Style { code: true, ..INK },
+            Style {
+                size: 24.0,
+                line: 34.0,
+                ..INK
+            },
+            Style {
+                color: Color::new(160, 0, 0),
+                ..INK
+            },
+        ] {
+            job.push("and some more of them, ", style);
+        }
+        job.width = 170.0;
+        let laid = backend.lay(job);
+        let at = Point::new(210.0, 10.0);
+        let around = Rect::sized(at, laid.width, laid.height).inset(-4.0, -4.0);
+        backend.fill(around, 4.0, Color::new(240, 240, 240));
+        backend.edge(around, 4.0, 2.0, INK.color);
+        backend.text(at, &laid, None);
+        backend.clip(Rect::new(200.0, 20.0, 300.0, 60.0));
+        backend.fill(around, 0.0, Color::new(200, 220, 240));
+        backend.text(at, &laid, Some(Color::new(0, 0, 160)));
+    });
+    window.frame();
+    super::look(&window, "with every style");
+}

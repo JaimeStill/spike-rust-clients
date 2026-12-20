@@ -11,5 +11,6 @@ pub mod list;
 pub mod load;
 pub mod notices;
 pub mod resend;
-pub mod router;
 pub mod streams;
+
+pub use native_router as router;

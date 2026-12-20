@@ -1,0 +1,43 @@
+//! Controls, focus, accessibility, and long lists for native clients, over any backend.
+//!
+//! # The pieces
+//!
+//! - An [`App`] declares its controls as a [`Page`], runs commands, and shows itself. Nothing else is asked
+//!   of it.
+//! - A [`Toolkit`] outlives the frames. It holds the focus, and turns Tab, keys, clicks, and what an
+//!   accessibility tool asks for into the commands that the page's controls declare.
+//! - A component is a function of a [`Ui`], a place, and its state. It paints, and places the
+//!   page's controls. What is typed into a field is a command too, which [`Page::write`] makes. It changes only what a person
+//!   sees of it, such as how far it is scrolled.
+//! - A [`List`] shows rows of any height, however many there are, and lays out those in view.
+//! - A [`Budget`] is what is left of a frame for work that can wait, shared by everything in it.
+//! - A [`Backend`] lays text out, paints, and reaches the system. It is the only thing beneath, and no type
+//!   of a backend comes through.
+//!
+//! Two crates are let through. `accesskit`'s nodes and roles say what an accessibility tool reads, since
+//! every backend hands the same to the system. And [`router`] says what keys mean.
+
+mod access;
+mod backend;
+mod budget;
+#[cfg(feature = "contract")]
+pub mod contract;
+mod control;
+mod geometry;
+mod list;
+mod text;
+mod toolkit;
+mod ui;
+
+pub use accesskit;
+pub use native_router as router;
+
+pub use access::Groups;
+pub use backend::{Backend, Doing, Event, Field, Input, Own, Shape, Wheel};
+pub use budget::Budget;
+pub use control::{Branch, Control, Many, Page, Stop, Write, node_id};
+pub use geometry::{Color, Point, Rect};
+pub use list::{List, Look, Painter, Row};
+pub use text::{Job, Laid, Line, Shaped, Style};
+pub use toolkit::{App, Drag, ROOT, Toolkit};
+pub use ui::Ui;

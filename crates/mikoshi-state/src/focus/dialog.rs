@@ -13,7 +13,7 @@ use crate::state::State;
 use crate::tree::TreeId;
 
 impl State {
-    pub(super) fn dialog_controls(&self) -> Vec<Focus> {
+    pub(super) fn dialog_controls(&self, rows: Vec<Focus>) -> Vec<Focus> {
         let Some(dialog) = self.dialog() else {
             return Vec::new();
         };
@@ -27,7 +27,7 @@ impl State {
         let mut controls: Vec<Focus> = controls.drain(..).map(Focus::Dialog).collect();
         controls.extend(rule_controls(dialog).into_iter().map(Focus::Dialog));
         controls.extend(self.file_controls(dialog).into_iter().map(Focus::Dialog));
-        controls.extend(self.row_focuses(TreeId::Target));
+        controls.extend(rows);
         let drafts = dialog.filter().map_or(&[][..], FilterDraft::drafts);
         let filter = drafts.iter().enumerate().flat_map(|(index, draft)| {
             let words = match draft.field().kind {

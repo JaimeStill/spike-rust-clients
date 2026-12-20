@@ -1,0 +1,224 @@
+//! The keyboard, on the path the real app takes.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+mod reading;
+
+use native_components::{Kind, Theme, button};
+use native_markdown::Speaker;
+use native_toolkit::contract::{Driver, Mark, Watched};
+use native_toolkit::router::{Key, Modifiers, Role};
+use native_toolkit::{App, Backend, Control, Field, Page, Point, Rect, Ui};
+use reading::Window;
+
+on_each_backend!(
+    a_held_key_presses_a_button_once,
+    typing_goes_on_after_escape_and_a_click_takes_the_focus,
+    escape_on_a_button_leaves_the_focus_there,
+    a_drag_that_starts_on_a_link_shows_no_ring,
+    enter_sends_a_draft_and_shift_with_it_starts_a_line,
+    the_click_that_goes_to_a_field_puts_the_caret_there,
+);
+
+/// What a person can do in the form.
+#[derive(Clone, Debug, PartialEq)]
+enum Act {
+    Write(String),
+    Send,
+}
+
+#[derive(Default)]
+struct Form {
+    draft: String,
+    sent: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Id {
+    Draft,
+    Send,
+}
+
+impl App for Form {
+    type Id = Id;
+    type Command = Act;
+
+    fn page(&self) -> Page<'_, Id, Act> {
+        let mut page = Page::default();
+        page.add(
+            Id::Draft,
+            Control::new(
+                "Draft",
+                Role::Area {
+                    submit: Act::Send,
+                    urgent: Act::Send,
+                },
+            ),
+        );
+        page.add(Id::Send, Control::button("Send", Act::Send));
+        page.write = Some(|_, text| Some(Act::Write(text)));
+        page
+    }
+
+    fn run(&mut self, act: Act, _backend: &mut dyn Backend) {
+        match act {
+            Act::Write(text) => self.draft = text,
+            Act::Send => self.sent += 1,
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, Id>) {
+        let theme = Theme::new(false);
+        let at = |_, _| Point::new(20.0, 20.0);
+        button(ui, &theme, Kind::Plain, &Id::Send, at);
+        let field = Field {
+            name: "Draft",
+            text: &mut self.draft.clone(),
+            rect: Rect::new(20.0, 80.0, 300.0, 140.0),
+            style: theme.words(theme.colors.text),
+            marks: (theme.colors.selection, theme.colors.accent),
+            lines: true,
+        };
+        ui.edit(&Id::Draft, field);
+    }
+}
+
+fn page<D: Driver<Form>>() -> D {
+    D::open((400.0, 200.0), Watched::new(Form::default()))
+}
+
+fn form(page: &impl Driver<Form>) -> &Form {
+    &page.app().app
+}
+
+fn a_held_key_presses_a_button_once<D: Driver<Form>>() {
+    for held in [Key::Enter, Key::Space] {
+        let mut page: D = page();
+        page.tab(false);
+        page.frame();
+        for _ in 0..5 {
+            page.key(held, Modifiers::NONE, true);
+            page.frame();
+        }
+        assert_eq!(form(&page).sent, 1, "{held:?}");
+        page.key(held, Modifiers::NONE, false);
+        page.frame();
+        page.press(held, Modifiers::NONE);
+        assert_eq!(form(&page).sent, 2, "{held:?}, pressed again");
+    }
+}
+
+fn typing_goes_on_after_escape_and_a_click_takes_the_focus<D: Driver<Form>>() {
+    let mut page: D = page();
+    page.text("one");
+    page.frame();
+    page.press(Key::Escape, Modifiers::NONE);
+    page.text(" two");
+    page.frame();
+    let mut places = page.app().places();
+    let button = places.find(|(id, ..)| **id == Id::Send).unwrap().1;
+    drop(places);
+    page.click(button.center());
+    assert_eq!(form(&page).sent, 1);
+    assert_eq!(page.app().focus(), Some(&Id::Send));
+    page.text(" three");
+    page.frame();
+    assert_eq!(form(&page).draft, "one two");
+    page.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(form(&page).sent, 2, "the button has the focus");
+}
+
+fn escape_on_a_button_leaves_the_focus_there<D: Driver<Form>>() {
+    let mut page: D = page();
+    page.tab(false);
+    page.frame();
+    page.press(Key::Escape, Modifiers::NONE);
+    page.press(Key::Enter, Modifiers::NONE);
+    assert_eq!(form(&page).sent, 1);
+}
+
+fn a_drag_that_starts_on_a_link_shows_no_ring<D: Driver<Window>>() {
+    let mut transcript = reading::transcript();
+    let message = transcript.add(Speaker::Answer);
+    transcript.push(message, "See [the carrier agreement](item:1) for it.");
+    let mut reading: D = reading::open((500.0, 200.0), transcript);
+    let ringed = |reading: &D| {
+        let mut marks = reading.app().marks().iter();
+        marks.any(|mark| matches!(mark, Mark::Edge(_, width, ..) if *width > 1.5))
+    };
+    let at = reading::painted(&reading).find("carrier agr|eement");
+    reading.point(at);
+    reading.button(at, false, true);
+    reading.frame();
+    reading.point(at.moved(60.0, 0.0));
+    reading::frames(&mut reading, 2);
+    assert!(!ringed(&reading), "while it is dragged");
+    reading.button(at.moved(60.0, 0.0), false, false);
+    reading::frames(&mut reading, 2);
+    assert!(!ringed(&reading), "afterwards");
+    reading.click(Point::new(400.0, 150.0));
+    for _ in 0..2 {
+        reading.tab(false);
+        reading.frame();
+    }
+    assert!(ringed(&reading), "Tab shows where the keyboard is");
+}
+
+fn enter_sends_a_draft_and_shift_with_it_starts_a_line<D: Driver<Form>>() {
+    let mut page: D = page();
+    let enter = |page: &mut D, modifiers: Modifiers| {
+        for pressed in [true, true, false] {
+            page.key(Key::Enter, modifiers, pressed);
+            page.frame();
+        }
+    };
+    page.text("one");
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    };
+    enter(&mut page, shift);
+    page.frame();
+    let draft = form(&page).draft.clone();
+    assert!(draft.starts_with("one\n"), "{draft:?}");
+    assert_eq!(form(&page).sent, 0);
+    for modifiers in [Modifiers::NONE, reading::CONTROL] {
+        enter(&mut page, modifiers);
+    }
+    assert_eq!(form(&page).draft, draft, "only Shift starts a line");
+    assert_eq!(form(&page).sent, 2, "once for each, however long it's held");
+}
+
+fn the_click_that_goes_to_a_field_puts_the_caret_there<D: Driver<Form>>() {
+    let mut page: D = page();
+    page.text("one two");
+    page.frame();
+    page.tab(false);
+    page.frame();
+    assert_eq!(page.app().focus(), Some(&Id::Send));
+    page.click(Point::new(24.0, 96.0));
+    assert_eq!(page.app().focus(), Some(&Id::Draft));
+    page.text("in ");
+    page.frame();
+    assert_eq!(form(&page).draft, "in one two");
+    page.press(Key::End, Modifiers::NONE);
+    page.text(" out");
+    page.frame();
+    assert_eq!(form(&page).draft, "in one two out");
+}
+
+/// A page that names a control twice is wrong, and the contract says so. A person isn't caught by it all the same.
+#[test]
+fn tab_goes_past_a_control_that_was_added_twice() {
+    let mut page: Page<'_, char, ()> = Page::default();
+    for id in ['a', 'b', 'a', 'c'] {
+        page.add(id, Control::button("One", ()));
+    }
+    for (back, way) in [(false, "abca"), (true, "acba")] {
+        let mut at = 'a';
+        for next in way.chars().skip(1) {
+            at = page.next(&at, back).unwrap();
+            assert_eq!(at, next, "back: {back}");
+        }
+    }
+}

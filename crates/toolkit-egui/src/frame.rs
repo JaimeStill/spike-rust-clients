@@ -1,0 +1,176 @@
+//! One frame of egui, as the toolkit uses it.
+
+use crate::bridge::{self, theirs};
+use crate::shaped::{self, Text, color};
+use eframe::egui::accesskit::{Node, NodeId};
+use eframe::egui::containers::scroll_area::ScrollSource;
+use eframe::egui::text::{CCursor, CCursorRange};
+use eframe::egui::text_edit::TextEditState;
+use eframe::egui::{
+    Align2, CursorIcon, Frame as Around, Id, Key, KeyboardShortcut, Margin, Modifiers, Painter,
+    Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind, TextEdit, Theme, Ui, UiBuilder,
+    ViewportCommand, pos2,
+};
+use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Point, Rect, Shape};
+use std::rc::Rc;
+use std::time::Duration;
+
+pub struct Frame<'a> {
+    ui: &'a mut Ui,
+    painter: Painter,
+}
+
+impl<'a> Frame<'a> {
+    pub fn new(ui: &'a mut Ui) -> Self {
+        let painter = ui.painter().clone();
+        Self { ui, painter }
+    }
+}
+
+fn place(at: Point) -> Pos2 {
+    pos2(at.x, at.y)
+}
+
+fn area(rect: Rect) -> Box2 {
+    Box2::from_min_max(pos2(rect.left, rect.top), pos2(rect.right, rect.bottom))
+}
+
+impl Backend for Frame<'_> {
+    fn lay(&mut self, job: Job) -> Rc<Laid> {
+        let galley = self
+            .ui
+            .ctx()
+            .fonts_mut(|fonts| fonts.layout_job(shaped::job(&job)));
+        Rc::new(shaped::laid(job, galley))
+    }
+
+    fn fonts(&self) -> u64 {
+        bridge::with(self.ui.ctx(), |bridge| bridge.fonts)
+    }
+
+    fn clip(&mut self, rect: Rect) {
+        self.painter = self.ui.painter().with_clip_rect(area(rect));
+    }
+
+    fn fill(&mut self, rect: Rect, round: f32, ink: Color) {
+        let rect = area(rect);
+        if ink.3 == 255 && rect.contains_rect(self.ui.ctx().content_rect()) {
+            // egui blends every letter in the window by whether it is light on dark.
+            let light = u16::from(ink.0) + u16::from(ink.1) + u16::from(ink.2);
+            let is_dark = light < 3 * 128;
+            let theme = if is_dark { Theme::Dark } else { Theme::Light };
+            self.ui.ctx().set_theme(theme);
+        }
+        self.painter.rect_filled(rect, round, color(ink));
+    }
+
+    fn edge(&mut self, rect: Rect, round: f32, width: f32, ink: Color) {
+        let stroke = Stroke::new(width, color(ink));
+        self.painter
+            .rect_stroke(area(rect), round, stroke, StrokeKind::Inside);
+    }
+
+    fn text(&mut self, at: Point, laid: &Laid, ink: Option<Color>) {
+        let Some(Text(galley)) = laid.shaped().downcast_ref() else {
+            return;
+        };
+        let (at, galley) = (place(at), galley.clone());
+        match ink {
+            Some(ink) => self
+                .painter
+                .galley_with_override_text_color(at, galley, color(ink)),
+            None => self
+                .painter
+                .galley(at, galley, eframe::egui::Color32::PLACEHOLDER),
+        }
+    }
+
+    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> bool {
+        let typed = doing.typed;
+        let id = Id::unique(("field", node.0));
+        self.ui.memory_mut(|memory| {
+            if typed.is_some() && !memory.has_focus(id) {
+                memory.request_focus(id);
+            } else if typed.is_none() {
+                memory.surrender_focus(id);
+            }
+        });
+        bridge::with(self.ui.ctx(), |bridge| {
+            bridge.shows((node, id, field.name.to_owned()), typed.is_some());
+        });
+        if doing.is_new {
+            // egui keeps what it knew of a field by its name, which another may have had.
+            let end = CCursorRange::one(CCursor::new(field.text.chars().count()));
+            let mut state = TextEditState::default();
+            state.cursor.set_char_range(Some(end));
+            state.store(self.ui.ctx(), id);
+        }
+        if let Some(typed) = typed {
+            let typed: Vec<_> = typed.iter().filter_map(theirs).collect();
+            self.ui.input_mut(|input| input.events.extend(typed));
+        }
+        let inside = UiBuilder::new()
+            .id_salt(id)
+            .max_rect(area(field.rect.inset(3.0, 3.0)));
+        let mut show = |ui: &mut Ui| {
+            let ink = color(field.style.color);
+            let visuals = ui.visuals_mut();
+            visuals.selection.bg_fill = color(field.marks.0);
+            visuals.selection.stroke = Stroke::new(1.0, ink);
+            visuals.text_cursor.stroke = Stroke::new(2.0, color(field.marks.1));
+            let mut edit = if field.lines {
+                TextEdit::multiline(field.text)
+                    .desired_rows(1)
+                    .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
+            } else {
+                // Its line is lower than the toolkit's, so it stands in the middle of the place.
+                TextEdit::singleline(field.text)
+                    .min_size(ui.available_size())
+                    .align(Align2::LEFT_CENTER)
+            };
+            edit = edit
+                .id(id)
+                .font(shaped::font(&field.style))
+                .text_color(ink)
+                .frame(Around::NONE.inner_margin(Margin::symmetric(5, 3)))
+                .interactive(!doing.is_under)
+                .desired_width(f32::INFINITY);
+            ui.add(edit).changed()
+        };
+        let shown = self.ui.scope_builder(inside, |ui| {
+            if field.lines {
+                let mut scrolled = ScrollArea::vertical().min_scrolled_height(0.0);
+                if doing.is_under {
+                    scrolled = scrolled.scroll_source(ScrollSource::NONE);
+                }
+                scrolled.show(ui, show).inner
+            } else {
+                show(ui)
+            }
+        });
+        shown.inner
+    }
+
+    fn point(&mut self, shape: Shape) {
+        self.ui.ctx().set_cursor_icon(match shape {
+            Shape::Hand => CursorIcon::PointingHand,
+            Shape::Text => CursorIcon::Text,
+        });
+    }
+
+    fn copy(&mut self, text: String) {
+        self.ui.ctx().copy_text(text);
+    }
+
+    fn wake_after(&mut self, time: Duration) {
+        self.ui.ctx().request_repaint_after(time);
+    }
+
+    fn close(&mut self) {
+        self.ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+    }
+
+    fn tell(&mut self, nodes: Vec<(NodeId, Node)>, focus: NodeId) {
+        bridge::with(self.ui.ctx(), |bridge| bridge.tell(nodes, focus));
+    }
+}

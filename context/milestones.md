@@ -15,7 +15,10 @@ Each ends with its records updated, its scratch files removed, and a short notif
 alone, for general readers, in the style and format of [M0](https://claude.ai/artifact/Rm1CAZ85aQrPR9Fu2VhvjY)
 and [M1](https://claude.ai/artifact/4cAXG1AZdLmTMdVxjFxfTg). Never fold two milestones into one, or replace an
 earlier report. It gives the milestone's full story: what was built and checked, pictures, decisions with what
-they give up, corrections, what it cost, and what is open. It links to the report before it. Check its figures
+they give up, corrections, what it cost, and what is open. From M2 on it also holds a map of the
+signal flow: what happens from a key press to the service and back, which layer owns each step, and what each layer
+promises the next. Jaime steers from the layers, not the syntax, so a layer that can't be explained there is badly drawn. For each
+module the map says what data it owns, what it derives and from where, and what it keeps (C14). It links to the report before it. Check its figures
 against the records.
 
 ## M0. Bootstrap
@@ -89,6 +92,117 @@ TLS uses the operating system's trust store, so a private CA works with no certi
 4. Chat
 5. Tool rules, notices, stages and retry, the signal-flow view
 
+**Before the first slice, the web client's interface is assessed** (Jaime, 2026-12-20), so that its weak spots aren't
+copied into every native screen. An agent uses each of its screens on demo data, with mouse and keyboard, wide and
+narrow, light and dark, and holds them against the standards they were built to: the capstone's `STANDARDS.md` and
+`docs/client.md`, and `architecture/standards/web-elemental/`. `context/interface.md` records what works, what doesn't,
+and where a standard is wrong, silent, or not followed. The lead decides each finding for the native client: parity keeps
+what a person can do, and a better way to do it is marked **Differs**, with its reason. Larger changes go to Jaime.
+
+**The token system is designed before the first slice** (Jaime, 2026-12-20), beside the interface's assessment, in
+`context/tokens.md`, and `architect-reviewer` challenges it. It isn't a copy of the web's, which has issues of its own.
+
+1. **Take stock:** what each token of web-foundation is used for, across the web foundation, its components, and the web
+   client, and what is mixed by hand for want of a token.
+2. **Settle the smallest core set:** colors by what they are for, then spaces, sizes of text, fonts, corners, lines, and
+   motion. Each names its use, what it is read against, and the contrast it must have. A token without a reader goes.
+3. **Variants:** a named set of values that says which it extends and changes only what differs, for color, space, or
+   type alone, or all together. The defaults ship in the program in the same form that a person's own file has, so one
+   loader reads both.
+4. **Mend the palettes,** as proposals for web-foundation, which is read-only here, and at once in the native client.
+
+**What Jaime finds wrong with the palettes** (2026-12-20), and the design starts from: hues have too few variants to be
+expressive, and some themes lack hues altogether. In Zen, yellow and orange are one color, and so are purple and magenta;
+in Everforest, purple and magenta are. So each hue becomes a short scale, with steps for a faint fill, an edge, a solid
+fill, and text, and text that is read on the solid one. A palette states the steps it has an opinion on, and the rest are
+worked out from them. A test holds every pair of hues in a palette apart by a distance that a person can see, in both
+schemes. A palette whose source lacks a hue gets one made to match, marked as ours and not the source's.
+Distances in OKLab show others nearly alike: in Everforest dark, green and cyan (0.045) and cyan and blue (0.053), and in
+Zen dark, cyan and blue (0.052). GitHub and Catppuccin have eight hues that differ, the closest at 0.070.
+
+What a first look found, contrast against `--bg`, where text needs 4.5 and a control's edge 3:
+
+- **Everforest light fails the most:** text 5.2, second text 3.1, third 2.6, every hue 2.1 to 3.1, a control's edge 1.7.
+- Catppuccin light: second text 4.4, third 2.8, magenta 2.3, and orange, green, and cyan 2.6 to 3.3.
+- **A control's edge passes in one case of eight,** Catppuccin dark at 3.4. GitHub's is 1.5 and 1.6.
+- Third text passes in GitHub light alone, at 4.5, and is read in 16 places.
+- The second text color is read in 50 places, more than any other token. Hues are named for a color, and the five roles
+  are hooks that no palette sets, so a palette can't say which of its colors is safe for a role.
+- There is no token for hover, selection, or text on a filled button. Eight rules mix such colors by hand, at five
+  different strengths or more.
+
+**The first slice joins settings to the theme.** Both exist and nothing connects them: `mikoshi-state` holds and stores
+the choices, and `native-components` has one `Theme`, light or dark, with a text size.
+
+- One function makes a `Theme` from the settings, the system's scheme, and the text size. Components read its tokens
+  (colors, sizes, spaces, font families) and never a setting. Nothing else names a color, a space, or a font.
+- **Palettes and fonts are open sets** (Jaime, 2026-12-20): a native client isn't held to what a server sends, as the web
+  client is. One catalog of resources has three sources: what ships in the program, what the system has installed, and
+  what a person adds to the application's data folder. The installation itself is never written to, since signed
+  packages and phones forbid it. Components can't tell the sources apart.
+- A palette is data and not code, in a documented file, and a setting holds its name and not a member of an enum. One
+  that is missing or damaged falls back to the default and says so, and the choice is kept for when it returns.
+- The shipped palettes are web-foundation's four, tested for contrast in both schemes. One that a person adds is
+  measured too, and they are warned and not refused.
+- **Tokens in CSS's own syntax, as a trial** (Jaime's idea, 2026-12-20). A theme file declares custom properties, and may
+  set any token: palettes, spaces, corners, type, and those of one component. web-foundation declares 60 names, and
+  their values use `var()`, `light-dark()`, `calc()`, `min()`, and `progress()`, in blocks that name one profile. So the
+  native client could read the same files, and web and native would share one source. `cssparser` 0.38.0, MPL-2.0, can
+  split the syntax. No general selectors, cascade, or layout: those are a browser.
+  - Tokens have three levels, each naming only the one above: raw colors, what they are for, and one component's own.
+  - A file is resolved into the typed `Theme` when it, the scheme, the text size, or the window's size changes (two
+    tokens follow the window), and not in other frames. Components read fields. A test fails when a token has no value.
+  - A cycle, an unknown function, or a value of the wrong kind names its line and keeps the default.
+  - A changed file shows at once in the running program.
+  - Kept if web-foundation's files resolve to the colors and sizes a browser computes from them, in at most about 600
+    lines of ours. Else a plain file of names and values does the same job without sharing the web's.
+- Any installed font can be chosen for text and for code. What the chosen one lacks comes from the shipped fonts, then
+  the system's. Text is measured anew when a font changes. Files from outside are untrusted: limits on size, and no
+  crash on a damaged one. Only shipped fonts need a license of ours ([0003](decisions/0003-licenses.md)).
+- The choices every client has (palette, scheme, space, type, code lines) move out of `mikoshi-state` to a shared layer.
+  What is Mikoshi's own stays.
+- `Look::paint` tells only dark from light today. It must change with everything that changes what is painted.
+
+**Faults of the test screen that the first slice mends,** found by use on 2026-12-20:
+
+- Why a control is refused shows nowhere on the screen, by mouse or by key. Only an accessibility tool is told.
+- At the largest text on the narrowest phone, the header and the message field leave the conversation no room.
+- Long labels are cut at a dialog's edge, with no ellipsis and no second line.
+- In the narrow header, Tab goes down to Search and back up.
+- An empty session says nothing, and the Help and Delete dialogs have no text.
+
+**And from the second review of the toolkit,** the same day:
+
+- Modal is a property that a page sets, and not what `Access::Dialog` alone means: confirming a delete is an alert
+  dialog, and menus cover too.
+- Once a message is sent, the focus returns to the message field. The state decides that. A click on Send now leaves it
+  on Send, and what is typed next is lost.
+- A pointer that moves while a key is held lets the key's letter through (`spent` in `toolkit.rs`). Clear it on key and
+  button events alone.
+- The state refuses repeated keys where it reads a list, and `access.rs` survives them in a list's rows. Controls
+  outside lists already do.
+- An accessibility tool's own actions on a covered field go straight to egui (`bridge.rs`), and no test sets a text so.
+- One frame on an efficiency core is split into page, show, tell, and egui, before and after the screen is rewritten.
+- Answers to save are kept in a dialog, as the web client does, and not as a button each in the toolbar.
+- The demonstration prints a trace of each frame and each command, when asked to by its environment. Checks patched
+  that into copies by hand.
+- A capture of a measured screen is looked at before its numbers count. One hid the answer that it timed.
+- Runs that time nothing don't wait behind the build lock.
+- Space toggles a check box once its save has finished, by hand in a window.
+- `scripts/` gets a task that makes a copy for breaking code, with the build cache cloned, for every reviewer.
+
+**Keeping state current without reading too much** (Jaime, 2026-12-20). `mikoshi-state/src/state/fresh.rs` decides it for
+the whole client: an event is a hint, what it concerns is read again if it shows, and bursts become one read. The slice
+with the item lists measures what is left, on a busy service, and mends what pays:
+
+- An item placed in any context reads the open list again, though the event names the context.
+- A read brings a whole page for one changed row. Where what comes back is the same, nothing below may be laid out again.
+- The service gives lists no version, so a read can't be answered with "nothing changed". Only files have one, their
+  digest. Whether lists should is a proposal for the capstone, with the numbers.
+- A context's events carry the whole context as it was stored (`docs/contexts.md`), and the client reads its branch again
+  all the same. A rename could be applied in place, without a read. But a context has no version, so an event and a read
+  that cross can't be put in order for certain. Weigh applying it at once and reading later, or asking for a version.
+
 **Each slice records how the strategy is holding up,** in the journal, for the report:
 
 - what it reused from the foundation, what it added, and what it had to change there
@@ -97,6 +211,8 @@ TLS uses the operating system's trust store, so a private CA works with no certi
 - faults found by the verifier, and whether a test or the compiler could have caught them
 - build time, program size, and memory, so that growth shows
 - tokens and rework
+- **friction that came back:** code written a second time, a fault of a kind seen before, or a rule that had to be
+  remembered. Name what a convention or a type would have prevented. M5 starts from this list
 
 **Twice, test maintenance directly:** upgrade the crate beneath one layer, and change one early feature
 late. Record what each touched.
@@ -107,8 +223,67 @@ Desktop packages, then Android, then the iOS simulator, with narrow layouts. Eac
 generated third-party notices file ([0003](decisions/0003-licenses.md)). A throwaway mobile
 build runs in CI from M1, so a blocker surfaces early.
 
-## M5. The standard and the report
+## M5. The whole, reviewed
+
+The finished client is reviewed as one thing, and its code is laid out the way the standard should teach (Jaime,
+2026-12-20). Reviews before this one see a slice at a time, and what a slice repeats or works around shows only
+across all of them.
+
+1. **Find waste and friction.** Work from measurements and from the slices' records, not from taste: operations written
+   twice, layers that only pass things on, types that leak upward, parts with one user, tests that repeat each other,
+   facts with two owners, copies with no reason, what is allocated and computed in each frame, start time, memory, program size, build time, and how many files one
+   feature touches. Agents who haven't built any of it each add the same small feature, and what slows them is recorded.
+2. **Look for conventions.** The model is N7: a button no longer does a thing, it sends a command, and so do a key and
+   an accessibility tool. Separating those two removed whole kinds of fault. Ask of each friction whether two things are
+   joined that should be apart, or one thing is decided in several places. A convention is kept when it has a kind of
+   fault or a repeated cost that it prevents, at least two places that use it, and, where possible, a type or a check
+   that enforces it. Record the ones turned down too, with the reason.
+3. **Settle the layout.** Weigh at least two layouts of the crates and modules against each other: which way
+   dependencies point, where a new feature goes, what another client could take unchanged, and what each costs to build.
+   `architect-reviewer` challenges the choice, and Jaime reviews the shape and structure of the code before it is applied.
+4. **Apply it and prove it.** Change the client to the layout and the conventions, one at a time, with the numbers before
+   and after. One that doesn't pay is taken out again. `parity-verifier` then checks the whole client by use.
+
+**The interface is evaluated beside the code,** in both clients, on the same tasks: find an item, ask about it, upload a
+file, approve a tool, recover from an error.
+
+1. **Measure what can be measured:** steps and keys for each task, what is reachable without a mouse, contrast, target
+   sizes, what a person is told while waiting and after a failure, and whether the same thing looks and acts the same
+   everywhere.
+2. **Jaime tests it as its user** (asked for by Jaime, 2026-12-20), as below. An agent's judgment is labeled as that, and
+   what Jaime reports counts for more.
+3. **Revise the principles and guidelines.** For each rule in the existing standards: keep, change, drop, or add, with
+   the screen that shows why. Separate what holds for any client from what belongs to the web or to native alone.
+4. **Improve the native client** where a finding pays, and check it again by use.
+
+**The user test.** Jaime is the user, and M5 waits for these sessions.
+
+- **About three variants of the working application,** not mockups, each a different answer to a question that the
+  assessments left open, such as how the tree, the content, and the chat share the window. Each says in a line what it
+  bets on. They share everything beneath the views, and what a variant has to change there is a finding about the
+  layers.
+- **One program that switches between them while it runs,** keeping the person's place, on the experiment's own Mikoshi
+  with demo data. It runs on Jaime's laptop, with a one-page guide: how to start it, the tasks to try, and nothing that
+  steers the answer. The web client is open beside it for the same tasks.
+- **Round one:** Jaime uses all of them, in an order that isn't the order we prefer, and says what feels right, in any
+  combination, and what doesn't. Feedback is recorded in their own words before it is interpreted.
+- **Round two and on:** the preferred parts are combined into one, Jaime uses it again, and it is refined until Jaime
+  accepts it. The variants' code is then removed.
+- Each preference that holds beyond this application becomes a guideline, with the variant that lost beside it.
+
+This comes before the code's layout is settled, since what is learned here may move it.
+
+The web client, the capstone, and `~/architecture` are read-only here, so changes to them are written as proposals.
+
+Ends when Jaime accepts the refined client, it follows the layout it recommends, parity still holds, the interface's findings are fixed or
+recorded, and each convention and guideline has its evidence. What it
+finds too large to change is written down for the report, with its cost.
+
+## M6. The standard and the report
+
+Both draw on what M5 proved in the code, and the standard recommends nothing that the client doesn't do.
 
 The draft in `standard/`, in the form of `architecture/standards/go-elemental/`: general Rust
-principles, with native clients as a group inside. Then the report, for a general reader.
+principles, with native clients as a group inside, and beside it the revised guidelines for interfaces, with the changes
+proposed to the web standard and the capstone. Then the report, for a general reader.
 Adopting either is Jaime's decision.

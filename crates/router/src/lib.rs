@@ -28,6 +28,10 @@ pub enum Key {
     Home,
     /// End.
     End,
+    /// Page up.
+    PageUp,
+    /// Page down.
+    PageDown,
     /// The character the key types on the person's own keyboard layout.
     Char(char),
 }
