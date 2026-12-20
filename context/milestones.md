@@ -98,6 +98,29 @@ narrow, light and dark, and holds them against the standards they were built to:
 and where a standard is wrong, silent, or not followed. The lead decides each finding for the native client: parity keeps
 what a person can do, and a better way to do it is marked **Differs**, with its reason. Larger changes go to Jaime.
 
+**The token system is designed before the first slice** (Jaime, 2026-12-20), beside the interface's assessment, in
+`context/tokens.md`, and `architect-reviewer` challenges it. It isn't a copy of the web's, which has issues of its own.
+
+1. **Take stock:** what each token of web-foundation is used for, across the web foundation, its components, and the web
+   client, and what is mixed by hand for want of a token.
+2. **Settle the smallest core set:** colors by what they are for, then spaces, sizes of text, fonts, corners, lines, and
+   motion. Each names its use, what it is read against, and the contrast it must have. A token without a reader goes.
+3. **Variants:** a named set of values that says which it extends and changes only what differs, for color, space, or
+   type alone, or all together. The defaults ship in the program in the same form that a person's own file has, so one
+   loader reads both.
+4. **Mend the palettes,** as proposals for web-foundation, which is read-only here, and at once in the native client.
+
+What a first look found, contrast against `--bg`, where text needs 4.5 and a control's edge 3:
+
+- **Everforest light fails the most:** text 5.2, second text 3.1, third 2.6, every hue 2.1 to 3.1, a control's edge 1.7.
+- Catppuccin light: second text 4.4, third 2.8, magenta 2.3, and orange, green, and cyan 2.6 to 3.3.
+- **A control's edge passes in one case of eight,** Catppuccin dark at 3.4. GitHub's is 1.5 and 1.6.
+- Third text passes in GitHub light alone, at 4.5, and is read in 16 places.
+- The second text color is read in 50 places, more than any other token. Hues are named for a color, and the five roles
+  are hooks that no palette sets, so a palette can't say which of its colors is safe for a role.
+- There is no token for hover, selection, or text on a filled button. Eight rules mix such colors by hand, at five
+  different strengths or more.
+
 **The first slice joins settings to the theme.** Both exist and nothing connects them: `mikoshi-state` holds and stores
 the choices, and `native-components` has one `Theme`, light or dark, with a text size.
 
