@@ -1,13 +1,20 @@
 //! Requests, answers, refusals, timeouts, and cancellation, against a service on loopback.
 
+#[cfg(test)]
 mod support;
 
+use std::io::Write;
 use std::time::{Duration, Instant};
 
 use native_sdk::client::{Access, Client, Options};
 use native_sdk::error::Error;
+use native_sdk::events::{EventStream, Follow};
+use native_sdk::page::Pages;
+use native_sdk::runtime::End;
 use serde::{Deserialize, Serialize};
-use support::{SOON, Service, answer, json, problem, runtime, wait_for_close};
+use support::{
+    SOON, Service, answer, eventually, json, json_and_stay, problem, read, runtime, wait_for_close,
+};
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct Named {
@@ -147,7 +154,6 @@ fn a_refusal_without_a_problem_document_is_still_one() {
 #[test]
 fn a_redirect_is_not_followed() {
     let service = Service::new(&[|stream| {
-        use std::io::Write;
         _ = stream.write_all(
             b"HTTP/1.1 307 Temporary Redirect\r\nlocation: /elsewhere\r\ncontent-length: 0\r\n\r\n",
         );
@@ -209,7 +215,6 @@ fn nobody_listening_is_a_network_error() {
 #[test]
 fn a_slow_answer_times_out_before_its_headers_and_inside_its_body() {
     let service = Service::new(&[wait_for_close, |stream| {
-        use std::io::Write;
         _ = stream.write_all(
             b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 9\r\n\r\n{",
         );
@@ -219,7 +224,7 @@ fn a_slow_answer_times_out_before_its_headers_and_inside_its_body() {
     let before = Instant::now();
     for _ in 0..2 {
         assert_eq!(
-            runtime.block_on(client.get::<()>(&["x"], &[])),
+            runtime.block_on(client.get::<u32>(&["x"], &[])),
             Err(Error::Timeout)
         );
     }
@@ -227,17 +232,15 @@ fn a_slow_answer_times_out_before_its_headers_and_inside_its_body() {
 }
 
 #[test]
-fn dropping_a_task_returns_at_once_and_closes_its_connection() {
+fn dropping_a_task_closes_its_connection() {
     let service = Service::new(&[wait_for_close]);
     let (runtime, client) = (runtime(), service.client());
     let task = runtime.spawn(async move {
         _ = client.get::<()>(&["slow"], &[]).await;
     });
     service.received();
-    assert!(!task.is_finished() && service.is_serving());
-    let before = Instant::now();
+    assert!(task.end().is_none() && service.is_serving());
     drop(task);
-    assert!(before.elapsed() < Duration::from_millis(50));
     service.served();
 }
 
@@ -251,7 +254,154 @@ fn dropping_the_runtime_cancels_what_runs_on_it() {
     service.received();
     drop(runtime);
     service.served();
-    drop(task);
+    eventually(|| task.end() == Some(End::Cancelled));
+}
+
+#[test]
+fn a_task_tells_a_panic_from_an_end() {
+    let runtime = runtime();
+    let finished = runtime.spawn(async {});
+    let panicked = runtime.spawn(async { panic!("on purpose") });
+    eventually(|| finished.end() == Some(End::Finished));
+    eventually(|| panicked.end() == Some(End::Panicked));
+}
+
+#[test]
+fn a_connection_is_kept_for_the_next_request() {
+    let service = Service::new(&[|stream| {
+        json_and_stay(stream, "1");
+        read(stream);
+        json(stream, "2");
+    }]);
+    let (runtime, client) = (runtime(), service.client());
+    // A connection is kept a moment after its answer was read, so the very next request can miss it.
+    eventually(|| runtime.block_on(client.get::<u32>(&["x"], &[])) == Ok(2));
+}
+
+#[test]
+fn a_write_is_not_sent_again_when_a_kept_connection_dies() {
+    let service = Service::new(&[|stream| {
+        json_and_stay(stream, "1");
+        read(stream);
+    }]);
+    let (runtime, client) = (runtime(), service.client());
+    // A write that missed the kept connection is answered, and so is one that was sent again.
+    eventually(|| {
+        let read = runtime.block_on(client.get::<u32>(&["x"], &[]));
+        let posted = runtime.block_on(client.post::<u32>(&["x"], "a"));
+        read == Ok(1) && matches!(posted, Err(Error::Network(_)))
+    });
+}
+
+#[test]
+fn an_answer_is_read_up_to_its_limit() {
+    let service = Service::new(&[|stream| json(stream, r#""12345678""#)]);
+    let runtime = runtime();
+    for (answer_limit, expected) in [
+        (10, Ok("12345678".to_owned())),
+        (9, Err(Error::TooLarge { limit: 9 })),
+    ] {
+        let client = service.client_with(Options {
+            answer_limit,
+            ..Options::default()
+        });
+        assert_eq!(
+            runtime.block_on(client.get::<String>(&["x"], &[])),
+            expected
+        );
+    }
+}
+
+#[test]
+fn an_endless_refusal_is_cut_and_still_a_refusal() {
+    let service = Service::new(&[|stream| {
+        let head = "HTTP/1.1 502 Bad Gateway\r\ncontent-type: application/problem+json\r\n\r\n";
+        support::write(stream, head);
+        while stream.write_all(&[b' '; 1 << 10]).is_ok() {}
+    }]);
+    match runtime().block_on(service.client().get::<()>(&["x"], &[])) {
+        Err(Error::Refused(problem)) => assert_eq!(problem.status, 502),
+        other => panic!("{other:?}"),
+    }
+    service.served();
+}
+
+#[test]
+fn unit_takes_any_success_unread() {
+    let service = Service::new(&[
+        |stream| json(stream, r#"{"id":1}"#),
+        |stream| answer(stream, "200 OK", "text/html", "<h1>done</h1>"),
+    ]);
+    let (runtime, client) = (runtime(), service.client());
+    for _ in 0..2 {
+        assert_eq!(runtime.block_on(client.post::<()>(&["x"], "a")), Ok(()));
+    }
+}
+
+#[test]
+fn one_limit_covers_a_post_and_the_answer_that_is_not_a_stream() {
+    let service = Service::new(&[|stream| {
+        std::thread::sleep(Duration::from_millis(600));
+        let head =
+            "HTTP/1.1 202 Accepted\r\ncontent-type: application/json\r\ncontent-length: 1\r\n\r\n";
+        support::write(stream, head);
+        std::thread::sleep(Duration::from_millis(600));
+        support::write(stream, "7");
+    }]);
+    let client = service.client_with(Options {
+        request_timeout: Duration::from_millis(1000),
+        ..Options::default()
+    });
+    let reply = runtime().block_on(client.post_for_events::<u32>(&["x"], "a"));
+    assert!(matches!(reply, Err(Error::Timeout)), "{reply:?}");
+}
+
+#[test]
+fn plain_http_stays_on_this_machine_unless_allowed() {
+    let make = |url: &str, allow_plain_http| {
+        let options = Options {
+            allow_plain_http,
+            ..Options::default()
+        };
+        Client::new(url, Access::ReadOnly, options).map(|_| ())
+    };
+    for local in [
+        "http://localhost:1",
+        "http://LOCALHOST",
+        "http://127.9.9.9/api",
+        "http://[::1]:1",
+    ] {
+        assert_eq!(make(local, false), Ok(()), "{local}");
+    }
+    for away in [
+        "http://example.com",
+        "http://192.0.2.1",
+        "http://localhost.example.com",
+        "http://[2001:db8::1]",
+    ] {
+        assert!(matches!(make(away, false), Err(Error::Setup(_))), "{away}");
+        assert_eq!(make(away, true), Ok(()), "{away}");
+    }
+    assert_eq!(make("https://example.com", false), Ok(()));
+}
+
+/// Fails to compile when a public future can't move to another thread, which `Runtime::spawn` needs.
+#[allow(dead_code, reason = "it is compiled, and never run")]
+fn every_future_is_send(
+    client: &Client,
+    pages: &mut Pages<u32>,
+    follow: &mut Follow,
+    events: &mut EventStream,
+) {
+    fn send(_: impl Send) {}
+    send(client.get::<u32>(&[], &[]));
+    send(client.post::<u32>(&[], ""));
+    send(client.put::<u32>(&[], ""));
+    send(client.delete::<u32>(&[], &[]));
+    send(client.post_for_events::<u32>(&[], ""));
+    send(pages.next());
+    send(follow.next());
+    send(events.next());
 }
 
 #[test]

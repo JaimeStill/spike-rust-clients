@@ -5,8 +5,11 @@
 //!
 //! This is the one module that names the async runtime.
 
-use std::future::Future;
-use std::time::{Duration, Instant};
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::sync::{Arc, OnceLock};
+use std::task::Poll;
+use std::time::Duration;
 
 use tokio::runtime::{Builder, Handle};
 use tokio::task::JoinHandle;
@@ -42,7 +45,14 @@ impl Runtime {
     /// Runs `work` on the pool and returns at once with the task that owns it.
     #[must_use = "dropping the task cancels its work"]
     pub fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) -> Task {
-        Task(self.handle.spawn(work))
+        let end = Arc::new(OnceLock::new());
+        let record = Record(Arc::clone(&end));
+        let work = self.handle.spawn(async move {
+            let record = record;
+            work.await;
+            _ = record.0.set(End::Finished);
+        });
+        Task { work, end }
     }
 
     /// Runs `work` and blocks the calling thread until it ends, for tests and command-line tools. A
@@ -63,30 +73,69 @@ impl Drop for Runtime {
 
 /// Work running on a [`Runtime`]. Dropping it cancels the work.
 #[derive(Debug)]
-pub struct Task(JoinHandle<()>);
+pub struct Task {
+    work: JoinHandle<()>,
+    end: Arc<OnceLock<End>>,
+}
+
+/// How a [`Task`]'s work ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// It ran to its end.
+    Finished,
+    /// It panicked.
+    Panicked,
+    /// Its [`Runtime`] was dropped first.
+    Cancelled,
+}
 
 impl Task {
-    /// Whether the work has ended, by finishing, by panicking, or by being cancelled.
-    pub fn is_finished(&self) -> bool {
-        self.0.is_finished()
+    /// How the work ended, or `None` while it runs.
+    pub fn end(&self) -> Option<End> {
+        self.end.get().copied()
+    }
+}
+
+/// Travels with a task's work, and is dropped with it however it ends.
+struct Record(Arc<OnceLock<End>>);
+
+impl Drop for Record {
+    fn drop(&mut self) {
+        // A finished task has already said so, and the first word stands.
+        _ = self.0.set(if std::thread::panicking() {
+            End::Panicked
+        } else {
+            End::Cancelled
+        });
     }
 }
 
 impl Drop for Task {
     fn drop(&mut self) {
-        self.0.abort();
+        self.work.abort();
     }
 }
 
+/// Runs `work` for at most `limit`. With no time left it is still polled once, and that poll decides.
+/// The runtime's own timer needs a second poll to notice, which never comes to a caller that cancels
+/// after each one.
 pub(crate) async fn within<T>(
     limit: Duration,
     work: impl Future<Output = Result<T, Error>>,
 ) -> Result<T, Error> {
+    if limit.is_zero() {
+        let mut work = pin!(work);
+        return poll_fn(|context| match work.as_mut().poll(context) {
+            Poll::Pending => Poll::Ready(Err(Error::Timeout)),
+            ready => ready,
+        })
+        .await;
+    }
     tokio::time::timeout(limit, work)
         .await
         .unwrap_or(Err(Error::Timeout))
 }
 
-pub(crate) async fn until(moment: Instant) {
-    tokio::time::sleep_until(moment.into()).await;
+pub(crate) async fn pause(length: Duration) {
+    tokio::time::sleep(length).await;
 }

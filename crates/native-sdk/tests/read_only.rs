@@ -1,5 +1,6 @@
 //! A read-only client never lets a request that could write reach the network.
 
+#[cfg(test)]
 mod support;
 
 use std::net::TcpListener;

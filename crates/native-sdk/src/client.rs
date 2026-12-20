@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::Serialize;
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, Visitor};
+use serde::{Deserializer, Serialize};
 
 use crate::error::Error;
 use crate::events::{EVENT_STREAM, EventStream, Follow, Reconnect};
@@ -26,7 +26,7 @@ pub enum Access {
     ReadWrite,
 }
 
-/// How long a client waits.
+/// How long a client waits, how much it reads, and whether it goes without TLS.
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
     /// The longest a request may take, from connecting to its answer's last byte, or to its headers
@@ -35,15 +35,37 @@ pub struct Options {
     /// The longest an event stream may go without a byte before it counts as broken. A service that
     /// sends keepalives has to send them more often than this.
     pub idle_timeout: Duration,
+    /// The most bytes of a successful answer. A larger one is [`Error::TooLarge`].
+    pub answer_limit: usize,
+    /// The most bytes of a refusal's body that are read. A longer body is cut there, and the refusal
+    /// is reported by its status when what is left isn't a problem document.
+    pub refusal_limit: usize,
+    /// The most bytes of one event. A stream with a larger one fails with [`Error::TooLarge`].
+    pub event_limit: usize,
+    /// Whether `http://` may reach another machine, where anyone on the way can read and change what
+    /// is sent. Without it, only this machine is reached so.
+    pub allow_plain_http: bool,
 }
 
 impl Default for Options {
-    /// 30 seconds for a request, and 45 for a silent stream: go-web-sdk's `EventStream` sends a
-    /// keepalive after 15 quiet seconds, so this is two of them missed.
+    /// The defaults come from what Mikoshi at `ce3a365` can send:
+    ///
+    /// - **A request** gets 30 seconds, and **a silent stream** 45: go-web-sdk's `eventstream.go`
+    ///   sends a keepalive after 15 quiet seconds, so this is two of them missed.
+    /// - **An answer** gets 64 MiB. The largest is a chat session, which `domain/chat/service.go`'s
+    ///   `Find` reads whole with no limit of its own, so this is a judgement and not a bound.
+    /// - **A refusal** gets 64 KiB, far above a problem document's few lines.
+    /// - **An event** gets 8 MiB. The largest is the output of chat's `history` tool: up to 100 events
+    ///   (`reads.max_size`), where the body that caused one is at most 64 KiB
+    ///   (`domain/contexts/handler.go`), so about 6.4 MiB.
     fn default() -> Self {
         Self {
             request_timeout: Duration::from_secs(30),
             idle_timeout: Duration::from_secs(45),
+            answer_limit: 64 << 20,
+            refusal_limit: 64 << 10,
+            event_limit: 8 << 20,
+            allow_plain_http: false,
         }
     }
 }
@@ -60,7 +82,8 @@ pub enum Reply<T> {
 /// A client of the service at one base URL. A clone shares its connections.
 ///
 /// A path is a list of segments, each sent percent-encoded, so an id can't change the route. A
-/// request is never sent twice, and a redirect isn't followed: it arrives as a refusal.
+/// request the service may have seen is never sent again, and a redirect isn't followed: it arrives as
+/// a refusal. Asking for `()` takes any success as the answer, and leaves its body unread.
 ///
 /// # Panics
 ///
@@ -84,7 +107,7 @@ impl Client {
     pub fn new(base_url: &str, access: Access, options: Options) -> Result<Self, Error> {
         Ok(Self {
             shared: Arc::new(Shared {
-                base: base(base_url)?,
+                base: base(base_url, options.allow_plain_http)?,
                 transport: Transport::new()?,
                 access,
                 options,
@@ -102,7 +125,7 @@ impl Client {
         self.call(Verb::Get, target, None).await
     }
 
-    /// Posts `body` as JSON. `&()` sends no body, and an empty answer reads as `()`.
+    /// Posts `body` as JSON. `&()` sends no body.
     pub async fn post<T: DeserializeOwned>(
         &self,
         path: &[&str],
@@ -112,7 +135,7 @@ impl Client {
         self.call(Verb::Post, target, encode(body)?).await
     }
 
-    /// Puts `body` as JSON. `&()` sends no body, and an empty answer reads as `()`.
+    /// Puts `body` as JSON. `&()` sends no body.
     pub async fn put<T: DeserializeOwned>(
         &self,
         path: &[&str],
@@ -122,7 +145,7 @@ impl Client {
         self.call(Verb::Put, target, encode(body)?).await
     }
 
-    /// Deletes the resource at `path`. An empty answer reads as `()`.
+    /// Deletes the resource at `path`.
     pub async fn delete<T: DeserializeOwned>(
         &self,
         path: &[&str],
@@ -152,12 +175,14 @@ impl Client {
             last_event_id: None,
             json: encode(body)?,
         };
-        let limit = self.shared.options.request_timeout;
-        let mut answer = within(limit, self.open(outgoing)).await?;
-        if answer.media_type == EVENT_STREAM {
-            return Ok(Reply::Events(self.events(answer)));
-        }
-        within(limit, decode(&mut answer)).await.map(Reply::Answer)
+        within(self.shared.options.request_timeout, async {
+            let answer = self.open(outgoing).await?;
+            if answer.media_type == EVENT_STREAM {
+                return Ok(Reply::Events(self.events(answer)));
+            }
+            self.decode(answer).await.map(Reply::Answer)
+        })
+        .await
     }
 
     /// Follows the event stream at `path`, after the event whose cursor is `after` when there is one,
@@ -169,6 +194,7 @@ impl Client {
         after: Option<&str>,
         reconnect: Reconnect,
     ) -> Result<Follow, Error> {
+        reconnect.check()?;
         let target = self.target(path, query)?;
         Ok(Follow::new(self.clone(), target, after, reconnect))
     }
@@ -196,7 +222,12 @@ impl Client {
     }
 
     fn events(&self, answer: Answer) -> EventStream {
-        EventStream::new(answer, self.shared.options.idle_timeout)
+        let Options {
+            idle_timeout,
+            event_limit,
+            ..
+        } = self.shared.options;
+        EventStream::new(answer, idle_timeout, event_limit)
     }
 
     async fn call<T: DeserializeOwned>(
@@ -213,7 +244,7 @@ impl Client {
             json,
         };
         within(self.shared.options.request_timeout, async {
-            decode(&mut self.open(outgoing).await?).await
+            self.decode(self.open(outgoing).await?).await
         })
         .await
     }
@@ -229,13 +260,35 @@ impl Client {
         if (200..300).contains(&answer.status) {
             return Ok(answer);
         }
-        let body = answer.bytes().await?;
+        let body = answer.start(self.shared.options.refusal_limit).await;
         Err(Error::Refused(Problem::from_answer(
             answer.status,
             &answer.reason,
             &answer.media_type,
             &body,
         )))
+    }
+
+    async fn decode<T: DeserializeOwned>(&self, mut answer: Answer) -> Result<T, Error> {
+        if let Ok(unit) = T::deserialize(Unread) {
+            return Ok(unit);
+        }
+        let body = answer.bytes(self.shared.options.answer_limit).await?;
+        let undecodable = |detail| Error::Decode {
+            status: answer.status,
+            detail,
+        };
+        let json = if body.is_empty() {
+            b"null"
+        } else if answer.media_type == "application/json" || answer.media_type.ends_with("+json") {
+            body.as_slice()
+        } else {
+            return Err(undecodable(format!(
+                "{:?} isn't application/json",
+                answer.media_type
+            )));
+        };
+        serde_json::from_slice(json).map_err(|error| undecodable(error.to_string()))
     }
 
     fn target(&self, path: &[&str], query: &[(&str, &str)]) -> Result<String, Error> {
@@ -277,21 +330,22 @@ fn encode(body: &(impl Serialize + ?Sized)) -> Result<Option<Vec<u8>>, Error> {
     Ok((json != b"null").then_some(json))
 }
 
-async fn decode<T: DeserializeOwned>(answer: &mut Answer) -> Result<T, Error> {
-    let body = answer.bytes().await?;
-    let undecodable = |detail| Error::Decode {
-        status: answer.status,
-        detail,
-    };
-    let json = if body.is_empty() {
-        b"null"
-    } else if answer.media_type == "application/json" || answer.media_type.ends_with("+json") {
-        body.as_slice()
-    } else {
-        return Err(undecodable(format!(
-            "{:?} isn't application/json",
-            answer.media_type
-        )));
-    };
-    serde_json::from_slice(json).map_err(|error| undecodable(error.to_string()))
+/// Reads a `()` without looking at what was sent, and nothing else.
+struct Unread;
+
+impl<'de> Deserializer<'de> for Unread {
+    type Error = serde::de::value::Error;
+
+    fn deserialize_unit<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        visitor.visit_unit()
+    }
+
+    fn deserialize_any<V: Visitor<'de>>(self, _: V) -> Result<V::Value, Self::Error> {
+        Err(serde::de::Error::custom("the answer has to be read"))
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf option
+        unit_struct newtype_struct seq tuple tuple_struct map struct enum identifier ignored_any
+    }
 }

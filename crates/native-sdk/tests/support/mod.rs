@@ -5,18 +5,19 @@
     dead_code,
     reason = "each test file compiles this module and uses its own part of it"
 )]
-#![allow(
-    clippy::unwrap_used,
-    reason = "clippy.toml allows it in test functions, which this module only serves"
-)]
 
+pub mod tls;
+
+use std::future::{Future, poll_fn};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::mpsc::{Receiver, channel};
+use std::task::Poll;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use native_sdk::client::{Access, Client, Options};
+use native_sdk::events::{Follow, Reconnect};
 use native_sdk::runtime::Runtime;
 
 /// The longest a test waits for something that should happen at once.
@@ -85,6 +86,12 @@ impl Service {
         Client::new(&self.url(), Access::ReadWrite, options).unwrap()
     }
 
+    pub fn follow(&self, after: Option<&str>, reconnect: Reconnect) -> Follow {
+        let query = [("start", "end")];
+        let follow = self.client().follow(&["events"], &query, after, reconnect);
+        follow.unwrap()
+    }
+
     /// The next request, waiting for one that is on its way.
     pub fn received(&self) -> Received {
         self.requests.recv_timeout(SOON).unwrap()
@@ -100,7 +107,8 @@ impl Service {
         self.endings.recv_timeout(SOON).unwrap();
     }
 
-    /// Whether nothing more arrives in a while.
+    /// Whether nothing more arrives in a while. It waits on a clock, so it can pass when it should
+    /// not, if a request comes later than that. It can't fail when it should pass.
     pub fn is_quiet(&self) -> bool {
         let wait = Duration::from_millis(200);
         self.requests.recv_timeout(wait).is_err()
@@ -117,6 +125,16 @@ pub fn answer(stream: &mut TcpStream, status: &str, media_type: &str, body: &str
         "HTTP/1.1 {status}\r\ncontent-type: {media_type}\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n"
     );
     write(stream, head + body);
+}
+
+/// Answers and leaves the connection open for another request, which [`read`] waits for.
+pub fn json_and_stay(stream: &mut TcpStream, body: &str) {
+    let length = body.len();
+    let head = "HTTP/1.1 200 OK\r\ncontent-type: application/json";
+    write(
+        stream,
+        format!("{head}\r\ncontent-length: {length}\r\n\r\n{body}"),
+    );
 }
 
 pub fn json(stream: &mut TcpStream, body: &str) {
@@ -150,12 +168,27 @@ pub fn wait_for_close(stream: &mut TcpStream) {
     _ = stream.read(&mut [0]);
 }
 
-fn write(stream: &mut TcpStream, bytes: impl AsRef<[u8]>) {
+/// Waits until `happened` says so.
+pub fn eventually(happened: impl Fn() -> bool) {
+    let before = Instant::now();
+    while !happened() {
+        assert!(before.elapsed() < SOON);
+        thread::yield_now();
+    }
+}
+
+/// Polls `work` once on `runtime`, and cancels it if it isn't done.
+pub fn poll_once<F: Future>(runtime: &Runtime, work: F) -> Poll<F::Output> {
+    let mut work = Box::pin(work);
+    runtime.block_on(poll_fn(|context| Poll::Ready(work.as_mut().poll(context))))
+}
+
+pub fn write(stream: &mut TcpStream, bytes: impl AsRef<[u8]>) {
     _ = stream.write_all(bytes.as_ref());
     _ = stream.flush();
 }
 
-fn read(stream: &mut TcpStream) -> Option<Received> {
+pub fn read(stream: &mut TcpStream) -> Option<Received> {
     let mut head = Vec::new();
     let mut byte = [0];
     while !head.ends_with(b"\r\n\r\n") {

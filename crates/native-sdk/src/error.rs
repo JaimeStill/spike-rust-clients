@@ -5,7 +5,7 @@ use std::fmt;
 use crate::problem::Problem;
 
 /// Why a call gave no answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Error {
     /// The client or its runtime could not be made: a base URL that isn't one, or a trust store that
     /// can't be read.
@@ -23,6 +23,11 @@ pub enum Error {
     Network(String),
     /// The service took too long to answer, or a stream went silent.
     Timeout,
+    /// The service sent more than the client reads at once, so the rest was not read.
+    TooLarge {
+        /// The most bytes it reads.
+        limit: usize,
+    },
     /// The service's answer isn't what was asked for.
     Decode {
         /// The HTTP status it came with.
@@ -54,6 +59,9 @@ impl fmt::Display for Error {
             Self::UnknownCursor(_) => f.write_str("the service no longer knows where to resume"),
             Self::Network(detail) => write!(f, "network error: {detail}"),
             Self::Timeout => f.write_str("the service took too long"),
+            Self::TooLarge { limit } => {
+                write!(f, "the service sent more than {limit} bytes at once")
+            }
             Self::Decode { status, detail } => {
                 write!(f, "can't read the service's answer ({status}): {detail}")
             }

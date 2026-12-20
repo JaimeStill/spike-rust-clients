@@ -9,10 +9,13 @@ use std::time::{Duration, Instant};
 
 use crate::client::Client;
 use crate::error::Error;
-use crate::runtime::{until, within};
+use crate::runtime::{pause, within};
 use crate::transport::Answer;
 
 pub(crate) const EVENT_STREAM: &str = "text/event-stream";
+
+const FASTEST_RETRY: Duration = Duration::from_millis(250);
+const SLOWEST_RETRY: Duration = Duration::from_secs(30);
 
 const UNKNOWN_CURSOR: &str = "urn:standards-lab:problem:unknown-cursor";
 
@@ -33,15 +36,17 @@ pub struct Event {
 pub struct EventStream {
     answer: Option<Box<Answer>>,
     idle: Duration,
+    heard: Option<Instant>,
     parser: Parser,
 }
 
 impl EventStream {
-    pub(crate) fn new(answer: Answer, idle: Duration) -> Self {
+    pub(crate) fn new(answer: Answer, idle: Duration, event_limit: usize) -> Self {
         Self {
             answer: Some(Box::new(answer)),
             idle,
-            parser: Parser::default(),
+            heard: None,
+            parser: Parser::new(event_limit),
         }
     }
 
@@ -52,10 +57,22 @@ impl EventStream {
             if let Some(event) = self.parser.events.pop_front() {
                 return Ok(Some(event));
             }
+            if self.parser.overflowed {
+                self.answer = None;
+                self.parser = Parser::new(self.parser.limit);
+                return Err(Error::TooLarge {
+                    limit: self.parser.limit,
+                });
+            }
             let Some(answer) = &mut self.answer else {
                 return Ok(None);
             };
-            match within(self.idle, answer.chunk()).await {
+            // Silence counts from the last bytes, whoever was reading. The first read starts it, since
+            // the transport holds bytes ready only once they have been asked for.
+            let silence = self.heard.get_or_insert_with(Instant::now).elapsed();
+            let read = within(self.idle.saturating_sub(silence), answer.chunk()).await;
+            self.heard = Some(Instant::now());
+            match read {
                 Ok(Some(bytes)) => self.parser.push(&bytes),
                 Ok(None) => self.answer = None,
                 Err(error) => {
@@ -70,19 +87,39 @@ impl EventStream {
 /// How a broken stream is taken up again.
 #[derive(Debug, Clone, Copy)]
 pub struct Reconnect {
-    /// How many failures in a row end the read. A stream that opens starts the count again.
+    /// How many failures in a row end the read, at least 1. An event starts the count again, and so
+    /// does a stream that stayed open for `longest_delay`, since a quiet one may have none to send.
     pub attempts: u32,
-    /// The wait before each new request, until the stream sets its own with `retry`.
+    /// The wait after the first failure, which doubles with each one after it. The stream can set its
+    /// own with `retry`, which is taken as no less than 250 milliseconds and no more than 30 seconds.
     pub delay: Duration,
+    /// The longest wait.
+    pub longest_delay: Duration,
 }
 
 impl Default for Reconnect {
-    /// Five failures, a second apart.
+    /// Five failures, over the 15 seconds that waits of 1, 2, 4, and 8 add up to.
     fn default() -> Self {
         Self {
             attempts: 5,
             delay: Duration::from_secs(1),
+            longest_delay: SLOWEST_RETRY,
         }
+    }
+}
+
+impl Reconnect {
+    /// Refuses what would never try, or would try without a pause.
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        if self.attempts == 0 || self.delay.is_zero() || self.longest_delay < self.delay {
+            return Err(Error::Request(format!("{self:?} can't be followed")));
+        }
+        Ok(())
+    }
+
+    fn wait(&self, failures: u32) -> Duration {
+        let doubled = 2_u32.saturating_pow(failures.saturating_sub(1));
+        self.delay.saturating_mul(doubled).min(self.longest_delay)
     }
 }
 
@@ -97,9 +134,9 @@ pub struct Follow {
     target: String,
     cursor: Option<String>,
     reconnect: Reconnect,
-    stream: Option<EventStream>,
+    stream: Option<(Instant, EventStream)>,
     failures: u32,
-    resume_at: Option<Instant>,
+    waiting: Option<(Instant, Duration)>,
 }
 
 impl Follow {
@@ -116,7 +153,7 @@ impl Follow {
             reconnect,
             stream: None,
             failures: 0,
-            resume_at: None,
+            waiting: None,
         }
     }
 
@@ -132,39 +169,42 @@ impl Follow {
     /// [`Error::UnknownCursor`], which needs a new read.
     pub async fn next(&mut self) -> Result<Event, Error> {
         loop {
-            if let Some(moment) = self.resume_at {
-                until(moment).await;
-                self.resume_at = None;
+            if let Some((since, wait)) = self.waiting {
+                pause(wait.saturating_sub(since.elapsed())).await;
+                self.waiting = None;
             }
             let failure = match self.step().await {
                 Ok(Some(event)) => return Ok(event),
                 Ok(None) => continue,
                 Err(failure) => failure,
             };
-            self.stream = None;
+            let opened = self.stream.take().map(|(opened, _)| opened);
+            if opened.is_some_and(|opened| opened.elapsed() >= self.reconnect.longest_delay) {
+                self.failures = 0;
+            }
             self.failures += 1;
             if !failure.is_transient() || self.failures >= self.reconnect.attempts {
                 self.failures = 0;
                 return Err(failure);
             }
-            self.resume_at = Instant::now().checked_add(self.reconnect.delay);
+            self.waiting = Some((Instant::now(), self.reconnect.wait(self.failures)));
         }
     }
 
     /// Opens the stream, or reads an event from the open one.
     async fn step(&mut self) -> Result<Option<Event>, Error> {
-        let Some(stream) = &mut self.stream else {
+        let Some((_, stream)) = &mut self.stream else {
             let opened = self
                 .client
                 .open_events(&self.target, self.cursor.as_deref())
                 .await;
-            self.stream = Some(opened.map_err(|error| self.refused(error))?);
-            self.failures = 0;
+            let stream = opened.map_err(|error| self.refused(error))?;
+            self.stream = Some((Instant::now(), stream));
             return Ok(None);
         };
         let read = stream.next().await;
         if let Some(delay) = stream.parser.retry {
-            self.reconnect.delay = delay;
+            self.reconnect.delay = delay.clamp(FASTEST_RETRY, SLOWEST_RETRY);
         }
         let Some(event) = read? else {
             return Err(Error::Network("the service ended the event stream".into()));
@@ -176,6 +216,7 @@ impl Follow {
             });
         }
         self.cursor.clone_from(&event.id);
+        self.failures = 0;
         Ok(Some(event))
     }
 
@@ -193,6 +234,8 @@ impl Follow {
 /// is whole, so a character split between two chunks survives.
 #[derive(Debug, Default)]
 struct Parser {
+    limit: usize,
+    overflowed: bool,
     events: VecDeque<Event>,
     retry: Option<Duration>,
     line: Vec<u8>,
@@ -204,8 +247,21 @@ struct Parser {
 }
 
 impl Parser {
+    fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            ..Self::default()
+        }
+    }
+
+    /// Reads `bytes`, or stops at the one that takes an event past the limit.
     fn push(&mut self, bytes: &[u8]) {
         for &byte in bytes {
+            let held = self.name.len() + self.data.as_ref().map_or(0, String::len);
+            if held + self.line.len() > self.limit {
+                self.overflowed = true;
+                return;
+            }
             let after_cr = std::mem::take(&mut self.after_cr);
             match byte {
                 b'\n' if after_cr => {}
@@ -278,7 +334,7 @@ mod tests {
     use super::{Duration, Event, Parser};
 
     fn parse<'a>(chunks: impl IntoIterator<Item = &'a [u8]>) -> Parser {
-        let mut parser = Parser::default();
+        let mut parser = Parser::new(1 << 10);
         for chunk in chunks {
             parser.push(chunk);
         }
@@ -352,6 +408,25 @@ mod tests {
         for value in ["", "-1", "+5", "1.5", "99999999999999999999"] {
             let text = format!("retry: {value}\n\n");
             assert_eq!(parse([text.as_bytes()]).retry, None, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn an_event_may_fill_the_limit_and_no_more() {
+        for text in [
+            "data: 12345\n\n",
+            "data:1\ndata:2\ndata:\n\n",
+            "event: 123\ndata\n\n",
+            ":1234567890\n",
+        ] {
+            let overflows = |limit| {
+                let mut parser = Parser::new(limit);
+                parser.push(text.as_bytes());
+                parser.overflowed
+            };
+            let least = (0..64).find(|&limit| !overflows(limit)).unwrap();
+            assert!((7..=12).contains(&least), "{text:?} needs {least}");
+            assert!((least..64).all(|limit| !overflows(limit)));
         }
     }
 }

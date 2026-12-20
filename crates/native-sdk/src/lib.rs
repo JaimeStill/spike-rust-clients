@@ -8,7 +8,8 @@
 //! Dropping a future, a stream, or a [`runtime::Task`] cancels its request and closes its connection.
 //!
 //! The async runtime and the HTTP library are private to `runtime` and `transport`, and no type of
-//! theirs is public. `serde`'s traits are: they are how a caller's types cross this interface.
+//! theirs is public. `serde`'s traits are: they are how a caller's types cross this interface, so
+//! replacing them would change every type a caller reads or writes.
 
 pub mod client;
 pub mod error;

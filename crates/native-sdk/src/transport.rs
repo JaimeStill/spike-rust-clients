@@ -3,6 +3,7 @@
 //! This is the one module that names the HTTP and TLS libraries. It sends what it is given: which
 //! requests may be sent is `client`'s to decide.
 
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use http_body_util::{BodyExt, Full};
@@ -113,18 +114,33 @@ impl Answer {
         Ok(None)
     }
 
-    /// The whole body.
-    pub(crate) async fn bytes(&mut self) -> Result<Vec<u8>, Error> {
+    /// The whole body, refused as soon as it passes `limit` bytes.
+    pub(crate) async fn bytes(&mut self, limit: usize) -> Result<Vec<u8>, Error> {
         let mut all = Vec::new();
         while let Some(chunk) = self.chunk().await? {
+            if chunk.len() > limit - all.len() {
+                return Err(Error::TooLarge { limit });
+            }
             all.extend_from_slice(&chunk);
         }
         Ok(all)
     }
+
+    /// The first `limit` bytes of the body, or as many as came before it broke.
+    pub(crate) async fn start(&mut self, limit: usize) -> Vec<u8> {
+        let mut start = Vec::new();
+        while start.len() < limit
+            && let Ok(Some(chunk)) = self.chunk().await
+        {
+            start.extend_from_slice(&chunk[..chunk.len().min(limit - start.len())]);
+        }
+        start
+    }
 }
 
-/// The base URL in the form requests are appended to, without a trailing slash.
-pub(crate) fn base(url: &str) -> Result<String, Error> {
+/// The base URL in the form requests are appended to, without a trailing slash. Without
+/// `allow_plain_http`, only this machine is reached without TLS.
+pub(crate) fn base(url: &str, allow_plain_http: bool) -> Result<String, Error> {
     let refuse = |why: &str| Error::Setup(format!("{url:?} isn't a base URL: {why}"));
     let uri: Uri = url.parse().map_err(|_| refuse("it can't be parsed"))?;
     if !matches!(uri.scheme_str(), Some("http" | "https")) {
@@ -138,7 +154,19 @@ pub(crate) fn base(url: &str) -> Result<String, Error> {
     if uri.query().is_some() || url.contains('#') {
         return Err(refuse("it can't have a query or a fragment"));
     }
+    if uri.scheme_str() == Some("http") && !allow_plain_http && !uri.host().is_some_and(is_loopback)
+    {
+        return Err(refuse("it needs https://, as it isn't on this machine"));
+    }
     Ok(url.trim_end_matches('/').to_owned())
+}
+
+fn is_loopback(host: &str) -> bool {
+    let address = host.trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || address
+            .parse()
+            .is_ok_and(|address: IpAddr| address.is_loopback())
 }
 
 fn media_type(value: Option<&HeaderValue>) -> String {

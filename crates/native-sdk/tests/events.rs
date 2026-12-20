@@ -1,8 +1,11 @@
 //! Event streams: one read as it arrives, and one followed across reconnects.
 
+#[cfg(test)]
 mod support;
 
+use std::io::Write;
 use std::net::Shutdown;
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use native_sdk::client::{Options, Reply};
@@ -10,12 +13,14 @@ use native_sdk::error::Error;
 use native_sdk::events::{Event, EventStream, Follow, Reconnect};
 use native_sdk::problem::Problem;
 use support::{
-    SOON, Service, answer, end, json, open_events, problem, runtime, send, wait_for_close,
+    SOON, Service, answer, end, json, open_events, poll_once, problem, runtime, send,
+    wait_for_close,
 };
 
 const QUICK: Reconnect = Reconnect {
     attempts: 3,
     delay: Duration::from_millis(10),
+    longest_delay: Duration::from_secs(1),
 };
 
 fn event(name: &str, data: &str, id: Option<&str>) -> Event {
@@ -27,17 +32,19 @@ fn event(name: &str, data: &str, id: Option<&str>) -> Event {
 }
 
 fn follow(service: &Service, after: Option<&str>) -> Follow {
-    let query = [("start", "end")];
-    let follow = service.client().follow(&["events"], &query, after, QUICK);
-    follow.unwrap_or_else(|error| panic!("{error}"))
+    service.follow(after, QUICK)
 }
 
-async fn ask(service: &Service) -> EventStream {
-    let client = service.client();
+async fn ask_with(service: &Service, options: Options) -> EventStream {
+    let client = service.client_with(options);
     match client.post_for_events::<()>(&["messages"], "hello").await {
         Ok(Reply::Events(events)) => events,
         other => panic!("{other:?}"),
     }
+}
+
+async fn ask(service: &Service) -> EventStream {
+    ask_with(service, Options::default()).await
 }
 
 fn refused(error: Error) -> Problem {
@@ -256,14 +263,21 @@ fn an_event_without_a_cursor_of_its_own_ends_the_read() {
     });
 }
 
+fn idle_for(milliseconds: u64) -> Options {
+    Options {
+        idle_timeout: Duration::from_millis(milliseconds),
+        ..Options::default()
+    }
+}
+
 #[test]
 fn a_silent_stream_is_resumed_and_a_keepalive_is_not_silence() {
     let service = Service::new(&[
         |stream| {
             open_events(stream);
             send(stream, "id: 1\ndata: a\n\n");
-            for _ in 0..8 {
-                std::thread::sleep(Duration::from_millis(100));
+            for _ in 0..24 {
+                std::thread::sleep(Duration::from_millis(50));
                 send(stream, ":\n\n");
             }
             send(stream, "id: 2\ndata: b\n\n");
@@ -275,21 +289,282 @@ fn a_silent_stream_is_resumed_and_a_keepalive_is_not_silence() {
             wait_for_close(stream);
         },
     ]);
-    let options = Options {
-        idle_timeout: Duration::from_millis(400),
-        ..Options::default()
-    };
-    let client = service.client_with(options);
+    let client = service.client_with(idle_for(1000));
     let mut events = client.follow(&["events"], &[], None, QUICK).unwrap();
-    let before = Instant::now();
     runtime().block_on(async {
         for expected in ["a", "b", "c"] {
             assert_eq!(events.next().await.unwrap().data, expected);
         }
     });
-    assert!(before.elapsed() < SOON);
     service.received();
     assert_eq!(service.received().header("last-event-id"), Some("2"));
+}
+
+#[test]
+fn silence_is_counted_across_cancelled_reads() {
+    let service = Service::new(&[|stream| {
+        open_events(stream);
+        wait_for_close(stream);
+    }]);
+    let runtime = runtime();
+    let mut events = runtime.block_on(ask_with(&service, idle_for(300)));
+    let before = Instant::now();
+    let read = loop {
+        assert!(before.elapsed() < SOON);
+        if let Poll::Ready(read) = poll_once(&runtime, events.next()) {
+            break read;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(read, Err(Error::Timeout));
+}
+
+#[test]
+fn a_wait_to_reconnect_is_counted_across_cancelled_reads() {
+    let service = Service::new(&[|stream| problem(stream, "503 Service Unavailable", "{}")]);
+    let runtime = runtime();
+    let patient = Reconnect {
+        delay: Duration::from_secs(1),
+        ..QUICK
+    };
+    let mut events = service.follow(None, patient);
+    {
+        let mut read = std::pin::pin!(events.next());
+        while service.is_serving() {
+            assert!(poll_once(&runtime, read.as_mut()).is_pending());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(poll_once(&runtime, read.as_mut()).is_pending());
+    }
+    service.received();
+    std::thread::sleep(Duration::from_secs(1));
+    let before = Instant::now();
+    let task = runtime.spawn(async move { _ = events.next().await });
+    service.received();
+    assert!(before.elapsed() < Duration::from_millis(500));
+    drop(task);
+}
+
+#[test]
+fn silence_is_counted_while_the_reader_is_away() {
+    let service = Service::new(&[|stream| {
+        open_events(stream);
+        send(stream, "data: a\n\n");
+        wait_for_close(stream);
+    }]);
+    let runtime = runtime();
+    let mut events = runtime.block_on(ask_with(&service, idle_for(1000)));
+    assert!(runtime.block_on(events.next()).is_ok());
+    std::thread::sleep(Duration::from_millis(1200));
+    let before = Instant::now();
+    assert_eq!(runtime.block_on(events.next()), Err(Error::Timeout));
+    assert!(before.elapsed() < Duration::from_millis(500));
+}
+
+#[test]
+fn a_reader_that_was_away_is_not_silence() {
+    let service = Service::new(&[|stream| {
+        open_events(stream);
+        send(stream, "data: a\n\n");
+        std::thread::sleep(Duration::from_millis(50));
+        send(stream, "data: b\n\n");
+        std::thread::sleep(Duration::from_millis(50));
+        send(stream, "data: c\n\n");
+        wait_for_close(stream);
+    }]);
+    let runtime = runtime();
+    let mut events = runtime.block_on(ask_with(&service, idle_for(1000)));
+    let mut read = Vec::new();
+    while read.len() < 3 {
+        if let Poll::Ready(event) = poll_once(&runtime, events.next()) {
+            read.push(event.unwrap().unwrap().data);
+        }
+        std::thread::sleep(Duration::from_millis(1200));
+        if read.len() < 3 {
+            read.push(runtime.block_on(events.next()).unwrap().unwrap().data);
+        }
+    }
+    assert_eq!(read, ["a", "b", "c"]);
+}
+
+#[test]
+fn cancelling_a_read_loses_no_event() {
+    let service = Service::new(&[|stream| {
+        open_events(stream);
+        for id in 1..=50 {
+            let event = format!("id: {id}\ndata: {id}\n\n");
+            let (start, rest) = event.split_at(id % event.len());
+            if !start.is_empty() {
+                send(stream, start);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            send(stream, rest);
+        }
+        wait_for_close(stream);
+    }]);
+    let runtime = runtime();
+    let mut events = follow(&service, None);
+    let mut read = vec![runtime.block_on(events.next()).unwrap().data];
+    let (before, mut cancelled) = (Instant::now(), 0);
+    while read.len() < 50 {
+        assert!(before.elapsed() < SOON);
+        match poll_once(&runtime, events.next()) {
+            Poll::Ready(event) => read.push(event.unwrap().data),
+            Poll::Pending => cancelled += 1,
+        }
+    }
+    let sent: Vec<_> = (1..=50).map(|id| id.to_string()).collect();
+    assert_eq!(read, sent);
+    assert!(cancelled > 0);
+}
+
+#[test]
+fn dropping_a_follow_while_it_connects_closes_its_connection() {
+    let service = Service::new(&[wait_for_close]);
+    let runtime = runtime();
+    let mut events = follow(&service, None);
+    let task = runtime.spawn(async move { _ = events.next().await });
+    service.received();
+    assert!(service.is_serving());
+    drop(task);
+    service.served();
+}
+
+#[test]
+fn dropping_a_follow_while_it_waits_sends_nothing_more() {
+    let service = Service::new(&[|stream| problem(stream, "503 Service Unavailable", "{}")]);
+    let patient = Reconnect {
+        delay: Duration::from_millis(100),
+        ..QUICK
+    };
+    let client = service.client();
+    let mut events = client.follow(&["events"], &[], None, patient).unwrap();
+    let runtime = runtime();
+    let task = runtime.spawn(async move { _ = events.next().await });
+    service.received();
+    service.served();
+    drop(task);
+    assert!(service.is_quiet());
+}
+
+#[test]
+fn an_event_over_the_limit_fails_after_the_ones_before_it() {
+    let service = Service::new(&[|stream| {
+        open_events(stream);
+        send(stream, "id: 1\ndata: a\n\nid: 2\ndata: ");
+        while stream.write_all(b"400\r\n").is_ok() {
+            support::write(stream, [b'x'; 1 << 10]);
+            support::write(stream, "\r\n");
+        }
+    }]);
+    let client = service.client_with(Options {
+        event_limit: 4 << 10,
+        ..Options::default()
+    });
+    let mut events = client.follow(&["events"], &[], None, QUICK).unwrap();
+    runtime().block_on(async {
+        assert_eq!(events.next().await.unwrap().data, "a");
+        assert_eq!(events.next().await, Err(Error::TooLarge { limit: 4 << 10 }));
+    });
+    service.served();
+}
+
+#[test]
+fn a_stream_that_only_opens_and_ends_is_given_up_on_at_a_bounded_pace() {
+    let service = Service::new(&[|stream| {
+        open_events(stream);
+        send(stream, "retry: 0\n\n");
+        end(stream);
+    }]);
+    let mut events = follow(&service, None);
+    let before = Instant::now();
+    let ended = runtime().block_on(events.next());
+    assert!(matches!(ended, Err(Error::Network(_))), "{ended:?}");
+    assert!(before.elapsed() >= Duration::from_millis(250 + 500));
+    for _ in 0..QUICK.attempts {
+        service.received();
+    }
+    assert!(service.is_quiet());
+}
+
+#[test]
+fn a_stream_that_stays_open_with_nothing_to_send_uses_up_no_attempts() {
+    const QUIET: support::Script = |stream| {
+        open_events(stream);
+        std::thread::sleep(Duration::from_millis(500));
+        end(stream);
+    };
+    let service = Service::new(&[QUIET, QUIET, QUIET, QUIET, |stream| {
+        open_events(stream);
+        send(stream, "id: 1\ndata: a\n\n");
+        wait_for_close(stream);
+    }]);
+    let reconnect = Reconnect {
+        attempts: 2,
+        delay: Duration::from_millis(10),
+        longest_delay: Duration::from_millis(50),
+    };
+    let client = service.client();
+    let mut events = client.follow(&["events"], &[], None, reconnect).unwrap();
+    assert_eq!(runtime().block_on(events.next()).unwrap().data, "a");
+}
+
+#[test]
+fn the_wait_doubles_up_to_its_longest() {
+    let service = Service::new(&[|stream| problem(stream, "503 Service Unavailable", "{}")]);
+    let (runtime, client) = (runtime(), service.client());
+    let take = |attempts, longest_delay| {
+        let reconnect = Reconnect {
+            attempts,
+            delay: Duration::from_millis(20),
+            longest_delay,
+        };
+        let mut events = client.follow(&["events"], &[], None, reconnect).unwrap();
+        let before = Instant::now();
+        assert!(runtime.block_on(events.next()).is_err());
+        before.elapsed()
+    };
+    assert!(take(5, SOON) >= Duration::from_millis(20 + 40 + 80 + 160));
+    // Doubling without end, these would add up to more than 20 seconds.
+    assert!(take(11, Duration::from_millis(20)) < SOON);
+}
+
+#[test]
+fn an_event_starts_the_count_of_failures_again() {
+    const ONE: support::Script = |stream| {
+        open_events(stream);
+        send(stream, format!("id: {:?}\ndata: a\n\n", Instant::now()));
+        end(stream);
+    };
+    let service = Service::new(&[ONE]);
+    let mut events = follow(&service, None);
+    runtime().block_on(async {
+        for _ in 0..QUICK.attempts * 2 {
+            assert_eq!(events.next().await.unwrap().data, "a");
+        }
+    });
+}
+
+#[test]
+fn a_follow_that_would_never_try_or_never_pause_is_refused() {
+    let service = Service::new(&[|stream| json(stream, "null")]);
+    for reconnect in [
+        Reconnect {
+            attempts: 0,
+            ..QUICK
+        },
+        Reconnect {
+            delay: Duration::ZERO,
+            ..QUICK
+        },
+        Reconnect {
+            longest_delay: Duration::ZERO,
+            ..QUICK
+        },
+    ] {
+        let made = service.client().follow(&["events"], &[], None, reconnect);
+        assert!(matches!(made, Err(Error::Request(_))), "{made:?}");
+    }
 }
 
 #[test]

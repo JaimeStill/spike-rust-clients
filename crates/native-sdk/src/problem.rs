@@ -7,7 +7,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 /// A service's refusal of a request.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Problem {
     /// The URI that names the kind of problem, `about:blank` when the status says it all.
     #[serde(rename = "type", default = "blank")]

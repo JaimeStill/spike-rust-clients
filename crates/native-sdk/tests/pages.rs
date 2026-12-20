@@ -1,5 +1,6 @@
 //! Lists read by cursor.
 
+#[cfg(test)]
 mod support;
 
 use native_sdk::error::Error;
