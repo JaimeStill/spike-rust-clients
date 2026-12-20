@@ -11,9 +11,15 @@
 
 mod app;
 mod bench;
+mod contexts;
+#[cfg(test)]
+mod contract;
+#[cfg(test)]
+mod parity;
 
 use app::{App, Options, Screen};
 use bench::Measure;
+use contexts::Stock;
 use std::env;
 use std::process::ExitCode;
 
@@ -42,6 +48,12 @@ fn options() -> Result<Options, String> {
         still: screen.is_some(),
         screen: match screen.as_deref() {
             None | Some("main" | "answer") => Screen::Answer,
+            Some("contexts") => Screen::Contexts(Stock::Some),
+            Some("contexts-deep") => Screen::Contexts(Stock::Deep),
+            Some("contexts-many") => Screen::Contexts(Stock::Many(5000)),
+            Some("contexts-empty") => Screen::Contexts(Stock::Empty),
+            Some("contexts-loading") => Screen::Contexts(Stock::Silent),
+            Some("contexts-failed") => Screen::Contexts(Stock::Broken),
             Some("streaming") => Screen::Streaming,
             Some("live") => Screen::Live,
             Some("chat") => Screen::Chat,

@@ -456,10 +456,13 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             let shape = link.map_or(Shape::Text, |_| Shape::Hand);
             ui.backend.point(shape);
         }
-        let marked = ui.focus().filter(|id| ui.is_marked(id));
-        if let Some(link) = marked.and_then(|id| self.link(id)) {
+        for link in self.links_shown() {
+            let id = self.name_of(&self.links[link]);
             for rect in self.rects_of(theme, view, &self.links[link]) {
-                ring(ui, theme, rect);
+                ui.place_own(&id, rect);
+                if ui.is_marked(&id) {
+                    ring(ui, theme, rect);
+                }
             }
         }
     }

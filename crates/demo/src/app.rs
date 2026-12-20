@@ -1,7 +1,13 @@
 //! The window: a bar, the conversation, and a field for the next message.
 
 use crate::bench::{Bench, Measure};
-use native_components::{Kind, LinkKey, Names, Theme, Transcript, button};
+use crate::contexts::{Contexts, Service, Stock, name_of};
+use mikoshi_state::command::Command as Asked;
+use mikoshi_state::focus::{Focus, InPane};
+use mikoshi_state::location::Location;
+use mikoshi_state::state::{Start, State};
+use mikoshi_state::tree::RowKey;
+use native_components::{Kind, LinkKey, Names, Theme, Transcript, Tree, button};
 use native_markdown::{self as markdown, Speaker};
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Press, Role};
@@ -35,6 +41,8 @@ pub enum Screen {
     Empty,
     /// A refusal.
     Error,
+    /// The answer, beside the tree of contexts.
+    Contexts(Stock),
 }
 
 /// What a run starts with.
@@ -57,6 +65,9 @@ pub enum Id {
     Smaller,
     Larger,
     Dark,
+    Side,
+    Contexts,
+    Row(RowKey),
     Answer,
     Conversation,
     Link(LinkKey),
@@ -71,6 +82,8 @@ pub enum Id {
 pub enum Command {
     /// Something in the conversation.
     Conversation(markdown::Command),
+    /// Something with the contexts.
+    Mikoshi(Asked),
     /// Change from light to dark, or back.
     SwitchTheme,
     /// Make the text larger by this much.
@@ -89,10 +102,18 @@ pub struct Stream {
     hold: Option<usize>,
 }
 
+/// The contexts beside the conversation.
+pub struct Side {
+    pub state: State,
+    service: Service,
+    tree: Tree<Id>,
+}
+
 pub struct App {
     pub theme: Theme,
     pub transcript: Transcript<Id>,
     pub stream: Option<Stream>,
+    pub side: Option<Side>,
     draft: String,
     bench: Option<Bench>,
     wanted: Option<Id>,
@@ -131,7 +152,7 @@ impl App {
         };
         let mut stream = None;
         match options.screen {
-            Screen::Answer => {
+            Screen::Answer | Screen::Contexts(_) => {
                 answer(ANSWER);
             }
             Screen::Streaming => {
@@ -164,7 +185,12 @@ impl App {
                 transcript.push(message, REFUSAL);
             }
         }
+        let side = match options.screen {
+            Screen::Contexts(stock) => Some(Side::new(stock)),
+            _ => None,
+        };
         Self {
+            side,
             theme: Theme::new(options.dark),
             transcript,
             stream,
@@ -224,7 +250,10 @@ impl App {
             Id::Nothing => Control::inert("No messages yet", Access::Label),
             Id::Message => Control::new("Message", Role::Area),
             Id::Send => Control::button("Send", Command::Send),
-            Id::Conversation | Id::Link(_) => Control::inert("", Access::Unknown),
+            Id::Side => Control::inert("Contexts", Access::Navigation),
+            Id::Contexts | Id::Row(_) | Id::Conversation | Id::Link(_) => {
+                Control::inert("", Access::Unknown)
+            }
         }
     }
 
@@ -296,6 +325,14 @@ impl native_toolkit::App for App {
         for id in [Id::Title, Id::Smaller, Id::Larger, Id::Dark] {
             page.add(id, self.control(id));
         }
+        if let Some(side) = &self.side
+            && let Some(rows) = Contexts::new(&side.state)
+        {
+            page.open(Id::Side, self.control(Id::Side), Vec::new());
+            side.tree
+                .declare(&mut page, (Id::Contexts, "Contexts"), rows);
+            page.close();
+        }
         page.open(Id::Answer, self.control(Id::Answer), Vec::new());
         self.transcript.declare(&mut page, Command::Conversation);
         if self.transcript.conversation().messages().is_empty() {
@@ -326,6 +363,11 @@ impl native_toolkit::App for App {
                     println!("opened {target}");
                 }
             }
+            Command::Mikoshi(command) => {
+                if let Some(side) = &mut self.side {
+                    side.run(command);
+                }
+            }
             Command::SwitchTheme => {
                 self.theme = Theme {
                     text: self.theme.text,
@@ -341,10 +383,23 @@ impl native_toolkit::App for App {
     }
 
     fn take_focus(&mut self) -> Option<Id> {
-        self.wanted.take()
+        let side = self.side.as_mut();
+        let asked = side.and_then(|side| side.state.take_focus());
+        let row = asked.and_then(|focus| match focus {
+            Focus::Pane(InPane::Row(key)) => Some(Id::Row(key)),
+            // What the rest of the client would show isn't here.
+            _ => None,
+        });
+        row.or_else(|| self.wanted.take())
     }
 
     fn focus_is(&mut self, id: &Id) {
+        if let Some(side) = &mut self.side {
+            side.state.focus_is(match id {
+                Id::Row(key) => Focus::Pane(InPane::Row(*key)),
+                _ => Focus::Elsewhere,
+            });
+        }
         if *id == Id::Message {
             // Text is selected there now, and nowhere else.
             self.transcript.deselect();
@@ -366,7 +421,18 @@ impl native_toolkit::App for App {
                 ..inside
             },
         );
-        let answer = Rect::new(whole.left, header, whole.right, composer);
+        let mut answer = Rect::new(whole.left, header, whole.right, composer);
+        if let Some(side) = &mut self.side {
+            let pane = cut_side(&theme, &mut answer);
+            side.show(ui, &theme, pane);
+            // The line between the two.
+            let line = if pane.top == answer.top {
+                Rect::new(pane.right - 1.0, pane.top, pane.right, pane.bottom)
+            } else {
+                Rect::new(pane.left, pane.bottom - 1.0, pane.right, pane.bottom)
+            };
+            ui.backend.fill(line, 0.0, theme.colors.line);
+        }
         let asked = self.transcript.show(ui, &theme, answer).into_iter();
         let asked = asked.map(Command::Conversation).collect();
         if self.transcript.conversation().messages().is_empty() {
@@ -425,4 +491,61 @@ fn numbered(copy: usize) -> String {
         text = text.replace(word, &format!("{word}{copy} ").replace(" | ", "|"));
     }
     text + "\n\n"
+}
+
+impl Side {
+    fn new(stock: Stock) -> Self {
+        let location = match stock {
+            Stock::Deep => name_of(220).map(Location::Context),
+            _ => None,
+        };
+        let start = Start {
+            location: location.unwrap_or(Location::HOME),
+            ..Start::default()
+        };
+        let mut side = Self {
+            state: State::new(start),
+            service: Service::new(stock),
+            tree: Tree::new("contexts"),
+        };
+        side.settle();
+        side
+    }
+
+    fn settle(&mut self) {
+        let service = &self.service;
+        self.state.settle_with(|request| service.answer(request));
+    }
+
+    fn run(&mut self, command: Asked) {
+        // What can't be run says why where it shows.
+        _ = self.state.run(command);
+        self.settle();
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, pane: Rect) {
+        let Some(rows) = Contexts::new(&self.state) else {
+            return;
+        };
+        self.tree.show(ui, theme, pane, &rows);
+    }
+}
+
+/// Takes the place of the side pane from the conversation's: beside it, or above where there is no room.
+fn cut_side(theme: &Theme, answer: &mut Rect) -> Rect {
+    let whole = *answer;
+    let wide = theme.scaled(300.0);
+    if whole.width() > 2.5 * wide {
+        answer.left += wide;
+        Rect {
+            right: answer.left,
+            ..whole
+        }
+    } else {
+        answer.top += (whole.height() * 0.4).round();
+        Rect {
+            bottom: answer.top,
+            ..whole
+        }
+    }
 }

@@ -13,7 +13,7 @@ pub struct Ui<'a, I> {
     pub backend: &'a mut dyn Backend,
     /// What happened.
     pub input: &'a Input,
-    toolkit: &'a mut Toolkit<I>,
+    pub(crate) toolkit: &'a mut Toolkit<I>,
     clip: Rect,
 }
 
@@ -40,20 +40,27 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
 
     /// Says where a control is drawn, so that a click there is a click on it.
     pub fn place(&mut self, id: &I, rect: Rect) {
-        self.draw(id, rect, None);
+        self.draw(id, rect, None, false);
+    }
+
+    /// Says where a control is drawn whose clicks the component takes itself, since they may begin something
+    /// else, such as a selection.
+    pub fn place_own(&mut self, id: &I, rect: Rect) {
+        self.draw(id, rect, None, true);
     }
 
     /// Says where a part of a control is drawn that does what one of its keys does.
     pub fn place_key(&mut self, id: &I, rect: Rect, key: Key) {
-        self.draw(id, rect, Some(key));
+        self.draw(id, rect, Some(key), false);
     }
 
-    fn draw(&mut self, id: &I, rect: Rect, key: Option<Key>) {
+    fn draw(&mut self, id: &I, rect: Rect, key: Option<Key>, is_left: bool) {
         self.toolkit.drawn.push(Drawn {
             id: id.clone(),
             rect,
             shown: rect.cut(&self.clip),
             key,
+            is_left,
         });
     }
 

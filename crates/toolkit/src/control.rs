@@ -23,7 +23,7 @@ pub struct Control<C> {
 }
 
 /// Where a row stands in its tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Branch {
     /// How deep it is, counted from 1.
     pub level: usize,

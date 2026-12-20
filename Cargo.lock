@@ -2083,9 +2083,12 @@ dependencies = [
 name = "native-demo"
 version = "0.1.0"
 dependencies = [
+ "mikoshi-domain",
+ "mikoshi-state",
  "native-components",
  "native-egui",
  "native-markdown",
+ "native-sdk",
  "native-toolkit",
  "rustix 1.1.6",
 ]

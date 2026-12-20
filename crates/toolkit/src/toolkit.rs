@@ -40,6 +40,8 @@ pub(crate) struct Drawn<I> {
     pub shown: Rect,
     /// The key that a click stands for, where it isn't the control's own click.
     pub key: Option<Key>,
+    /// Whether a click there is the component's to tell from other gestures.
+    pub is_left: bool,
 }
 
 /// What the pointer, or a finger, went down on.
@@ -72,7 +74,7 @@ pub struct Toolkit<I> {
     /// The frame's number, and how often a tool had asked for everything by the last.
     pub(crate) frame: u64,
     listener: Option<u64>,
-    told: HashMap<NodeId, Node>,
+    pub(crate) told: HashMap<NodeId, Node>,
     /// What the frame's components told of themselves.
     pub(crate) nodes: Vec<(NodeId, Node)>,
     pub(crate) lists: HashSet<&'static str>,
@@ -273,7 +275,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// What is drawn at a place, on top.
     fn hit(&self, at: Point) -> Option<&Drawn<I>> {
-        self.drawn.iter().rev().find(|it| it.shown.contains(at))
+        let mut ours = self.drawn.iter().rev().filter(|it| !it.is_left);
+        ours.find(|it| it.shown.contains(at))
     }
 
     /// Whether an accessibility tool is listening, and whether it knows nothing yet.

@@ -6,6 +6,7 @@ use crate::transcript::rows::inset;
 use native_markdown::{At, Command, Grain, Reference, Selection};
 use native_toolkit::{Event, Point, Ui};
 use std::hash::Hash;
+use std::ops::Range;
 
 /// How long after a press, and how near to it, another is one more of the same.
 const AGAIN: (f64, f32) = (0.3, 6.0);
@@ -195,15 +196,21 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         if !view.rect.contains(point) {
             return None;
         }
-        let shown = self.list.shown();
-        let rows = &self.list.rows()[shown];
-        let (first, last) = (rows.first()?.key, rows.last()?.key);
-        let block = |link: &Reference| (link.at.message, link.at.block);
-        let from = self.links.partition_point(|link| block(link) < first);
-        let to = self.links.partition_point(|link| block(link) <= last);
-        (from..to).find(|link| {
+        self.links_shown().find(|link| {
             let rects = self.rects_of(theme, view, &self.links[*link]);
             rects.iter().any(|rect| rect.contains(point))
         })
+    }
+
+    /// The links in the rows in view.
+    pub(super) fn links_shown(&self) -> Range<usize> {
+        let rows = &self.list.rows()[self.list.shown()];
+        let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
+            return 0..0;
+        };
+        let block = |link: &Reference| (link.at.message, link.at.block);
+        let from = self.links.partition_point(|link| block(link) < first.key);
+        let to = self.links.partition_point(|link| block(link) <= last.key);
+        from..to
     }
 }

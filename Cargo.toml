@@ -27,6 +27,7 @@ native-egui = { path = "crates/toolkit-egui" }
 native-router = { path = "crates/router" }
 native-toolkit = { path = "crates/toolkit" }
 accesskit = "0.25.2"
+mikoshi-state = { path = "crates/mikoshi-state" }
 pulldown-cmark = { version = "0.13.6", default-features = false }
 rustix = { version = "1.1.6", features = ["time"] }
 serde = { version = "1.0.230", features = ["derive"] }

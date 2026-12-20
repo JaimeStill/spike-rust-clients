@@ -9,11 +9,18 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+mikoshi-domain.workspace = true
+mikoshi-state.workspace = true
 native-components.workspace = true
 native-egui.workspace = true
 native-markdown.workspace = true
+native-sdk.workspace = true
 native-toolkit.workspace = true
 rustix.workspace = true
+
+[dev-dependencies]
+native-egui = { workspace = true, features = ["testing"] }
+native-toolkit = { workspace = true, features = ["contract"] }
 
 [lints]
 workspace = true

@@ -11,7 +11,7 @@ publish.workspace = true
 
 [features]
 # A window without a screen, for use in tests alone.
-testing = ["dep:egui_kittest"]
+testing = ["dep:egui_kittest", "native-toolkit/contract"]
 
 [dependencies]
 accesskit_winit.workspace = true

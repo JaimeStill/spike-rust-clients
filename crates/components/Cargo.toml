@@ -16,6 +16,7 @@ native-toolkit.workspace = true
 egui.workspace = true
 egui_kittest.workspace = true
 native-egui = { workspace = true, features = ["testing"] }
+native-toolkit = { workspace = true, features = ["contract"] }
 
 [lints]
 workspace = true

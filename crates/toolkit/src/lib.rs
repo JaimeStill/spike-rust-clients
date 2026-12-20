@@ -19,6 +19,8 @@
 mod access;
 mod backend;
 mod budget;
+#[cfg(feature = "contract")]
+pub mod contract;
 mod control;
 mod geometry;
 mod list;
