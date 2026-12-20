@@ -121,6 +121,11 @@ def copy(name, wanted):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    # A freshly installed input method is known to the system only some seconds later.
+    for _ in range(60):
+        if TEST_IME in shell("ime list -a -s"):
+            break
+        time.sleep(1)
     shell(f"ime enable {TEST_IME}")
     note(shell(f"ime set {TEST_IME}"))
     shell(f"am force-stop {APP}")
