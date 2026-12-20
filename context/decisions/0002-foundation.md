@@ -10,6 +10,46 @@ worst. Check 1 passes, and so does check 2 with no tool ([evidence](../foundatio
 limits stay as they were written. The [toolkit layer](../toolkit-layer.md)'s trial, on egui and on our own SDK, decides it. Work that
 names no toolkit goes on.
 
+## Weighed again (proposed, 2026-12-20; under review)
+
+**egui stays, beneath a toolkit layer of our own, and is the only backend that ships.** Components name neither. Where
+this section and the older text below disagree, this section holds.
+
+| Check | Result |
+|---|---|
+| 1. Copied equals highlighted | Passes |
+| 2. At most 4 ms a frame | **Fails as written.** It passes with no accessibility tool. With one, no pinned frame of 20,677 on performance cores passed 4 ms, but 6 of 18,783 unpinned did, 4.47 ms at worst, and 49 of 11,858 on efficiency cores, 6.27 at worst |
+| 3. A whole screen, one press for one command | Passes, on both backends |
+| 4. egui's newest commit | Passes with no line changed, which is weak proof: it is 19 commits after a release |
+| 5 and 6. Android and iOS | Not run yet |
+
+**Why egui, though check 2 fails:**
+
+- The overrun is under 3 ms, in 1 frame of 3,000 as the laptop schedules them. A frame at 60 a second has 16.7.
+- It happens only with an accessibility tool listening. Jaime made accessibility a score and not a gate, and check 2
+  was stricter than that.
+- Neither alternative does better on it. Iced has no accessibility tree at all. Our own toolkit had no such measurement
+  under the same load, and its window and renderer aren't joined to this layer.
+- What made the choice of egui risky was that leaving it meant writing the components again. It no longer does: they ran
+  on a second backend with no change to them.
+
+**The limit from here on,** replacing check 2 for M3. It names the cores, which the first one didn't:
+
+- With no accessibility tool, no frame over 4 ms on performance cores.
+- With one, 95 of 100 frames within 4 ms and none over 8, on performance and efficiency cores alike.
+- Left out and recorded: the frame when a tool connects, and more than 100 rows opening at once.
+
+This loosens a limit after it was missed, which is why it is written here and not changed in place.
+
+**The shape now.** Focus, Tab order, what a press lands on, scrolling, and the accessibility tree are ours, in
+`native-toolkit`. egui lays out and paints text, edits a field, opens the window, and delivers input, inside
+`native-egui` alone. The second backend, `native-own`, has no window. It stays as the test that the interface is honest.
+
+**The toolkit's size:** 2,207 lines without comments and blanks, over a limit of 2,000 that was a guess. From here on a
+part is added only with a second user (C12), and never a widget tree, a layout engine, or a styling system.
+
+## As first settled
+
 Native clients are built on a client SDK of our own, with egui as the toolkit beneath it. Components,
 theme, Markdown, text selection, and the code that carries typing on each platform are ours. Windows,
 drawing, layout, focus, and events are egui's. The full Mikoshi client is built on it, and its riskiest
