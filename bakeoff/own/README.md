@@ -132,14 +132,14 @@ layers that lets its types through.
 | Written once | Lines | | For each component | Lines |
 | --- | --- | --- | --- | --- |
 | `shell` | 337 | | Transcript: blocks, selection, scrolling, links, accessibility | 1,418 |
-| `draw` | 227 | | Field | 436 |
+| `draw` | 238 | | Field | 436 |
 | `text` | 520 | | Stack | 243 |
 | `tree` | 419 | | Button | 188 |
 | `markdown` | 662 | | Label | 104 |
 | `theme`, `kit` | 119 | | Dialog | 90 |
 
-The components' `lib.rs` has 16 more, and the app has 667, of which 63 measure. In all 5,446 lines:
-**4,558 name the framework and 888 don't.** egui's sample has 1,500 and 482, with the tree and the list
+The components' `lib.rs` has 16 more, and the app has 667, of which 63 measure. In all 5,457 lines:
+**4,569 name the framework and 888 don't.** egui's sample has 1,500 and 482, with the tree and the list
 that this one leaves out. Everything here was written because the crates beneath have no
 widgets. masonry's own weren't used, as the test asks.
 
@@ -187,6 +187,31 @@ still say they are enabled.
 - The shell can't be woken from another thread, which streaming from a network needs.
 - Windows aren't suspended and resumed, which phones need.
 - No tree, list that builds only its visible rows, menu, tooltip, image, or animation.
+
+## Windows without a graphics driver
+
+On a Windows machine where wgpu finds no GPU, it takes WARP, Microsoft's software adapter. The copy in
+Windows 10.0.26100, which is Windows 11 24H2 and Server 2025, ends the whole process with 0xc0000005 while
+it compiles one of Vello's compute shaders. No program can catch that. Measured on GitHub's
+`windows-latest`, whose only adapter is WARP 10.0.26100.33648 through DX12:
+
+| What | Result |
+| --- | --- |
+| The drawing tests, at once, on 2 threads, and on 1 | Crashed 59 of 60 times |
+| One test alone | Crashed 3 of 3 |
+| The program itself | Crashed as it opened |
+| The tests with Microsoft's newer WARP 1.0.23 beside them | Passed 10 of 10, in 56 s each |
+| The program with WARP 1.0.23 | Ran, at 18.5 frames a second |
+
+The stack is inside `d3d10warp.dll` alone, from `Task_CompileShader` to `FeCleanup::Pass2`, on a thread of
+its own. Another project [found the same fault](https://github.com/cuelight-org/cuelight/issues/23), and
+that Windows 10's older WARP draws. It isn't [wgpu's crash with several
+devices](https://github.com/gfx-rs/wgpu/issues/11159), since one device is enough.
+
+`draw` now refuses that adapter, so the program ends with a message that names it. **The drawing tests
+therefore skip themselves on `windows-latest`, and nothing draws there in CI.** A real client needs more:
+Vello on the processor when the only adapter is software, or Microsoft's newer WARP shipped beside
+it. Neither is tried on Windows. Drop the refusal once Windows carries the fix.
 
 ## Android and iOS, from source
 
