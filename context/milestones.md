@@ -193,6 +193,11 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   table. Only one touch selection is alive on a screen at a time.
 - A contract rule: a click on a control that then goes away doesn't move a list. `keep_focus` now scrolls only after a
   key; nothing but `touch.rs` guards it.
+- **A control may declare that it settles** (Jaime, 2026-12-20): for a time after it appears or changes what it
+  does, it takes no input, by pointer, key, or accessibility tool alike, as Stop does after it takes Send's place. The
+  toolkit enforces it the same way everywhere, and nothing settles that doesn't declare it. The time is a motion token,
+  `--duration-s`'s 120 ms to start with, which Jaime tunes in M5. The control shows it by fading in, and doesn't look
+  disabled for so short a time. A test covers each kind of input.
 - Answers to save are kept in a dialog, as the web client does, and not as a button each in the toolbar.
 - The demonstration prints a trace of each frame and each command, when asked to by its environment. Checks patched
   that into copies by hand.
