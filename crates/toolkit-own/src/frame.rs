@@ -32,8 +32,6 @@ pub struct Kit {
     pub nodes: Vec<(NodeId, Node)>,
     pub focus: NodeId,
     pub copied: Option<String>,
-    /// Whether another frame was asked for.
-    pub is_awake: bool,
 }
 
 pub struct Frame<'a> {
@@ -145,11 +143,8 @@ impl Backend for Frame<'_> {
         self.kit.copied = Some(text);
     }
 
-    fn wake_after(&mut self, _time: Duration) {
-        self.kit.is_awake = true;
-    }
-
-    // Its window is never closed.
+    // Its window shows a frame whenever a test asks for one, and is never closed.
+    fn wake_after(&mut self, _time: Duration) {}
     fn close(&mut self) {}
 
     fn tell(&mut self, nodes: Vec<(NodeId, Node)>, focus: NodeId) {

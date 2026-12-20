@@ -39,17 +39,6 @@ impl<A: App> Window<A> {
         self.happens(Event::Own(Own::new(Edit::Erase { back, word })));
     }
 
-    /// Whether the last frame asked for another.
-    pub fn is_awake(&self) -> bool {
-        self.kit.is_awake
-    }
-
-    /// Another accessibility tool comes, which knows nothing.
-    pub fn listen_anew(&mut self) {
-        self.heard = Heard::default();
-        self.input.listener = self.input.listener.map(|number| number + 1);
-    }
-
     fn happens(&mut self, event: Event) {
         self.input.events.push(event);
     }
@@ -67,7 +56,6 @@ impl<A: App> Driver<A> for Window<A> {
                 nodes: Vec::new(),
                 focus: ROOT,
                 copied: None,
-                is_awake: false,
             },
             input: Input {
                 size,
@@ -89,7 +77,6 @@ impl<A: App> Driver<A> for Window<A> {
         self.input.wheel = Wheel::default();
         self.kit.fonts.start_frame();
         self.kit.painted.clear();
-        self.kit.is_awake = false;
         let mut frame = Frame {
             clip: Rect::sized(Point::ZERO, input.size.0, input.size.1),
             kit: &mut self.kit,

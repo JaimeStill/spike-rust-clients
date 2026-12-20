@@ -380,8 +380,6 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             },
             part: Access::Section,
             moving: 4,
-            // One of them may hold the link that has the focus, so none is left for later.
-            coming: usize::MAX,
         };
         let (name, names) = (self.name, &self.names);
         let id = |key: &(usize, usize)| node_id(&(name, *key));
