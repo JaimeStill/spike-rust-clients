@@ -34,16 +34,20 @@ pub enum Error {
 }
 
 impl Error {
-    /// Whether the same operation may succeed later with nothing changed.
+    /// Whether the same operation may succeed later as it is. It doesn't say that this one did nothing: a
+    /// command whose answer never came may have happened. [`Operation::is_repeatable`] says whether it
+    /// can be sent again.
+    ///
+    /// [`Operation::is_repeatable`]: crate::operation::Operation::is_repeatable
     pub fn is_transient(&self) -> bool {
         matches!(self, Self::Service(error) if error.is_transient())
     }
 
-    pub(crate) fn status(&self) -> Option<u16> {
-        match self {
-            Self::Service(ServiceError::Refused(problem)) => Some(problem.status),
-            _ => None,
-        }
+    /// Whether the service refused because it doesn't have what the operation names: the context or the
+    /// item itself, or the one it was to go in. A [retry](crate::items::Items::retry) is refused the
+    /// same way when the item has no ingest to retry.
+    pub fn is_gone(&self) -> bool {
+        matches!(self, Self::Service(ServiceError::Refused(problem)) if problem.status == 404)
     }
 
     pub(crate) fn or_conditions(self, given: impl Fn(usize) -> Vec<usize>) -> Self {

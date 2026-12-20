@@ -296,9 +296,12 @@ impl Filter {
         &self.0
     }
 
-    pub(crate) fn stored(json: serde_json::Value) -> Option<Self> {
+    pub(crate) fn stored(json: serde_json::Value, fields: &[Field]) -> Option<Self> {
         let stored: Vec<Stored> = serde_json::from_value(json).ok()?;
-        let conditions: Option<Vec<Condition>> = stored.into_iter().map(Stored::read).collect();
+        let conditions: Option<Vec<Condition>> = stored
+            .into_iter()
+            .map(|stored| stored.read(fields))
+            .collect();
         Self::new(conditions?).ok()
     }
 }
@@ -312,21 +315,18 @@ struct Stored {
 }
 
 impl Stored {
-    fn read(self) -> Option<Condition> {
+    fn read(self, fields: &[Field]) -> Option<Condition> {
+        let field = fields.iter().find(|known| known.name == self.field)?;
         let op = Op::named(&self.op)?;
         let values = match (op.arity(), self.value) {
             (Arity::None, serde_json::Value::Null) => Vec::new(),
-            (Arity::One, value) => vec![scalar(value)?],
-            (Arity::List, serde_json::Value::Array(list)) if !list.is_empty() => {
+            (Arity::List, serde_json::Value::Array(list)) => {
                 list.into_iter().map(scalar).collect::<Option<_>>()?
             }
+            (Arity::One, value) => vec![scalar(value)?],
             _ => return None,
         };
-        Some(Condition {
-            field: self.field,
-            op,
-            values,
-        })
+        Condition::new(field, op, values).ok()
     }
 }
 

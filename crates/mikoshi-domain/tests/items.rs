@@ -3,7 +3,6 @@
 #[cfg(test)]
 mod support;
 
-use std::io::ErrorKind;
 use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
@@ -12,14 +11,16 @@ use mikoshi_domain::contexts::{Contexts, Name};
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId};
-use mikoshi_domain::items::{IngestState, ItemType, Items, Making, Origin, Retried};
+use mikoshi_domain::items::{
+    IngestState, Item, ItemType, Items, Making, Origin, Provenance, Retried,
+};
 use mikoshi_domain::occurrence::SourceKind;
-use mikoshi_domain::paging::PageRequest;
 use native_sdk::client::{Access, Client, Options};
 use native_sdk::error::Error as ServiceError;
+use native_sdk::page::PageRequest;
 use support::{
     DIGEST, PDF, ROOT, Received, SHARE, Service, TOUR, context, context_id, item, page, pdf,
-    problem, read, respond, root, runtime,
+    problem, read, respond, root, runtime, wait_for_close,
 };
 
 fn analysis(origin: &str) -> String {
@@ -37,7 +38,7 @@ fn an_item_is_read_with_its_metadata_and_placements() {
     let found = service
         .wait(Items::new(service.client()).find(pdf()))
         .unwrap();
-    assert_eq!(found.origin, None);
+    assert_eq!(found.origin, Provenance::None);
     let found = found.item;
     assert_eq!((found.id, found.item_type), (pdf(), ItemType::File));
     assert_eq!(
@@ -55,7 +56,7 @@ fn an_item_is_read_with_its_metadata_and_placements() {
     assert_eq!(found.duration, Some(Duration::from_millis(12_500)));
     assert_eq!(found.placements, [context_id(SHARE)]);
     assert_eq!(found.ingest, IngestState::Completed);
-    assert_eq!(service.line(), format!("get /api/items/{PDF}"));
+    assert_eq!(service.line(), format!("GET /api/items/{PDF}"));
 }
 
 #[test]
@@ -65,14 +66,17 @@ fn the_three_lists_are_read_by_page() {
     let first = PageRequest::default();
     let digest: Sha256 = DIGEST.parse().unwrap();
     let all = service.wait(items.all(&first)).unwrap();
-    assert_eq!((all.items[0].id, all.total), (pdf(), Some(1)));
+    assert_eq!(
+        (all.items[0].as_ref().unwrap().id, all.total),
+        (pdf(), Some(1))
+    );
     service.wait(items.of_content(digest, &first)).unwrap();
     service
         .wait(items.covered(ContextId::ROOT, &first))
         .unwrap();
-    assert_eq!(service.line(), "get /api/items");
-    assert_eq!(service.line(), format!("get /api/items?sha256={DIGEST}"));
-    assert_eq!(service.line(), format!("get /api/contexts/{ROOT}/items"));
+    assert_eq!(service.line(), "GET /api/items");
+    assert_eq!(service.line(), format!("GET /api/items?sha256={DIGEST}"));
+    assert_eq!(service.line(), format!("GET /api/contexts/{ROOT}/items"));
 }
 
 #[test]
@@ -83,8 +87,13 @@ fn words_a_newer_service_uses_are_kept_and_the_list_still_shows() {
     let none = item(PDF, "b").replace(r#","ingest":"completed""#, "");
     let service = Service::new([(200, page(&[newer, none, item(PDF, "c")]))]);
     let read = service.wait(Items::new(service.client()).all(&PageRequest::default()));
-    let read = read.unwrap().items;
-    assert_eq!(read[0].item_type, ItemType::Unknown("mail".into()));
+    let read: Vec<Item> = read
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|item| item.unwrap())
+        .collect();
+    assert!(matches!(&read[0].item_type, ItemType::Unknown(word) if word.as_str() == "mail"));
     let paused = &read[0].ingest;
     assert_eq!(paused.as_str(), "paused");
     assert!(!paused.is_ended() && !paused.is_retryable());
@@ -93,18 +102,28 @@ fn words_a_newer_service_uses_are_kept_and_the_list_still_shows() {
 }
 
 #[test]
-fn an_item_that_breaks_a_promise_fails_the_read() {
+fn an_item_that_breaks_a_promise_costs_its_own_row_and_fails_its_own_read() {
     for (right, wrong) in [
         (DIGEST, "A642"),
         (r#""size":745752"#, r#""size":-1"#),
         (r#""duration":null"#, r#""duration":-1.5"#),
         (r#""name":"a","#, ""),
     ] {
-        let service = Service::new([(200, item(PDF, "a").replace(right, wrong))]);
+        let broken = item(PDF, "a").replace(right, wrong);
+        let service = Service::new([
+            (200, broken.clone()),
+            (200, page(&[broken, item(PDF, "b")])),
+        ]);
         let read = service.wait(Items::new(service.client()).find(pdf()));
         assert!(
             matches!(read, Err(Error::Service(ServiceError::Decode { .. }))),
             "{wrong}: {read:?}"
+        );
+        let read = service.wait(Items::new(service.client()).all(&PageRequest::default()));
+        let read = read.unwrap().items;
+        assert!(
+            matches!(&read[..], [Err(broken), Ok(_)] if broken.id == Some(pdf())),
+            "{read:?}"
         );
     }
 }
@@ -132,7 +151,10 @@ fn an_analysis_says_how_it_was_made() {
     let read = || -> Origin {
         let found = service.wait(items.find(pdf())).unwrap();
         assert_eq!(found.item.item_type, ItemType::Analysis);
-        found.origin.unwrap()
+        match found.origin {
+            Provenance::Known(origin) => *origin,
+            other => panic!("{other:?}"),
+        }
     };
     let answer = read();
     assert_eq!((answer.context, &*answer.model), (context_id(SHARE), "m"));
@@ -171,7 +193,29 @@ fn an_analysis_says_how_it_was_made() {
         }
         other => panic!("{other:?}"),
     }
-    assert_eq!(read().making, Making::Unknown);
+    assert_eq!(read().making, Making::Unreadable);
+}
+
+#[test]
+fn an_origin_that_cannot_be_read_leaves_its_item_readable() {
+    let known = analysis(r#""turn_seq":2"#);
+    let service = Service::new([
+        (
+            200,
+            known.replace(r#""model":"m""#, r#""model":{"name":"m"}"#),
+        ),
+        (200, known.replace(r#""chunker":1"#, r#""chunker":"new""#)),
+        (200, item(PDF, "a").replacen('{', r#"{"origin":7,"#, 1)),
+        (200, item(PDF, "a").replacen('{', r#"{"origin":null,"#, 1)),
+    ]);
+    let items = Items::new(service.client());
+    let read = [(); 4].map(|()| service.wait(items.find(pdf())).unwrap());
+    assert!(read.iter().all(|found| found.item.id == pdf()));
+    let [.., nothing] = &read;
+    assert_eq!(nothing.origin, Provenance::None);
+    for found in &read[..3] {
+        assert_eq!(found.origin, Provenance::Unreadable);
+    }
 }
 
 #[test]
@@ -197,7 +241,7 @@ fn a_placement_is_asked_for_made_and_undone() {
         (refused.to_string(), refused.is_transient()),
         (query.into(), false)
     );
-    for verb in ["get", "get", "get", "put", "delete", "put"] {
+    for verb in ["GET", "GET", "GET", "PUT", "DELETE", "PUT"] {
         assert_eq!(
             service.line(),
             format!("{verb} /api/contexts/{SHARE}/items/{PDF}")
@@ -236,10 +280,10 @@ fn an_item_is_deleted_and_an_ingest_retried() {
         retry(),
         Err(Error::Service(ServiceError::Refused(_)))
     ));
-    assert_eq!(service.line(), format!("delete /api/items/{PDF}"));
+    assert_eq!(service.line(), format!("DELETE /api/items/{PDF}"));
     assert_eq!(
         service.line(),
-        format!("post /api/items/{PDF}/ingest/retry")
+        format!("POST /api/items/{PDF}/ingest/retry")
     );
 }
 
@@ -286,38 +330,30 @@ fn an_item_listed_from_below_says_where_it_is() {
 }
 
 #[test]
-fn items_are_read_eight_at_once_in_order_and_one_failure_stays_its_own() {
-    const AT_ONCE: usize = 8;
+fn items_are_read_together_and_given_in_the_order_they_were_asked_for() {
+    const ASKED: usize = 5;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    let service = thread::spawn(move || {
-        let batch = || -> Vec<_> {
-            let connections = listener.incoming().take(AT_ONCE);
-            let connections = connections.map(|stream| stream.unwrap());
-            connections
+    thread::spawn(move || {
+        loop {
+            let mut waiting: Vec<(Received, TcpStream)> = (0..ASKED)
+                .map(|_| listener.accept().unwrap().0)
                 .map(|mut stream| (read(&mut stream).unwrap(), stream))
-                .collect()
-        };
-        let answer = |batch: Vec<(Received, TcpStream)>| {
-            for (request, mut stream) in batch {
-                let id = request.line.trim_start_matches("get /items/");
+                .collect();
+            waiting.sort_by(|(a, _), (b, _)| b.line.cmp(&a.line));
+            for (request, mut stream) in waiting {
+                let id = request.line.strip_prefix("GET /items/").unwrap();
                 let (status, body) = if id.ends_with("03") {
                     problem(404, "gone", "")
                 } else {
-                    (200, item(id, id))
+                    (200, item(id, &id[34..]))
                 };
                 respond(&mut stream, status, &body);
+                wait_for_close(&mut stream);
             }
-        };
-        let first = batch();
-        listener.set_nonblocking(true).unwrap();
-        let ninth = listener.accept().map_err(|error| error.kind());
-        listener.set_nonblocking(false).unwrap();
-        answer(first);
-        answer(batch());
-        matches!(ninth, Err(ErrorKind::WouldBlock))
+        }
     });
-    let ids: Vec<ItemId> = (0..AT_ONCE * 2)
+    let ids: Vec<ItemId> = (0..ASKED)
         .map(|n| format!("{}{n:02}", &PDF[..34]).parse().unwrap())
         .collect();
     let options = Options {
@@ -325,18 +361,25 @@ fn items_are_read_eight_at_once_in_order_and_one_failure_stays_its_own() {
         ..Options::default()
     };
     let items = Items::new(Client::new(&url, Access::ReadOnly, options).unwrap());
-    let found = runtime().block_on(items.find_each(&ids));
-    let read: Vec<Option<ItemId>> = found
-        .iter()
-        .map(|found| found.as_ref().ok().map(|found| found.item.id))
+    let runtime = runtime();
+    let found = runtime.block_on(items.find_each(&ids));
+    let given: Vec<ItemId> = found.iter().map(|(id, _)| *id).collect();
+    assert_eq!(given, ids);
+    for (id, found) in found {
+        match found {
+            Ok(found) => assert_eq!(found.item.id, id),
+            Err(error) => assert!(id == ids[3] && error.is_gone(), "{id}: {error}"),
+        }
+    }
+    let asked = [&ids[..], &ids[..2]].concat();
+    let names: Vec<_> = runtime
+        .block_on(items.names(&asked))
+        .into_iter()
+        .map(|(id, name)| (id, name.ok()))
         .collect();
-    let mut expected: Vec<Option<ItemId>> = ids.into_iter().map(Some).collect();
-    expected[3] = None;
-    assert_eq!(read, expected);
-    assert!(
-        service.join().unwrap(),
-        "a ninth was asked for with eight open"
-    );
+    let expected =
+        ["00", "01", "02", "", "04"].map(|name| (!name.is_empty()).then(|| name.to_owned()));
+    assert_eq!(names, ids.into_iter().zip(expected).collect::<Vec<_>>());
 }
 
 #[allow(
@@ -353,6 +396,7 @@ fn every_operation_is_send(
     fn send(_: impl Send) {}
     send(items.find(id));
     send(items.find_each(&[]));
+    send(items.names(&[]));
     send(items.all(page));
     send(items.of_content(sha, page));
     send(items.covered(at, page));

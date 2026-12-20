@@ -6,11 +6,13 @@ mod support;
 use std::num::NonZeroU16;
 
 use mikoshi_domain::error::Error;
+use mikoshi_domain::id::ContextId;
 use mikoshi_domain::occurrence::SourceKind;
 use mikoshi_domain::search::{Conditions, Query, Reason, Search, Searches, Semantic};
 use native_sdk::error::Error as ServiceError;
 use support::{
-    PDF, ROOT, SHARE, Service, answer, conditions, hit, occurrence, problem, search, snippet,
+    DIGEST, PDF, ROOT, SHARE, Service, answer, conditions, hit, occurrence, problem, search,
+    snippet,
 };
 
 const OTHER: &str = "01a28f0b-4c9b-7a07-a0f3-a64b98984d88";
@@ -33,7 +35,7 @@ fn a_search_is_sent_with_its_conditions_and_size() {
     assert_eq!(
         service.line(),
         format!(
-            "get /api/contexts/{ROOT}/search?q=a%20%26%20b&size=5&created_at%5bge%5d=2026-01-01t00%3a00%3a00z&route%5bin%5d=audio%2cvideo&route%5bin%5d=text&kind%5bnotnull%5d="
+            "GET /api/contexts/{ROOT}/search?q=a%20%26%20b&size=5&created_at%5Bge%5D=2026-01-01T00%3A00%3A00Z&route%5Bin%5D=audio%2Cvideo&route%5Bin%5D=text&kind%5Bnotnull%5D="
         )
     );
 }
@@ -58,24 +60,25 @@ fn a_hit_is_one_match_for_each_item_it_occurs_in() {
         .unwrap();
     let (pdf, other) = (PDF.parse().unwrap(), OTHER.parse().unwrap());
     assert_eq!(answer.semantic, Semantic::Ran);
-    assert_eq!(
-        (answer.hits[0].ranks.lexical, answer.hits[0].ranks.semantic),
-        (None, Some(1))
-    );
-    let source = &answer.hits[0].occurrences[1].source;
-    assert_eq!(source, &SourceKind::Unknown("hologram".into()));
+    let first = answer.hits[0].as_ref().unwrap();
+    assert_eq!((first.ranks.lexical, first.ranks.semantic), (None, Some(1)));
+    let source = &first.occurrences[1].source;
+    assert!(matches!(source, SourceKind::Unknown(word) if word.as_str() == "hologram"));
     assert_eq!(answer.items(), [pdf, other]);
+    let gone = Error::Invalid("gone".into());
+    let names = [(other, Ok("b.pdf".to_owned())), (pdf, Err(gone))];
     let matches: Vec<_> = answer
-        .matches(&search.query)
+        .matches(&search.query, &names)
         .into_iter()
-        .map(|found| (found.item, found.snippet))
+        .map(|found| (found.item, found.name, found.snippet))
         .collect();
+    let named = Some("b.pdf".to_owned());
     assert_eq!(
         matches,
         [
-            (pdf, "first text".into()),
-            (other, "first text".into()),
-            (other, "second".into())
+            (pdf, None, "first text".into()),
+            (other, named.clone(), "first text".into()),
+            (other, named, "second".into())
         ]
     );
 }
@@ -90,14 +93,10 @@ fn a_search_by_words_alone_says_why() {
         ),
         (
             r#"{"ran":false,"reason":"tired"}"#,
-            Reason::Unknown("tired".into()),
+            "tired".to_owned().into(),
             "doesn't know",
         ),
-        (
-            r#"{"ran":false}"#,
-            Reason::Unknown(String::new()),
-            "doesn't know",
-        ),
+        (r#"{"ran":false}"#, String::new().into(), "doesn't know"),
     ] {
         let service = Service::new([(200, answer(&[], sent))]);
         let answer = service.wait(Searches::new(service.client()).run(&search("a", &[])));
@@ -193,6 +192,69 @@ fn a_snippet_never_fails_whatever_the_text_and_query() {
     );
     assert!(snippet(&spaced, "zz").starts_with("ab"));
     assert!(snippet(&format!("{spaced}end"), "END").ends_with("end"));
+}
+
+#[test]
+fn a_snippet_keeps_a_cut_where_the_only_space_ends_the_query() {
+    let query = "q".repeat(160);
+    let text = format!("{}{query} {}", "a".repeat(100), "b".repeat(100));
+    let shown = snippet(&text, &query);
+    assert!(shown.ends_with("b…"), "{shown}");
+}
+
+#[test]
+fn a_search_survives_the_trip_through_its_parameters() {
+    let params = [
+        ("type[eq]", "file"),
+        ("route[in]", "a,b"),
+        ("kind[null]", ""),
+    ];
+    let mut first = search("a & b", &params);
+    first.size = NonZeroU16::new(5);
+    for search in [first, search("é", &[])] {
+        let sent = search.to_params();
+        let read = sent.iter().map(|(name, text)| (&**name, &**text));
+        assert_eq!(Search::from_params(search.context, read), Ok(search));
+    }
+}
+
+#[test]
+fn parameters_that_are_no_search_are_refused() {
+    for params in [
+        &[][..],
+        &[("q", " ")],
+        &[("q", "a"), ("q", "b")],
+        &[("q", "a"), ("size", "0")],
+        &[("q", "a"), ("size", "5"), ("size", "5")],
+        &[("q", "a"), ("colour", "red")],
+        &[("q", "a"), ("type[eq]", "mail")],
+    ] {
+        let read = Search::from_params(ContextId::ROOT, params.iter().copied());
+        assert!(
+            matches!(read, Err(Error::Invalid(_))),
+            "{params:?}: {read:?}"
+        );
+    }
+    let twice = [("route[eq]", "a"), ("q", "a"), ("route[eq]", "b")];
+    match Search::from_params(ContextId::ROOT, twice) {
+        Err(Error::Conditions { refused, .. }) => assert_eq!(refused, [1]),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_hit_that_breaks_a_promise_costs_its_own_row() {
+    let whole = hit("whole", &[occurrence(PDF, "output")]);
+    let broken = whole.replace(r#""score":0.0163,"#, "");
+    let service = Service::new([(200, answer(&[broken, whole], r#"{"ran":true}"#))]);
+    let answer = service.wait(Searches::new(service.client()).run(&search("a", &[])));
+    let answer = answer.unwrap();
+    let digest = DIGEST.parse().unwrap();
+    assert!(
+        matches!(&answer.hits[..], [Err(broken), Ok(_)] if broken.id == Some(digest)),
+        "{answer:?}"
+    );
+    assert_eq!(answer.matches(&Query::new("a").unwrap(), &[]).len(), 1);
 }
 
 #[test]

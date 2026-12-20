@@ -12,6 +12,9 @@ use native_sdk::runtime::Runtime;
 
 const OWN: &str = "127.0.0.1:18080";
 
+/// The name of the record a test makes, which another test running beside it passes over.
+pub const RECORD: &str = "mikoshi-domain-test.json";
+
 pub fn client(access: Access) -> Client {
     Client::new(&format!("http://{OWN}/api"), access, Options::default()).unwrap()
 }
@@ -22,7 +25,7 @@ pub fn create_record(name: &str) -> ItemId {
     let length = body.len();
     let mut stream = TcpStream::connect(OWN).unwrap();
     let request = format!(
-        "POST /api/items HTTP/1.1\r\nhost: {OWN}\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-disposition: attachment; filename=\"mikoshi-domain-test.json\"\r\ncontent-length: {length}\r\n\r\n{body}"
+        "POST /api/items HTTP/1.1\r\nhost: {OWN}\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-disposition: attachment; filename=\"{RECORD}\"\r\ncontent-length: {length}\r\n\r\n{body}"
     );
     stream.write_all(request.as_bytes()).unwrap();
     let mut answer = String::new();

@@ -1,25 +1,26 @@
 //! Items: the files, records, and analyses that contexts hold.
 
-use std::num::NonZeroU32;
+use std::collections::HashSet;
+use std::num::{NonZeroU32, NonZeroUsize};
 use std::time::Duration;
 
-use futures_util::stream::{self, StreamExt};
 use native_sdk::client::Client;
 use native_sdk::error::Error as ServiceError;
-use native_sdk::page::Page;
+use native_sdk::gather::gather;
+use native_sdk::page::{Page, PageRequest};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
 use crate::contexts::Path;
 use crate::digest::Sha256;
+use crate::entry::{Entry, Listed, entries};
 use crate::error::Error;
 use crate::id::{ContextId, DecisionId, ItemId, SessionId};
 use crate::occurrence::Occurrence;
-use crate::paging::{PageRequest, borrowed};
 use crate::time::Timestamp;
 use crate::word::words;
 
-const READS_AT_ONCE: usize = 8;
+const READS_AT_ONCE: NonZeroUsize = NonZeroUsize::new(8).unwrap();
 
 words! {
     /// What made an item.
@@ -52,7 +53,8 @@ words! {
 }
 
 impl IngestState {
-    /// Whether it is over, unless it is retried. A state this client doesn't know isn't known to be.
+    /// Whether it is over, unless it is retried. A state this client doesn't know isn't known to
+    /// be, so it answers no.
     pub fn is_ended(&self) -> bool {
         matches!(
             self,
@@ -60,7 +62,8 @@ impl IngestState {
         )
     }
 
-    /// Whether the service takes a [retry](Items::retry) from it.
+    /// Whether the service takes a [retry](Items::retry) from it. A state this client doesn't know isn't
+    /// known to be retryable, so it answers no.
     pub fn is_retryable(&self) -> bool {
         matches!(self, Self::Incomplete | Self::Failed | Self::Cancelled)
     }
@@ -111,6 +114,10 @@ fn pending() -> IngestState {
     IngestState::Pending
 }
 
+impl Listed for Item {
+    type Id = ItemId;
+}
+
 impl Item {
     /// Where a list of everything `context` covers should say this item is: the first of its
     /// placements among `paths` that lies below `context`. `None` when it is placed in `context`
@@ -122,7 +129,7 @@ impl Item {
         self.placements.iter().find_map(|placement| {
             paths.iter().find(|path| {
                 let end = path.contexts().last();
-                end.is_some_and(|end| end.id == *placement) && path.passes(context)
+                end.is_some_and(|end| end.id() == *placement) && path.passes(context)
             })
         })
     }
@@ -134,9 +141,30 @@ pub struct ItemDetail {
     /// What every list has of it.
     #[serde(flatten)]
     pub item: Item,
-    /// Where an analysis came from.
+    /// Where it came from.
     #[serde(default)]
-    pub origin: Option<Origin>,
+    pub origin: Provenance,
+}
+
+/// What an item's own read says of where the item came from.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(from = "Option<Box<RawValue>>")]
+pub enum Provenance {
+    /// Nothing, as for every item but an analysis.
+    #[default]
+    None,
+    /// An analysis's origin.
+    Known(Box<Origin>),
+    /// Something this client can't read. The item still reads.
+    Unreadable,
+}
+
+impl From<Option<Box<RawValue>>> for Provenance {
+    fn from(json: Option<Box<RawValue>>) -> Self {
+        json.map_or(Self::None, |json| {
+            serde_json::from_str(json.get()).map_or(Self::Unreadable, Self::Known)
+        })
+    }
 }
 
 /// Where an analysis came from. What it names may have been deleted since.
@@ -188,7 +216,7 @@ pub enum Making {
         subagent: Option<Subagent>,
     },
     /// In a way this client can't read.
-    Unknown,
+    Unreadable,
 }
 
 /// The sub-agent an analysis came from.
@@ -278,7 +306,7 @@ impl From<SentOrigin> for Origin {
                 instruction,
                 schema: schema.get().to_owned(),
             },
-            _ => Making::Unknown,
+            _ => Making::Unreadable,
         };
         Self {
             context: sent.context_id,
@@ -323,16 +351,29 @@ impl Items {
         Ok(self.client.get(&["items", &id.to_string()], &[]).await?)
     }
 
-    /// Reads each of `ids`, a few at once, and gives what became of each in their order. One that
-    /// can't be read doesn't stop the others.
-    pub async fn find_each(&self, ids: &[ItemId]) -> Vec<Result<ItemDetail, Error>> {
-        let reads: Vec<_> = ids.iter().map(|&id| self.find(id)).collect();
-        stream::iter(reads).buffered(READS_AT_ONCE).collect().await
+    /// Reads each of `ids`, a few at once, and gives what became of each beside its id, in their order.
+    /// One that can't be read doesn't stop the others.
+    pub async fn find_each(&self, ids: &[ItemId]) -> Vec<(ItemId, Result<ItemDetail, Error>)> {
+        let read = |id| async move { (id, self.find(id).await) };
+        gather(READS_AT_ONCE, ids.iter().copied().map(read).collect()).await
+    }
+
+    /// Reads the names of `ids`, each once, such as for [`Answer::matches`](crate::search::Answer::matches).
+    /// One that can't be read keeps its reason, which may be that the item is
+    /// [gone](Error::is_gone).
+    pub async fn names(&self, ids: &[ItemId]) -> Vec<(ItemId, Result<String, Error>)> {
+        let mut seen = HashSet::new();
+        let ids: Vec<ItemId> = ids.iter().copied().filter(|&id| seen.insert(id)).collect();
+        let found = self.find_each(&ids).await;
+        let named = |(id, found): (ItemId, Result<ItemDetail, Error>)| {
+            (id, found.map(|found| found.item.name))
+        };
+        found.into_iter().map(named).collect()
     }
 
     /// Reads one page of every item, the oldest first.
-    pub async fn all(&self, page: &PageRequest) -> Result<Page<Item>, Error> {
-        self.page(&["items"], page.query()).await
+    pub async fn all(&self, page: &PageRequest) -> Result<Page<Entry<Item, ItemId>>, Error> {
+        Ok(entries(self.client.page(&["items"], &[], page).await?))
     }
 
     /// Reads one page of the items whose content is `sha256`, the oldest first.
@@ -340,10 +381,10 @@ impl Items {
         &self,
         sha256: Sha256,
         page: &PageRequest,
-    ) -> Result<Page<Item>, Error> {
-        let mut query = page.query();
-        query.push(("sha256", sha256.to_string()));
-        self.page(&["items"], query).await
+    ) -> Result<Page<Entry<Item, ItemId>>, Error> {
+        let sha256 = sha256.to_string();
+        let query = [("sha256", sha256.as_str())];
+        Ok(entries(self.client.page(&["items"], &query, page).await?))
     }
 
     /// Reads one page of the items `context` covers, the oldest first: those placed in it or in any
@@ -352,9 +393,9 @@ impl Items {
         &self,
         context: ContextId,
         page: &PageRequest,
-    ) -> Result<Page<Item>, Error> {
+    ) -> Result<Page<Entry<Item, ItemId>>, Error> {
         let path = ["contexts", &context.to_string(), "items"];
-        self.page(&path, page.query()).await
+        Ok(entries(self.client.page(&path, &[], page).await?))
     }
 
     /// Whether `item` is placed in `context` itself. It isn't when either of them doesn't exist.
@@ -363,24 +404,19 @@ impl Items {
         let placement = placement.each_ref().map(String::as_str);
         match self.client.get(&placement, &[]).await.map_err(Error::from) {
             Ok(()) => Ok(true),
-            Err(error) if error.status() == Some(404) => Ok(false),
+            Err(error) if error.is_gone() => Ok(false),
             Err(error) => Err(error),
         }
-    }
-
-    async fn page(
-        &self,
-        path: &[&str],
-        query: Vec<(&'static str, String)>,
-    ) -> Result<Page<Item>, Error> {
-        Ok(self.client.get(path, &borrowed(&query)).await?)
     }
 }
 
 /// Commands, which change what the service holds.
 impl Items {
     /// Places `item` in `context`, which can't be a query context. Once it is there, placing it again
-    /// changes nothing.
+    /// changes nothing, so it is safe to send twice.
+    ///
+    /// Undoing it is a [`withdraw`](Self::withdraw), unless the item was there before, which the
+    /// answer doesn't say. A caller keeps that from before, from the item's placements.
     pub async fn place(&self, item: ItemId, context: ContextId) -> Result<(), Error> {
         let placement = placement(item, context);
         let placement = placement.each_ref().map(String::as_str);
@@ -388,7 +424,10 @@ impl Items {
     }
 
     /// Takes `item` out of `context`, and leaves the item itself. When it isn't there, nothing
-    /// changes.
+    /// changes, so it is safe to send twice.
+    ///
+    /// Undoing it is a [`place`](Self::place), if the item was there before, which the answer doesn't
+    /// say. It then comes last among the item's placements.
     pub async fn withdraw(&self, item: ItemId, context: ContextId) -> Result<(), Error> {
         let placement = placement(item, context);
         let placement = placement.each_ref().map(String::as_str);
@@ -396,6 +435,9 @@ impl Items {
     }
 
     /// Deletes an item, and takes it out of every context.
+    ///
+    /// It can't be undone. It is safe to send twice: the second is refused as
+    /// [gone](Error::is_gone).
     pub async fn delete(&self, id: ItemId) -> Result<(), Error> {
         let id = id.to_string();
         Ok(self.client.delete(&["items", &id], &[]).await?)
@@ -403,6 +445,9 @@ impl Items {
 
     /// Starts the ingest of an item's content again. [`Error::NotRetryable`] names the state of one
     /// that can't be, as [`IngestState::is_retryable`] says.
+    ///
+    /// It isn't safe to send twice. When the first did happen, the second is refused, or starts the
+    /// ingest once more if it has failed again.
     pub async fn retry(&self, id: ItemId) -> Result<Retried, Error> {
         let path = ["items", &id.to_string(), "ingest", "retry"];
         let retried = self.client.post(&path, &()).await;

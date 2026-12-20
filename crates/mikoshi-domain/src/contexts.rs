@@ -1,18 +1,18 @@
 //! The tree of contexts, which groups what Mikoshi holds.
 
 use std::fmt;
-use std::num::NonZeroU16;
 
 use native_sdk::client::Client;
 use native_sdk::error::Error as ServiceError;
-use native_sdk::page::{Page, Pages};
+use native_sdk::page::{Page, PageRequest};
 use serde::{Deserialize, Serialize};
 
+use crate::entry::{Entry, Listed, entries};
 use crate::error::Error;
 use crate::filter::{Field, FieldKind, Filter, Op};
 use crate::id::ContextId;
-use crate::paging::{PageRequest, borrowed};
 use crate::time::Timestamp;
+use crate::word::UnknownWord;
 
 /// The fields a query context's filter may name.
 pub const FILTER_FIELDS: &[Field] = &[
@@ -81,7 +81,11 @@ impl fmt::Display for Name {
 /// One context of the tree.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(try_from = "Sent")]
-pub struct Context {
+pub struct Context(ContextParts);
+
+/// What a [`Context`] is made of, before it is known to fit together.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContextParts {
     /// Its id.
     pub id: ContextId,
     /// The context it is in, or `None` for the root alone.
@@ -94,16 +98,59 @@ pub struct Context {
     pub created: Timestamp,
 }
 
+impl Context {
+    /// Makes a context, unless it has no parent and isn't the root, or is the root and has one.
+    pub fn new(parts: ContextParts) -> Result<Self, Error> {
+        if parts.parent.is_none() != (parts.id == ContextId::ROOT) {
+            return Err(Error::Invalid(format!(
+                "the root alone has no parent, and {} breaks that",
+                parts.id
+            )));
+        }
+        Ok(Self(parts))
+    }
+
+    /// Its id.
+    pub fn id(&self) -> ContextId {
+        self.0.id
+    }
+
+    /// The context it is in, or `None` for the root.
+    pub fn parent(&self) -> Option<ContextId> {
+        self.0.parent
+    }
+
+    /// Its name, which no other context in its parent has.
+    pub fn name(&self) -> &Name {
+        &self.0.name
+    }
+
+    /// What decides which items it holds.
+    pub fn contents(&self) -> &Contents {
+        &self.0.contents
+    }
+
+    /// When it was made.
+    pub fn created(&self) -> Timestamp {
+        self.0.created
+    }
+}
+
+impl Listed for Context {
+    type Id = ContextId;
+}
+
 /// What decides which items a context holds, fixed when it is made.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Contents {
     /// Items are placed in it, and it may hold other contexts.
     Explicit,
     /// Its filter selects them from every item there is, and it holds no contexts. The filter is
-    /// `None` when it is in a form this client can't read.
+    /// `None` when this client can't read one of its conditions, or couldn't make it: one on another
+    /// field, or a list entry with a comma in it.
     Query(Option<Filter>),
     /// A kind this client doesn't know, as the service named it.
-    Unknown(String),
+    Unknown(UnknownWord),
 }
 
 #[derive(Deserialize)]
@@ -118,20 +165,17 @@ struct Sent {
 }
 
 impl TryFrom<Sent> for Context {
-    type Error = String;
+    type Error = Error;
 
-    fn try_from(sent: Sent) -> Result<Self, String> {
-        if sent.parent_id.is_none() != (sent.id == ContextId::ROOT) {
-            return Err(format!("only the root has no parent, not {}", sent.id));
-        }
-        Ok(Self {
+    fn try_from(sent: Sent) -> Result<Self, Error> {
+        Self::new(ContextParts {
             id: sent.id,
             parent: sent.parent_id,
             name: sent.name,
             contents: match sent.kind.as_str() {
                 "explicit" => Contents::Explicit,
-                "query" => Contents::Query(Filter::stored(sent.filter)),
-                _ => Contents::Unknown(sent.kind),
+                "query" => Contents::Query(Filter::stored(sent.filter, FILTER_FIELDS)),
+                _ => Contents::Unknown(UnknownWord::new(sent.kind)),
             },
             created: sent.created_at,
         })
@@ -151,12 +195,12 @@ impl Path {
 
     /// Whether the way goes through the context `id`, or ends there.
     pub fn passes(&self, id: ContextId) -> bool {
-        self.0.iter().any(|context| context.id == id)
+        self.0.iter().any(|context| context.id() == id)
     }
 
     /// The names on the way below the root, so the root's own path has none.
     pub fn names(&self) -> impl Iterator<Item = &Name> {
-        self.0.iter().skip(1).map(|context| &context.name)
+        self.0.iter().skip(1).map(Context::name)
     }
 }
 
@@ -166,9 +210,9 @@ impl TryFrom<Vec<Context>> for Path {
     fn try_from(contexts: Vec<Context>) -> Result<Self, &'static str> {
         let linked = contexts
             .windows(2)
-            .all(|pair| matches!(pair, [above, below] if below.parent == Some(above.id)));
+            .all(|pair| matches!(pair, [above, below] if below.parent() == Some(above.id())));
         match contexts.first() {
-            Some(root) if root.id == ContextId::ROOT && linked => Ok(Self(contexts)),
+            Some(root) if root.id() == ContextId::ROOT && linked => Ok(Self(contexts)),
             _ => Err("a path goes from the root down, each context in the one before it"),
         }
     }
@@ -222,32 +266,25 @@ impl Contexts {
     }
 
     /// Reads one page of the contexts directly in `parent`, by name.
+    ///
+    /// A caller that gathers them all reads on with [`PageRequest::following`], and has to bound how
+    /// many it takes: nothing limits how many there are.
     pub async fn children(
         &self,
         parent: ContextId,
         page: &PageRequest,
-    ) -> Result<Page<Context>, Error> {
+    ) -> Result<Page<Entry<Context, ContextId>>, Error> {
         let parent = parent.to_string();
         let path = ["contexts", &parent, "children"];
-        Ok(self.client.get(&path, &borrowed(&page.query())).await?)
-    }
-
-    /// Reads the contexts directly in `parent` a page at a time, for a caller that reads on until it
-    /// finds one, or reads them all.
-    pub fn children_pages(&self, parent: ContextId, size: Option<NonZeroU16>) -> Pages<Context> {
-        let parent = parent.to_string();
-        let first = PageRequest {
-            size,
-            ..PageRequest::default()
-        };
-        let path = ["contexts", &parent, "children"];
-        self.client.pages(&path, &borrowed(&first.query()))
+        Ok(entries(self.client.page(&path, &[], page).await?))
     }
 }
 
 /// Commands, which change what the service holds.
 impl Contexts {
     /// Makes a context. [`Error::Conditions`] says which of a filter's conditions the service refuses.
+    ///
+    /// It isn't safe to send twice. When the first did happen, the second is refused for its name.
     pub async fn create(&self, new: &NewContext) -> Result<Context, Error> {
         #[derive(Serialize)]
         struct Body<'a> {
@@ -275,6 +312,9 @@ impl Contexts {
     }
 
     /// Renames a context.
+    ///
+    /// It is safe to send twice. Undoing it needs the name the context had, which the answer doesn't
+    /// give, so a caller keeps it from before.
     pub async fn rename(&self, id: ContextId, name: &Name) -> Result<Context, Error> {
         #[derive(Serialize)]
         struct Body<'a> {
@@ -285,6 +325,9 @@ impl Contexts {
     }
 
     /// Moves a context, and everything below it, into another.
+    ///
+    /// It is safe to send twice. Undoing it needs the parent the context had, and its name if it took
+    /// another, which the answer doesn't give, so a caller keeps them from before.
     pub async fn relocate(&self, id: ContextId, to: &Move) -> Result<Context, Error> {
         #[derive(Serialize)]
         struct Body<'a> {
@@ -301,6 +344,11 @@ impl Contexts {
 
     /// Deletes a context and the `descendants` contexts below it. When it has another number of them,
     /// nothing is deleted and [`Error::Unconfirmed`] names it, so a person can be asked first.
+    /// With 0 it deletes a context that has none below it at once, so whoever needs a person's word for
+    /// that asks before it.
+    ///
+    /// It can't be undone. It is safe to send twice: the second is refused as
+    /// [gone](Error::is_gone).
     pub async fn delete(&self, id: ContextId, descendants: u64) -> Result<(), Error> {
         let (id, confirm) = (id.to_string(), descendants.to_string());
         let path = ["contexts", &id];

@@ -6,14 +6,14 @@ mod support;
 use std::num::{NonZeroU16, NonZeroU64};
 
 use mikoshi_domain::contexts::{
-    Contents, Context, Contexts, FILTER_FIELDS, Move, Name, NewContext,
+    Contents, Context, ContextParts, Contexts, FILTER_FIELDS, Move, Name, NewContext,
 };
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::{Filter, Op, Value};
 use mikoshi_domain::id::ContextId;
-use mikoshi_domain::paging::{At, PageRequest};
 use native_sdk::client::{Access, Options};
 use native_sdk::error::Error as ServiceError;
+use native_sdk::page::{At, PageRequest};
 use support::{
     ROOT, SHARE, Service, TOUR, condition, context, context_id, name, page, problem, root,
 };
@@ -34,15 +34,15 @@ fn the_root_is_the_one_context_with_no_parent() {
     ]);
     let contexts = Contexts::new(service.client());
     let found = service.wait(contexts.find(ContextId::ROOT)).unwrap();
-    assert_eq!((found.id, found.parent), (ContextId::ROOT, None));
-    assert_eq!(found.name.as_str(), "root");
-    assert_eq!(found.contents, Contents::Explicit);
-    assert_eq!(found.created.to_string(), "2026-12-19T16:03:28.196709Z");
-    assert_eq!(service.line(), format!("get /api/contexts/{ROOT}"));
+    assert_eq!((found.id(), found.parent()), (ContextId::ROOT, None));
+    assert_eq!(found.name().as_str(), "root");
+    assert_eq!(found.contents(), &Contents::Explicit);
+    assert_eq!(found.created().to_string(), "2026-12-19T16:03:28.196709Z");
+    assert_eq!(service.line(), format!("GET /api/contexts/{ROOT}"));
     for _ in 0..2 {
         let found = service.wait(contexts.find(ContextId::ROOT));
         assert!(
-            matches!(&found, Err(Error::Service(ServiceError::Decode { detail, .. })) if detail.contains("only the root")),
+            matches!(&found, Err(Error::Service(ServiceError::Decode { detail, .. })) if detail.contains("the root alone")),
             "{found:?}"
         );
     }
@@ -74,35 +74,16 @@ fn children_are_read_a_page_at_a_time() {
         let read = service
             .wait(contexts.children(ContextId::ROOT, &request))
             .unwrap();
-        assert_eq!(read.items[0].parent, Some(ContextId::ROOT));
+        assert_eq!(
+            read.items[0].as_ref().unwrap().parent(),
+            Some(ContextId::ROOT)
+        );
         assert_eq!(read.total, Some(1));
         assert_eq!(
             service.line(),
-            format!("get /api/contexts/{ROOT}/children{sent}")
+            format!("GET /api/contexts/{ROOT}/children{sent}")
         );
     }
-}
-
-#[test]
-fn every_child_can_be_read_by_following_the_pages() {
-    let more = page(&[context(SHARE, ROOT, "share")])
-        .replace(r#""more":false"#, r#""more":true,"next":"c""#);
-    let service = Service::new([(200, more), (200, page(&[context(TOUR, ROOT, "tour")]))]);
-    let mut pages =
-        Contexts::new(service.client()).children_pages(ContextId::ROOT, NonZeroU16::new(1));
-    let mut names = Vec::new();
-    while let Some(page) = service.wait(pages.next()).unwrap() {
-        names.extend(page.items.into_iter().map(|child| child.name.to_string()));
-    }
-    assert_eq!(names, ["share", "tour"]);
-    assert_eq!(
-        service.line(),
-        format!("get /api/contexts/{ROOT}/children?size=1")
-    );
-    assert_eq!(
-        service.line(),
-        format!("get /api/contexts/{ROOT}/children?size=1&cursor=c")
-    );
 }
 
 #[test]
@@ -118,6 +99,16 @@ fn what_a_newer_service_adds_does_not_hide_the_rest_of_the_list() {
             r#"[{"field":"route","op":"eq","value":{"any":1}}]"#,
         ),
         query_context("query", r#"{"any":[]}"#),
+        query_context("query", r#"[{"field":"volume","op":"eq","value":1}]"#),
+        query_context(
+            "query",
+            r#"[{"field":"duration","op":"eq","value":"long"}]"#,
+        ),
+        query_context("query", r#"[{"field":"route","op":"in","value":["a,b"]}]"#),
+        query_context(
+            "query",
+            r#"[{"field":"route","op":"in","value":["a"]},{"field":"kind","op":"null","value":"a"}]"#,
+        ),
         query_context(
             "query",
             r#"[{"field":"route","op":"matches","value":"a.*"}]"#,
@@ -135,22 +126,19 @@ fn what_a_newer_service_adds_does_not_hide_the_rest_of_the_list() {
         .unwrap()
         .items
         .into_iter()
-        .map(|c| c.contents)
+        .map(|c| c.unwrap().contents().clone())
         .collect();
     let [
         mirror,
-        operator,
-        value,
-        shape,
-        word,
+        unreadable @ ..,
         Contents::Query(Some(filter)),
         plain,
     ] = &read[..]
     else {
         panic!("{read:?}");
     };
-    assert_eq!(mirror, &Contents::Unknown("mirror".into()));
-    assert_eq!([operator, value, shape, word], [&Contents::Query(None); 4]);
+    assert!(matches!(mirror, Contents::Unknown(word) if word.as_str() == "mirror"));
+    assert_eq!(unreadable, vec![Contents::Query(None); 8]);
     assert_eq!(plain, &Contents::Explicit);
     let text = |text: &str| Value::Text(text.into());
     let conditions: Vec<_> = filter
@@ -169,28 +157,100 @@ fn what_a_newer_service_adds_does_not_hide_the_rest_of_the_list() {
 }
 
 #[test]
-fn a_broken_promise_fails_the_read_and_says_which() {
-    for (broken, reason) in [
-        (context("7", ROOT, "a"), "UUID"),
-        (context(SHARE, ROOT, ""), "needs a name"),
+fn a_child_that_breaks_a_promise_costs_its_own_row_and_says_why() {
+    let share = Some(context_id(SHARE));
+    for (broken, id, reason) in [
+        (context("7", ROOT, "a"), None, "UUID"),
+        ("7".to_owned(), None, "invalid type"),
+        (context(SHARE, ROOT, ""), share, "needs a name"),
+        (context(SHARE, "", "a"), share, "UUID"),
+        (root().replace(ROOT, SHARE), share, "the root alone"),
         (
             context(SHARE, ROOT, "a").replace("2026-12-19T", "soon"),
+            share,
             "isn't a time",
         ),
         (
             context(SHARE, ROOT, "a").replace(r#""kind":"explicit","#, ""),
+            share,
             "missing field `kind`",
         ),
     ] {
-        let service = Service::new([(200, page(&[context(TOUR, ROOT, "tour"), broken]))]);
+        let tour = context(TOUR, ROOT, "tour");
+        let more = page(&[tour.clone(), broken.clone(), tour])
+            .replace(r#""more":false"#, r#""more":true,"next":"c""#);
+        let service = Service::new([(200, more), (200, broken)]);
         let contexts = Contexts::new(service.client());
-        match service.wait(contexts.children(ContextId::ROOT, &PageRequest::default())) {
-            Err(Error::Service(ServiceError::Decode { detail, .. })) => {
-                assert!(detail.contains(reason), "{detail}");
-            }
-            other => panic!("{other:?}"),
-        }
+        let first = PageRequest::default();
+        let read = service
+            .wait(contexts.children(ContextId::ROOT, &first))
+            .unwrap();
+        assert!(first.following(&read).unwrap().is_some());
+        let [Ok(_), Err(unreadable), Ok(_)] = &read.items[..] else {
+            panic!("{read:?}");
+        };
+        assert_eq!(unreadable.id, id);
+        assert!(unreadable.reason.contains(reason), "{unreadable}");
+        let alone = service.wait(contexts.find(context_id(SHARE)));
+        assert!(
+            matches!(alone, Err(Error::Service(ServiceError::Decode { .. }))),
+            "{alone:?}"
+        );
     }
+}
+
+#[test]
+fn a_list_whose_envelope_is_broken_fails_whole() {
+    let tour = context(TOUR, ROOT, "tour");
+    for (right, wrong) in [
+        (r#""more":false"#, r#""more":7"#),
+        (r#""items":["#, r#""items":7,"x":["#),
+    ] {
+        let service =
+            Service::new([(200, page(std::slice::from_ref(&tour)).replace(right, wrong))]);
+        let contexts = Contexts::new(service.client());
+        let read = service.wait(contexts.children(ContextId::ROOT, &PageRequest::default()));
+        assert!(
+            matches!(read, Err(Error::Service(ServiceError::Decode { .. }))),
+            "{read:?}"
+        );
+    }
+}
+
+#[test]
+fn a_context_is_only_made_whole() {
+    let made = |id: &str, parent: Option<&str>| {
+        Context::new(ContextParts {
+            id: context_id(id),
+            parent: parent.map(context_id),
+            name: name("a"),
+            contents: Contents::Explicit,
+            created: "2026-12-19T16:03:28Z".parse().unwrap(),
+        })
+    };
+    assert!(made(ROOT, None).is_ok() && made(SHARE, Some(ROOT)).is_ok());
+    for broken in [made(ROOT, Some(SHARE)), made(SHARE, None)] {
+        assert!(matches!(broken, Err(Error::Invalid(_))), "{broken:?}");
+    }
+}
+
+#[test]
+fn what_is_gone_is_told_from_other_refusals() {
+    let service = Service::new([
+        problem(404, "", ""),
+        problem(409, "a sibling context already has that name", ""),
+        problem(503, "", ""),
+    ]);
+    let contexts = Contexts::new(service.client());
+    let refused = || {
+        service
+            .wait(contexts.rename(context_id(SHARE), &name("b")))
+            .unwrap_err()
+    };
+    let told = [(); 3]
+        .map(|()| refused())
+        .map(|error| (error.is_gone(), error.is_transient()));
+    assert_eq!(told, [(true, false), (false, false), (false, true)]);
 }
 
 #[test]
@@ -222,7 +282,7 @@ fn a_path_goes_from_the_root_down() {
             "{broken:?}"
         );
     }
-    assert_eq!(service.line(), format!("get /api/contexts/{TOUR}/path"));
+    assert_eq!(service.line(), format!("GET /api/contexts/{TOUR}/path"));
 }
 
 #[test]
@@ -235,9 +295,9 @@ fn a_filter_is_what_makes_a_query_context() {
         filter: None,
     };
     let made: Context = service.wait(contexts.create(&explicit)).unwrap();
-    assert_eq!(made.id, context_id(SHARE));
+    assert_eq!(made.id(), context_id(SHARE));
     let request = service.received();
-    assert_eq!(request.line, "post /api/contexts");
+    assert_eq!(request.line, "POST /api/contexts");
     assert_eq!(
         request.body,
         format!(r#"{{"parent_id":"{ROOT}","name":"a","kind":"explicit","filter":null}}"#)
@@ -294,11 +354,11 @@ fn a_rename_and_a_move_answer_with_the_context_as_it_is_now() {
     let contexts = Contexts::new(service.client());
     let share = context_id(SHARE);
     let renamed = service.wait(contexts.rename(share, &name("b"))).unwrap();
-    assert_eq!(renamed.name, name("b"));
+    assert_eq!(renamed.name(), &name("b"));
     let request = service.received();
     assert_eq!(
         (&*request.line, &*request.body),
-        (&*format!("put /api/contexts/{SHARE}"), r#"{"name":"b"}"#)
+        (&*format!("PUT /api/contexts/{SHARE}"), r#"{"name":"b"}"#)
     );
     for (new_name, sent) in [(None, "null"), (Some(name("b")), r#""b""#)] {
         let to = Move {
@@ -306,9 +366,9 @@ fn a_rename_and_a_move_answer_with_the_context_as_it_is_now() {
             name: new_name,
         };
         let moved = service.wait(contexts.relocate(share, &to)).unwrap();
-        assert_eq!(moved.parent, Some(context_id(TOUR)));
+        assert_eq!(moved.parent(), Some(context_id(TOUR)));
         let request = service.received();
-        assert_eq!(request.line, format!("post /api/contexts/{SHARE}/move"));
+        assert_eq!(request.line, format!("POST /api/contexts/{SHARE}/move"));
         assert_eq!(
             request.body,
             format!(r#"{{"parent_id":"{TOUR}","name":{sent}}}"#)
@@ -334,7 +394,7 @@ fn a_delete_asks_again_when_the_count_is_another() {
         .unwrap_err();
     assert_eq!(fixed.to_string(), "the root context is fixed");
     for sent in [format!("{SHARE}?confirm=0"), format!("{SHARE}?confirm=3")] {
-        assert_eq!(service.line(), format!("delete /api/contexts/{sent}"));
+        assert_eq!(service.line(), format!("DELETE /api/contexts/{sent}"));
     }
 }
 

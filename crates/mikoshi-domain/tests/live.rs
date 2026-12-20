@@ -16,11 +16,11 @@ use mikoshi_domain::contexts::{Contents, Contexts, FILTER_FIELDS, Move, NewConte
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::{FieldKind, Filter};
 use mikoshi_domain::id::{ContextId, ItemId};
-use mikoshi_domain::items::{IngestState, ItemType, Items};
-use mikoshi_domain::paging::{At, PageRequest};
+use mikoshi_domain::items::{IngestState, Item, ItemType, Items};
 use mikoshi_domain::search::{SEARCH_FIELDS, Searches};
 use native_sdk::client::Access;
-use support::live::{Cleanup, client, create_record};
+use native_sdk::page::{At, PageRequest};
+use support::live::{Cleanup, RECORD, client, create_record};
 use support::{condition, name, runtime, search};
 
 fn sized(at: At, size: u16) -> PageRequest {
@@ -37,24 +37,29 @@ fn every_query_reads_the_demo_tree() {
     let searches = Searches::new(client);
     runtime().block_on(async {
         let root = contexts.find(ContextId::ROOT).await.unwrap();
-        assert_eq!((root.parent, root.contents), (None, Contents::Explicit));
+        assert_eq!(
+            (root.parent(), root.contents()),
+            (None, &Contents::Explicit)
+        );
 
         let mut waiting = vec![ContextId::ROOT];
         let (mut seen, mut filtered) = (0, 0);
         while let Some(parent) = waiting.pop() {
-            let mut pages = contexts.children_pages(parent, NonZeroU16::new(2));
-            while let Some(page) = pages.next().await.unwrap() {
-                for child in page.items {
-                    assert_eq!(child.parent, Some(parent));
-                    let path = contexts.path(child.id).await.unwrap();
+            let mut next = Some(sized(At::First, 2));
+            while let Some(request) = next {
+                let page = contexts.children(parent, &request).await.unwrap();
+                next = request.following(&page).unwrap();
+                for child in page.items.into_iter().map(Result::unwrap) {
+                    assert_eq!(child.parent(), Some(parent));
+                    let path = contexts.path(child.id()).await.unwrap();
                     assert!(path.passes(parent));
-                    filtered += usize::from(matches!(child.contents, Contents::Query(Some(_))));
+                    filtered += usize::from(matches!(child.contents(), Contents::Query(Some(_))));
                     assert!(!matches!(
-                        child.contents,
+                        child.contents(),
                         Contents::Query(None) | Contents::Unknown(_)
                     ));
                     seen += 1;
-                    waiting.push(child.id);
+                    waiting.push(child.id());
                 }
             }
         }
@@ -73,26 +78,35 @@ fn every_query_reads_the_demo_tree() {
             .await
             .unwrap();
         println!("{} of {:?} items", covered.items.len(), covered.total);
-        for item in &covered.items {
+        let covered_items: Vec<Item> = covered
+            .items
+            .into_iter()
+            .map(Result::unwrap)
+            .filter(|item| item.name != RECORD)
+            .collect();
+        for item in &covered_items {
             assert!(!matches!(item.item_type, ItemType::Unknown(_)));
             assert!(!matches!(item.ingest, IngestState::Unknown(_)));
         }
-        let some = &covered.items[0];
+        let some = &covered_items[0];
         let same = items
             .of_content(some.sha256, &PageRequest::default())
             .await
             .unwrap();
-        assert!(same.items.contains(some));
+        assert!(same.items.contains(&Ok(some.clone())));
         assert!(items.is_placed(some.id, some.placements[0]).await.unwrap());
         assert!(!items.is_placed(some.id, ContextId::ROOT).await.unwrap());
-        let ids: Vec<ItemId> = covered.items.iter().map(|item| item.id).collect();
-        for (found, listed) in items.find_each(&ids).await.iter().zip(&covered.items) {
-            assert_eq!(&found.as_ref().unwrap().item, listed);
+        let ids: Vec<ItemId> = covered_items.iter().map(|item| item.id).collect();
+        for ((id, found), listed) in items.find_each(&ids).await.iter().zip(&covered_items) {
+            assert_eq!((id, &found.as_ref().unwrap().item), (&listed.id, listed));
         }
 
         let answer = searches.run(&search("harbor", &[])).await.unwrap();
         println!("{} hits, {:?}", answer.hits.len(), answer.semantic);
-        assert!(!answer.matches(&search("harbor", &[]).query).is_empty());
+        let names = items.names(&answer.items()).await;
+        let query = search("harbor", &[]).query;
+        let matches = answer.matches(&query, &names);
+        assert!(!matches.is_empty() && matches.iter().all(|found| found.name.is_some()));
     });
 }
 
@@ -138,9 +152,9 @@ fn every_command_works_on_what_the_test_makes() {
             .create(&make(ContextId::ROOT, &own, None))
             .await
             .unwrap();
-        cleanup.context(top.id);
-        let a = contexts.create(&make(top.id, "a", None)).await.unwrap();
-        let b = contexts.create(&make(top.id, "b/é", None)).await.unwrap();
+        cleanup.context(top.id());
+        let a = contexts.create(&make(top.id(), "a", None)).await.unwrap();
+        let b = contexts.create(&make(top.id(), "b/é", None)).await.unwrap();
 
         let filter = |params: &[(&str, &str)]| {
             let conditions = params
@@ -154,17 +168,20 @@ fn every_command_works_on_what_the_test_makes() {
             .map(|(field, op)| (format!("{field}[{op}]"), "12.5"))
             .collect();
         let every: Vec<(&str, &str)> = every.iter().map(|(p, text)| (&**p, *text)).collect();
-        let query = make(a.id, "q", filter(&every));
+        let query = make(a.id(), "q", filter(&every));
         let query = contexts.create(&query).await.unwrap();
-        assert_eq!(query.contents, Contents::Query(filter(&every)));
+        assert_eq!(query.contents(), &Contents::Query(filter(&every)));
 
-        let taken = contexts.create(&make(top.id, "a", None)).await.unwrap_err();
+        let taken = contexts
+            .create(&make(top.id(), "a", None))
+            .await
+            .unwrap_err();
         assert!(
             taken.to_string().contains("already has that name"),
             "{taken}"
         );
         let leaf = contexts
-            .create(&make(query.id, "c", None))
+            .create(&make(query.id(), "c", None))
             .await
             .unwrap_err();
         assert!(leaf.to_string().contains("leaf"), "{leaf}");
@@ -174,7 +191,7 @@ fn every_command_works_on_what_the_test_makes() {
             condition(SEARCH_FIELDS, "type[eq]", "file"),
         ];
         let misplaced = Some(Filter::new(misplaced.to_vec()).unwrap());
-        match contexts.create(&make(top.id, "d", misplaced)).await {
+        match contexts.create(&make(top.id(), "d", misplaced)).await {
             Err(Error::Conditions { refused, .. }) => assert_eq!(refused, [1]),
             other => panic!("{other:?}"),
         }
@@ -185,45 +202,50 @@ fn every_command_works_on_what_the_test_makes() {
             other => panic!("{other:?}"),
         }
 
-        let renamed = contexts.rename(b.id, &name("b")).await.unwrap();
-        assert_eq!(renamed.name, name("b"));
+        contexts.rename(b.id(), &name("b")).await.unwrap();
+        let renamed = contexts.rename(b.id(), &name("b")).await.unwrap();
+        assert_eq!(renamed.name(), &name("b"));
         let to = Move {
-            parent: b.id,
+            parent: b.id(),
             name: Some(name("a2")),
         };
-        let moved = contexts.relocate(a.id, &to).await.unwrap();
-        assert_eq!((moved.parent, moved.name), (Some(b.id), name("a2")));
+        contexts.relocate(a.id(), &to).await.unwrap();
+        let moved = contexts.relocate(a.id(), &to).await.unwrap();
+        assert_eq!((moved.parent(), moved.name()), (Some(b.id()), &name("a2")));
         let back = Move {
-            parent: a.id,
+            parent: a.id(),
             name: None,
         };
-        let cycle = contexts.relocate(b.id, &back).await.unwrap_err();
+        let cycle = contexts.relocate(b.id(), &back).await.unwrap_err();
         assert!(cycle.to_string().contains("own subtree"), "{cycle}");
 
         let item = create_record(&own);
         cleanup.item(item);
-        items.place(item, a.id).await.unwrap();
-        items.place(item, a.id).await.unwrap();
-        assert!(items.is_placed(item, a.id).await.unwrap());
+        items.place(item, a.id()).await.unwrap();
+        items.place(item, a.id()).await.unwrap();
+        assert!(items.is_placed(item, a.id()).await.unwrap());
         let found = items.find(item).await.unwrap().item;
         assert_eq!(
             (found.item_type, found.placements),
-            (ItemType::Record, vec![a.id])
+            (ItemType::Record, vec![a.id()])
         );
-        let refused = items.place(item, query.id).await.unwrap_err();
+        let refused = items.place(item, query.id()).await.unwrap_err();
         assert!(refused.to_string().contains("query context"), "{refused}");
-        items.withdraw(item, a.id).await.unwrap();
-        assert!(!items.is_placed(item, a.id).await.unwrap());
+        items.withdraw(item, a.id()).await.unwrap();
+        items.withdraw(item, a.id()).await.unwrap();
+        assert!(!items.is_placed(item, a.id()).await.unwrap());
         let retried = items.retry(item).await.unwrap_err();
         println!("a retry at once: {retried:?}");
 
         assert_eq!(
-            contexts.delete(top.id, 0).await,
+            contexts.delete(top.id(), 0).await,
             Err(Error::Unconfirmed { descendants: 3 })
         );
-        contexts.delete(top.id, 3).await.unwrap();
-        assert!(contexts.find(query.id).await.is_err());
+        contexts.delete(top.id(), 3).await.unwrap();
+        let again = contexts.delete(top.id(), 3).await.unwrap_err();
+        assert!(again.is_gone(), "{again}");
+        assert!(contexts.find(query.id()).await.unwrap_err().is_gone());
         items.delete(item).await.unwrap();
-        assert!(items.find(item).await.is_err());
+        assert!(items.delete(item).await.unwrap_err().is_gone());
     });
 }

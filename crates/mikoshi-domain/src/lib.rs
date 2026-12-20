@@ -11,31 +11,31 @@
 //!
 //! An answer is read once, here, into types that can't hold what the service could never mean.
 //!
-//! - A **word this client doesn't know**, such as a new ingest state, is kept as the type's `Unknown`,
-//!   so a newer service's list still shows.
-//! - A **stored filter** or an **analysis's origin** in a form this client doesn't know is marked as
+//! - A **word this client doesn't know**, such as a new ingest state, is kept as the type's `Unknown`.
+//! - An **optional part it can't read**, a stored filter or an analysis's origin, is marked as
 //!   unreadable, and its context or item still reads.
-//! - A member this client doesn't know is passed over.
-//! - A **broken promise** fails the whole read: an id that isn't one, a missing member, a context
-//!   other than the root with no parent. Leaving out the entry would hide it from a person.
+//! - A **member it doesn't know** is passed over.
+//! - A **broken promise**, such as an id that isn't one or a missing member, costs an entry of a list
+//!   its own row: an [`Unreadable`](entry::Unreadable) in its place, with its id if that could be read.
+//!   A read of one thing fails.
 //!
 //! The client's [`Options`](native_sdk::client::Options) bound every read in bytes and in time.
 //!
 //! # What it shares
 //!
 //! `native-sdk`'s [`Client`](native_sdk::client::Client), [`Page`](native_sdk::page::Page),
-//! [`Pages`](native_sdk::page::Pages), and [`Error`](native_sdk::error::Error) are in this interface
+//! [`PageRequest`](native_sdk::page::PageRequest), and [`Error`](native_sdk::error::Error) are in this interface
 //! by design: they are what every client's crates share. The crates for ids, times, and JSON aren't.
-
-mod word;
 
 pub mod contexts;
 pub mod digest;
+pub mod entry;
 pub mod error;
 pub mod filter;
 pub mod id;
 pub mod items;
 pub mod occurrence;
-pub mod paging;
+pub mod operation;
 pub mod search;
 pub mod time;
+pub mod word;

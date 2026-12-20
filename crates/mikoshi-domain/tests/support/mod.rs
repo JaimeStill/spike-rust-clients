@@ -32,10 +32,21 @@ pub const PDF: &str = "01a28f0b-3eec-75b9-aec5-0934197bad57";
 /// A digest.
 pub const DIGEST: &str = "a642f8ff846b15c795a8c0de284790a8bc7aecf59be0dc20c6785d4d52e41361";
 
+/// A request, byte for byte as it arrived, but for the HTTP version its first line ended in.
 #[derive(Debug, PartialEq)]
 pub struct Received {
     pub line: String,
+    pub headers: Vec<(String, String)>,
     pub body: String,
+}
+
+impl Received {
+    /// The value of the header `name`, whose case doesn't matter.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let mut headers = self.headers.iter();
+        let found = headers.find(|(header, _)| header.eq_ignore_ascii_case(name));
+        found.map(|(_, value)| value.as_str())
+    }
 }
 
 pub struct Service {
@@ -206,7 +217,7 @@ pub fn found(text: &str) -> Answer {
 
 pub fn snippet(text: &str, query: &str) -> String {
     found(text)
-        .matches(&Query::new(query).unwrap())
+        .matches(&Query::new(query).unwrap(), &[])
         .remove(0)
         .snippet
 }
@@ -227,18 +238,27 @@ pub fn read(stream: &mut TcpStream) -> Option<Received> {
         }
         head.push(byte[0]);
     }
-    let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
-    let length = head
-        .lines()
-        .find_map(|line| line.strip_prefix("content-length: "))
-        .map_or(0, |length| length.parse().unwrap());
-    let mut body = vec![0; length];
+    let head = String::from_utf8(head).unwrap();
+    let mut lines = head.lines();
+    let line = lines.next().unwrap().strip_suffix(" HTTP/1.1").unwrap();
+    let mut request = Received {
+        line: line.to_owned(),
+        headers: lines
+            .filter_map(|line| line.split_once(": "))
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect(),
+        body: String::new(),
+    };
+    let length = request.header("content-length").unwrap_or("0");
+    let mut body = vec![0; length.parse().unwrap()];
     stream.read_exact(&mut body).ok()?;
-    let line = head.lines().next().unwrap();
-    Some(Received {
-        line: line.trim_end_matches(" http/1.1").to_owned(),
-        body: String::from_utf8(body).unwrap(),
-    })
+    request.body = String::from_utf8(body).unwrap();
+    Some(request)
+}
+
+/// Blocks until the client has read what it wanted and closed its side.
+pub fn wait_for_close(stream: &mut TcpStream) {
+    _ = stream.read(&mut [0]);
 }
 
 pub fn respond(stream: &mut TcpStream, status: u16, body: &str) {

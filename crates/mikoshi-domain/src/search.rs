@@ -1,6 +1,6 @@
 //! Search over the text of the items a context covers.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::num::NonZeroU16;
 
@@ -8,11 +8,11 @@ use native_sdk::client::Client;
 use serde::Deserialize;
 
 use crate::digest::Sha256;
+use crate::entry::{Entry, Listed, rows};
 use crate::error::Error;
 use crate::filter::{Condition, Field, FieldKind, Op};
 use crate::id::{ContextId, ItemId};
 use crate::occurrence::Occurrence;
-use crate::paging::borrowed;
 use crate::word::words;
 
 const SNIPPET_WIDTH: usize = 200;
@@ -138,11 +138,57 @@ pub struct Search {
     pub size: Option<NonZeroU16>,
 }
 
+impl Search {
+    /// The search as parameters, all but its context: what is sent, and what a route or a saved
+    /// location holds. [`from_params`](Self::from_params) reads them.
+    pub fn to_params(&self) -> Vec<(String, String)> {
+        let mut params = vec![("q".to_owned(), self.query.0.clone())];
+        let size = self.size.map(|size| ("size".to_owned(), size.to_string()));
+        params.extend(size);
+        params.extend(self.conditions.0.iter().map(Condition::to_param));
+        params
+    }
+
+    /// Reads the search of `context` that [`to_params`](Self::to_params) wrote. A parameter it can't
+    /// read is refused, since leaving out a condition would find more than was asked for.
+    pub fn from_params<'a>(
+        context: ContextId,
+        params: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Self, Error> {
+        let (mut query, mut size, mut conditions) = (None, None, Vec::new());
+        for (name, text) in params {
+            let repeated = match name {
+                "q" => query.replace(Query::new(text)?).is_some(),
+                "size" => {
+                    let read = text
+                        .parse()
+                        .map_err(|_| Error::Invalid(format!("{text:?} isn't a number of hits")));
+                    size.replace(read?).is_some()
+                }
+                _ => {
+                    conditions.push(Condition::from_param(SEARCH_FIELDS, name, text)?);
+                    false
+                }
+            };
+            if repeated {
+                return Err(Error::Invalid(format!("a search takes one {name:?}")));
+            }
+        }
+        Ok(Self {
+            context,
+            query: query.map_or_else(|| Query::new(""), Ok)?,
+            conditions: Conditions::new(conditions)?,
+            size,
+        })
+    }
+}
+
 /// What a search found.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Answer {
     /// The texts found, the best first.
-    pub hits: Vec<Hit>,
+    #[serde(deserialize_with = "rows")]
+    pub hits: Vec<Entry<Hit, Sha256>>,
     /// Whether they were also ranked by meaning.
     pub semantic: Semantic,
 }
@@ -160,6 +206,11 @@ pub struct Hit {
     pub ranks: Ranks,
     /// Every place it occurs in what was searched.
     pub occurrences: Vec<Occurrence>,
+}
+
+impl Listed for Hit {
+    type Id = Sha256;
+    const ID: &'static str = "text_sha256";
 }
 
 /// A hit's place in each ranking, counted from 1, or `None` where it has none.
@@ -232,6 +283,8 @@ impl From<SentSemantic> for Semantic {
 pub struct Match {
     /// The item.
     pub item: ItemId,
+    /// The item's name, or `None` when it couldn't be read.
+    pub name: Option<String>,
     /// The SHA-256 of the text, which with the item names the match.
     pub text_sha256: Sha256,
     /// The part of the text around the query.
@@ -240,14 +293,20 @@ pub struct Match {
 
 impl Answer {
     /// The answer as a list of results: one for each hit and each item it occurs in, in the hits'
-    /// order.
-    pub fn matches(&self, query: &Query) -> Vec<Match> {
+    /// order. `names` is what [`Items::names`](crate::items::Items::names) gives for
+    /// [`items`](Self::items). A hit that can't be read has no results.
+    pub fn matches(&self, query: &Query, names: &[(ItemId, Result<String, Error>)]) -> Vec<Match> {
+        let names: HashMap<ItemId, &String> = names
+            .iter()
+            .filter_map(|(id, name)| Some((*id, name.as_ref().ok()?)))
+            .collect();
         let mut matches = Vec::new();
-        for hit in &self.hits {
+        for hit in self.hits.iter().flatten() {
             let snippet = snippet(&hit.text, query.as_str());
             for item in distinct(hit.occurrences.iter()) {
                 matches.push(Match {
                     item,
+                    name: names.get(&item).map(|&name| name.clone()),
                     text_sha256: hit.text_sha256,
                     snippet: snippet.clone(),
                 });
@@ -258,7 +317,7 @@ impl Answer {
 
     /// The items found, each once, in the hits' order, such as to read their names.
     pub fn items(&self) -> Vec<ItemId> {
-        distinct(self.hits.iter().flat_map(|hit| &hit.occurrences))
+        distinct(self.hits.iter().flatten().flat_map(|hit| &hit.occurrences))
     }
 }
 
@@ -291,7 +350,7 @@ fn snippet(text: &str, query: &str) -> String {
             .map_or(start, |space| space + 1);
     }
     if end < letters.len() {
-        let slack = (at + length).max(end - WORD_SLACK)..=end;
+        let slack = (at + length).max(end - WORD_SLACK) + 1..=end;
         end = slack
             .rev()
             .find(|&index| letters[index] == ' ')
@@ -329,15 +388,13 @@ impl Searches {
 impl Searches {
     /// Runs a search. [`Error::Conditions`] says which of its conditions the service refuses.
     pub async fn run(&self, search: &Search) -> Result<Answer, Error> {
-        let mut query = vec![("q".to_owned(), search.query.0.clone())];
-        query.extend(
-            search
-                .size
-                .map(|size| ("size".to_owned(), size.to_string())),
-        );
-        query.extend(search.conditions.0.iter().map(Condition::to_param));
+        let params = search.to_params();
+        let params: Vec<(&str, &str)> = params
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str()))
+            .collect();
         let path = ["contexts", &search.context.to_string(), "search"];
-        let found = self.client.get(&path, &borrowed(&query)).await;
+        let found = self.client.get(&path, &params).await;
         found.map_err(|error| {
             Error::from(error).or_conditions(|index| search.conditions.at_service_index(index))
         })

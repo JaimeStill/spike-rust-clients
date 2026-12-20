@@ -3,13 +3,10 @@
 #[cfg(test)]
 mod support;
 
-use std::time::{Duration, SystemTime};
-
 use mikoshi_domain::contexts::FILTER_FIELDS;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::{Arity, Condition, FieldKind, Filter, Op, Value};
 use mikoshi_domain::search::SEARCH_FIELDS;
-use mikoshi_domain::time::Timestamp;
 use support::field;
 
 #[test]
@@ -113,12 +110,4 @@ fn a_parameter_that_is_no_filter_is_refused() {
         let made = Condition::from_param(SEARCH_FIELDS, name, "a");
         assert!(matches!(made, Err(Error::Invalid(_))), "{name}: {made:?}");
     }
-}
-
-#[test]
-fn a_time_goes_to_the_systems_own_and_back() {
-    let time = SystemTime::UNIX_EPOCH + Duration::from_millis(1_500);
-    let moment = Timestamp::try_from(time).unwrap();
-    assert_eq!(moment.to_string(), "1970-01-01T00:00:01.5Z");
-    assert_eq!(SystemTime::try_from(moment), Ok(time));
 }

@@ -7,18 +7,20 @@
 //!
 //! `MIKOSHI_API` names another service's base URL. It only ever reads.
 
+use std::iter;
 use std::process::ExitCode;
 
 use mikoshi_domain::contexts::{Contents, Contexts};
 use mikoshi_domain::error::Error;
-use mikoshi_domain::filter::Condition;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::Items;
-use mikoshi_domain::search::{Conditions, Query, SEARCH_FIELDS, Search, Searches, Semantic};
+use mikoshi_domain::search::{Search, Searches, Semantic};
 use native_sdk::client::{Access, Client, Options};
+use native_sdk::page::PageRequest;
 use native_sdk::runtime::Runtime;
 
 const OWN: &str = "http://127.0.0.1:18080/api";
+const MOST_CONTEXTS: usize = 1000;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -45,38 +47,41 @@ fn run(arguments: &[String]) -> Result<(), Error> {
 }
 
 async fn tree(contexts: &Contexts) -> Result<(), Error> {
+    let mut left = MOST_CONTEXTS;
     let mut waiting = vec![(0, contexts.find(ContextId::ROOT).await?)];
     while let Some((depth, context)) = waiting.pop() {
-        let mark = match &context.contents {
+        let mark = match context.contents() {
             Contents::Explicit => "",
             Contents::Query(_) => "  (query)",
             Contents::Unknown(_) => "  (unknown kind)",
         };
-        println!("{:indent$}{}{mark}", "", context.name, indent = depth * 2);
-        let mut pages = contexts.children_pages(context.id, None);
+        println!("{:indent$}{}{mark}", "", context.name(), indent = depth * 2);
         let mut children = Vec::new();
-        while let Some(page) = pages.next().await? {
-            children.extend(page.items.into_iter().map(|child| (depth + 1, child)));
+        let mut next = Some(PageRequest::default());
+        while let Some(request) = next.filter(|_| left > 0) {
+            let page = contexts.children(context.id(), &request).await?;
+            next = request.following(&page)?;
+            for child in page.items.into_iter().take(left) {
+                left -= 1;
+                match child {
+                    Ok(child) => children.push((depth + 1, child)),
+                    Err(unreadable) => eprintln!("explore: {unreadable}"),
+                }
+            }
         }
         waiting.extend(children.into_iter().rev());
+    }
+    if left == 0 {
+        println!("(only the first {MOST_CONTEXTS} were read)");
     }
     Ok(())
 }
 
 fn search(text: &str, filters: &[String]) -> Result<Search, Error> {
-    let conditions: Result<Vec<Condition>, Error> = filters
+    let filters = filters
         .iter()
-        .map(|filter| {
-            let (name, text) = filter.split_once('=').unwrap_or((filter, ""));
-            Condition::from_param(SEARCH_FIELDS, name, text)
-        })
-        .collect();
-    Ok(Search {
-        context: ContextId::ROOT,
-        query: Query::new(text)?,
-        conditions: Conditions::new(conditions?)?,
-        size: None,
-    })
+        .map(|filter| filter.split_once('=').unwrap_or((filter, "")));
+    Search::from_params(ContextId::ROOT, iter::once(("q", text)).chain(filters))
 }
 
 async fn results(client: &Client, search: &Search) -> Result<(), Error> {
@@ -84,15 +89,13 @@ async fn results(client: &Client, search: &Search) -> Result<(), Error> {
     if let Semantic::LexicalOnly(reason) = &answer.semantic {
         println!("Lexical only: {reason}");
     }
-    let ids = answer.items();
-    let found = Items::new(client.clone()).find_each(&ids).await;
-    for result in answer.matches(&search.query) {
-        let named = ids.iter().zip(&found).find(|(id, _)| **id == result.item);
-        match named {
-            Some((_, Ok(found))) => println!("{}", found.item.name),
-            _ => println!("{}", result.item),
+    let names = Items::new(client.clone()).names(&answer.items()).await;
+    for found in answer.matches(&search.query, &names) {
+        match found.name {
+            Some(name) => println!("{name}"),
+            None => println!("{}", found.item),
         }
-        println!("    {}", result.snippet);
+        println!("    {}", found.snippet);
     }
     Ok(())
 }
