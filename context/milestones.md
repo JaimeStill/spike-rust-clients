@@ -97,6 +97,8 @@ TLS uses the operating system's trust store, so a private CA works with no certi
 - faults found by the verifier, and whether a test or the compiler could have caught them
 - build time, program size, and memory, so that growth shows
 - tokens and rework
+- **friction that came back:** code written a second time, a fault of a kind seen before, or a rule that had to be
+  remembered. Name what a convention or a type would have prevented. M5 starts from this list
 
 **Twice, test maintenance directly:** upgrade the crate beneath one layer, and change one early feature
 late. Record what each touched.
@@ -107,7 +109,33 @@ Desktop packages, then Android, then the iOS simulator, with narrow layouts. Eac
 generated third-party notices file ([0003](decisions/0003-licenses.md)). A throwaway mobile
 build runs in CI from M1, so a blocker surfaces early.
 
-## M5. The standard and the report
+## M5. The whole, reviewed
+
+The finished client is reviewed as one thing, and its code is laid out the way the standard should teach (Jaime,
+2026-12-20). Reviews before this one see a slice at a time, and what a slice repeats or works around shows only
+across all of them.
+
+1. **Find waste and friction.** Work from measurements and from the slices' records, not from taste: operations written
+   twice, layers that only pass things on, types that leak upward, parts with one user, tests that repeat each other,
+   what is allocated and computed in each frame, start time, memory, program size, build time, and how many files one
+   feature touches. Agents who haven't built any of it each add the same small feature, and what slows them is recorded.
+2. **Look for conventions.** The model is N7: a button no longer does a thing, it sends a command, and so do a key and
+   an accessibility tool. Separating those two removed whole kinds of fault. Ask of each friction whether two things are
+   joined that should be apart, or one thing is decided in several places. A convention is kept when it has a kind of
+   fault or a repeated cost that it prevents, at least two places that use it, and, where possible, a type or a check
+   that enforces it. Record the ones turned down too, with the reason.
+3. **Settle the layout.** Weigh at least two layouts of the crates and modules against each other: which way
+   dependencies point, where a new feature goes, what another client could take unchanged, and what each costs to build.
+   `architect-reviewer` challenges the choice.
+4. **Apply it and prove it.** Change the client to the layout and the conventions, one at a time, with the numbers before
+   and after. One that doesn't pay is taken out again. `parity-verifier` then checks the whole client by use.
+
+Ends when the client follows the layout it recommends, parity still holds, and each convention has its evidence. What it
+finds too large to change is written down for the report, with its cost.
+
+## M6. The standard and the report
+
+Both draw on what M5 proved in the code, and the standard recommends nothing that the client doesn't do.
 
 The draft in `standard/`, in the form of `architecture/standards/go-elemental/`: general Rust
 principles, with native clients as a group inside. Then the report, for a general reader.
