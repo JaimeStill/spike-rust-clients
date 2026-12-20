@@ -1,6 +1,7 @@
-# The toolkit layer's trial: steps 1 and 2
+# The toolkit layer's trial
 
-Evidence for the conditions in [the toolkit layer](toolkit-layer.md), on egui.
+Evidence for the conditions in [the toolkit layer](toolkit-layer.md): on egui, and on a second backend of our own
+parts that has no window.
 
 ## Step 0: what the independent check found
 
@@ -28,13 +29,12 @@ moved out of `mikoshi-state` so that both can use it without the one needing the
   its label by a pixel, the buttons' corners, and "No messages yet", which stands some 20 px higher.
 - **What moved:** focus, Tab order, the marker of the keyboard, held keys, clicks, the accessibility tree, the list
   with its anchor, scrolling, and bar, and the time for work off screen.
-- **What didn't:** a click on a link, since the same press may begin a selection. The transcript tells the toolkit
-  where each link is, and takes the click itself. Selecting text has one user, so it stayed (C12).
+- **What didn't:** selecting text, which has one user (C12). Clicks on links moved later, below.
 
 **Dead ends**
 
 - *The colors of light and dark differed by a hair from before.* egui blends letters by its own theme, so the
-  backend has to be told which one it is: `darken`.
+  backend has to know which one it is. It was told by `darken`, and now infers it from the window's background.
 - *The focus came back unmarked after an arrow key,* since the program moves it, by a command. Whether it's marked
   now follows from what the person used last.
 
@@ -57,7 +57,7 @@ They run on fixture data. Nothing here read from Mikoshi.
 **Other than the web client's:** loading is a row of its own, and not a word beside the name. Whether a row is open
 is in the node, but AccessKit's Linux adapter (`accesskit_atspi_common`) has no word for it, so Orca can't hear it.
 
-## Step 3: one contract
+## One contract
 
 `native_toolkit::contract::keep` opens any program through a `Driver`, which a backend fills. The button, the
 transcript, and the tree beside the transcript keep it: some contexts, 200, 5,000 (only with optimizations, so CI
@@ -87,32 +87,37 @@ It measures only the toolkit's own work in a frame: without optimizations it all
 Processor time of the whole process for a frame, in ms: median / 95% / worst. "Before" is the proof's binary and
 "after" the toolkit's, taken in turn under the build lock, at 1280 wide, on Vulkan. Cores 0-11 are the performance
 cores. "Changes" is width, text size, and theme. Unpinned, the runs were on performance cores but for the odd
-sample, except "changes, no tool, before", which spent two thirds on efficiency cores. None was on low-power ones.
+sample, except "changes, no tool, after", which spent two thirds on efficiency cores. None was on low-power ones.
 
 | What | Tool | Pinned to | Before | After |
 |---|---|---|---|---|
-| Scrolling, one message | no | 0-11 | 0.58 / 1.04 / 1.27 | 0.56 / 0.98 / 1.36 |
-| Scrolling, one message | yes | 0-11 | 0.86 / 1.49 / 2.15 | 0.75 / 1.29 / 1.81 |
-| Scrolling, 200 messages | no | 0-11 | 0.56 / 1.04 / 1.38 | 0.54 / 0.94 / 1.29 |
-| Scrolling, 200 messages | yes | 0-11 | 1.19 / 1.99 / 3.09 | 0.91 / 1.43 / 2.04 |
-| Changes, one message | no | 0-11 | 0.97 / 1.31 / 2.88 | 0.97 / 1.32 / 2.83 |
-| Changes, one message | yes | 0-11 | 1.55 / 2.02 / 3.13 | 1.39 / 1.83 / 3.53 |
-| Changes, 200 messages | no | 0-11 | 0.98 / 1.34 / 2.83 | 0.99 / 1.34 / 2.81 |
-| Changes, 200 messages | yes | 0-11 | 1.70 / 2.22 / 3.35 | 1.47 / 1.94 / 3.34 |
-| An answer arriving | no | 0-11 | 0.40 / 0.80 / 1.14 | 0.42 / 0.81 / 2.07 |
-| An answer arriving | yes | 0-11 | 0.74 / 1.27 / 1.80 | 0.60 / 1.06 / 1.48 |
-| Scrolling, one message | no | none | 0.72 / 1.09 / 1.41 | 0.56 / 0.89 / 1.51 |
-| Scrolling, one message | yes | none | 0.93 / 1.63 / 2.21 | 0.87 / 1.48 / 2.00 |
-| Changes, one message | no | none | 0.99 / 1.41 / 3.67 | 0.98 / 1.38 / 4.10 (1 over) |
-| Changes, one message | yes | none | 1.53 / 2.16 / 4.20 (1 over) | 1.40 / 2.02 / 4.07 (1 over) |
+| Scrolling, one message | no | 0-11 | 0.55 / 0.96 / 1.38 | 0.51 / 0.98 / 1.26 |
+| Scrolling, one message | yes | 0-11 | 0.88 / 1.46 / 2.00 | 0.72 / 1.18 / 1.69 |
+| Scrolling, 200 messages | no | 0-11 | 0.53 / 1.06 / 1.73 | 0.60 / 1.13 / 1.32 |
+| Scrolling, 200 messages | yes | 0-11 | 1.19 / 1.99 / 2.54 | 0.94 / 1.49 / 2.02 |
+| Changes, one message | no | 0-11 | 0.98 / 1.31 / 2.83 | 0.98 / 1.32 / 3.01 |
+| Changes, one message | yes | 0-11 | 1.53 / 1.99 / 3.02 | 1.37 / 1.78 / 3.17 |
+| Changes, 200 messages | no | 0-11 | 0.98 / 1.31 / 2.85 | 0.98 / 1.33 / 3.15 |
+| Changes, 200 messages | yes | 0-11 | 1.70 / 2.21 / 3.60 | 1.46 / 1.92 / 3.56 |
+| An answer arriving | no | 0-11 | 0.40 / 0.78 / 1.19 | 0.42 / 0.84 / 0.94 |
+| An answer arriving | yes | 0-11 | 0.64 / 1.21 / 1.85 | 0.67 / 1.22 / 1.57 |
+| Scrolling, one message | no | none | 0.54 / 0.98 / 1.28 | 0.54 / 0.99 / 2.14 |
+| Scrolling, one message | yes | none | 0.88 / 1.43 / 2.21 | 0.81 / 1.34 / 1.93 |
+| Changes, one message | no | none | 0.98 / 1.40 / 3.20 | 0.98 / 1.39 / 3.51 |
+| Changes, one message | yes | none | 1.53 / 2.17 / 3.12 | 1.38 / 1.94 / 4.23 (1 over) |
 
-- **No worse, and with a tool better.** Pinned, no frame took more than 4 ms on either side.
-- **Unpinned, one frame in 2,513 went just over 4 ms:** with a tool before and after, and without one only after.
-- Two unpinned runs of "after" gave no result and were run again by the script. Their logs were overwritten, so the
-  cause isn't known.
+- **With a tool, better,** but for an answer arriving, which is the same. Pinned, no frame took more than 4 ms on
+  either side.
+- **Without a tool, the same to slightly worse:** scrolling 200 messages takes 0.07 ms more, and the slowest frame of
+  a change 0.2 to 0.3 ms more. Each was run once, so this may be chance. At `36d04c9` both were equal.
+- **Unpinned, one frame in 2,513 went over 4 ms,** to 4.23, with a tool.
+- "After" is commit `a5a1703`, with the review's changes. The second backend added a list to `edit`, which egui leaves
+  alone. It wasn't measured by itself: two runs with it, and with the rows told a few at a time, gave 0.99 / 1.57 / 2.46
+  for scrolling and 1.45 / 1.93 / 3.45 for changes, with a tool and 200 messages.
+- One unpinned run of "before" gave no result twice, and then did. The cause isn't known.
 
-The tree's own, after only, pinned: the focus goes down a row each frame, then the root closes and opens. The
-second set is the thread that draws.
+The tree's own, pinned, at `36d04c9`: the focus goes down a row each frame, then the root closes and opens. The
+second set is the thread that draws. The last row, run again three times at `a5a1703`, had 28 to 59 ms at worst.
 
 | Rows | Tool | Whole process | Drawing thread |
 |---|---|---|---|
@@ -130,30 +135,112 @@ A branch opened again after many pages would meet it.
 **A dead end:** the first run of this bench showed 1.4 ms at worst, because Right on the open root went into it, and
 so Left never closed it. Printing the number of rows gave it away.
 
+**A dead end: telling a tool that has just come of 32 rows out of view a frame** (`23f4db1`, taken back in `f1a5f6c`).
+Three runs each, 5,000 rows:
+
+| | Frames over 4 ms | Worst, process | Worst, drawing thread |
+|---|---|---|---|
+| All at once | 140, 143, 143 | 28, 29, 59 ms | 11.5 to 12.1 ms |
+| 32 a frame | 175, 186, 196 | 44, 150, 160 ms | 7.8 to 8.4 ms |
+
+It is the same work in all, more of it late, and the tool has part of the tree for 2.5 seconds. The time is spent off
+the drawing thread, so what would help is there, or telling only of a window of rows.
+
+## After the review
+
+### Text, keys, and the focus are under the contract
+
+Typed text is an event like any other, `Toolkit::frame` holds back what comes after it, and `Driver` can type and
+compose. What a backend's own field alone understands, such as Backspace, passes through as `Event::Own`.
+
+| Rule | Broken by | Tests that failed |
+|---|---|---|
+| Tab forward, against the order of declaration | Tab skips one | 5 |
+| A tool is told the focus | It isn't | 3 |
+| A region's key doesn't repeat | It does | 2 |
+| What is placed is declared | One isn't | 1 |
+| Letters, then Enter, all go | Nothing is held back | 1 |
+| A composed Enter sends nothing | It isn't marked | 1 |
+| A field's node has its text | It hasn't | 1 |
+| The same text laid out again is cheap | No cache | 5 |
+| A frame's time | 60 ms more for each event | 3 |
+
+**Two things the older tests hid.** egui's test harness shows one frame for each event, so letters and Enter never came
+in one frame; the driver now puts them in together. And a button with no name passed, until a test of its own.
+
+### One owner for the pointer
+
+`Toolkit` decides what a press lands on, what covers it included, and gives a component only drags. Links are controls.
+No component reads `ui.input.events`. It stayed small: 453 lines added and 181 taken out, 172 of them new tests.
+
+| Broken by | Test in `components/tests/pointer.rs` or the contract |
+|---|---|
+| A press goes to what is beneath | fails |
+| A link that can't be used works | fails |
+| A finger's tap does nothing | fails |
+| A drag that ends on its own link follows it | passed at first, and fails since the test was extended |
+| A second press isn't counted; a small tremble is a drag | fail |
+
+32 captures of 8 screens, at 1280 and 390, light and dark, have no pixel that differs from `36d04c9`.
+
+### Step 3: the same on our own parts
+
+`native-own` has text and an editor from `bakeoff/own`, on parley, records what is painted, and has no window. 41 tests
+run on it as on egui: the contract, the five rows of parity, and all that drive a window through `Driver`. 5,000 rows
+pass too, in release, in 4.7 s.
+
+**What had to change for it:**
+
+| Where | Change |
+|---|---|
+| Components | Nothing |
+| Toolkit | `Ui::edit` takes the drags on a field, as the transcript does, and passes them on |
+| Trait | `edit` has a fourth argument, `drags`. egui ignores it, as its field follows the pointer by itself |
+| Contract | `keep_backend` checks a field's node too, since our own could leave it empty there |
+| `deny.toml` | The font license, for a second crate |
+
+**The field fits, with a seam:** the pointer reaches it in two ways, one for each backend. And what a field is asked
+by keys is the backend's to know, so each has its own table for them.
+
+**Faults in it, all seen to fail:** no cache, no drags, an empty node, an unmarked composed Enter, no scrolling to the
+caret.
+
+**What it doesn't prove:** a window, real painting, real input methods, undo, pasting, a finger in a field, or speed.
+
+| Crate | Lines | Without comments and blank lines |
+|---|---|---|
+| `native-toolkit`, without the contract | 2,601 | 1,995 |
+| Its contract | 1,034 | 868 |
+| `native-router` | 328 | 237 |
+| `native-egui`, with 264 of its test window | 1,130 | 949 |
+| `native-own`, with 175 of its test window | 1,004 | 824 |
+
+### What still names egui
+
+- `native-egui`, and `demo/src/main.rs`, which opens it. An example in the documentation of `mikoshi-state` does too.
+- Two tests in `components/tests/tree.rs` and one in `layout.rs`, which need its scale and its thrown away passes.
+- The line in each test macro that picks the backend.
+
 ## The conditions
 
 | Condition | Found | Met |
 |---|---|---|
 | At most two workarounds that components know about | None for egui | Yes |
 | The tree has no code of its own for focus, Tab, accessibility, or scrolling | None in `tree.rs`, 170 lines. It paints the keyboard's mark | Yes |
-| No component names egui | None in `components/src` or `toolkit/src`. The components' tests still send egui's events, but for the contract | Yes |
-| The same contract tests pass on both backends | On egui. Step 3 of the trial decides | Open |
-| Frame times on egui no worse | Above | Yes, but for thousands of rows at once with a tool |
-| Under 2,000 lines without backends | 2,276, or 1,742 without comments and blank lines. The router is 328 more, and the contract 635 | **No** |
-
-## Where our own backend may not fit
-
-1. **Text fields.** `edit` hands over a whole field: caret, selection, input methods, undo, its scrolling, and its
-   part of the accessibility tree. egui does all of it, and ours has none.
-2. **Letters before a key.** When letters and Enter or Tab come in one batch, the egui side holds the key until the
-   field has the letters. Nothing in the trait says so.
-3. **Laying out again.** Components ask for the same text each frame and count on a cache.
-4. **Color.** It is part of a layout, and can be replaced when it's painted. Ours must do both.
-5. **The wheel** comes smoothed by egui.
+| No component names egui | None in `components/src` or `toolkit/src`. Three of their tests do, above | Yes |
+| The same contract tests pass on both backends | They do, with no change to the components and one to the trait | Yes, without a window |
+| Frame times on egui no worse | Above | Yes with a tool, within 0.3 ms without one. Thousands of rows at once with a tool miss 4 ms |
+| Under 2,000 lines without backends | 2,601, or 1,995 without comments and blank lines. It was 2,276 and 1,742 before the review | **No** |
 
 ## Left undone
 
 - `Role::Area` has the shape of `m2-live`. There, `router.rs` is still in `mikoshi-state/src/kit`, so the merge has to
   take this crate, which also has Page Up and Page Down. `focus.rs` is split there, and `tree.rs` changed on both.
 - The contract's clock leaves out painting and telling the tool. The bench has both.
-- No test with a real screen reader, by finger, or with an input method.
+- No test with a real screen reader, or by finger in a real window. With an input method, pinyin was tried by hand in
+  `look`: the Enter that accepts doesn't send.
+- What is under the pointer, as shown, ignores what covers it. The first dialog has to settle it, and has to be a placed
+  control itself to cover anything.
+- A drag that ends because the button's release was never heard has no test.
+- The contract gives a tree 600 frames to be told, and the demo changes by itself after 1.5 seconds, so a row that is
+  told late by luck passes.
