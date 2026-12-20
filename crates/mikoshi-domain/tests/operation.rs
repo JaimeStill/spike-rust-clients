@@ -10,7 +10,7 @@ use mikoshi_domain::operation::Operation;
 use support::{SHARE, Service, problem};
 
 #[test]
-fn only_a_create_and_a_retry_are_not_sent_again() {
+fn what_would_make_or_start_two_is_not_sent_again() {
     use Operation::*;
     for operation in [
         RenameContext,
@@ -19,10 +19,20 @@ fn only_a_create_and_a_retry_are_not_sent_again() {
         PlaceItem,
         WithdrawItem,
         DeleteItem,
+        SaveSession,
+        RemoveRule,
     ] {
         assert!(operation.is_repeatable(), "{operation:?}");
     }
-    for operation in [CreateContext, RetryIngest] {
+    for operation in [
+        CreateContext,
+        RetryIngest,
+        CreateSession,
+        SendMessage,
+        Decide,
+        SaveAnswer,
+        AddRule,
+    ] {
         assert!(!operation.is_repeatable(), "{operation:?}");
     }
 }
@@ -41,12 +51,19 @@ fn only_a_delete_of_what_is_gone_was_done() {
     for (operation, done) in [
         (DeleteContext, true),
         (DeleteItem, true),
+        (RemoveRule, true),
         (CreateContext, false),
         (RenameContext, false),
         (MoveContext, false),
         (PlaceItem, false),
         (WithdrawItem, false),
         (RetryIngest, false),
+        (CreateSession, false),
+        (SendMessage, false),
+        (Decide, false),
+        (SaveSession, false),
+        (SaveAnswer, false),
+        (AddRule, false),
     ] {
         assert_eq!(operation.was_done(&gone), done, "{operation:?}");
     }

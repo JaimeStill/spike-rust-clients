@@ -3,15 +3,32 @@
 #[cfg(test)]
 mod support;
 
-use mikoshi_state::command::{Change, Command, Field, FilterEdit, Kind, Refusal, Task};
+use mikoshi_domain::chat::answer::Ending;
+use mikoshi_domain::content::Preview;
+use mikoshi_domain::events::{Happening, Heard as Told, Put};
+use mikoshi_domain::id::SessionId;
+use mikoshi_domain::stages::Step;
+use mikoshi_domain::uploads::{Cancelled, Reached};
+use mikoshi_state::command::{
+    Address, Change, Command, Field, FilterEdit, Kind, Pick, Refusal, Task,
+};
+use mikoshi_state::dialog::{Dialog, RuleDraft};
+use mikoshi_state::disk::Noted;
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
+use mikoshi_state::kit::load::Load;
 use mikoshi_state::kit::router::{Key, Modifiers, Press, Role, route};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Wait};
+use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
+use mikoshi_state::settings::{Palette, Setting, Settings};
 use mikoshi_state::state::{Start, State};
-use mikoshi_state::tree::{RowKey, TreeId};
+use mikoshi_state::tree::{RowKey, Tree, TreeId};
+use mikoshi_state::uploads::{Stage, UploadId};
+use support::chat::{
+    chat_path, committed, damaged, ended, happened, here, quiet, text, took, waiting, waits,
+};
+use support::files::{placed, sending, step as stage};
 use support::states::{Dice, at, run, states};
-use support::{PSYOPS, ROOT, SHARE, TOUR, World, context, gone, item, silence};
+use support::{PLAIN, PSYOPS, ROOT, SHARE, TOUR, World, context, detail, gone, item, silence};
 
 const KEYS: [Key; 17] = [
     Key::Enter,
@@ -74,6 +91,7 @@ fn offered(role: Role<Result<Command, Refusal>>) -> Vec<Result<Command, Refusal>
             keyed.chain(activate).collect()
         }
         Role::Field { submit } => vec![submit],
+        Role::Area { submit, urgent } => vec![submit, urgent],
         role => role.click().cloned().into_iter().collect(),
     }
 }
@@ -89,11 +107,35 @@ fn is_covered(state: &State, focus: &Focus) -> bool {
 
 /// The controls that may send a change, which is every one a person means to.
 fn may_change(focus: &Focus) -> bool {
-    use InDialog::{Confirm, Filter, Name};
+    use InDialog::{Confirm, Filter, Name, RemoveRule};
     matches!(
         focus,
-        Focus::Dialog(Confirm | Name | Filter(InFilter::Value(_))) | Focus::View(InView::Retry)
+        Focus::Dialog(Confirm | Name | Filter(InFilter::Value(_)) | RemoveRule(_))
+            | Focus::View(InView::Retry | InView::Keep)
     )
+}
+
+/// The controls that may send what a person wrote or chose, reach for the disk, or change how the client is.
+fn may_send(command: &Command, focus: &Focus) -> bool {
+    use InView::{Decide, Interrupt, Message, Note, Send};
+    match command {
+        Command::Say(..) => matches!(focus, Focus::View(Message | Send | Interrupt)),
+        Command::Decide(..) => matches!(focus, Focus::View(Decide | Note(_))),
+        Command::Pick(Pick::Files(_)) => *focus == Focus::Dialog(InDialog::Confirm),
+        Command::Pick(Pick::Place(_)) | Command::StopSaving(_) => {
+            *focus == Focus::View(InView::Save)
+        }
+        // Only the system's own dialog can name a file.
+        Command::Upload(..) | Command::Save(..) => false,
+        Command::Pause(id) | Command::GoOn(id) => *focus == Focus::Dialog(InDialog::Pause(*id)),
+        Command::Cancel(id) | Command::Clear(id) => *focus == Focus::Dialog(InDialog::Cancel(*id)),
+        Command::Set(_) => {
+            use InDialog::{CodeLines, Letters, Palette, Scheme, Shortcuts, Space};
+            let mut controls = [Palette, Scheme, Space, Letters, CodeLines, Shortcuts].into_iter();
+            controls.any(|control| *focus == Focus::Dialog(control))
+        }
+        _ => true,
+    }
 }
 
 #[test]
@@ -123,6 +165,16 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
                 if matches!(command, Command::Change(_)) {
                     assert!(may_change(focus), "{}", told());
                 }
+                assert!(may_send(&command, focus), "{}", told());
+                if let Command::Stop(_) = command {
+                    let is_free = !state.has_modal() && !state.shows_notices();
+                    let is_meant = *focus == Focus::View(InView::Stop)
+                        || (is_free && pressed.key == Key::Escape);
+                    assert!(is_meant, "{}", told());
+                }
+                if matches!(role, Role::Area { .. }) && pressed.modifiers.shift {
+                    assert_ne!(pressed.key, Key::Enter, "{}", told());
+                }
                 if is_covered {
                     assert_eq!(
                         (pressed.key, &command),
@@ -132,7 +184,11 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
                     );
                 }
                 if let Key::Char(_) = pressed.key {
-                    let takes = matches!(role, Role::Field { .. } | Role::Choice { .. });
+                    assert!(state.settings().has_shortcuts, "{}", told());
+                    let takes = matches!(
+                        role,
+                        Role::Field { .. } | Role::Area { .. } | Role::Choice { .. }
+                    );
                     assert!(!takes, "{}", told());
                     let Modifiers {
                         control, alt, meta, ..
@@ -144,6 +200,24 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
     }
     println!("{tried} presses");
     assert!(tried > 500_000, "{tried}");
+}
+
+/// A palette and a script go through the same check as a control does.
+#[test]
+fn what_a_dialog_is_not_for_is_out_of_reach_under_it() {
+    let states = states();
+    let find = |kind| &states.iter().find(|(known, _)| *known == kind).unwrap().1;
+    let dark = Command::Set(Setting::Palette(Palette::Github));
+    assert_eq!(find("help").check(&dark), Err(Refusal::Covered));
+    assert_eq!(find("settings").check(&dark), Ok(()));
+    let id = find("uploads").uploads()[2].id();
+    let id = [Command::GoOn(id), Command::Cancel(id)];
+    for command in id {
+        assert_eq!(find("uploads").check(&command), Ok(()));
+        let mut under = find("uploads, closed").clone();
+        run(&mut under, [Command::ShowSettings]);
+        assert_eq!(under.check(&command), Err(Refusal::Covered));
+    }
 }
 
 #[test]
@@ -384,6 +458,21 @@ fn offers(state: &State) -> Vec<Command> {
         Command::Write(Field::Search, "walked".into()),
         Command::ChooseKind(Kind::Query),
         Command::EditFilter(FilterEdit::Remove(0)),
+        Command::Begin(Task::EditRules),
+        Command::Write(Field::Message, "walked".into()),
+        Command::Open(Location::read(&chat_path(quiet()))),
+        Command::Open(Location::read(&chat_path(waiting()))),
+        Command::Stop(quiet()),
+        Command::Stop(waiting()),
+        Command::Upload(
+            context(SHARE),
+            ["a", "b", "c", "d", "e"].map(Into::into).into(),
+        ),
+        Command::Save(Box::new(detail(item(PLAIN)).item), "a".into()),
+        Command::Set(Setting::Palette(Palette::Github)),
+        Command::Set(Setting::Palette(Palette::Catppuccin)),
+        Command::Begin(Task::Upload),
+        Command::Open(Location::read(&support::states::of_item(PLAIN))),
     ];
     for focus in state.controls() {
         offers.extend(offered(state.place(&focus).role).into_iter().flatten());
@@ -391,19 +480,198 @@ fn offers(state: &State) -> Vec<Command> {
     offers
 }
 
+/// What a stream gives next, as the dice have it. A session that is made is made in `world` too.
+fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) -> Heard {
+    match &listen.source {
+        Source::Upload(..) => {
+            return match dice.roll(8) {
+                0 => Heard::Failed(silence()),
+                1 => Heard::Failed(gone()),
+                2 => Heard::Lost,
+                3 => placed(item(1), dice.roll(2) == 0),
+                4 => sending(9, Reached::Arrived(item(1))),
+                _ => sending(9, Reached::Nothing),
+            };
+        }
+        Source::Cancel(..) => {
+            return match dice.roll(4) {
+                0 => Heard::Failed(silence()),
+                1 => Heard::Cancelled(Cancelled::Arrived(item(1))),
+                _ => Heard::Cancelled(Cancelled::Stopped),
+            };
+        }
+        Source::Content(..) | Source::Save(..) => {
+            return match dice.roll(5) {
+                0 => Heard::Failed(silence()),
+                1 => Heard::Lost,
+                2 => Heard::Saved,
+                3 => Heard::Preview(Preview::Empty),
+                _ => Heard::Read(9),
+            };
+        }
+        Source::Stages(_) => {
+            return match dice.roll(5) {
+                0 => Heard::Stage(Told::Connected { missed: true }),
+                1 => Heard::Stage(Told::Lost(silence())),
+                2 => stage(Step::Retried),
+                3 => stage(Step::Ingested),
+                _ => stage(Step::Queued),
+            };
+        }
+        Source::Events | Source::Message(..) | Source::Decisions(..) => {}
+    }
+    let Source::Events = &listen.source else {
+        let has_session = match &listen.source {
+            Source::Message(Address::New(_), _) => {
+                // The state tells it apart by where the post goes now.
+                let of_it = |id: &SessionId| state.sent_to(here(*id)).is_some();
+                let chats = world.chats.borrow();
+                let mut made = chats.sessions.iter().map(|(id, ..)| id);
+                made.any(of_it) || state.sent_to(Address::New(context(PSYOPS))).is_none()
+            }
+            _ => true,
+        };
+        if !has_session {
+            return match dice.roll(3) {
+                0 => Heard::Refused(Trouble::NotSent(silence())),
+                _ => Heard::Made(world.chats.borrow_mut().make()),
+            };
+        }
+        let number = [0, 1, 2, 3, 4][dice.roll(5)];
+        return match dice.roll(10) {
+            0 => Heard::Refused(Trouble::Failed(silence())),
+            1 => Heard::Queued(waits(70 + number, "walked")),
+            2 => Heard::Lost,
+            3 => ended(Ending::Done),
+            4 => ended(Ending::Cut(None)),
+            5 => Heard::Started,
+            6 => took(70 + number, "walked"),
+            7 => committed(),
+            _ => text(None, "word "),
+        };
+    };
+    let turn = |session| Happening::Turn {
+        context: context(PSYOPS),
+        session,
+    };
+    let put = |parent, how| Happening::ContextPut {
+        context: context(TOUR),
+        parent: Some(parent),
+        how,
+    };
+    match dice.roll(9) {
+        0 => damaged(),
+        1 => Heard::Events(Told::Connected { missed: true }),
+        2 => Heard::Events(Told::Lost(silence())),
+        3 => happened(turn(quiet())),
+        4 => happened(turn(waiting())),
+        5 => happened(put(ROOT, Put::Renamed)),
+        6 => happened(put(context(SHARE), Put::Moved)),
+        7 => happened(Happening::Rules(ROOT)),
+        _ => happened(Happening::ItemDeleted(item(1))),
+    }
+}
+
+/// What a person sees that nothing heard may take from them.
+fn in_hand(state: &State) -> (Option<Dialog>, bool, bool, String, String) {
+    let dialog = state.dialog().cloned().map(|dialog| match dialog {
+        // Its lists are read again, and what is written in it stays.
+        Dialog::Rules { context, draft, .. } => Dialog::Rules {
+            context,
+            read: Load::Reading(None),
+            draft: RuleDraft {
+                tree: Tree::new(),
+                ..draft
+            },
+        },
+        Dialog::MoveContext {
+            context, parent, ..
+        } => Dialog::MoveContext {
+            context,
+            parent,
+            tree: Tree::new(),
+        },
+        Dialog::Upload { target, .. } => Dialog::Upload {
+            target,
+            tree: Tree::new(),
+        },
+        other => other,
+    });
+    (
+        dialog,
+        state.shows_notices(),
+        state.shows_contexts(),
+        state.query().to_owned(),
+        state.location().to_string(),
+    )
+}
+
+/// Each read that shows in the end was sent after everything that was heard before: the turn it was sent in,
+/// by the state's own count, is checked through `sent`, which holds when each was first waited for.
+fn first_waited(sent: &mut Vec<(Wait, usize)>, state: &State, now: usize) {
+    for wait in state.waits_for() {
+        if !sent.iter().any(|(known, _)| *known == wait) {
+            sent.push((wait, now));
+        }
+    }
+}
+
+/// The work on uploads that is under way.
+fn going(state: &State) -> Vec<Listen> {
+    let listens = state.listens().into_iter();
+    let is_upload = |it: &Listen| matches!(it.source, Source::Upload(..) | Source::Cancel(..));
+    listens.filter(is_upload).collect()
+}
+
+/// Does to the disk what `request` asks.
+fn write(disk: &mut Vec<(UploadId, Noted)>, kept: &mut Settings, request: &Request) {
+    match request {
+        Request::Note(id, noted) => {
+            disk.retain(|(known, _)| known != id);
+            disk.extend(noted.iter().map(|noted| (*id, (**noted).clone())));
+        }
+        Request::Settings(choices) => {
+            *kept = choices.iter().fold(*kept, |all, choice| all.with(*choice));
+        }
+        _ => {}
+    }
+}
+
+/// The rules, after each step: (1) what is refused changes nothing, (2) what is late changes nothing, (3) nothing
+/// is waited for or listened to twice, (4) what is heard never stops a read that is under way, (5) nor closes,
+/// covers, or moves anything a person has in hand, (6) a post that ended is never listened to again, and (7) the
+/// focus is on something that can be used. (9) An upload goes on until it ends or a person stops that one, and
+/// (10) three are sent at the most, with nobody waiting while there is room. (11) What is written to the disk is
+/// written one at a time. In the end, (8) what was read last was asked after the last event that could be about
+/// it, and (12) the disk holds the uploads that aren't over, as they are, and the last choices.
 #[test]
-fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
-    for seed in 1..=300 {
+fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction() {
+    let mut heard_in_all = 0;
+    for seed in 1..=400 {
         let mut dice = Dice(seed * 0x9e37_79b9);
         let world = World::new();
         let mut state = State::default();
         let mut late: Vec<(Wait, Answer)> = Vec::new();
-        for step in 0..80 {
+        let mut over: Vec<Listen> = Vec::new();
+        let mut sent: Vec<(Wait, usize)> = Vec::new();
+        let mut read: Vec<(Request, usize)> = Vec::new();
+        let mut damaged_at = None;
+        let mut disk: Vec<(UploadId, Noted)> = Vec::new();
+        let mut kept = Settings::default();
+        for step in 0..120 {
             let told = format!("seed {seed}, step {step}");
-            match dice.roll(6) {
+            let listened = state.listens();
+            first_waited(&mut sent, &state, step);
+            let going = going(&state);
+            let mut stopped = None;
+            match dice.roll(8) {
                 0 | 1 => {
                     let offers = offers(&state);
                     let command = offers[dice.roll(offers.len())].clone();
+                    stopped = match &command {
+                        Command::Pause(id) | Command::Cancel(id) => Some(*id),
+                        _ => None,
+                    };
                     let before = state.clone();
                     let allowed = state.check(&command);
                     assert_eq!(state.run(command), allowed, "{told}");
@@ -422,7 +690,11 @@ fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
                             _ => world.answer(&wait.request).unwrap(),
                         };
                         late.push((wait.clone(), answer.clone()));
+                        write(&mut disk, &mut kept, &wait.request);
                         state.answer(&wait, answer);
+                        let at = sent.iter().find(|(known, _)| *known == wait).unwrap().1;
+                        read.retain(|(request, _)| *request != wait.request);
+                        read.push((wait.request, at));
                     }
                 }
                 3 => state.set_wide(dice.roll(2) == 0),
@@ -431,20 +703,101 @@ fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
                     let controls = state.controls();
                     state.focus_is(controls[dice.roll(controls.len())].clone());
                 }
-                _ if late.is_empty() => {}
-                _ => {
+                5 if !late.is_empty() => {
                     let (wait, answer) = late[dice.roll(late.len())].clone();
                     let before = state.clone();
                     let is_awaited = state.waits_for().contains(&wait);
                     state.answer(&wait, answer);
                     assert!(is_awaited || state == before, "{told}: {wait:?} was late");
                 }
+                _ => {
+                    let listen = if over.is_empty() || dice.roll(4) > 0 {
+                        let listens = state.listens();
+                        if listens.is_empty() {
+                            continue;
+                        }
+                        listens[dice.roll(listens.len())].clone()
+                    } else {
+                        over[dice.roll(over.len())].clone()
+                    };
+                    let heard = next_heard(&mut dice, &world, &state, &listen);
+                    if !state.is_ready(&listen, &heard) {
+                        continue;
+                    }
+                    stopped = match listen.source {
+                        Source::Upload(id, _) | Source::Cancel(id, _) => Some(id),
+                        _ => None,
+                    };
+                    let before = state.clone();
+                    state.hear(&listen, heard.clone());
+                    heard_in_all += 1;
+                    if over.contains(&listen) {
+                        assert_eq!(state, before, "{told}: {heard:?} after its end");
+                    }
+                    if heard == damaged() && state != before {
+                        damaged_at = Some(step);
+                    }
+                    let opens = matches!(heard, Heard::Made(_));
+                    assert!(
+                        opens || in_hand(&state) == in_hand(&before),
+                        "{told}: {heard:?}"
+                    );
+                    if listen.source == Source::Events {
+                        let after = state.waits_for();
+                        for wait in before.waits_for() {
+                            // A closed branch forgets what is below it when it changes.
+                            let is_forgotten = match wait.request {
+                                Request::Children(id, of, _) => {
+                                    state.tree(id).unwrap().contents(of).is_none()
+                                }
+                                _ => false,
+                            };
+                            let goes_on = after.contains(&wait) || is_forgotten;
+                            assert!(goes_on, "{told}: {wait:?} was stopped");
+                        }
+                    }
+                }
             }
-            let waits = state.waits_for();
-            for (index, request) in waits.iter().enumerate() {
+            let listens = state.listens();
+            let ended = listened.iter().filter(|it| !listens.contains(it));
+            let ended = ended.filter(|it| it.source != Source::Events);
+            over.extend(ended.cloned());
+            for (index, listen) in listens.iter().enumerate() {
+                assert!(!over.contains(listen), "{told}: {listen:?} again");
                 assert!(
-                    !waits[..index].contains(request),
-                    "{told}: {request:?} twice"
+                    !listens[..index].contains(listen),
+                    "{told}: {listen:?} twice"
+                );
+            }
+            let goes = self::going(&state);
+            for listen in &going {
+                let (Source::Upload(id, _) | Source::Cancel(id, _)) = listen.source else {
+                    continue;
+                };
+                let goes_on = goes.contains(listen) || stopped == Some(id);
+                assert!(goes_on, "{told}: {listen:?} was stopped");
+            }
+            let stages = || state.uploads().iter().map(|it| it.stage());
+            let at_once = stages().filter(|it| **it == Stage::Going).count();
+            let has_waiting = stages().any(|it| *it == Stage::Waiting);
+            assert!(at_once <= 3 && (at_once == 3 || !has_waiting), "{told}");
+            let waits = state.waits_for();
+            let writes = |is_it: &dyn Fn(&Request) -> bool| {
+                waits.iter().filter(|wait| is_it(&wait.request)).count()
+            };
+            assert!(
+                writes(&|it| matches!(it, Request::Settings(_))) <= 1,
+                "{told}"
+            );
+            for upload in state.uploads() {
+                let is_of = |it: &Request| matches!(it, Request::Note(id, _) if *id == upload.id());
+                assert!(writes(&is_of) <= 1, "{told}: two notes at once");
+            }
+            for (index, wait) in waits.iter().enumerate() {
+                let mut others = waits[..index].iter();
+                assert!(
+                    !others.any(|other| other.request == wait.request),
+                    "{told}: {wait:?} twice"
                 );
             }
             let tree = state.tree(TreeId::Side).unwrap();
@@ -474,7 +827,33 @@ fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
                 state.focus()
             );
         }
-        world.settle(&mut state);
+        while let Some(wait) = state.waits_for().first().cloned() {
+            first_waited(&mut sent, &state, 120);
+            write(&mut disk, &mut kept, &wait.request);
+            world.give(&mut state, &wait);
+            let at = sent.iter().find(|(known, _)| *known == wait).unwrap().1;
+            read.retain(|(request, _)| *request != wait.request);
+            read.push((wait.request, at));
+        }
         assert_eq!(state.sending(), None);
+        let open = state.uploads().iter().filter(|it| !it.is_over());
+        let open: Vec<(UploadId, bool)> = open
+            .map(|it| (it.id(), *it.stage() == Stage::Paused))
+            .collect();
+        disk.sort_by_key(|(id, _)| state.uploads().iter().position(|it| it.id() == *id));
+        let noted: Vec<(UploadId, bool)> = disk
+            .iter()
+            .map(|(id, noted)| (*id, noted.is_paused))
+            .collect();
+        assert_eq!(noted, open, "seed {seed}: the notes are old");
+        assert_eq!(*state.settings(), kept, "seed {seed}: a choice is lost");
+        if let Some(damaged_at) = damaged_at {
+            let path = Request::Path(state.selected());
+            let found = read.iter().find(|(request, _)| *request == path);
+            let is_new = found.is_some_and(|(_, at)| *at > damaged_at);
+            let same = state.path().shown().is_none();
+            assert!(is_new || same, "seed {seed}: {path:?} is old");
+        }
     }
+    assert!(heard_in_all > 5_000, "{heard_in_all}");
 }

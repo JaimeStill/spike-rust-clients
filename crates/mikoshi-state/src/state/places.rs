@@ -6,8 +6,9 @@ use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use native_sdk::page::{At, PageRequest};
 
-use super::State;
+use super::{Live, State};
 use crate::command::Refusal;
+use crate::dialog::Dialog;
 use crate::focus::{Focus, InView};
 use crate::kit::load::Load;
 use crate::location::Location;
@@ -64,6 +65,7 @@ impl State {
             }
             _ => String::new(),
         };
+        self.open_chat();
         let was_covered = self.close_drawer() || self.overlay.is_some();
         self.drop_overlay();
         if was_covered || matches!(self.focus, Focus::View(_) | Focus::Dialog(_)) {
@@ -75,6 +77,16 @@ impl State {
         self.path.again();
         self.tree.read_again();
         self.view.read_again();
+        self.reload_item();
+        if let View::Session(view) = self.view {
+            self.read_chat_again(view.session);
+        }
+        if let Some(Dialog::Rules { read, .. }) = self.dialog_mut() {
+            read.again();
+        }
+        if self.live == Live::Ended {
+            self.live = Live::Waiting;
+        }
         self.ask_anew();
     }
 

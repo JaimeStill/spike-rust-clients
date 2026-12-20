@@ -1,19 +1,27 @@
 //! What a key means in a place, and the small parts of a view's state, with commands that are only words.
 
 use std::cell::{Cell, RefCell};
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use mikoshi_fixture::server::{SOON, runtime};
+use mikoshi_state::kit::bell::Bell;
 use mikoshi_state::kit::history::History;
 use mikoshi_state::kit::jobs::{Ended, Jobs};
+use mikoshi_state::kit::known::Known;
+use mikoshi_state::kit::list::{Growing, Rest, again};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::kit::notices::{Notice, Notices};
 use mikoshi_state::kit::resend::resend;
 use mikoshi_state::kit::router::{Key, Modifiers, Place, Press, Role, Shortcut, route};
-use native_sdk::runtime::pause;
+use mikoshi_state::kit::streams::{End, Piece, Sink, Streams};
+use native_sdk::error::Error as ServiceError;
+use native_sdk::page::{At, Page, PageRequest};
+use native_sdk::runtime::{Runtime, pause};
 
 const KEYS: [Key; 15] = [
     Key::Enter,
@@ -34,6 +42,26 @@ const KEYS: [Key; 15] = [
 ];
 
 type Word = &'static str;
+
+/// The next piece, waiting for it.
+fn piece(streams: &mut Streams<u8, u32>, bell: &Bell) -> (u8, Piece<u32>) {
+    loop {
+        if let Some(piece) = streams.next(|_, _| true) {
+            return piece;
+        }
+        assert!(bell.wait(Instant::now() + SOON), "nothing comes");
+    }
+}
+
+/// The next work that has ended, waiting for it.
+fn ended(jobs: &mut Jobs<u8, u8>, bell: &Bell) -> Ended<u8, u8> {
+    loop {
+        if let Some(ended) = jobs.ended() {
+            return ended;
+        }
+        assert!(bell.wait(Instant::now() + SOON), "nothing ends");
+    }
+}
 
 /// What each key means on a control.
 type Means = Vec<(Key, Word)>;
@@ -317,9 +345,10 @@ fn whether_it_was_done_is_asked_only_after_a_send_that_got_no_answer() {
 
 #[test]
 fn work_nobody_waits_for_is_cancelled_and_its_answer_never_comes() {
-    let (woken, wakes) = channel();
+    let bell = Bell::default();
     let runtime = Arc::new(runtime());
-    let mut jobs = Jobs::new(runtime, move || _ = woken.send(()));
+    let rung = bell.clone();
+    let mut jobs = Jobs::new(runtime, move || rung.ring());
     let (dropped, is_dropped) = channel();
     let started = RefCell::new(Vec::new());
     let work = |request: &u8| {
@@ -335,26 +364,19 @@ fn work_nobody_waits_for_is_cancelled_and_its_answer_never_comes() {
         }
     };
     jobs.keep(vec![1, 2], work);
-    assert_eq!(
-        jobs.wait(Instant::now() + SOON),
-        Some(Ended {
-            request: 2,
-            answer: Some(20)
-        })
-    );
+    let second = ended(&mut jobs, &bell);
+    assert_eq!((second.request, second.answer), (2, Some(20)));
     assert_eq!(is_dropped.recv_timeout(SOON), Ok(2));
-    assert_eq!(wakes.recv_timeout(SOON), Ok(()));
     jobs.keep(vec![1, 3], work);
     jobs.keep(vec![3], work);
-    let mut ended = [(); 2].map(|()| is_dropped.recv_timeout(SOON).unwrap());
-    ended.sort_unstable();
-    assert_eq!(ended, [1, 3]);
+    let mut cancelled = [(); 2].map(|()| is_dropped.recv_timeout(SOON).unwrap());
+    cancelled.sort_unstable();
+    assert_eq!(cancelled, [1, 3]);
     jobs.keep(vec![], work);
     jobs.keep(vec![3], work);
-    let third = jobs.wait(Instant::now() + SOON).unwrap();
+    let third = ended(&mut jobs, &bell);
     assert_eq!((third.request, third.answer), (3, Some(30)));
     assert_eq!(jobs.ended(), None);
-    assert_eq!(jobs.wait(Instant::now() + SOON), None);
     assert_eq!(*started.borrow(), [1, 2, 3, 3]);
 }
 
@@ -369,10 +391,312 @@ impl Drop for DropTells {
 #[test]
 fn work_that_panics_ends_with_no_answer() {
     let runtime = Arc::new(runtime());
-    let mut jobs: Jobs<u8, u8> = Jobs::new(runtime, || {});
+    let bell = Bell::default();
+    let rung = bell.clone();
+    let mut jobs: Jobs<u8, u8> = Jobs::new(runtime, move || rung.ring());
     jobs.keep(vec![1], |_| async { panic!("on purpose") });
-    let ended = jobs.wait(Instant::now() + SOON).unwrap();
+    let ended = ended(&mut jobs, &bell);
     assert_eq!((ended.request, ended.answer), (1, None));
+}
+
+const FEW: NonZeroUsize = NonZeroUsize::new(3).unwrap();
+
+fn streams(runtime: &Arc<Runtime>) -> (Streams<u8, u32>, Bell) {
+    let bell = Bell::default();
+    let rung = bell.clone();
+    (
+        Streams::new(Arc::clone(runtime), FEW, move || rung.ring()),
+        bell,
+    )
+}
+
+async fn count(to: u32, mut sink: Sink<u32>) -> Sink<u32> {
+    for number in 0..to {
+        sink.send(number).await;
+    }
+    sink
+}
+
+#[test]
+fn a_stream_gives_every_piece_in_order_and_then_its_end_once() {
+    let runtime = Arc::new(runtime());
+    let (mut streams, bell) = streams(&runtime);
+    streams.keep(vec![1, 2], |_, sink| count(500, sink));
+    let mut given = [0, 0];
+    let mut open = 2;
+    while open > 0 {
+        let (request, piece) = piece(&mut streams, &bell);
+        let next = &mut given[usize::from(request) - 1];
+        match piece {
+            Piece::Item(number) => {
+                assert_eq!(number, *next);
+                *next += 1;
+            }
+            Piece::End(end) => {
+                assert_eq!((end, *next), (End::Finished, 500));
+                open -= 1;
+            }
+        }
+    }
+    assert_eq!(streams.next(|_, _| true), None);
+}
+
+#[test]
+fn a_slow_reader_holds_the_work_back_and_loses_nothing() {
+    let runtime = Arc::new(runtime());
+    let (mut streams, bell) = streams(&runtime);
+    let sent = Arc::new(AtomicU32::new(0));
+    let sends = Arc::clone(&sent);
+    streams.keep(vec![1], move |_, mut sink| {
+        let sends = Arc::clone(&sends);
+        async move {
+            for number in 0..100 {
+                sink.send(number).await;
+                sends.fetch_add(1, Ordering::SeqCst);
+            }
+            sink
+        }
+    });
+    for taken in 0..100 {
+        let (_, piece) = piece(&mut streams, &bell);
+        assert_eq!(piece, Piece::Item(taken));
+        assert!(sent.load(Ordering::SeqCst) <= taken + 1 + 3, "{taken}");
+    }
+    assert_eq!(piece(&mut streams, &bell), (1, Piece::End(End::Finished)));
+}
+
+/// The reader is away for as long as the work goes on, as a hidden window is. Only where the work stands is kept.
+#[test]
+fn what_is_shown_gives_way_to_the_next_and_holds_nothing_back() {
+    let runtime = Arc::new(runtime());
+    let (mut streams, bell) = streams(&runtime);
+    let (done, is_done) = channel();
+    streams.keep(vec![1], move |_, mut sink| {
+        let done = done.clone();
+        async move {
+            let slot = sink.slot();
+            (0..1000).for_each(|number| slot.show(number));
+            sink.send(5000).await;
+            (6000..7000).for_each(|number| slot.show(number));
+            _ = done.send(slot);
+            sink
+        }
+    });
+    let slot = is_done.recv_timeout(SOON).unwrap();
+    for expected in [999, 5000, 6999] {
+        assert_eq!(piece(&mut streams, &bell), (1, Piece::Item(expected)));
+    }
+    assert_eq!(piece(&mut streams, &bell), (1, Piece::End(End::Finished)));
+    slot.show(1);
+    assert_eq!(
+        streams.next(|_, _| true),
+        None,
+        "nothing comes after the end"
+    );
+}
+
+#[test]
+fn a_fast_stream_leaves_the_others_their_turn() {
+    let runtime = Arc::new(runtime());
+    let (mut streams, bell) = streams(&runtime);
+    let (filled, is_filled) = channel();
+    let work = |request: &u8, mut sink: Sink<u32>| {
+        let (request, filled) = (*request, filled.clone());
+        async move {
+            for number in 0..3 {
+                sink.send(number).await;
+            }
+            _ = filled.send(request);
+            count(3, sink).await
+        }
+    };
+    streams.keep(vec![1, 2], work);
+    for _ in 0..2 {
+        is_filled.recv_timeout(SOON).unwrap();
+    }
+    let requests = [(); 6].map(|()| piece(&mut streams, &bell).0);
+    assert_eq!(requests, [1, 2, 1, 2, 1, 2]);
+}
+
+#[test]
+fn a_piece_that_is_not_let_through_waits_and_so_do_those_after_it() {
+    let runtime = Arc::new(runtime());
+    let (mut streams, bell) = streams(&runtime);
+    streams.keep(vec![1], |_, sink| count(2, sink));
+    assert!(bell.wait(Instant::now() + SOON));
+    let not_yet = |_: &u8, piece: &Piece<u32>| *piece != Piece::Item(0);
+    assert_eq!(streams.next(not_yet), None);
+    let pieces = [(); 3].map(|()| piece(&mut streams, &bell).1);
+    let expected = [Piece::Item(0), Piece::Item(1), Piece::End(End::Finished)];
+    assert_eq!(pieces, expected);
+}
+
+#[test]
+fn a_stream_nobody_listens_to_is_cancelled_and_its_pieces_never_come() {
+    let runtime = Arc::new(runtime());
+    let (mut streams, bell) = streams(&runtime);
+    let (dropped, is_dropped) = channel();
+    let work = |request: &u8, sink: Sink<u32>| {
+        let dropped = DropTells(dropped.clone(), *request);
+        async move {
+            let sink = count(1000, sink).await;
+            drop(dropped);
+            sink
+        }
+    };
+    streams.keep(vec![1, 2], work);
+    assert!(bell.wait(Instant::now() + SOON));
+    streams.keep(vec![2], work);
+    assert_eq!(is_dropped.recv_timeout(SOON), Ok(1));
+    for number in 0..10 {
+        assert_eq!(piece(&mut streams, &bell), (2, Piece::Item(number)));
+    }
+    streams.keep(vec![], work);
+    assert_eq!(is_dropped.recv_timeout(SOON), Ok(2));
+    assert_eq!(streams.next(|_, _| true), None);
+    streams.keep(vec![1], work);
+    assert_eq!(piece(&mut streams, &bell), (1, Piece::Item(0)));
+    drop(streams);
+    assert_eq!(is_dropped.recv_timeout(SOON), Ok(1));
+}
+
+#[test]
+fn a_stream_that_panics_gives_what_it_had_and_says_it_is_lost() {
+    let runtime = Arc::new(runtime());
+    let (mut streams, bell) = streams(&runtime);
+    streams.keep(vec![1], |_, sink| async move {
+        _ = count(2, sink).await;
+        panic!("on purpose")
+    });
+    for number in 0..2 {
+        assert_eq!(piece(&mut streams, &bell), (1, Piece::Item(number)));
+    }
+    assert_eq!(piece(&mut streams, &bell), (1, Piece::End(End::Lost)));
+}
+
+/// A page of the numbers from `from` on.
+fn page(from: u32, count: u32, next: Option<&str>) -> Page<u32> {
+    Page {
+        items: (from..from + count).collect(),
+        size: 2,
+        more: next.is_some(),
+        next: next.map(str::to_owned),
+        page: None,
+        total: None,
+    }
+}
+
+#[test]
+fn a_list_longer_than_a_page_shows_whole_until_it_is_read_again_as_far() {
+    let mut list: Growing<u32, ServiceError> = Growing::reading();
+    list.settle(&PageRequest::default(), Ok(page(0, 250, Some("more"))));
+    let answer = |list: &mut Growing<_, _>, read| {
+        let asked = list.awaited().unwrap().clone();
+        list.settle(&asked, read);
+        asked.at
+    };
+    list.restart(again(250, 20, 100));
+    answer(&mut list, Ok(page(1, 100, Some("a"))));
+    assert_eq!(list.entries()[0], 0, "the old ones show");
+    assert_eq!(
+        answer(&mut list, Err(ServiceError::Timeout)),
+        At::After("a".into())
+    );
+    assert_eq!(list.entries().len(), 250);
+    assert!(matches!(list.rest(), Rest::Failed(..)));
+    list.read_on();
+    answer(&mut list, Ok(page(101, 100, Some("b"))));
+    assert_eq!(list.entries()[0], 0);
+    answer(&mut list, Ok(page(201, 100, Some("c"))));
+    assert_eq!(list.entries(), Vec::from_iter(1..=300));
+    assert!(list.has_more());
+    list.read_on();
+    assert_eq!(
+        answer(&mut list, Ok(page(301, 1, None))),
+        At::After("c".into())
+    );
+    assert_eq!(list.entries().len(), 301);
+
+    list.restart(again(301, 20, 100));
+    answer(&mut list, Ok(page(0, 100, Some("a"))));
+    answer(&mut list, Ok(page(100, 3, None)));
+    assert_eq!(list.entries().len(), 103, "the rest of it is gone");
+    list.restart(again(103, 20, 100));
+    answer(&mut list, Ok(page(0, 100, Some("a"))));
+    list.restart(again(103, 20, 100));
+    answer(&mut list, Ok(page(0, 100, Some("a"))));
+    answer(&mut list, Ok(page(100, 3, None)));
+    assert_eq!(
+        list.entries().len(),
+        103,
+        "nothing is left of one that was begun"
+    );
+}
+
+#[test]
+fn a_list_is_read_again_to_its_last_entry_and_no_further() {
+    for (held, pages) in [(99, 1), (100, 1), (101, 2), (200, 2), (201, 3)] {
+        let mut list: Growing<u32, ServiceError> = Growing::reading();
+        list.settle(&PageRequest::default(), Ok(page(0, held, Some("more"))));
+        list.restart(again(held.try_into().unwrap(), 20, 100));
+        let mut read = 0;
+        while let Some(asked) = list.awaited().cloned() {
+            let size = asked.size.map_or(20, |size| size.get().into());
+            read += 1;
+            let next = read.to_string();
+            list.settle(&asked, Ok(page(read * size, size, Some(&next))));
+        }
+        assert_eq!(read, pages, "{held}");
+        assert!(list.entries().len() >= held.try_into().unwrap(), "{held}");
+    }
+}
+
+#[test]
+fn a_list_grows_and_is_read_again_without_shrinking() {
+    let mut list: Growing<u32, ServiceError> = Growing::reading();
+    let first = PageRequest::default();
+    list.settle(&first, Ok(page(0, 2, Some("a"))));
+    assert_eq!((list.entries(), list.awaited()), (&[0, 1][..], None));
+    list.read_on();
+    let second = list.awaited().unwrap().clone();
+    assert_eq!(second.at, At::After("a".into()));
+    list.settle(&first, Ok(page(7, 1, None)));
+    assert_eq!(list.entries(), [0, 1], "an answer to another page");
+    list.settle(&second, Err(ServiceError::Timeout));
+    assert!(matches!(list.rest(), Rest::Failed(page, _) if *page == second));
+    list.read_on();
+    list.settle(&second, Ok(page(2, 2, None)));
+    assert_eq!(
+        (list.entries(), list.rest()),
+        (&[0, 1, 2, 3][..], &Rest::End)
+    );
+    let whole = again(list.entries().len(), 2, 100);
+    assert_eq!(whole.size.map(|it| it.get()), Some(4));
+    list.restart(whole.clone());
+    assert_eq!(list.entries().len(), 4);
+    list.settle(&whole, Ok(page(1, 3, None)));
+    assert_eq!(list.entries(), [1, 2, 3]);
+    assert_eq!(again(500, 20, 100).size.map(|it| it.get()), Some(100));
+    assert_eq!(again(20, 20, 100), PageRequest::default());
+}
+
+#[test]
+fn what_waits_goes_on_once_it_is_told_enough() {
+    let known: Known<u8, u32> = Known::default();
+    known.tell(1, Some(5));
+    let (sender, ended) = channel();
+    let (waits, runtime) = (known.clone(), runtime());
+    let _task = runtime.spawn(async move {
+        waits.until(&1, |told| *told == 7).await;
+        _ = sender.send(());
+    });
+    for (key, value) in [(2, Some(7)), (1, Some(6)), (1, None)] {
+        known.tell(key, value);
+        assert!(ended.recv_timeout(Duration::from_millis(20)).is_err());
+    }
+    known.tell(1, Some(7));
+    assert_eq!(ended.recv_timeout(SOON), Ok(()));
+    runtime.block_on(known.until(&1, |told| *told == 7));
 }
 
 #[test]
@@ -392,5 +716,5 @@ fn the_kit_names_nothing_of_mikoshis() {
         }
         read += 1;
     }
-    assert_eq!(read, 6);
+    assert_eq!(read, 10);
 }

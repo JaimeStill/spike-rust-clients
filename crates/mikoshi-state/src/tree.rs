@@ -8,7 +8,10 @@ use mikoshi_domain::contexts::{Contents, Context, Path};
 use mikoshi_domain::entry::{Entry, Unreadable};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
-use native_sdk::page::{At, Page, PageRequest};
+use native_sdk::page::{Page, PageRequest};
+
+use crate::kit::list::{self, again, gather};
+use crate::view::PAGE_SIZES;
 
 /// Which of the client's trees.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -60,6 +63,8 @@ struct Branch {
     is_open: bool,
     children: Vec<Child>,
     rest: Rest,
+    /// What was read of the children since they are read again, until that takes their place.
+    anew: Option<Vec<Entry<Context, ContextId>>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -68,18 +73,8 @@ enum Child {
     Unreadable(Unreadable<ContextId>),
 }
 
-/// What follows the children read so far.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Rest {
-    /// More, from this page on. With no children yet, nothing was read.
-    More(PageRequest),
-    /// This page is being read.
-    Reading(PageRequest),
-    /// This page couldn't be read.
-    Failed(PageRequest, Error),
-    /// Nothing.
-    End,
-}
+/// What follows the children read so far. With [`Rest::More`] and no children yet, nothing was read.
+pub type Rest = list::Rest<Error>;
 
 /// One row of the tree as it shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -123,6 +118,7 @@ impl Branch {
             is_open: false,
             children: Vec::new(),
             rest: Rest::More(PageRequest::default()),
+            anew: None,
         }
     }
 
@@ -135,6 +131,20 @@ impl Branch {
 
     fn holds(&self, id: ContextId) -> bool {
         self.children.contains(&Child::Context(id))
+    }
+
+    /// Reads its children again, if it is open. What it holds shows until it is read as far as before.
+    fn read_again(&mut self) {
+        let held = self.children.len();
+        let (usual, most) = PAGE_SIZES;
+        if self.is_open {
+            self.anew = (held > 0).then(Vec::new);
+            self.rest = Rest::Reading(again(held, usual, most));
+        } else {
+            self.children.clear();
+            self.anew = None;
+            self.rest = Rest::More(PageRequest::default());
+        }
     }
 
     fn read_on(&mut self) {
@@ -378,18 +388,42 @@ impl Tree {
         }
     }
 
-    /// Reads every open branch again from its start. What it holds stays until the answer replaces it.
+    /// Reads every open branch again, as far as each was read.
     pub(crate) fn read_again(&mut self) {
         for branch in self.branches.values_mut() {
-            if branch.is_open {
-                branch.rest = Rest::Reading(PageRequest::default());
-            } else {
-                branch.children.clear();
-                branch.rest = Rest::More(PageRequest::default());
-            }
+            branch.read_again();
         }
         self.drop_unheld();
         self.lay_out();
+    }
+
+    /// Reads one branch again, as far as it was read, and no other.
+    pub(crate) fn read_branch_again(&mut self, id: ContextId) {
+        let Some(branch) = self.branches.get_mut(&id) else {
+            return;
+        };
+        branch.read_again();
+        self.drop_unheld();
+        self.lay_out();
+    }
+
+    /// The open branches, in an order that is always the same.
+    pub(crate) fn open_branches(&self) -> Vec<ContextId> {
+        let branches = self.branches.iter();
+        let mut open: Vec<ContextId> = branches
+            .filter(|(_, branch)| branch.is_open)
+            .map(|(id, _)| *id)
+            .collect();
+        open.sort_unstable();
+        open
+    }
+
+    /// The page of a context's children that is being read.
+    pub(crate) fn awaited(&self, id: ContextId) -> Option<&PageRequest> {
+        match &self.branches.get(&id)?.rest {
+            Rest::Reading(page) => Some(page),
+            _ => None,
+        }
     }
 
     /// Opens the tree down to where `path` ends, reading further pages until each context on the way shows.
@@ -406,8 +440,7 @@ impl Tree {
             let Some(branch) = self.branches.get_mut(above) else {
                 break;
             };
-            let is_replaced = |page: &PageRequest| page.at == At::First;
-            if matches!(&branch.rest, Rest::Reading(page) if is_replaced(page)) {
+            if branch.anew.is_some() && matches!(branch.rest, Rest::Reading(_)) {
                 return;
             }
             if branch.holds(*below) {
@@ -456,16 +489,23 @@ impl Tree {
                 return None;
             }
         };
-        let rest = match page.following(&read) {
+        let mut rest = match page.following(&read) {
             Ok(Some(next)) => Rest::More(next),
             Ok(None) => Rest::End,
             Err(error) => Rest::Failed(page.clone(), error.into()),
         };
-        if page.at == At::First {
+        let mut entries = read.items;
+        if branch.anew.is_some() {
+            let held = branch.children.len();
+            let Some(whole) = gather(&mut branch.anew, entries, held, &mut rest) else {
+                branch.rest = rest;
+                return None;
+            };
             branch.children.clear();
+            entries = whole;
         }
         let from = branch.children.len();
-        for entry in read.items {
+        for entry in entries {
             self.add(parent, entry);
         }
         self.drop_unheld();

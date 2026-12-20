@@ -118,10 +118,21 @@ impl Reconnect {
         Ok(())
     }
 
-    fn wait(&self, failures: u32) -> Duration {
+    /// How long to wait before the next attempt, after this many failures in a row.
+    pub fn wait(&self, failures: u32) -> Duration {
         let doubled = 2_u32.saturating_pow(failures.saturating_sub(1));
         self.delay.saturating_mul(doubled).min(self.longest_delay)
     }
+}
+
+/// What following a stream came to next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// The stream is open, for the first time or again. It goes on after [`Follow::cursor`]. With none it
+    /// starts where a new read does, so what happened before this may be missing.
+    Opened,
+    /// An event.
+    Event(Event),
 }
 
 /// An event stream read across reconnects, with no gap and no event twice.
@@ -129,6 +140,7 @@ impl Reconnect {
 /// It resumes after the last event's id when the network fails, when the stream goes silent, when the
 /// service ends it, and when the service answers 429 or 5xx. Until the first event there is no id to
 /// resume after, so a stream that starts at its end can miss what happens while it reconnects.
+/// [`step`](Self::step) says each time it opens, so that a reader can tell.
 #[derive(Debug)]
 pub struct Follow {
     client: Client,
@@ -171,13 +183,21 @@ impl Follow {
     /// a new read.
     pub async fn next(&mut self) -> Result<Event, Error> {
         loop {
+            if let Step::Event(event) = self.step().await? {
+                return Ok(event);
+            }
+        }
+    }
+
+    /// The next event, or that the stream opened, with [`next`](Self::next)'s promises.
+    pub async fn step(&mut self) -> Result<Step, Error> {
+        loop {
             if let Some((since, wait)) = self.waiting {
                 pause(wait.saturating_sub(since.elapsed())).await;
                 self.waiting = None;
             }
-            let failure = match self.step().await {
-                Ok(Some(event)) => return Ok(event),
-                Ok(None) => continue,
+            let failure = match self.advance().await {
+                Ok(step) => return Ok(step),
                 Err(failure) => failure,
             };
             let opened = self.stream.take().map(|(opened, _)| opened);
@@ -194,7 +214,7 @@ impl Follow {
     }
 
     /// Opens the stream, or reads an event from the open one.
-    async fn step(&mut self) -> Result<Option<Event>, Error> {
+    async fn advance(&mut self) -> Result<Step, Error> {
         let Some((_, stream)) = &mut self.stream else {
             let opened = self
                 .client
@@ -202,7 +222,7 @@ impl Follow {
                 .await;
             let stream = opened.map_err(|error| self.refused(error))?;
             self.stream = Some((Instant::now(), stream));
-            return Ok(None);
+            return Ok(Step::Opened);
         };
         let read = stream.next().await;
         if let Some(delay) = stream.parser.retry {
@@ -219,7 +239,7 @@ impl Follow {
         }
         self.cursor.clone_from(&event.id);
         self.failures = 0;
-        Ok(Some(event))
+        Ok(Step::Event(event))
     }
 
     fn refused(&self, error: Error) -> Error {

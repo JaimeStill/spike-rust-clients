@@ -1,0 +1,385 @@
+//! Files a person picked to send, and files that are written whole or not at all.
+//!
+//! No future here blocks the thread that polls it, and none holds more than a block of a file at once.
+
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime};
+
+use crate::digest::{Digest, Hasher};
+use crate::error::Error;
+use crate::runtime::blocking;
+
+/// How much of a file is read, digested, and checked at once.
+pub(crate) const BLOCK: usize = 4 << 20;
+
+/// A file to send, held open, so that a file deleted or replaced under its name is still sent as it was
+/// picked. One that is written to or cut while it is sent is found out, with [`Error::FileChanged`].
+#[derive(Debug, Clone)]
+pub struct Source {
+    file: Arc<File>,
+    path: PathBuf,
+    name: String,
+    stamp: Stamp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    length: u64,
+    modified: Option<SystemTime>,
+}
+
+impl Source {
+    /// Opens the file at `path`. Anything but a file, such as a folder, is [`Error::File`].
+    pub async fn open(path: &Path) -> Result<Self, Error> {
+        let path = path.to_owned();
+        blocking(move || {
+            let failed = |error| failed("read", &path, &error);
+            // A pipe would hold its opener until somebody writes to it, so the kind is known first.
+            if !fs::metadata(&path).map_err(failed)?.is_file() {
+                return Err(Error::File(format!("{} isn't a file", path.display())));
+            }
+            let file = File::open(&path).map_err(failed)?;
+            let stamp = stamp(&file).map_err(failed)?;
+            let name = path.file_name().unwrap_or_default();
+            Ok(Self {
+                file: Arc::new(file),
+                name: name.to_string_lossy().into_owned(),
+                path,
+                stamp,
+            })
+        })
+        .await
+    }
+
+    /// Its name, without where it is.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Its length in bytes when it was opened.
+    pub fn length(&self) -> u64 {
+        self.stamp.length
+    }
+
+    /// Reads the file through, `read` being told how far it is after each block.
+    pub(crate) async fn print(&self, read: impl Fn(u64)) -> Result<Print, Error> {
+        let mut whole = Hasher::new();
+        let mut blocks = Vec::new();
+        for index in 0..self.length().div_ceil(BLOCK as u64) {
+            let bytes = self.block(index).await?;
+            let (block, rest) = blocking(move || {
+                whole.push(&bytes);
+                Ok((Digest::of(&bytes), whole))
+            })
+            .await?;
+            whole = rest;
+            blocks.push(block);
+            read(self.length().min((index + 1) * BLOCK as u64));
+        }
+        self.check().await?;
+        Ok(Print {
+            whole: whole.finish(),
+            blocks,
+        })
+    }
+
+    /// The bytes from `at` to the end of its block, as `print` has them.
+    pub(crate) async fn rest_of_block(&self, print: &Print, at: u64) -> Result<Vec<u8>, Error> {
+        let index = at / BLOCK as u64;
+        let promised = usize::try_from(index)
+            .ok()
+            .and_then(|index| print.blocks.get(index).copied());
+        let mut bytes = self.block(index).await?;
+        let skipped = usize::try_from(at % BLOCK as u64).unwrap_or(BLOCK);
+        blocking(move || {
+            if Some(Digest::of(&bytes)) != promised {
+                return Err(Error::FileChanged);
+            }
+            Ok(bytes.split_off(skipped.min(bytes.len())))
+        })
+        .await
+    }
+
+    /// Whether the file is as it was when it was opened, as far as its length and its time of change say.
+    pub(crate) async fn check(&self) -> Result<(), Error> {
+        let source = self.clone();
+        blocking(move || {
+            let now = stamp(&source.file).map_err(|error| failed("read", &source.path, &error))?;
+            if now == source.stamp {
+                Ok(())
+            } else {
+                Err(Error::FileChanged)
+            }
+        })
+        .await
+    }
+
+    async fn block(&self, index: u64) -> Result<Vec<u8>, Error> {
+        let source = self.clone();
+        blocking(move || {
+            let at = index * BLOCK as u64;
+            let length = source.length().saturating_sub(at).min(BLOCK as u64);
+            let mut bytes = vec![0; usize::try_from(length).unwrap_or(BLOCK)];
+            match read_at(&source.file, &mut bytes, at) {
+                Ok(()) => Ok(bytes),
+                Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
+                    Err(Error::FileChanged)
+                }
+                Err(error) => Err(failed("read", &source.path, &error)),
+            }
+        })
+        .await
+    }
+}
+
+/// What a file holds, block by block, so that each can be checked as it is read again.
+#[derive(Debug)]
+pub(crate) struct Print {
+    pub(crate) whole: Digest,
+    blocks: Vec<Digest>,
+}
+
+fn stamp(file: &File) -> io::Result<Stamp> {
+    let metadata = file.metadata()?;
+    Ok(Stamp {
+        length: metadata.len(),
+        modified: metadata.modified().ok(),
+    })
+}
+
+#[cfg(unix)]
+fn read_at(file: &File, bytes: &mut [u8], at: u64) -> io::Result<()> {
+    std::os::unix::fs::FileExt::read_exact_at(file, bytes, at)
+}
+
+#[cfg(windows)]
+fn read_at(file: &File, mut bytes: &mut [u8], mut at: u64) -> io::Result<()> {
+    while !bytes.is_empty() {
+        match std::os::windows::fs::FileExt::seek_read(file, bytes, at)? {
+            0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+            read => {
+                bytes = &mut bytes[read..];
+                at += read as u64;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The end of a file's name while it is half written.
+const PARTIAL: &str = ".part";
+
+/// A name beside `to` for what will be there, which nothing had before and nothing gets again.
+pub(crate) fn beside(to: &Path) -> Result<PathBuf, Error> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let Some(start) = start_of(to) else {
+        return Err(Error::File(format!("{} has no name", to.display())));
+    };
+    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let since = since.unwrap_or_default().as_nanos();
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let process = std::process::id();
+    Ok(to.with_file_name(format!("{start}{process}-{since}-{count}{PARTIAL}")))
+}
+
+/// How the name of each file that [`beside`] names for `to` begins. A name may be as long as the system allows
+/// already, so only its start is in there.
+fn start_of(to: &Path) -> Option<String> {
+    let name = to.file_name()?.to_string_lossy();
+    let start: String = name.chars().take(32).collect();
+    Some(format!(".{start}."))
+}
+
+/// Whether `path` is named as [`beside`] names a file, be it for `to` or, without one, for any.
+pub(crate) fn is_partial(path: &Path, to: Option<&Path>) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let of = to.and_then(start_of);
+    let name = match &of {
+        Some(of) => name.strip_prefix(of.as_str()),
+        None => name.strip_prefix('.').and_then(|name| {
+            let (_, number) = name.strip_suffix(PARTIAL)?.rsplit_once('.')?;
+            Some(&name[name.len() - PARTIAL.len() - number.len()..])
+        }),
+    };
+    let number = name.and_then(|name| name.strip_suffix(PARTIAL));
+    number.is_some_and(|it| {
+        let is_number = |byte| matches!(byte, b'0'..=b'9' | b'-');
+        !it.is_empty() && it.bytes().all(is_number)
+    })
+}
+
+/// Takes the lock on `path`, which is made when there is none, and waits for it as long as `patience` says. It
+/// is let go of with the file, however the program ends.
+pub(crate) fn lock(path: &Path, patience: Duration) -> Result<File, Error> {
+    let mut options = OpenOptions::new();
+    let options = options.create(true).truncate(false).write(true);
+    let file = options
+        .open(path)
+        .map_err(|error| failed("lock", path, &error))?;
+    let since = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if since.elapsed() < patience => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(TryLockError::WouldBlock) => return Err(Error::Timeout),
+            Err(TryLockError::Error(error)) => return Err(failed("lock", path, &error)),
+        }
+    }
+}
+
+/// What is in `folder`, in order.
+pub(crate) fn entries(folder: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut paths: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
+    paths.sort();
+    paths
+}
+
+/// A file under a name of its own until it is whole. Dropped before [`keep`](Self::keep), it is removed.
+#[derive(Debug)]
+pub struct Partial {
+    file: Option<File>,
+    path: PathBuf,
+    to: PathBuf,
+}
+
+impl Partial {
+    /// Begins a file that will be at `to`. It is written beside it, so that it can take its place at once,
+    /// and where the system has users, only this one can read it.
+    pub fn create(to: &Path) -> Result<Self, Error> {
+        loop {
+            match Self::create_at(beside(to)?, to) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                created => return created.map_err(|error| failed("write", to, &error)),
+            }
+        }
+    }
+
+    /// Begins one at `path`, which [`beside`] gave for `to`, and where nothing may be yet.
+    pub(crate) fn create_at(path: PathBuf, to: &Path) -> io::Result<Self> {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        Ok(Self {
+            file: Some(options.open(&path)?),
+            path,
+            to: to.to_owned(),
+        })
+    }
+
+    /// Adds `bytes` to it.
+    pub fn write(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        let Some(file) = &mut self.file else {
+            return Ok(());
+        };
+        file.write_all(bytes)
+            .map_err(|error| failed("write", &self.to, &error))
+    }
+
+    /// Puts it in its place, over what was there, once the disk has it. After a crash there is the old file or
+    /// the new one, and never a part of either.
+    pub fn keep(mut self) -> Result<(), Error> {
+        let Some(file) = self.file.take() else {
+            return Ok(());
+        };
+        let kept = file.sync_all();
+        drop(file);
+        let kept = kept.and_then(|()| fs::rename(&self.path, &self.to));
+        if let Err(error) = kept {
+            _ = fs::remove_file(&self.path);
+            return Err(failed("write", &self.to, &error));
+        }
+        // The name is in the folder, which is written on its own. Windows can't do that, and does it itself.
+        #[cfg(unix)]
+        if let Some(folder) = self.to.parent()
+            && let Ok(folder) = File::open(folder)
+        {
+            _ = folder.sync_all();
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if self.file.take().is_some() {
+            _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Writes `bytes` as the whole of the file at `path`, as [`Partial`] does, and makes its folder if it has
+/// none.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).map_err(|error| failed("write", path, &error))?;
+    }
+    let mut partial = Partial::create(path)?;
+    partial.write(bytes)?;
+    partial.keep()
+}
+
+/// Reads the whole file at `path`, or `None` when there is none. One over `limit` bytes is refused.
+pub fn read_whole(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, Error> {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(failed("read", path, &error)),
+    };
+    let mut bytes = Vec::new();
+    let mut start = io::Read::take(file, limit as u64 + 1);
+    io::Read::read_to_end(&mut start, &mut bytes).map_err(|error| failed("read", path, &error))?;
+    if bytes.len() > limit {
+        return Err(Error::TooLarge { limit });
+    }
+    Ok(Some(bytes))
+}
+
+pub(crate) fn failed(what: &str, path: &Path, error: &io::Error) -> Error {
+    Error::File(format!("can't {what} {}: {error}", path.display()))
+}
+
+const LONGEST_NAME: usize = 200;
+
+/// A name a file can have on any system, made from one that came from elsewhere, or `fallback` when nothing is
+/// left of it. It is one name and never a path, it holds no character that a system refuses or that shows the
+/// name as another, and it isn't hidden. Its folder is for the person to choose.
+pub fn safe_name(name: &str, fallback: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let is_allowed = |character: &char| {
+        let is_format = matches!(*character, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{FEFF}');
+        !character.is_control() && !is_format && !r#"<>:"|?*"#.contains(*character)
+    };
+    let kept: String = last.chars().filter(is_allowed).collect();
+    let kept = kept.trim_start_matches(['.', ' ']);
+    let (stem, ending) = match kept.rsplit_once('.') {
+        Some((stem, ending)) if ending.len() <= 16 => (stem, format!(".{ending}")),
+        _ => (kept, String::new()),
+    };
+    let room = LONGEST_NAME - ending.len();
+    let cut = (0..=room).rev().find(|at| stem.is_char_boundary(*at));
+    let stem = stem.get(..cut.unwrap_or(0)).unwrap_or(stem);
+    let name = format!("{stem}{ending}");
+    let name = name.trim_end_matches(['.', ' ']);
+    // Windows takes these for devices, whatever ending follows.
+    let device = name.split('.').next().unwrap_or_default().trim_end();
+    let device = device.to_ascii_uppercase();
+    let is_device = match device.as_bytes() {
+        b"CON" | b"PRN" | b"AUX" | b"NUL" => true,
+        [b'C', b'O', b'M', digit] | [b'L', b'P', b'T', digit] => digit.is_ascii_digit(),
+        _ => false,
+    };
+    match name {
+        "" => fallback.to_owned(),
+        name if is_device => format!("_{name}"),
+        name => name.to_owned(),
+    }
+}

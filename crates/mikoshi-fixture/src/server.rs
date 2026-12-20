@@ -24,8 +24,10 @@ pub struct Received {
     pub line: String,
     /// The headers, in order.
     pub headers: Vec<(String, String)>,
-    /// The body.
+    /// The body as text, with what isn't UTF-8 replaced.
     pub body: String,
+    /// The body.
+    pub bytes: Vec<u8>,
 }
 
 impl Received {
@@ -75,6 +77,32 @@ impl Service {
     /// request without an answer.
     pub fn handled(answer: impl Fn(&Received, &mut TcpStream) + Send + Sync + 'static) -> Self {
         Self::reading(move |_, request, stream| answer(request, stream))
+    }
+
+    /// As [`handled`](Self::handled), but a request `tears` names is cut within its body, after as many bytes
+    /// as it says, and the connection with it.
+    pub fn tearing(
+        tears: impl Fn(&Received) -> Option<usize> + Send + Sync + 'static,
+        answer: impl Fn(&Received, &mut TcpStream) + Send + Sync + 'static,
+    ) -> Self {
+        Self::serve(move |_, stream, requests| {
+            let Some(mut request) = read_head(stream) else {
+                return false;
+            };
+            let length = request.header("content-length").unwrap_or("0");
+            let length: usize = length.parse().unwrap();
+            let torn = tears(&request);
+            request.bytes = vec![0; torn.unwrap_or(length).min(length)];
+            if stream.read_exact(&mut request.bytes).is_err() {
+                return false;
+            }
+            request.body = String::from_utf8_lossy(&request.bytes).into_owned();
+            _ = requests.send(request.clone());
+            if torn.is_none() {
+                answer(&request, stream);
+            }
+            true
+        })
     }
 
     /// Runs one of `scripts` on each connection, in order, and the last one on every connection after it.
@@ -202,6 +230,16 @@ pub fn runtime() -> Runtime {
 
 /// Reads one request, or nothing when the client closes its side first.
 pub fn read(stream: &mut TcpStream) -> Option<Received> {
+    let mut request = read_head(stream)?;
+    let length = request.header("content-length").unwrap_or("0");
+    request.bytes = vec![0; length.parse().unwrap()];
+    stream.read_exact(&mut request.bytes).ok()?;
+    request.body = String::from_utf8_lossy(&request.bytes).into_owned();
+    Some(request)
+}
+
+/// Reads one request as far as its body, which is left for the caller.
+pub fn read_head(stream: &mut TcpStream) -> Option<Received> {
     let mut head = Vec::new();
     let mut byte = [0];
     while !head.ends_with(b"\r\n\r\n") {
@@ -213,19 +251,15 @@ pub fn read(stream: &mut TcpStream) -> Option<Received> {
     let head = String::from_utf8(head).unwrap();
     let mut lines = head.lines();
     let line = lines.next().unwrap().strip_suffix(" HTTP/1.1").unwrap();
-    let mut request = Received {
+    Some(Received {
         line: line.to_owned(),
         headers: lines
             .filter_map(|line| line.split_once(": "))
             .map(|(name, value)| (name.to_owned(), value.to_owned()))
             .collect(),
         body: String::new(),
-    };
-    let length = request.header("content-length").unwrap_or("0");
-    let mut body = vec![0; length.parse().unwrap()];
-    stream.read_exact(&mut body).ok()?;
-    request.body = String::from_utf8(body).unwrap();
-    Some(request)
+        bytes: Vec::new(),
+    })
 }
 
 /// Writes `bytes` at once. A client that has gone is no error.
@@ -253,6 +287,20 @@ pub fn answer(stream: &mut TcpStream, status: &str, media_type: &str, body: &str
     write(stream, head + body);
 }
 
+/// Answers with `headers` and `body`, and ends the connection.
+pub fn reply(stream: &mut TcpStream, status: u16, headers: &[(&str, &str)], body: &[u8]) {
+    let mut head = format!("HTTP/1.1 {status} T\r\n");
+    for (name, value) in headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if status != 204 && !headers.iter().any(|(name, _)| *name == "Content-Length") {
+        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    let mut bytes = (head + "Connection: close\r\n\r\n").into_bytes();
+    bytes.extend_from_slice(body);
+    write(stream, bytes);
+}
+
 /// Answers with the JSON `body` and leaves the connection open for another request, which [`read`] waits for.
 pub fn json_and_stay(stream: &mut TcpStream, body: &str) {
     let length = body.len();
@@ -261,6 +309,36 @@ pub fn json_and_stay(stream: &mut TcpStream, body: &str) {
         stream,
         format!("{head}\r\ncontent-length: {length}\r\n\r\n{body}"),
     );
+}
+
+/// Opens an event stream that goes on until [`end`], or breaks when the connection closes first.
+pub fn open_events(stream: &mut TcpStream) {
+    let head =
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n";
+    write(stream, head);
+}
+
+/// Sends `bytes` as the next piece of an event stream.
+pub fn send(stream: &mut TcpStream, bytes: impl AsRef<[u8]>) {
+    let bytes = bytes.as_ref();
+    write(stream, format!("{:x}\r\n", bytes.len()));
+    write(stream, bytes);
+    write(stream, "\r\n");
+}
+
+/// Ends an event stream, as the service does when it has nothing more to say.
+pub fn end(stream: &mut TcpStream) {
+    write(stream, "0\r\n\r\n");
+}
+
+/// Sends one event named `name`.
+pub fn event(stream: &mut TcpStream, name: &str, data: &str) {
+    send(stream, format!("event: {name}\ndata: {data}\n\n"));
+}
+
+/// Sends one event a reader can resume after, by its cursor.
+pub fn resumable(stream: &mut TcpStream, cursor: &str, data: &str) {
+    send(stream, format!("id: {cursor}\ndata: {data}\n\n"));
 }
 
 /// Blocks until the client has read what it wanted and closed its side.

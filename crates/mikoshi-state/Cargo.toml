@@ -12,6 +12,7 @@ publish.workspace = true
 mikoshi-domain.workspace = true
 native-router.workspace = true
 native-sdk.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 mikoshi-fixture.workspace = true

@@ -6,21 +6,25 @@ use std::time::Duration;
 use serde::de::{DeserializeOwned, Visitor};
 use serde::{Deserializer, Serialize};
 
+use crate::digest::Digest;
 use crate::error::Error;
 use crate::escape::escape;
 use crate::events::{EVENT_STREAM, EventStream, Follow, Reconnect};
 use crate::page::{Page, PageRequest, Pages};
 use crate::problem::Problem;
 use crate::runtime::within;
-use crate::transport::{Answer, Outgoing, Transport, Verb, base};
+use crate::transport::{Answer, Content, Outgoing, Transport, Verb, address, base};
 
-const JSON: &str = "application/json, application/problem+json";
+pub(crate) const JSON: &str = "application/json, application/problem+json";
 
 /// Whether a client may change what the service holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
-    /// Only requests that read are sent, which are those made with `GET`. Any other is refused with
-    /// [`Error::ReadOnly`] before it reaches the network, a `POST` that only reads among them.
+    /// Only requests that read are sent, which are those made with `GET` and `HEAD`. Any other is refused
+    /// with [`Error::ReadOnly`] before it reaches the network, a `POST` that only reads among them.
+    ///
+    /// `HEAD` asks how far an upload got. HTTP calls it safe, and go-web-sdk's `upload/handler.go` holds to
+    /// that: its `head` reads the upload's record and writes nothing, its expiry included.
     ReadOnly,
     /// Every request is sent.
     ReadWrite,
@@ -115,6 +119,12 @@ impl Client {
         })
     }
 
+    /// What names the service among others, for what a program keeps apart for each. It is the same for every
+    /// way of writing its address, and it doesn't show that. Two addresses of one service are two.
+    pub fn service(&self) -> String {
+        Digest::of(address(&self.shared.base).as_bytes()).hex()
+    }
+
     /// Reads the resource at `path`.
     pub async fn get<T: DeserializeOwned>(
         &self,
@@ -122,7 +132,7 @@ impl Client {
         query: &[(&str, &str)],
     ) -> Result<T, Error> {
         let target = self.target(path, query)?;
-        self.call(Verb::Get, target, None).await
+        self.call(Verb::Get, target, Content::default()).await
     }
 
     /// Posts `body` as JSON. `&()` sends no body.
@@ -152,7 +162,7 @@ impl Client {
         query: &[(&str, &str)],
     ) -> Result<T, Error> {
         let target = self.target(path, query)?;
-        self.call(Verb::Delete, target, None).await
+        self.call(Verb::Delete, target, Content::default()).await
     }
 
     /// Reads one page of the list at `path`.
@@ -181,12 +191,13 @@ impl Client {
         path: &[&str],
         body: &(impl Serialize + ?Sized),
     ) -> Result<Reply<T>, Error> {
+        let body = encode(body)?;
         let outgoing = Outgoing {
             verb: Verb::Post,
             target: self.target(path, &[])?,
             accept: "text/event-stream, application/json, application/problem+json",
-            last_event_id: None,
-            json: encode(body)?,
+            headers: content_type(&body),
+            body,
         };
         within(self.shared.options.request_timeout, async {
             let answer = self.open(outgoing).await?;
@@ -221,8 +232,8 @@ impl Client {
             verb: Verb::Get,
             target: target.to_owned(),
             accept: EVENT_STREAM,
-            last_event_id: after,
-            json: None,
+            headers: after.map(|id| ("last-event-id", id)).into_iter().collect(),
+            body: Content::default(),
         };
         let answer = within(self.shared.options.request_timeout, self.open(outgoing)).await?;
         if answer.media_type != EVENT_STREAM {
@@ -247,14 +258,14 @@ impl Client {
         &self,
         verb: Verb,
         target: String,
-        json: Option<Vec<u8>>,
+        body: Content,
     ) -> Result<T, Error> {
         let outgoing = Outgoing {
             verb,
             target,
             accept: JSON,
-            last_event_id: None,
-            json,
+            headers: content_type(&body),
+            body,
         };
         within(self.shared.options.request_timeout, async {
             self.decode(self.open(outgoing).await?).await
@@ -264,25 +275,38 @@ impl Client {
 
     /// Every request goes through here, so this is where a read-only client stops the ones that could
     /// write. It names what may pass, so a new verb is refused until someone decides it reads.
-    async fn open(&self, outgoing: Outgoing<'_>) -> Result<Answer, Error> {
+    pub(crate) async fn exchange(&self, outgoing: Outgoing<'_>) -> Result<Answer, Error> {
         match (self.shared.access, outgoing.verb) {
-            (Access::ReadWrite, _) | (Access::ReadOnly, Verb::Get) => {}
+            (Access::ReadWrite, _) | (Access::ReadOnly, Verb::Get | Verb::Head) => {}
             (Access::ReadOnly, _) => return Err(Error::ReadOnly),
         }
-        let mut answer = self.shared.transport.send(outgoing).await?;
-        if (200..300).contains(&answer.status) {
+        self.shared.transport.send(outgoing).await
+    }
+
+    /// Sends a request, and takes any answer but a success as an error.
+    pub(crate) async fn open(&self, outgoing: Outgoing<'_>) -> Result<Answer, Error> {
+        let mut answer = self.exchange(outgoing).await?;
+        if answer.is_success() {
             return Ok(answer);
         }
+        Err(self.refusal(&mut answer).await)
+    }
+
+    pub(crate) async fn refusal(&self, answer: &mut Answer) -> Error {
         let body = answer.start(self.shared.options.refusal_limit).await;
-        Err(Error::Refused(Problem::from_answer(
+        Error::Refused(Problem::from_answer(
             answer.status,
             &answer.reason,
             &answer.media_type,
             &body,
-        )))
+        ))
     }
 
-    async fn decode<T: DeserializeOwned>(&self, mut answer: Answer) -> Result<T, Error> {
+    pub(crate) fn options(&self) -> &Options {
+        &self.shared.options
+    }
+
+    pub(crate) async fn decode<T: DeserializeOwned>(&self, mut answer: Answer) -> Result<T, Error> {
         if let Ok(unit) = T::deserialize(Unread) {
             return Ok(unit);
         }
@@ -304,7 +328,7 @@ impl Client {
         serde_json::from_slice(json).map_err(|error| undecodable(error.to_string()))
     }
 
-    fn target(&self, path: &[&str], query: &[(&str, &str)]) -> Result<String, Error> {
+    pub(crate) fn target(&self, path: &[&str], query: &[(&str, &str)]) -> Result<String, Error> {
         let mut target = self.shared.base.clone();
         for segment in path {
             if matches!(*segment, "" | "." | "..") {
@@ -325,9 +349,18 @@ impl Client {
     }
 }
 
-fn encode(body: &(impl Serialize + ?Sized)) -> Result<Option<Vec<u8>>, Error> {
+fn encode(body: &(impl Serialize + ?Sized)) -> Result<Content, Error> {
     let json = serde_json::to_vec(body).map_err(|error| Error::Request(error.to_string()))?;
-    Ok((json != b"null").then_some(json))
+    Ok(if json == b"null" {
+        Content::default()
+    } else {
+        Content::new(json)
+    })
+}
+
+fn content_type(body: &Content) -> Vec<(&'static str, &'static str)> {
+    let json = ("content-type", "application/json");
+    (!body.is_empty()).then_some(json).into_iter().collect()
 }
 
 /// Reads a `()` without looking at what was sent, and nothing else.

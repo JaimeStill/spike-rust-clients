@@ -38,5 +38,5 @@ jobs:
           install_args: rust aqua:nextest-rs/nextest/cargo-nextest
       - uses: Swatinem/rust-cache@v2.9.3
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo nextest run --workspace --locked
+      - run: cargo nextest run --workspace --locked --no-fail-fast
       - run: cargo doc --workspace --no-deps --locked

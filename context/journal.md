@@ -2,6 +2,34 @@
 
 Newest first. Failures and dead ends stay in.
 
+## 2026-12-20
+
+- The core is complete. The resume fault was real: a half-written note was read as a whole one, and a write that
+  outlived its client held no lock, so a file could be sent twice. The test had failed 393 of 1,500 runs under load,
+  and fails none of 1,000 now. CI had shown it by chance.
+- Uploads, item content, stages, and stored settings are built, the last slice of the core. Its review found that an
+  unfinished upload went to whichever service the next run talked to: a person's file could have reached a service
+  they never picked for it. Found by reading; 390 tests had passed.
+- CI failed on a test of resuming uploads that had passed on the laptop. Run 200 times there, it failed 6. Most were the
+  test's own race, and one kind was real: the next client began the upload anew, as if its note held no ticket. A test
+  that fails now and then is read before it is called shaky.
+- An unused import had kept every test from running on Windows, and a run that stops at its first failure had hidden the
+  rest. CI now runs them all: 386 of 387 passed on Windows the first time.
+- An agent printed the clone's committed `fnox.toml` while finding out whether ingest costs money, so encrypted keys
+  were in its output. Nothing was decrypted. Briefs now name the files that hold keys and forbid opening them.
+- Chat, tool rules, and events are built, about 10,000 lines with tests. The review found no path that sends a
+  message twice or loses streamed text. It did find that "always allow" had no test: a one-time approval could have
+  become a standing rule, and 283 tests would have passed. 8 of its 32 planted faults survived.
+- **A fault in `capstone-mikoshi`** at `ce3a365`, read in the code by the reviewer: the web client prefixes a
+  sub-agent's waiting calls twice (`web/src/sdk/answer.ts:494`), though the service already sends them prefixed
+  (`domain/chat/bound.go:406-418`). We had copied the fault, and our test double too, because both followed the web
+  client and not the service.
+- **A gap in the service,** for the report: a message carries no id from its sender, so a client whose send got no
+  answer can only look for the same words. An id minted by the client, and given back in the queue, in
+  `message_started`, and in the turn, would settle it.
+- The toolkit layer is taken out of the transcript, and the context tree runs on it. Its conditions are still to be
+  measured and checked.
+
 ## 2026-12-19
 
 - The command layer was sent back by its reviewer, on a sound design. What covers a control was decided in one of

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use native_sdk::client::{Access, Options, Reply};
 use native_sdk::error::Error;
-use native_sdk::events::{Event, EventStream, Follow, Reconnect};
+use native_sdk::events::{Event, EventStream, Follow, Reconnect, Step};
 use native_sdk::problem::Problem;
 use support::{
     SOON, Service, answer, end, follow_with, json, open_events, poll_once, problem, runtime, send,
@@ -591,5 +591,34 @@ fn the_stream_sets_the_wait_before_a_reconnect() {
         let before = Instant::now();
         assert_eq!(events.next().await.unwrap().data, "b");
         assert!(before.elapsed() >= Duration::from_millis(290));
+    });
+}
+
+#[test]
+fn a_follower_is_told_each_time_the_stream_opens_and_where_from() {
+    let service = Service::scripted(&[
+        |stream| {
+            open_events(stream);
+            end(stream);
+        },
+        |stream| {
+            open_events(stream);
+            send(stream, "id: 1\ndata: a\n\n");
+        },
+        |stream| {
+            open_events(stream);
+            wait_for_close(stream);
+        },
+    ]);
+    let mut follow = follow(&service, None);
+    runtime().block_on(async {
+        for cursor in [None, None] {
+            assert_eq!(follow.step().await, Ok(Step::Opened));
+            assert_eq!(follow.cursor(), cursor);
+        }
+        let first = Step::Event(event("message", "a", Some("1")));
+        assert_eq!(follow.step().await, Ok(first));
+        assert_eq!(follow.step().await, Ok(Step::Opened));
+        assert_eq!(follow.cursor(), Some("1"));
     });
 }

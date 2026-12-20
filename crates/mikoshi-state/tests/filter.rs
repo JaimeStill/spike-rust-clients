@@ -10,7 +10,7 @@ use mikoshi_state::command::{Change, Command, Field, FilterEdit, Kind, Refusal, 
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InFilter};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Request, Wait};
+use mikoshi_state::request::{Pace, Request, Wait};
 use mikoshi_state::state::{Start, State};
 use support::{SHARE, World, conditions, context, terms};
 
@@ -225,6 +225,7 @@ fn the_conditions_the_service_refused_are_marked_until_they_change() {
     let late = Wait {
         turn: 0,
         request: late,
+        pace: Pace::Now,
     };
     let answer = late.request.failed(support::silence());
     assert_eq!(state.answer(&late, answer), None);

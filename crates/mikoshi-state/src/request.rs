@@ -2,28 +2,126 @@
 
 use std::fmt;
 use std::num::NonZeroU64;
+use std::path::PathBuf;
 
+use mikoshi_domain::chat::answer::Update;
+use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript};
+use mikoshi_domain::content::Preview;
 use mikoshi_domain::contexts::{Context, Name, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::events;
+use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
+use mikoshi_domain::rules::{Rule, RuleSet, Tool};
 use mikoshi_domain::search::{Matches, Search, Semantic};
+use mikoshi_domain::stages::Progress;
+use mikoshi_domain::uploads::{Cancelled, Now, Order, Placed};
 use native_sdk::error::Error as ServiceError;
 use native_sdk::page::{Page, PageRequest};
 
-use crate::command::Change;
+use crate::command::{Address, Change};
+use crate::disk::Noted;
+use crate::settings::{Setting, Settings};
 use crate::tree::TreeId;
+use crate::uploads::UploadId;
 
 /// A request that a state waits on, with the turn it was asked in. Each change that ends and each reload begins
 /// another turn for every read, so one sent before it, whose answer may be older, can't answer what is asked
-/// after it.
+/// after it. An event from the service does that for the reads it makes old, one by one, so that those it
+/// doesn't concern go on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wait {
     /// The turn.
     pub turn: u64,
     /// The request.
     pub request: Request,
+    /// How soon it is sent.
+    pub pace: Pace,
+}
+
+/// How soon a request is sent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Pace {
+    /// At once, since a person waits for it.
+    #[default]
+    Now,
+    /// After a short rest, since an event asks for it and more may follow.
+    Calm,
+}
+
+/// Something a state listens to, which gives many answers. Two with the same source are told apart by their
+/// turn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listen {
+    /// The turn it was asked for in.
+    pub turn: u64,
+    /// What it listens to.
+    pub source: Source,
+}
+
+/// What there is to listen to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Source {
+    /// What happens in the service.
+    Events,
+    /// The answer to a message. The session is made first for a [new](Address::New) one.
+    Message(Address, NewMessage),
+    /// The answer that goes on after a person's decisions.
+    Decisions(ContextId, SessionId, Vec<Decided>),
+    /// An upload, from this far on. Where there is a disk to keep notes on, it sends nothing of the file before a
+    /// [`Request::Note`] was answered that holds the ticket it told of.
+    Upload(UploadId, Order),
+    /// Giving up an upload that came this far.
+    Cancel(UploadId, Order),
+    /// An item's content, to show. What is no text is fetched when it is at most this many bytes long.
+    Content(Box<Item>, u64),
+    /// An item's content, into this file.
+    Save(Box<Item>, PathBuf),
+    /// How an item's ingest goes.
+    Stages(ItemId),
+}
+
+impl Source {
+    /// Whether it goes on for as long as someone listens, so that its end is nothing to wait for.
+    pub fn is_endless(&self) -> bool {
+        matches!(self, Self::Events | Self::Stages(_))
+    }
+}
+
+/// What a [`Source`] gives, one piece at a time.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Heard {
+    /// From [`Source::Events`].
+    Events(events::Heard),
+    /// The session for a message was made. What becomes of the message follows.
+    Made(Session),
+    /// The message has to wait, and that is all.
+    Queued(Queued),
+    /// The answer has started, and its updates follow.
+    Started,
+    /// The next update. [`Update::Ended`] is the last.
+    Update(Update),
+    /// The message or the decisions weren't sent, or may not have been.
+    Refused(Trouble),
+    /// How an upload stands. The next takes the place of one that wasn't heard yet.
+    Upload(Now),
+    /// The upload is in its context, and that is all.
+    Placed(Placed),
+    /// The upload was given up, and that is all.
+    Cancelled(Cancelled),
+    /// How many bytes of the content have come. The next takes the place of one that wasn't heard yet.
+    Read(u64),
+    /// The content, and that is all.
+    Preview(Preview),
+    /// The content is on the disk, and that is all.
+    Saved,
+    /// From [`Source::Stages`].
+    Stage(events::Heard<Progress>),
+    /// An upload, the content, or a save went wrong, and that is all.
+    Failed(Error),
+    /// The work for it ended early, so anything may have followed.
+    Lost,
 }
 
 /// Something to ask the service for, as plain data.
@@ -39,8 +137,22 @@ pub enum Request {
     Item(ItemId),
     /// The names of the contexts and items an item's origin links to.
     Names(ItemId, Vec<ContextId>, Vec<ItemId>),
+    /// The names of the items that a session cites.
+    Cited(Vec<ItemId>),
     /// A search.
     Search(Search),
+    /// A page of a context's chat sessions.
+    Sessions(ContextId, PageRequest),
+    /// A chat session with everything in it.
+    Session(ContextId, SessionId),
+    /// What a sub-agent of a session did.
+    Subagent(ContextId, SessionId, SubagentId),
+    /// The tool rules that hold in a context.
+    Rules(ContextId),
+    /// Note on this machine how far an upload is, or, with nothing to note, drop what is noted.
+    Note(UploadId, Option<Box<Noted>>),
+    /// Keep these choices on this machine.
+    Settings(Vec<Setting>),
     /// A change. An undo says how the context has to be for it, which is how the change it takes back left it.
     Change(Change, Option<Context>),
 }
@@ -56,10 +168,22 @@ pub enum Answer {
     Covered(Result<Covered, Error>),
     /// For [`Request::Item`].
     Item(Box<Result<ItemDetail, Error>>),
-    /// For [`Request::Names`]. A name that can't be read is left out.
+    /// For [`Request::Names`] and [`Request::Cited`]. A name that can't be read is left out.
     Names(Names),
     /// For [`Request::Search`].
     Search(Result<Found, Error>),
+    /// For [`Request::Sessions`].
+    Sessions(Result<Page<Entry<Session, SessionId>>, Error>),
+    /// For [`Request::Session`].
+    Session(Box<Result<Transcript, Error>>),
+    /// For [`Request::Subagent`].
+    Subagent(Box<Result<SubagentTranscript, Error>>),
+    /// For [`Request::Rules`].
+    Rules(Box<Result<Ruled, Error>>),
+    /// For [`Request::Note`].
+    Note(Result<(), Error>),
+    /// For [`Request::Settings`]: all there is by now, or `None` when nothing is kept.
+    Settings(Result<Option<Settings>, Error>),
     /// For [`Request::Change`].
     Change(Result<Outcome, Trouble>),
 }
@@ -72,8 +196,14 @@ impl Request {
             Self::Children(..) => Answer::Children(Err(error)),
             Self::Covered(..) => Answer::Covered(Err(error)),
             Self::Item(_) => Answer::Item(Box::new(Err(error))),
-            Self::Names(..) => Answer::Names(Names::default()),
+            Self::Names(..) | Self::Cited(_) => Answer::Names(Names::default()),
             Self::Search(_) => Answer::Search(Err(error)),
+            Self::Sessions(..) => Answer::Sessions(Err(error)),
+            Self::Session(..) => Answer::Session(Box::new(Err(error))),
+            Self::Subagent(..) => Answer::Subagent(Box::new(Err(error))),
+            Self::Rules(_) => Answer::Rules(Box::new(Err(error))),
+            Self::Note(..) => Answer::Note(Err(error)),
+            Self::Settings(_) => Answer::Settings(Err(error)),
             Self::Change(..) => Answer::Change(Err(Trouble::Failed(error))),
         }
     }
@@ -128,6 +258,17 @@ pub struct Names {
     pub items: Vec<(ItemId, String)>,
 }
 
+/// The tool rules that hold in a context, with what it takes to show and to add them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ruled {
+    /// The rules.
+    pub rules: RuleSet,
+    /// The tools a rule can be about.
+    pub tools: Vec<Entry<Tool, String>>,
+    /// The way down to each context a rule is on or names. One that can't be read is left out.
+    pub paths: Vec<(ContextId, Path)>,
+}
+
 /// What a change did.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
@@ -146,6 +287,14 @@ pub enum Outcome {
     ItemDeleted,
     /// It started the ingest again, which is now in this state.
     Retried(IngestState),
+    /// It keeps the session, or lets it go.
+    SessionSaved(bool),
+    /// It saved the answer as this item.
+    AnswerSaved(Box<Item>),
+    /// It added this rule.
+    RuleAdded(Box<Rule>),
+    /// It removed the rule.
+    RuleRemoved,
 }
 
 /// What became of a change, to announce it or to print it.
@@ -168,6 +317,11 @@ impl fmt::Display for Report {
             Ok(Outcome::Deleted) => f.write_str("Deleted the context."),
             Ok(Outcome::ItemDeleted) => f.write_str("Deleted the item."),
             Ok(Outcome::Retried(state)) => write!(f, "The ingest is {}.", state.as_str()),
+            Ok(Outcome::SessionSaved(true)) => f.write_str("Saved the session."),
+            Ok(Outcome::SessionSaved(false)) => f.write_str("The session is no longer saved."),
+            Ok(Outcome::AnswerSaved(item)) => write!(f, "Saved {}.", item.name),
+            Ok(Outcome::RuleAdded(rule)) => write!(f, "Added a rule for {}.", rule.tool),
+            Ok(Outcome::RuleRemoved) => f.write_str("Removed the rule."),
             Err(trouble) => trouble.fmt(f),
         }
     }

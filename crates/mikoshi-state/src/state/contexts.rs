@@ -75,7 +75,7 @@ impl State {
 /// What can be begun on a context.
 impl State {
     /// The context as the tree or the path has it.
-    pub(super) fn subject(&self, id: ContextId) -> Subject {
+    pub(crate) fn subject(&self, id: ContextId) -> Subject {
         let path = self.path.shown().filter(|_| id == self.selected);
         let path = path.map(|path| path.names().map(ToString::to_string).collect());
         let names = path.or_else(|| self.tree.names(id)).unwrap_or_default();
@@ -87,7 +87,7 @@ impl State {
         path.contexts().last().ok_or(Refusal::NotRead)
     }
 
-    fn contents(&self, id: ContextId) -> Option<&Contents> {
+    pub(super) fn contents(&self, id: ContextId) -> Option<&Contents> {
         let path = self.path.shown().into_iter().flat_map(Path::contexts);
         let on_path = path.into_iter().find(|context| context.id() == id);
         on_path
@@ -140,8 +140,11 @@ impl State {
     }
 
     pub(super) fn write_name(&mut self, text: String) {
-        if let Some(Dialog::CreateContext { name, .. } | Dialog::RenameContext { name, .. }) =
-            self.dialog_mut()
+        if let Some(
+            Dialog::CreateContext { name, .. }
+            | Dialog::RenameContext { name, .. }
+            | Dialog::SaveAnswer { name, .. },
+        ) = self.dialog_mut()
         {
             *name = text;
         }

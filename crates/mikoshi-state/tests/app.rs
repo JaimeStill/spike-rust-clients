@@ -3,23 +3,33 @@
 #[cfg(test)]
 mod support;
 
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use mikoshi_domain::contexts::Move;
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_fixture::answers::{SHARE, TOUR, problem};
+use mikoshi_fixture::chat::{SESSION, numbered};
 use mikoshi_fixture::server::{SOON, Service, respond, runtime, wait_for_close};
-use mikoshi_state::app::App;
+use mikoshi_state::app::{App, hear};
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog, InPane};
+use mikoshi_state::kit::bell::Bell;
 use mikoshi_state::kit::router::{Key, Press};
+use mikoshi_state::kit::streams::{Sink, Streams};
 use mikoshi_state::location::Location;
+use mikoshi_state::request::Heard;
 use mikoshi_state::service::Options;
-use mikoshi_state::state::Start;
+use mikoshi_state::state::{Start, State};
 use mikoshi_state::view::View;
+use support::World;
+use support::chat::{chat_path, here, posts, quiet, say};
 use support::service::{create, id, lines, name, opened, pdf, service, shared, usual};
+use support::states::run;
 
 #[test]
 fn an_app_reads_what_its_place_needs() {
@@ -95,6 +105,19 @@ fn a_change_is_sent_again_only_where_its_operation_says_that_is_safe() {
         context: tour,
         descendants: 0,
     };
+    let session = SESSION.parse().unwrap();
+    let save = Change::SaveAnswer {
+        context: tour,
+        session,
+        seq: 1,
+        name: None,
+    };
+    let rule = NewRule {
+        tool: "search".to_owned(),
+        only: None,
+        effect: Effect::Deny,
+    };
+    let removed = numbered(1).parse().unwrap();
     for (change, sends) in [
         (create("a"), 1),
         (Change::RetryIngest(pdf()), 1),
@@ -102,6 +125,10 @@ fn a_change_is_sent_again_only_where_its_operation_says_that_is_safe() {
         (Change::MoveContext(tour, to), 3),
         (delete, 3),
         (Change::DeleteItem(pdf()), 3),
+        (Change::SaveSession(tour, session, true), 3),
+        (save, 1),
+        (Change::AddRule(tour, rule), 1),
+        (Change::RemoveRule(tour, removed), 3),
     ] {
         let service = service(|request| (!request.line.starts_with("GET")).then_some(None));
         let mut app = opened(&service, "/");
@@ -298,4 +325,43 @@ fn a_rename_is_not_sent_again_over_what_someone_else_has_changed_since() {
     assert_eq!(app.run(Command::Change(rename)), Ok(()));
     assert_eq!(app.finish(SOON)[0].to_string(), LEFT);
     assert_eq!(lines(&service).len(), 1);
+}
+
+async fn dies(mut sink: Sink<Heard>, first: Option<Heard>) -> Sink<Heard> {
+    if let Some(first) = first {
+        sink.send(first).await;
+    }
+    panic!("the work breaks");
+}
+
+#[test]
+fn a_message_whose_work_panics_is_never_sent_again() {
+    for first in [None, Some(Heard::Started)] {
+        let world = World::new();
+        let mut state = world.open(&chat_path(quiet()));
+        let write = Command::Write(Field::Message, "go".into());
+        run(&mut state, [write, say(here(quiet()), "go")]);
+        let bell = Bell::default();
+        let rung = bell.clone();
+        let some = NonZeroUsize::MIN.saturating_add(9);
+        let mut streams = Streams::new(Arc::new(runtime()), some, move || rung.ring());
+        let starts = AtomicUsize::new(0);
+        let mut settle = |state: &mut State| {
+            let is_all = hear(state, &mut streams, some);
+            streams.keep(posts(state), |_, sink| {
+                starts.fetch_add(1, Ordering::SeqCst);
+                dies(sink, first.clone())
+            });
+            assert!(is_all);
+        };
+        settle(&mut state);
+        while !posts(&state).is_empty() && starts.load(Ordering::SeqCst) < 5 {
+            assert!(bell.wait(Instant::now() + SOON));
+            settle(&mut state);
+        }
+        assert_eq!(starts.load(Ordering::SeqCst), 1, "{first:?}");
+        assert_eq!(posts(&state), []);
+        let draft = if first.is_some() { "" } else { "go" };
+        assert_eq!(state.draft(), draft);
+    }
 }

@@ -250,6 +250,11 @@ pub struct Citation {
     pub occurrences: Vec<Occurrence>,
 }
 
+impl Listed for Citation {
+    type Id = String;
+    const ID: &'static str = "handle";
+}
+
 #[derive(Deserialize)]
 struct SentOrigin {
     context_id: ContextId,
@@ -341,6 +346,10 @@ impl Items {
     /// Makes the service over `client`.
     pub fn new(client: Client) -> Self {
         Self { client }
+    }
+
+    pub(crate) fn client(&self) -> &Client {
+        &self.client
     }
 }
 

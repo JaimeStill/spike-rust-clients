@@ -4,19 +4,32 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
+use mikoshi_domain::chat::{Reply, Sessions};
 use mikoshi_domain::contexts::{Context, Contexts, Name, Path};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::events::Events;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::Items;
+use mikoshi_domain::rules::Rules;
 use mikoshi_domain::search::Searches;
+use mikoshi_domain::uploads::{Reached, Uploads};
 use native_sdk::client::Client;
 use native_sdk::error::Error as ServiceError;
+use native_sdk::events::Reconnect;
 use native_sdk::gather::gather;
 use native_sdk::page::PageRequest;
+use native_sdk::upload::{self, Ticket};
 
-use crate::command::Change;
+use crate::command::{Address, Change};
+use crate::disk::Disk;
+use crate::kit::known::Known;
 use crate::kit::resend::resend;
-use crate::request::{Answer, Covered, Found, Names, Outcome, Request, Trouble, is_unanswered};
+use crate::kit::streams::Sink;
+use crate::request::{
+    Answer, Covered, Found, Heard, Names, Outcome, Request, Ruled, Source, Trouble, is_unanswered,
+};
+use crate::settings::{Setting, Settings};
+use crate::uploads::UploadId;
 
 const READS_AT_ONCE: NonZeroUsize = NonZeroUsize::new(8).unwrap();
 
@@ -26,13 +39,31 @@ pub struct Options {
     /// How long to wait before each time something is sent again when no answer came: a read, or a change that
     /// is safe to send twice. There are as many more sends as pauses.
     pub pauses: Vec<Duration>,
+    /// How long a read that an event asks for waits for more events, so that a burst of them is one read.
+    pub calm: Duration,
+    /// How the stream of events is opened again after a break.
+    pub reconnect: Reconnect,
+    /// How many pieces of answers and events one [`settle`](crate::app::App::settle) takes at the most, so that
+    /// a frame stays short.
+    pub at_once: NonZeroUsize,
+    /// How files are sent.
+    pub upload: upload::Options,
+    /// What the client keeps on this machine, which is nothing unless it is opened.
+    pub disk: Disk,
 }
 
+const AT_ONCE: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
+
 impl Default for Options {
-    /// Twice more, after half a second and after two.
+    /// Twice more, after half a second and after two, a quarter of a second of calm, and 4096 pieces at once.
     fn default() -> Self {
         Self {
             pauses: vec![Duration::from_millis(500), Duration::from_secs(2)],
+            calm: Duration::from_millis(250),
+            reconnect: Reconnect::default(),
+            at_once: AT_ONCE,
+            upload: upload::Options::default(),
+            disk: Disk::default(),
         }
     }
 }
@@ -44,6 +75,13 @@ pub struct Service {
     contexts: Contexts,
     items: Items,
     searches: Searches,
+    sessions: Sessions,
+    rules: Rules,
+    events: Events,
+    uploads: Uploads,
+    disk: Disk,
+    noted: Known<UploadId, Reached>,
+    reconnect: Reconnect,
     pauses: Arc<[Duration]>,
 }
 
@@ -54,7 +92,30 @@ impl Service {
             contexts: Contexts::new(client.clone()),
             items: Items::new(client.clone()),
             searches: Searches::new(client.clone()),
+            sessions: Sessions::new(client.clone()),
+            rules: Rules::new(client.clone()),
+            events: Events::new(client.clone()),
+            uploads: Uploads::new(client.clone(), options.upload),
+            disk: options.disk,
+            noted: Known::default(),
+            reconnect: options.reconnect,
             pauses: options.pauses.into(),
+        }
+    }
+
+    /// Waits until the ticket is on disk, if there is one. The state hears of it and has it written, so what is on
+    /// disk has one writer.
+    async fn until_noted(&self, id: UploadId, ticket: Ticket) {
+        if self.disk.records.is_some() {
+            let ticket = Reached::Sending(ticket);
+            self.noted.until(&id, |reached| *reached == ticket).await;
+        }
+    }
+
+    /// Removes what programs that crashed left half written where a person saves.
+    pub async fn tidy(&self) {
+        if let Some(leftovers) = &self.disk.leftovers {
+            leftovers.clear().await;
         }
     }
 
@@ -86,6 +147,34 @@ impl Service {
                 };
                 Answer::Names(names)
             }
+            Request::Cited(items) => {
+                let items = self.items.names(&items).await.into_iter();
+                let named = items.filter_map(|(id, name)| Some((id, name.ok()?)));
+                Answer::Names(Names {
+                    items: named.collect(),
+                    contexts: Vec::new(),
+                })
+            }
+            Request::Note(id, noted) => {
+                let Some(records) = &self.disk.records else {
+                    return Answer::Note(Ok(()));
+                };
+                let written = match &noted {
+                    Some(noted) => records.put(id.0, noted).await,
+                    None => records.remove(id.0).await,
+                };
+                // One that can't be written holds nothing up: the person is told, and it is sent all the same.
+                self.noted.tell(id, noted.map(|noted| noted.order.reached));
+                Answer::Note(written.map_err(Error::from))
+            }
+            Request::Settings(choices) => {
+                let Some(settings) = &self.disk.settings else {
+                    return Answer::Settings(Ok(None));
+                };
+                let kept = settings.change(Setting::values(&choices)).await;
+                let kept = kept.map(|values| Some(Settings::read(&values)));
+                Answer::Settings(kept.map_err(Error::from))
+            }
             Request::Search(search) => {
                 let answer = self.read(|| self.searches.run(&search)).await;
                 let found = match answer {
@@ -100,10 +189,121 @@ impl Service {
                 };
                 Answer::Search(found)
             }
+            Request::Sessions(context, page) => {
+                let sessions = self.read(|| self.sessions.page(context, &page)).await;
+                Answer::Sessions(sessions)
+            }
+            Request::Session(context, session) => {
+                let read = self.read(|| self.sessions.find(context, session)).await;
+                Answer::Session(Box::new(read))
+            }
+            Request::Subagent(context, session, agent) => {
+                let read = || self.sessions.subagent(context, session, agent);
+                Answer::Subagent(Box::new(self.read(read).await))
+            }
+            Request::Rules(context) => Answer::Rules(Box::new(self.ruled(context).await)),
             Request::Change(change, expected) => {
                 Answer::Change(self.change(&change, expected.as_ref()).await)
             }
         }
+    }
+
+    /// Puts what `source` gives into `sink`, until its end. Dropping this ends the connection, which is what
+    /// stops an answer.
+    ///
+    /// A message and decisions are sent once. With no answer they may have arrived, and sending them again could
+    /// start a second turn.
+    pub async fn listen(&self, source: Source, mut sink: Sink<Heard>) -> Sink<Heard> {
+        let sent = match source {
+            Source::Events => {
+                // It is refused only by a client whose address can't be extended, which can't read either.
+                if let Ok(mut feed) = self.events.feed(self.reconnect) {
+                    loop {
+                        sink.send(Heard::Events(feed.next().await)).await;
+                    }
+                }
+                sink.send(Heard::Lost).await;
+                return sink;
+            }
+            Source::Message(address, message) => {
+                let (context, session) = match address {
+                    Address::Session(context, session) => (context, session),
+                    Address::New(context) => match self.sessions.create(context).await {
+                        Ok(session) => {
+                            let id = session.id;
+                            sink.send(Heard::Made(session)).await;
+                            (context, id)
+                        }
+                        Err(error) => {
+                            let refused = Heard::Refused(Trouble::NotSent(error));
+                            sink.send(refused).await;
+                            return sink;
+                        }
+                    },
+                };
+                self.sessions.send(context, session, &message).await
+            }
+            Source::Decisions(context, session, decisions) => {
+                let sent = self.sessions.decide(context, session, &decisions).await;
+                sent.map(Reply::Answer)
+            }
+            Source::Upload(id, order) => {
+                let slot = sink.slot();
+                let sent = self.uploads.send(
+                    &order,
+                    move |now| slot.show(Heard::Upload(now)),
+                    |ticket| self.until_noted(id, ticket),
+                );
+                let sent = sent.await.map_or_else(Heard::Failed, Heard::Placed);
+                sink.send(sent).await;
+                return sink;
+            }
+            Source::Cancel(_, order) => {
+                let given_up = self.uploads.cancel(&order).await;
+                let given_up = given_up.map_or_else(Heard::Failed, Heard::Cancelled);
+                sink.send(given_up).await;
+                return sink;
+            }
+            Source::Content(item, most) => {
+                let (slot, cache) = (sink.slot(), self.disk.cache.as_ref());
+                let read = |read| slot.show(Heard::Read(read));
+                let preview = self.items.preview(&item, cache, most, read).await;
+                let preview = preview.map_or_else(Heard::Failed, Heard::Preview);
+                sink.send(preview).await;
+                return sink;
+            }
+            Source::Save(item, to) => {
+                let slot = sink.slot();
+                let written = |written| slot.show(Heard::Read(written));
+                let saved = self
+                    .items
+                    .save(&item, &to, self.disk.leftovers.as_ref(), written)
+                    .await;
+                let saved = saved.map_or_else(Heard::Failed, |()| Heard::Saved);
+                sink.send(saved).await;
+                return sink;
+            }
+            Source::Stages(item) => {
+                if let Ok(mut feed) = self.events.of_item(item, self.reconnect) {
+                    loop {
+                        sink.send(Heard::Stage(feed.next().await)).await;
+                    }
+                }
+                sink.send(Heard::Lost).await;
+                return sink;
+            }
+        };
+        match sent {
+            Ok(Reply::Answer(mut answer)) => {
+                sink.send(Heard::Started).await;
+                while let Some(update) = answer.next().await {
+                    sink.send(Heard::Update(update)).await;
+                }
+            }
+            Ok(Reply::Queued(queued)) => sink.send(Heard::Queued(queued)).await,
+            Err(error) => sink.send(Heard::Refused(Trouble::Failed(error))).await,
+        }
+        sink
     }
 
     async fn read<T, F: Future<Output = Result<T, Error>>>(
@@ -135,6 +335,23 @@ impl Service {
         paths
             .filter_map(|(id, path)| Some((id, path.ok()?)))
             .collect()
+    }
+
+    /// The rules with the tools and the way to each context they name, for which each path is read once.
+    async fn ruled(&self, context: ContextId) -> Result<Ruled, Error> {
+        let rules = self.read(|| self.rules.of(context)).await?;
+        let tools = self.read(|| self.rules.tools()).await?;
+        let rows = rules.own.iter().chain(&rules.inherited).flatten();
+        let named = rows.flat_map(|rule| rule.targets().chain([rule.context]));
+        let mut named: Vec<ContextId> = named.collect();
+        named.sort_unstable();
+        named.dedup();
+        let paths = self.paths(named).await;
+        Ok(Ruled {
+            rules,
+            tools,
+            paths,
+        })
     }
 
     /// The items with the way to each one's place, for which each path is read once.
@@ -210,6 +427,38 @@ impl Service {
                 let retry = |_| async { Ok(self.items.retry(*item).await?) };
                 let retried = self.send(change, None, retry).await?;
                 Ok(Outcome::Retried(retried.state))
+            }
+            Change::SaveSession(context, session, is_saved) => {
+                let save = |_| async {
+                    let saved = self.sessions.set_saved(*context, *session, *is_saved);
+                    Ok(saved.await?)
+                };
+                self.send(change, None, save).await?;
+                Ok(Outcome::SessionSaved(*is_saved))
+            }
+            Change::SaveAnswer {
+                context,
+                session,
+                seq,
+                name,
+            } => {
+                let save = |_| async {
+                    let sessions = &self.sessions;
+                    let saved = sessions.save_answer(*context, *session, *seq, name.as_deref());
+                    Ok(saved.await?)
+                };
+                let item = self.send(change, None, save).await?;
+                Ok(Outcome::AnswerSaved(Box::new(item)))
+            }
+            Change::AddRule(context, rule) => {
+                let add = |_| async { Ok(self.rules.add(*context, rule).await?) };
+                let added = self.send(change, None, add).await?;
+                Ok(Outcome::RuleAdded(Box::new(added)))
+            }
+            Change::RemoveRule(context, rule) => {
+                let remove = |_| async { Ok(self.rules.remove(*context, *rule).await?) };
+                self.send(change, Some(()), remove).await?;
+                Ok(Outcome::RuleRemoved)
             }
         }
     }

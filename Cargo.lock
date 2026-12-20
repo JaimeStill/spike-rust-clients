@@ -2149,6 +2149,7 @@ dependencies = [
  "mikoshi-fixture",
  "native-router",
  "native-sdk",
+ "serde",
  "serde_json",
 ]
 
@@ -2301,6 +2302,7 @@ version = "0.1.0"
 name = "native-sdk"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "futures-util",
  "http-body-util",
  "hyper",
