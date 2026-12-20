@@ -698,8 +698,11 @@ fn nothing_opens_under_the_drawer() {
         assert_eq!(state.run(command), Err(Refusal::Covered));
     }
     let signals = Focus::Header(InHeader::Signals);
-    let offered = state.control(&signals).unwrap().role;
-    assert_eq!(offered.click(), Some(&Err(Refusal::Covered)));
+    let used = state.place(&signals).role;
+    assert_eq!(used.click(), Some(&Err(Refusal::Covered)));
+    let own = state.control(&signals).unwrap().role;
+    assert_eq!(own.click(), Some(&Ok(Command::Open(Location::Signals))));
+    assert!(state.covers(&signals));
     assert_eq!(state.run(Command::Begin(Task::CreateContext)), Ok(()));
 }
 

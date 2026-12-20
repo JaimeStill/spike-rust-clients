@@ -3,10 +3,9 @@
 use std::ops::Range;
 
 use mikoshi_domain::contexts::Contents;
-use mikoshi_domain::id::ContextId;
 
 use super::{Control, Focus, Offer};
-use crate::command::{Command, Refusal, RuleEdit};
+use crate::command::{Command, RuleEdit};
 use crate::dialog::Dialog;
 use crate::kit::router::{Key, Role};
 use crate::location::Location;
@@ -15,17 +14,14 @@ use crate::tree::{Rest, Row, RowKey, Shows, Tree, TreeId};
 
 impl State {
     /// The rows of a tree from `range`, each with its control, for a UI that draws those in sight alone.
-    /// It costs the same however many there are. [`Tree::count`] says that.
+    /// It costs the same however many there are. [`Tree::count`] says that. What [covers](Self::covers) them isn't
+    /// in it, as in [`control`](Self::control).
     pub fn row_controls(&self, id: TreeId, range: Range<usize>) -> Vec<(Row<'_>, Control)> {
         let Some(tree) = self.tree(id) else {
             return Vec::new();
         };
-        let is_covered = self.covers(&Focus::row(id, RowKey::Context(ContextId::ROOT)));
         let rows = range.map_while(|index| {
-            let mut control = self.row_control(id, tree, index)?;
-            if is_covered {
-                control.role = control.role.map(|_| Err(Refusal::Covered));
-            }
+            let control = self.row_control(id, tree, index)?;
             Some((tree.row(index)?, control))
         });
         rows.collect()

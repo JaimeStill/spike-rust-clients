@@ -1,7 +1,9 @@
 //! Every control there is, what it is to a person, and what using it sends.
 //!
 //! A [`Focus`] names a region and the control in it. The UI draws [`State::control`] for each, and reports
-//! which one has the focus. A click and a key both go through [`State::place`], so they can't differ.
+//! which one has the focus. Whether it can be used now is two facts: what it offers itself, and whether something
+//! [covers](State::covers) it. A click and a key both go through [`State::place`], which joins them, so they can't
+//! differ.
 
 mod chat;
 mod dialog;
@@ -249,20 +251,10 @@ pub struct Control {
 }
 
 impl State {
-    /// The control `focus` names, or `None` when there is none now. Under an open dialog or drawer every
-    /// command it has is [refused](Refusal::Covered).
+    /// The control `focus` names, or `None` when there is none now. It offers what it would with nothing open
+    /// over it, so that it's drawn the same under a dialog or the drawer. Whether one [covers](Self::covers) it
+    /// is another question, and [`place`](Self::place) answers both.
     pub fn control(&self, focus: &Focus) -> Option<Control> {
-        let control = self.uncovered(focus)?;
-        if !self.covers(focus) {
-            return Some(control);
-        }
-        Some(Control {
-            role: control.role.map(|_| Err(Refusal::Covered)),
-            ..control
-        })
-    }
-
-    fn uncovered(&self, focus: &Focus) -> Option<Control> {
         match focus {
             Focus::Elsewhere => None,
             Focus::Header(control) => Some(self.header_control(*control)),
@@ -321,14 +313,18 @@ impl State {
     }
 
     /// What keys and clicks do at `focus`: what its [`control`](Self::control) does, and what leaves it. Under
-    /// an open dialog or drawer, Escape still closes that.
+    /// an open dialog or drawer every command is [refused](Refusal::Covered), and Escape still closes that.
     pub fn place(&self, focus: &Focus) -> Place<Offer> {
         let has_modal = self.has_modal();
+        let control = self.control(focus);
+        let role = control.map_or(Role::Inert, |control| control.role);
         let is_search = *focus == Focus::Header(InHeader::Search);
         Place {
-            role: self
-                .control(focus)
-                .map_or(Role::Inert, |control| control.role),
+            role: if self.covers(focus) {
+                role.map(|_| Err(Refusal::Covered))
+            } else {
+                role
+            },
             leave: if has_modal || self.shows_notices() {
                 Some(Ok(Command::Close))
             } else if is_search {
@@ -357,7 +353,7 @@ impl State {
         ];
         let shortcuts = shortcuts.into_iter().map(|(character, command)| Shortcut {
             character,
-            command: self.offer(command),
+            command: self.check(&command).map(|()| command),
         });
         shortcuts.collect()
     }
@@ -368,8 +364,9 @@ impl State {
         names.map_or("Search".to_owned(), |names| format!("Search {names}"))
     }
 
+    /// What a control offers, whatever covers it.
     fn offer(&self, command: Command) -> Offer {
-        self.check(&command).map(|()| command)
+        self.check_uncovered(&command).map(|()| command)
     }
 
     fn button(&self, label: impl Into<String>, command: Command) -> Control {
