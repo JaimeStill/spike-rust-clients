@@ -11,10 +11,12 @@ foundation grows only as a slice of the client needs it.
 
 Each ends with its records updated, its scratch files removed, and a short notification to Jaime.
 
-**Each also ends with a progress report** (Jaime, 2026-12-19): a new Claude artifact for general readers, in
-the style and format of [the first](https://claude.ai/artifact/4cAXG1AZdLmTMdVxjFxfTg), which covers M0 and
-M1. It gives the milestone's full story: what was built and checked, pictures, decisions with what they give
-up, corrections, what it cost, and what is open. Check its figures against the records.
+**Each also ends with its own progress report** (Jaime, 2026-12-19): a new Claude artifact for that milestone
+alone, for general readers, in the style and format of [M0](https://claude.ai/artifact/Rm1CAZ85aQrPR9Fu2VhvjY)
+and [M1](https://claude.ai/artifact/4cAXG1AZdLmTMdVxjFxfTg). Never fold two milestones into one, or replace an
+earlier report. It gives the milestone's full story: what was built and checked, pictures, decisions with what
+they give up, corrections, what it cost, and what is open. It links to the report before it. Check its figures
+against the records.
 
 ## M0. Bootstrap
 
