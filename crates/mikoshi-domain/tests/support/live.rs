@@ -1,0 +1,74 @@
+//! This experiment's own Mikoshi. Its address is fixed, so that no test can write to another.
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
+
+use mikoshi_domain::contexts::Contexts;
+use mikoshi_domain::error::Error;
+use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::items::Items;
+use native_sdk::client::{Access, Client, Options};
+use native_sdk::runtime::Runtime;
+
+const OWN: &str = "127.0.0.1:18080";
+
+pub fn client(access: Access) -> Client {
+    Client::new(&format!("http://{OWN}/api"), access, Options::default()).unwrap()
+}
+
+/// Makes a small record by hand, since no operation makes items yet.
+pub fn create_record(name: &str) -> ItemId {
+    let body = format!(r#"{{"made by":"{name}"}}"#);
+    let length = body.len();
+    let mut stream = TcpStream::connect(OWN).unwrap();
+    let request = format!(
+        "POST /api/items HTTP/1.1\r\nhost: {OWN}\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-disposition: attachment; filename=\"mikoshi-domain-test.json\"\r\ncontent-length: {length}\r\n\r\n{body}"
+    );
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    let (_, id) = answer.split_once(r#"{"id":""#).unwrap();
+    id[..36].parse().unwrap()
+}
+
+/// Removes what a test made when it ends early. What is gone already stays so.
+pub struct Cleanup {
+    client: Client,
+    contexts: Vec<ContextId>,
+    items: Vec<ItemId>,
+}
+
+impl Cleanup {
+    pub fn new(client: Client) -> Self {
+        Self {
+            client,
+            contexts: Vec::new(),
+            items: Vec::new(),
+        }
+    }
+
+    pub fn context(&mut self, id: ContextId) {
+        self.contexts.push(id);
+    }
+
+    pub fn item(&mut self, id: ItemId) {
+        self.items.push(id);
+    }
+}
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        let contexts = Contexts::new(self.client.clone());
+        let items = Items::new(self.client.clone());
+        Runtime::new().unwrap().block_on(async {
+            for &id in &self.contexts {
+                if let Err(Error::Unconfirmed { descendants }) = contexts.delete(id, 0).await {
+                    _ = contexts.delete(id, descendants).await;
+                }
+            }
+            for &id in &self.items {
+                _ = items.delete(id).await;
+            }
+        });
+    }
+}
