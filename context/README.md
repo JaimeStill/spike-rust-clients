@@ -2,11 +2,21 @@
 
 **Milestone:** M2, the core without a UI ([milestones](milestones.md)), with the foundation's proof beside it.
 
-**Next action:** the toolkit trial (`ui-engineer`): [the toolkit layer](toolkit-layer.md), on `m2-toolkit`, not merged.
-[0002](decisions/0002-foundation.md) is reopened, and this trial decides it. Then its checks 3 to 6.
+**Next action:** finish `m2-mend`, which mends what a review, CI, and a check by hand found in the toolkit and its first
+whole screen. Then, in order:
+
+1. Merge it into `m2-foundation` (pull request 16). Have `parity-verifier` use it again and `architect-reviewer` read it.
+2. Measure the whole screen against the limits in [0002](decisions/0002-foundation.md), which Jaime accepted, and settle
+   0002. Opening a dialog with an accessibility tool attached had missed them.
+3. Merge pull request 16 once CI is green on all three systems.
+4. 0002's checks 5 and 6, the Android emulator and the iOS simulator (`platform-engineer`).
+5. Close M2: [costs](costs.md), the journal, M2's [report](reports.md), a notification, and clearing old worktrees.
 
 **The core is done:** the network layer, contexts, items, search, commands, chat, tool rules, events, uploads, content,
 and settings. Real model answers and real uploads are untested, since both may cost money.
+
+**M3 opens with design, not screens:** the web client's interface is assessed, and the token system is designed, as
+[milestones](milestones.md) says. M5 is a review of the whole, with Jaime as its user, and M6 the standard.
 
 **Gate:** M3 doesn't start until 0002 is settled again and its checks 1 to 4 pass.
 
@@ -39,6 +49,7 @@ to, by an id that isn't secret, once keys are stored (A4).
   [0001](decisions/0001-scope-and-licensing.md).
 - [Journal](journal.md): what happened, newest first.
 - [Questions](questions.md): what waits on Jaime, each with its default.
+- [Reports](reports.md): each milestone's artifact, and how to make the next.
 - [Costs](costs.md): time, agents, and interventions, for the report.
 
 ## Local pieces
