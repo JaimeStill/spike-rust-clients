@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 const REST: Duration = Duration::from_secs(1);
 /// The frames looked at from a change on, and one before: a window is resized before its frame.
 const AROUND: usize = 90;
+/// What a frame may take, in milliseconds.
+const LIMIT: f64 = 4.0;
 const ROUNDS: usize = 8;
 
 /// What to measure.
@@ -44,6 +46,8 @@ pub struct Bench {
     before: Duration,
     frames: Vec<f64>,
     started: Instant,
+    /// The kernel's count of hundredths of a second when the run began.
+    ticks: u64,
     /// What is changing, when it was asked for, and since which frame.
     change: Option<(Change, usize, Option<usize>)>,
     /// Each change made, and what its frames took.
@@ -60,6 +64,7 @@ impl Bench {
             before: used(),
             frames: Vec::new(),
             started: Instant::now(),
+            ticks: 0,
             change: None,
             changes: Vec::new(),
             width: 0.0,
@@ -82,6 +87,7 @@ impl Bench {
                     println!("begin");
                     self.phase = Phase::Running;
                     self.started = Instant::now();
+                    self.ticks = ticks();
                 } else if self.measure == Measure::Changes {
                     app.stream_on();
                 } else {
@@ -193,6 +199,20 @@ impl Bench {
         let rate = self.frames.len() as f64 / seconds;
         let summary = summary(&self.frames);
         println!("end {:?}: {summary}, {rate:.1} a second", self.measure);
+        let over = self
+            .frames
+            .iter()
+            .enumerate()
+            .filter(|(_, took)| **took > LIMIT);
+        let over: Vec<String> = over
+            .map(|(at, took)| format!("{took:.1} at {at}"))
+            .collect();
+        let ticks = ticks() - self.ticks;
+        println!(
+            "the kernel's own count: {:.2} ms a frame",
+            ticks as f64 * 10.0 / self.frames.len() as f64
+        );
+        println!("over {LIMIT} ms: {}: {}", over.len(), over.join(", "));
         for kind in [Change::Width, Change::Size, Change::Theme] {
             let of_kind = || self.changes.iter().filter(|(change, _)| *change == kind);
             if of_kind().next().is_none() {
@@ -241,6 +261,14 @@ fn summary(frames: &[f64]) -> String {
 fn used() -> Duration {
     let time = clock_gettime(ClockId::ProcessCPUTime);
     Duration::new(time.tv_sec.unsigned_abs(), time.tv_nsec as u32)
+}
+
+/// The same as `/proc` has it, in hundredths of a second.
+fn ticks() -> u64 {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let fields = stat.rsplit(") ").next().unwrap_or_default().split(' ');
+    let used = fields.skip(11).take(2);
+    used.filter_map(|field| field.parse::<u64>().ok()).sum()
 }
 
 fn adapter(frame: &eframe::Frame) -> String {

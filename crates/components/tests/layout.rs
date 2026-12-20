@@ -1,5 +1,7 @@
 //! Heights that were measured for another width, text size, scale, or theme are never shown.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 mod reading;
 
 use eframe::egui::{Key, Modifiers, Rect, Vec2, pos2, vec2};

@@ -121,7 +121,6 @@ impl Transcript {
     pub fn push(&mut self, message: usize, text: &str) {
         let from = self.conversation.push(message, text);
         self.rows.changed(&self.conversation, message, from);
-        self.tree.changed(message);
         let links = &mut self.links[message];
         links.truncate(links.partition_point(|(link, _)| link.at.block < from));
         let more = self.conversation.links(message, from).into_iter();

@@ -51,3 +51,6 @@ target gpui-measure \
 target demo \
   'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release -p native-demo -j 8' \
   'exec target/release/native-demo'
+
+# The same without building it, for scripts/measure-demo.sh, which holds the build lock.
+target demo-built '' 'exec target/release/native-demo'

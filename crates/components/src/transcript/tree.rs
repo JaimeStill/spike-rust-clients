@@ -3,7 +3,7 @@
 //! egui tells AccessKit of every widget anew in each pass, which thousands of blocks are too many for.
 //! So these nodes go around egui: a pass adds only those that changed to what egui sends.
 
-use super::rows::{Rows, Told};
+use super::rows::{Row, Rows, Told};
 use super::shaped::Shaped;
 use crate::window;
 use eframe::egui::accesskit::{Action, Affine, Node, NodeId, Rect as Bounds, Role};
@@ -11,22 +11,32 @@ use eframe::egui::{Context, FullOutput, Id, Plugin, Rect, Ui, Vec2};
 use native_markdown::{Block, Conversation, Kind, Speaker, Text};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
-use std::time::{Duration, Instant};
 
 /// How many blocks out of view a pass tells the new places of.
-const MOVING: usize = 64;
-/// How often the places of messages are told while they change.
-const SETTLING: Duration = Duration::from_millis(500);
+const MOVING: usize = 32;
+/// How many blocks stand in one node. AccessKit compares every child of a node that changed with every
+/// other, which takes milliseconds for the thousands of blocks a message can have.
+const TOGETHER: usize = 32;
+/// How many messages, and parts of them, a pass tells the new places of.
+const SPANS: usize = 8;
 
 /// What a transcript has told of itself.
 pub struct Tree {
     id: Id,
     /// The pass it was last told in, and how often a tool had asked for everything by then.
     last: Option<(u64, u64)>,
-    messages: Vec<Option<(usize, f64, f64)>>,
-    messages_told: Option<Instant>,
+    /// What was told of each message: how many parts it has, and where it and each part are.
+    messages: Vec<Vec<Span>>,
     /// Where each block's node leads, for a tool that asks for a block to be shown.
     content: Option<(Vec2, usize)>,
+}
+
+/// How many nodes stand in one, and where it starts and ends.
+#[derive(Clone, Copy, PartialEq)]
+struct Span {
+    count: usize,
+    top: f64,
+    bottom: f64,
 }
 
 /// The id of a link's node, which is also that of its widget.
@@ -52,15 +62,7 @@ impl Tree {
             id,
             last: None,
             messages: Vec::new(),
-            messages_told: None,
             content: None,
-        }
-    }
-
-    /// Notes that a message's blocks changed.
-    pub fn changed(&mut self, message: usize) {
-        if let Some(told) = self.messages.get_mut(message) {
-            *told = None;
         }
     }
 
@@ -102,22 +104,19 @@ impl Tree {
 
         let mut nodes = Vec::new();
         let messages = place.conversation.messages();
-        self.messages.resize(messages.len(), None);
+        self.messages.resize(messages.len(), Vec::new());
         if self.content != Some((place.origin, messages.len())) {
             self.content = Some((place.origin, messages.len()));
-            let mut node = Node::new(Role::GenericContainer);
+            let mut node = Node::new(Role::Section);
             let at = (f64::from(place.origin.x), f64::from(place.origin.y));
             node.set_transform(Affine::translate(at));
             let ids = (0..messages.len()).map(|message| self.message(message));
             node.set_children(ids.collect::<Vec<_>>());
             nodes.push((content, node));
         }
-        let moved = self.tell_blocks(rows, place, &mut nodes);
-        let soon = self.tell_messages(rows, place, &mut nodes);
-        if moved {
+        let left = self.tell_blocks(rows, place, &mut nodes);
+        if self.tell_messages(rows, place, &mut nodes) || left {
             ctx.request_repaint();
-        } else if soon {
-            ctx.request_repaint_after(SETTLING);
         }
         let focused = place.focused.map(|id| id.accesskit_id());
         let widget = place.widget.map(|id| id.accesskit_id());
@@ -139,6 +138,7 @@ impl Tree {
     ) -> bool {
         let shown = rows.shown.clone();
         let mut others = MOVING;
+        let mut left = false;
         for index in 0..rows.all().len() {
             let row = &rows.all()[index];
             let seen = shown.contains(&index);
@@ -153,7 +153,8 @@ impl Tree {
             }
             if told.is_some() && !seen {
                 if others == 0 {
-                    return true;
+                    left = true;
+                    continue;
                 }
                 others -= 1;
             }
@@ -184,7 +185,7 @@ impl Tree {
             nodes.push((id, node));
             rows.all_mut()[index].told = Some(now);
         }
-        false
+        left
     }
 
     /// Returns whether some have moved and weren't told of.
@@ -194,46 +195,74 @@ impl Tree {
         place: &Place<'_>,
         nodes: &mut Vec<(NodeId, Node)>,
     ) -> bool {
-        let lately = self
-            .messages_told
-            .is_some_and(|told| told.elapsed() < SETTLING);
         let mut left = false;
-        let mut moved = false;
+        let mut others = SPANS;
         for (index, said) in place.conversation.messages().iter().enumerate() {
-            let range = rows.of(index);
-            let own = &rows.all()[range];
-            let (top, bottom) = match (own.first(), own.last()) {
-                (Some(first), Some(last)) => (first.top, last.top + f64::from(last.height)),
-                _ => (0.0, 0.0),
+            let own = &rows.all()[rows.of(index)];
+            let span = |count, rows: &[Row]| Span {
+                count,
+                top: rows.first().map_or(0.0, |row| row.top),
+                bottom: rows
+                    .last()
+                    .map_or(0.0, |row| row.top + f64::from(row.height)),
             };
-            let now = Some((own.len(), top, bottom));
-            let told = self.messages[index];
-            if told == now {
-                continue;
-            }
-            if told.is_some_and(|told| told.0 == own.len()) {
-                if lately {
-                    left = true;
+            let parts = own.chunks(TOGETHER);
+            let whole = span(parts.len(), own);
+            let parts = parts.map(|rows| span(rows.len(), rows));
+            for (number, now) in std::iter::once(whole).chain(parts).enumerate() {
+                let told = self.messages[index].get(number).copied();
+                if told == Some(now) {
                     continue;
                 }
-                moved = true;
+                if told.is_some_and(|told| told.count == now.count) {
+                    if others == 0 {
+                        left = true;
+                        continue;
+                    }
+                    others -= 1;
+                }
+                if told.is_some() {
+                    self.messages[index][number] = now;
+                } else {
+                    self.messages[index].push(now);
+                }
+                let size = Bounds::new(0.0, now.top, f64::from(place.width), now.bottom);
+                let node = match number.checked_sub(1) {
+                    None => self.describe_message(index, said.speaker, now.count),
+                    Some(part) => self.describe_part(index, part, now.count),
+                };
+                let (id, mut node) = node;
+                node.set_bounds(size);
+                nodes.push((id, node));
             }
-            self.messages[index] = now;
-            let mut node = Node::new(Role::Article);
-            node.set_label(match said.speaker {
-                Speaker::Person => "You",
-                Speaker::Answer => "Answer",
-                Speaker::Refusal => "Refusal",
-            });
-            node.set_bounds(Bounds::new(0.0, top, f64::from(place.width), bottom));
-            let blocks = (0..own.len()).map(|block| self.block(index, block).accesskit_id());
-            node.set_children(blocks.collect::<Vec<_>>());
-            nodes.push((self.message(index), node));
-        }
-        if moved {
-            self.messages_told = Some(Instant::now());
+            self.messages[index].truncate(whole.count + 1);
         }
         left
+    }
+
+    fn part(&self, message: usize, part: usize) -> NodeId {
+        self.id.with(("part", message, part)).accesskit_id()
+    }
+
+    fn describe_message(&self, message: usize, speaker: Speaker, parts: usize) -> (NodeId, Node) {
+        let mut node = Node::new(Role::Article);
+        node.set_label(match speaker {
+            Speaker::Person => "You",
+            Speaker::Answer => "Answer",
+            Speaker::Refusal => "Refusal",
+        });
+        let parts = (0..parts).map(|part| self.part(message, part));
+        node.set_children(parts.collect::<Vec<_>>());
+        (self.message(message), node)
+    }
+
+    fn describe_part(&self, message: usize, part: usize, blocks: usize) -> (NodeId, Node) {
+        let mut node = Node::new(Role::Section);
+        let first = part * TOGETHER;
+        let blocks = first..first + blocks;
+        let blocks = blocks.map(|block| self.block(message, block).accesskit_id());
+        node.set_children(blocks.collect::<Vec<_>>());
+        (self.part(message, part), node)
     }
 }
 

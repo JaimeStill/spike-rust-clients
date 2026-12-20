@@ -1,5 +1,7 @@
 //! What is copied is what is highlighted, letter by letter and line break by line break.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 mod reading;
 
 use eframe::egui::{Modifiers, Pos2, Vec2, pos2, vec2};

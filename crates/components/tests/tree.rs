@@ -1,5 +1,7 @@
 //! What an accessibility tool and the keyboard reach, with a long conversation mostly out of view.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 mod reading;
 
 use eframe::egui::accesskit::Role;
@@ -69,9 +71,12 @@ fn every_block_of_two_hundred_answers_is_in_the_tree() {
     for split in [false, true] {
         let reading = open(SIZE, written(COPIES, split));
         let all = words(&reading);
+        for (depth, role, _) in all.iter().filter(|(depth, ..)| *depth < 3) {
+            assert_eq!(*role, [Role::Section, Role::Article, Role::Section][*depth]);
+        }
         let blocks: Vec<_> = all
             .iter()
-            .filter(|(depth, ..)| *depth >= 2)
+            .filter(|(depth, ..)| *depth >= 3)
             .cloned()
             .collect();
         assert_eq!(blocks.len() % COPIES, 0);
@@ -82,7 +87,7 @@ fn every_block_of_two_hundred_answers_is_in_the_tree() {
         let first: Vec<String> = blocks[..each]
             .iter()
             .map(|(depth, role, words)| {
-                format!("{}{role:?} {words}", "  ".repeat(depth - 2))
+                format!("{}{role:?} {words}", "  ".repeat(depth - 3))
                     .trim_end()
                     .to_owned()
             })
@@ -158,25 +163,18 @@ fn a_tree_told_in_parts_is_the_one_told_whole() {
         reading.step();
     }
     reading.state_mut().transcript.push(message, "\n");
-    for _ in 0..150 {
-        // Places of messages are told twice a second.
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        reading.step();
-    }
+    reading.run_steps(150);
     let mut fresh = open(vec2(400.0, 500.0), written(4, true));
     fresh.state_mut().theme = Theme::new(true);
     fresh.set_pixels_per_point(1.5);
-    for _ in 0..150 {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        fresh.step();
-    }
+    fresh.run_steps(150);
     let parts = read(&reading);
     let whole = read(&fresh);
     assert_eq!(parts.len(), whole.len());
     for (a, b) in parts.iter().zip(&whole) {
         assert_eq!((a.0, a.1, &a.2), (b.0, b.1, &b.2));
         // A part of a block has a place once it was in view; a block always has one.
-        if (1..3).contains(&a.0) {
+        if (1..4).contains(&a.0) {
             let (a, b) = (a.3.unwrap(), b.3.unwrap());
             assert!(
                 (a.min - b.min).length() < 0.6 && (a.max - b.max).length() < 0.6,
@@ -184,6 +182,23 @@ fn a_tree_told_in_parts_is_the_one_told_whole() {
             );
         }
     }
+}
+
+#[test]
+fn what_arrives_while_much_has_moved_is_told_too() {
+    let mut reading = open(SIZE, written(60, false));
+    for width in [700.0, 420.0, 900.0] {
+        reading.set_size(vec2(width, 500.0));
+        for piece in linked(60).split_inclusive(' ') {
+            reading.state_mut().transcript.push(0, piece);
+            reading.step();
+        }
+        reading.state_mut().transcript.push(0, "\n\n");
+    }
+    let links = words(&reading)
+        .into_iter()
+        .filter(|(_, role, _)| *role == Role::Link);
+    assert_eq!(links.count(), 63);
 }
 
 /// The words of what has the keyboard, and what it leads to.
