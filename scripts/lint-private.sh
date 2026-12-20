@@ -3,6 +3,8 @@
 # The machine-specific names are in .agent/private-patterns.txt, which is never committed. Beside it,
 # .agent/private-allowed.txt may list whole lines that match by chance, such as a public crate's name.
 # A tracked exception would give the private name away.
+# The text search skips binary files, so a crash dump, which holds a program's memory, and any file over
+# 1 MiB are refused by name and size.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -30,7 +32,20 @@ search_names() {
   fi
 }
 
+search_dumps_and_large() {
+  local matches
+  matches="$(git ls-files -s | awk '{ print $2, substr($0, index($0, "\t") + 1) }' |
+    git cat-file --batch-check='%(objectsize) %(rest)' |
+    awk '{ size = $1; sub(/^[0-9]+ /, "") }
+      size > 1048576 || /(^|\/)core(\.[0-9]+)?$/ || /\.(core|dmp)$/ { print $0 ": " size " bytes" }')"
+  if [ -n "$matches" ]; then
+    echo "$matches"
+    found=1
+  fi
+}
+
 search -e "$generic"
+search_dumps_and_large
 if [ -s .agent/private-patterns.txt ]; then
   search_names
 elif [ -z "${CI:-}" ]; then
@@ -39,6 +54,6 @@ elif [ -z "${CI:-}" ]; then
 fi
 
 if [ "$found" -ne 0 ]; then
-  echo "lint-private: private details found above" >&2
+  echo "lint-private: private details, crash dumps, or large files found above" >&2
   exit 1
 fi

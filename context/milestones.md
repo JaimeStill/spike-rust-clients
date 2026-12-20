@@ -11,6 +11,13 @@ foundation grows only as a slice of the client needs it.
 
 Each ends with its records updated, its scratch files removed, and a short notification to Jaime.
 
+**Each also ends with its own progress report** (Jaime, 2026-12-19): a new Claude artifact for that milestone
+alone, for general readers, in the style and format of [M0](https://claude.ai/artifact/Rm1CAZ85aQrPR9Fu2VhvjY)
+and [M1](https://claude.ai/artifact/4cAXG1AZdLmTMdVxjFxfTg). Never fold two milestones into one, or replace an
+earlier report. It gives the milestone's full story: what was built and checked, pictures, decisions with what
+they give up, corrections, what it cost, and what is open. It links to the report before it. Check its figures
+against the records.
+
 ## M0. Bootstrap
 
 The repository, checks, CI on three desktop systems, agent profiles, and the local Mikoshi.
@@ -64,7 +71,7 @@ Dependencies point downward, and only the last two rows know the framework. Name
 |---|---|---|
 | `native-sdk` | HTTP, problems, cursor paging, SSE with resume, resumable upload, stored preferences, a read-only mode | `web/src/sdk/`, web-app-sdk |
 | `mikoshi-domain` | Entities and services: contexts, items, search, chat, rules, events | `web/src/domains/` |
-| `mikoshi-state` | View state and actions: selection, routes, session streams, notices, uploads | `web/src/*.ts` |
+| `mikoshi-state` | View state and commands (N7): selection, routes, session streams, notices, uploads | `web/src/*.ts` |
 | `mikoshi-fixture` | A fake Mikoshi for hermetic tests | `web/test/browser/support/` |
 | `native-foundation`, `native-components` | Tokens, themes, keys; reusable widgets | web-foundation, web-components |
 | `mikoshi-app` | The composition root and each platform's shell | `web/src/main.ts`, `page.ts` |
@@ -85,6 +92,7 @@ TLS uses the operating system's trust store, so a private CA works with no certi
 **Each slice records how the strategy is holding up,** in the journal, for the report:
 
 - what it reused from the foundation, what it added, and what it had to change there
+- which operations have a second caller, and which were written twice or tied to one screen (C12)
 - which layers one feature touched, and any place a lower crate's types leaked upward
 - faults found by the verifier, and whether a test or the compiler could have caught them
 - build time, program size, and memory, so that growth shows

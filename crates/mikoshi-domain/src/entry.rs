@@ -1,0 +1,72 @@
+//! The entries of a list, each read on its own.
+
+use std::fmt;
+
+use native_sdk::page::Page;
+use serde::de::{DeserializeOwned, Error as _};
+use serde::{Deserialize, Deserializer};
+use serde_json::value::RawValue;
+use serde_json::{Map, Value};
+
+/// One entry of a list. One that can't be read keeps its place, so that it costs its own row and not
+/// the list.
+pub type Entry<T, Id> = Result<T, Unreadable<Id>>;
+
+/// An entry that breaks a promise of the service's, such as one with a member missing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unreadable<Id> {
+    /// What names it, if that much could be read.
+    pub id: Option<Id>,
+    /// What is wrong with it.
+    pub reason: String,
+}
+
+impl<Id: fmt::Display> fmt::Display for Unreadable<Id> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.id {
+            Some(id) => write!(f, "can't read {id}: {}", self.reason),
+            None => write!(f, "can't read an entry: {}", self.reason),
+        }
+    }
+}
+
+impl<Id: fmt::Debug + fmt::Display> std::error::Error for Unreadable<Id> {}
+
+pub(crate) trait Listed: DeserializeOwned {
+    type Id: DeserializeOwned;
+    const ID: &'static str = "id";
+}
+
+pub(crate) struct Row<T: Listed>(Entry<T, T::Id>);
+
+impl<'de, T: Listed> Deserialize<'de> for Row<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let json = Box::<RawValue>::deserialize(deserializer)?;
+        Ok(Self(serde_json::from_str(json.get()).map_err(|error| {
+            let members: Option<Map<String, Value>> = serde_json::from_str(json.get()).ok();
+            let id = members.and_then(|mut members| members.remove(T::ID));
+            Unreadable {
+                id: id.and_then(|id| serde_json::from_value(id).ok()),
+                reason: error.to_string(),
+            }
+        })))
+    }
+}
+
+pub(crate) fn rows<'de, T: Listed, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<Entry<T, T::Id>>, D::Error> {
+    let rows = Vec::<Row<T>>::deserialize(deserializer).map_err(D::Error::custom)?;
+    Ok(rows.into_iter().map(|row| row.0).collect())
+}
+
+pub(crate) fn entries<T: Listed>(page: Page<Row<T>>) -> Page<Entry<T, T::Id>> {
+    Page {
+        items: page.items.into_iter().map(|row| row.0).collect(),
+        size: page.size,
+        more: page.more,
+        next: page.next,
+        page: page.page,
+        total: page.total,
+    }
+}

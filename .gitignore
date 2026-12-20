@@ -7,3 +7,5 @@
 secrets*.json
 mise.local.toml
 .claude/settings.local.json
+core.[0-9]*
+*.dmp

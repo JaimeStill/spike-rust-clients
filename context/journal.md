@@ -4,6 +4,39 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-19
 
+- The command layer was sent back by its reviewer, on a sound design. What covers a control was decided in one of
+  three places, so a click on an option could pass a dialog that a key couldn't. Undo would have reverted other
+  people's changes. 647,360 key presses had missed the drawer, which two planted faults showed: an exhaustive
+  sweep is only as good as the rules it asserts.
+- Jaime asked which reusable patterns would contain egui's friction. The transcript had solved problems inside
+  itself that every list and control will have. [A toolkit layer of our own](toolkit-layer.md) is proposed, to be
+  tried by extraction with a second user. Jaime chose to explore it on both egui and our own SDK. Only one crate
+  of our SDK's sample names `masonry_core`, and this layer would take that crate's place.
+- M2, the domain layer: contexts, items, and search. The review sent it back over its shape, not its behavior:
+  one damaged entry hid its page and every page after it, and two tests could pass on wrong code. A small
+  command-line program, the second caller C12 asks for, showed which joins a view would have repeated.
+- Two faults in `capstone-mikoshi` at `ce3a365`, found by the builder and confirmed by the reviewer with reads on
+  the local stack. They are for its owner; nothing there was changed.
+  - A refused search filter is numbered after the server sorts them (go-web-sdk v0.22.0 `query.go:161`,
+    `domain/search/service.go:186`), and `web/src/domains/search.ts:168` applies the number to the order in the
+    URL. With two filters, the wrong one can be marked. Naming `field[op]` in the answer would fix it.
+  - `duration[like]` and `created_at[like]` answer 500 where contexts refuse them
+    (`domain/search/service.go:194`, against `domain/contexts/entities.go:215`).
+- The permission check stopped one command of the domain's builder: among its probes were a delete and a retry on
+  demo data, sent to see the refusals. Nothing ran. Briefs now forbid such probes.
+- Jaime proposed that keys and clicks invoke the same commands, instead of keys driving buttons. Adopted as
+  candidate N7, and check 3 of the proof now tests it. It would have prevented Enter on Cancel creating a
+  context, and Enter on a folder sending a draft, if the router knows where focus is.
+- Jaime set a constant aim: structure operations to be as reusable as possible. It is candidate C12, and each
+  slice of the client records how it did.
+- M2, the transport: the review found no size limit on anything read, and a reconnect loop of 601 requests a
+  second. Both are fixed, and became rule C11. A test for a promise about cancelling found a third fault:
+  a reader that cancels after each poll never timed out on a silent stream.
+- The transport's builder committed two 8 GB crash dumps beside its fixes, and GitHub refused the push. One
+  is of the `client` test binary and one of `events`, both aborted, two minutes apart, while the builder was
+  breaking code on purpose to test the tests. Broken size limits would explain 8 GB, but nobody confirmed it. The private-details check had passed
+  them, because it skips binary files. It now refuses dumps and any file over 1 MiB. The commits were made
+  again on a clean branch, and the first ones never left the laptop.
 - Started M1. Screened GPUI and Makepad ([frameworks](frameworks.md)). GPUI has the strongest
   features so far but fails the license gate on three MPL-2.0 crates, now question A2. Makepad drew
   with a third of its window black in headless `sway`.
