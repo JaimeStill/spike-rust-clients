@@ -4,11 +4,13 @@
 
 **Next action:** two tracks, in separate worktrees.
 
-1. **The core:** `native-sdk` first, then domain, state, and fixture, as M2 lists them (`core-engineer`).
-2. **The proof:** the six checks in [0002](decisions/0002-foundation.md), starting with the Markdown and
-   selection module and the page component (`ui-engineer`). `bakeoff/own/crates/markdown` is its start.
+1. **The core** (`core-engineer`): the network layer, contexts, items, search, and the commands are done. Next are
+   chat, tool rules, and events, on `m2-live`. Then uploads, item content, and stored preferences.
+2. **The toolkit trial** (`ui-engineer`): [the toolkit layer](toolkit-layer.md), on `m2-toolkit`, which starts from
+   the proof's unmerged branch. [0002](decisions/0002-foundation.md) is reopened, and this trial decides it. Then
+   its checks 3 to 6.
 
-**Gate:** M3 doesn't start until checks 1 to 4 pass. If one fails, 0002 is reopened.
+**Gate:** M3 doesn't start until 0002 is settled again and its checks 1 to 4 pass.
 
 **Then build the full Mikoshi client,** M3 and M4. It is the evidence for the foundation.
 
@@ -16,7 +18,8 @@
 
 ## State
 
-- The workspace holds one crate, `native-sdk`, with the problem document.
+- The workspace holds `native-sdk`, `mikoshi-domain`, `mikoshi-state`, and `mikoshi-fixture`. The proof's branch
+  adds `native-markdown`, `native-components`, and a demonstration.
 - The experiment's own Mikoshi runs with `mise run stack:up`; `mise run stack:status` says whether
   it is up now. The stack's gateway keys come from the clone's own fnox setup, which this laptop can
   decrypt, and its `secrets.json` holds only the development stack's passwords.
