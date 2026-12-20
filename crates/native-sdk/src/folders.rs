@@ -1,6 +1,6 @@
 //! Where each system wants a program's own files.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
 /// A program's folders for one person. None is made before something is written there.
@@ -26,6 +26,16 @@ pub enum System {
 }
 
 impl System {
+    /// Whether `path` leads to the same place from everywhere there. `Path::is_absolute` answers for the system
+    /// that this runs on.
+    fn is_absolute(self, path: &OsStr) -> bool {
+        match (self, path.as_encoded_bytes()) {
+            (Self::Windows, [drive, b':', b'\\' | b'/', ..]) => drive.is_ascii_alphabetic(),
+            (Self::Windows, path) => path.starts_with(br"\\"),
+            (_, path) => path.starts_with(b"/"),
+        }
+    }
+
     /// The one this program was built for, or `None` for one that hands each app its folders, as Android and
     /// iOS do. The shell makes [`Folders`] from what it is handed there.
     pub fn here() -> Option<Self> {
@@ -55,11 +65,11 @@ impl Folders {
         variable: impl Fn(&str) -> Option<OsString>,
     ) -> Option<Self> {
         // The specification has a relative path passed over, and one is no safer elsewhere.
-        let is_usable = |path: &PathBuf| match system {
-            System::Windows => path.has_root() || path.to_string_lossy().contains(":\\"),
-            _ => path.is_absolute(),
+        let path = |it: &str| {
+            variable(it)
+                .filter(|it| system.is_absolute(it))
+                .map(PathBuf::from)
         };
-        let path = |it: &str| variable(it).map(PathBuf::from).filter(is_usable);
         Some(match system {
             System::Mac => {
                 let library = path("HOME")?.join("Library");

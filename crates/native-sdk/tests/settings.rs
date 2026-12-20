@@ -132,4 +132,17 @@ fn each_system_has_its_own_places() {
         assert_eq!(on(system, &[]), None);
         assert_eq!(on(system, &[("HOME", "a"), ("APPDATA", "b")]), None);
     }
+    // What a path is depends on the system it is for, and not on the one that asks.
+    for home in [r"C:\Users\a", r"\\server\a"] {
+        for system in [System::Xdg, System::Mac] {
+            assert_eq!(on(system, &[("HOME", home)]), None, "{home}");
+        }
+        let there = [("APPDATA", home), ("LOCALAPPDATA", home)];
+        assert!(on(System::Windows, &there).is_some(), "{home}");
+    }
+    for home in ["/home/a", "C:a", "C:", r"a:\b:\", r"\a", ""] {
+        let there = [("APPDATA", home), ("LOCALAPPDATA", home)];
+        let is_drive = home == r"a:\b:\";
+        assert_eq!(on(System::Windows, &there).is_some(), is_drive, "{home}");
+    }
 }
