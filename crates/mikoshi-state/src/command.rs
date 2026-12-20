@@ -2,16 +2,20 @@
 
 use std::fmt;
 use std::num::{NonZeroU16, NonZeroU64};
+use std::path::PathBuf;
 
 use mikoshi_domain::chat::{Decided, NewMessage};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId};
+use mikoshi_domain::items::Item;
 use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule};
 
 use crate::location::Location;
+use crate::preferences::Preference;
 use crate::tree::{RowKey, TreeId};
+use crate::uploads::UploadId;
 
 /// What a person wants done. A click, a key, a menu, a screen reader, and a script all send the same one.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,6 +36,10 @@ pub enum Command {
     Dismiss(NoticeKey),
     /// Show what the keys do.
     ShowHelp,
+    /// Show what can be chosen about the client itself.
+    ShowSettings,
+    /// Have it so, now and the next time.
+    Prefer(Preference),
     /// Go to the search field.
     EditSearch,
     /// Leave the search field, keeping its text.
@@ -58,6 +66,8 @@ pub enum Command {
     ChooseKind(Kind),
     /// Move the context into this one.
     ChooseParent(ContextId),
+    /// Upload into this context.
+    ChooseTarget(ContextId),
     /// Change the conditions being edited.
     EditFilter(FilterEdit),
     /// Change the rule being written.
@@ -73,10 +83,41 @@ pub enum Command {
     Choose(SessionId, InteractionId, Choice),
     /// Send the decisions on every call a session waits with, and listen to the answer that goes on.
     Decide(SessionId, Vec<Decided>),
+    /// Ask the person for files or for a place, which the shell does with the system's own dialog.
+    Pick(Pick),
+    /// Upload these files into a context. Like a message it isn't a [`Change`], since it can take hours. It and
+    /// [`Save`](Self::Save) are what the system's dialog answers with, so they go through whatever is open.
+    Upload(ContextId, Vec<PathBuf>),
+    /// Stop an upload for now.
+    Pause(UploadId),
+    /// Go on with an upload that was paused or failed.
+    GoOn(UploadId),
+    /// Give an upload up.
+    Cancel(UploadId),
+    /// Take a finished upload off the list.
+    Clear(UploadId),
+    /// Read the content that couldn't be read, or that is too large to read unasked.
+    Fetch,
+    /// Show or hide the stages of the item's ingest.
+    ToggleStages,
+    /// Write an item's content to this file.
+    Save(Box<Item>, PathBuf),
+    /// Stop that.
+    StopSaving(ItemId),
     /// Change what the service holds.
     Change(Change),
     /// Take back the last change that can be.
     Undo,
+}
+
+/// What the system's own dialog is to ask a person for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Pick {
+    /// Files to [upload](Command::Upload) into a context. What is dropped on the client goes the same way.
+    Files(ContextId),
+    /// A place to [save](Command::Save) an item's content. What to suggest is the
+    /// [safe form](native_sdk::file::safe_name) of its name, which anyone may have given it.
+    Place(Box<Item>),
 }
 
 /// Who a message is for, apart from the sub-agent that the [message](NewMessage::agent) itself names.
@@ -129,6 +170,12 @@ pub enum Task {
     EditRules,
     /// Saving what the agent said in this turn of the session that shows.
     SaveAnswer(u32),
+    /// Uploading files, and seeing how they stand.
+    Upload,
+    /// Seeing every place that the side of the session that shows cites.
+    Citations,
+    /// Choosing which answer of the session that shows to save.
+    Answers,
 }
 
 /// A change to what the service holds. It says all there is to say, so it needs no dialog.
@@ -240,6 +287,10 @@ pub enum NoticeKey {
     Waits(SessionId),
     /// A session whose message or answer went wrong while something else showed.
     Broke(SessionId),
+    /// An upload that failed with nothing open to say so.
+    Upload(UploadId),
+    /// An item whose content couldn't be saved to the disk.
+    Save(ItemId),
 }
 
 /// Why a command can't be run now. It shows as a sentence a person can read.
@@ -269,6 +320,12 @@ pub enum Refusal {
     Sending,
     /// The sub-agent has ended, and takes no more messages.
     Ended,
+    /// No file can be uploaded into a query context.
+    HoldsNoFiles,
+    /// No file can be uploaded into a context that couldn't be read.
+    Unreadable,
+    /// The item is on its way to the disk already.
+    Saving,
 }
 
 impl fmt::Display for Refusal {
@@ -285,6 +342,11 @@ impl fmt::Display for Refusal {
             Self::NotRetryable => "Only an ingest that ended unfinished can be retried.",
             Self::NothingToUndo => "There is nothing to undo.",
             Self::Sending => "The message before is still being sent.",
+            Self::HoldsNoFiles => {
+                "A query context's items are what its filter selects, so no file is uploaded into it."
+            }
+            Self::Unreadable => "The context couldn't be read, so no file is uploaded into it.",
+            Self::Saving => "It is being saved already.",
             Self::Ended => "The sub-agent has ended. Write to the main agent.",
         })
     }

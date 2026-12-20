@@ -2,9 +2,11 @@
 
 use std::fmt;
 use std::num::NonZeroU64;
+use std::path::PathBuf;
 
 use mikoshi_domain::chat::answer::Update;
 use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript};
+use mikoshi_domain::content::Preview;
 use mikoshi_domain::contexts::{Context, Name, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
@@ -13,11 +15,16 @@ use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
 use mikoshi_domain::rules::{Rule, RuleSet, Tool};
 use mikoshi_domain::search::{Matches, Search, Semantic};
+use mikoshi_domain::stages::Progress;
+use mikoshi_domain::uploads::{Cancelled, Now, Order, Placed};
 use native_sdk::error::Error as ServiceError;
 use native_sdk::page::{Page, PageRequest};
 
 use crate::command::{Address, Change};
+use crate::disk::Noted;
+use crate::preferences::{Preference, Preferences};
 use crate::tree::TreeId;
+use crate::uploads::UploadId;
 
 /// A request that a state waits on, with the turn it was asked in. Each change that ends and each reload begins
 /// another turn for every read, so one sent before it, whose answer may be older, can't answer what is asked
@@ -62,6 +69,23 @@ pub enum Source {
     Message(Address, NewMessage),
     /// The answer that goes on after a person's decisions.
     Decisions(ContextId, SessionId, Vec<Decided>),
+    /// An upload, from this far on.
+    Upload(UploadId, Order),
+    /// Giving up an upload that came this far.
+    Cancel(UploadId, Order),
+    /// An item's content, to show. What is no text is fetched when it is at most this many bytes long.
+    Content(Box<Item>, u64),
+    /// An item's content, into this file.
+    Save(Box<Item>, PathBuf),
+    /// How an item's ingest goes.
+    Stages(ItemId),
+}
+
+impl Source {
+    /// Whether it goes on for as long as someone listens, so that its end is nothing to wait for.
+    pub fn is_endless(&self) -> bool {
+        matches!(self, Self::Events | Self::Stages(_))
+    }
 }
 
 /// What a [`Source`] gives, one piece at a time.
@@ -79,6 +103,22 @@ pub enum Heard {
     Update(Update),
     /// The message or the decisions weren't sent, or may not have been.
     Refused(Trouble),
+    /// How an upload stands. The next takes the place of one that wasn't heard yet.
+    Upload(Now),
+    /// The upload is in its context, and that is all.
+    Placed(Placed),
+    /// The upload was given up, and that is all.
+    Cancelled(Cancelled),
+    /// How many bytes of the content have come. The next takes the place of one that wasn't heard yet.
+    Read(u64),
+    /// The content, and that is all.
+    Preview(Preview),
+    /// The content is on the disk, and that is all.
+    Saved,
+    /// From [`Source::Stages`].
+    Stage(events::Heard<Progress>),
+    /// An upload, the content, or a save went wrong, and that is all.
+    Failed(Error),
     /// The work for it ended early, so anything may have followed.
     Lost,
 }
@@ -96,6 +136,8 @@ pub enum Request {
     Item(ItemId),
     /// The names of the contexts and items an item's origin links to.
     Names(ItemId, Vec<ContextId>, Vec<ItemId>),
+    /// The names of the items that a session cites.
+    Cited(Vec<ItemId>),
     /// A search.
     Search(Search),
     /// A page of a context's chat sessions.
@@ -106,6 +148,10 @@ pub enum Request {
     Subagent(ContextId, SessionId, SubagentId),
     /// The tool rules that hold in a context.
     Rules(ContextId),
+    /// Note on this machine how far an upload is, or, with nothing to note, drop what is noted.
+    Note(UploadId, Option<Box<Noted>>),
+    /// Keep these choices on this machine.
+    Prefer(Vec<Preference>),
     /// A change. An undo says how the context has to be for it, which is how the change it takes back left it.
     Change(Change, Option<Context>),
 }
@@ -121,7 +167,7 @@ pub enum Answer {
     Covered(Result<Covered, Error>),
     /// For [`Request::Item`].
     Item(Box<Result<ItemDetail, Error>>),
-    /// For [`Request::Names`]. A name that can't be read is left out.
+    /// For [`Request::Names`] and [`Request::Cited`]. A name that can't be read is left out.
     Names(Names),
     /// For [`Request::Search`].
     Search(Result<Found, Error>),
@@ -133,6 +179,10 @@ pub enum Answer {
     Subagent(Box<Result<SubagentTranscript, Error>>),
     /// For [`Request::Rules`].
     Rules(Box<Result<Ruled, Error>>),
+    /// For [`Request::Note`].
+    Note(Result<(), Error>),
+    /// For [`Request::Prefer`]: all there is by now, or `None` when nothing is kept.
+    Prefer(Result<Option<Preferences>, Error>),
     /// For [`Request::Change`].
     Change(Result<Outcome, Trouble>),
 }
@@ -145,12 +195,14 @@ impl Request {
             Self::Children(..) => Answer::Children(Err(error)),
             Self::Covered(..) => Answer::Covered(Err(error)),
             Self::Item(_) => Answer::Item(Box::new(Err(error))),
-            Self::Names(..) => Answer::Names(Names::default()),
+            Self::Names(..) | Self::Cited(_) => Answer::Names(Names::default()),
             Self::Search(_) => Answer::Search(Err(error)),
             Self::Sessions(..) => Answer::Sessions(Err(error)),
             Self::Session(..) => Answer::Session(Box::new(Err(error))),
             Self::Subagent(..) => Answer::Subagent(Box::new(Err(error))),
             Self::Rules(_) => Answer::Rules(Box::new(Err(error))),
+            Self::Note(..) => Answer::Note(Err(error)),
+            Self::Prefer(_) => Answer::Prefer(Err(error)),
             Self::Change(..) => Answer::Change(Err(Trouble::Failed(error))),
         }
     }

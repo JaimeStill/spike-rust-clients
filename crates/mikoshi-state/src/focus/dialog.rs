@@ -26,6 +26,7 @@ impl State {
         ];
         let mut controls: Vec<Focus> = controls.drain(..).map(Focus::Dialog).collect();
         controls.extend(rule_controls(dialog).into_iter().map(Focus::Dialog));
+        controls.extend(self.file_controls(dialog).into_iter().map(Focus::Dialog));
         controls.extend(self.row_focuses(TreeId::Target));
         let drafts = dialog.filter().map_or(&[][..], FilterDraft::drafts);
         let filter = drafts.iter().enumerate().flat_map(|(index, draft)| {
@@ -84,6 +85,16 @@ impl State {
                 self.rule_control(dialog, control)?
             }
             InDialog::Row(key) => self.keyed_row(TreeId::Target, key)?,
+            InDialog::Palette
+            | InDialog::Scheme
+            | InDialog::Space
+            | InDialog::Letters
+            | InDialog::CodeLines
+            | InDialog::Shortcuts => self.preference_control(dialog, control)?,
+            InDialog::Pause(id) | InDialog::Cancel(id) | InDialog::Uploaded(id) => {
+                self.upload_control(dialog, control, id)?
+            }
+            InDialog::Occurrence(_) | InDialog::Answer(_) => self.session_row(dialog, control)?,
             InDialog::Filter(control) => self.filter_control(dialog, control)?,
             InDialog::Confirm => Control {
                 label: dialog.action()?,

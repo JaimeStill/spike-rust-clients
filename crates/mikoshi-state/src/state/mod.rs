@@ -2,13 +2,15 @@
 //!
 //! This module holds the state and says which part each command, change, and answer belongs to. Each feature
 //! has a module of its own, with whether its commands can be run, what they do, and what its answers change:
-//! `places`, `contexts`, `items`, `search`, `rules`, and for chat `chat`,
-//! `posts`, and `drafts`. The rest is what they share: `overlay` is
+//! `places`, `contexts`, `items`, `content`, `search`, `rules`, `uploads`, `settings`, and for chat `chat`,
+//! `posts`, `drafts`, and `answers`. The rest is what they share: `overlay` is
 //! what is open on top and what that covers, `changes` sends a change and takes it back, `fresh` reads again
 //! what an event made old, and `focus` keeps the focus on something a person can use.
 
+mod answers;
 mod changes;
 mod chat;
+mod content;
 mod contexts;
 mod drafts;
 mod focus;
@@ -19,6 +21,8 @@ mod places;
 mod posts;
 mod rules;
 mod search;
+mod settings;
+mod uploads;
 
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
@@ -26,22 +30,30 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
 
 use crate::chat::Chat;
-use crate::command::{Command, Field, NoticeKey, Refusal, Task};
+use crate::command::{Command, Field, NoticeKey, Pick, Refusal, Task};
 use crate::dialog::Dialog;
+use crate::disk::Left;
 use crate::focus::{Focus, InHeader, InView};
 use crate::kit::history::History;
 use crate::kit::load::Load;
 use crate::kit::notices::Notices;
 use crate::location::Location;
+use crate::preferences::Preferences;
 use crate::request::{Answer, Heard, Listen, Report, Request, Source, Trouble, Wait};
 use crate::tree::{Tree, TreeId};
+use crate::uploads::Upload;
 use crate::view::View;
 use changes::{Sending, Undo};
 use drafts::Draft;
 use fresh::Pin;
 use overlay::{Overlay, Pane};
 use posts::Post;
+use settings::Unsaved;
+use uploads::Note;
 
+pub(crate) use answers::beginning;
+pub(crate) use chat::is_savable;
+pub use content::Save;
 pub use fresh::Live;
 
 /// How a client opens.
@@ -53,8 +65,8 @@ pub struct Start {
     pub zone: Zone,
     /// Whether the window has room for the side pane beside the view.
     pub is_wide: bool,
-    /// Whether the side pane shows where there is room, as it was left the last time.
-    pub shows_contexts: bool,
+    /// What the client before this one [left](crate::disk::Disk::open) on this machine.
+    pub left: Left,
     /// Whether it listens to what others change. Without, what shows is as old as its last read.
     pub is_live: bool,
 }
@@ -66,7 +78,7 @@ impl Default for Start {
             location: Location::HOME,
             zone: Zone::UTC,
             is_wide: true,
-            shows_contexts: true,
+            left: Left::default(),
             is_live: true,
         }
     }
@@ -83,7 +95,14 @@ pub struct State {
     view: View,
     tree: Tree,
     pane: Pane,
-    shows_contexts: bool,
+    preferences: Preferences,
+    unsaved: Unsaved,
+    uploads: Vec<Upload>,
+    next_upload: u64,
+    notes: Vec<Note>,
+    told_of_notes: bool,
+    saves: Vec<Save>,
+    pick: Option<Pick>,
     query: String,
     overlay: Option<Overlay>,
     notices: Notices<NoticeKey, Location>,
@@ -113,6 +132,11 @@ impl Default for State {
 impl State {
     /// The state a client opens in, waiting for its first reads.
     pub fn new(start: Start) -> Self {
+        let Left {
+            preferences,
+            uploads,
+            news,
+        } = start.left;
         let mut state = Self {
             zone: start.zone,
             history: History::default(),
@@ -125,7 +149,14 @@ impl State {
             } else {
                 Pane::Drawer { is_open: false }
             },
-            shows_contexts: start.shows_contexts,
+            preferences,
+            unsaved: Unsaved::default(),
+            uploads: Vec::new(),
+            next_upload: 0,
+            notes: Vec::new(),
+            told_of_notes: false,
+            saves: Vec::new(),
+            pick: None,
             query: String::new(),
             overlay: None,
             notices: Notices::default(),
@@ -139,12 +170,14 @@ impl State {
             posts: Vec::new(),
             drafts: Vec::new(),
             new_troubles: Vec::new(),
-            news: Vec::new(),
+            news,
             is_live: start.is_live,
             live: Live::default(),
             pins: Vec::new(),
         };
+        state.take_up(uploads);
         state.show(start.location);
+        state.settled();
         state
     }
 
@@ -181,6 +214,7 @@ impl State {
         match (tree, self.dialog()) {
             (TreeId::Side, _) => Some(self.selected),
             (TreeId::Target, Some(Dialog::MoveContext { parent, .. })) => *parent,
+            (TreeId::Target, Some(Dialog::Upload { target, .. })) => Some(*target),
             (TreeId::Target, _) => None,
         }
     }
@@ -204,7 +238,12 @@ impl State {
     /// and hands what comes back to [`answer`](Self::answer).
     pub fn waits_for(&self) -> Vec<Wait> {
         let reads = self.reads().into_iter().map(|request| self.wait(request));
-        self.sends().into_iter().chain(reads).collect()
+        let writes = self
+            .preferences_write()
+            .into_iter()
+            .chain(self.note_writes());
+        let sends = self.sends().into_iter().chain(writes);
+        sends.chain(reads).collect()
     }
 
     fn reads(&self) -> Vec<Request> {
@@ -219,7 +258,8 @@ impl State {
         });
         let dialog = self.dialog().and_then(Dialog::waits_for);
         let reads = path.into_iter().chain(view).chain(pages).chain(dialog);
-        reads.chain(self.chat_reads()).collect()
+        let chats = self.chat_reads().into_iter().chain(self.cited_read());
+        reads.chain(chats).collect()
     }
 
     /// Everything the state listens to. Whoever runs it starts these, and cancels what isn't among them any
@@ -230,7 +270,14 @@ impl State {
             turn: 0,
             source: Source::Events,
         });
-        events.into_iter().chain(self.post_listens()).collect()
+        let posts = events.into_iter().chain(self.post_listens());
+        let files = self.upload_listens().chain(self.content_listens());
+        posts.chain(files).collect()
+    }
+
+    /// What the shell is to ask the person for with the system's own dialog, once for each time it is wanted.
+    pub fn take_pick(&mut self) -> Option<Pick> {
+        self.pick.take()
     }
 
     fn next_turn(&mut self) -> u64 {
@@ -262,6 +309,8 @@ impl State {
             | Command::ToggleContexts
             | Command::ToggleNotices
             | Command::ShowHelp
+            | Command::ShowSettings
+            | Command::Prefer(_)
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
@@ -283,9 +332,13 @@ impl State {
             Command::Begin(Task::SaveAnswer(seq)) => self.check_begin_save(*seq),
             Command::Begin(Task::DeleteItem) => self.check_begin_delete_item(),
             Command::Begin(Task::FilterSearch) => self.check_begin_filters(),
+            Command::Begin(Task::Upload) => Ok(()),
+            Command::Begin(Task::Citations) => self.check_begin_citations(),
+            Command::Begin(Task::Answers) => self.check_begin_answers(),
             Command::Write(Field::Name | Field::Condition(_), _)
             | Command::ChooseKind(_)
             | Command::ChooseParent(_)
+            | Command::ChooseTarget(_)
             | Command::EditFilter(_)
             | Command::EditRule(_) => self.check_edit(command),
             Command::Write(Field::Message, _) => self.check_message(),
@@ -295,6 +348,17 @@ impl State {
             Command::Stop(session) => self.check_stop(*session),
             Command::Choose(session, call, _) => self.check_choose(*session, *call),
             Command::Decide(session, decisions) => self.check_decide(*session, decisions),
+            Command::Pick(Pick::Files(context)) => self.check_target(*context),
+            Command::Pick(Pick::Place(item)) => self.check_save(item),
+            Command::Upload(context, files) => self.check_upload(*context, files),
+            Command::Pause(id) => self.check_pause(*id),
+            Command::GoOn(id) => self.check_go_on(*id),
+            Command::Cancel(id) => self.check_cancel(*id),
+            Command::Clear(id) => self.check_clear(*id),
+            Command::Fetch => self.check_fetch(),
+            Command::ToggleStages => self.check_stages(),
+            Command::Save(item, _) => self.check_save(item),
+            Command::StopSaving(item) => self.check_stop_save(*item),
             Command::Change(change) => self.check_change(change),
             Command::Undo => self.check_undo(),
         }
@@ -321,6 +385,8 @@ impl State {
             Command::ToggleNotices => self.toggle_notices(),
             Command::Dismiss(key) => self.notices.clear(&key),
             Command::ShowHelp => self.ask(Dialog::Help),
+            Command::ShowSettings => self.ask(Dialog::Settings),
+            Command::Prefer(choice) => self.prefer(choice),
             Command::Close => self.close(),
             Command::EditSearch => {
                 self.overlay = None;
@@ -339,11 +405,15 @@ impl State {
             Command::Begin(Task::SaveAnswer(seq)) => self.begin_save(seq),
             Command::Begin(Task::DeleteItem) => self.begin_delete_item()?,
             Command::Begin(Task::FilterSearch) => self.begin_filters()?,
+            Command::Begin(Task::Upload) => self.begin_upload(),
+            Command::Begin(Task::Citations) => self.begin_citations(),
+            Command::Begin(Task::Answers) => self.ask(Dialog::Answers),
             Command::Write(Field::Search, text) => self.query = text,
             Command::Write(Field::Name, text) => self.write_name(text),
             Command::Write(Field::Condition(index), text) => self.write_condition(index, text),
             Command::ChooseKind(kind) => self.choose_kind(kind),
             Command::ChooseParent(parent) => self.choose_parent(parent),
+            Command::ChooseTarget(target) => self.choose_target(target),
             Command::EditFilter(edit) => self.edit_filter(edit),
             Command::EditRule(edit) => self.edit_rule(edit),
             Command::Write(Field::Message, text) => self.write_message(text),
@@ -353,6 +423,16 @@ impl State {
             Command::Stop(session) => self.stop(session),
             Command::Choose(session, call, choice) => self.choose(session, call, choice),
             Command::Decide(session, decisions) => self.decide(session, decisions),
+            Command::Pick(pick) => self.pick = Some(pick),
+            Command::Upload(context, files) => self.upload_files(context, files),
+            Command::Pause(id) => self.pause_upload(id),
+            Command::GoOn(id) => self.go_on(id),
+            Command::Cancel(id) => self.cancel_upload(id),
+            Command::Clear(id) => self.clear_upload(id),
+            Command::Fetch => self.fetch(),
+            Command::ToggleStages => self.toggle_stages(),
+            Command::Save(item, to) => self.save(item, to),
+            Command::StopSaving(item) => self.stop_save(item),
             Command::Change(change) => self.change(change),
             Command::Undo => self.take_back(),
         }
@@ -390,13 +470,21 @@ impl State {
             (Source::Events, Heard::Events(heard)) if self.is_live => self.hear_event(heard),
             (Source::Events, Heard::Lost) if self.is_live => self.live = Live::Ended,
             (Source::Events, _) => return,
-            (_, heard) => self.hear_post(listen, heard),
+            (Source::Message(..) | Source::Decisions(..), heard) => self.hear_post(listen, heard),
+            _ if !self.listens().contains(listen) => return,
+            (Source::Upload(id, _) | Source::Cancel(id, _), heard) => self.hear_upload(*id, heard),
+            (Source::Content(..), heard) => self.hear_content(heard),
+            (Source::Save(..), heard) => self.hear_save(listen, heard),
+            (Source::Stages(_), heard) => self.hear_stage(heard),
         }
         self.settled();
     }
 
     fn settled(&mut self) {
         self.drop_pins();
+        self.start_uploads();
+        self.keep_notes();
+        self.save_preferences();
         self.keep_focus();
     }
 
@@ -419,6 +507,9 @@ impl State {
             (Request::Subagent(_, session, agent), Answer::Subagent(read)) => {
                 self.take_subagent(*session, *agent, *read);
             }
+            (Request::Cited(items), Answer::Names(names)) => self.take_cited(items, names),
+            (Request::Note(id, _), Answer::Note(written)) => self.note_written(*id, written),
+            (Request::Prefer(_), Answer::Prefer(written)) => self.preferences_written(written),
             (Request::Rules(_), Answer::Rules(ruled)) => self.take_rules(*ruled),
             (Request::Change(..), Answer::Change(result)) => return self.take_result(result),
             _ => {}

@@ -5,6 +5,7 @@
 
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::chat::thread::Thread;
+use mikoshi_domain::chat::turn::Turn;
 use mikoshi_domain::chat::{NewMessage, Session, SubagentTranscript, Transcript};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
@@ -315,7 +316,7 @@ impl State {
         let chat = self.shown_chat().ok_or(Refusal::NotThere)?;
         let lane = chat.thread.shown().and_then(|thread| thread.lane(None));
         let mut turns = lane.into_iter().flat_map(|lane| lane.turns()).flatten();
-        let has_answer = turns.any(|turn| turn.seq == seq && turn.has_answer());
+        let has_answer = turns.any(|turn| turn.seq == seq && is_savable(turn));
         has_answer.then_some(()).ok_or(Refusal::NotThere)
     }
 
@@ -344,4 +345,10 @@ impl State {
         }
         self.view.read_again();
     }
+}
+
+/// Whether what the agent said in `turn` can be saved now. The service is told which by the turn's number, and the
+/// number of one that has just streamed here was counted here, so it waits until the session is read again.
+pub(crate) fn is_savable(turn: &Turn) -> bool {
+    turn.created.is_some() && turn.has_answer()
 }

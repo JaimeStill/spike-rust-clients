@@ -289,10 +289,11 @@ pub fn damaged() -> Heard {
     })))
 }
 
-/// What the state listens to besides the events, the oldest first.
+/// The answers the state listens to, the oldest first.
 pub fn posts(state: &State) -> Vec<Listen> {
     let listens = state.listens().into_iter();
-    listens.filter(|it| it.source != Source::Events).collect()
+    let is_post = |it: &Listen| matches!(it.source, Source::Message(..) | Source::Decisions(..));
+    listens.filter(is_post).collect()
 }
 
 pub fn the_events(state: &State) -> Listen {

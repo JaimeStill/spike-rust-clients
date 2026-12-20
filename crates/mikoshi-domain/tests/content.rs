@@ -41,7 +41,7 @@ impl Shelf {
     fn show(&self, item: &Item) -> Result<Preview, mikoshi_domain::error::Error> {
         let items = Items::new(self.service.client());
         self.service
-            .wait(items.preview(item, &self.cache, 100, |_| {}))
+            .wait(items.preview(item, Some(&self.cache), 100, |_| {}))
     }
 }
 

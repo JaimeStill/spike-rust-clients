@@ -7,13 +7,13 @@ use std::time::{Duration, Instant};
 use native_sdk::client::Client;
 use native_sdk::runtime::{Runtime, pause};
 
-use crate::command::{Command, Refusal};
+use crate::command::{Command, Pick, Refusal};
 use crate::focus::Focus;
 use crate::kit::bell::Bell;
 use crate::kit::jobs::{Ended, Jobs};
 use crate::kit::router::{Press, route};
 use crate::kit::streams::{Piece, Streams};
-use crate::request::{Answer, Heard, Listen, Pace, Report, Source, Wait};
+use crate::request::{Answer, Heard, Listen, Pace, Report, Wait};
 use crate::service::{Options, Service};
 use crate::state::{Start, State};
 
@@ -149,6 +149,11 @@ impl App {
         self.state.take_news()
     }
 
+    /// What the shell is to ask the person for with the system's own dialog, if anything.
+    pub fn take_pick(&mut self) -> Option<Pick> {
+        self.state.take_pick()
+    }
+
     /// Says whether the window has room for the side pane beside the view.
     pub fn set_wide(&mut self, is_wide: bool) {
         self.state.set_wide(is_wide);
@@ -169,12 +174,13 @@ impl App {
         reports
     }
 
-    /// Waits until nothing is under way any more, or for `limit` at most: no read, no change, and no answer. It
-    /// blocks, so it is for tests and command lines. Listening to events goes on and isn't waited for.
+    /// Waits until nothing is under way any more, or for `limit` at most: no read, no change, no answer, and no
+    /// upload. It blocks, so it is for tests and command lines. Listening to events goes on and isn't waited
+    /// for.
     pub fn finish(&mut self, limit: Duration) -> Vec<Report> {
         self.wait_until(limit, |state| {
             let listens = state.listens();
-            let is_still = listens.iter().all(|it| it.source == Source::Events);
+            let is_still = listens.iter().all(|it| it.source.is_endless());
             is_still && state.waits_for().is_empty()
         })
     }

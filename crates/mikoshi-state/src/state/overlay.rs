@@ -2,10 +2,11 @@
 
 use super::State;
 use super::changes::Origin;
-use crate::command::{Command, Field, NoticeKey, Refusal, RuleEdit, Task};
+use crate::command::{Command, Field, NoticeKey, Pick, Refusal, RuleEdit, Task};
 use crate::dialog::Dialog;
 use crate::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
 use crate::location::Location;
+use crate::preferences::Preference;
 use crate::request::Trouble;
 use crate::tree::TreeId;
 
@@ -66,6 +67,10 @@ impl State {
 
     /// Whether what `command` acts on is in the highest layer.
     pub(super) fn reaches(&self, command: &Command) -> bool {
+        // The system's own dialog was open over everything here, and what it answers with says all of it.
+        if matches!(command, Command::Upload(..) | Command::Save(..)) {
+            return true;
+        }
         match self.top() {
             Layer::Page => true,
             Layer::Drawer => matches!(
@@ -90,6 +95,7 @@ impl State {
                 | Command::Write(Field::Name | Field::Condition(_), _)
                 | Command::ChooseKind(_)
                 | Command::ChooseParent(_)
+                | Command::ChooseTarget(_)
                 | Command::EditFilter(_)
                 | Command::EditRule(_)
                 | Command::Expand(TreeId::Target, _)
@@ -97,7 +103,16 @@ impl State {
                 | Command::ReadMore(TreeId::Target, _)
                 | Command::GoToRow(TreeId::Target, _) => true,
                 Command::Reload => matches!(self.dialog(), Some(Dialog::Rules { .. })),
-                Command::Open(_) | Command::Change(_) => self.is_dialogs(command),
+                Command::Prefer(_) => matches!(self.dialog(), Some(Dialog::Settings)),
+                Command::Pause(_) | Command::GoOn(_) | Command::Cancel(_) | Command::Clear(_) => {
+                    matches!(self.dialog(), Some(Dialog::Upload { .. }))
+                }
+                Command::Begin(Task::SaveAnswer(_)) => {
+                    matches!(self.dialog(), Some(Dialog::Answers))
+                }
+                Command::Open(_) | Command::Change(_) | Command::Pick(Pick::Files(_)) => {
+                    self.is_dialogs(command)
+                }
                 _ => false,
             },
         }
@@ -107,6 +122,11 @@ impl State {
     pub(super) fn is_dialogs(&self, command: &Command) -> bool {
         if let (Some(dialog), Command::Change(change)) = (self.dialog(), command)
             && dialog.removes(change)
+        {
+            return true;
+        }
+        if let Command::Open(location) = command
+            && self.dialog_links().contains(location)
         {
             return true;
         }
@@ -120,7 +140,7 @@ impl State {
     /// Whether the side pane shows, beside the view or as the open drawer.
     pub fn shows_contexts(&self) -> bool {
         match self.pane {
-            Pane::Docked => self.shows_contexts,
+            Pane::Docked => self.preferences.shows_contexts,
             Pane::Drawer { is_open } => is_open,
         }
     }
@@ -163,7 +183,10 @@ impl State {
 
     pub(super) fn toggle_contexts(&mut self) {
         match self.pane {
-            Pane::Docked => self.shows_contexts = !self.shows_contexts,
+            Pane::Docked => {
+                let shows = !self.preferences.shows_contexts;
+                self.prefer(Preference::Contexts(shows));
+            }
             Pane::Drawer { is_open: true } => self.close(),
             Pane::Drawer { is_open: false } => {
                 self.overlay = None;
@@ -198,9 +221,15 @@ impl State {
             Command::Write(field, _) => dialog.text(*field).is_some(),
             Command::ChooseKind(_) => matches!(dialog, Dialog::CreateContext { .. }),
             Command::ChooseParent(parent) => {
-                let tree = dialog.tree().filter(|_| dialog.tool().is_none());
+                let tree = dialog
+                    .tree()
+                    .filter(|_| matches!(dialog, Dialog::MoveContext { .. }));
                 tree.is_some_and(|tree| tree.contents(*parent).is_some())
             }
+            Command::ChooseTarget(target) => match dialog {
+                Dialog::Upload { tree, .. } => tree.contents(*target).is_some(),
+                _ => false,
+            },
             Command::EditRule(RuleEdit::Tool(tool)) => match dialog {
                 Dialog::Rules { read, .. } => {
                     let tools = read.shown().map(|ruled| &ruled.tools);
@@ -233,7 +262,10 @@ impl State {
             Dialog::CreateContext { .. }
             | Dialog::RenameContext { .. }
             | Dialog::SaveAnswer { .. } => InDialog::Name,
-            Dialog::MoveContext { tree, .. } => InDialog::Row(tree.current()),
+            Dialog::MoveContext { tree, .. } | Dialog::Upload { tree, .. } => {
+                InDialog::Row(tree.current())
+            }
+            Dialog::Settings => InDialog::Palette,
             Dialog::FilterSearch { filter, .. } if filter.drafts().is_empty() => {
                 InDialog::Filter(InFilter::Add)
             }
@@ -242,6 +274,8 @@ impl State {
             Dialog::Help
             | Dialog::DeleteContext { .. }
             | Dialog::DeleteItem { .. }
+            | Dialog::Citations { .. }
+            | Dialog::Answers
             | Dialog::Rules { .. } => InDialog::Top,
         };
         self.overlay = Some(Overlay::Dialog(Box::new(dialog), None));
@@ -254,6 +288,10 @@ impl State {
         let focus = match &self.overlay {
             Some(Overlay::Dialog(dialog, _)) => match **dialog {
                 Dialog::Help => Focus::Header(InHeader::Help),
+                Dialog::Settings => Focus::Header(InHeader::Settings),
+                Dialog::Upload { .. } => Focus::Header(InHeader::Upload),
+                Dialog::Citations { .. } => Focus::View(InView::Citations),
+                Dialog::Answers => Focus::View(InView::Answers),
                 Dialog::CreateContext { .. } => Focus::Pane(InPane::Begin(Task::CreateContext)),
                 Dialog::RenameContext { .. } => Focus::Pane(InPane::Begin(Task::RenameContext)),
                 Dialog::MoveContext { .. } => Focus::Pane(InPane::Begin(Task::MoveContext)),

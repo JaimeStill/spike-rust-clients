@@ -4,22 +4,31 @@
 mod support;
 
 use mikoshi_domain::chat::answer::Ending;
+use mikoshi_domain::content::Preview;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
-use mikoshi_state::command::{Address, Change, Command, Field, FilterEdit, Kind, Refusal, Task};
+use mikoshi_domain::stages::Step;
+use mikoshi_domain::uploads::{Cancelled, Reached};
+use mikoshi_state::command::{
+    Address, Change, Command, Field, FilterEdit, Kind, Pick, Refusal, Task,
+};
 use mikoshi_state::dialog::{Dialog, RuleDraft};
+use mikoshi_state::disk::Noted;
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::kit::router::{Key, Modifiers, Press, Role, route};
 use mikoshi_state::location::Location;
+use mikoshi_state::preferences::{Palette, Preference, Preferences};
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, Tree, TreeId};
+use mikoshi_state::uploads::{Stage, UploadId};
 use support::chat::{
     chat_path, committed, damaged, ended, happened, here, quiet, text, took, waiting, waits,
 };
+use support::files::{placed, sending, step as stage};
 use support::states::{Dice, at, run, states};
-use support::{PSYOPS, ROOT, SHARE, TOUR, World, context, gone, item, silence};
+use support::{PLAIN, PSYOPS, ROOT, SHARE, TOUR, World, context, detail, gone, item, silence};
 
 const KEYS: [Key; 17] = [
     Key::Enter,
@@ -106,12 +115,25 @@ fn may_change(focus: &Focus) -> bool {
     )
 }
 
-/// The controls that may send what a person wrote or chose.
+/// The controls that may send what a person wrote or chose, reach for the disk, or change how the client is.
 fn may_send(command: &Command, focus: &Focus) -> bool {
     use InView::{Decide, Interrupt, Message, Note, Send};
     match command {
         Command::Say(..) => matches!(focus, Focus::View(Message | Send | Interrupt)),
         Command::Decide(..) => matches!(focus, Focus::View(Decide | Note(_))),
+        Command::Pick(Pick::Files(_)) => *focus == Focus::Dialog(InDialog::Confirm),
+        Command::Pick(Pick::Place(_)) | Command::StopSaving(_) => {
+            *focus == Focus::View(InView::Save)
+        }
+        // Only the system's own dialog can name a file.
+        Command::Upload(..) | Command::Save(..) => false,
+        Command::Pause(id) | Command::GoOn(id) => *focus == Focus::Dialog(InDialog::Pause(*id)),
+        Command::Cancel(id) | Command::Clear(id) => *focus == Focus::Dialog(InDialog::Cancel(*id)),
+        Command::Prefer(_) => {
+            use InDialog::{CodeLines, Letters, Palette, Scheme, Shortcuts, Space};
+            let mut controls = [Palette, Scheme, Space, Letters, CodeLines, Shortcuts].into_iter();
+            controls.any(|control| *focus == Focus::Dialog(control))
+        }
         _ => true,
     }
 }
@@ -162,6 +184,7 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
                     );
                 }
                 if let Key::Char(_) = pressed.key {
+                    assert!(state.preferences().has_shortcuts, "{}", told());
                     let takes = matches!(
                         role,
                         Role::Field { .. } | Role::Area { .. } | Role::Choice { .. }
@@ -177,6 +200,24 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
     }
     println!("{tried} presses");
     assert!(tried > 500_000, "{tried}");
+}
+
+/// A palette and a script go through the same check as a control does.
+#[test]
+fn what_a_dialog_is_not_for_is_out_of_reach_under_it() {
+    let states = states();
+    let find = |kind| &states.iter().find(|(known, _)| *known == kind).unwrap().1;
+    let dark = Command::Prefer(Preference::Palette(Palette::Github));
+    assert_eq!(find("help").check(&dark), Err(Refusal::Covered));
+    assert_eq!(find("settings").check(&dark), Ok(()));
+    let id = find("uploads").uploads()[2].id();
+    let id = [Command::GoOn(id), Command::Cancel(id)];
+    for command in id {
+        assert_eq!(find("uploads").check(&command), Ok(()));
+        let mut under = find("uploads, closed").clone();
+        run(&mut under, [Command::ShowSettings]);
+        assert_eq!(under.check(&command), Err(Refusal::Covered));
+    }
 }
 
 #[test]
@@ -405,6 +446,15 @@ fn offers(state: &State) -> Vec<Command> {
         Command::Open(Location::read(&chat_path(waiting()))),
         Command::Stop(quiet()),
         Command::Stop(waiting()),
+        Command::Upload(
+            context(SHARE),
+            ["a", "b", "c", "d", "e"].map(Into::into).into(),
+        ),
+        Command::Save(Box::new(detail(item(PLAIN)).item), "a".into()),
+        Command::Prefer(Preference::Palette(Palette::Github)),
+        Command::Prefer(Preference::Palette(Palette::Catppuccin)),
+        Command::Begin(Task::Upload),
+        Command::Open(Location::read(&support::states::of_item(PLAIN))),
     ];
     for focus in state.controls() {
         offers.extend(offered(state.place(&focus).role).into_iter().flatten());
@@ -414,6 +464,44 @@ fn offers(state: &State) -> Vec<Command> {
 
 /// What a stream gives next, as the dice have it. A session that is made is made in `world` too.
 fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) -> Heard {
+    match &listen.source {
+        Source::Upload(..) => {
+            return match dice.roll(8) {
+                0 => Heard::Failed(silence()),
+                1 => Heard::Failed(gone()),
+                2 => Heard::Lost,
+                3 => placed(item(1), dice.roll(2) == 0),
+                4 => sending(9, Reached::Arrived(item(1))),
+                _ => sending(9, Reached::Nothing),
+            };
+        }
+        Source::Cancel(..) => {
+            return match dice.roll(4) {
+                0 => Heard::Failed(silence()),
+                1 => Heard::Cancelled(Cancelled::Arrived(item(1))),
+                _ => Heard::Cancelled(Cancelled::Stopped),
+            };
+        }
+        Source::Content(..) | Source::Save(..) => {
+            return match dice.roll(5) {
+                0 => Heard::Failed(silence()),
+                1 => Heard::Lost,
+                2 => Heard::Saved,
+                3 => Heard::Preview(Preview::Empty),
+                _ => Heard::Read(9),
+            };
+        }
+        Source::Stages(_) => {
+            return match dice.roll(5) {
+                0 => Heard::Stage(Told::Connected { missed: true }),
+                1 => Heard::Stage(Told::Lost(silence())),
+                2 => stage(Step::Retried),
+                3 => stage(Step::Ingested),
+                _ => stage(Step::Queued),
+            };
+        }
+        Source::Events | Source::Message(..) | Source::Decisions(..) => {}
+    }
     let Source::Events = &listen.source else {
         let has_session = match &listen.source {
             Source::Message(Address::New(_), _) => {
@@ -485,6 +573,10 @@ fn in_hand(state: &State) -> (Option<Dialog>, bool, bool, String, String) {
             parent,
             tree: Tree::new(),
         },
+        Dialog::Upload { target, .. } => Dialog::Upload {
+            target,
+            tree: Tree::new(),
+        },
         other => other,
     });
     (
@@ -506,11 +598,34 @@ fn first_waited(sent: &mut Vec<(Wait, usize)>, state: &State, now: usize) {
     }
 }
 
+/// The work on uploads that is under way.
+fn going(state: &State) -> Vec<Listen> {
+    let listens = state.listens().into_iter();
+    let is_upload = |it: &Listen| matches!(it.source, Source::Upload(..) | Source::Cancel(..));
+    listens.filter(is_upload).collect()
+}
+
+/// Does to the disk what `request` asks.
+fn write(disk: &mut Vec<(UploadId, Noted)>, kept: &mut Preferences, request: &Request) {
+    match request {
+        Request::Note(id, noted) => {
+            disk.retain(|(known, _)| known != id);
+            disk.extend(noted.iter().map(|noted| (*id, (**noted).clone())));
+        }
+        Request::Prefer(choices) => {
+            *kept = choices.iter().fold(*kept, |all, choice| all.with(*choice));
+        }
+        _ => {}
+    }
+}
+
 /// The rules, after each step: (1) what is refused changes nothing, (2) what is late changes nothing, (3) nothing
 /// is waited for or listened to twice, (4) what is heard never stops a read that is under way, (5) nor closes,
 /// covers, or moves anything a person has in hand, (6) a post that ended is never listened to again, and (7) the
-/// focus is on something that can be used. In the end, (8) what was read last was asked after the last event
-/// that could be about it.
+/// focus is on something that can be used. (9) An upload goes on until it ends or a person stops that one, and
+/// (10) three are sent at the most, with nobody waiting while there is room. (11) What is written to the disk is
+/// written one at a time. In the end, (8) what was read last was asked after the last event that could be about
+/// it, and (12) the disk holds the uploads that aren't over, as they are, and the last choices.
 #[test]
 fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction() {
     let mut heard_in_all = 0;
@@ -523,14 +638,22 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
         let mut sent: Vec<(Wait, usize)> = Vec::new();
         let mut read: Vec<(Request, usize)> = Vec::new();
         let mut damaged_at = None;
+        let mut disk: Vec<(UploadId, Noted)> = Vec::new();
+        let mut kept = Preferences::default();
         for step in 0..120 {
             let told = format!("seed {seed}, step {step}");
             let listened = state.listens();
             first_waited(&mut sent, &state, step);
+            let going = going(&state);
+            let mut stopped = None;
             match dice.roll(8) {
                 0 | 1 => {
                     let offers = offers(&state);
                     let command = offers[dice.roll(offers.len())].clone();
+                    stopped = match &command {
+                        Command::Pause(id) | Command::Cancel(id) => Some(*id),
+                        _ => None,
+                    };
                     let before = state.clone();
                     let allowed = state.check(&command);
                     assert_eq!(state.run(command), allowed, "{told}");
@@ -549,6 +672,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                             _ => world.answer(&wait.request).unwrap(),
                         };
                         late.push((wait.clone(), answer.clone()));
+                        write(&mut disk, &mut kept, &wait.request);
                         state.answer(&wait, answer);
                         let at = sent.iter().find(|(known, _)| *known == wait).unwrap().1;
                         read.retain(|(request, _)| *request != wait.request);
@@ -582,6 +706,10 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                     if !state.is_ready(&listen, &heard) {
                         continue;
                     }
+                    stopped = match listen.source {
+                        Source::Upload(id, _) | Source::Cancel(id, _) => Some(id),
+                        _ => None,
+                    };
                     let before = state.clone();
                     state.hear(&listen, heard.clone());
                     heard_in_all += 1;
@@ -623,7 +751,30 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                     "{told}: {listen:?} twice"
                 );
             }
+            let goes = self::going(&state);
+            for listen in &going {
+                let (Source::Upload(id, _) | Source::Cancel(id, _)) = listen.source else {
+                    continue;
+                };
+                let goes_on = goes.contains(listen) || stopped == Some(id);
+                assert!(goes_on, "{told}: {listen:?} was stopped");
+            }
+            let stages = || state.uploads().iter().map(|it| it.stage());
+            let at_once = stages().filter(|it| **it == Stage::Going).count();
+            let has_waiting = stages().any(|it| *it == Stage::Waiting);
+            assert!(at_once <= 3 && (at_once == 3 || !has_waiting), "{told}");
             let waits = state.waits_for();
+            let writes = |is_it: &dyn Fn(&Request) -> bool| {
+                waits.iter().filter(|wait| is_it(&wait.request)).count()
+            };
+            assert!(
+                writes(&|it| matches!(it, Request::Prefer(_))) <= 1,
+                "{told}"
+            );
+            for upload in state.uploads() {
+                let is_of = |it: &Request| matches!(it, Request::Note(id, _) if *id == upload.id());
+                assert!(writes(&is_of) <= 1, "{told}: two notes at once");
+            }
             for (index, wait) in waits.iter().enumerate() {
                 let mut others = waits[..index].iter();
                 assert!(
@@ -660,12 +811,24 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
         }
         while let Some(wait) = state.waits_for().first().cloned() {
             first_waited(&mut sent, &state, 120);
+            write(&mut disk, &mut kept, &wait.request);
             world.give(&mut state, &wait);
             let at = sent.iter().find(|(known, _)| *known == wait).unwrap().1;
             read.retain(|(request, _)| *request != wait.request);
             read.push((wait.request, at));
         }
         assert_eq!(state.sending(), None);
+        let open = state.uploads().iter().filter(|it| !it.is_over());
+        let open: Vec<(UploadId, bool)> = open
+            .map(|it| (it.id(), *it.stage() == Stage::Paused))
+            .collect();
+        disk.sort_by_key(|(id, _)| state.uploads().iter().position(|it| it.id() == *id));
+        let noted: Vec<(UploadId, bool)> = disk
+            .iter()
+            .map(|(id, noted)| (*id, noted.is_paused))
+            .collect();
+        assert_eq!(noted, open, "seed {seed}: the notes are old");
+        assert_eq!(*state.preferences(), kept, "seed {seed}: a choice is lost");
         if let Some(damaged_at) = damaged_at {
             let path = Request::Path(state.selected());
             let found = read.iter().find(|(request, _)| *request == path);

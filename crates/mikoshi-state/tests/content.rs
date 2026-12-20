@@ -1,0 +1,196 @@
+//! What is in an item, how its ingest goes, and saving it.
+
+#[cfg(test)]
+mod support;
+
+use std::fs;
+use std::path::PathBuf;
+
+use mikoshi_domain::content::Preview;
+use mikoshi_domain::events::Heard as Told;
+use mikoshi_domain::items::IngestState;
+use mikoshi_domain::stages::{Standing, Step};
+use mikoshi_fixture::answers::SHARE as SHARED;
+use mikoshi_fixture::server::SOON;
+use mikoshi_fixture::store::Store;
+use mikoshi_state::command::{Change, Command, NoticeKey, Pick, Refusal};
+use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Heard, Source};
+use mikoshi_state::state::{Live, State};
+use mikoshi_state::view::{ItemView, View};
+use native_sdk::content::Kind;
+use support::chat::{happened, hear, the_events};
+use support::files::{Place, content, ingest, save, stages, step};
+use support::states::{at, of_item, run};
+use support::{ANALYSIS, FAILED, PLAIN, PSYOPS, World, detail, item, silence};
+
+fn shown(state: &State) -> &ItemView {
+    let View::Item(view) = state.view() else {
+        panic!("{:?}", state.view());
+    };
+    view
+}
+
+#[test]
+fn content_is_read_once_for_each_item_and_again_when_asked() {
+    let world = World::new();
+    let mut state = world.open(&of_item(PLAIN));
+    let listen = content(&state).unwrap();
+    hear(&mut state, &listen, [Heard::Read(7)]);
+    assert_eq!(shown(&state).content().unwrap().read(), 7);
+    let made = mikoshi_domain::events::Happening::ItemDeleted(item(PLAIN));
+    let events = the_events(&state);
+    hear(&mut state, &events, [happened(made)]);
+    world.settle(&mut state);
+    assert_eq!(
+        content(&state),
+        Some(listen.clone()),
+        "the item was read again"
+    );
+    hear(&mut state, &listen, [Heard::Failed(silence())]);
+    assert_eq!(content(&state), None);
+    let fetch = state.control(&Focus::View(InView::Fetch)).unwrap();
+    assert_eq!(fetch.role.click(), Some(&Ok(Command::Fetch)));
+    run(&mut state, [Command::Fetch]);
+    let again = content(&state).unwrap();
+    assert_ne!(again, listen);
+    hear(&mut state, &again, [Heard::Preview(Preview::Empty)]);
+    assert_eq!(state.check(&Command::Fetch), Err(Refusal::NotThere));
+    world.run(&mut state, Command::Open(Location::read(&of_item(FAILED))));
+    assert_eq!(shown(&state).content().unwrap().shown().shown(), None);
+    world.run(&mut state, Command::Back);
+    assert!(content(&state).is_some());
+}
+
+#[test]
+fn what_is_large_is_read_only_when_it_is_asked_for() {
+    let mut state = World::new().open(&of_item(PLAIN));
+    let limit = |state: &State| match content(state).unwrap().source {
+        Source::Content(_, most) => most,
+        other => panic!("{other:?}"),
+    };
+    assert!(limit(&state) < 1 << 30);
+    let listen = content(&state).unwrap();
+    let large = Heard::Preview(Preview::Large(Kind::Video));
+    hear(&mut state, &listen, [large]);
+    run(&mut state, [Command::Fetch]);
+    assert_eq!(limit(&state), u64::MAX);
+}
+
+#[test]
+fn the_stages_open_while_the_ingest_goes_on_and_a_person_says_otherwise() {
+    let world = World::new();
+    let mut state = world.open(&of_item(FAILED));
+    assert!(
+        !shown(&state).shows_stages(),
+        "it was over when it was read"
+    );
+    assert_eq!(shown(&state).steps(), None, "no event tells of it");
+    let listen = stages(&state).unwrap();
+    hear(&mut state, &listen, ingest());
+    let told = shown(&state).steps().unwrap();
+    assert_eq!(told[4].standing, Standing::Failed);
+    assert_eq!(told[4].reason.as_deref(), Some("no model"));
+
+    let told = world.run(
+        &mut state,
+        Command::Change(Change::RetryIngest(item(FAILED))),
+    );
+    assert_eq!(told, ["The ingest is pending."]);
+    hear(
+        &mut state,
+        &listen,
+        [step(Step::Retried), step(Step::Queued)],
+    );
+    assert!(shown(&state).shows_stages());
+    let retry = Command::Change(Change::RetryIngest(item(FAILED)));
+    assert_eq!(state.check(&retry), Err(Refusal::NotRetryable));
+    run(&mut state, [Command::ToggleStages]);
+    assert!(!shown(&state).shows_stages());
+    let outcome = IngestState::Completed;
+    let over = Step::Ended {
+        outcome,
+        reason: None,
+    };
+    run(&mut state, [Command::ToggleStages]);
+    hear(&mut state, &listen, [step(over)]);
+    assert!(shown(&state).shows_stages(), "the person opened them");
+
+    let missed = Heard::Stage(Told::Connected { missed: true });
+    hear(&mut state, &listen, [missed]);
+    let told = shown(&state).stages().unwrap().stages().clone();
+    assert!(!told.is_over(), "what was told before comes again");
+    hear(&mut state, &listen, [Heard::Lost]);
+    assert_eq!(shown(&state).stages().unwrap().live(), &Live::Ended);
+    assert_eq!(stages(&state), None);
+    world.run(&mut state, Command::Reload);
+    assert!(stages(&state).is_some());
+}
+
+#[test]
+fn only_a_file_has_stages() {
+    let state = World::new().open(&of_item(ANALYSIS));
+    assert_eq!(stages(&state), None);
+    assert_eq!(state.control(&Focus::View(InView::Stages)), None);
+    assert!(content(&state).is_some());
+}
+
+#[test]
+fn a_save_goes_on_elsewhere_and_its_failure_leads_back() {
+    let world = World::new();
+    let mut state = world.open(&of_item(PLAIN));
+    let held = Box::new(detail(item(PLAIN)).item);
+    let button = state.control(&Focus::View(InView::Save)).unwrap();
+    let pick = Command::Pick(Pick::Place(held.clone()));
+    assert_eq!(button.role.click(), Some(&Ok(pick)));
+    // The person opened a dialog while the system's own was open.
+    run(&mut state, [Command::ShowHelp]);
+    let to_disk = Command::Save(held, PathBuf::from("a"));
+    run(&mut state, [to_disk.clone(), Command::Close]);
+    assert_eq!(state.check(&to_disk), Err(Refusal::Saving));
+    let button = state.control(&Focus::View(InView::Save)).unwrap();
+    let stop = Command::StopSaving(item(PLAIN));
+    assert_eq!(button.role.click(), Some(&Ok(stop.clone())));
+    world.run(&mut state, Command::Open(Location::read(&at(PSYOPS))));
+    let listen = save(&state).unwrap();
+    hear(&mut state, &listen, [Heard::Read(5)]);
+    assert_eq!(state.saves()[0].written(), 5);
+    hear(&mut state, &listen, [Heard::Failed(silence())]);
+    let notice = state.notices().get(&NoticeKey::Save(item(PLAIN))).unwrap();
+    assert_eq!(notice.to, Location::read(&of_item(PLAIN)));
+    run(&mut state, [to_disk.clone()]);
+    assert!(state.notices().is_empty());
+    run(&mut state, [stop]);
+    assert_eq!(save(&state), None);
+}
+
+#[test]
+fn an_item_shows_and_is_saved_whole_or_not_at_all() {
+    let store = Store::new(4, |it| it);
+    let held = store.add("../../evil.txt", "text/plain", b"a ghost", &[SHARED]);
+    let place = Place::new("shown", store);
+    let mut app = place.open(&format!("/contexts/{SHARED}/items/{}", held.id));
+    app.finish(SOON);
+    let View::Item(view) = app.state().view() else {
+        panic!("{:?}", app.state().view());
+    };
+    let Some(Preview::Text(text)) = view.content().unwrap().shown().shown() else {
+        panic!("{:?}", view.content());
+    };
+    assert_eq!((text.kind, &*text.text), (Kind::Text, "a ghost"));
+    let item = Box::new(view.detail().shown().unwrap().item.clone());
+    let to = place.folder.join("chosen.txt");
+    assert_eq!(app.run(Command::Save(item.clone(), to.clone())), Ok(()));
+    app.finish(SOON);
+    assert_eq!(app.take_news(), ["Saved chosen.txt."]);
+    assert_eq!(fs::read(&to).unwrap(), b"a ghost");
+
+    let nowhere = place.folder.join("no").join("such").join("folder.txt");
+    assert_eq!(app.run(Command::Save(item, nowhere)), Ok(()));
+    app.finish(SOON);
+    let [told] = &app.take_news()[..] else {
+        panic!("it is told once");
+    };
+    assert!(told.contains("evil.txt wasn't saved"), "{told}");
+}

@@ -65,11 +65,11 @@ impl Item {
 /// Queries of content, which change nothing in the service.
 impl Items {
     /// Reads `item`'s content to show it. What is no text is fetched into `cache`, unless it is there, when it
-    /// is at most `most` bytes long. `read` is told how many have come.
+    /// is at most `most` bytes long. Without a cache it fails. `read` is told how many have come.
     pub async fn preview(
         &self,
         item: &Item,
-        cache: &Cache,
+        cache: Option<&Cache>,
         most: u64,
         read: impl Fn(u64),
     ) -> Result<Preview, Error> {
@@ -80,6 +80,10 @@ impl Items {
         if kind.is_text() || kind == Kind::Unknown {
             return self.read_text(item, kind).await;
         }
+        let Some(cache) = cache else {
+            let detail = "there is no folder to fetch it into".to_owned();
+            return Err(ServiceError::File(detail).into());
+        };
         let promise = item.promise();
         if let Some(path) = cache.find(&promise).await? {
             return Ok(Preview::File { kind, path });

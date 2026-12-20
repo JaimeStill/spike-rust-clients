@@ -87,7 +87,7 @@ impl State {
         path.contexts().last().ok_or(Refusal::NotRead)
     }
 
-    fn contents(&self, id: ContextId) -> Option<&Contents> {
+    pub(super) fn contents(&self, id: ContextId) -> Option<&Contents> {
         let path = self.path.shown().into_iter().flat_map(Path::contexts);
         let on_path = path.into_iter().find(|context| context.id() == id);
         on_path

@@ -11,6 +11,7 @@ use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
 use mikoshi_state::service::Options;
 use mikoshi_state::state::Start;
+use native_sdk::cache::Cache;
 use native_sdk::client::{Access, Client};
 
 /// Its address is fixed, so that no test can write to another.
@@ -23,7 +24,10 @@ pub fn client(access: Access) -> Client {
 
 pub fn app(access: Access) -> App {
     let runtime = Arc::new(runtime());
-    let (start, options) = (Start::default(), Options::default());
+    let folder = concat!(env!("CARGO_TARGET_TMPDIR"), "/live-content");
+    let mut options = Options::default();
+    options.disk.cache = Some(Cache::new(folder, 1 << 28));
+    let start = Start::default();
     let mut app = App::new(&client(access), runtime, start, options, || {});
     finish(&mut app);
     app

@@ -1,17 +1,20 @@
 //! What the main pane shows at each place.
 
 use mikoshi_domain::chat::Session;
+use mikoshi_domain::content::Preview;
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
-use mikoshi_domain::items::{ItemDetail, Making, Origin, Provenance};
+use mikoshi_domain::items::{IngestState, Item, ItemDetail, Making, Origin, Provenance};
 use mikoshi_domain::search::{Conditions, Query, Search};
+use mikoshi_domain::stages::{Stage, Stages};
 use native_sdk::page::PageRequest;
 
 use crate::kit::list::{Growing, again};
 use crate::kit::load::Load;
 use crate::location::{Location, Terms, UnknownPath};
 use crate::request::{Covered, Found, Names, Request};
+use crate::state::Live;
 
 /// What the main pane shows. The context it is in is the state's selected one, and isn't repeated here.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,7 +22,7 @@ pub enum View {
     /// The items a context covers.
     Context(ContextView),
     /// One item.
-    Item(ItemView),
+    Item(Box<ItemView>),
     /// A search.
     Search(SearchView),
     /// A context's chat sessions.
@@ -46,6 +49,55 @@ pub struct ItemView {
     pub(crate) id: ItemId,
     pub(crate) detail: Load<ItemDetail, Error>,
     pub(crate) names: Option<Names>,
+    pub(crate) content: Option<ContentView>,
+    pub(crate) stages: Option<StagesView>,
+}
+
+/// The longest content that is fetched into a file without being asked for.
+pub(crate) const AT_FIRST: u64 = 32 << 20;
+
+/// What is in an item.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContentView {
+    pub(crate) of: Box<Item>,
+    pub(crate) turn: u64,
+    pub(crate) most: u64,
+    pub(crate) read: u64,
+    pub(crate) shown: Load<Preview, Error>,
+}
+
+impl ContentView {
+    /// What there is to show.
+    pub fn shown(&self) -> &Load<Preview, Error> {
+        &self.shown
+    }
+
+    /// How many of the item's bytes have come, while a file of it is fetched.
+    pub fn read(&self) -> u64 {
+        self.read
+    }
+}
+
+/// How an item's ingest goes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StagesView {
+    pub(crate) turn: u64,
+    pub(crate) stages: Stages,
+    /// Whether the person opened or closed them, if they did.
+    pub(crate) is_open: Option<bool>,
+    pub(crate) live: Live,
+}
+
+impl StagesView {
+    /// The stages, as far as they were told.
+    pub fn stages(&self) -> &Stages {
+        &self.stages
+    }
+
+    /// Whether more is still told.
+    pub fn live(&self) -> &Live {
+        &self.live
+    }
 }
 
 /// A search, or the prompt for one.
@@ -116,6 +168,38 @@ impl ItemView {
     /// name here shows its id.
     pub fn names(&self) -> Option<&Names> {
         self.names.as_ref()
+    }
+
+    /// What is in the item, once the item itself is read.
+    pub fn content(&self) -> Option<&ContentView> {
+        self.content.as_ref()
+    }
+
+    /// How its ingest goes, for a file.
+    pub fn stages(&self) -> Option<&StagesView> {
+        self.stages.as_ref()
+    }
+
+    /// The stages themselves. `None` for an ingest that is over and of which no event tells, since the service
+    /// keeps its events for a week only, and five stages that wait would be a lie.
+    pub fn steps(&self) -> Option<[Stage; 5]> {
+        let told = &self.stages.as_ref()?.stages;
+        let is_untold = *told == Stages::default() && self.ingest()?.is_ended();
+        (!is_untold).then(|| told.each())
+    }
+
+    /// The state of its ingest, as the events or the item tell it.
+    pub fn ingest(&self) -> Option<IngestState> {
+        let read = &self.detail.shown()?.item.ingest;
+        let stages = self.stages.as_ref();
+        Some(stages.map_or_else(|| read.clone(), |it| it.stages.ingest(read)))
+    }
+
+    /// Whether the stages are open: while there is something to wait for, unless the person says otherwise.
+    pub fn shows_stages(&self) -> bool {
+        let is_over = self.ingest().is_none_or(|ingest| ingest.is_ended());
+        let stages = self.stages.as_ref();
+        stages.is_some_and(|stages| stages.is_open.unwrap_or(!is_over))
     }
 
     /// Where an analysis came from.
@@ -192,11 +276,13 @@ impl View {
                 page: PageRequest::default(),
                 covered: Load::Reading(None),
             }),
-            Location::Item { item, .. } => Self::Item(ItemView {
+            Location::Item { item, .. } => Self::Item(Box::new(ItemView {
                 id: item,
                 detail: Load::Reading(None),
                 names: None,
-            }),
+                content: None,
+                stages: None,
+            })),
             Location::Search { terms, .. } => Self::Search(SearchView {
                 conditions: terms.conditions,
                 asked: terms.query.map(|query| Asked {

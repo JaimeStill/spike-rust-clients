@@ -1,0 +1,452 @@
+//! Uploads go on beside everything else, and each says where it stands.
+
+#[cfg(test)]
+mod support;
+
+use std::path::PathBuf;
+
+use mikoshi_domain::error::Error;
+use mikoshi_domain::uploads::{Cancelled, Reached};
+use mikoshi_fixture::answers::SHARE as SHARED;
+use mikoshi_fixture::server::SOON;
+use mikoshi_fixture::store::Store;
+use mikoshi_fixture::uploads::Fault;
+use mikoshi_state::app::App;
+use mikoshi_state::command::{Change, Command, NoticeKey, Pick, Refusal, Task};
+use mikoshi_state::focus::{Focus, InDialog, InHeader};
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Heard, Request, Source};
+use mikoshi_state::state::{Start, State};
+use mikoshi_state::tree::{RowKey, TreeId};
+use mikoshi_state::uploads::Stage;
+use native_sdk::error::Error as ServiceError;
+use support::chat::{happened, hear, the_events};
+use support::files::{Place, named, placed, sending, share, upload, uploads};
+use support::service::id;
+use support::states::{at, run};
+use support::{PSYOPS, ROOT, SHARE, VIEWS, World, context, item, silence};
+
+fn files(names: &[&str]) -> Vec<PathBuf> {
+    names.iter().map(PathBuf::from).collect()
+}
+
+fn send(state: &mut State, names: &[&str]) {
+    run(state, [Command::Upload(context(SHARE), files(names))]);
+}
+
+fn run_all(app: &mut App, commands: impl IntoIterator<Item = Command>) {
+    for command in commands {
+        assert_eq!(app.run(command), Ok(()));
+    }
+}
+
+fn stands(state: &State) -> Vec<String> {
+    let each = state.uploads().iter();
+    each.map(|it| format!("{}: {it}", it.name())).collect()
+}
+
+#[test]
+fn three_go_at_once_and_the_next_begins_when_one_ends() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    send(&mut state, &["a", "b", "c", "d", "a"]);
+    assert_eq!(
+        state.uploads().len(),
+        4,
+        "a file on its way isn't sent twice"
+    );
+    assert_eq!(upload(&state, "d"), None);
+    let of_b = upload(&state, "b").unwrap();
+    hear(&mut state, &of_b, [sending(40, Reached::Nothing)]);
+    assert_eq!(
+        upload(&state, "b"),
+        Some(of_b.clone()),
+        "progress restarts nothing"
+    );
+    hear(&mut state, &of_b, [placed(item(9), false)]);
+    let is_list = |request: &Request| matches!(request, Request::Covered(..));
+    let waits = state.waits_for();
+    assert!(
+        waits.iter().any(|wait| is_list(&wait.request)),
+        "the list shows it"
+    );
+    let expected = [
+        "a: Starting…",
+        "b: Uploaded",
+        "c: Starting…",
+        "d: Starting…",
+    ];
+    assert_eq!(stands(&state), expected);
+    assert_eq!(state.take_news(), ["Uploaded b."]);
+    // One that goes on later waits for room, and takes nobody's.
+    let id_of = |state: &State, name| named(state, name).id();
+    let pause = Command::Pause(id_of(&state, "a"));
+    run(&mut state, [pause]);
+    send(&mut state, &["e"]);
+    let go_on = Command::GoOn(id_of(&state, "a"));
+    let of_e = upload(&state, "e");
+    run(&mut state, [go_on]);
+    assert_eq!(upload(&state, "a"), None);
+    assert_eq!(upload(&state, "e"), of_e);
+}
+
+#[test]
+fn an_upload_holds_back_neither_a_change_nor_a_dialog_and_outlives_both() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    run(&mut state, [Command::Begin(Task::Upload)]);
+    uploads(&mut state);
+    let sent = upload(&state, "sent").unwrap();
+    run(&mut state, [Command::Close]);
+    assert_eq!(state.focus(), &Focus::Header(InHeader::Upload));
+    let rename = Change::RenameContext(context(SHARE), support::name("shared"));
+    let told = world.run(&mut state, Command::Change(rename));
+    assert_eq!(told, ["Renamed share to shared."]);
+    world.run(&mut state, Command::Open(Location::HOME));
+    assert_eq!(upload(&state, "sent"), Some(sent));
+    let button = state.control(&Focus::Header(InHeader::Upload)).unwrap();
+    assert_eq!(button.label, "Upload, 2 under way");
+}
+
+#[test]
+fn the_dialog_opens_on_the_selected_context_or_on_the_root() {
+    let world = World::new();
+    for (number, target) in [(PSYOPS, context(PSYOPS)), (VIEWS, ROOT)] {
+        let mut state = world.open(&at(number));
+        world.run(&mut state, Command::Begin(Task::Upload));
+        assert_eq!(state.marked(TreeId::Target), Some(target));
+        let row = Focus::Dialog(InDialog::Row(RowKey::Context(target)));
+        assert_eq!(state.focus(), &row);
+        let confirm = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
+        assert_eq!(confirm.label, "Choose files");
+        let pick = Command::Pick(Pick::Files(target));
+        assert_eq!(confirm.role.click(), Some(&Ok(pick.clone())));
+        run(&mut state, [pick]);
+        assert_eq!(state.take_pick(), Some(Pick::Files(target)));
+        assert_eq!(state.take_pick(), None);
+    }
+    let mut unread = State::new(Start {
+        location: Location::read(&at(PSYOPS)),
+        ..Start::default()
+    });
+    let upload = Command::Upload(context(PSYOPS), files(&["a"]));
+    assert_eq!(unread.check(&upload), Err(Refusal::NotRead));
+    unread.settle_with(|request| Some(request.failed(silence())));
+    assert_eq!(unread.check(&upload), Err(Refusal::Unreadable));
+    run(&mut unread, [Command::Begin(Task::Upload)]);
+    assert_eq!(unread.marked(TreeId::Target), Some(ROOT));
+}
+
+#[test]
+fn a_query_context_takes_no_file_and_says_why() {
+    let world = World::new();
+    let mut state = world.open(&at(VIEWS));
+    let upload = Command::Upload(context(VIEWS), files(&["a"]));
+    assert_eq!(state.run(upload.clone()), Err(Refusal::HoldsNoFiles));
+    world.run(&mut state, Command::Begin(Task::Upload));
+    run(&mut state, [Command::ChooseTarget(context(VIEWS))]);
+    let confirm = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
+    let Some(Err(refusal)) = confirm.role.click() else {
+        panic!("{confirm:?}");
+    };
+    assert!(refusal.to_string().starts_with("A query context's items"));
+}
+
+#[test]
+fn a_failure_with_the_dialog_closed_is_a_notice_until_it_goes_on() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    send(&mut state, &["a", "b"]);
+    let listen = upload(&state, "a").unwrap();
+    hear(&mut state, &listen, [Heard::Failed(silence())]);
+    let id = named(&state, "a").id();
+    let key = NoticeKey::Upload(id);
+    let notice = state.notices().get(&key).unwrap().clone();
+    assert_eq!(notice.to, Location::Context(context(SHARE)));
+    assert_eq!(state.take_news(), [notice.text]);
+    run(
+        &mut state,
+        [Command::Begin(Task::Upload), Command::GoOn(id)],
+    );
+    assert_eq!(state.notices().get(&key), None);
+    assert_ne!(upload(&state, "a").unwrap(), listen);
+    let listen = upload(&state, "b").unwrap();
+    hear(&mut state, &listen, [Heard::Lost]);
+    assert!(state.notices().is_empty(), "the dialog says it");
+    assert!(matches!(named(&state, "b").stage(), Stage::Failed(_)));
+}
+
+/// Only what a lost connection stopped goes on by itself when the events are back.
+#[test]
+fn what_the_lost_connection_stopped_goes_on_when_it_is_back() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    send(&mut state, &["a", "b", "c"]);
+    let pause = Command::Pause(named(&state, "c").id());
+    run(&mut state, [pause]);
+    for (name, error) in [("a", silence()), ("b", support::gone())] {
+        let listen = upload(&state, name).unwrap();
+        hear(&mut state, &listen, [Heard::Failed(error)]);
+    }
+    let events = the_events(&state);
+    let back = Heard::Events(mikoshi_domain::events::Heard::Connected { missed: false });
+    hear(&mut state, &events, [back]);
+    let goes = ["a", "b", "c"].map(|name| upload(&state, name).is_some());
+    assert_eq!(goes, [true, false, false]);
+    assert_eq!(state.notices().len(), 1);
+    let made = mikoshi_domain::events::Happening::ItemMade(item(1));
+    hear(&mut state, &events, [happened(made)]);
+}
+
+#[test]
+fn a_file_that_changed_is_sent_anew_and_another_failure_goes_on_from_where_it_was() {
+    let world = World::new();
+    let arrived = Reached::Arrived(item(7));
+    for (error, reached) in [
+        (Error::Service(ServiceError::FileChanged), Reached::Nothing),
+        (silence(), arrived.clone()),
+    ] {
+        let mut state = world.open(&at(SHARE));
+        send(&mut state, &["a"]);
+        let listen = upload(&state, "a").unwrap();
+        let heard = [sending(40, arrived.clone()), Heard::Failed(error)];
+        hear(&mut state, &listen, heard);
+        let go_on = Command::GoOn(named(&state, "a").id());
+        run(&mut state, [go_on]);
+        let Source::Upload(_, order) = upload(&state, "a").unwrap().source else {
+            panic!("it isn't sent");
+        };
+        assert_eq!(order.reached, reached);
+    }
+}
+
+#[test]
+fn what_is_cancelled_goes_away_or_says_that_it_was_too_late() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    send(&mut state, &["a", "b", "c"]);
+    for name in ["a", "b", "c"] {
+        let before = upload(&state, name).unwrap();
+        let cancel = Command::Cancel(named(&state, name).id());
+        run(&mut state, [cancel]);
+        assert_ne!(upload(&state, name).unwrap(), before, "nobody sends it");
+        let still = state.clone();
+        state.hear(&before, placed(item(1), false));
+        assert_eq!(state, still, "what was on its way counts for nothing");
+    }
+    let listen = upload(&state, "a").unwrap();
+    hear(&mut state, &listen, [Heard::Cancelled(Cancelled::Stopped)]);
+    let listen = upload(&state, "b").unwrap();
+    let late = Cancelled::Arrived(item(9));
+    hear(&mut state, &listen, [Heard::Cancelled(late)]);
+    let listen = upload(&state, "c").unwrap();
+    hear(&mut state, &listen, [Heard::Failed(silence())]);
+    let [b, c] = state.uploads() else {
+        panic!("{:?}", stands(&state));
+    };
+    assert_eq!(b.stage(), &Stage::Left(item(9)));
+    assert!(matches!(c.stage(), Stage::Failed(_)));
+    run(&mut state, [Command::Begin(Task::Upload)]);
+    let link = Focus::Dialog(InDialog::Uploaded(named(&state, "b").id()));
+    let place = Location::Item {
+        context: context(SHARE),
+        item: item(9),
+    };
+    let open = Command::Open(place);
+    let control = state.control(&link).unwrap();
+    assert_eq!(control.role.click(), Some(&Ok(open.clone())));
+    let clear = Command::Clear(named(&state, "b").id());
+    let button = Focus::Dialog(InDialog::Cancel(named(&state, "b").id()));
+    let button = state.control(&button).unwrap();
+    assert_eq!(button.role.click(), Some(&Ok(clear.clone())));
+    run(&mut state, [clear]);
+    assert_eq!(state.check(&open), Err(Refusal::Covered));
+    assert_eq!(state.uploads().len(), 1);
+}
+
+fn noted(state: &State) -> Vec<(bool, mikoshi_state::request::Wait)> {
+    let waits = state.waits_for().into_iter();
+    let notes = waits.filter_map(|wait| match &wait.request {
+        Request::Note(_, noted) => Some((noted.is_some(), wait.clone())),
+        _ => None,
+    });
+    notes.collect()
+}
+
+/// Two writes of one note could end in either order, so the second waits for the first.
+#[test]
+fn how_far_it_is_is_noted_once_for_each_change_and_one_write_at_a_time() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    send(&mut state, &["a"]);
+    let [(true, first)] = &noted(&state)[..] else {
+        panic!("{:?}", state.waits_for());
+    };
+    let listen = upload(&state, "a").unwrap();
+    let arrived = || Reached::Arrived(item(7));
+    hear(&mut state, &listen, [sending(1, arrived())]);
+    assert_eq!(noted(&state), [(true, first.clone())]);
+    state.answer(first, Answer::Note(Ok(())));
+    let [(true, second)] = &noted(&state)[..] else {
+        panic!("{:?}", state.waits_for());
+    };
+    assert_ne!(first.request, second.request);
+    state.answer(second, Answer::Note(Err(silence())));
+    assert_eq!(noted(&state), [], "a disk that fails isn't tried for ever");
+    assert_eq!(state.take_news().len(), 1);
+    hear(&mut state, &listen, [sending(2, arrived())]);
+    assert_eq!(noted(&state), [], "progress isn't noted");
+    hear(&mut state, &listen, [placed(item(7), false)]);
+    let [(false, last)] = &noted(&state)[..] else {
+        panic!("{:?}", state.waits_for());
+    };
+    state.answer(last, Answer::Note(Ok(())));
+    assert_eq!(noted(&state), []);
+}
+
+#[test]
+fn files_go_up_into_the_context_and_nothing_is_left_noted() {
+    let place = Place::new("up", Store::new(4, |it| it));
+    let (a, b) = (
+        place.file("a.txt", b"one tape"),
+        place.file("b.md", b"# two"),
+    );
+    let mut app = place.open(&share());
+    app.finish(SOON);
+    let upload = Command::Upload(id(SHARED), vec![a, b]);
+    assert_eq!(app.run(upload), Ok(()));
+    app.finish(SOON);
+    assert_eq!(stands(app.state()), ["a.txt: Uploaded", "b.md: Uploaded"]);
+    let mut held = place.store.items();
+    held.sort_by(|a, b| a.name.cmp(&b.name));
+    let held: Vec<(&[u8], &[String])> = held.iter().map(|it| (&*it.bytes, &*it.contexts)).collect();
+    let contexts = [SHARED.to_owned()];
+    assert_eq!(
+        held,
+        [(&b"one tape"[..], &contexts[..]), (b"# two", &contexts)]
+    );
+    assert_eq!(place.notes(), [""; 0]);
+}
+
+/// The service stops answering in the middle of the file, and the client ends there. The next one sends the
+/// rest and no more.
+#[test]
+fn an_upload_goes_on_in_the_next_client_from_where_it_was() {
+    let (store, hold) = {
+        let mut hold = None;
+        let store = Store::new(4, |it| {
+            let (uploads, held) = it.holds("PATCH", 3);
+            hold = Some(held);
+            uploads
+        });
+        (store, hold.unwrap())
+    };
+    let place = Place::new("restart", store);
+    let path = place.file("a.txt", b"0123456789abcdef");
+    let mut app = place.open(&share());
+    app.finish(SOON);
+    assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
+    let has_sent = |state: &State| {
+        let now = state.uploads()[0].now();
+        now.is_some_and(|now| now.doing == mikoshi_domain::uploads::Doing::Sending(12))
+    };
+    app.wait_until(SOON, |state| {
+        has_sent(state) && state.waits_for().is_empty()
+    });
+    assert!(has_sent(app.state()), "{:?}", app.state().uploads());
+    assert_eq!(place.notes().len(), 1);
+    drop(app);
+    drop(hold);
+    place.service.arrived();
+
+    let mut app = place.reopen();
+    assert_eq!(app.take_news(), ["Going on with a.txt."]);
+    app.finish(SOON);
+    assert_eq!(stands(app.state()), ["a.txt: Uploaded"]);
+    let lines = place.service.arrived().into_iter().map(|it| it.line);
+    let lines: Vec<String> = lines.collect();
+    assert!(!lines.iter().any(|it| it.starts_with("POST")), "{lines:?}");
+    let pieces = lines.iter().filter(|it| it.starts_with("PATCH"));
+    assert_eq!(pieces.count(), 1, "{lines:?}");
+    assert_eq!(place.store.items()[0].bytes, b"0123456789abcdef");
+    assert_eq!(place.store.items().len(), 1);
+    assert_eq!(place.store.items()[0].contexts, [SHARED]);
+    assert_eq!(place.notes(), [""; 0]);
+}
+
+#[test]
+fn what_was_paused_stays_so_and_two_clients_never_send_the_same() {
+    let store = Store::new(4, |it| it.fails("PATCH", 2, Fault::Refused(403)));
+    let place = Place::new("paused", store);
+    let path = place.file("a.txt", b"0123456789ab");
+    let mut app = place.open(&share());
+    app.finish(SOON);
+    assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
+    app.finish(SOON);
+    let id = named(app.state(), "a.txt").id();
+    assert_eq!(app.run(Command::GoOn(id)), Ok(()));
+    assert_eq!(app.run(Command::Pause(id)), Ok(()));
+    app.finish(SOON);
+    assert_eq!(
+        place.open("/").state().uploads(),
+        [],
+        "the first still runs"
+    );
+    drop(app);
+    let mut app = place.reopen();
+    app.finish(SOON);
+    assert_eq!(stands(app.state()), ["a.txt: Paused"]);
+    let id = named(app.state(), "a.txt").id();
+    let other = place.file("b.txt", b"b");
+    assert_eq!(
+        app.run(Command::Upload(self::id(SHARED), vec![other])),
+        Ok(())
+    );
+    assert_ne!(named(app.state(), "b.txt").id(), id);
+    app.finish(SOON);
+    let clear = Command::Clear(named(app.state(), "b.txt").id());
+    run_all(
+        &mut app,
+        [Command::Begin(Task::Upload), clear, Command::Close],
+    );
+    assert_eq!(app.run(Command::Cancel(id)), Ok(()));
+    app.finish(SOON);
+    assert_eq!(app.state().uploads(), []);
+    assert_eq!((place.store.uploads.open(), place.notes().len()), (0, 0));
+}
+
+/// The person cancels while the service takes the last piece.
+#[test]
+fn a_cancel_while_the_last_piece_is_on_its_way_says_what_became_of_it() {
+    let mut hold = None;
+    let store = Store::new(100, |it| {
+        let (uploads, held) = it.holds("PATCH", 1);
+        hold = Some(held);
+        uploads
+    });
+    let place = Place::new("late", store);
+    let path = place.file("a.txt", b"0123456789ab");
+    let mut app = place.open(&share());
+    app.finish(SOON);
+    place.service.arrived();
+    assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
+    let is_sending = |state: &State| {
+        let now = state.uploads()[0].now();
+        now.is_some_and(|now| matches!(now.reached, Reached::Sending(_)))
+    };
+    app.wait_until(SOON, is_sending);
+    let id = named(app.state(), "a.txt").id();
+    assert_eq!(app.run(Command::Cancel(id)), Ok(()));
+    drop(hold);
+    app.finish(SOON);
+    let items = place.store.items();
+    match app.state().uploads() {
+        [] => assert!(items.is_empty() || items[0].contexts.is_empty()),
+        [left] => {
+            assert_eq!(left.item().unwrap().to_string(), items[0].id);
+            assert!(items[0].contexts.is_empty(), "it was never placed");
+        }
+        more => panic!("{more:?}"),
+    }
+    assert_eq!(place.store.uploads.open(), 0);
+}

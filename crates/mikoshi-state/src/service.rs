@@ -12,15 +12,19 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::Items;
 use mikoshi_domain::rules::Rules;
 use mikoshi_domain::search::Searches;
+use mikoshi_domain::uploads::Uploads;
 use native_sdk::client::Client;
 use native_sdk::error::Error as ServiceError;
 use native_sdk::events::Reconnect;
 use native_sdk::gather::gather;
 use native_sdk::page::PageRequest;
+use native_sdk::upload;
 
 use crate::command::{Address, Change};
+use crate::disk::Disk;
 use crate::kit::resend::resend;
 use crate::kit::streams::Sink;
+use crate::preferences::{Preference, Preferences};
 use crate::request::{
     Answer, Covered, Found, Heard, Names, Outcome, Request, Ruled, Source, Trouble, is_unanswered,
 };
@@ -40,6 +44,10 @@ pub struct Options {
     /// How many pieces of answers and events one [`settle`](crate::app::App::settle) takes at the most, so that
     /// a frame stays short.
     pub at_once: NonZeroUsize,
+    /// How files are sent.
+    pub upload: upload::Options,
+    /// What the client keeps on this machine, which is nothing unless it is opened.
+    pub disk: Disk,
 }
 
 const AT_ONCE: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
@@ -52,6 +60,8 @@ impl Default for Options {
             calm: Duration::from_millis(250),
             reconnect: Reconnect::default(),
             at_once: AT_ONCE,
+            upload: upload::Options::default(),
+            disk: Disk::default(),
         }
     }
 }
@@ -66,6 +76,8 @@ pub struct Service {
     sessions: Sessions,
     rules: Rules,
     events: Events,
+    uploads: Uploads,
+    disk: Disk,
     reconnect: Reconnect,
     pauses: Arc<[Duration]>,
 }
@@ -80,6 +92,8 @@ impl Service {
             sessions: Sessions::new(client.clone()),
             rules: Rules::new(client.clone()),
             events: Events::new(client.clone()),
+            uploads: Uploads::new(client.clone(), options.upload),
+            disk: options.disk,
             reconnect: options.reconnect,
             pauses: options.pauses.into(),
         }
@@ -112,6 +126,32 @@ impl Service {
                     contexts: self.paths(contexts).await,
                 };
                 Answer::Names(names)
+            }
+            Request::Cited(items) => {
+                let items = self.items.names(&items).await.into_iter();
+                let named = items.filter_map(|(id, name)| Some((id, name.ok()?)));
+                Answer::Names(Names {
+                    items: named.collect(),
+                    contexts: Vec::new(),
+                })
+            }
+            Request::Note(id, noted) => {
+                let Some(records) = &self.disk.records else {
+                    return Answer::Note(Ok(()));
+                };
+                let written = match noted {
+                    Some(noted) => records.put(id.0, &noted).await,
+                    None => records.remove(id.0).await,
+                };
+                Answer::Note(written.map_err(Error::from))
+            }
+            Request::Prefer(choices) => {
+                let Some(settings) = &self.disk.settings else {
+                    return Answer::Prefer(Ok(None));
+                };
+                let kept = settings.change(Preference::values(&choices)).await;
+                let kept = kept.map(|values| Some(Preferences::read(&values)));
+                Answer::Prefer(kept.map_err(Error::from))
             }
             Request::Search(search) => {
                 let answer = self.read(|| self.searches.run(&search)).await;
@@ -184,6 +224,46 @@ impl Service {
             Source::Decisions(context, session, decisions) => {
                 let sent = self.sessions.decide(context, session, &decisions).await;
                 sent.map(Reply::Answer)
+            }
+            Source::Upload(_, order) => {
+                let slot = sink.slot();
+                let sent = self
+                    .uploads
+                    .send(&order, move |now| slot.show(Heard::Upload(now)));
+                let sent = sent.await.map_or_else(Heard::Failed, Heard::Placed);
+                sink.send(sent).await;
+                return sink;
+            }
+            Source::Cancel(_, order) => {
+                let given_up = self.uploads.cancel(&order).await;
+                let given_up = given_up.map_or_else(Heard::Failed, Heard::Cancelled);
+                sink.send(given_up).await;
+                return sink;
+            }
+            Source::Content(item, most) => {
+                let (slot, cache) = (sink.slot(), self.disk.cache.as_ref());
+                let read = |read| slot.show(Heard::Read(read));
+                let preview = self.items.preview(&item, cache, most, read).await;
+                let preview = preview.map_or_else(Heard::Failed, Heard::Preview);
+                sink.send(preview).await;
+                return sink;
+            }
+            Source::Save(item, to) => {
+                let slot = sink.slot();
+                let written = |written| slot.show(Heard::Read(written));
+                let saved = self.items.save(&item, &to, written).await;
+                let saved = saved.map_or_else(Heard::Failed, |()| Heard::Saved);
+                sink.send(saved).await;
+                return sink;
+            }
+            Source::Stages(item) => {
+                if let Ok(mut feed) = self.events.of_item(item, self.reconnect) {
+                    loop {
+                        sink.send(Heard::Stage(feed.next().await)).await;
+                    }
+                }
+                sink.send(Heard::Lost).await;
+                return sink;
             }
         };
         match sent {

@@ -5,6 +5,7 @@
 
 mod chat;
 mod dialog;
+mod files;
 mod rows;
 mod view;
 
@@ -17,8 +18,10 @@ use crate::kit::router::{Place, Role, Shortcut};
 use crate::location::{Location, Terms};
 use crate::state::State;
 use crate::tree::{RowKey, TreeId};
+use crate::uploads::UploadId;
 use crate::view::View;
 
+pub(crate) use chat::cited;
 pub use dialog::rule_label;
 
 /// A command that can be run now, or why there is none.
@@ -54,6 +57,10 @@ pub enum InHeader {
     Signals,
     /// The button that shows the keys.
     Help,
+    /// The button that shows the uploads.
+    Upload,
+    /// The button that shows what can be chosen about the client.
+    Settings,
 }
 
 /// A control of the side pane.
@@ -134,6 +141,16 @@ pub enum InView {
     Interrupt,
     /// The button that stops the answer.
     Stop,
+    /// The button that shows the answers to save.
+    Answers,
+    /// The button that shows every place this side cites.
+    Citations,
+    /// The button that reads the item's content again, or at all.
+    Fetch,
+    /// The button that writes the item's content to the disk, or stops that.
+    Save,
+    /// The button that shows and hides the stages of the item's ingest.
+    Stages,
 }
 
 /// A control of the list of notices.
@@ -170,6 +187,28 @@ pub enum InDialog {
     Effect,
     /// The button that removes a rule.
     RemoveRule(RuleId),
+    /// The colors.
+    Palette,
+    /// Light or dark.
+    Scheme,
+    /// How much room there is.
+    Space,
+    /// The kind of letters.
+    Letters,
+    /// What becomes of long lines of code.
+    CodeLines,
+    /// Whether a character alone is a shortcut.
+    Shortcuts,
+    /// The button that stops an upload for now, or goes on with it.
+    Pause(UploadId),
+    /// The button that gives an upload up, or takes a finished one off the list.
+    Cancel(UploadId),
+    /// The link to the item an upload became.
+    Uploaded(UploadId),
+    /// A place that is cited, by its number among them all.
+    Occurrence(usize),
+    /// The button that starts saving the answer of a turn.
+    Answer(u32),
 }
 
 /// A control of the conditions being edited, each by its condition's place.
@@ -239,8 +278,9 @@ impl State {
     /// Every control there is now, the ones under a dialog included, in reading order. Tab follows this order,
     /// with one stop for each tree.
     pub fn controls(&self) -> Vec<Focus> {
-        use InHeader::{Contexts, Help, Notices, Search, Signals};
-        let header = [Contexts, Search, Notices, Signals, Help].map(Focus::Header);
+        use InHeader::{Contexts, Help, Notices, Search, Settings, Signals, Upload};
+        let header = [Contexts, Search, Upload, Notices, Signals, Help, Settings];
+        let header = header.map(Focus::Header);
         let tasks = [
             Task::CreateContext,
             Task::RenameContext,
@@ -286,14 +326,20 @@ impl State {
         }
     }
 
-    /// The page's shortcuts, with what each does, which the help lists. The later slices add theirs.
+    /// The page's shortcuts, with what each does, which the help lists. There are none while the person has them
+    /// off.
     pub fn shortcuts(&self) -> Vec<Shortcut<Offer>> {
+        if !self.preferences().has_shortcuts {
+            return Vec::new();
+        }
         let shortcuts = [
             ('t', Command::ToggleContexts),
             ('/', Command::EditSearch),
+            ('u', Command::Begin(Task::Upload)),
             ('n', Command::ToggleNotices),
             ('f', Command::Open(Location::Signals)),
             ('?', Command::ShowHelp),
+            ('s', Command::ShowSettings),
         ];
         let shortcuts = shortcuts.into_iter().map(|(character, command)| Shortcut {
             character,
@@ -344,6 +390,8 @@ impl State {
             }
             InHeader::Signals => self.link("Signals", Location::Signals),
             InHeader::Help => self.button("Help", Command::ShowHelp),
+            InHeader::Upload => self.upload_button(),
+            InHeader::Settings => self.button("Settings", Command::ShowSettings),
         }
     }
 
@@ -373,7 +421,12 @@ impl State {
                     Task::RenameContext => "Rename",
                     Task::MoveContext => "Move",
                     Task::DeleteContext => "Delete",
-                    Task::DeleteItem | Task::FilterSearch | Task::SaveAnswer(_) => return None,
+                    Task::DeleteItem
+                    | Task::FilterSearch
+                    | Task::SaveAnswer(_)
+                    | Task::Upload
+                    | Task::Citations
+                    | Task::Answers => return None,
                 };
                 self.button(label, Command::Begin(task))
             }
