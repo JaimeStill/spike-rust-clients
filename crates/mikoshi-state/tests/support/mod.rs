@@ -21,7 +21,9 @@ use mikoshi_domain::search::{Conditions, Match, Matches, Query, SEARCH_FIELDS, S
 use mikoshi_fixture::answers::{self, DIGEST};
 use mikoshi_state::command::{Change, Command};
 use mikoshi_state::location::{Location, Terms};
-use mikoshi_state::request::{Answer, Covered, Found, Names, Outcome, Request};
+use mikoshi_state::request::{
+    Answer, Covered, Found, Names, Outcome, Report, Request, Trouble, Wait,
+};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{Rest, Row, Shows, TreeId};
 use native_sdk::error::Error as ServiceError;
@@ -146,8 +148,8 @@ impl World {
     /// Answers a request as the service would.
     pub fn answer(&self, request: &Request) -> Option<Answer> {
         Some(match request.clone() {
-            Request::Path(id) => Answer::Path(id, self.path(id)),
-            Request::Children(tree, parent, page) => {
+            Request::Path(id) => Answer::Path(self.path(id)),
+            Request::Children(_, parent, page) => {
                 let from = match &page.at {
                     At::After(cursor) => cursor.parse().unwrap(),
                     _ => 0,
@@ -162,14 +164,14 @@ impl World {
                     page: None,
                     total: None,
                 };
-                Answer::Children(tree, parent, page, Ok(read))
+                Answer::Children(Ok(read))
             }
-            Request::Covered(id, page) => {
+            Request::Covered(_, page) => {
                 let covered = covered(&page);
-                Answer::Covered(id, page, Ok(covered))
+                Answer::Covered(Ok(covered))
             }
-            Request::Item(id) => Answer::Item(id, Box::new(Ok(detail(id)))),
-            Request::Names(id, contexts, items) => {
+            Request::Item(id) => Answer::Item(Box::new(Ok(detail(id)))),
+            Request::Names(_, contexts, items) => {
                 let paths = contexts.into_iter();
                 let names = Names {
                     contexts: paths
@@ -177,15 +179,14 @@ impl World {
                         .collect(),
                     items: items.into_iter().map(|id| (id, item_name(id))).collect(),
                 };
-                Answer::Names(id, names)
+                Answer::Names(names)
             }
             Request::Search(search) => {
                 let found = found(&search);
-                Answer::Search(search, Ok(found))
+                Answer::Search(Ok(found))
             }
-            Request::Change(change) => {
-                let outcome = self.change(&change);
-                Answer::Change(change, outcome)
+            Request::Change(change, _) => {
+                Answer::Change(self.change(&change).map_err(Trouble::Failed))
             }
         })
     }
@@ -262,6 +263,11 @@ impl World {
         self.settle(&mut state);
         state.take_focus();
         state
+    }
+
+    /// Answers what `wait` asks.
+    pub fn give(&self, state: &mut State, wait: &Wait) -> Option<Report> {
+        state.answer(wait, self.answer(&wait.request).unwrap())
     }
 
     /// Answers everything the state waits for.
@@ -395,5 +401,5 @@ pub fn drawn(state: &State) -> Vec<String> {
         };
         format!("{}{text}", "  ".repeat(row.level - 1))
     };
-    rows.iter().map(line).collect()
+    rows.map(|row| line(&row)).collect()
 }

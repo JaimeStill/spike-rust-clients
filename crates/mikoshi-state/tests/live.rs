@@ -28,8 +28,8 @@ fn the_demo_tree_is_walked_listed_and_searched() {
     let mut app = app(Access::ReadOnly);
     let mut seen = 0;
     while let Some(next) = {
-        let rows = app.state().tree(TreeId::Side).unwrap().rows();
-        rows.get(seen).map(|row| row.key)
+        let row = app.state().tree(TreeId::Side).unwrap().row(seen);
+        row.map(|row| row.key)
     } {
         match next {
             RowKey::Context(id) => {

@@ -45,7 +45,7 @@ pub fn states() -> Vec<(&'static str, State)> {
     };
     let begin = |path: &str, task| after(path, vec![Command::Begin(task)]);
     let mut failed = State::default();
-    failed.settle_with(|request| Some(request.clone().failed(silence())));
+    failed.settle_with(|request| Some(request.failed(silence())));
     let mut noticed = world.open("/");
     let delete = |number| {
         Command::Change(Change::DeleteContext {
@@ -54,7 +54,7 @@ pub fn states() -> Vec<(&'static str, State)> {
         })
     };
     run(&mut noticed, [delete(TOUR)]);
-    noticed.settle_with(|request| Some(request.clone().failed(refusal(403, "no"))));
+    noticed.settle_with(|request| Some(request.failed(refusal(403, "no"))));
     run(&mut noticed, [Command::ToggleNotices]);
     let mut opened = drawer("/");
     run(&mut opened, [Command::ToggleContexts]);

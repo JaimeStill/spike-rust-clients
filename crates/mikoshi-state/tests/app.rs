@@ -11,14 +11,15 @@ use mikoshi_domain::contexts::Move;
 use mikoshi_domain::id::ContextId;
 use mikoshi_fixture::answers::{SHARE, TOUR, problem};
 use mikoshi_fixture::server::{SOON, Service, respond, runtime, wait_for_close};
-use mikoshi_state::app::{App, Options};
+use mikoshi_state::app::App;
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog, InPane};
 use mikoshi_state::kit::router::{Key, Press};
 use mikoshi_state::location::Location;
+use mikoshi_state::service::Options;
 use mikoshi_state::state::Start;
 use mikoshi_state::view::View;
-use support::service::{create, id, lines, name, opened, pdf, service, usual};
+use support::service::{create, id, lines, name, opened, pdf, service, shared, usual};
 
 #[test]
 fn an_app_reads_what_its_place_needs() {
@@ -227,7 +228,7 @@ fn a_held_or_second_enter_creates_once() {
 
 #[test]
 fn an_undo_sends_what_the_context_was_just_before() {
-    let service = service(|_| None);
+    let service = shared(false, false);
     let mut app = opened(&service, "/");
     let rename = Change::RenameContext(id(TOUR), name("b"));
     assert_eq!(app.run(Command::Change(rename)), Ok(()));
@@ -271,4 +272,30 @@ fn a_dropped_app_hangs_up() {
     service.line();
     drop(app);
     assert_eq!(hangs_up.recv_timeout(SOON), Ok(()));
+}
+
+const LEFT: &str = "Someone else has changed theirs since, so it was left as it is.";
+
+#[test]
+fn an_undo_leaves_what_someone_else_has_changed_since() {
+    let service = shared(true, false);
+    let mut app = opened(&service, "/");
+    let rename = Change::RenameContext(id(TOUR), name("mine"));
+    assert_eq!(app.run(Command::Change(rename)), Ok(()));
+    app.finish(SOON);
+    assert_eq!(lines(&service).len(), 1);
+    assert_eq!(app.run(Command::Undo), Ok(()));
+    assert_eq!(app.finish(SOON)[0].to_string(), LEFT);
+    assert_eq!(lines(&service), [""; 0]);
+    assert_eq!(app.run(Command::Undo), Err(Refusal::NothingToUndo));
+}
+
+#[test]
+fn a_rename_is_not_sent_again_over_what_someone_else_has_changed_since() {
+    let service = shared(true, true);
+    let mut app = opened(&service, "/");
+    let rename = Change::RenameContext(id(TOUR), name("mine"));
+    assert_eq!(app.run(Command::Change(rename)), Ok(()));
+    assert_eq!(app.finish(SOON)[0].to_string(), LEFT);
+    assert_eq!(lines(&service).len(), 1);
 }

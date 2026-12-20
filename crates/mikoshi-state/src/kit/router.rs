@@ -133,14 +133,58 @@ pub enum Role<C> {
 }
 
 impl<C> Role<C> {
-    /// The command a click sends. Clicking a field only gives it the focus, and a choice is made by clicking
-    /// one of its options.
+    /// The command a click sends. Clicking a field only gives it the focus, and a choice is made by
+    /// [`pick`](Self::pick)ing one of its options.
     pub fn click(&self) -> Option<&C> {
         match self {
             Self::Button(command) | Self::Link(command) => Some(command),
             Self::Check { toggle, .. } => Some(toggle),
             Self::Row { activate, .. } => activate.as_ref(),
             Self::Inert | Self::Field { .. } | Self::Choice { .. } => None,
+        }
+    }
+
+    /// The command a click on one of a choice's options sends, by the option's place.
+    pub fn pick(&self, option: usize) -> Option<&C> {
+        match self {
+            Self::Choice { options, .. } => options.get(option).map(|(_, command)| command),
+            _ => None,
+        }
+    }
+
+    /// The same control, with each of its commands changed.
+    pub fn map<D>(self, change: impl Fn(C) -> D) -> Role<D> {
+        let keyed = |commands: Vec<(Key, C)>| {
+            let changed = commands.into_iter().map(|(key, it)| (key, change(it)));
+            changed.collect()
+        };
+        match self {
+            Self::Inert => Role::Inert,
+            Self::Button(command) => Role::Button(change(command)),
+            Self::Link(command) => Role::Link(change(command)),
+            Self::Check { checked, toggle } => Role::Check {
+                checked,
+                toggle: change(toggle),
+            },
+            Self::Field { submit } => Role::Field {
+                submit: change(submit),
+            },
+            Self::Choice { chosen, options } => Role::Choice {
+                chosen,
+                options: options
+                    .into_iter()
+                    .map(|(name, command)| (name, change(command)))
+                    .collect(),
+            },
+            Self::Row {
+                activate,
+                moves,
+                acts,
+            } => Role::Row {
+                activate: activate.map(&change),
+                moves: keyed(moves),
+                acts: keyed(acts),
+            },
         }
     }
 

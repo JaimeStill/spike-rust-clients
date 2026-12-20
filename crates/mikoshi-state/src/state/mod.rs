@@ -1,0 +1,348 @@
+//! Everything the client shows, and what each command does to it.
+//!
+//! This module holds the state and says which part each command, change, and answer belongs to. Each feature
+//! has a module of its own, with whether its commands can be run, what they do, and what its answers change:
+//! `places`, `contexts`, `items`, and `search`. The rest is what they share: `overlay` is what is
+//! open on top and what that covers, `changes` sends a change and takes it back, and `focus` keeps the
+//! focus on something a person can use.
+
+mod changes;
+mod contexts;
+mod focus;
+mod items;
+mod overlay;
+mod places;
+mod search;
+
+use mikoshi_domain::contexts::Path;
+use mikoshi_domain::error::Error;
+use mikoshi_domain::id::ContextId;
+use mikoshi_domain::time::Zone;
+
+use crate::command::{Command, Field, NoticeKey, Refusal, Task};
+use crate::dialog::Dialog;
+use crate::focus::{Focus, InHeader, InView};
+use crate::kit::history::History;
+use crate::kit::load::Load;
+use crate::kit::notices::Notices;
+use crate::location::Location;
+use crate::request::{Answer, Report, Request, Wait};
+use crate::tree::{Tree, TreeId};
+use crate::view::View;
+use changes::{Sending, Undo};
+use overlay::{Overlay, Pane};
+
+/// How a client opens.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Start {
+    /// Where.
+    pub location: Location,
+    /// The person's time zone.
+    pub zone: Zone,
+    /// Whether the window has room for the side pane beside the view.
+    pub is_wide: bool,
+    /// Whether the side pane shows where there is room, as it was left the last time.
+    pub shows_contexts: bool,
+}
+
+impl Default for Start {
+    /// A wide window at the root, with the side pane, in UTC.
+    fn default() -> Self {
+        Self {
+            location: Location::HOME,
+            zone: Zone::UTC,
+            is_wide: true,
+            shows_contexts: true,
+        }
+    }
+}
+
+/// Everything the client shows. Only commands and answers change it, so every state is one a person could
+/// reach, and no two parts of it disagree.
+#[derive(Debug, Clone, PartialEq)]
+pub struct State {
+    zone: Zone,
+    history: History<Location>,
+    selected: ContextId,
+    path: Load<Path, Error>,
+    view: View,
+    tree: Tree,
+    pane: Pane,
+    shows_contexts: bool,
+    query: String,
+    overlay: Option<Overlay>,
+    notices: Notices<NoticeKey, Location>,
+    sending: Option<Sending>,
+    undo: Vec<Undo>,
+    turns: u64,
+    asked_in: u64,
+    focus: Focus,
+    asks_focus: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self::new(Start::default())
+    }
+}
+
+/// What shows.
+impl State {
+    /// The state a client opens in, waiting for its first reads.
+    pub fn new(start: Start) -> Self {
+        let mut state = Self {
+            zone: start.zone,
+            history: History::default(),
+            selected: ContextId::ROOT,
+            path: Load::Reading(None),
+            view: View::Signals,
+            tree: Tree::new(),
+            pane: if start.is_wide {
+                Pane::Docked
+            } else {
+                Pane::Drawer { is_open: false }
+            },
+            shows_contexts: start.shows_contexts,
+            query: String::new(),
+            overlay: None,
+            notices: Notices::default(),
+            sending: None,
+            undo: Vec::new(),
+            turns: 0,
+            asked_in: 0,
+            focus: Focus::View(InView::Top),
+            asks_focus: false,
+        };
+        state.show(start.location);
+        state
+    }
+
+    /// Where the client is.
+    pub fn location(&self) -> Location {
+        self.view.location(self.selected)
+    }
+
+    /// The selected context, which is the one the location is in, or was in last when it spans every context.
+    pub fn selected(&self) -> ContextId {
+        self.selected
+    }
+
+    /// The way down to the selected context.
+    pub fn path(&self) -> &Load<Path, Error> {
+        &self.path
+    }
+
+    /// What the main pane shows.
+    pub fn view(&self) -> &View {
+        &self.view
+    }
+
+    /// The side pane's tree, or the open dialog's, when it has one.
+    pub fn tree(&self, tree: TreeId) -> Option<&Tree> {
+        match tree {
+            TreeId::Side => Some(&self.tree),
+            TreeId::Target => self.dialog()?.tree(),
+        }
+    }
+
+    /// The context a tree marks: the selected one, or the one chosen in the open dialog.
+    pub fn marked(&self, tree: TreeId) -> Option<ContextId> {
+        match (tree, self.dialog()) {
+            (TreeId::Side, _) => Some(self.selected),
+            (TreeId::Target, Some(Dialog::MoveContext { parent, .. })) => *parent,
+            (TreeId::Target, _) => None,
+        }
+    }
+
+    /// The text in the search field.
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    /// The notices.
+    pub fn notices(&self) -> &Notices<NoticeKey, Location> {
+        &self.notices
+    }
+
+    /// The zone times are shown and typed in.
+    pub fn zone(&self) -> &Zone {
+        &self.zone
+    }
+
+    /// Everything the state waits for. Whoever runs it starts these, cancels what isn't among them any more,
+    /// and hands what comes back to [`answer`](Self::answer).
+    pub fn waits_for(&self) -> Vec<Wait> {
+        let path = self.path.is_reading();
+        let path = path.then_some(Request::Path(self.selected));
+        let view = self.view.waits_for(self.selected);
+        let trees = [TreeId::Side, TreeId::Target].into_iter();
+        let pages = trees.filter_map(|id| Some((id, self.tree(id)?)));
+        let pages = pages.flat_map(|(tree, read)| {
+            read.waits_for()
+                .map(move |(parent, page)| Request::Children(tree, parent, page.clone()))
+        });
+        let reads = path.into_iter().chain(view).chain(pages);
+        let reads = reads.map(|request| Wait {
+            turn: self.asked_in,
+            request,
+        });
+        self.sends().into_iter().chain(reads).collect()
+    }
+
+    /// Asks for everything that is under way anew, since an answer already on its way may be older than what
+    /// has just happened.
+    fn ask_anew(&mut self) {
+        self.asked_in = self.next_turn();
+    }
+
+    fn next_turn(&mut self) -> u64 {
+        self.turns += 1;
+        self.turns
+    }
+}
+
+/// Commands.
+impl State {
+    /// Whether `command` can be run now, and why not. Every control and every way of giving a command asks
+    /// here.
+    ///
+    /// While a dialog or the drawer is open, what it covers is out of reach for a palette and a script too:
+    /// they get [`Refusal::Covered`], as the covered controls do. So the answer doesn't depend on who asks, and
+    /// nobody's half-filled dialog is closed or overtaken by a command that never mentions it. Whoever means to
+    /// leave it sends [`Command::Close`] first.
+    pub fn check(&self, command: &Command) -> Result<(), Refusal> {
+        if !self.reaches(command) {
+            return Err(Refusal::Covered);
+        }
+        match command {
+            Command::Open(_)
+            | Command::Reload
+            | Command::ToggleContexts
+            | Command::ToggleNotices
+            | Command::ShowHelp
+            | Command::EditSearch
+            | Command::LeaveSearch
+            | Command::Write(Field::Search, _) => Ok(()),
+            Command::Back => self.check_back(),
+            Command::Forward => self.check_forward(),
+            Command::ShowPage(number) => self.check_page(*number),
+            Command::ShowPageSize(_) => self.check_page_size(),
+            Command::Close => self.check_close(),
+            Command::Dismiss(key) => self.check_dismiss(key),
+            Command::Expand(tree, id) => self.check_expand(*tree, *id),
+            Command::Collapse(tree, id) => self.check_collapse(*tree, *id),
+            Command::ReadMore(tree, id) => self.check_read_more(*tree, *id),
+            Command::GoToRow(tree, key) => self.check_row(*tree, *key),
+            Command::Begin(Task::CreateContext) => self.check_begin_create(),
+            Command::Begin(Task::RenameContext | Task::MoveContext | Task::DeleteContext) => {
+                self.check_begin_on_context()
+            }
+            Command::Begin(Task::DeleteItem) => self.check_begin_delete_item(),
+            Command::Begin(Task::FilterSearch) => self.check_begin_filters(),
+            Command::Write(Field::Name | Field::Condition(_), _)
+            | Command::ChooseKind(_)
+            | Command::ChooseParent(_)
+            | Command::EditFilter(_) => self.check_edit(command),
+            Command::Change(change) => self.check_change(change),
+            Command::Undo => self.check_undo(),
+        }
+    }
+
+    /// Runs `command`, or says why not, and then nothing has changed. What has to be read or sent for it is
+    /// in [`waits_for`](Self::waits_for) afterwards.
+    pub fn run(&mut self, command: Command) -> Result<(), Refusal> {
+        self.check(&command)?;
+        self.apply(command)?;
+        self.keep_focus();
+        Ok(())
+    }
+
+    fn apply(&mut self, command: Command) -> Result<(), Refusal> {
+        match command {
+            Command::Open(location) => self.open(location),
+            Command::Back => self.go_back(),
+            Command::Forward => self.go_forward(),
+            Command::Reload => self.reload(),
+            Command::ShowPage(number) => self.show_page(number),
+            Command::ShowPageSize(size) => self.show_page_size(size),
+            Command::ToggleContexts => self.toggle_contexts(),
+            Command::ToggleNotices => self.toggle_notices(),
+            Command::Dismiss(key) => self.notices.clear(&key),
+            Command::ShowHelp => self.ask(Dialog::Help),
+            Command::Close => self.close(),
+            Command::EditSearch => {
+                self.overlay = None;
+                self.ask_focus(Focus::Header(InHeader::Search));
+            }
+            Command::LeaveSearch => self.ask_focus(Focus::View(InView::Top)),
+            Command::Expand(tree, id) => self.with_tree(tree, |tree| tree.open(id)),
+            Command::Collapse(tree, id) => self.with_tree(tree, |tree| tree.close(id)),
+            Command::ReadMore(tree, id) => self.with_tree(tree, |tree| tree.read_more(id)),
+            Command::GoToRow(tree, key) => self.go_to_row(tree, key),
+            Command::Begin(Task::CreateContext) => self.begin_create(),
+            Command::Begin(Task::RenameContext) => self.begin_rename()?,
+            Command::Begin(Task::MoveContext) => self.begin_move(),
+            Command::Begin(Task::DeleteContext) => self.begin_delete_context(),
+            Command::Begin(Task::DeleteItem) => self.begin_delete_item()?,
+            Command::Begin(Task::FilterSearch) => self.begin_filters()?,
+            Command::Write(Field::Search, text) => self.query = text,
+            Command::Write(Field::Name, text) => self.write_name(text),
+            Command::Write(Field::Condition(index), text) => self.write_condition(index, text),
+            Command::ChooseKind(kind) => self.choose_kind(kind),
+            Command::ChooseParent(parent) => self.choose_parent(parent),
+            Command::EditFilter(edit) => self.edit_filter(edit),
+            Command::Change(change) => self.change(change),
+            Command::Undo => self.take_back(),
+        }
+        Ok(())
+    }
+}
+
+/// What comes back.
+impl State {
+    /// Takes the answer to one of the [`waits_for`](Self::waits_for). One that nothing waits for any more
+    /// changes nothing. What became of a change comes back as a report.
+    pub fn answer(&mut self, wait: &Wait, answer: Answer) -> Option<Report> {
+        if !self.waits_for().contains(wait) {
+            return None;
+        }
+        let report = self.take(&wait.request, answer);
+        self.keep_focus();
+        report
+    }
+
+    fn take(&mut self, request: &Request, answer: Answer) -> Option<Report> {
+        match (request, answer) {
+            (Request::Path(_), Answer::Path(path)) => self.take_path(path),
+            (Request::Children(tree, parent, page), Answer::Children(children)) => {
+                self.take_children(*tree, *parent, page, children);
+            }
+            (Request::Covered(..), Answer::Covered(covered)) => self.take_covered(covered),
+            (Request::Item(_), Answer::Item(detail)) => self.take_item(*detail),
+            (Request::Names(..), Answer::Names(names)) => self.take_names(names),
+            (Request::Search(_), Answer::Search(found)) => self.take_found(found),
+            (Request::Change(..), Answer::Change(result)) => return self.take_result(result),
+            _ => {}
+        }
+        None
+    }
+
+    /// Answers what the state waits for with what `answer` makes of each request, and what it then waits for,
+    /// until nothing is left or `answer` gives nothing more. What it leaves stays under way, so a test or a
+    /// capture can show that too.
+    pub fn settle_with(&mut self, answer: impl Fn(&Request) -> Option<Answer>) -> Vec<Report> {
+        let mut reports = Vec::new();
+        loop {
+            let waits = self.waits_for().into_iter();
+            let answers = waits.filter_map(|wait| Some((answer(&wait.request)?, wait)));
+            let answers: Vec<(Answer, Wait)> = answers.collect();
+            let before = self.waits_for();
+            for (answer, wait) in answers {
+                reports.extend(self.answer(&wait, answer));
+            }
+            if self.waits_for() == before {
+                return reports;
+            }
+        }
+    }
+}

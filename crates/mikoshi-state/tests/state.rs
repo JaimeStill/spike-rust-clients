@@ -5,7 +5,7 @@ mod support;
 
 use std::num::{NonZeroU16, NonZeroU64};
 
-use mikoshi_domain::contexts::{Move, NewContext};
+use mikoshi_domain::contexts::{Contents, Move, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::IngestState;
 use mikoshi_domain::search::Conditions;
@@ -14,12 +14,13 @@ use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InPane, InView};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Request};
+use mikoshi_state::request::{Answer, Request, Trouble, Wait};
 use mikoshi_state::state::{Start, State};
+use mikoshi_state::tree::TreeId;
 use mikoshi_state::view::View;
 use support::{
     ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, ZULU, conditions,
-    context, gone, item, name, refusal, silence, terms,
+    context, gone, item, make, name, refusal, silence, terms,
 };
 
 fn at(number: u32) -> Location {
@@ -91,10 +92,7 @@ fn the_location_alone_sets_the_selection_and_the_signals_keep_the_last() {
     world.run(&mut state, Command::Open(Location::Signals));
     assert_eq!(state.selected(), context(PSYOPS));
     assert_eq!(state.search_prompt(), "Search share/psyops");
-    world.run(
-        &mut state,
-        Command::Expand(mikoshi_state::tree::TreeId::Side, context(PSYOPS)),
-    );
+    world.run(&mut state, Command::Expand(TreeId::Side, context(PSYOPS)));
     assert_eq!(state.selected(), context(PSYOPS));
     assert_eq!(world.open("/signals").selected(), ROOT);
 }
@@ -116,7 +114,7 @@ fn a_view_shows_what_it_has_while_it_reads_and_a_failed_read_can_be_tried_again(
     assert_eq!(state.run(page(3)), Err(Refusal::NotThere));
     let size = NonZeroU16::new(50).unwrap();
     assert_eq!(state.run(Command::ShowPageSize(size)), Ok(()));
-    state.settle_with(|request| Some(request.clone().failed(silence())));
+    state.settle_with(|request| Some(request.failed(silence())));
     assert_eq!(items(&state), None);
     let reload = Focus::View(InView::Reload);
     let reload = state.place(&reload).role.click().cloned().unwrap();
@@ -145,15 +143,14 @@ fn an_answer_to_what_is_no_longer_asked_changes_nothing() {
     ] {
         assert_eq!(state.run(Command::Open(place)), Ok(()));
         let asked = state.waits_for();
-        late.extend(asked.into_iter().map(|request| request.failed(gone())));
+        late.extend(asked);
     }
     let wanted = state.waits_for();
     let before = state.clone();
-    for answer in late {
-        let is_wanted = wanted.iter().any(|it| it.clone().failed(gone()) == answer);
-        if !is_wanted {
-            state.answer(answer.clone());
-            assert_eq!(state, before, "{answer:?}");
+    for late in late {
+        if !wanted.contains(&late) {
+            state.answer(&late, late.request.failed(gone()));
+            assert_eq!(state, before, "{late:?}");
         }
     }
     world.settle(&mut state);
@@ -172,12 +169,11 @@ fn a_late_search_never_replaces_the_newer_one() {
     };
     let first = ask(&mut state, "one");
     ask(&mut state, "two");
-    let late = |request: &Request| matches!(request, Request::Search(_));
-    let late = world.answer(first.iter().find(|it| late(it)).unwrap());
-    let late = late.unwrap();
+    let is_search = |wait: &Wait| matches!(wait.request, Request::Search(_));
+    let late = first.into_iter().find(is_search).unwrap();
     for _ in 0..2 {
         let before = state.clone();
-        state.answer(late.clone());
+        world.give(&mut state, &late);
         assert_eq!(state, before);
         world.settle(&mut state);
     }
@@ -200,7 +196,7 @@ fn an_analysis_links_to_what_it_came_from_by_name() {
         ..Start::default()
     });
     state.settle_with(|request| match request {
-        Request::Names(..) => Some(request.clone().failed(gone())),
+        Request::Names(..) => Some(request.failed(gone())),
         _ => world.answer(request),
     });
     assert_eq!(label(&state, 1), Some(item(PLAIN).to_string()));
@@ -333,14 +329,14 @@ fn a_refusal_shows_in_its_dialog_which_stays_open_with_what_was_filled_in() {
     let rename = state.dialog().unwrap().command(state.zone()).unwrap();
     assert_eq!(state.run(rename.clone()), Ok(()));
     let taken = refusal(409, "the name is taken");
-    let reports = state.settle_with(|request| Some(request.clone().failed(taken.clone())));
+    let reports = state.settle_with(|request| Some(request.failed(taken.clone())));
     assert_eq!(reports[0].to_string(), "the name is taken");
     assert_eq!(state.trouble().as_deref(), Some("the name is taken"));
     assert_eq!(state.dialog().unwrap().text(Field::Name), Some("tour"));
     assert!(state.notices().is_empty());
     assert_eq!(state.run(rename), Ok(()));
     assert_eq!(state.trouble(), None);
-    state.settle_with(|request| Some(request.clone().failed(silence())));
+    state.settle_with(|request| Some(request.failed(silence())));
     let trouble = state.trouble().unwrap();
     assert!(
         trouble.starts_with("No answer came, so it may have been done"),
@@ -376,12 +372,14 @@ fn a_delete_asks_with_the_count_and_is_sent_again_with_it() {
         (&second, state.trouble()),
         (&Command::Change(delete(SHARE, 2)), None)
     );
-    world.run(&mut state, create(PSYOPS, "late"));
-    assert_eq!(
-        state.dialog(),
-        None,
-        "opening the new context closes the dialog"
+    assert_eq!(state.run(create(PSYOPS, "late")), Err(Refusal::Covered));
+    let late = make(
+        context(50),
+        Some(context(PSYOPS)),
+        "late",
+        Contents::Explicit,
     );
+    world.contexts.borrow_mut().push(late);
     world.run(&mut state, second);
     assert_eq!(confirm(&state).0, "Delete it and its 3 descendants");
     let (_, third) = confirm(&state);
@@ -489,7 +487,7 @@ fn an_undo_that_is_refused_is_dropped_and_one_with_no_answer_is_kept() {
     world.run(&mut state, Command::Change(rename));
     for (error, after) in [(silence(), Ok(())), (gone(), Err(Refusal::NothingToUndo))] {
         assert_eq!(state.run(Command::Undo), Ok(()));
-        state.settle_with(|request| Some(request.clone().failed(error.clone())));
+        state.settle_with(|request| Some(request.failed(error.clone())));
         assert_eq!(state.check(&Command::Undo), after);
     }
     assert_eq!(state.notices().len(), 1);
@@ -511,7 +509,7 @@ fn a_closed_dialog_still_learns_of_its_change_and_moves_nobody() {
     send(&mut state);
     let opener = Focus::Pane(InPane::Begin(Task::CreateContext));
     assert_eq!(state.take_focus(), Some(opener));
-    state.settle_with(|request| Some(request.clone().failed(gone())));
+    state.settle_with(|request| Some(request.failed(gone())));
     let Command::Change(change) = create(SHARE, "alpha") else {
         unreachable!();
     };
@@ -530,7 +528,7 @@ fn a_notice_is_followed_and_dismissed() {
     let mut state = world.open("/");
     let change = delete(TOUR, 0);
     assert_eq!(state.run(Command::Change(change.clone())), Ok(()));
-    state.settle_with(|request| Some(request.clone().failed(refusal(403, "no"))));
+    state.settle_with(|request| Some(request.failed(refusal(403, "no"))));
     let bell = state.control(&Focus::Header(InHeader::Notices)).unwrap();
     assert_eq!(bell.label, "Notices, 1");
     assert_eq!(state.run(Command::ToggleNotices), Ok(()));
@@ -560,8 +558,9 @@ fn a_delete_with_no_dialog_opens_one_that_asks() {
     };
     assert_eq!((asked.to_string().as_str(), *descendants), ("share", 2));
     assert_eq!(state.run(Command::Close), Ok(()));
+    assert_eq!(state.run(Command::Change(deep)), Ok(()));
     assert_eq!(state.run(Command::ShowHelp), Ok(()));
-    world.run(&mut state, Command::Change(deep));
+    world.settle(&mut state);
     assert_eq!(state.dialog(), Some(&Dialog::Help));
     assert_eq!(state.notices().len(), 1);
 }
@@ -593,7 +592,7 @@ fn a_move_picks_its_target_in_a_tree_of_its_own() {
     world.run(&mut state, Command::Begin(Task::MoveContext));
     let confirm = |state: &State| state.dialog().unwrap().command(state.zone());
     assert!(matches!(confirm(&state), Err(Refusal::Unfinished(_))));
-    let target = mikoshi_state::tree::TreeId::Target;
+    let target = TreeId::Target;
     world.run(&mut state, Command::ReadMore(target, ROOT));
     assert_eq!(support::drawn(&state), side);
     world.run(&mut state, Command::ChooseParent(context(ZULU)));
@@ -650,7 +649,143 @@ fn an_answer_for_another_change_is_not_this_ones() {
     let world = World::new();
     let mut state = world.open("/");
     assert_eq!(state.run(create(TOUR, "a")), Ok(()));
-    let other = Answer::Change(delete(TOUR, 0), Err(gone()));
-    assert_eq!(state.answer(other), None);
+    let mut other = state.waits_for().remove(0);
+    other.request = Request::Change(delete(TOUR, 0), None);
+    assert_eq!(state.answer(&other, other.request.failed(gone())), None);
     assert!(state.sending().is_some());
+}
+
+#[test]
+fn a_command_given_under_a_dialog_is_refused_like_the_controls_it_covers() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE).to_string());
+    assert_eq!(state.run(Command::Begin(Task::RenameContext)), Ok(()));
+    let before = state.clone();
+    for command in [
+        Command::Open(at(TOUR)),
+        Command::Back,
+        Command::Reload,
+        Command::Undo,
+        Command::EditSearch,
+        Command::ToggleNotices,
+        Command::ToggleContexts,
+        Command::Write(Field::Search, "a".into()),
+        Command::Expand(TreeId::Side, context(SHARE)),
+        create(TOUR, "a"),
+    ] {
+        assert_eq!(state.run(command), Err(Refusal::Covered));
+        assert_eq!(state, before);
+    }
+    let own = state.dialog().unwrap().command(state.zone()).unwrap();
+    assert_eq!(state.check(&own), Ok(()));
+    assert_eq!(state.run(Command::Close), Ok(()));
+    assert_eq!(state.check(&Command::Open(at(TOUR))), Ok(()));
+}
+
+#[test]
+fn nothing_opens_under_the_drawer() {
+    let mut state = World::new().open_as(Start {
+        is_wide: false,
+        ..Start::default()
+    });
+    assert_eq!(state.run(Command::ToggleContexts), Ok(()));
+    for command in [
+        Command::ToggleNotices,
+        Command::ShowHelp,
+        Command::EditSearch,
+        Command::Open(Location::Signals),
+    ] {
+        assert_eq!(state.run(command), Err(Refusal::Covered));
+    }
+    let signals = Focus::Header(InHeader::Signals);
+    let offered = state.control(&signals).unwrap().role;
+    assert_eq!(offered.click(), Some(&Err(Refusal::Covered)));
+    assert_eq!(state.run(Command::Begin(Task::CreateContext)), Ok(()));
+}
+
+#[test]
+fn a_read_sent_before_a_change_does_not_answer_after_it() {
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS).to_string());
+    assert_eq!(state.run(Command::Reload), Ok(()));
+    let early = state.waits_for();
+    let stale: Vec<_> = early.iter().map(|it| world.answer(&it.request)).collect();
+    let rename = Change::RenameContext(context(PSYOPS), name("new"));
+    assert_eq!(state.run(Command::Change(rename)), Ok(()));
+    assert_eq!(state.waits_for()[1..], early, "sending disturbs no read");
+    let change = state.waits_for().remove(0);
+    world.give(&mut state, &change);
+    for (wait, answer) in early.iter().zip(stale) {
+        state.answer(wait, answer.unwrap());
+    }
+    assert_eq!(state.waits_for().len(), early.len());
+    world.settle(&mut state);
+    assert_eq!(state.search_prompt(), "Search share/new");
+    assert!(support::drawn(&state).contains(&"    +new".to_owned()));
+}
+
+#[test]
+fn a_reload_is_not_answered_by_a_read_already_on_its_way() {
+    let world = World::new();
+    let mut state = State::default();
+    let early = state.waits_for();
+    assert_eq!(state.run(Command::Reload), Ok(()));
+    let before = state.clone();
+    for wait in &early {
+        world.give(&mut state, wait);
+    }
+    assert_eq!(state, before);
+    world.settle(&mut state);
+}
+
+#[test]
+fn a_change_whose_work_died_may_have_been_done_and_can_still_be_taken_back() {
+    let world = World::new();
+    let mut state = world.open("/");
+    let rename = Change::RenameContext(context(TOUR), name("new"));
+    world.run(&mut state, Command::Change(rename));
+    assert_eq!(state.run(Command::Undo), Ok(()));
+    let died = |request: &Request| match request {
+        Request::Change(..) => Some(request.died()),
+        _ => world.answer(request),
+    };
+    let reports = state.settle_with(died);
+    let told = "The work for it ended early, so it may have been done.";
+    assert_eq!(reports[0].to_string(), told);
+    let notices: Vec<&str> = state.notices().iter().map(|(_, it)| &*it.text).collect();
+    assert_eq!(notices, [told]);
+    assert_eq!(state.check(&Command::Undo), Ok(()));
+    let read = Request::Path(ROOT).died();
+    let Answer::Path(Err(error)) = read else {
+        panic!("{read:?}");
+    };
+    assert_eq!(
+        error.to_string(),
+        "network error: the work ended before its answer"
+    );
+}
+
+#[test]
+fn an_undo_is_kept_only_while_it_may_still_be_done() {
+    let theirs = make(context(TOUR), Some(ROOT), "theirs", Contents::Explicit);
+    for (trouble, is_kept) in [
+        (Trouble::NotSent(silence()), true),
+        (Trouble::Unsure(refusal(503, "busy")), true),
+        (Trouble::Failed(refusal(503, "busy")), true),
+        (Trouble::Failed(refusal(409, "taken")), false),
+        (Trouble::Changed { now: theirs }, false),
+    ] {
+        let world = World::new();
+        let mut state = world.open("/");
+        let rename = Change::RenameContext(context(TOUR), name("new"));
+        world.run(&mut state, Command::Change(rename));
+        assert_eq!(state.run(Command::Undo), Ok(()));
+        let wait = state.waits_for().remove(0);
+        let Request::Change(_, Some(left)) = &wait.request else {
+            panic!("{wait:?}");
+        };
+        assert_eq!(left.name(), &name("new"));
+        state.answer(&wait, Answer::Change(Err(trouble.clone())));
+        assert_eq!(state.check(&Command::Undo).is_ok(), is_kept, "{trouble:?}");
+    }
 }

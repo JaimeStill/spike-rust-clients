@@ -7,8 +7,9 @@ use mikoshi_domain::contexts::Contexts;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_fixture::server::runtime;
-use mikoshi_state::app::{App, Options};
+use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
+use mikoshi_state::service::Options;
 use mikoshi_state::state::Start;
 use native_sdk::client::{Access, Client};
 

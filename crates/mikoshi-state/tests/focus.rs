@@ -7,7 +7,7 @@ use mikoshi_state::command::{Change, Command, Field, FilterEdit, Kind, Refusal, 
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::kit::router::{Key, Modifiers, Press, Role, route};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::Answer;
+use mikoshi_state::request::{Answer, Wait};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use support::states::{Dice, at, run, states};
@@ -61,6 +61,32 @@ fn enter(state: &State, focus: &Focus) -> Option<Result<Command, Refusal>> {
     press(state, focus, &Press::from(Key::Enter))
 }
 
+/// Every command a control offers, however it is used.
+fn offered(role: Role<Result<Command, Refusal>>) -> Vec<Result<Command, Refusal>> {
+    match role {
+        Role::Choice { options, .. } => options.into_iter().map(|(_, offer)| offer).collect(),
+        Role::Row {
+            activate,
+            moves,
+            acts,
+        } => {
+            let keyed = moves.into_iter().chain(acts).map(|(_, offer)| offer);
+            keyed.chain(activate).collect()
+        }
+        Role::Field { submit } => vec![submit],
+        role => role.click().cloned().into_iter().collect(),
+    }
+}
+
+/// Whether what is open on top covers a control, as a person sees it.
+fn is_covered(state: &State, focus: &Focus) -> bool {
+    if state.dialog().is_some() {
+        return !matches!(focus, Focus::Dialog(_));
+    }
+    let has_open_drawer = state.has_drawer() && state.shows_contexts();
+    has_open_drawer && !matches!(focus, Focus::Pane(_))
+}
+
 /// The controls that may send a change, which is every one a person means to.
 fn may_change(focus: &Focus) -> bool {
     use InDialog::{Confirm, Filter, Name};
@@ -78,8 +104,7 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
         assert!(!controls.is_empty(), "{kind}");
         for focus in controls.iter().chain([&Focus::Elsewhere]) {
             let role = state.place(focus).role;
-            let in_dialog = matches!(focus, Focus::Dialog(_));
-            let is_covered = state.dialog().is_some() && !in_dialog;
+            let is_covered = is_covered(&state, focus);
             for pressed in presses() {
                 let told = || format!("{kind}: {focus:?} {pressed:?}");
                 tried += 1;
@@ -106,16 +131,6 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
                         told()
                     );
                 }
-                if state.dialog().is_some() && !is_covered {
-                    let leaves = matches!(
-                        command,
-                        Command::ToggleContexts
-                            | Command::ToggleNotices
-                            | Command::ShowHelp
-                            | Command::EditSearch
-                    );
-                    assert!(!leaves, "{}", told());
-                }
                 if let Key::Char(_) = pressed.key {
                     let takes = matches!(role, Role::Field { .. } | Role::Choice { .. });
                     assert!(!takes, "{}", told());
@@ -129,6 +144,37 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
     }
     println!("{tried} presses");
     assert!(tried > 500_000, "{tried}");
+}
+
+#[test]
+fn what_is_covered_offers_nothing_and_never_keeps_the_focus() {
+    let mut covered = 0;
+    for (kind, state) in states() {
+        for focus in state.controls() {
+            let role = state.control(&focus).unwrap().role;
+            assert_eq!(state.place(&focus).role, role, "{kind}: {focus:?}");
+            let is_covered = is_covered(&state, &focus);
+            for offer in offered(role.clone()) {
+                let is_refused = offer == Err(Refusal::Covered);
+                assert_eq!(is_refused, is_covered, "{kind}: {focus:?} {offer:?}");
+            }
+            if let Role::Choice { options, .. } = &role {
+                for (index, (_, offer)) in options.iter().enumerate() {
+                    assert_eq!(role.pick(index), Some(offer));
+                }
+            }
+            let mut state = state.clone();
+            state.take_focus();
+            state.focus_is(focus.clone());
+            assert_eq!(state.focus() == &focus, !is_covered, "{kind}: {focus:?}");
+            assert!(
+                !self::is_covered(&state, state.focus()),
+                "{kind}: {focus:?}"
+            );
+            covered += usize::from(is_covered);
+        }
+    }
+    assert!(covered > 100, "{covered}");
 }
 
 #[test]
@@ -322,20 +368,7 @@ fn offers(state: &State) -> Vec<Command> {
         Command::EditFilter(FilterEdit::Remove(0)),
     ];
     for focus in state.controls() {
-        let roles = match state.place(&focus).role {
-            Role::Choice { options, .. } => options.into_iter().map(|(_, offer)| offer).collect(),
-            Role::Row {
-                activate,
-                moves,
-                acts,
-            } => {
-                let keyed = moves.into_iter().chain(acts).map(|(_, offer)| offer);
-                keyed.chain(activate).collect()
-            }
-            Role::Field { submit } => vec![submit],
-            role => role.click().cloned().into_iter().collect::<Vec<_>>(),
-        };
-        offers.extend(roles.into_iter().flatten());
+        offers.extend(offered(state.place(&focus).role).into_iter().flatten());
     }
     offers
 }
@@ -346,10 +379,10 @@ fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
         let mut dice = Dice(seed * 0x9e37_79b9);
         let world = World::new();
         let mut state = State::default();
-        let mut late: Vec<Answer> = Vec::new();
+        let mut late: Vec<(Wait, Answer)> = Vec::new();
         for step in 0..80 {
             let told = format!("seed {seed}, step {step}");
-            match dice.roll(5) {
+            match dice.roll(6) {
                 0 | 1 => {
                     let offers = offers(&state);
                     let command = offers[dice.roll(offers.len())].clone();
@@ -363,21 +396,30 @@ fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
                 2 => {
                     let waits = state.waits_for();
                     if !waits.is_empty() {
-                        let request = &waits[dice.roll(waits.len())];
-                        let answer = match dice.roll(6) {
-                            0 => request.clone().failed(gone()),
-                            1 => request.clone().failed(silence()),
-                            _ => world.answer(request).unwrap(),
+                        let wait = waits[dice.roll(waits.len())].clone();
+                        let answer = match dice.roll(7) {
+                            0 => wait.request.failed(gone()),
+                            1 => wait.request.failed(silence()),
+                            2 => wait.request.died(),
+                            _ => world.answer(&wait.request).unwrap(),
                         };
-                        late.push(answer.clone());
-                        state.answer(answer);
+                        late.push((wait.clone(), answer.clone()));
+                        state.answer(&wait, answer);
                     }
                 }
                 3 => state.set_wide(dice.roll(2) == 0),
+                4 => {
+                    state.take_focus();
+                    let controls = state.controls();
+                    state.focus_is(controls[dice.roll(controls.len())].clone());
+                }
                 _ if late.is_empty() => {}
                 _ => {
-                    let answer = late[dice.roll(late.len())].clone();
-                    state.answer(answer);
+                    let (wait, answer) = late[dice.roll(late.len())].clone();
+                    let before = state.clone();
+                    let is_awaited = state.waits_for().contains(&wait);
+                    state.answer(&wait, answer);
+                    assert!(is_awaited || state == before, "{told}: {wait:?} was late");
                 }
             }
             let waits = state.waits_for();
@@ -387,6 +429,12 @@ fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
                     "{told}: {request:?} twice"
                 );
             }
+            let tree = state.tree(TreeId::Side).unwrap();
+            let rows = tree.rows().map(|row| tree.index(row.key));
+            assert!(
+                rows.eq((0..tree.count()).map(Some)),
+                "{told}: the layout is old"
+            );
             let location = state.location();
             assert_eq!(Location::read(&location.to_string()), location, "{told}");
             if let Some(context) = location.context() {
@@ -394,6 +442,13 @@ fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
             }
             let control = state.control(state.focus());
             assert!(control.is_some(), "{told}: {:?}", state.focus());
+            let focus = state.focus();
+            assert!(!is_covered(&state, focus), "{told}: {focus:?} is covered");
+            let has_drawer = state.has_drawer() && state.shows_contexts();
+            assert!(
+                !(has_drawer && state.shows_notices()),
+                "{told}: two are open"
+            );
             let place = state.place(state.focus());
             assert!(
                 place.hears_shortcuts || place.leave.is_some(),

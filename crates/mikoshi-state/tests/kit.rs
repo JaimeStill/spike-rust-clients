@@ -192,6 +192,31 @@ fn a_click_and_enter_send_the_same_command() {
 }
 
 #[test]
+fn a_choice_is_made_by_picking_one_of_its_options() {
+    for (role, _) in roles() {
+        let is_choice = matches!(role, Role::Choice { .. });
+        assert_eq!(role.pick(1).copied(), is_choice.then_some("two"));
+        assert_eq!(role.pick(3), None);
+    }
+}
+
+#[test]
+fn a_changed_role_keeps_every_way_of_using_it() {
+    for (role, means) in roles() {
+        let place = Place {
+            role: role.map(str::len),
+            leave: None,
+            hears_shortcuts: false,
+        };
+        for key in KEYS {
+            let own = means.iter().find(|(known, _)| *known == key);
+            let expected = own.map(|(_, command)| command.len());
+            assert_eq!(route(&Press::from(key), &place, &[]), expected);
+        }
+    }
+}
+
+#[test]
 fn back_and_forward_retrace_the_way_until_a_new_one_is_taken() {
     let mut history = History::default();
     assert_eq!(history.back('a'), None);
@@ -247,7 +272,8 @@ fn sent(answers: &[Result<u8, Word>], pauses: usize) -> (Result<u8, Word>, usize
         &pauses,
         |error| *error == "lost",
         |error| (*error == "gone").then_some(0),
-        || {
+        |is_again| {
+            assert_eq!(is_again, count.get() > 0);
             let answer = answers[count.get()];
             count.set(count.get() + 1);
             async move { answer }

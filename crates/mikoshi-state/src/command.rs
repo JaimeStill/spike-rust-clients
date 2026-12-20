@@ -167,7 +167,7 @@ pub enum NoticeKey {
 pub enum Refusal {
     /// There is nothing behind, or ahead, to go to.
     NowhereToGo,
-    /// A dialog is open, and it comes first.
+    /// A dialog or the drawer is open over what this acts on, and comes first.
     Covered,
     /// What the command acts on isn't there, or not any more.
     NotThere,
@@ -191,7 +191,7 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::NowhereToGo => "There is nowhere to go.",
-            Self::Covered => "Close the open dialog first.",
+            Self::Covered => "Close what is open on top first.",
             Self::NotThere => "That isn't there.",
             Self::NotRead => "The context is still being read.",
             Self::HoldsNone => "A query context holds no other contexts.",

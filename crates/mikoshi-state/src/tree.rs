@@ -36,6 +36,19 @@ pub struct Tree {
     branches: HashMap<ContextId, Branch>,
     current: RowKey,
     goal: Vec<ContextId>,
+    layout: Vec<Place>,
+    places: HashMap<RowKey, usize>,
+}
+
+/// Where a row is. The tree lays its rows out once for each change, so that a frame asks for the ones in
+/// sight and pays for no others.
+#[derive(Debug, Clone, PartialEq)]
+struct Place {
+    key: RowKey,
+    level: usize,
+    position: usize,
+    siblings: usize,
+    above: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -144,75 +157,102 @@ impl Tree {
             branches: HashMap::from([(ContextId::ROOT, root)]),
             current: RowKey::Context(ContextId::ROOT),
             goal: Vec::new(),
+            layout: Vec::new(),
+            places: HashMap::new(),
         };
         tree.open(ContextId::ROOT);
         tree
     }
 
     /// The rows that show, in order.
-    pub fn rows(&self) -> Vec<Row<'_>> {
-        let mut rows = Vec::new();
-        let mut waiting: Vec<Row<'_>> = self
-            .context_row(ContextId::ROOT, 1, 1, 1)
-            .into_iter()
-            .collect();
-        while let Some(row) = waiting.pop() {
-            if let RowKey::Context(id) = row.key
+    pub fn rows(&self) -> impl DoubleEndedIterator<Item = Row<'_>> {
+        self.layout.iter().filter_map(|place| self.at(place))
+    }
+
+    /// How many rows show.
+    pub fn count(&self) -> usize {
+        self.layout.len()
+    }
+
+    /// The row at `index`, if there are that many.
+    pub fn row(&self, index: usize) -> Option<Row<'_>> {
+        self.layout.get(index).and_then(|place| self.at(place))
+    }
+
+    /// Which row `key` is, if it shows.
+    pub fn index(&self, key: RowKey) -> Option<usize> {
+        self.places.get(&key).copied()
+    }
+
+    /// The row a row is in: its parent.
+    pub(crate) fn above_row(&self, index: usize) -> Option<RowKey> {
+        let above = self.layout.get(index)?.above?;
+        self.layout.get(above).map(|place| place.key)
+    }
+
+    fn at(&self, place: &Place) -> Option<Row<'_>> {
+        let shows = match place.key {
+            RowKey::Context(id) => {
+                let branch = self.branches.get(&id)?;
+                Shows::Context {
+                    name: &branch.name,
+                    contents: &branch.contents,
+                    is_open: branch.can_open().then_some(branch.is_open),
+                }
+            }
+            RowKey::More(id) => Shows::More(&self.branches.get(&id)?.rest),
+            RowKey::Unreadable(id, index) => match self.branches.get(&id)?.children.get(index)? {
+                Child::Unreadable(unreadable) => Shows::Unreadable(unreadable),
+                Child::Context(_) => return None,
+            },
+        };
+        Some(Row {
+            key: place.key,
+            shows,
+            level: place.level,
+            position: place.position,
+            siblings: place.siblings,
+        })
+    }
+
+    fn lay_out(&mut self) {
+        let mut layout: Vec<Place> = Vec::with_capacity(self.layout.len());
+        let mut waiting = vec![Place {
+            key: RowKey::Context(ContextId::ROOT),
+            level: 1,
+            position: 1,
+            siblings: 1,
+            above: None,
+        }];
+        while let Some(place) = waiting.pop() {
+            if let RowKey::Context(id) = place.key
                 && let Some(branch) = self.branches.get(&id)
                 && branch.is_open
                 && branch.can_open()
             {
-                let mut below = self.below(id, branch, row.level + 1);
-                below.reverse();
-                waiting.extend(below);
+                let has_more = branch.rest != Rest::End;
+                let siblings = branch.children.len() + usize::from(has_more);
+                let children = branch.children.iter().enumerate();
+                let keys = children.map(|(index, child)| match child {
+                    Child::Context(child) => RowKey::Context(*child),
+                    Child::Unreadable(_) => RowKey::Unreadable(id, index),
+                });
+                let keys = keys.chain(has_more.then_some(RowKey::More(id)));
+                let from = waiting.len();
+                waiting.extend(keys.enumerate().map(|(index, key)| Place {
+                    key,
+                    level: place.level + 1,
+                    position: index + 1,
+                    siblings,
+                    above: Some(layout.len()),
+                }));
+                waiting[from..].reverse();
             }
-            rows.push(row);
+            layout.push(place);
         }
-        rows
-    }
-
-    fn below<'a>(&'a self, id: ContextId, branch: &'a Branch, level: usize) -> Vec<Row<'a>> {
-        let siblings = branch.children.len() + usize::from(branch.rest != Rest::End);
-        let children = branch.children.iter().enumerate();
-        let children = children.filter_map(|(index, child)| match child {
-            Child::Context(child) => self.context_row(*child, level, index + 1, siblings),
-            Child::Unreadable(unreadable) => Some(Row {
-                key: RowKey::Unreadable(id, index),
-                shows: Shows::Unreadable(unreadable),
-                level,
-                position: index + 1,
-                siblings,
-            }),
-        });
-        let more = (branch.rest != Rest::End).then_some(Row {
-            key: RowKey::More(id),
-            shows: Shows::More(&branch.rest),
-            level,
-            position: siblings,
-            siblings,
-        });
-        children.chain(more).collect()
-    }
-
-    fn context_row(
-        &self,
-        id: ContextId,
-        level: usize,
-        position: usize,
-        siblings: usize,
-    ) -> Option<Row<'_>> {
-        let branch = self.branches.get(&id)?;
-        Some(Row {
-            key: RowKey::Context(id),
-            shows: Shows::Context {
-                name: &branch.name,
-                contents: &branch.contents,
-                is_open: branch.can_open().then_some(branch.is_open),
-            },
-            level,
-            position,
-            siblings,
-        })
+        let places = layout.iter().enumerate();
+        self.places = places.map(|(index, place)| (place.key, index)).collect();
+        self.layout = layout;
     }
 
     /// The one row in the Tab order: the last a person went to, or the nearest open one above it once it no
@@ -239,27 +279,7 @@ impl Tree {
 
     /// Whether a row shows: it is there, and everything above it is open.
     pub fn shows(&self, key: RowKey) -> bool {
-        let above = match key {
-            RowKey::Context(ContextId::ROOT) => return true,
-            RowKey::Context(id) => self.parent(id).filter(|parent| {
-                let parent = self.branches.get(parent);
-                parent.is_some_and(|parent| parent.holds(id))
-            }),
-            RowKey::More(id) => self
-                .branches
-                .get(&id)
-                .filter(|branch| branch.rest != Rest::End)
-                .map(|_| id),
-            RowKey::Unreadable(id, index) => self
-                .branches
-                .get(&id)
-                .filter(|branch| matches!(branch.children.get(index), Some(Child::Unreadable(_))))
-                .map(|_| id),
-        };
-        above.is_some_and(|above| {
-            let is_open = |id: &ContextId| self.branches.get(id).is_some_and(|it| it.is_open);
-            is_open(&above) && self.above(above).all(|id| is_open(&id))
-        })
+        self.places.contains_key(&key)
     }
 
     fn above(&self, id: ContextId) -> impl Iterator<Item = ContextId> {
@@ -320,6 +340,11 @@ impl Tree {
     }
 
     pub(crate) fn open(&mut self, id: ContextId) {
+        self.open_branch(id);
+        self.lay_out();
+    }
+
+    fn open_branch(&mut self, id: ContextId) {
         if let Some(branch) = self.branches.get_mut(&id)
             && branch.can_open()
         {
@@ -335,6 +360,7 @@ impl Tree {
         if let Some(branch) = self.branches.get_mut(&id) {
             branch.is_open = false;
         }
+        self.lay_out();
     }
 
     pub(crate) fn read_more(&mut self, id: ContextId) {
@@ -354,18 +380,20 @@ impl Tree {
             }
         }
         self.drop_unheld();
+        self.lay_out();
     }
 
     /// Opens the tree down to where `path` ends, reading further pages until each context on the way shows.
     pub(crate) fn reveal(&mut self, path: &Path) {
         self.goal = path.contexts().iter().map(Context::id).collect();
         self.advance();
+        self.lay_out();
     }
 
     fn advance(&mut self) {
         for pair in self.goal.clone().windows(2) {
             let [above, below] = pair else { return };
-            self.open(*above);
+            self.open_branch(*above);
             let Some(branch) = self.branches.get_mut(above) else {
                 break;
             };
@@ -391,6 +419,17 @@ impl Tree {
     /// Takes a page of `parent`'s children, when that page is the one being read. Returns the row that took
     /// the place of a "more" row the person was on.
     pub(crate) fn answer(
+        &mut self,
+        parent: ContextId,
+        page: &PageRequest,
+        answer: Result<Page<Entry<Context, ContextId>>, Error>,
+    ) -> Option<RowKey> {
+        let went_to = self.take(parent, page, answer);
+        self.lay_out();
+        went_to
+    }
+
+    fn take(
         &mut self,
         parent: ContextId,
         page: &PageRequest,
@@ -441,6 +480,7 @@ impl Tree {
             Ok(context) if self.fits(&context, parent) => {
                 let id = context.id();
                 let name = context.name().to_string();
+                self.detach(id);
                 match self.branches.get_mut(&id) {
                     Some(known) => {
                         known.parent = Some(parent);
@@ -452,7 +492,6 @@ impl Tree {
                         self.branches.insert(id, branch);
                     }
                 }
-                self.detach(id);
                 Child::Context(id)
             }
             Ok(context) => Child::Unreadable(Unreadable {
@@ -473,9 +512,12 @@ impl Tree {
             && self.above(parent).all(|above| above != id)
     }
 
+    /// Takes a context out of the one that holds it, which is the parent it has here.
     fn detach(&mut self, id: ContextId) {
-        for branch in self.branches.values_mut() {
-            branch.children.retain(|child| *child != Child::Context(id));
+        if let Some(parent) = self.parent(id)
+            && let Some(parent) = self.branches.get_mut(&parent)
+        {
+            parent.children.retain(|child| *child != Child::Context(id));
         }
     }
 
@@ -529,6 +571,7 @@ impl Tree {
             }
         }
         self.drop_unheld();
+        self.lay_out();
     }
 
     /// Takes a context out, with everything below it.
@@ -540,5 +583,6 @@ impl Tree {
         }
         self.detach(id);
         self.drop_unheld();
+        self.lay_out();
     }
 }

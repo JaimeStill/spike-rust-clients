@@ -4,6 +4,7 @@
 //! which one has the focus. A click and a key both go through [`State::place`], so they can't differ.
 
 use std::num::{NonZeroU16, NonZeroU64};
+use std::ops::Range;
 
 use mikoshi_domain::contexts::Contents;
 use mikoshi_domain::digest::Sha256;
@@ -16,7 +17,7 @@ use crate::filter::FilterDraft;
 use crate::kit::router::{Key, Place, Role, Shortcut};
 use crate::location::{Location, Terms};
 use crate::state::State;
-use crate::tree::{Rest, Row, RowKey, Shows, TreeId};
+use crate::tree::{Rest, Row, RowKey, Shows, Tree, TreeId};
 use crate::view::{ItemView, SearchView, View};
 
 /// A command that can be run now, or why there is none.
@@ -162,8 +163,20 @@ pub struct Control {
 }
 
 impl State {
-    /// The control `focus` names, or `None` when there is none now.
+    /// The control `focus` names, or `None` when there is none now. Under an open dialog or drawer every
+    /// command it has is [refused](Refusal::Covered).
     pub fn control(&self, focus: &Focus) -> Option<Control> {
+        let control = self.uncovered(focus)?;
+        if !self.covers(focus) {
+            return Some(control);
+        }
+        Some(Control {
+            role: control.role.map(|_| Err(Refusal::Covered)),
+            ..control
+        })
+    }
+
+    fn uncovered(&self, focus: &Focus) -> Option<Control> {
         match focus {
             Focus::Elsewhere => None,
             Focus::Header(control) => Some(self.header_control(*control)),
@@ -198,35 +211,46 @@ impl State {
             .into_iter()
             .chain(notices.map(Focus::Notices))
             .chain(pane.map(Focus::Pane))
-            .chain(self.row_controls(TreeId::Side))
+            .chain(self.row_focuses(TreeId::Side))
             .chain(self.view_controls().into_iter().map(Focus::View))
             .chain(self.dialog_controls())
             .filter(|focus| self.control(focus).is_some())
             .collect()
     }
 
-    /// What keys and clicks do at `focus`. Under an open dialog or drawer, nothing but Escape does anything.
+    /// What keys and clicks do at `focus`: what its [`control`](Self::control) does, and what leaves it. Under
+    /// an open dialog or drawer, Escape still closes that.
     pub fn place(&self, focus: &Focus) -> Place<Offer> {
-        let has_dialog = self.dialog().is_some();
-        let has_modal_drawer = self.has_drawer() && self.shows_contexts();
-        let is_modal = has_dialog || has_modal_drawer;
-        let is_covered = match focus {
-            Focus::Dialog(_) => false,
-            Focus::Pane(_) => has_dialog,
-            _ => is_modal,
-        };
-        let control = self.control(focus).filter(|_| !is_covered);
-        let closes = is_modal || self.shows_notices();
+        let has_modal = self.has_modal();
         let is_search = *focus == Focus::Header(InHeader::Search);
         Place {
-            role: control.map_or(Role::Inert, |control| control.role),
-            leave: if closes {
+            role: self
+                .control(focus)
+                .map_or(Role::Inert, |control| control.role),
+            leave: if has_modal || self.shows_notices() {
                 Some(Ok(Command::Close))
             } else {
                 is_search.then_some(Ok(Command::LeaveSearch))
             },
-            hears_shortcuts: !is_modal,
+            hears_shortcuts: !has_modal,
         }
+    }
+
+    /// The rows of a tree from `range`, each with its control, for a UI that draws those in sight alone.
+    /// It costs the same however many there are. [`Tree::count`] says that.
+    pub fn row_controls(&self, id: TreeId, range: Range<usize>) -> Vec<(Row<'_>, Control)> {
+        let Some(tree) = self.tree(id) else {
+            return Vec::new();
+        };
+        let is_covered = self.covers(&Focus::row(id, RowKey::Context(ContextId::ROOT)));
+        let rows = range.map_while(|index| {
+            let mut control = self.row_control(id, tree, index)?;
+            if is_covered {
+                control.role = control.role.map(|_| Err(Refusal::Covered));
+            }
+            Some((tree.row(index)?, control))
+        });
+        rows.collect()
     }
 
     /// The page's shortcuts, with what each does, which the help lists. The later slices add theirs.
@@ -326,35 +350,34 @@ impl State {
                 };
                 self.button(label, Command::Begin(task))
             }
-            InPane::Row(key) => self.row_control(TreeId::Side, key)?,
+            InPane::Row(key) => self.keyed_row(TreeId::Side, key)?,
         })
     }
 
-    fn row_controls(&self, tree: TreeId) -> Vec<Focus> {
+    fn row_focuses(&self, tree: TreeId) -> Vec<Focus> {
         let rows = self.tree(tree).map(|tree| tree.rows());
         let rows = rows.into_iter().flatten();
         rows.map(|row| Focus::row(tree, row.key)).collect()
     }
 
-    fn row_control(&self, id: TreeId, key: RowKey) -> Option<Control> {
+    fn keyed_row(&self, id: TreeId, key: RowKey) -> Option<Control> {
         let tree = self.tree(id)?;
-        let rows = tree.rows();
-        let index = rows.iter().position(|row| row.key == key)?;
-        let row = &rows[index];
-        let go = |to: Option<&Row<'_>>| to.map(|to| self.offer(Command::GoToRow(id, to.key)));
+        self.row_control(id, tree, tree.index(key)?)
+    }
+
+    fn row_control(&self, id: TreeId, tree: &Tree, index: usize) -> Option<Control> {
+        let row = tree.row(index)?;
+        let go = |to: RowKey| self.offer(Command::GoToRow(id, to));
+        let key_at = |index: usize| tree.row(index).map(|row| row.key);
         let moves = [
-            (
-                Key::Up,
-                go(index.checked_sub(1).and_then(|at| rows.get(at))),
-            ),
-            (Key::Down, go(rows.get(index + 1))),
-            (Key::Home, go(rows.first())),
-            (Key::End, go(rows.last())),
+            (Key::Up, index.checked_sub(1)),
+            (Key::Down, Some(index + 1)),
+            (Key::Home, Some(0)),
+            (Key::End, tree.count().checked_sub(1)),
         ];
-        let mut moves: Vec<(Key, Offer)> = moves
-            .into_iter()
-            .filter_map(|(key, to)| Some((key, to?)))
-            .collect();
+        let moves = moves.into_iter();
+        let moves = moves.filter_map(|(key, to)| Some((key, go(key_at(to?)?))));
+        let mut moves: Vec<(Key, Offer)> = moves.collect();
         let mut acts = Vec::new();
         let is_open = match row.shows {
             Shows::Context { is_open, .. } => is_open,
@@ -362,8 +385,8 @@ impl State {
         };
         match (is_open, row.key) {
             (Some(true), RowKey::Context(context)) => {
-                let child = rows.get(index + 1).filter(|below| below.level > row.level);
-                moves.extend(go(child).map(|to| (Key::Right, to)));
+                let child = tree.row(index + 1).filter(|below| below.level > row.level);
+                moves.extend(child.map(|child| (Key::Right, go(child.key))));
                 let collapse = Command::Collapse(id, context);
                 acts.push((Key::Left, self.offer(collapse)));
             }
@@ -373,8 +396,7 @@ impl State {
             _ => {}
         }
         if is_open != Some(true) {
-            let parent = rows[..index].iter().rfind(|above| above.level < row.level);
-            moves.extend(go(parent).map(|to| (Key::Left, to)));
+            moves.extend(tree.above_row(index).map(|above| (Key::Left, go(above))));
         }
         let activate = match row.key {
             RowKey::Context(context) => Some(self.offer(match id {
@@ -579,7 +601,7 @@ impl State {
             InDialog::Kind,
         ];
         let mut controls: Vec<Focus> = controls.drain(..).map(Focus::Dialog).collect();
-        controls.extend(self.row_controls(TreeId::Target));
+        controls.extend(self.row_focuses(TreeId::Target));
         let drafts = dialog.filter().map_or(&[][..], FilterDraft::drafts);
         let filter = drafts.iter().enumerate().flat_map(|(index, draft)| {
             let words = match draft.field().kind {
@@ -633,7 +655,7 @@ impl State {
                     },
                 }
             }
-            InDialog::Row(key) => self.row_control(TreeId::Target, key)?,
+            InDialog::Row(key) => self.keyed_row(TreeId::Target, key)?,
             InDialog::Filter(control) => self.filter_control(dialog, control)?,
             InDialog::Confirm => Control {
                 label: dialog.action()?,

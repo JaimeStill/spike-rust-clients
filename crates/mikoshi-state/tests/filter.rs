@@ -10,7 +10,7 @@ use mikoshi_state::command::{Change, Command, Field, FilterEdit, Kind, Refusal, 
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InFilter};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Request};
+use mikoshi_state::request::{Request, Wait};
 use mikoshi_state::state::{Start, State};
 use support::{SHARE, World, conditions, context, terms};
 
@@ -167,7 +167,7 @@ fn the_conditions_the_service_refused_are_marked_until_they_change() {
             detail: "no such kind".to_owned(),
         };
         match request {
-            Request::Search(_) | Request::Change(_) => Some(request.clone().failed(error)),
+            Request::Search(_) | Request::Change(..) => Some(request.failed(error)),
             _ => world.answer(request),
         }
     };
@@ -214,14 +214,18 @@ fn the_conditions_the_service_refused_are_marked_until_they_change() {
         panic!("{:?}", state.dialog());
     };
     assert_eq!(name, "q");
-    let late = Request::Change(Change::CreateContext(
-        mikoshi_domain::contexts::NewContext {
+    let late = Request::Change(
+        Change::CreateContext(mikoshi_domain::contexts::NewContext {
             parent: context(SHARE),
             name: support::name("late"),
             filter: None,
-        },
-    ));
-    let late = late.failed(support::silence());
-    assert!(matches!(late, Answer::Change(..)));
-    assert_eq!(state.answer(late), None);
+        }),
+        None,
+    );
+    let late = Wait {
+        turn: 0,
+        request: late,
+    };
+    let answer = late.request.failed(support::silence());
+    assert_eq!(state.answer(&late, answer), None);
 }

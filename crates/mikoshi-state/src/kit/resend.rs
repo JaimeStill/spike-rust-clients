@@ -9,20 +9,22 @@ use native_sdk::runtime::pause;
 ///
 /// `is_unanswered` says of an error that no answer came. An answer that refuses is final, with one exception:
 /// after a send that got no answer, `was_done` may read in the next refusal that the first one did it.
+///
+/// `send` is told whether it sends again, so that it can first look whether it still should.
 pub async fn resend<T, E, F: Future<Output = Result<T, E>>>(
     pauses: &[Duration],
     is_unanswered: impl Fn(&E) -> bool,
     was_done: impl Fn(&E) -> Option<T>,
-    mut send: impl FnMut() -> F,
+    mut send: impl FnMut(bool) -> F,
 ) -> Result<T, E> {
-    let mut answer = send().await;
+    let mut answer = send(false).await;
     for &length in pauses {
         match &answer {
             Err(error) if is_unanswered(error) => {}
             _ => return answer,
         }
         pause(length).await;
-        answer = match send().await {
+        answer = match send(true).await {
             Err(error) if !is_unanswered(&error) => match was_done(&error) {
                 Some(done) => Ok(done),
                 None => Err(error),

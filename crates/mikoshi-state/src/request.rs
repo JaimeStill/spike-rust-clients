@@ -15,6 +15,17 @@ use native_sdk::page::{Page, PageRequest};
 use crate::command::Change;
 use crate::tree::TreeId;
 
+/// A request that a state waits on, with the turn it was asked in. Each change that ends and each reload begins
+/// another turn for every read, so one sent before it, whose answer may be older, can't answer what is asked
+/// after it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wait {
+    /// The turn.
+    pub turn: u64,
+    /// The request.
+    pub request: Request,
+}
+
 /// Something to ask the service for, as plain data.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
@@ -30,45 +41,51 @@ pub enum Request {
     Names(ItemId, Vec<ContextId>, Vec<ItemId>),
     /// A search.
     Search(Search),
-    /// A change.
-    Change(Change),
+    /// A change. An undo says how the context has to be for it, which is how the change it takes back left it.
+    Change(Change, Option<Context>),
 }
 
-/// What became of a [`Request`], each with what it was asked for.
+/// What became of the [`Request`] of the same name.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
     /// For [`Request::Path`].
-    Path(ContextId, Result<Path, Error>),
+    Path(Result<Path, Error>),
     /// For [`Request::Children`].
-    Children(
-        TreeId,
-        ContextId,
-        PageRequest,
-        Result<Page<Entry<Context, ContextId>>, Error>,
-    ),
+    Children(Result<Page<Entry<Context, ContextId>>, Error>),
     /// For [`Request::Covered`].
-    Covered(ContextId, PageRequest, Result<Covered, Error>),
+    Covered(Result<Covered, Error>),
     /// For [`Request::Item`].
-    Item(ItemId, Box<Result<ItemDetail, Error>>),
+    Item(Box<Result<ItemDetail, Error>>),
     /// For [`Request::Names`]. A name that can't be read is left out.
-    Names(ItemId, Names),
+    Names(Names),
     /// For [`Request::Search`].
-    Search(Search, Result<Found, Error>),
+    Search(Result<Found, Error>),
     /// For [`Request::Change`].
-    Change(Change, Result<Outcome, Error>),
+    Change(Result<Outcome, Trouble>),
 }
 
 impl Request {
     /// The answer that says it failed.
-    pub fn failed(self, error: Error) -> Answer {
+    pub fn failed(&self, error: Error) -> Answer {
         match self {
-            Self::Path(context) => Answer::Path(context, Err(error)),
-            Self::Children(tree, parent, page) => Answer::Children(tree, parent, page, Err(error)),
-            Self::Covered(context, page) => Answer::Covered(context, page, Err(error)),
-            Self::Item(item) => Answer::Item(item, Box::new(Err(error))),
-            Self::Names(item, ..) => Answer::Names(item, Names::default()),
-            Self::Search(search) => Answer::Search(search, Err(error)),
-            Self::Change(change) => Answer::Change(change, Err(error)),
+            Self::Path(_) => Answer::Path(Err(error)),
+            Self::Children(..) => Answer::Children(Err(error)),
+            Self::Covered(..) => Answer::Covered(Err(error)),
+            Self::Item(_) => Answer::Item(Box::new(Err(error))),
+            Self::Names(..) => Answer::Names(Names::default()),
+            Self::Search(_) => Answer::Search(Err(error)),
+            Self::Change(..) => Answer::Change(Err(Trouble::Failed(error))),
+        }
+    }
+
+    /// The answer when the work for it ended without one. A change may have been done by then.
+    pub fn died(&self) -> Answer {
+        match self {
+            Self::Change(..) => Answer::Change(Err(Trouble::Died)),
+            _ => {
+                let detail = "the work ended before its answer".to_owned();
+                self.failed(Error::Service(ServiceError::Network(detail)))
+            }
         }
     }
 }
@@ -78,8 +95,8 @@ impl Request {
 pub struct Covered {
     /// The items, in order, with one that can't be read in its place.
     pub page: Page<Entry<Item, ItemId>>,
-    /// Where each is placed, beside it: the names from below the root down to a context below the one that shows, or `None` when
-    /// the item is in that one itself, or only a filter selects it.
+    /// Where each is placed, beside it: the names from below the root down to a context below the one that
+    /// shows, or `None` when the item is in that one itself, or only a filter selects it.
     pub below: Vec<Option<Vec<Name>>>,
 }
 
@@ -137,7 +154,7 @@ pub struct Report {
     /// The change.
     pub change: Change,
     /// What it did, or why it did nothing.
-    pub result: Result<Outcome, Error>,
+    pub result: Result<Outcome, Trouble>,
 }
 
 impl fmt::Display for Report {
@@ -151,24 +168,97 @@ impl fmt::Display for Report {
             Ok(Outcome::Deleted) => f.write_str("Deleted the context."),
             Ok(Outcome::ItemDeleted) => f.write_str("Deleted the item."),
             Ok(Outcome::Retried(state)) => write!(f, "The ingest is {}.", state.as_str()),
-            Err(error) => f.write_str(&trouble(error)),
+            Err(trouble) => trouble.fmt(f),
         }
     }
 }
 
-/// What to tell a person about a change that failed. With no answer, nobody knows whether it was done, so this
-/// says so.
-pub fn trouble(error: &Error) -> String {
-    if is_unanswered(error) {
-        return format!("No answer came, so it may have been done: {error}.");
-    }
-    error.to_string()
+/// Why a change wasn't done, or may not have been.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Trouble {
+    /// The service refused it, or gave no answer that can be read, and then it may have been done.
+    Failed(Error),
+    /// It was sent again after no answer came, and that was refused. The first may have been done.
+    Unsure(Error),
+    /// What has to be read first couldn't be, so nothing was sent.
+    NotSent(Error),
+    /// Someone else has changed the context since, so it was left as it is.
+    Changed {
+        /// The context as it is.
+        now: Context,
+    },
+    /// The work ended before its answer, so it may have been done.
+    Died,
 }
 
-/// Whether nothing came back, which leaves open whether a change was done.
+impl Trouble {
+    /// Whether the change may have been done all the same.
+    pub fn may_be_done(&self) -> bool {
+        match self {
+            Self::Failed(error) => {
+                let is_unread = matches!(
+                    error,
+                    Error::Service(
+                        ServiceError::Decode {
+                            status: 200..=299,
+                            ..
+                        } | ServiceError::TooLarge { .. }
+                    )
+                );
+                is_unread || is_unanswered(error)
+            }
+            Self::Unsure(_) | Self::Died => true,
+            Self::NotSent(_) | Self::Changed { .. } => false,
+        }
+    }
+
+    /// Whether the same change can still be done later, as far as anyone knows.
+    pub(crate) fn may_pass(&self) -> bool {
+        let is_passing =
+            matches!(self, Self::Failed(error) | Self::NotSent(error) if error.is_transient());
+        is_passing || self.may_be_done()
+    }
+}
+
+impl fmt::Display for Trouble {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Failed(error) if is_unanswered(error) => {
+                write!(f, "No answer came, so it may have been done: {error}.")
+            }
+            Self::Failed(error) if self.may_be_done() => {
+                write!(f, "It may have been done: {error}.")
+            }
+            Self::Failed(error) => error.fmt(f),
+            Self::Unsure(error) => {
+                write!(
+                    f,
+                    "No answer came, so it may have been done. Sent again: {error}."
+                )
+            }
+            Self::NotSent(error) => write!(f, "Nothing was changed: {error}."),
+            Self::Changed { now } => {
+                write!(
+                    f,
+                    "Someone else has changed {} since, so it was left as it is.",
+                    now.name()
+                )
+            }
+            Self::Died => f.write_str("The work for it ended early, so it may have been done."),
+        }
+    }
+}
+
+/// Whether nothing came back.
 pub(crate) fn is_unanswered(error: &Error) -> bool {
     matches!(
         error,
         Error::Service(ServiceError::Network(_) | ServiceError::Timeout)
     )
+}
+
+impl From<Error> for Trouble {
+    fn from(error: Error) -> Self {
+        Self::Failed(error)
+    }
 }

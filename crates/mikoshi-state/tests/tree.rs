@@ -36,7 +36,7 @@ fn it_opens_at_the_root_and_reads_a_page_at_a_time() {
         drawn(&state),
         ["-root", "  +share", "  +tour", "  views", "  +zulu"]
     );
-    let rows = state.tree(SIDE).unwrap().rows();
+    let rows: Vec<_> = state.tree(SIDE).unwrap().rows().collect();
     assert_eq!(
         (rows[3].level, rows[3].position, rows[3].siblings),
         (2, 3, 4)
@@ -93,7 +93,7 @@ fn a_page_that_fails_costs_its_row_and_can_be_tried_again() {
     let world = World::new();
     let mut state = State::default();
     state.settle_with(|request| match request {
-        Request::Children(..) => Some(request.clone().failed(refusal(503, "busy"))),
+        Request::Children(..) => Some(request.failed(refusal(503, "busy"))),
         _ => world.answer(request),
     });
     assert_eq!(drawn(&state), ["-root", "  failed"]);
@@ -128,7 +128,10 @@ fn a_child_that_cannot_be_read_or_that_would_close_a_circle_costs_its_own_row() 
         total: None,
     };
     let page = PageRequest::default();
-    state.answer(Answer::Children(SIDE, context(PSYOPS), page, Ok(read)));
+    let asked = Request::Children(SIDE, context(PSYOPS), page);
+    let mut waits = state.waits_for().into_iter();
+    let wait = waits.find(|wait| wait.request == asked);
+    state.answer(&wait.unwrap(), Answer::Children(Ok(read)));
     world.settle(&mut state);
     assert_eq!(
         drawn(&state)[2..7],
@@ -240,4 +243,20 @@ fn choosing_a_row_opens_the_context() {
     assert_eq!(chosen, Command::Open(Location::Context(context(TOUR))));
     world.run(&mut state, chosen);
     assert_eq!(state.selected(), context(TOUR));
+}
+
+#[test]
+fn a_deleted_context_leaves_the_tree_at_once() {
+    let world = World::new();
+    let mut state = world.open("/");
+    let delete = Change::DeleteContext {
+        context: context(TOUR),
+        descendants: 0,
+    };
+    assert_eq!(state.run(Command::Change(delete)), Ok(()));
+    let change = state.waits_for().remove(0);
+    world.give(&mut state, &change);
+    let tree = state.tree(SIDE).unwrap();
+    assert_eq!(tree.index(RowKey::Context(context(TOUR))), None);
+    assert_eq!((tree.count(), tree.rows().count()), (3, 3));
 }
