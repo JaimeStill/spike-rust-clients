@@ -5,6 +5,8 @@
 //! requests at once, up to a limit. Everything that can go wrong is one [`error::Error`], a service's own refusal among them as a [`problem::Problem`].
 //! An [`upload::Upload`] sends a file too large to hold, and a [`download::Download`] writes one. [`mod@file`]
 //! holds the files themselves, and [`digest`] what says that they are whole.
+//! [`content`] says what something is shown as, [`cache`] keeps what can be fetched again, [`settings`] keeps
+//! what a person chose, and [`folders`] says where each system wants those.
 //! [`escape`] writes text into a URL as the client does.
 //!
 //! The futures here run on a [`runtime::Runtime`], which the composition root makes and owns.
@@ -14,16 +16,20 @@
 //! theirs is public. `serde`'s traits are: they are how a caller's types cross this interface, so
 //! replacing them would change every type a caller reads or writes.
 
+pub mod cache;
 pub mod client;
+pub mod content;
 pub mod digest;
 pub mod download;
 pub mod error;
 pub mod escape;
 pub mod events;
 pub mod file;
+pub mod folders;
 pub mod gather;
 pub mod page;
 pub mod problem;
 pub mod runtime;
+pub mod settings;
 mod transport;
 pub mod upload;
