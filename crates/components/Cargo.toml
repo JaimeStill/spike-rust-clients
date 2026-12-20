@@ -1,0 +1,23 @@
+# See STANDARDS.md
+[package]
+name = "native-components"
+version = "0.1.0"
+description = "The components native clients are built from, in egui"
+edition.workspace = true
+rust-version.workspace = true
+# The fonts in fonts/ are under OFL-1.1, with their license beside them.
+license = "Apache-2.0 AND OFL-1.1"
+publish.workspace = true
+
+[dependencies]
+accesskit_winit.workspace = true
+eframe.workspace = true
+native-markdown.workspace = true
+unicode-segmentation.workspace = true
+winit.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+
+[lints]
+workspace = true

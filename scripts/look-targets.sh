@@ -46,3 +46,8 @@ target gpui \
 target gpui-measure \
   'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build -j 8 --release --locked --features measure --target-dir bakeoff/gpui/target/measure --manifest-path bakeoff/gpui/Cargo.toml' \
   'bakeoff/gpui/target/measure/release/bakeoff-gpui'
+
+# The product's components on fixture data. crates/demo/src/main.rs says what it reads.
+target demo \
+  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release -p native-demo -j 8' \
+  'exec target/release/native-demo'

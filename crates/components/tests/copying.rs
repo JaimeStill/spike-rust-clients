@@ -1,0 +1,340 @@
+//! What is copied is what is highlighted, letter by letter and line break by line break.
+
+mod reading;
+
+use eframe::egui::{Modifiers, Pos2, Vec2, pos2, vec2};
+use native_components::{Theme, Transcript};
+use native_markdown::Speaker;
+use reading::{ANSWER, Random, Reading, copied, let_go, move_to, open, painted, press, wheel};
+
+/// A window tall enough to show everything at once.
+const TALL: f32 = 14_000.0;
+
+/// Reads the highlight in all of the conversation, with nothing out of view.
+fn highlighted(reading: &mut Reading, size: Vec2) -> String {
+    reading.set_size(vec2(size.x, TALL));
+    reading.run_steps(2);
+    let height = painted(reading)
+        .lines
+        .last()
+        .map_or(0.0, |line| line.rect.bottom());
+    assert!(height < TALL, "not everything is in view");
+    let read = painted(reading).highlighted();
+    reading.set_size(size);
+    reading.run_steps(2);
+    read
+}
+
+fn written(copies: usize, split: bool) -> Transcript {
+    let mut transcript = Transcript::new("test");
+    let mut message = transcript.add(Speaker::Answer);
+    for copy in 0..copies {
+        if split && copy > 0 {
+            message = transcript.add(Speaker::Answer);
+        }
+        transcript.push(message, ANSWER);
+        transcript.push(message, "\n");
+    }
+    transcript
+}
+
+/// An answer that arrives a few letters at each step.
+struct Arriving {
+    letters: Vec<char>,
+    sent: usize,
+}
+
+impl Arriving {
+    fn step(&mut self, reading: &mut Reading) {
+        let to = (self.sent + 12).min(self.letters.len());
+        if to > self.sent {
+            let more: String = self.letters[self.sent..to].iter().collect();
+            let messages = reading.state().transcript.conversation().messages().len();
+            reading.state_mut().transcript.push(messages - 1, &more);
+            self.sent = to;
+        }
+        reading.step();
+    }
+}
+
+fn drags(size: Vec2, seed: u64) {
+    const ROUNDS: usize = 500;
+    let mut random = Random(seed);
+    let (mut copies, mut broken, mut beyond) = (0, 0, 0);
+    let mut round = 0;
+    while round < ROUNDS {
+        let split = random.below(2) == 0;
+        let mut transcript = written(random.below(3), split);
+        if split {
+            transcript.add(Speaker::Answer);
+        }
+        let mut reading = open(size, transcript);
+        let mut arriving = Arriving {
+            letters: ANSWER.repeat(3).chars().collect(),
+            sent: 0,
+        };
+        for _ in 0..40 {
+            arriving.step(&mut reading);
+        }
+        for _ in 0..25 {
+            round += 1;
+            match random.below(20) {
+                0 => {
+                    let dark = !reading.state().theme.dark;
+                    reading.state_mut().theme = Theme::new(dark);
+                }
+                1 => reading.state_mut().theme.text = 13.0 + random.below(6) as f32,
+                _ => reading.state_mut().theme.text = 15.0,
+            }
+            let what = drag(&mut random, &mut reading, &mut arriving, size);
+            let text = copied(&mut reading);
+            let shown = painted(&reading).highlighted();
+            let read = highlighted(&mut reading, size);
+            if reading.state().theme.text == 15.0 {
+                assert_eq!(text, read, "round {round}: {what}");
+            } else {
+                // Distances differ there, so only the letters can be read.
+                let bare = |text: &str| text.split_whitespace().collect::<String>();
+                assert_eq!(bare(&text), bare(&read), "round {round}: {what}");
+            }
+            copies += usize::from(!text.is_empty());
+            broken += usize::from(text.contains('\n'));
+            beyond += usize::from(shown.len() < read.len());
+        }
+    }
+    println!(
+        "{round} drags: {copies} copied something, {broken} a line break, {beyond} from out of view"
+    );
+    assert!(copies > ROUNDS * 3 / 4 && broken > ROUNDS / 2 && beyond > ROUNDS / 8);
+}
+
+/// Draws a selection at random while the answer arrives. Returns what it did.
+fn drag(random: &mut Random, reading: &mut Reading, arriving: &mut Arriving, size: Vec2) -> String {
+    let from = point(random, reading, size, 0.0);
+    let to = point(random, reading, size, 60.0);
+    let presses = [1, 1, 1, 1, 2, 3][random.below(6)];
+    let shift = random.below(8) == 0;
+    for _ in 0..40 {
+        // Far enough apart to count as presses of their own.
+        arriving.step(reading);
+    }
+    move_to(reading, from);
+    arriving.step(reading);
+    for count in 0..presses {
+        let modifiers = if shift {
+            Modifiers::SHIFT
+        } else {
+            Modifiers::NONE
+        };
+        press(reading, from, modifiers);
+        arriving.step(reading);
+        if count + 1 < presses {
+            let_go(reading, from);
+            arriving.step(reading);
+        }
+    }
+    let wheels = random.below(3) == 0;
+    for part in [0.3, 0.6, 1.0] {
+        move_to(reading, from + (to - from) * part);
+        arriving.step(reading);
+        if wheels {
+            wheel(reading, random.within(-500.0, 500.0));
+            arriving.step(reading);
+        }
+    }
+    for _ in 0..random.below(20) {
+        arriving.step(reading);
+    }
+    let_go(reading, to);
+    arriving.step(reading);
+    if random.below(3) == 0 {
+        wheel(reading, random.within(-1500.0, 1500.0));
+        for _ in 0..10 {
+            arriving.step(reading);
+        }
+    }
+    format!("{from:?} to {to:?}, {presses} presses, shift {shift}, wheel {wheels}")
+}
+
+/// A point in the window, or past its top or bottom: often right at the edge of a letter or a line.
+fn point(random: &mut Random, reading: &Reading, size: Vec2, past: f32) -> Pos2 {
+    let free = pos2(
+        random.within(0.0, size.x - 14.0),
+        random
+            .within(-past, size.y + past)
+            .clamp(-past, size.y + past),
+    );
+    if random.below(2) == 0 {
+        return free.max(pos2(0.0, if past > 0.0 { -past } else { 0.5 }));
+    }
+    let painted = painted(reading);
+    let inside = |line: &&reading::Line| line.rect.top() > 1.0 && line.rect.bottom() < size.y - 1.0;
+    let lines: Vec<_> = painted.lines.iter().filter(inside).collect();
+    let Some(line) = lines.get(random.below(lines.len().max(1))) else {
+        return free.max(pos2(0.0, 0.5));
+    };
+    let letter = line.letters.get(random.below(line.letters.len().max(1)));
+    let x = match random.below(4) {
+        0 => line.rect.left(),
+        1 => line.rect.right(),
+        _ => letter.map_or(line.rect.left(), |(_, rect)| rect.left()),
+    };
+    let y = match random.below(3) {
+        0 => line.rect.top(),
+        1 => line.rect.bottom(),
+        _ => line.rect.center().y,
+    };
+    pos2(x, y)
+}
+
+#[test]
+fn five_hundred_drags_in_a_wide_window() {
+    drags(vec2(1280.0, 600.0), 0x9E37_79B9);
+}
+
+#[test]
+fn five_hundred_drags_in_a_middling_window() {
+    drags(vec2(820.0, 500.0), 0x5EED);
+}
+
+#[test]
+fn five_hundred_drags_in_a_narrow_window() {
+    drags(vec2(390.0, 600.0), 0xD1CE);
+}
+
+const WHOLE: &str = "Retention of shipment records
+
+The three contracts agree on the minimum period but differ on when it starts. The short version: keep every record for seven years, counted from the date of delivery.
+
+What each contract says
+
+1. The carrier agreement counts from the date of delivery.
+2. The warehouse agreement counts from the date of invoice, which is usually later.
+  • It excludes damaged goods.
+  • It includes returns, see section 4.2.
+3. The customs agreement names no starting date.
+
+Contract\tPeriod\tStarts
+Carrier\t7 years\tDelivery
+Warehouse\t7 years\tInvoice
+Customs\t5 years\tNot stated
+
+Records shall be retained in a form that permits their reproduction without loss.
+
+A query that finds the affected records:
+
+SELECT id, delivered_at
+FROM shipments
+WHERE delivered_at < now() - interval '7 years'
+ORDER BY delivered_at; -- the oldest first, with a comment long enough that this line must wrap or scroll
+
+The warehouse text also covers accented and non-Latin names, such as Müller, Øresund, 東京倉庫, and Владивосток. See the carrier agreement for the full wording.";
+
+#[test]
+fn everything_copies_as_it_reads() {
+    for width in [1280.0, 820.0, 390.0] {
+        let size = vec2(width, 600.0);
+        let mut reading = open(size, written(1, false));
+        press(&reading, pos2(40.0, 30.0), Modifiers::NONE);
+        let_go(&reading, pos2(40.0, 30.0));
+        reading.step();
+        reading::key(&mut reading, eframe::egui::Key::A, Modifiers::COMMAND);
+        assert_eq!(copied(&mut reading), WHOLE);
+        assert_eq!(highlighted(&mut reading, size), WHOLE);
+    }
+}
+
+#[test]
+fn a_selection_starts_and_ends_at_the_letters_pointed_at() {
+    let size = vec2(820.0, 1400.0);
+    for (from, to, expected) in [
+        ("mini|mum", "carr|ier agreement counts", None),
+        (
+            "Ware|house",
+            "Not sta|ted",
+            Some("house\t7 years\tInvoice\nCustoms\t5 years\tNot sta"),
+        ),
+        ("FROM ship|ments", "WHERE| del", Some("ments\nWHERE")),
+        ("retained| in", "reta|ined in", Some("ined")),
+        (
+            "excludes| dam",
+            "includes| ret",
+            Some(" damaged goods.\n  • It includes"),
+        ),
+    ] {
+        let mut reading = open(size, written(1, false));
+        let (start, end) = (painted(&reading).find(from), painted(&reading).find(to));
+        press(&reading, start, Modifiers::NONE);
+        reading.step();
+        move_to(&reading, end);
+        let_go(&reading, end);
+        reading.step();
+        let text = copied(&mut reading);
+        assert_eq!(text, painted(&reading).highlighted());
+        if let Some(expected) = expected {
+            assert_eq!(text, expected);
+        } else {
+            assert!(
+                text.starts_with("mum period") && text.ends_with("1. The carr"),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_click_and_a_copy_take_the_passage_clicked_and_show_it() {
+    let size = vec2(820.0, 1400.0);
+    for (at, expected) in [
+        ("exc|ludes", "It excludes damaged goods."),
+        ("7 ye|ars", "7 years"),
+        (
+            "in a fo|rm",
+            "Records shall be retained in a form that permits their reproduction without loss.",
+        ),
+    ] {
+        let mut reading = open(size, written(1, false));
+        let at = painted(&reading).find(at);
+        press(&reading, at, Modifiers::NONE);
+        reading.step();
+        let_go(&reading, at);
+        reading.step();
+        assert_eq!(painted(&reading).highlighted(), "");
+        assert_eq!(copied(&mut reading), expected);
+        reading.step();
+        assert_eq!(painted(&reading).highlighted(), expected);
+    }
+}
+
+#[test]
+fn a_drag_past_the_edge_scrolls_while_the_answer_grows() {
+    let size = vec2(820.0, 400.0);
+    let mut reading = open(size, written(3, true));
+    let mut arriving = Arriving {
+        letters: ANSWER.repeat(2).chars().collect(),
+        sent: 0,
+    };
+    let start = pos2(200.0, 200.0);
+    press(&reading, start, Modifiers::NONE);
+    reading.step();
+    let first = painted(&reading).lines[0].rect.top();
+    move_to(&reading, pos2(200.0, -30.0));
+    for _ in 0..400 {
+        arriving.step(&mut reading);
+    }
+    assert_eq!(
+        painted(&reading).lines[0].letters[0].0,
+        'R',
+        "it's at the very top"
+    );
+    assert!(painted(&reading).lines[0].rect.top() > first);
+    move_to(&reading, pos2(200.0, 440.0));
+    for _ in 0..600 {
+        arriving.step(&mut reading);
+    }
+    let_go(&reading, pos2(200.0, 440.0));
+    reading.step();
+    let text = copied(&mut reading);
+    assert!(text.ends_with("for the full wording."), "{text}");
+    assert_eq!(text, highlighted(&mut reading, size));
+}

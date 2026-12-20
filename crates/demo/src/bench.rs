@@ -1,0 +1,257 @@
+//! Measuring runs. They print the processor time of the whole process for each frame, from the start of
+//! one to the start of the next, so that drawing, accessibility, and every thread are in it.
+
+use crate::app::App;
+use eframe::egui::{Context, Event, Key, Modifiers};
+use native_components::Theme;
+use rustix::time::{ClockId, clock_gettime};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+const REST: Duration = Duration::from_secs(1);
+/// The frames looked at from a change on, and one before: a window is resized before its frame.
+const AROUND: usize = 90;
+const ROUNDS: usize = 8;
+
+/// What to measure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Measure {
+    /// An answer arriving.
+    Live,
+    /// The conversation scrolling past.
+    Scroll,
+    /// Changes of width, text size, and theme, while an answer arrives.
+    Changes,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Change {
+    Width,
+    Size,
+    Theme,
+}
+
+enum Phase {
+    /// Until this, and until the last frames were quick.
+    Waiting(Instant),
+    Running,
+    Done,
+}
+
+pub struct Bench {
+    measure: Measure,
+    phase: Phase,
+    before: Duration,
+    frames: Vec<f64>,
+    started: Instant,
+    /// What is changing, when it was asked for, and since which frame.
+    change: Option<(Change, usize, Option<usize>)>,
+    /// Each change made, and what its frames took.
+    changes: Vec<(Change, Vec<f64>)>,
+    width: f32,
+    scrolled: f32,
+}
+
+impl Bench {
+    pub fn new(measure: Measure) -> Self {
+        Self {
+            measure,
+            phase: Phase::Waiting(Instant::now()),
+            before: used(),
+            frames: Vec::new(),
+            started: Instant::now(),
+            change: None,
+            changes: Vec::new(),
+            width: 0.0,
+            scrolled: 0.0,
+        }
+    }
+
+    /// Called as each frame starts.
+    pub fn frame(&mut self, app: &mut App, ctx: &Context, frame: &eframe::Frame) {
+        let now = used();
+        let took = (now - self.before).as_secs_f64() * 1000.0;
+        self.before = now;
+        let width = ctx.content_rect().width();
+        let resized = (width - self.width).abs() > 0.5;
+        self.width = width;
+        match self.phase {
+            Phase::Waiting(since) => {
+                if since.elapsed() >= REST * 2 {
+                    println!("{}", adapter(frame));
+                    println!("begin");
+                    self.phase = Phase::Running;
+                    self.started = Instant::now();
+                } else if self.measure == Measure::Changes {
+                    app.stream_on();
+                } else {
+                    app.rest();
+                }
+                ctx.request_repaint();
+            }
+            Phase::Running => {
+                self.frames.push(took);
+                let more = match self.measure {
+                    Measure::Live => app.stream.as_ref().is_some_and(|stream| !stream.done()),
+                    Measure::Scroll => self.scroll(ctx),
+                    Measure::Changes => self.change(app, ctx, resized),
+                };
+                if more {
+                    ctx.request_repaint();
+                } else {
+                    self.finish();
+                }
+            }
+            Phase::Done => {}
+        }
+    }
+
+    /// Keeps Page Down pressed, from the start.
+    fn scroll(&mut self, ctx: &Context) -> bool {
+        self.scrolled += 1.0;
+        let press = |key| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let first = self.frames.len() == 1;
+        ctx.input_mut(|input| {
+            input.events.push(if first {
+                press(Key::Home)
+            } else {
+                press(Key::ArrowDown)
+            });
+        });
+        self.started.elapsed() < Duration::from_secs(10)
+    }
+
+    /// Makes one change after another. Returns whether there are more to come.
+    fn change(&mut self, app: &mut App, ctx: &Context, resized: bool) -> bool {
+        app.stream_on();
+        let frame = self.frames.len();
+        match self.change {
+            Some((change, _, Some(since))) => {
+                if frame < since + AROUND {
+                    return true;
+                }
+                let frames = self.frames[since.saturating_sub(1)..frame].to_vec();
+                self.changes.push((change, frames));
+                self.change = None;
+            }
+            Some((change, asked, None)) => {
+                if resized {
+                    self.change = Some((change, asked, Some(frame)));
+                } else if frame > asked + 600 {
+                    println!("the window wasn't resized");
+                    self.change = None;
+                    return false;
+                }
+                return true;
+            }
+            None => {}
+        }
+        let round = self.changes.len() / 3;
+        if round == ROUNDS {
+            return false;
+        }
+        let odd = round % 2 == 1;
+        match self.changes.len() % 3 {
+            0 => {
+                let size = ["820x720", "1280x720", "390x720", "1000x720"][round % 4];
+                // The command is started well before it acts, and its own time is its own.
+                let act =
+                    format!("sleep 0.7; swaymsg output HEADLESS-1 resolution {size} >/dev/null");
+                let started = Command::new("sh").args(["-c", &act]).spawn();
+                if let Err(fault) = started {
+                    println!("can't resize the window: {fault}");
+                    return false;
+                }
+                self.change = Some((Change::Width, frame, None));
+            }
+            1 => {
+                app.theme.text = if odd { 15.0 } else { 18.0 };
+                app.restyle(ctx);
+                self.change = Some((Change::Size, frame, Some(frame)));
+            }
+            _ => {
+                let text = app.theme.text;
+                app.theme = Theme {
+                    text,
+                    ..Theme::new(!app.theme.dark)
+                };
+                app.restyle(ctx);
+                self.change = Some((Change::Theme, frame, Some(frame)));
+            }
+        }
+        true
+    }
+
+    fn finish(&mut self) {
+        let seconds = self.started.elapsed().as_secs_f64();
+        let rate = self.frames.len() as f64 / seconds;
+        let summary = summary(&self.frames);
+        println!("end {:?}: {summary}, {rate:.1} a second", self.measure);
+        for kind in [Change::Width, Change::Size, Change::Theme] {
+            let of_kind = || self.changes.iter().filter(|(change, _)| *change == kind);
+            if of_kind().next().is_none() {
+                continue;
+            }
+            let all: Vec<f64> = of_kind().flat_map(|(_, frames)| frames.clone()).collect();
+            let worst: Vec<String> = of_kind()
+                .map(|(_, frames)| format!("{:.2}", frames.iter().copied().fold(0.0, f64::max)))
+                .collect();
+            println!(
+                "{kind:?}: {}, worst of each {}",
+                self::summary(&all),
+                worst.join(" ")
+            );
+            let first: Vec<String> = of_kind()
+                .map(|(_, frames)| {
+                    let first = frames.iter().take(6).map(|took| format!("{took:.1}"));
+                    first.collect::<Vec<_>>().join(" ")
+                })
+                .collect();
+            println!("  first frames: {}", first.join(" | "));
+        }
+        println!("done");
+        self.phase = Phase::Done;
+    }
+}
+
+fn summary(frames: &[f64]) -> String {
+    let mut sorted = frames.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let at = |share: f64| {
+        let index = ((sorted.len() - 1) as f64 * share).round() as usize;
+        sorted.get(index).copied().unwrap_or(0.0)
+    };
+    let mean = sorted.iter().sum::<f64>() / sorted.len().max(1) as f64;
+    format!(
+        "{} frames, median {:.2} ms, p95 {:.2}, worst {:.2}, mean {mean:.2}",
+        sorted.len(),
+        at(0.5),
+        at(0.95),
+        at(1.0)
+    )
+}
+
+/// The processor time this process has used, on every thread.
+fn used() -> Duration {
+    let time = clock_gettime(ClockId::ProcessCPUTime);
+    Duration::new(time.tv_sec.unsigned_abs(), time.tv_nsec as u32)
+}
+
+fn adapter(frame: &eframe::Frame) -> String {
+    frame.wgpu_render_state().map_or_else(
+        || "no adapter".to_owned(),
+        |state| {
+            let info = state.adapter.get_info();
+            format!(
+                "adapter {} ({:?}), {}",
+                info.name, info.backend, info.driver_info
+            )
+        },
+    )
+}
