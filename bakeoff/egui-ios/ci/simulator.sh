@@ -27,10 +27,12 @@ defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool true
 xcrun simctl boot "$udid" || echo "already booted"
 keep() {
   xcrun simctl spawn "$udid" log show --last 10m --style compact \
-    --predicate 'process == "bakeoff-egui-ios"' >"$out/system.log" 2>&1 || true
+    --predicate 'process == "bakeoff-egui-ios" OR eventMessage CONTAINS "bakeoff"' >"$out/system.log" 2>&1 || true
+  ls -lt ~/Library/Logs/DiagnosticReports | head -n 10 || true
   cp ~/Library/Logs/DiagnosticReports/*bakeoff* "$out/" 2>/dev/null || true
   echo "--- the system's log of the app, last lines"
-  tail -n 60 "$out/system.log"
+  grep -v "bakeoff-egui-ios\[" "$out/system.log" | tail -n 40
+  tail -n 40 "$out/system.log"
   for report in "$out"/*.ips; do
     [[ -e $report ]] || continue
     echo "--- $report"
@@ -43,6 +45,7 @@ open -a Simulator --args -CurrentDeviceUDID "$udid"
 sleep 10
 
 xcrun simctl install "$udid" "$app"
+export SIMCTL_CHILD_RUST_LOG=info SIMCTL_CHILD_RUST_BACKTRACE=1
 xcrun simctl launch --terminate-running-process --stdout="$log" --stderr="$log" "$udid" "$bundle"
 sleep 15
 xcrun simctl io "$udid" screenshot "$out/1-opened.png"

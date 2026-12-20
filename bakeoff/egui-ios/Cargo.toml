@@ -11,6 +11,7 @@ publish = false
 
 [target.'cfg(target_os = "ios")'.dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "wgpu"] }
+env_logger = { version = "0.11", default-features = false }
 native-components = { path = "../../crates/components" }
 native-egui = { path = "../../crates/toolkit-egui" }
 native-markdown = { path = "../../crates/markdown" }

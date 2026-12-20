@@ -8,6 +8,9 @@ mod screen;
 
 fn main() {
     #[cfg(target_os = "ios")]
+    env_logger::init();
+    eprintln!("starting");
+    #[cfg(target_os = "ios")]
     if let Err(error) = screen::run() {
         eprintln!("ended: {error}");
     }
