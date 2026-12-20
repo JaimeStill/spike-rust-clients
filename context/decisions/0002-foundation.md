@@ -44,8 +44,9 @@ scrolling. The whole screen hasn't been measured.
 - **Faults in egui that we work around: four, and one borderline,** counted in the code by the reviewer. More than five
   would reopen the choice ([the list](../foundation-proof.md)).
 
-**The limits from here on.** They were set by the lead after the measurements above and loosen check 2, so they are a new
-limit and not a pass. Jaime is asked to confirm them ([A5](../questions.md)). Processor time of the whole process for
+**The limits from here on.** The lead set them after the measurements above, and they loosen check 2, so they are a
+new limit and not a pass. Jaime accepted them on 2026-12-20: what is sought is the best foundation to build from, and
+speed is worked on as we learn. Processor time of the whole process for
 each frame, on the whole screen, pinned to performance cores and again to efficiency cores:
 
 - With no accessibility tool, no frame over 4 ms.
@@ -54,7 +55,8 @@ each frame, on the whole screen, pinned to performance cores and again to effici
 - When up to 5,000 rows open with a tool listening, at most 16.7 ms on the thread that draws.
 - Low-power cores are measured and recorded, without a limit.
 
-A miss reopens the choice.
+A miss is first worked on in our own modules: what they allocate, and what they do in each frame. It reopens the choice
+when the cause lies in egui and we can't mend it from outside.
 
 **The shape now.** Focus, Tab order, what a press lands on, scrolling, and the accessibility tree are ours, in
 `native-toolkit`. egui lays out and paints text, edits a field, opens the window, and delivers input, inside
