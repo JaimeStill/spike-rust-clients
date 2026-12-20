@@ -111,6 +111,18 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   that is missing or damaged falls back to the default and says so, and the choice is kept for when it returns.
 - The shipped palettes are web-foundation's four, tested for contrast in both schemes. One that a person adds is
   measured too, and they are warned and not refused.
+- **Tokens in CSS's own syntax, as a trial** (Jaime's idea, 2026-12-20). A theme file declares custom properties, and may
+  set any token: palettes, spaces, corners, type, and those of one component. web-foundation declares 60 names, and
+  their values use `var()`, `light-dark()`, `calc()`, `min()`, and `progress()`, in blocks that name one profile. So the
+  native client could read the same files, and web and native would share one source. `cssparser` 0.38.0, MPL-2.0, can
+  split the syntax. No general selectors, cascade, or layout: those are a browser.
+  - Tokens have three levels, each naming only the one above: raw colors, what they are for, and one component's own.
+  - A file is resolved into the typed `Theme` when it, the scheme, the text size, or the window's size changes (two
+    tokens follow the window), and not in other frames. Components read fields. A test fails when a token has no value.
+  - A cycle, an unknown function, or a value of the wrong kind names its line and keeps the default.
+  - A changed file shows at once in the running program.
+  - Kept if web-foundation's files resolve to the colors and sizes a browser computes from them, in at most about 600
+    lines of ours. Else a plain file of names and values does the same job without sharing the web's.
 - Any installed font can be chosen for text and for code. What the chosen one lacks comes from the shipped fonts, then
   the system's. Text is measured anew when a font changes. Files from outside are untrusted: limits on size, and no
   crash on a damaged one. Only shipped fonts need a license of ours ([0003](decisions/0003-licenses.md)).
