@@ -10,6 +10,8 @@ use native_sdk::page::{At, Page, PageRequest};
 pub struct Growing<T, E> {
     entries: Vec<T>,
     rest: Rest<E>,
+    /// What was read of it since it was restarted, until that takes the place of the entries.
+    anew: Option<Vec<T>>,
 }
 
 /// What follows the entries read so far.
@@ -36,12 +38,33 @@ pub fn again(held: usize, usual: u16, most: u16) -> PageRequest {
     }
 }
 
+/// Adds a page to `anew`, what was read so far of a list that is read again while its `held` entries show. Gives
+/// the whole once it is as long as they are, or once `rest` names no next page. Until then it asks for that one.
+pub fn gather<T, E>(
+    anew: &mut Option<Vec<T>>,
+    page: Vec<T>,
+    held: usize,
+    rest: &mut Rest<E>,
+) -> Option<Vec<T>> {
+    let mut read = anew.take().unwrap_or_default();
+    read.extend(page);
+    if read.len() < held
+        && let Rest::More(next) = rest
+    {
+        *rest = Rest::Reading(next.clone());
+        *anew = Some(read);
+        return None;
+    }
+    Some(read)
+}
+
 impl<T, E: From<ServiceError>> Growing<T, E> {
     /// A list whose first page is being read.
     pub fn reading() -> Self {
         Self {
             entries: Vec::new(),
             rest: Rest::Reading(PageRequest::default()),
+            anew: None,
         }
     }
 
@@ -75,8 +98,10 @@ impl<T, E: From<ServiceError>> Growing<T, E> {
         }
     }
 
-    /// Reads it again from the start with `page`. What it holds shows until that comes.
+    /// Reads it again from the start with `page`, and on from there until it is as long as it was. What it
+    /// holds shows until then.
     pub fn restart(&mut self, page: PageRequest) {
+        self.anew = Some(Vec::new());
         self.rest = Rest::Reading(page);
     }
 
@@ -92,10 +117,16 @@ impl<T, E: From<ServiceError>> Growing<T, E> {
                     Ok(None) => Rest::End,
                     Err(error) => Rest::Failed(page.clone(), error.into()),
                 };
-                if page.at == At::First {
-                    self.entries.clear();
+                if self.anew.is_none() {
+                    self.entries.extend(read.items);
+                } else if let Some(whole) = gather(
+                    &mut self.anew,
+                    read.items,
+                    self.entries.len(),
+                    &mut self.rest,
+                ) {
+                    self.entries = whole;
                 }
-                self.entries.extend(read.items);
             }
             Err(error) => self.rest = Rest::Failed(page.clone(), error),
         }

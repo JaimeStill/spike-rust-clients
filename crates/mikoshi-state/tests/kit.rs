@@ -543,16 +543,67 @@ fn a_stream_that_panics_gives_what_it_had_and_says_it_is_lost() {
     assert_eq!(piece(&mut streams, &bell), (1, Piece::End(End::Lost)));
 }
 
-#[test]
-fn a_list_grows_and_is_read_again_without_shrinking() {
-    let page = |from: u32, count: u32, next: Option<&str>| Page {
+/// A page of the numbers from `from` on.
+fn page(from: u32, count: u32, next: Option<&str>) -> Page<u32> {
+    Page {
         items: (from..from + count).collect(),
         size: 2,
         more: next.is_some(),
         next: next.map(str::to_owned),
         page: None,
         total: None,
+    }
+}
+
+#[test]
+fn a_list_longer_than_a_page_shows_whole_until_it_is_read_again_as_far() {
+    let mut list: Growing<u32, ServiceError> = Growing::reading();
+    list.settle(&PageRequest::default(), Ok(page(0, 250, Some("more"))));
+    let answer = |list: &mut Growing<_, _>, read| {
+        let asked = list.awaited().unwrap().clone();
+        list.settle(&asked, read);
+        asked.at
     };
+    list.restart(again(250, 20, 100));
+    answer(&mut list, Ok(page(1, 100, Some("a"))));
+    assert_eq!(list.entries()[0], 0, "the old ones show");
+    assert_eq!(
+        answer(&mut list, Err(ServiceError::Timeout)),
+        At::After("a".into())
+    );
+    assert_eq!(list.entries().len(), 250);
+    assert!(matches!(list.rest(), Rest::Failed(..)));
+    list.read_on();
+    answer(&mut list, Ok(page(101, 100, Some("b"))));
+    assert_eq!(list.entries()[0], 0);
+    answer(&mut list, Ok(page(201, 100, Some("c"))));
+    assert_eq!(list.entries(), Vec::from_iter(1..=300));
+    assert!(list.has_more());
+    list.read_on();
+    assert_eq!(
+        answer(&mut list, Ok(page(301, 1, None))),
+        At::After("c".into())
+    );
+    assert_eq!(list.entries().len(), 301);
+
+    list.restart(again(301, 20, 100));
+    answer(&mut list, Ok(page(0, 100, Some("a"))));
+    answer(&mut list, Ok(page(100, 3, None)));
+    assert_eq!(list.entries().len(), 103, "the rest of it is gone");
+    list.restart(again(103, 20, 100));
+    answer(&mut list, Ok(page(0, 100, Some("a"))));
+    list.restart(again(103, 20, 100));
+    answer(&mut list, Ok(page(0, 100, Some("a"))));
+    answer(&mut list, Ok(page(100, 3, None)));
+    assert_eq!(
+        list.entries().len(),
+        103,
+        "nothing is left of one that was begun"
+    );
+}
+
+#[test]
+fn a_list_grows_and_is_read_again_without_shrinking() {
     let mut list: Growing<u32, ServiceError> = Growing::reading();
     let first = PageRequest::default();
     list.settle(&first, Ok(page(0, 2, Some("a"))));

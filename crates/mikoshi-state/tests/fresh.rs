@@ -92,6 +92,30 @@ fn a_burst_of_events_is_one_read_under_way_and_one_after_it() {
     assert_eq!(reads, 2 * first.len());
 }
 
+#[test]
+fn a_branch_read_again_shows_as_far_as_before() {
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    world.run(&mut state, Command::ReadMore(TreeId::Side, ROOT));
+    let before = drawn(&state);
+    assert_eq!(before.last().unwrap(), "  +zulu", "two pages");
+    for _ in 0..2 {
+        hear(&mut state, happened(renamed(TOUR, ROOT)));
+        while let Some(wait) = state.waits_for().first().cloned() {
+            assert_eq!(drawn(&state).len() - before.len(), 1, "and that it reads");
+            world.give(&mut state, &wait);
+            assert!(drawn(&state).len() >= before.len(), "{:?}", wait.request);
+        }
+        assert_eq!(drawn(&state), before);
+    }
+    hear(&mut state, happened(renamed(TOUR, ROOT)));
+    let mut waits = state.waits_for().into_iter();
+    let wait = waits.find(|it| matches!(it.request, Request::Children(_, ROOT, _)));
+    world.give(&mut state, &wait.unwrap());
+    world.run(&mut state, Command::Reload);
+    assert_eq!(drawn(&state), before, "one that was begun is begun again");
+}
+
 type IsIt = Box<dyn Fn(&Request) -> bool>;
 
 #[test]
