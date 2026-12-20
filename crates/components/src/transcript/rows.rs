@@ -244,13 +244,18 @@ impl Rows {
                 self.place();
                 self.offset = self.anchored();
                 self.shown = self.within(self.offset, f64::from(view));
-                let mut same = true;
-                for row in self.shown.clone() {
-                    same &= !self.lay(fonts, conversation, row);
-                }
-                if same {
+                // From what the view holds on to, so that no more is laid out than it has room for.
+                let undrawn = |row: &usize| self.rows[*row].drawn != self.draw;
+                let mut rows = self.shown.clone();
+                let next = if self.anchor == Anchor::End {
+                    rows.rfind(undrawn)
+                } else {
+                    rows.find(undrawn)
+                };
+                let Some(row) = next else {
                     return;
-                }
+                };
+                self.lay(fonts, conversation, row);
             }
         });
         self.laying += start.elapsed();
@@ -338,17 +343,17 @@ impl Rows {
         start..end.max(start)
     }
 
-    /// Lays a row out as it must look now. Returns whether its height changed.
-    fn lay(&mut self, fonts: &mut FontsView<'_>, conversation: &Conversation, row: usize) -> bool {
+    /// Lays a row out as it must look now.
+    fn lay(&mut self, fonts: &mut FontsView<'_>, conversation: &Conversation, row: usize) {
         if self.rows[row].drawn == self.draw {
-            return false;
+            return;
         }
         let shaped = std::mem::take(&mut self.rows[row].shaped);
         let shaped = self.shape(fonts, conversation, row, shaped);
         let height = shaped.height;
         self.rows[row].shaped = shaped;
         self.rows[row].drawn = self.draw;
-        self.measured(row, height)
+        self.measured(row, height);
     }
 
     fn shape(
@@ -375,8 +380,8 @@ impl Rows {
         }
     }
 
-    /// Notes a row's height. Returns whether it changed.
-    fn measured(&mut self, row: usize, height: f32) -> bool {
+    /// Notes a row's height.
+    fn measured(&mut self, row: usize, height: f32) {
         let Row {
             message,
             block,
@@ -384,9 +389,8 @@ impl Rows {
             ..
         } = self.rows[row];
         self.rows[row].measured = self.measure;
-        let same = old.to_bits() == height.to_bits();
-        if same {
-            return false;
+        if old.to_bits() == height.to_bits() {
+            return;
         }
         // The line at the top of the view stays there, about as far down its block as it was.
         if let Anchor::Block {
@@ -406,7 +410,6 @@ impl Rows {
             told.parts = false;
         }
         self.moved = true;
-        true
     }
 
     /// Spends a little time on measuring what is out of view. Returns whether some is left.

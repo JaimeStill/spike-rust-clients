@@ -8,7 +8,8 @@ use rustix::time::{ClockId, clock_gettime};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const REST: Duration = Duration::from_secs(1);
+/// Until everything is measured, and the harness has taken its first pictures.
+const REST: Duration = Duration::from_secs(5);
 /// The frames looked at from a change on, and one before: a window is resized before its frame.
 const AROUND: usize = 90;
 /// What a frame may take, in milliseconds.
@@ -82,7 +83,7 @@ impl Bench {
         self.width = width;
         match self.phase {
             Phase::Waiting(since) => {
-                if since.elapsed() >= REST * 2 {
+                if since.elapsed() >= REST {
                     println!("{}", adapter(frame));
                     println!("begin");
                     self.phase = Phase::Running;

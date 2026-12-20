@@ -67,10 +67,21 @@ struct Setter<'a, 'b> {
     earlier: std::vec::IntoIter<Laid>,
 }
 
+/// Whether a text laid out before looks as it's asked for now. Where it took a single line, it does in
+/// any width that has room for the line.
+fn fits(earlier: &Galley, job: &LayoutJob) -> bool {
+    let before = &earlier.job;
+    if before.text != job.text || before.sections != job.sections {
+        return false;
+    }
+    let single = earlier.rows.len() == 1 && earlier.size().x <= job.wrap.max_width;
+    single || before.wrap == job.wrap
+}
+
 impl Setter<'_, '_> {
     fn set(&mut self, earlier: Option<&Laid>, job: LayoutJob) -> Arc<Galley> {
         match earlier {
-            Some(laid) if *laid.galley.job == job => laid.galley.clone(),
+            Some(laid) if fits(&laid.galley, &job) => laid.galley.clone(),
             _ => self.fonts.layout_job(job),
         }
     }

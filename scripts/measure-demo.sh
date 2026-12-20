@@ -23,9 +23,9 @@ for ((run = 1; run <= ${1:-1}; run++)); do
   for split in 0 1; do
     for tool in without with; do
       for what in live scroll changes; do
-        wait=14
-        [ "$what" = live ] || wait=15
-        [ "$what" != changes ] || wait=55
+        wait=18
+        [ "$what" = live ] || wait=19
+        [ "$what" != changes ] || wait=62
         name="measure-$what-$split-$tool"
         options=(--name "$name" --width 1280 --theme light --timeout 120 --step "wait $wait"
           --env WLR_RENDERER=gles2 --env WLR_RENDER_DRM_DEVICE="$node"
@@ -33,11 +33,7 @@ for ((run = 1; run <= ${1:-1}; run++)); do
           --env BENCH="$what" --env BENCH_COPIES=200 --env BENCH_SPLIT="$split" --env BENCH_DISTINCT=1)
         [ "$tool" = without ] || options+=(--tree)
         echo "== run $run: $what, BENCH_SPLIT=$split, $tool an accessibility tool"
-        # Sway on the GPU sometimes gives no picture from the start. Nothing was drawn or measured then.
-        for ((try = 1; ; try++)); do
-          flock "$lock" scripts/look.sh demo-built live "${options[@]}" >/dev/null && break
-          [ "$try" -lt 3 ] || exit 1
-        done
+        flock "$lock" scripts/look.sh demo-built live "${options[@]}" >/dev/null
         cat ".agent/shots/demo-built/$name/1280-light.log"
       done
     done
