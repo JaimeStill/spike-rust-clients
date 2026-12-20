@@ -2,6 +2,21 @@
 
 Newest first. Failures and dead ends stay in.
 
+## 2026-12-20
+
+- Chat, tool rules, and events are built, about 10,000 lines with tests. The review found no path that sends a
+  message twice or loses streamed text. It did find that "always allow" had no test: a one-time approval could have
+  become a standing rule, and 283 tests would have passed. 8 of its 32 planted faults survived.
+- **A fault in `capstone-mikoshi`** at `ce3a365`, read in the code by the reviewer: the web client prefixes a
+  sub-agent's waiting calls twice (`web/src/sdk/answer.ts:494`), though the service already sends them prefixed
+  (`domain/chat/bound.go:406-418`). We had copied the fault, and our test double too, because both followed the web
+  client and not the service.
+- **A gap in the service,** for the report: a message carries no id from its sender, so a client whose send got no
+  answer can only look for the same words. An id minted by the client, and given back in the queue, in
+  `message_started`, and in the turn, would settle it.
+- The toolkit layer is taken out of the transcript, and the context tree runs on it. Its conditions are still to be
+  measured and checked.
+
 ## 2026-12-19
 
 - The command layer was sent back by its reviewer, on a sound design. What covers a control was decided in one of
