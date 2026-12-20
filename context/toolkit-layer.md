@@ -98,3 +98,20 @@ Both are built, on egui ([evidence](toolkit-trial.md)), and an independent revie
   `bakeoff/own`, so what stays unproved is the two together.
 - **Before the first dialog: one owner for the pointer.** Three places now decide what a press lands on, and links take
   their own clicks, past the check for what covers them. That breaks N7.
+
+## A window onto the state (Jaime, 2026-12-20)
+
+The state a program holds is whole, and what is rendered is a small window onto it. One module beneath every component
+decides what the window holds, so that no component solves this again.
+
+| Output | Follows the window today |
+|---|---|
+| Layout | Yes. What is out of view has an estimated height, measured a little in each frame |
+| Paint | Yes |
+| The accessibility tree | No: every row is told, which is the likely cause of the stall when a dialog opens |
+| Reading from the service | Not yet. M3's lists of items need it |
+
+- **The window is derived and read-only.** A second copy that something could write to would drift from the first.
+- **What works on everything reads the state,** and not the window: copying, searching, and sending.
+- **The limit is what a tool can ask for.** A screen reader has to be able to read from the first row to the last, so
+  narrowing its tree needs the count of rows, the position of each, and more rows as it nears the edge.
