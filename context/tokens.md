@@ -236,7 +236,13 @@ value is mended rather than warned about; then:
   orange 47.0°, yellow 77.3°, green 144.2°, cyan 197.1°, blue 259.4°, purple 298.7°, magenta 343.1°; lightness against
   the palette's mean hue: red −0.041, orange +0.010, yellow +0.055, green +0.004, cyan +0.017, blue −0.051, purple
   −0.030, magenta +0.034.
-- **Hues kept apart** (decided by the lead, a question for Jaime): every pair of hues at least **0.07** OKLab apart on
+- **The lead's default, after seeing the cost below (2026-12-20, question A10):** a hue the source states is never
+  turned. At 0.07, turning moved 34 hues, by up to 21°, and Catppuccin dark's red and Everforest dark's red read as
+  pink: a palette loses what makes it itself, and Jaime asked for hues that are missing or identical to be mended, not
+  for well-made ones to move. So turning applies to hues we make; a source's own pairs nearer than 0.07 are reported
+  in the check as warnings, and its solids may still move in lightness for contrast. The rule as built below stays in
+  the script for Jaime to compare.
+- **Hues kept apart, as the script builds it:** every pair of hues at least **0.07** OKLab apart on
   `solid`, `ink`, and `stroke`, in both schemes. While the nearest pair is nearer, both are turned 3° apart and gain 2%
   chroma (chroma lost to the turn's gamut clip would otherwise pull them together again), and the scheme is resolved
   anew.
@@ -293,16 +299,21 @@ and the eight `color-mix()` strengths with tints; add a weight token; use `--dur
 
 1. **What decides first:** `resolve` and `check` in Rust, the four authored palettes and `default` as shipped TOML,
    and tests: the known vectors, the check on every shipped palette in both schemes, the fixed point, and a golden
-   test against this script's output, so the port and the script can't drift. Components move from `Colors` to the
-   names of §2.
-2. `Theme::resolve` from settings, scheme, text size, and width; `Palette`, `Space`, `Letters` become names.
+   test against this script's output as a checked-in table of hex, compared exactly; after the port, Rust owns the
+   ratios and distances, and the sheet is drawn from Rust's output, so Python isn't a second owner (C14).
+2. `Theme::resolve` from settings, scheme, text size, and width; `Palette`, `Space`, `Letters` become names. Then
+   components move from `Colors` to the names of §2.
 3. The catalog: three sources, shadowing, `format`, fallback with its notice, warnings for a person's palette.
 4. Spaces, sizes, and motion tokens replace the 21 `scaled(n)` literals; `duration.settle` feeds the settle rule.
 5. Fonts as an open set, and reading a changed file while running, which may be a slice of their own.
 
 Left for the slice from the review: a second distance test on colors simulated for color-vision deficiencies; the
-time `resolve` takes in Rust, measured before it is kept; and the rest of the review's list, which the lead holds.
+time `resolve` takes in Rust, measured before it is kept; ship only tokens a native reader reads (`space.xl`,
+`size.2xl`, `size.3xl`, and heading leading have one or two web readers each); a width change of 16 px doesn't re-key
+what depends only on color; a test that the shipped files' source-marked values equal a checked-in snapshot of
+web-foundation 0.6.0's, and the name map from web tokens to ours that the CSS generator needs; and a note that tints of
+different hues stand only 0.004 to 0.013 apart, so a tag isn't told by its tint alone.
 
-Questions for Jaime, each with a default taken: drop the CSS trial (default: drop it, TOML); 0.07 apart on solid,
-ink, and stroke, at the cost above (default: 0.07, the lead's); whether light palettes may darken their bright hues for
+Questions for Jaime, each with a default taken: drop the CSS trial (default: drop it, TOML); hues kept apart
+(A10: 0.07, turning only hues we make); whether light palettes may darken their bright hues for
 `solid` (default: yes, the bright source stays in `stroke` and `tint`).

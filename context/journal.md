@@ -4,6 +4,11 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **M3's design:** the interface assessment took 8 minutes of agent time and 175k tokens; the token design two rounds,
+  the first sent back because its check tested about half the pairs it listed, and passed on unrounded colors. The
+  second round met every must-change. Holding hues 0.07 apart then turned two reds pink, so the lead took a default that
+  turns only hues we make (A10). A check generated from the document's own table, and a crop at full size beside a
+  sheet, would each have saved the reviewer a step; both are now how the script works.
 - **M2 closes.** Its report: [Agent R&D: Milestone 2](reports.md). Looking back on the day: the rounds that went best had
   one outcome and four items or fewer (the second review of 0002 took three minutes); the worst held thirteen and ran
   four hours. Most waste came from test harnesses, not from the code: six CI rounds on the phones and a measured

@@ -11,6 +11,9 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 | A7 | Should search show how strong each match is, or drop weak ones? The service may not send a score, which would make it a capstone change ([interface](interface.md), 24) | Say "first 20" when the list is capped; show strength only if the service sends it, and propose the score to the capstone with what we measure | 2026-12-20 |
 | A8 | Do sessions get names, from their first message or written by the model? ([interface](interface.md), 25) | The first message, cut to a line; a name written by the model costs a model turn, so it waits until Jaime says real model turns are free on the local stack | 2026-12-20 |
 | A9 | Do a context's actions move into a labelled menu, in place of five glyphs? ([interface](interface.md), 26) | Yes, with each action's key shown beside it; the glyph row is a variant for M5 | 2026-12-20 |
+| A10 | How far apart must a palette's hues be, and may a source's own hues be turned to get there? At 0.07 OKLab, turning moves 34 hues by up to 21°, and two reds read as pink ([tokens](tokens.md), §4) | 0.07 for hues we make, offset in lightness too; a source's own hues are never turned, and pairs nearer than 0.07 are warned of | 2026-12-20 |
+| A11 | Palette files in a CSS-like syntax, as Jaime first suggested, or TOML? CSS can't express the contrast search the shades come from, and its reader would cost about 600 lines against 250 ([tokens](tokens.md), §3) | TOML, with a generator of about 80 lines that writes web-foundation's CSS from the same files, once web-foundation takes them | 2026-12-20 |
+| A12 | May a light palette darken its bright hues for the solid step, so text on it reads? | Yes: the bright source color stays in the stroke and tint steps | 2026-12-20 |
 
 ## Answered
 
