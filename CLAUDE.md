@@ -53,6 +53,16 @@ or could change what is done next.
 - **Match the depth to the stakes.** What sends, deletes, or stores a person's work is checked exhaustively. A screen
   that will be replaced isn't.
 
+**Improve this as the work goes on** (Jaime, 2026-12-20). The lead is to its agents what Jaime is to the lead: it gives
+them the purpose and not only the task, and wants to hear where it is wrong.
+
+- **An agent questions its brief.** It says at once when an item isn't worth its cost, when another order is better, or
+  when a rule gets in the way, and proposes what to do instead. It goes on with the rest meanwhile.
+- **Each report ends with what slowed the work,** in a line or two, and what would have prevented it.
+- **After each slice the lead looks back,** in the journal: time, tokens, rework, and waste, and the one change worth
+  making. A change that helps becomes a rule here or in an agent's profile. A rule that didn't help is taken out, so
+  that this list stays short.
+
 ## Boundaries
 
 - Only this repository changes. Everything under `~/architecture`, `~/capstones`,
