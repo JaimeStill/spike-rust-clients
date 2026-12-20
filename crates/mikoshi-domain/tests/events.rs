@@ -1,0 +1,231 @@
+//! What happens in the service, across breaks, damage, and repeats.
+
+#[cfg(test)]
+mod support;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use mikoshi_domain::entry::Entry;
+use mikoshi_domain::events::{Event, Events, Feed, Happening, Heard, KNOWN_TYPES, Put};
+use mikoshi_domain::id::ContextId;
+use mikoshi_fixture::answers::DIGEST;
+use mikoshi_fixture::chat::{OTHER, SESSION, happened, numbered, rule, turn_happened};
+use mikoshi_fixture::server::{end, open_events, respond, resumable};
+use native_sdk::events::Reconnect;
+use native_sdk::runtime::Runtime;
+use support::{PDF, SHARE, Service, TOUR, problem, runtime, wait_for_close};
+
+const QUICK: Reconnect = Reconnect {
+    attempts: 2,
+    delay: Duration::from_millis(1),
+    longest_delay: Duration::from_millis(20),
+};
+
+fn feed(service: &Service) -> Feed {
+    let feed = Events::new(service.client()).feed(QUICK);
+    feed.unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn next(runtime: &Runtime, feed: &mut Feed) -> Heard {
+    runtime.block_on(feed.next())
+}
+
+fn event(heard: Heard) -> Entry<Event, String> {
+    match heard {
+        Heard::Event(event) => event,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The ids of the next events, by what tells them apart.
+fn ids(runtime: &Runtime, feed: &mut Feed, count: usize) -> Vec<String> {
+    let each = (0..count).map(|_| match event(next(runtime, feed)) {
+        Ok(event) => event.id,
+        Err(unreadable) => panic!("{unreadable}"),
+    });
+    each.collect()
+}
+
+const MISSED: Heard = Heard::Connected { missed: true };
+const RESUMED: Heard = Heard::Connected { missed: false };
+
+#[test]
+fn each_event_says_what_happened() {
+    let service = Service::handled(|_, stream| {
+        open_events(stream);
+        let put =
+            format!(r#"{{"id":"{TOUR}","parent_id":"{SHARE}","name":"t","kind":"explicit"}}"#);
+        let gone = format!(r#"{{"id":"{PDF}"}}"#);
+        let placed = format!(r#"{{"context_id":"{SHARE}","item_id":"{PDF}"}}"#);
+        let content = format!(r#"{{"sha256":"{DIGEST}","outcome":"failed"}}"#);
+        let decided = format!(r#"{{"session_id":"{SESSION}","decision_id":"x","calls":[]}}"#);
+        let added = rule(&numbered(1), SHARE, "extract", "deny");
+        for (index, (kind, data)) in [
+            ("mikoshi.context.moved", put.as_str()),
+            ("mikoshi.context.deleted", &format!(r#"{{"id":"{TOUR}"}}"#)),
+            ("mikoshi.context.item.added", &placed),
+            ("mikoshi.context.item.removed", &placed),
+            ("mikoshi.item.created", &gone),
+            ("mikoshi.item.deleted", &gone),
+            ("mikoshi.content.ingest.ended", &content),
+            ("mikoshi.chat.interaction.decided", &decided),
+            ("mikoshi.chat.rule.removed", &added),
+            ("mikoshi.seance.held", "{}"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let sent = happened(&index.to_string(), kind, SHARE, data);
+            resumable(stream, &format!("1:{index}:0:0"), &sent);
+        }
+        resumable(stream, "1:99:0:0", &turn_happened("99", SESSION));
+        wait_for_close(stream);
+    });
+    let runtime = runtime();
+    let mut feed = feed(&service);
+    assert_eq!(next(&runtime, &mut feed), MISSED);
+    let line = service.line();
+    assert!(line.ends_with("&start=end"), "{line}");
+    for kind in KNOWN_TYPES {
+        assert!(line.contains(&format!("type={kind}&")), "{kind}");
+    }
+    let (share, tour): (ContextId, ContextId) = (SHARE.parse().unwrap(), TOUR.parse().unwrap());
+    let item = PDF.parse().unwrap();
+    let placed = Happening::Placed {
+        item,
+        context: share,
+    };
+    for expected in [
+        Happening::ContextPut {
+            context: tour,
+            parent: Some(share),
+            how: Put::Moved,
+        },
+        Happening::ContextDeleted(tour),
+        placed.clone(),
+        placed,
+        Happening::ItemMade(item),
+        Happening::ItemDeleted(item),
+        Happening::Ingest(DIGEST.parse().unwrap()),
+        Happening::Decided(SESSION.parse().unwrap()),
+        Happening::Rules(share),
+    ] {
+        let event = event(next(&runtime, &mut feed)).unwrap();
+        assert_eq!(event.what, expected);
+    }
+    let unknown = event(next(&runtime, &mut feed)).unwrap().what;
+    assert!(matches!(unknown, Happening::Unknown(kind) if kind.as_str() == "mikoshi.seance.held"));
+    let turn = event(next(&runtime, &mut feed)).unwrap().what;
+    let session = SESSION.parse().unwrap();
+    assert_eq!(
+        turn,
+        Happening::Turn {
+            context: share,
+            session
+        }
+    );
+}
+
+#[test]
+fn a_damaged_event_is_told_of_and_hides_none_after_it() {
+    let service = Service::handled(|_, stream| {
+        open_events(stream);
+        resumable(stream, "1", "not json");
+        let damaged = happened("a", "mikoshi.chat.interaction.decided", SESSION, "{}");
+        resumable(stream, "2", &damaged);
+        resumable(stream, "3", &turn_happened("b", SESSION));
+        wait_for_close(stream);
+    });
+    let runtime = runtime();
+    let mut feed = feed(&service);
+    assert_eq!(next(&runtime, &mut feed), MISSED);
+    assert_eq!(event(next(&runtime, &mut feed)).unwrap_err().id, None);
+    let damaged = event(next(&runtime, &mut feed)).unwrap_err();
+    assert_eq!(damaged.id.as_deref(), Some("a"));
+    assert_eq!(ids(&runtime, &mut feed, 1), ["b"]);
+}
+
+#[test]
+fn a_broken_feed_resumes_after_the_last_event_and_leaves_out_repeats() {
+    let reads = AtomicUsize::new(0);
+    let service = Service::handled(move |_, stream| {
+        open_events(stream);
+        if reads.fetch_add(1, Ordering::SeqCst) == 0 {
+            resumable(stream, "1", &turn_happened("a", SESSION));
+            resumable(stream, "2", &turn_happened("b", SESSION));
+            return;
+        }
+        resumable(stream, "3", &turn_happened("a", SESSION));
+        resumable(stream, "4", &turn_happened("c", OTHER));
+        wait_for_close(stream);
+    });
+    let runtime = runtime();
+    let mut feed = feed(&service);
+    assert_eq!(next(&runtime, &mut feed), MISSED);
+    assert_eq!(ids(&runtime, &mut feed, 2), ["a", "b"]);
+    assert_eq!(next(&runtime, &mut feed), RESUMED);
+    assert_eq!(ids(&runtime, &mut feed, 1), ["c"]);
+    service.received();
+    assert_eq!(service.received().header("last-event-id"), Some("2"));
+}
+
+#[test]
+fn a_feed_that_breaks_before_its_first_event_says_that_it_may_have_missed_some() {
+    let reads = AtomicUsize::new(0);
+    let service = Service::handled(move |_, stream| {
+        open_events(stream);
+        if reads.fetch_add(1, Ordering::SeqCst) == 0 {
+            return end(stream);
+        }
+        wait_for_close(stream);
+    });
+    let runtime = runtime();
+    let mut feed = feed(&service);
+    assert_eq!(next(&runtime, &mut feed), MISSED);
+    assert_eq!(next(&runtime, &mut feed), MISSED);
+}
+
+#[test]
+fn a_cursor_the_service_forgot_starts_a_new_read_and_says_so() {
+    let reads = AtomicUsize::new(0);
+    let service = Service::handled(move |request, stream| {
+        if request.header("last-event-id").is_some() {
+            let (status, body) = problem(400, "unknown", "");
+            let kind = "urn:standards-lab:problem:unknown-cursor";
+            return respond(stream, status, &body.replace("about:blank", kind));
+        }
+        open_events(stream);
+        let id = reads.fetch_add(1, Ordering::SeqCst).to_string();
+        resumable(stream, &id, &turn_happened(&id, SESSION));
+        if id == "1" {
+            wait_for_close(stream);
+        }
+    });
+    let runtime = runtime();
+    let mut feed = feed(&service);
+    assert_eq!(next(&runtime, &mut feed), MISSED);
+    assert_eq!(ids(&runtime, &mut feed, 1), ["0"]);
+    assert_eq!(next(&runtime, &mut feed), MISSED);
+    assert_eq!(ids(&runtime, &mut feed, 1), ["1"]);
+}
+
+#[test]
+fn a_feed_that_cannot_connect_says_so_once_a_round_and_comes_back() {
+    let reads = AtomicUsize::new(0);
+    let service = Service::handled(move |_, stream| {
+        if reads.fetch_add(1, Ordering::SeqCst) < 4 {
+            let (status, body) = problem(503, "busy", "");
+            return respond(stream, status, &body);
+        }
+        open_events(stream);
+        wait_for_close(stream);
+    });
+    let runtime = runtime();
+    let mut feed = feed(&service);
+    for _ in 0..2 {
+        assert!(matches!(next(&runtime, &mut feed), Heard::Lost(_)));
+    }
+    assert_eq!(next(&runtime, &mut feed), MISSED);
+    assert_eq!(service.arrived().len(), 5);
+}

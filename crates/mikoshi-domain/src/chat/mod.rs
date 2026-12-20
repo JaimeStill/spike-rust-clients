@@ -1,0 +1,434 @@
+//! Chat: a context's sessions, what is said in them, and the answers that stream.
+//!
+//! [`Sessions`] holds the operations. [`Thread`](thread::Thread) keeps a session as a person reads it: it starts
+//! from a [`Transcript`] and takes each [`Update`](answer::Update) of an answer, so a window, a command line, and
+//! a test all show the same.
+
+pub mod answer;
+pub mod thread;
+pub mod turn;
+
+use std::fmt;
+
+use native_sdk::client::{Client, Reply as Answered};
+use native_sdk::page::{Page, PageRequest};
+use serde::{Deserialize, Serialize, Serializer};
+
+use crate::entry::{Entry, Listed, entries, rows};
+use crate::error::Error;
+use crate::id::{ContextId, InteractionId, ItemId, MessageId, SessionId, SubagentId};
+use crate::items::Item;
+use crate::time::Timestamp;
+use crate::word::words;
+use answer::AnswerStream;
+use turn::{CallId, SubagentStatus, Turn};
+
+/// A session, as a list has it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Session {
+    /// Its id.
+    pub id: SessionId,
+    /// The context it is in.
+    #[serde(rename = "context_id")]
+    pub context: ContextId,
+    /// Whether it is kept. One that isn't is deleted after a while without use.
+    #[serde(rename = "saved")]
+    pub is_saved: bool,
+    /// When it was made.
+    #[serde(rename = "created_at")]
+    pub created: Timestamp,
+    /// When something last happened in it.
+    #[serde(rename = "active_at")]
+    pub active: Timestamp,
+}
+
+impl Listed for Session {
+    type Id = SessionId;
+}
+
+/// A session with everything in it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Transcript {
+    /// The session.
+    #[serde(flatten)]
+    pub session: Session,
+    /// The main agent's turns, the oldest first.
+    #[serde(deserialize_with = "rows")]
+    pub turns: Vec<Entry<Turn, u32>>,
+    /// The messages that wait, the oldest first. One that an answer has just taken is in neither list until
+    /// its turn is kept.
+    #[serde(deserialize_with = "rows")]
+    pub queued: Vec<Entry<Queued, MessageId>>,
+    /// The calls that wait for a decision, and then those decided that wait for their turn.
+    #[serde(deserialize_with = "rows")]
+    pub pending: Vec<Entry<Pending, String>>,
+    /// Its sub-agents, in the order they were started.
+    #[serde(rename = "children", default, deserialize_with = "rows")]
+    pub subagents: Vec<Entry<Subagent, SubagentId>>,
+}
+
+/// A message that waits to be taken.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Queued {
+    /// Its id.
+    pub id: MessageId,
+    /// Its text.
+    pub text: String,
+    /// Whether it joins the answer under way, or waits for its end.
+    #[serde(rename = "interrupt")]
+    pub interrupts: bool,
+}
+
+impl Listed for Queued {
+    type Id = MessageId;
+}
+
+/// A call that waits for a person's decision.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Pending {
+    /// What names it.
+    pub id: InteractionId,
+    /// The call.
+    #[serde(flatten)]
+    pub call: turn::Call,
+    /// What was decided, when it only waits for its turn.
+    #[serde(default, rename = "decision")]
+    pub decided: Option<Verdict>,
+}
+
+impl Listed for Pending {
+    type Id = String;
+    const ID: &'static str = "call_id";
+}
+
+/// The tool that starts a sub-agent. Allowing it always allows it for the one context alone.
+pub const START_SUBAGENT: &str = "start_subagent";
+
+impl Pending {
+    /// What [always allowing](Decision::Approve) it would allow from then on.
+    pub fn always_allows(&self) -> Allowance {
+        #[derive(Deserialize)]
+        struct Target {
+            target: String,
+        }
+        let arguments = (self.call.name == START_SUBAGENT)
+            .then(|| serde_json::from_str::<Target>(&self.call.arguments).ok());
+        match arguments.flatten() {
+            Some(Target { target }) => Allowance::SubagentsOn(target),
+            None => Allowance::Tool(self.call.name.clone()),
+        }
+    }
+}
+
+/// What an approval that is meant for always allows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Allowance {
+    /// Every call of a tool.
+    Tool(String),
+    /// Sub-agents on one context, as the call names it.
+    SubagentsOn(String),
+}
+
+impl fmt::Display for Allowance {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tool(tool) => f.write_str(tool),
+            Self::SubagentsOn(target) => write!(f, "sub-agents on {target}"),
+        }
+    }
+}
+
+words! {
+    /// What a person decided on a call.
+    pub enum Verdict {
+        /// It may run.
+        Approved = "approve",
+        /// It may not.
+        Denied = "deny",
+    }
+}
+
+/// An agent the main agent started to work over a context.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Subagent {
+    /// Its id.
+    pub id: SubagentId,
+    /// The main agent's call that started it.
+    #[serde(rename = "call_id")]
+    pub call: CallId,
+    /// The context it works over.
+    pub target: ContextId,
+    /// Its name.
+    pub name: Option<String>,
+    /// How it stands.
+    pub status: SubagentStatus,
+    /// The analysis it saved last.
+    #[serde(rename = "item_id")]
+    pub item: Option<ItemId>,
+}
+
+impl Listed for Subagent {
+    type Id = SubagentId;
+}
+
+/// What a sub-agent did.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct SubagentTranscript {
+    /// The sub-agent.
+    #[serde(flatten)]
+    pub subagent: Subagent,
+    /// Its turns, the oldest first.
+    #[serde(deserialize_with = "rows")]
+    pub turns: Vec<Entry<Turn, u32>>,
+}
+
+/// A message to send. It is never blank.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+pub struct NewMessage {
+    text: String,
+    interrupt: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<SubagentId>,
+}
+
+impl NewMessage {
+    /// `text` as a message to the main agent, which waits for the answer under way, if there is one.
+    pub fn new(text: impl Into<String>) -> Result<Self, Error> {
+        let text = text.into();
+        if text.trim().is_empty() {
+            return Err(Error::Invalid("a message needs some text".to_owned()));
+        }
+        Ok(Self {
+            text,
+            interrupt: false,
+            to: None,
+        })
+    }
+
+    /// The same message, to `agent`, or to the main agent.
+    pub fn to(self, agent: Option<SubagentId>) -> Self {
+        Self { to: agent, ..self }
+    }
+
+    /// The same message, which joins the answer under way. It denies every call that waits for a decision.
+    pub fn interrupting(self) -> Self {
+        Self {
+            interrupt: true,
+            ..self
+        }
+    }
+
+    /// Its text.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The sub-agent it is for.
+    pub fn agent(&self) -> Option<SubagentId> {
+        self.to
+    }
+
+    /// Whether it joins the answer under way.
+    pub fn interrupts(&self) -> bool {
+        self.interrupt
+    }
+}
+
+/// What a person decides on one call.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Decision {
+    /// It may run.
+    Approve {
+        /// Whether a rule allows the [same](Pending::always_allows) from now on.
+        always: bool,
+    },
+    /// It may not.
+    Deny {
+        /// What the agent is told about it. It may be empty.
+        note: String,
+    },
+}
+
+/// A decision and its call.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Decided {
+    /// The call.
+    pub call: CallId,
+    /// The decision.
+    pub decision: Decision,
+}
+
+impl Serialize for Decided {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Sent<'a> {
+            call_id: &'a CallId,
+            decision: &'static str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            note: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            always: Option<bool>,
+        }
+        let (decision, note, always) = match &self.decision {
+            Decision::Approve { always } => ("approve", None, always.then_some(true)),
+            Decision::Deny { note } => {
+                let note = (!note.trim().is_empty()).then_some(note.as_str());
+                ("deny", note, None)
+            }
+        };
+        Sent {
+            call_id: &self.call,
+            decision,
+            note,
+            always,
+        }
+        .serialize(serializer)
+    }
+}
+
+/// What a message came to.
+#[derive(Debug)]
+pub enum Reply {
+    /// Its answer, which streams. The message may not be the first it takes.
+    Answer(AnswerStream),
+    /// It waits: another answer is under way, calls wait for a decision, or its sub-agent works.
+    Queued(Queued),
+}
+
+/// The operations on sessions.
+#[derive(Debug, Clone)]
+pub struct Sessions {
+    client: Client,
+}
+
+impl Sessions {
+    /// Makes the service over `client`.
+    pub fn new(client: Client) -> Self {
+        Self { client }
+    }
+}
+
+/// Queries, which change nothing.
+impl Sessions {
+    /// Reads one page of a context's sessions, the newest first.
+    pub async fn page(
+        &self,
+        context: ContextId,
+        page: &PageRequest,
+    ) -> Result<Page<Entry<Session, SessionId>>, Error> {
+        let path = ["contexts", &context.to_string(), "sessions"];
+        Ok(entries(self.client.page(&path, &[], page).await?))
+    }
+
+    /// Reads a session with everything in it.
+    pub async fn find(&self, context: ContextId, session: SessionId) -> Result<Transcript, Error> {
+        let [context, session] = [context.to_string(), session.to_string()];
+        let path = ["contexts", &context, "sessions", &session];
+        Ok(self.client.get(&path, &[]).await?)
+    }
+
+    /// Reads what a sub-agent of a session did.
+    pub async fn subagent(
+        &self,
+        context: ContextId,
+        session: SessionId,
+        agent: SubagentId,
+    ) -> Result<SubagentTranscript, Error> {
+        let [context, session] = [context.to_string(), session.to_string()];
+        let agent = agent.to_string();
+        let path = [
+            "contexts", &context, "sessions", &session, "children", &agent,
+        ];
+        Ok(self.client.get(&path, &[]).await?)
+    }
+}
+
+/// Commands, which change what the service holds.
+impl Sessions {
+    /// Makes a session in a context. Sending it twice makes two.
+    pub async fn create(&self, context: ContextId) -> Result<Session, Error> {
+        let path = ["contexts", &context.to_string(), "sessions"];
+        Ok(self.client.post(&path, &()).await?)
+    }
+
+    /// Sends a message.
+    ///
+    /// It isn't safe to send twice. When no answer came, it may have been taken all the same: reading the
+    /// session again tells, by its turns and its [queue](Transcript::queued).
+    pub async fn send(
+        &self,
+        context: ContextId,
+        session: SessionId,
+        message: &NewMessage,
+    ) -> Result<Reply, Error> {
+        let [context, session] = [context.to_string(), session.to_string()];
+        let path = ["contexts", &context, "sessions", &session, "messages"];
+        Ok(match self.client.post_for_events(&path, message).await? {
+            Answered::Events(events) => Reply::Answer(AnswerStream::new(events)),
+            Answered::Answer(queued) => Reply::Queued(queued),
+        })
+    }
+
+    /// Decides every call of a session that waits for it, all at once, and gives the answer that goes on from
+    /// there.
+    ///
+    /// It isn't safe to send twice. The service refuses it with a 409 when nothing waits any more, such as
+    /// after someone else has decided.
+    pub async fn decide(
+        &self,
+        context: ContextId,
+        session: SessionId,
+        decisions: &[Decided],
+    ) -> Result<AnswerStream, Error> {
+        #[derive(Serialize)]
+        struct Decisions<'a> {
+            decisions: &'a [Decided],
+        }
+        let [context, session] = [context.to_string(), session.to_string()];
+        let path = ["contexts", &context, "sessions", &session, "decisions"];
+        let body = Decisions { decisions };
+        match self.client.post_for_events(&path, &body).await? {
+            Answered::Events(events) => Ok(AnswerStream::new(events)),
+            Answered::Answer(()) => Err(native_sdk::error::Error::Decode {
+                status: 200,
+                detail: "the decisions were answered with no events".to_owned(),
+            }
+            .into()),
+        }
+    }
+
+    /// Keeps a session, or lets it go once it has not been used for a while. It is safe to send twice.
+    pub async fn set_saved(
+        &self,
+        context: ContextId,
+        session: SessionId,
+        is_saved: bool,
+    ) -> Result<(), Error> {
+        let [context, session] = [context.to_string(), session.to_string()];
+        let path = ["contexts", &context, "sessions", &session, "saved"];
+        if is_saved {
+            return Ok(self.client.put(&path, &()).await?);
+        }
+        Ok(self.client.delete(&path, &[]).await?)
+    }
+
+    /// Saves what the main agent said in one turn as an analysis, under `name` or one the service gives.
+    /// Sending it twice saves two.
+    pub async fn save_answer(
+        &self,
+        context: ContextId,
+        session: SessionId,
+        seq: u32,
+        name: Option<&str>,
+    ) -> Result<Item, Error> {
+        #[derive(Serialize)]
+        struct Saved<'a> {
+            seq: u32,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            name: Option<&'a str>,
+        }
+        let [context, session] = [context.to_string(), session.to_string()];
+        let path = ["contexts", &context, "sessions", &session, "analyses"];
+        Ok(self.client.post(&path, &Saved { seq, name }).await?)
+    }
+}

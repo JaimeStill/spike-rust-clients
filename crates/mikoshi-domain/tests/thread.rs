@@ -1,0 +1,214 @@
+//! A session while answers stream into it, cut off at every point there is.
+
+#[cfg(test)]
+mod support;
+
+use std::collections::BTreeMap;
+
+use mikoshi_domain::chat::answer::{Ending, Update};
+use mikoshi_domain::chat::thread::Thread;
+use mikoshi_domain::chat::turn::{Author, Part};
+use mikoshi_domain::entry::Unreadable;
+use mikoshi_domain::id::SubagentId;
+use support::chat::{agent, answer, before, committed, opened, parse, text, told, took, words};
+
+/// The rules: after a cut at any point, however much further the service came without telling, and whether or
+/// not it had noticed by the first read, (1) every word told still shows, (2) no word shows twice, and (3)
+/// the turns are the service's own.
+#[test]
+fn an_answer_cut_off_anywhere_loses_no_word_and_repeats_none() {
+    let steps = answer();
+    let mut tried = 0;
+    for heard in 0..=steps.len() {
+        for further in heard..=(heard + 4).min(steps.len()) {
+            for has_noticed in [true, false] {
+                let case = format!("cut after {heard}, kept {further}, noticed {has_noticed}");
+                let mut thread = opened(&before());
+                for (update, _) in &steps[..heard] {
+                    thread.take(update.clone());
+                }
+                let kept = match further {
+                    0 => before(),
+                    further => steps[further - 1].1.clone(),
+                };
+                thread.cut();
+                let check = |thread: &Thread, when: &str| {
+                    let words = words(thread);
+                    for word in told(&steps[..heard]) {
+                        assert!(words.contains_key(&word), "{case}, {when}: {word} is lost");
+                    }
+                    for (word, count) in words {
+                        assert_eq!(count, 1, "{case}, {when}: {word} shows {count} times");
+                    }
+                };
+                check(&thread, "at the cut");
+                for (has_noticed, when) in [(has_noticed, "read"), (true, "read again")] {
+                    let (read, worker) = kept.read(has_noticed);
+                    let turns = read.turns.len();
+                    thread.renew(read);
+                    if let Some(worker) = worker {
+                        thread.fill(worker);
+                    }
+                    check(&thread, when);
+                    assert_eq!(thread.lane(None).unwrap().turns().len(), turns, "{case}");
+                    tried += 1;
+                }
+                assert!(!thread.is_unsettled(), "{case}");
+            }
+        }
+    }
+    assert!(tried > 300, "{tried}");
+}
+
+#[test]
+fn an_answer_that_ends_is_what_a_read_gives() {
+    let steps = answer();
+    let mut thread = opened(&before());
+    for (update, _) in &steps {
+        thread.take(update.clone());
+    }
+    let edition = thread.edition();
+    let lane = thread.lane(None).unwrap();
+    assert!(lane.arriving().is_empty() && !lane.is_cut());
+    assert_eq!(lane.next_seq(), 5);
+    let mut read = thread.clone();
+    read.renew(steps.last().unwrap().1.read(true).0);
+    for (told, kept) in std::iter::zip(lane.turns(), read.lane(None).unwrap().turns()) {
+        let (told, kept) = (told.as_ref().unwrap(), kept.as_ref().unwrap());
+        assert_eq!((told.seq, &told.parts), (kept.seq, &kept.parts));
+    }
+    assert_eq!(read.edition(), edition, "nothing has to be read anew");
+    let worker = &thread.workers()[0];
+    assert!(worker.lane().turns()[0].as_ref().unwrap().has_answer());
+}
+
+/// A view that reads what is new of each part, by how much of it it had read.
+#[derive(Default)]
+struct View {
+    edition: u64,
+    read: BTreeMap<(Option<SubagentId>, u32, usize), String>,
+    bytes: usize,
+}
+
+impl View {
+    fn look(&mut self, thread: &Thread) {
+        if self.edition != thread.edition() {
+            self.read.clear();
+            self.edition = thread.edition();
+        }
+        let workers = thread.workers().iter().map(|it| Some(it.subagent().id));
+        for agent in workers.chain([None]) {
+            let Some(lane) = thread.lane(agent) else {
+                panic!("{agent:?} has no side of it");
+            };
+            let kept = lane.turns().iter().flatten().flat_map(|turn| {
+                let parts = turn.parts.iter().flatten().enumerate();
+                parts.map(|(index, part)| (turn.seq, index, part))
+            });
+            let arriving = lane.arriving().iter().enumerate();
+            let arriving = arriving.map(|(index, part)| (lane.next_seq(), index, part));
+            for (seq, index, part) in kept.chain(arriving) {
+                if let Part::Said { text, .. } = part {
+                    let read = self.read.entry((agent, seq, index)).or_default();
+                    let new = &text[read.len()..];
+                    self.bytes += new.len();
+                    read.push_str(new);
+                    assert_eq!(read, text, "{agent:?} {seq} {index}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_view_reads_each_word_that_streams_once() {
+    let mut thread = opened(&before());
+    let mut view = View::default();
+    view.look(&thread);
+    for (update, _) in answer() {
+        thread.take(update);
+        view.look(&thread);
+    }
+    let said: usize = view.read.values().map(String::len).sum();
+    assert_eq!(view.bytes, said);
+}
+
+#[test]
+fn words_that_were_cut_off_show_until_the_next_answer_starts() {
+    let mut thread = opened(&before());
+    thread.take(took(None, 1, "ask1"));
+    thread.take(text(None, "half a"));
+    let edition = thread.edition();
+    thread.take(Update::Ended(Ending::Cut(None)));
+    assert_ne!(thread.edition(), edition);
+    let lane = thread.lane(None).unwrap();
+    assert!(lane.is_cut());
+    let said = |text: &str| Part::Said {
+        by: Author::Agent,
+        text: text.to_owned(),
+        to: None,
+    };
+    assert_eq!(lane.arriving(), [said("half a")]);
+    let mut view = View::default();
+    view.look(&thread);
+    thread.take(took(None, 1, "ask1"));
+    thread.take(text(None, "whole"));
+    let lane = thread.lane(None).unwrap();
+    assert!(!lane.is_cut());
+    assert_eq!(lane.arriving()[1], said("whole"));
+    assert_eq!(thread.queued().len(), 2);
+    view.look(&thread);
+}
+
+#[test]
+fn an_update_that_cannot_be_read_costs_its_own_words_until_the_session_is_read() {
+    let steps = answer();
+    let mut thread = opened(&before());
+    for (index, (update, _)) in steps.iter().enumerate() {
+        thread.take(match index {
+            1 => Update::Unreadable(Unreadable {
+                id: Some("text_delta".to_owned()),
+                reason: "cut".to_owned(),
+            }),
+            _ => update.clone(),
+        });
+    }
+    let heard = words(&thread);
+    assert!(!heard.contains_key("one") && heard.contains_key("two"));
+    let edition = thread.edition();
+    thread.renew(steps.last().unwrap().1.read(true).0);
+    assert!(words(&thread).contains_key("one"));
+    assert_ne!(
+        thread.edition(),
+        edition,
+        "its text changed other than by growing"
+    );
+}
+
+#[test]
+fn a_sub_agent_that_ends_is_told_of_in_the_turn_after_the_one_under_way() {
+    let mut thread = opened(&before());
+    for (update, _) in answer().into_iter().take(12) {
+        thread.take(update);
+    }
+    thread.take(Update::Finished {
+        agent: agent(),
+        status: parse("\"finished\""),
+        item: None,
+    });
+    let reports = |parts: &[Part]| {
+        let reports = parts.iter().filter(|it| matches!(it, Part::Reported(_)));
+        reports.count()
+    };
+    let lane = |thread: &Thread| thread.lane(None).unwrap().clone();
+    assert_eq!(reports(lane(&thread).arriving()), 0);
+    assert!(thread.workers()[0].subagent().status.is_ended());
+    thread.take(committed(None));
+    assert_eq!(reports(lane(&thread).arriving()), 1);
+    thread.take(committed(None));
+    assert!(lane(&thread).arriving().is_empty());
+    assert!(matches!(
+        lane(&thread).turns().last(),
+        Some(Ok(turn)) if matches!(turn.parts[..], [Ok(Part::Reported(_))])
+    ));
+}

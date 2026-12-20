@@ -6,6 +6,7 @@
     reason = "each test file compiles this module and uses its own part of it"
 )]
 
+pub mod chat;
 pub mod live;
 
 use mikoshi_domain::contexts::Name;
