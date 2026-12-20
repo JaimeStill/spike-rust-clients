@@ -69,6 +69,7 @@ pub struct Row {
 pub struct Told {
     pub top: f64,
     pub height: f32,
+    pub width: f32,
     /// Whether it was told where the block's parts are.
     pub parts: bool,
 }
@@ -475,6 +476,16 @@ impl Rows {
     /// Moves the view, from where it's going to be after what has moved it already.
     pub fn scroll_by(&mut self, distance: f64) {
         self.scroll_to(self.anchored() + distance);
+    }
+
+    /// Whether laying out the view has taken all that this frame has for what is out of view.
+    pub fn busy(&self) -> bool {
+        self.laying >= MEASURING
+    }
+
+    /// Changes whenever everything has to be laid out again.
+    pub fn look(&self) -> u64 {
+        self.draw
     }
 
     /// The height of the view.

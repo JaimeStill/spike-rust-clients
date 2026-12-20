@@ -12,23 +12,28 @@ use native_markdown::{Block, Conversation, Kind, Speaker, Text};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
-/// How many blocks out of view a pass tells the new places of.
-const MOVING: usize = 32;
+/// How many blocks a pass tells the new places of, beside those in view, which come first.
+const MOVING: usize = 8;
 /// How many blocks stand in one node. AccessKit compares every child of a node that changed with every
 /// other, which takes milliseconds for the thousands of blocks a message can have.
 const TOGETHER: usize = 32;
 /// How many messages, and parts of them, a pass tells the new places of.
-const SPANS: usize = 8;
+const SPANS: usize = 2;
 
 /// What a transcript has told of itself.
 pub struct Tree {
     id: Id,
-    /// The pass it was last told in, and how often a tool had asked for everything by then.
+    /// The frame it was last told in, and how often a tool had asked for everything by then.
     last: Option<(u64, u64)>,
     /// What was told of each message: how many parts it has, and where it and each part are.
     messages: Vec<Vec<Span>>,
     /// Where each block's node leads, for a tool that asks for a block to be shown.
     content: Option<(Vec2, usize)>,
+    /// Whether this frame leaves new places for the next, since laying out took its time. Only a change of
+    /// look does so twice in a row, which ends by itself.
+    waiting: bool,
+    /// What [`Rows::look`] was then.
+    look: u64,
 }
 
 /// How many nodes stand in one, and where it starts and ends.
@@ -63,6 +68,8 @@ impl Tree {
             last: None,
             messages: Vec::new(),
             content: None,
+            waiting: false,
+            look: 0,
         }
     }
 
@@ -79,6 +86,7 @@ impl Tree {
 
     /// Tells what changed, where an accessibility tool is listening.
     pub fn tell(&mut self, ctx: &Context, rows: &mut Rows, place: &Place<'_>) {
+        let frame = ctx.cumulative_frame_nr();
         let content = self.id.with("content").accesskit_id();
         let listening = ctx.accesskit_node_builder(self.id, |node| {
             node.set_role(Role::Log);
@@ -86,13 +94,14 @@ impl Tree {
             node.push_child(content);
         });
         if listening.is_none() {
-            self.last = None;
+            // What an earlier pass of this frame added isn't sent.
+            self.last = self.last.filter(|(last, _)| *last != frame);
             return;
         }
-        let (pass, asked) = (ctx.cumulative_pass_nr(), window::times_tree_requested(ctx));
+        let asked = window::times_tree_requested(ctx);
         // A tool that has just come knows nothing, and neither does one for which the transcript was
-        // gone.
-        let knows = |(last, before): (u64, u64)| last + 1 >= pass && before == asked;
+        // gone for a frame. A pass that egui throws away doesn't count: no tool hears of it.
+        let knows = |(last, before): (u64, u64)| last + 1 >= frame && before == asked;
         if !self.last.is_some_and(knows) {
             for row in rows.all_mut() {
                 row.told = None;
@@ -100,7 +109,7 @@ impl Tree {
             self.messages.clear();
             self.content = None;
         }
-        self.last = Some((pass, asked));
+        self.last = Some((frame, asked));
 
         let mut nodes = Vec::new();
         let messages = place.conversation.messages();
@@ -114,6 +123,8 @@ impl Tree {
             node.set_children(ids.collect::<Vec<_>>());
             nodes.push((content, node));
         }
+        let changed = std::mem::replace(&mut self.look, rows.look()) != rows.look();
+        self.waiting = changed || rows.busy() && !self.waiting;
         let left = self.tell_blocks(rows, place, &mut nodes);
         if self.tell_messages(rows, place, &mut nodes) || left {
             ctx.request_repaint();
@@ -137,29 +148,32 @@ impl Tree {
         nodes: &mut Vec<(NodeId, Node)>,
     ) -> bool {
         let shown = rows.shown.clone();
-        let mut others = MOVING;
+        let mut others = if self.waiting { 0 } else { MOVING };
         let mut left = false;
-        for index in 0..rows.all().len() {
+        let rest = (0..rows.all().len()).filter(|index| !shown.contains(index));
+        for index in shown.clone().chain(rest) {
             let row = &rows.all()[index];
             let seen = shown.contains(&index);
             let told = row.told;
-            let same = told.is_some_and(|told| {
-                told.top.to_bits() == row.top.to_bits()
-                    && told.height.to_bits() == row.height.to_bits()
+            // Whether what is in it stands where it did, which is told from the block's own corner.
+            let within = told.is_some_and(|told| {
+                told.height.to_bits() == row.height.to_bits()
+                    && told.width.to_bits() == place.width.to_bits()
                     && (told.parts || !seen)
             });
-            if same {
+            if within && told.is_some_and(|told| told.top.to_bits() == row.top.to_bits()) {
                 continue;
             }
-            if told.is_some() && !seen {
-                if others == 0 {
+            if told.is_some() {
+                if others == 0 && (!seen || self.waiting) {
                     left = true;
                     continue;
                 }
-                others -= 1;
+                others = others.saturating_sub(1);
             }
             let said = &place.conversation.messages()[row.message];
             let shaped = rows.shaped(index);
+            let before = nodes.len();
             let describing = Describing {
                 id: self.block(row.message, row.block),
                 transcript: self.id,
@@ -169,6 +183,9 @@ impl Tree {
                 nodes,
             };
             let mut node = describing.block();
+            if within {
+                nodes.truncate(before);
+            }
             if said.speaker == Speaker::Refusal {
                 node.set_role(Role::Alert);
             }
@@ -180,7 +197,8 @@ impl Tree {
             let now = Told {
                 top: row.top,
                 height: row.height,
-                parts: shaped.is_some(),
+                width: place.width,
+                parts: shaped.is_some() || within && told.is_some_and(|told| told.parts),
             };
             nodes.push((id, node));
             rows.all_mut()[index].told = Some(now);
@@ -196,7 +214,7 @@ impl Tree {
         nodes: &mut Vec<(NodeId, Node)>,
     ) -> bool {
         let mut left = false;
-        let mut others = SPANS;
+        let mut others = if self.waiting { 0 } else { SPANS };
         for (index, said) in place.conversation.messages().iter().enumerate() {
             let own = &rows.all()[rows.of(index)];
             let span = |count, rows: &[Row]| Span {

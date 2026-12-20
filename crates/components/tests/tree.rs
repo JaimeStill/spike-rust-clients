@@ -5,7 +5,7 @@
 mod reading;
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{Key, Modifiers, Rect, Vec2, vec2};
+use eframe::egui::{Context, FullOutput, Key, Modifiers, Plugin, Rect, Vec2, vec2};
 use egui_kittest::kittest::NodeT as _;
 use native_components::{Theme, Transcript};
 use native_markdown::Speaker;
@@ -292,4 +292,46 @@ fn a_link_opens_once_while_its_key_is_held() {
         reading.step();
     }
     assert_eq!(reading.state().opened.len(), 1);
+}
+
+/// Counts the nodes that each pass tells.
+#[derive(Default)]
+struct Counting(Vec<usize>);
+
+impl Plugin for Counting {
+    fn debug_name(&self) -> &'static str {
+        "counting"
+    }
+
+    fn output_hook(&mut self, _ctx: &Context, output: &mut FullOutput) {
+        let update = output.platform_output.accesskit_update.as_ref();
+        self.0.extend(update.map(|update| update.nodes.len()));
+    }
+}
+
+#[test]
+fn a_change_of_look_does_not_tell_everything_anew() {
+    let mut reading = open(SIZE, written(COPIES, false));
+    let ctx = reading.ctx.clone();
+    ctx.add_plugin(Counting::default());
+    for text in [15.0, 18.0] {
+        let dark = !reading.state().theme.dark;
+        reading.state_mut().theme = Theme {
+            text,
+            ..Theme::new(dark)
+        };
+        for frame in 0..3 {
+            if frame == 1 {
+                // As panels do that come out at another size than they had.
+                ctx.request_discard("a test");
+            }
+            reading.step();
+        }
+    }
+    let told = ctx.plugin::<Counting>().lock().0.clone();
+    assert!(told.len() >= 6, "{told:?}");
+    assert!(
+        told.iter().all(|nodes| (1..400).contains(nodes)),
+        "{told:?}"
+    );
 }
