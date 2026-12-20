@@ -64,9 +64,12 @@ focus, text, and five platforms better than it does, and our own sample had focu
 2. **Views hold egui's `Ui`, and no panels.** A page component of ours owns the regions, their drawing order,
    the Tab order, and the filter for repeated keys, since the sample's fixes for order sat in its screen and
    root, not in its components.
-3. **Modules worth their own crates:** Markdown, from `bakeoff/own`; selection over our own paragraphs;
+3. **Input becomes commands** (N7; Jaime, 2026-12-19, after this was settled). Controls declare the command they
+   send, and the page component's router turns a key, with where focus is, into at most one command. This
+   takes activation and shortcuts away from drawing order. Focus and Tab order still need the page component.
+4. **Modules worth their own crates:** Markdown, from `bakeoff/own`; selection over our own paragraphs;
    keyboard and composing text; each platform's shell. A crate is made when it's needed.
-4. **N6 holds for those, and not for egui.** Jaime wanted each community crate behind an interface of ours.
+5. **N6 holds for those, and not for egui.** Jaime wanted each community crate behind an interface of ours.
    egui is window, drawing, text, focus, and accessibility in one, and can't be swapped a piece at a time.
    That is what this choice gives up, and STANDARDS.md records it against N6.
 
@@ -92,7 +95,8 @@ Beside M2, which names no toolkit, build the Markdown and selection module and t
 2. At most 4 ms of processor time a frame on the laptop's Intel GPU with 200 earlier answers, in both shapes,
    with every block in the accessibility tree and every link reachable by Tab, and right after a change of
    width, font size, and theme.
-3. On a whole screen: Tab follows a declared order, and one press acts once, for every control.
+3. On a whole screen: Tab follows a declared order, and one press sends exactly one command, the same one a
+   click on that control sends, for every control. Tests read the commands sent.
 4. The egui sample ported to egui's newest development commit, changing at most a tenth of the lines that
    name egui, with every test passing.
 5. On the Android emulator, selection by touch with handles and a copy menu, in at most 600 lines.

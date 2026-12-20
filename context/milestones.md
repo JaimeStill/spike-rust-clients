@@ -69,7 +69,7 @@ Dependencies point downward, and only the last two rows know the framework. Name
 |---|---|---|
 | `native-sdk` | HTTP, problems, cursor paging, SSE with resume, resumable upload, stored preferences, a read-only mode | `web/src/sdk/`, web-app-sdk |
 | `mikoshi-domain` | Entities and services: contexts, items, search, chat, rules, events | `web/src/domains/` |
-| `mikoshi-state` | View state and actions: selection, routes, session streams, notices, uploads | `web/src/*.ts` |
+| `mikoshi-state` | View state and commands (N7): selection, routes, session streams, notices, uploads | `web/src/*.ts` |
 | `mikoshi-fixture` | A fake Mikoshi for hermetic tests | `web/test/browser/support/` |
 | `native-foundation`, `native-components` | Tokens, themes, keys; reusable widgets | web-foundation, web-components |
 | `mikoshi-app` | The composition root and each platform's shell | `web/src/main.ts`, `page.ts` |
@@ -90,6 +90,7 @@ TLS uses the operating system's trust store, so a private CA works with no certi
 **Each slice records how the strategy is holding up,** in the journal, for the report:
 
 - what it reused from the foundation, what it added, and what it had to change there
+- which operations have a second caller, and which were written twice or tied to one screen (C12)
 - which layers one feature touched, and any place a lower crate's types leaked upward
 - faults found by the verifier, and whether a test or the compiler could have caught them
 - build time, program size, and memory, so that growth shows

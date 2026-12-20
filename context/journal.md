@@ -4,6 +4,11 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-19
 
+- Jaime proposed that keys and clicks invoke the same commands, instead of keys driving buttons. Adopted as
+  candidate N7, and check 3 of the proof now tests it. It would have prevented Enter on Cancel creating a
+  context, and Enter on a folder sending a draft, if the router knows where focus is.
+- Jaime set a constant aim: structure operations to be as reusable as possible. It is candidate C12, and each
+  slice of the client records how it did.
 - M2, the transport: the review found no size limit on anything read, and a reconnect loop of 601 requests a
   second. Both are fixed, and became rule C11. A test for a promise about cancelling found a third fault:
   a reader that cancels after each poll never timed out on a silent stream.
