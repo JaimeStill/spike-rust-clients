@@ -40,6 +40,8 @@ pub struct Groups<'a> {
     pub part: Role,
     /// How many rows a frame tells the new places of, beside those in view.
     pub moving: usize,
+    /// How many rows out of view, which the tool doesn't know yet, a frame tells it of.
+    pub coming: usize,
 }
 
 /// What has been told of a list.
@@ -100,6 +102,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         let is_busy = !ui.budget().0.is_left();
         teller.is_waiting = is_changed || is_busy && !teller.is_waiting;
 
+        // The node that has the focus has to be there.
+        let focus = ui.focus().map(node_id);
         let mut nodes = Vec::new();
         let origin = f64::from(self.on_screen(0.0));
         let content = Some((left, origin, groups.starts.len()));
@@ -111,7 +115,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             node.set_children(ids.collect::<Vec<_>>());
             nodes.push((content_id(self.name), node));
         }
-        let are_left = self.tell_rows(groups.moving, &id, &mut describe, &mut nodes);
+        let are_left = self.tell_rows(groups, focus, &id, &mut describe, &mut nodes);
         if self.tell_groups(groups, &id, &mut nodes) || are_left {
             ui.backend.wake();
         }
@@ -121,7 +125,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     /// Returns whether some have moved and weren't told of.
     fn tell_rows(
         &mut self,
-        moving: usize,
+        groups: &Groups<'_>,
+        focus: Option<NodeId>,
         id: &impl Fn(&K) -> NodeId,
         describe: &mut impl FnMut(&K, Option<&T>, &mut Vec<(NodeId, Node)>) -> (Node, f32),
         nodes: &mut Vec<(NodeId, Node)>,
@@ -129,7 +134,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         let width = self.width().unwrap_or(0.0);
         let shown = self.shown.clone();
         let is_waiting = self.teller.is_waiting;
-        let mut others = if is_waiting { 0 } else { moving };
+        let mut others = if is_waiting { 0 } else { groups.moving };
+        let mut coming = groups.coming;
         let mut are_left = false;
         let rest = (0..self.rows.len()).filter(|index| !shown.contains(index));
         for index in shown.clone().chain(rest) {
@@ -154,6 +160,12 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                     continue;
                 }
                 others = others.saturating_sub(1);
+            } else if !is_seen && focus != Some(id(&row.key)) {
+                if coming == 0 {
+                    are_left = true;
+                    continue;
+                }
+                coming -= 1;
             }
             let laid = is_seen.then_some(&row.laid);
             let before = nodes.len();
@@ -225,13 +237,14 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 let first = own.start + part * TOGETHER;
                 let range: Range<usize> = first..own.end.min(first + TOGETHER);
                 let rows = &self.rows[range.clone()];
+                let heard = || rows.iter().filter(|row| row.told.is_some());
                 tell(
                     part + 1,
-                    span(rows.len(), rows),
+                    span(heard().count(), rows),
                     range.end > changed,
                     &|| {
                         let mut node = Node::new(groups.part);
-                        let ids = rows.iter().map(|row| id(&row.key));
+                        let ids = heard().map(|row| id(&row.key));
                         node.set_children(ids.collect::<Vec<_>>());
                         (self.part_id(group, part), node)
                     },
@@ -260,6 +273,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
             node: &|_| Node::new(Role::GenericContainer),
             part: Role::GenericContainer,
             moving: CONTROLS,
+            coming: CONTROLS,
         };
         let left = self.view.left;
         self.tell(ui, left, &groups, node_id, |key, _, _| {
