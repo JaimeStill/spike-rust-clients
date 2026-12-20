@@ -25,7 +25,8 @@ pub(super) enum Pane {
 /// What is open on top of the page, one thing at a time.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Overlay {
-    Notices,
+    /// The list of notices, and where the focus was when it opened.
+    Notices(Focus),
     Dialog(Box<Dialog>, Option<Trouble>),
 }
 
@@ -168,7 +169,7 @@ impl State {
 
     /// Whether the list of notices is open.
     pub fn shows_notices(&self) -> bool {
-        self.overlay == Some(Overlay::Notices)
+        matches!(self.overlay, Some(Overlay::Notices(_)))
     }
 
     /// Says whether the window has room for the side pane beside the view.
@@ -200,7 +201,7 @@ impl State {
         if self.shows_notices() {
             self.close();
         } else {
-            self.overlay = Some(Overlay::Notices);
+            self.overlay = Some(Overlay::Notices(self.focus.clone()));
         }
     }
 
@@ -283,7 +284,8 @@ impl State {
     }
 
     /// Closes what is on top: a dialog, then the notices, then the drawer. The focus goes back to the control
-    /// that opens it.
+    /// that opens it, but from the notices, which cover nothing: it stays where it is beside them, and from one of
+    /// them it goes back to where it was before they opened.
     pub(super) fn close(&mut self) {
         let focus = match &self.overlay {
             Some(Overlay::Dialog(dialog, _)) => match **dialog {
@@ -301,7 +303,11 @@ impl State {
                 Dialog::SaveAnswer { seq, .. } => Focus::View(InView::SaveAnswer(seq)),
                 Dialog::FilterSearch { .. } => Focus::View(InView::Filters),
             },
-            Some(Overlay::Notices) => Focus::Header(InHeader::Notices),
+            Some(Overlay::Notices(before)) => match (&self.focus, before) {
+                (Focus::Notices(_), Focus::Elsewhere) => Focus::Header(InHeader::Notices),
+                (Focus::Notices(_), before) => before.clone(),
+                (here, _) => here.clone(),
+            },
             None => {
                 self.close_drawer();
                 Focus::Header(InHeader::Contexts)

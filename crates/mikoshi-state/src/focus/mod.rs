@@ -273,9 +273,24 @@ impl State {
         self.in_order(|tree| self.row_focuses(tree))
     }
 
-    /// Where Tab stops, in order: every control, but of each tree only the row a person was last on. It costs
-    /// the same however many rows there are.
+    /// Where Tab stops, in order: every control, but no heading, and of each tree only the row a person was last on.
     pub fn stops(&self) -> Vec<Focus> {
+        let mut stops = self.order();
+        stops.retain(|focus| !self.is_heading(focus));
+        stops
+    }
+
+    /// Whether `focus` is a heading. The state moves the focus there where something opens, and no key does.
+    pub fn is_heading(&self, focus: &Focus) -> bool {
+        matches!(
+            focus,
+            Focus::View(InView::Top) | Focus::Dialog(InDialog::Top)
+        )
+    }
+
+    /// Every [control](Self::controls), but of each tree only the row a person was last on. It costs the same
+    /// however many rows there are.
+    pub fn order(&self) -> Vec<Focus> {
         self.in_order(|tree| {
             let current = self.tree(tree).map(Tree::current);
             let current = current.map(|key| Focus::row(tree, key));

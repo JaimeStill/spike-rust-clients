@@ -311,6 +311,8 @@ fn tab_stops_at_every_control_and_once_in_each_tree() {
         let current: Vec<Focus> = current.collect();
         let mut controls = state.controls();
         controls.retain(|focus| !is_row(focus) || current.contains(focus));
+        assert_eq!(state.order(), controls, "{kind}");
+        controls.retain(|focus| !state.is_heading(focus));
         assert_eq!(state.stops(), controls, "{kind}");
     }
 }
