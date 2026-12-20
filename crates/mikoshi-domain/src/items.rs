@@ -347,6 +347,10 @@ impl Items {
     pub fn new(client: Client) -> Self {
         Self { client }
     }
+
+    pub(crate) fn client(&self) -> &Client {
+        &self.client
+    }
 }
 
 /// Queries, which change nothing.

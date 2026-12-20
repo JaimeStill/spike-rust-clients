@@ -8,6 +8,7 @@
 
 pub mod chat;
 pub mod live;
+pub mod uploads;
 
 use mikoshi_domain::contexts::Name;
 use mikoshi_domain::filter::{Condition, Field, FieldKind, Op};
