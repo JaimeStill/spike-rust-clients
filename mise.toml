@@ -17,6 +17,7 @@ run = [
   "shellcheck scripts/*.sh scripts/hooks/*",
   "python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' scripts/look-*.py",
   "actionlint",
+  "scripts/lint-toolkit.sh",
   "cargo fmt --all --check",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
   "cargo nextest run --workspace --locked",
