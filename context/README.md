@@ -30,6 +30,9 @@ to, by an id that isn't secret, once keys are stored (A4).
 
 ## State
 
+- A new session is shown this file from the repository's main folder, so that folder has to stand at the newest record.
+  It's on `m2-foundation`'s commits, detached, until that merges, and on `main` after. Move it with each update here:
+  `git checkout --detach m2-foundation`. Left on an M1 branch, it had told a session that M1 was under way.
 - The workspace holds `native-sdk`, `mikoshi-domain`, `mikoshi-state`, and `mikoshi-fixture`. The proof's branch
   adds `native-markdown`, `native-components`, and a demonstration.
 - The experiment's own Mikoshi runs with `mise run stack:up`; `mise run stack:status` says whether
