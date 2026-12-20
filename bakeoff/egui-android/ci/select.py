@@ -46,7 +46,17 @@ def shot(name):
 
 
 def boxes(keep):
-    """Each named node of the app, with its box, from the accessibility tree."""
+    """Each named node of the app, with its box, from the accessibility tree. The first dump turns accessibility
+    on, and the app has the tree only from the next frame, so it tries again."""
+    for _ in range(4):
+        found = dump(keep)
+        if found:
+            return found
+        time.sleep(2)
+    return []
+
+
+def dump(keep):
     shell("rm -f /sdcard/tree.xml; uiautomator dump --windows /sdcard/tree.xml")
     tree = adb("exec-out", "cat", "/sdcard/tree.xml")
     (OUT / f"select-{keep}.xml").write_text(tree, encoding="utf-8")
