@@ -7,6 +7,7 @@ use accesskit::{Action, Node, NodeId, Role as Access};
 use native_router::{Key, Place, Press, Role, route};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
+use std::time::Duration;
 
 /// A program in a window.
 pub trait App {
@@ -42,6 +43,8 @@ pub(crate) struct Drawn<I> {
     pub part: Part,
     /// Whether it follows a drag that begins there, or on something in it.
     pub drags: bool,
+    /// Whether a finger drags it too, from the moment it touches, as the handles of a selection.
+    pub handle: bool,
 }
 
 /// What of a control is drawn somewhere.
@@ -64,8 +67,11 @@ pub enum Drag {
         at: Point,
         /// Whether Shift is held.
         shift: bool,
-        /// How many times it did in a row here, up to 3.
+        /// How many times it did in a row here, up to 3. A finger held still is a second time, which
+        /// selects a word.
         count: u32,
+        /// Whether it's a finger's.
+        finger: bool,
     },
     /// The pointer moved.
     Moved(Point),
@@ -94,6 +100,8 @@ struct Held<I> {
 const STRAY: (f32, f32) = (8.0, 4.0);
 /// How long after a press, and how near to it, another is one more of the same.
 const AGAIN: (f64, f32) = (0.3, 6.0);
+/// How long a finger stays still on what can be dragged for a long press, in seconds.
+const LONG: f64 = 0.5;
 
 /// Controls, and lists.
 type Reach<I> = (Vec<I>, Vec<&'static str>);
@@ -113,6 +121,8 @@ pub struct Toolkit<I> {
     pub(crate) drawn: Vec<Drawn<I>>,
     pressed: Option<Pressed<I>>,
     held: Option<Held<I>>,
+    /// What a finger that stays still will select, where it went down, and when.
+    long: Option<(I, Point, f64)>,
     /// What the frame's drags did, to which control.
     pub(crate) drags: Vec<(I, Drag)>,
     /// When and where the pointer last went down, and how often in a row.
@@ -166,6 +176,7 @@ impl<I> Default for Toolkit<I> {
             drawn: Vec::new(),
             pressed: None,
             held: None,
+            long: None,
             drags: Vec::new(),
             last: None,
             first: None,
@@ -278,6 +289,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             // It ended where we weren't told.
             self.let_go(None);
         }
+        self.hold_long(input.time, backend);
         let page = app.page();
         if self.held.as_ref().is_some_and(|held| page.covers(&held.id)) {
             self.let_go(None);
@@ -497,9 +509,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             return None;
         }
         let (id, part) = hit?;
-        let mut drawn = self.drawn.iter().rev().filter(|it| it.drags && !is_finger);
         let around = around.unwrap_or_default();
-        let drags = drawn.find(|it| it.shown.contains(at) && around.contains(&it.id));
+        let under = |it: &&Drawn<I>| it.drags && it.shown.contains(at) && around.contains(&it.id);
+        let mut drawn = self.drawn.iter().rev().filter(under);
+        let drags = drawn.clone().find(|it| !is_finger || it.handle);
+        // A finger that stays still on what isn't a handle selects there.
+        let long = drawn.find(|_| is_finger && drags.is_none());
+        self.long = long.map(|it| (it.id.clone(), at, now));
         // With Shift, and the second time in a row, it's a drag's alone.
         let is_click = drags.is_none() || !shift && count == 1;
         self.held = drags.map(|it| Held {
@@ -508,7 +524,12 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             has_strayed: !is_click || it.id == id,
         });
         if let Some(held) = &self.held {
-            let began = Drag::Began { at, shift, count };
+            let began = Drag::Began {
+                at,
+                shift,
+                count,
+                finger: is_finger,
+            };
             self.drags.push((held.id.clone(), began));
         }
         self.pressed = is_click.then(|| Pressed {
@@ -519,6 +540,36 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         });
         let takes_focus = page.find(&id).is_some_and(|it| it.takes_focus());
         takes_focus.then(|| Outcome::Focus(id, false))
+    }
+
+    /// Selects by a finger that has stayed still long enough where it went down, or wakes when it will have.
+    fn hold_long(&mut self, now: f64, backend: &mut dyn Backend) {
+        if self.pressed.as_ref().is_none_or(|it| !it.is_finger) {
+            self.long = None;
+        }
+        let Some((id, at, since)) = self.long.take() else {
+            return;
+        };
+        if now - since < LONG {
+            backend.wake_after(Duration::from_secs_f64(LONG - (now - since)));
+            self.long = Some((id, at, since));
+            return;
+        }
+        // It's no tap any more.
+        self.pressed = None;
+        let began = Drag::Began {
+            at,
+            shift: false,
+            count: 2,
+            finger: true,
+        };
+        self.drags.push((id.clone(), began));
+        self.drags.push((id, Drag::Ended(at)));
+    }
+
+    /// Whether a drag goes on, so that a finger doesn't scroll as well.
+    pub(crate) fn is_dragged(&self) -> bool {
+        self.held.is_some()
     }
 
     /// Ends a drag, at a place or where it was last.

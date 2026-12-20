@@ -7,7 +7,7 @@ mod pointer;
 mod rows;
 mod shaped;
 
-use crate::{Theme, ring};
+use crate::{Grip, Theme, declare_grips, ring, show_grips};
 use describe::Describing;
 use native_markdown::{At, Command, Conversation, Reference, Scroll, Selection, Speaker};
 use native_toolkit::accesskit::{Node, Role as Access};
@@ -43,6 +43,8 @@ pub struct Names<I> {
     pub link: fn(LinkKey) -> I,
     /// The link that a name is of.
     pub read: fn(&I) -> Option<LinkKey>,
+    /// What selects by touch.
+    pub touch: fn(Grip) -> I,
 }
 
 /// Shows a [`Conversation`], and lets the person read, select, copy, and follow links.
@@ -62,6 +64,8 @@ pub struct Transcript<I> {
     version: u64,
     selection: Option<Selection>,
     pointer: Pointer,
+    /// Whether a finger made the selection, which then has handles and a menu.
+    is_touched: bool,
     /// The size of the text it was last shown in.
     text: f32,
 }
@@ -89,6 +93,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             version: 0,
             selection: None,
             pointer: Pointer::default(),
+            is_touched: false,
             text: Theme::new(false).text,
         }
     }
@@ -107,6 +112,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
     /// Lets go of the selection.
     pub fn deselect(&mut self) {
         self.selection = None;
+        self.is_touched = false;
     }
 
     /// Starts a message, and returns its number.
@@ -217,6 +223,9 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 wrap,
             },
         );
+        if self.is_touched && self.selected().is_some() {
+            declare_grips(page, self.names.touch, wrap(Command::Copy));
+        }
         page.close();
         // What is selected can be copied from anywhere.
         let copy = press(Key::Char('c'), control, false);
@@ -282,6 +291,10 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         self.settle(ui, theme, view);
         ui.within(rect, |ui| self.paint(ui, theme, view));
         self.list.paint_bar(ui, track);
+        if self.is_touched && self.selected().is_some() {
+            let ends = self.ends(theme, view);
+            show_grips(ui, theme, self.names.touch, rect, ends);
+        }
         if ui.is_marked(&self.names.whole) {
             ring(ui, theme, rect.inset(4.0, 4.0));
         }
@@ -303,7 +316,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 list.hold();
                 self.selection = Selection::all(&self.conversation);
             }
-            Command::ClearSelection => self.selection = None,
+            Command::ClearSelection => self.deselect(),
             Command::Scroll(Scroll::Start) => list.scroll_to(0.0),
             Command::Scroll(Scroll::End) => list.follow(),
             Command::Scroll(Scroll::Up) => list.scroll_lines(-1.0),
@@ -325,6 +338,10 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         }
         if let Some(text) = self.selected() {
             backend.copy(text);
+        }
+        if self.is_touched {
+            // As on a phone, copying is the end of it.
+            self.deselect();
         }
     }
 

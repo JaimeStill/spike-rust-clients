@@ -57,7 +57,16 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.draw(id, rect, Part::Whole, true);
     }
 
-    /// What was dragged on a control since the last frame, in order. A finger scrolls instead.
+    /// Says where a handle is drawn, which a finger drags as well as the pointer, such as an end of a selection.
+    pub fn place_handle(&mut self, id: &I, rect: Rect) {
+        self.draw(id, rect, Part::Whole, true);
+        if let Some(drawn) = self.toolkit.drawn.last_mut() {
+            drawn.handle = true;
+        }
+    }
+
+    /// What was dragged on a control since the last frame, in order. A finger scrolls instead, but for a
+    /// handle, and selects a word where it stays still.
     pub fn drags(&self, id: &I) -> Vec<Drag> {
         let all = self.toolkit.drags.iter();
         all.filter(|(own, _)| own == id)
@@ -98,6 +107,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
             shown: rect.cut(&self.clip),
             part,
             drags,
+            handle: false,
         });
     }
 

@@ -6,7 +6,9 @@ use mikoshi_state::focus::{Focus, InPane, Offer};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::RowKey;
-use native_components::{Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size, flow};
+use native_components::{
+    Grip, Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size, flow,
+};
 use native_markdown::{self as markdown, Speaker};
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Press, Role};
@@ -70,6 +72,8 @@ pub enum Id {
     Answer,
     Conversation,
     Link(LinkKey),
+    /// What selects by touch.
+    Grip(Grip),
     /// What shows where there are no messages.
     Nothing,
     Message,
@@ -125,6 +129,7 @@ impl App {
         let names = Names {
             whole: Id::Conversation,
             link: Id::Link,
+            touch: Id::Grip,
             read: |id| match id {
                 Id::Link(link) => Some(*link),
                 _ => None,
@@ -272,7 +277,7 @@ impl App {
             ),
             Id::Send => Control::button("Send", Command::Send),
             Id::Side => Control::inert("Contexts", Access::Navigation),
-            Id::Contexts | Id::Row(_) | Id::Conversation | Id::Link(_) => {
+            Id::Contexts | Id::Row(_) | Id::Conversation | Id::Link(_) | Id::Grip(_) => {
                 Control::inert("", Access::Unknown)
             }
         }
