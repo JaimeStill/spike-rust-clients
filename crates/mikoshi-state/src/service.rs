@@ -37,15 +37,21 @@ pub struct Options {
     pub calm: Duration,
     /// How the stream of events is opened again after a break.
     pub reconnect: Reconnect,
+    /// How many pieces of answers and events one [`settle`](crate::app::App::settle) takes at the most, so that
+    /// a frame stays short.
+    pub at_once: NonZeroUsize,
 }
 
+const AT_ONCE: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
+
 impl Default for Options {
-    /// Twice more, after half a second and after two, and a quarter of a second of calm.
+    /// Twice more, after half a second and after two, a quarter of a second of calm, and 4096 pieces at once.
     fn default() -> Self {
         Self {
             pauses: vec![Duration::from_millis(500), Duration::from_secs(2)],
             calm: Duration::from_millis(250),
             reconnect: Reconnect::default(),
+            at_once: AT_ONCE,
         }
     }
 }

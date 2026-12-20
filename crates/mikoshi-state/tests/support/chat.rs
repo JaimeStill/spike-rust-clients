@@ -11,7 +11,7 @@ use mikoshi_domain::rules::{NewRule, Rule, RuleSet, Tool};
 use mikoshi_fixture::answers::{PDF, SHARE as FIXED};
 use mikoshi_fixture::chat::{
     self as fixture, AGENT, Held, OTHER, SESSION, TOOLS, answered, asked, called, child,
-    child_transcript, numbered, pending, queued, returned, transcript, turn,
+    child_transcript, launched, numbered, pending, queued, reported, returned, transcript, turn,
 };
 use mikoshi_state::command::{Address, Command};
 use mikoshi_state::request::{Heard, Listen, Source};
@@ -20,7 +20,8 @@ use native_sdk::page::{At, Page, PageRequest};
 
 use super::{PAGE, PSYOPS, SHARE, TOUR, context, gone, item};
 
-pub const START: &str = r#"{"target":"tour","instruction":"survey"}"#;
+/// What the model wrote to start a sub-agent.
+const START: &str = r#"{"target":"share/tour","instruction":"survey","name":"Survey"}"#;
 
 pub fn parse<T: serde::de::DeserializeOwned>(json: &str) -> T {
     serde_json::from_str(json).unwrap()
@@ -34,6 +35,11 @@ pub fn quiet() -> SessionId {
 /// A session with two calls that wait for a decision, one of them a sub-agent's.
 pub fn waiting() -> SessionId {
     OTHER.parse().unwrap()
+}
+
+/// A session with one answer and nothing else.
+pub fn plain() -> SessionId {
+    numbered(3).parse().unwrap()
 }
 
 pub fn agent() -> SubagentId {
@@ -79,11 +85,12 @@ fn rule(number: u32, on: ContextId, tool: &str) -> Rule {
 
 impl Chats {
     pub fn new() -> Self {
-        let done = child(AGENT, "call-1", &context(TOUR).to_string(), "finished");
+        let tour = context(TOUR).to_string();
+        let done = child(AGENT, "call-1", &tour, "finished");
         let done = done.replace(r#""item_id":null"#, &format!(r#""item_id":"{}""#, item(2)));
-        let stopped = numbered(20);
-        let stopped = child(&stopped, "call-5", &context(TOUR).to_string(), "paused");
+        let stopped = child(&numbered(20), "call-5", &tour, "paused");
         let worked = turn(1, &[asked("survey"), answered("surveyed")]);
+        let halted = turn(1, &[asked("survey"), called("c1", "list", "{}")]);
         let cited = format!(
             r#""citations":[{{"handle":"h1","occurrences":[{}]}}]"#,
             mikoshi_fixture::answers::occurrence(PDF, "output")
@@ -91,24 +98,30 @@ impl Chats {
         let first = [
             asked("Who was there?"),
             called("call-1", "start_subagent", START),
-            returned("call-1", "{}"),
-            answered("A ghost."),
+            returned("call-1", &launched(AGENT, &tour)),
         ];
-        let first = turn(1, &first).replace(r#""citations":[]"#, &cited);
+        let report = reported(AGENT, &tour, &item(2).to_string(), "surveyed");
+        let second = turn(2, &[report, answered("A ghost.")]);
+        let second = second.replace(r#""citations":[]"#, &cited);
         let quiet = Held {
-            turns: vec![first],
+            turns: vec![turn(1, &first), second],
             children: vec![done.clone()],
             ..Held::default()
         };
-        let asks = turn(
-            1,
-            &[asked("Hello?"), called("call-5", "start_subagent", START)],
-        );
+        let asks = [
+            asked("Hello?"),
+            called("call-5", "start_subagent", START),
+            called("call-6", "start_subagent", &START.replace("/tour", "")),
+            returned("call-5", &launched(&numbered(20), &tour)),
+        ];
+        // A call that waits names its target by its id, whatever the model wrote.
+        let target = context(SHARE).to_string();
+        let second_start = START.replace("share/tour", &target);
         let waits = Held {
-            turns: vec![asks],
+            turns: vec![turn(1, &asks)],
             pending: vec![
-                pending(&numbered(31), "call-6", "start_subagent", START),
-                pending(&numbered(32), "call-5/c1", "extract", "{}"),
+                pending(&numbered(31), "call-6", "start_subagent", &second_start),
+                pending(&numbered(32), "call-5/c1", "list", "{}"),
             ],
             children: vec![stopped.clone()],
             queued: vec![queued(&numbered(40), "And then?")],
@@ -121,11 +134,11 @@ impl Chats {
             sessions: vec![
                 (self::quiet(), quiet, false),
                 (waiting(), waits, true),
-                (numbered(3).parse().unwrap(), plain, false),
+                (self::plain(), plain, false),
             ],
             workers: vec![
                 (agent(), done, vec![worked.clone()]),
-                (paused(), stopped, vec![worked]),
+                (paused(), stopped, vec![halted]),
             ],
             rules: vec![
                 rule(51, context(PSYOPS), "extract"),

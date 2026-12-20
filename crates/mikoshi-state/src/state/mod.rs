@@ -413,8 +413,8 @@ impl State {
             (Request::Sessions(_, page), Answer::Sessions(sessions)) => {
                 self.take_sessions(page, sessions);
             }
-            (Request::Session(context, session), Answer::Session(read)) => {
-                self.take_session(*context, *session, *read);
+            (Request::Session(_, session), Answer::Session(read)) => {
+                self.take_session(*session, *read);
             }
             (Request::Subagent(_, session, agent), Answer::Subagent(read)) => {
                 self.take_subagent(*session, *agent, *read);

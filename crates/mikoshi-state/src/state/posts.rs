@@ -26,7 +26,7 @@ pub(super) struct Post {
     pub(super) address: Address,
     /// Whether its answer has started.
     pub(super) has_started: bool,
-    /// How often the session held the same words before.
+    /// How often the session holds the same words without it.
     known: usize,
 }
 
@@ -77,14 +77,25 @@ impl State {
                 self.new_troubles.retain(|(of, _)| *of != context);
                 0
             }
-            Address::Session(_, session) => self.chat_mut(session).map_or(0, |chat| {
-                chat.trouble = None;
-                chat.unsure = None;
-                let thread = chat.thread.shown();
-                thread.map_or(0, |thread| thread.holds(&message))
-            }),
+            Address::Session(_, session) => {
+                if let Some(chat) = self.chat_mut(session) {
+                    chat.trouble = None;
+                    chat.unsure = None;
+                }
+                self.count_known(session, &message)
+            }
         };
         self.post(address, Source::Message(address, message), known);
+    }
+
+    /// How often a session holds the words of a message, those included that were sent and that its answer is
+    /// still to take.
+    fn count_known(&self, session: SessionId, message: &NewMessage) -> usize {
+        let thread = self.chat(session).and_then(|chat| chat.thread.shown());
+        let held = thread.map_or(0, |thread| thread.holds(message));
+        let posts = self.posts.iter().filter(|post| post.is_in(session));
+        let is_same = |post: &&Post| post.message().is_some_and(|it| it.text() == message.text());
+        held + posts.filter(is_same).filter(|it| it.known >= held).count()
     }
 
     fn post(&mut self, address: Address, source: Source, known: usize) {
@@ -92,7 +103,8 @@ impl State {
             && let Some(chat) = self.chat_mut(session)
             && let Load::Reading(Some(thread)) = &chat.thread
         {
-            // A read that is under way is cancelled, and the end of the answer asks again.
+            // A read that is under way is cancelled. It is asked for again when the answer ends, or once the
+            // message waits.
             chat.thread = Load::Ready(thread.clone());
         }
         let turn = self.next_turn();
@@ -271,6 +283,9 @@ impl State {
             thread.wait(message, to);
         }
         self.drop_chats();
+        if let Address::Session(_, session) = post.address {
+            self.touch(&[Topic::Chat(session)]);
+        }
     }
 
     fn answer_started(&mut self, session: SessionId, decided: bool) {
@@ -297,10 +312,14 @@ impl State {
             self.look_again(session);
             return;
         }
+        let is_taken = matches!(update, Update::Took { .. });
         if let Some(chat) = self.chat_mut(session)
             && let Some(thread) = chat.thread.shown_mut()
         {
             thread.take(update);
+        }
+        if is_taken {
+            self.find_unsure(session);
         }
     }
 

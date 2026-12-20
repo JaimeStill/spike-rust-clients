@@ -8,7 +8,7 @@ use mikoshi_domain::chat::thread::Thread;
 use mikoshi_domain::chat::{NewMessage, Session, SubagentTranscript, Transcript};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
+use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 use native_sdk::page::{Page, PageRequest};
 
 use super::State;
@@ -190,12 +190,7 @@ impl State {
         }
     }
 
-    pub(super) fn take_session(
-        &mut self,
-        context: ContextId,
-        session: SessionId,
-        read: Result<Transcript, Error>,
-    ) {
+    pub(super) fn take_session(&mut self, session: SessionId, read: Result<Transcript, Error>) {
         let Some(chat) = self.chat_mut(session) else {
             return;
         };
@@ -216,26 +211,33 @@ impl State {
             (Err(error), thread) => *thread = Load::Failed(error),
         }
         chat.keep_choices();
-        let is_unsettled = chat.thread.shown().is_some_and(Thread::is_unsettled);
-        let arrived = chat.unsure.take_if(|unsure| {
-            let thread = chat.thread.shown();
-            thread.is_some_and(|thread| thread.holds(&unsure.message) > unsure.known)
+        self.find_unsure(session);
+        let looks_again = self.chat_mut(session).is_some_and(|chat| {
+            let is_unsettled = chat.thread.shown().is_some_and(Thread::is_unsettled);
+            let looks_again = (is_unsettled || chat.unsure.is_some()) && chat.looks > 0;
+            chat.looks -= u8::from(looks_again);
+            looks_again
         });
-        let looks_again = (is_unsettled || chat.unsure.is_some()) && chat.looks > 0;
-        if arrived.is_some() {
-            chat.trouble = None;
-        }
-        if looks_again {
-            chat.looks -= 1;
-        }
-        if let Some(Unsure { message, .. }) = arrived {
-            let to = (Address::Session(context, session), message.agent());
-            self.take_away(to, message.text());
-        }
         self.note_waiting(session);
         self.drop_chats();
         if looks_again {
             self.touch(&[Topic::Chat(session)]);
+        }
+    }
+
+    /// Takes a message whose send had no answer out of its draft again, once the session shows that it arrived.
+    pub(super) fn find_unsure(&mut self, session: SessionId) {
+        let Some(chat) = self.chat_mut(session) else {
+            return;
+        };
+        let thread = chat.thread.shown();
+        let arrived = chat.unsure.take_if(|unsure| {
+            thread.is_some_and(|thread| thread.holds(&unsure.message) > unsure.known)
+        });
+        if let Some(Unsure { message, .. }) = arrived {
+            chat.trouble = None;
+            let to = (Address::Session(chat.context, session), message.agent());
+            self.take_away(to, message.text());
         }
     }
 

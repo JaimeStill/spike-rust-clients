@@ -1,7 +1,7 @@
 //! Chat: the list of sessions, one session, the calls that wait for a decision, and the composer.
 
 use mikoshi_domain::chat::thread::{Lane, Thread};
-use mikoshi_domain::chat::{NewMessage, Pending};
+use mikoshi_domain::chat::{Allowance, NewMessage, Pending};
 use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 
 use super::{Control, InView, Offer};
@@ -220,7 +220,7 @@ impl State {
                 },
             },
             InView::Always(_) if chosen.approves == Some(true) => Control {
-                label: format!("Always allow {}", ask.always_allows()),
+                label: format!("Always allow {}", self.allowance(ask)),
                 role: Role::Check {
                     checked: chosen.always,
                     toggle: choose(Choice::Always(!chosen.always)),
@@ -234,6 +234,18 @@ impl State {
             },
             _ => return None,
         })
+    }
+
+    /// What an approval for always allows, with the context in it by its names when they are known.
+    fn allowance(&self, ask: &Pending) -> Allowance {
+        match ask.always_allows() {
+            Allowance::SubagentsOn(target) => {
+                let id = target.parse().ok();
+                let named = id.map(|id| self.subject(id).to_string());
+                Allowance::SubagentsOn(named.unwrap_or(target))
+            }
+            tool => tool,
+        }
     }
 
     fn decide_offer(&self, chat: &Chat) -> Offer {

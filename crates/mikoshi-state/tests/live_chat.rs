@@ -3,7 +3,9 @@
 #[cfg(test)]
 mod support;
 
-use std::sync::atomic::Ordering;
+use std::num::NonZeroUsize;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use mikoshi_domain::chat::NewMessage;
@@ -18,6 +20,7 @@ use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey, Task};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Pace, Request};
+use mikoshi_state::service::Options;
 use mikoshi_state::state::{Live, State};
 use support::chat::said;
 use support::service::{id, name};
@@ -306,7 +309,7 @@ fn events_go_on_after_a_break_and_after_a_gap_everything_is_read_again() {
     let feed = desk.feed();
     assert_eq!(feed.request.header("last-event-id"), Some("c1"));
     let known_content = format!(r#"{{"sha256":"{DIGEST}"}}"#);
-    let kind = "mikoshi.ingest.completed";
+    let kind = "mikoshi.content.ingested";
     feed.at("c1b", turn_happened("e1", SESSION));
     feed.at("c2", happened("e2", kind, DIGEST, &known_content));
     feed.at("c3", turn_happened("e3", SESSION));
@@ -333,10 +336,18 @@ fn an_event_is_taken_in_under_an_open_dialog() {
 }
 
 #[test]
-fn a_reader_that_is_slow_to_draw_misses_nothing() {
+fn a_reader_that_is_slow_and_draws_only_when_woken_misses_nothing() {
     const WORDS: usize = 20_000;
+    const AT_ONCE: usize = 100;
     let desk = Desk::new(vec![(SESSION, first())]);
-    let mut app = desk.open(&path(SESSION), false);
+    let options = Options {
+        at_once: NonZeroUsize::new(AT_ONCE).unwrap(),
+        ..Options::default()
+    };
+    let is_woken = Arc::new(AtomicBool::new(false));
+    let woken = Arc::clone(&is_woken);
+    let wake = move || woken.store(true, Ordering::SeqCst);
+    let mut app = desk.open_with(&path(SESSION), false, options, wake);
     go(&mut app, say(SESSION, "go"));
     let line = desk.answer();
     line.say("message_started", took(&numbered(9), "go"));
@@ -346,11 +357,15 @@ fn a_reader_that_is_slow_to_draw_misses_nothing() {
     }
     let ending = format!("go|{expected}");
     let mut frames = 0;
+    let mut woken_at = Instant::now();
     while !said(app.state(), known(SESSION), None).ends_with(&ending) {
-        assert!(frames < 2000, "{frames} frames");
-        std::thread::sleep(Duration::from_millis(2));
-        app.settle();
-        frames += 1;
+        std::thread::sleep(Duration::from_millis(1));
+        if is_woken.swap(false, Ordering::SeqCst) {
+            app.settle();
+            frames += 1;
+            woken_at = Instant::now();
+        }
+        assert!(woken_at.elapsed() < SOON, "not woken after {frames} frames");
     }
-    assert!(frames > WORDS / 4096, "{frames} frames");
+    assert!(frames >= WORDS / AT_ONCE, "{frames} frames");
 }

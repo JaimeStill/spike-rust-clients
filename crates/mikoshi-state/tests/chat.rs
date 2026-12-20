@@ -3,11 +3,12 @@
 #[cfg(test)]
 mod support;
 
-use mikoshi_domain::chat::Decision;
 use mikoshi_domain::chat::answer::Ending;
+use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::contexts::Name;
+use mikoshi_domain::events::Happening;
 use mikoshi_domain::id::SessionId;
-use mikoshi_fixture::chat::{answered, asked, turn};
+use mikoshi_fixture::chat::{answered, asked, queued, turn};
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Focus, InView};
@@ -17,8 +18,8 @@ use mikoshi_state::request::{Heard, Request, Source, Trouble};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use support::chat::{
-    agent, calls, chat_path, committed, ended, hear, here, message, paused, posts, quiet, said,
-    say, text, took, waiting, waits,
+    agent, calls, chat_path, committed, ended, happened, hear, here, message, parse, paused, plain,
+    posts, quiet, said, say, text, the_events, took, waiting, waits,
 };
 use support::states::{at, run};
 use support::{PSYOPS, TOUR, World, context, refusal, silence};
@@ -37,6 +38,14 @@ fn press(state: &State, key: Key, modifiers: Modifiers) -> Option<Result<Command
         ..Press::from(key)
     };
     route(&press, &state.place(state.focus()), &state.shortcuts())
+}
+
+/// The text that waits in the queue of the session that shows.
+fn queue(state: &State) -> Vec<String> {
+    let queued = state.shown_chat().and_then(|chat| chat.thread().shown());
+    let queued = queued.map(|thread| thread.queued()).unwrap_or_default();
+    let texts = queued.iter().flatten().map(|it| it.message.text.clone());
+    texts.collect()
 }
 
 /// A session with an answer under way, which has said "one ".
@@ -65,16 +74,16 @@ fn an_answer_streams_beside_a_rename_and_another_session() {
 
     run(
         &mut state,
-        [Command::Open(Location::read(&chat_path(waiting())))],
+        [Command::Open(Location::read(&chat_path(plain())))],
     );
     assert_eq!(world.settle(&mut state), ["Renamed tour to theirs."]);
-    run(&mut state, [say(here(waiting()), "also")]);
+    run(&mut state, [say(here(plain()), "also")]);
     let second = posts(&state).remove(1);
     hear(&mut state, &second, [Heard::Started, took(62, "also")]);
     for (listen, word) in [(&second, "a "), (&first, "three"), (&second, "b")] {
         hear(&mut state, listen, [text(None, word)]);
     }
-    assert!(said(&state, waiting(), None).ends_with("also|a b"));
+    assert!(said(&state, plain(), None).ends_with("also|a b"));
 
     run(
         &mut state,
@@ -175,7 +184,7 @@ fn a_message_with_no_answer_that_arrived_after_all_leaves_the_draft_again() {
         while let Some(wait) = state.waits_for().first().cloned() {
             if let Request::Session(..) = wait.request {
                 if reads == arrives_at {
-                    let turn = turn(2, &[asked("again")]);
+                    let turn = turn(3, &[asked("again")]);
                     world.chats.borrow_mut().held(quiet()).turns.push(turn);
                 }
                 reads += 1;
@@ -189,6 +198,85 @@ fn a_message_with_no_answer_that_arrived_after_all_leaves_the_draft_again() {
         let trouble = state.shown_chat().unwrap().trouble();
         assert_eq!(trouble.is_none(), is_found, "{arrives_at}");
     }
+}
+
+#[test]
+fn a_message_with_no_answer_is_told_from_the_same_words_said_before() {
+    let words = "Who was there?";
+    for arrives in [false, true] {
+        let world = World::new();
+        let mut state = world.open(&chat_path(quiet()));
+        run(&mut state, [write(words), say(here(quiet()), words)]);
+        let post = posts(&state).remove(0);
+        hear(&mut state, &post, [failed()]);
+        if arrives {
+            let turn = turn(3, &[asked(words)]);
+            world.chats.borrow_mut().held(quiet()).turns.push(turn);
+        }
+        world.settle(&mut state);
+        assert_eq!(state.draft(), if arrives { "" } else { words });
+        let trouble = state.shown_chat().unwrap().trouble();
+        assert_eq!(trouble.is_none(), arrives);
+    }
+}
+
+#[test]
+fn a_message_with_no_answer_is_known_once_the_answer_under_way_takes_it() {
+    let world = World::new();
+    let mut state = answering(&world);
+    run(&mut state, [write("next"), say(here(quiet()), "next")]);
+    let [first, second] = posts(&state).try_into().unwrap();
+    hear(&mut state, &second, [failed()]);
+    hear(&mut state, &first, [committed(), took(62, "other")]);
+    assert_eq!(state.draft(), "next");
+    assert!(state.shown_chat().unwrap().trouble().is_some());
+    hear(&mut state, &first, [took(63, "next"), text(None, "yes")]);
+    assert!(said(&state, quiet(), None).ends_with("next|yes"));
+    assert_eq!(state.draft(), "");
+    assert!(state.shown_chat().unwrap().trouble().is_none());
+}
+
+#[test]
+fn a_message_with_no_answer_is_told_from_one_like_it_that_is_still_to_be_taken() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    run(&mut state, [say(here(quiet()), "go")]);
+    let first = posts(&state).remove(0);
+    hear(&mut state, &first, [Heard::Started]);
+    run(&mut state, [write("go"), say(here(quiet()), "go")]);
+    let second = posts(&state).remove(1);
+    hear(&mut state, &second, [failed()]);
+    hear(&mut state, &first, [took(61, "go")]);
+    assert_eq!(state.draft(), "go", "only the first was taken");
+    hear(&mut state, &first, [took(62, "go")]);
+    assert_eq!(state.draft(), "");
+    run(&mut state, [write("go"), say(here(quiet()), "go")]);
+    let third = posts(&state).remove(1);
+    hear(&mut state, &third, [failed()]);
+    hear(&mut state, &first, [took(63, "go")]);
+    assert_eq!(state.draft(), "", "those taken before count once");
+}
+
+#[test]
+fn a_read_that_a_message_cancels_is_asked_for_again_once_the_message_waits() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(waiting()));
+    world.chats.borrow_mut().held(waiting()).pending.clear();
+    let events = the_events(&state);
+    state.hear(&events, happened(Happening::Decided(waiting())));
+    assert!(!state.waits_for().is_empty(), "the event asks for a read");
+    run(&mut state, [say(here(waiting()), "hm")]);
+    let post = posts(&state).remove(0);
+    let waits = waits(70, "hm");
+    let mut chats = world.chats.borrow_mut();
+    let held = &mut chats.held(waiting()).queued;
+    held.push(queued(&waits.id.to_string(), "hm"));
+    drop(chats);
+    hear(&mut state, &post, [Heard::Queued(waits)]);
+    world.settle(&mut state);
+    let chat = state.shown_chat().unwrap();
+    assert_eq!(chat.thread().shown().unwrap().asks().count(), 0);
+    assert_eq!(queue(&state), ["And then?", "hm"]);
 }
 
 #[test]
@@ -213,7 +301,7 @@ fn stopping_keeps_the_words_and_hears_no_more() {
     );
     assert!(said(&state, quiet(), None).ends_with("|one "));
     let mut chats = world.chats.borrow_mut();
-    let kept = turn(2, &[asked("go"), answered("one two")]);
+    let kept = turn(3, &[asked("go"), answered("one two")]);
     chats.held(quiet()).turns.push(kept);
     drop(chats);
     world.settle(&mut state);
@@ -256,11 +344,6 @@ fn a_message_that_has_to_wait_shows_in_the_queue_once() {
     let [first, second] = posts(&state).try_into().unwrap();
     hear(&mut state, &second, [Heard::Queued(waits(62, "next"))]);
     assert_eq!(posts(&state), std::slice::from_ref(&first));
-    let queue = |state: &State| {
-        let chat = state.shown_chat().unwrap();
-        let queued = chat.thread().shown().unwrap().queued().iter().flatten();
-        queued.map(|it| it.message.text.clone()).collect::<Vec<_>>()
-    };
     assert_eq!(queue(&state), ["next"]);
     hear(
         &mut state,
@@ -400,6 +483,91 @@ fn decisions_go_out_together_once_every_call_is_chosen() {
 }
 
 #[test]
+fn an_approval_is_for_one_call_until_the_person_says_always() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(waiting()));
+    let [main, side] = calls();
+    let approve = |always| Decision::Approve { always };
+    let deny = || Decision::Deny {
+        note: String::new(),
+    };
+    run(
+        &mut state,
+        [Command::Choose(waiting(), side, Choice::Approve)],
+    );
+    for (choice, expected) in [
+        (Choice::Approve, approve(false)),
+        (Choice::Always(true), approve(true)),
+        (Choice::Always(false), approve(false)),
+        (Choice::Always(true), approve(true)),
+        (Choice::Deny, deny()),
+    ] {
+        run(&mut state, [Command::Choose(waiting(), main, choice)]);
+        let decided = state.shown_chat().unwrap().decisions().unwrap();
+        let decided: Vec<_> = decided.into_iter().map(|it| it.decision).collect();
+        assert_eq!(decided, [expected, approve(false)], "{choice:?}");
+    }
+}
+
+#[test]
+fn always_allowing_sub_agents_names_the_context_they_work_over() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(waiting()));
+    let [main, side] = calls();
+    let choose = |call| Command::Choose(waiting(), call, Choice::Approve);
+    run(&mut state, [choose(main), choose(side)]);
+    let label = |state: &State, call| {
+        let always = state.control(&Focus::View(InView::Always(call)));
+        always.unwrap().label
+    };
+    assert_eq!(label(&state, main), "Always allow sub-agents on share");
+    let side_path = format!("{}?agent={}", chat_path(waiting()), paused());
+    world.run(&mut state, Command::Open(Location::read(&side_path)));
+    assert_eq!(label(&state, side), "Always allow list");
+}
+
+#[test]
+fn decisions_on_other_calls_than_those_that_wait_are_refused() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(waiting()));
+    let choose = |call| Command::Choose(waiting(), call, Choice::Approve);
+    run(&mut state, calls().map(choose));
+    let all = state.shown_chat().unwrap().decisions().unwrap();
+    let check = |state: &State, decided: &[&Decided]| {
+        let decided = decided.iter().copied().cloned().collect();
+        state.check(&Command::Decide(waiting(), decided))
+    };
+    let [main, side] = &all[..] else {
+        panic!("{all:?}");
+    };
+    let other = Decided {
+        call: parse("\"call-9\""),
+        decision: main.decision.clone(),
+    };
+    for wrong in [
+        &[][..],
+        &[main],
+        &[side],
+        &[main, main],
+        &[main, &other],
+        &[main, side, &other],
+        &[main, side, side],
+    ] {
+        let checked = check(&state, wrong);
+        assert_eq!(checked, Err(Refusal::NotThere), "{wrong:?}");
+    }
+    let idle = world.open(&chat_path(plain()));
+    let nothing = Command::Decide(plain(), Vec::new());
+    assert_eq!(idle.check(&nothing), Err(Refusal::NotThere));
+    assert_eq!(check(&state, &[side, main]), Ok(()), "in any order");
+    run(&mut state, [Command::Decide(waiting(), all.clone())]);
+    assert_eq!(check(&state, &[main, side]), Err(Refusal::Sending));
+    let post = posts(&state).remove(0);
+    hear(&mut state, &post, [Heard::Started]);
+    assert_eq!(check(&state, &[main, side]), Err(Refusal::Sending));
+}
+
+#[test]
 fn calls_that_another_client_decided_stop_asking_and_take_their_choices_along() {
     let world = World::new();
     let mut state = world.open(&chat_path(waiting()));
@@ -412,7 +580,10 @@ fn calls_that_another_client_decided_stop_asking_and_take_their_choices_along() 
     let decided = state.shown_chat().unwrap().decisions().unwrap();
     run(&mut state, [Command::Decide(waiting(), decided)]);
     let post = posts(&state).remove(0);
-    let refused = Trouble::Failed(refusal(409, "nothing waits for a decision"));
+    let refused = Trouble::Failed(refusal(
+        409,
+        "the session holds no call awaiting a decision",
+    ));
     hear(&mut state, &post, [Heard::Refused(refused)]);
     let chat = state.shown_chat().unwrap();
     assert_eq!(
@@ -422,7 +593,7 @@ fn calls_that_another_client_decided_stop_asking_and_take_their_choices_along() 
     );
     assert_eq!(
         chat.trouble().unwrap().to_string(),
-        "nothing waits for a decision"
+        "the session holds no call awaiting a decision"
     );
     world.chats.borrow_mut().held(waiting()).pending.remove(0);
     world.settle(&mut state);
@@ -438,7 +609,7 @@ fn calls_that_another_client_decided_stop_asking_and_take_their_choices_along() 
 fn a_session_that_waits_for_decisions_is_told_of_once() {
     let world = World::new();
     let mut state = world.open(&chat_path(waiting()));
-    let said = "2 calls wait for decisions: start_subagent (main agent), extract (Survey), in \
+    let said = "2 calls wait for decisions: start_subagent (main agent), list (Survey), in \
                 \u{201c}Hello?\u{201d}";
     assert_eq!(state.take_news(), [said]);
     let key = NoticeKey::Waits(waiting());
@@ -455,7 +626,7 @@ fn a_session_that_waits_for_decisions_is_told_of_once() {
     let notice = state.notices().get(&key).unwrap();
     assert_eq!(
         notice.text,
-        "extract (Survey) waits for a decision, in \u{201c}Hello?\u{201d}"
+        "list (Survey) waits for a decision, in \u{201c}Hello?\u{201d}"
     );
     let side = format!("{}?agent={}", chat_path(waiting()), paused());
     assert_eq!(notice.to.to_string(), side);
@@ -527,7 +698,7 @@ fn a_sub_agent_that_has_ended_takes_no_message() {
 fn an_answer_is_saved_once_the_service_says_so() {
     let world = World::new();
     let mut state = world.open(&chat_path(quiet()));
-    let begin = Command::Begin(Task::SaveAnswer(1));
+    let begin = Command::Begin(Task::SaveAnswer(2));
     assert_eq!(
         state.check(&Command::Begin(Task::SaveAnswer(9))),
         Err(Refusal::NotThere)
@@ -540,11 +711,11 @@ fn an_answer_is_saved_once_the_service_says_so() {
     let Command::Change(Change::SaveAnswer { name, seq, .. }) = &save else {
         panic!("{save:?}");
     };
-    assert_eq!((name.as_deref(), *seq), (Some("ghosts.md"), 1));
+    assert_eq!((name.as_deref(), *seq), (Some("ghosts.md"), 2));
     assert_eq!(world.run(&mut state, save), ["Saved item 2."]);
     assert!(state.dialog().is_none());
-    assert!(state.shown_chat().unwrap().saved_as(1).is_some());
-    let opener = Focus::View(InView::SaveAnswer(1));
+    assert!(state.shown_chat().unwrap().saved_as(2).is_some());
+    let opener = Focus::View(InView::SaveAnswer(2));
     assert_eq!(state.focus(), &opener);
 
     let keep = Focus::View(InView::Keep);

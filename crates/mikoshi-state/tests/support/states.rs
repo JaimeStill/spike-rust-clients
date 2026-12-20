@@ -97,7 +97,7 @@ fn chats(world: &World) -> Vec<(&'static str, State)> {
         ("session, decided", decided),
         (
             "save answer",
-            begin(&chat_path(quiet()), Task::SaveAnswer(1)),
+            begin(&chat_path(quiet()), Task::SaveAnswer(2)),
         ),
         ("rules", rules),
         ("rules, filled in", ruled),

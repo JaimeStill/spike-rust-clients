@@ -20,8 +20,31 @@ use crate::state::{Start, State};
 /// How much of one stream waits for a UI that is slow to take it.
 const ROOM: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 
-/// How many pieces one [`settle`](App::settle) takes at the most, so that a frame stays short.
-const AT_ONCE: usize = 4096;
+/// Gives `state` what `streams` have for it, `at_once` pieces at the most, and says whether that was all. The
+/// streams are to be [kept](Streams::keep) to what the state listens to after that and not before. One that
+/// ended while the state still listens has lost the rest, which the state hears here. Were it kept without that,
+/// it would start again, and send its message twice.
+pub fn hear(
+    state: &mut State,
+    streams: &mut Streams<Listen, Heard>,
+    at_once: NonZeroUsize,
+) -> bool {
+    for _ in 0..at_once.get() {
+        let is_ready = |listen: &Listen, piece: &Piece<Heard>| match piece {
+            Piece::Item(heard) => state.is_ready(listen, heard),
+            Piece::End(_) => true,
+        };
+        let Some((listen, piece)) = streams.next(is_ready) else {
+            return true;
+        };
+        match piece {
+            Piece::Item(heard) => state.hear(&listen, heard),
+            // It changes nothing after a proper end, since nothing listens any more.
+            Piece::End(_) => state.hear(&listen, Heard::Lost),
+        }
+    }
+    false
+}
 
 /// A state, and the work that keeps it fed. It belongs to one thread, the UI's, and nothing here blocks that
 /// but [`finish`](Self::finish). Dropping it cancels its work.
@@ -32,6 +55,7 @@ pub struct App {
     streams: Streams<Listen, Heard>,
     service: Service,
     calm: Duration,
+    at_once: NonZeroUsize,
     bell: Bell,
     wake: Wake,
 }
@@ -68,6 +92,7 @@ impl App {
             jobs: Jobs::new(Arc::clone(&runtime), move || (for_jobs.0)()),
             streams: Streams::new(runtime, ROOM, move || (for_streams.0)()),
             calm: options.calm,
+            at_once: options.at_once,
             service: Service::new(client, options),
             bell,
             wake,
@@ -136,25 +161,11 @@ impl App {
         while let Some(ended) = self.jobs.ended() {
             reports.extend(self.take(ended));
         }
-        for _ in 0..AT_ONCE {
-            let state = &self.state;
-            let is_ready = |listen: &Listen, piece: &Piece<Heard>| match piece {
-                Piece::Item(heard) => state.is_ready(listen, heard),
-                Piece::End(_) => true,
-            };
-            let Some((listen, piece)) = self.streams.next(is_ready) else {
-                self.keep();
-                return reports;
-            };
-            match piece {
-                Piece::Item(heard) => self.state.hear(&listen, heard),
-                // Nothing listens any more after a proper end. Whatever still does has lost the rest, and must
-                // know before it is started again, which would send a message twice.
-                Piece::End(_) => self.state.hear(&listen, Heard::Lost),
-            }
-        }
+        let is_all = hear(&mut self.state, &mut self.streams, self.at_once);
         self.keep();
-        (self.wake.0)();
+        if !is_all {
+            (self.wake.0)();
+        }
         reports
     }
 

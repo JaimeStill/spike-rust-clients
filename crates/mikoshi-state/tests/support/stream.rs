@@ -139,12 +139,19 @@ impl Desk {
                     match reply {
                         None => return serve(stream, request, &answer),
                         Some(Reply::Silence) => return,
-                        Some(Reply::Queues(number)) => (202, queued(&numbered(number), "next")),
+                        Some(Reply::Queues(number)) => {
+                            #[derive(serde::Deserialize)]
+                            struct Sent {
+                                text: String,
+                            }
+                            let sent: Sent = super::chat::parse(&request.body);
+                            (202, queued(&numbered(number), &sent.text))
+                        }
                         Some(Reply::Refuses(status, detail)) => problem(status, detail, ""),
                     }
                 }
                 ["POST ", "api", "contexts", _, "sessions", _, "decisions"] => {
-                    problem(409, "nothing waits for a decision", "")
+                    problem(409, "the session holds no call awaiting a decision", "")
                 }
                 ["POST ", "api", "contexts", _, "sessions"] => {
                     let id = numbered(1);
@@ -163,7 +170,7 @@ impl Desk {
                     let mut sessions = held.sessions.iter();
                     match sessions.find(|(id, _)| id == asked) {
                         Some((id, held)) => (200, transcript(id, held)),
-                        None => problem(404, "no such session", ""),
+                        None => problem(404, "the session does not exist", ""),
                     }
                 }
                 _ => usual(request),
@@ -203,6 +210,22 @@ impl Desk {
 
     /// Opens a client that lets a read an event asks for rest for `calm`.
     pub fn open_calm(&self, path: &str, is_live: bool, calm: Duration) -> App {
+        let options = Options {
+            calm,
+            ..Options::default()
+        };
+        self.open_with(path, is_live, options, || {})
+    }
+
+    /// Opens a client that treats the service as `options` say, but for trying again in no time, and that
+    /// calls `wake`.
+    pub fn open_with(
+        &self,
+        path: &str,
+        is_live: bool,
+        options: Options,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> App {
         let start = Start {
             location: Location::read(path),
             is_live,
@@ -211,15 +234,15 @@ impl Desk {
         let brief = Duration::from_millis(1);
         let options = Options {
             pauses: vec![brief; 2],
-            calm,
             reconnect: Reconnect {
                 delay: brief,
                 longest_delay: brief,
                 ..Reconnect::default()
             },
+            ..options
         };
         let client = self.service.client();
-        let mut app = App::new(&client, Arc::new(runtime()), start, options, || {});
+        let mut app = App::new(&client, Arc::new(runtime()), start, options, wake);
         app.wait_until(SOON, |state| {
             let waits = state.waits_for();
             waits.iter().all(|wait| wait.pace == Pace::Calm)

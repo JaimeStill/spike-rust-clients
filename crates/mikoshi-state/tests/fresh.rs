@@ -53,7 +53,7 @@ fn a_read_sent_before_an_event_is_never_the_last_word() {
     let [early] = state.waits_for().try_into().unwrap();
     assert_eq!(early.pace, Pace::Calm);
     let old = world.answer(&early.request).unwrap();
-    let kept = turn(2, &[asked("and now?"), answered("gone")]);
+    let kept = turn(3, &[asked("and now?"), answered("gone")]);
     world.chats.borrow_mut().held(quiet()).turns.push(kept);
     hear(&mut state, happened(turned()));
     assert_eq!(
@@ -203,7 +203,7 @@ fn an_event_neither_waits_for_a_dialog_nor_closes_it() {
         ],
     );
     let (dialog, focus) = (state.dialog().cloned(), state.focus().clone());
-    let kept = turn(2, &[asked("and now?")]);
+    let kept = turn(3, &[asked("and now?")]);
     world.chats.borrow_mut().held(quiet()).turns.push(kept);
     for heard in [happened(turned()), damaged()] {
         hear(&mut state, heard);
