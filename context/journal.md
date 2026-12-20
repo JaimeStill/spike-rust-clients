@@ -4,6 +4,14 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-19
 
+- The command layer was sent back by its reviewer, on a sound design. What covers a control was decided in one of
+  three places, so a click on an option could pass a dialog that a key couldn't. Undo would have reverted other
+  people's changes. 647,360 key presses had missed the drawer, which two planted faults showed: an exhaustive
+  sweep is only as good as the rules it asserts.
+- Jaime asked which reusable patterns would contain egui's friction. The transcript had solved problems inside
+  itself that every list and control will have. [A toolkit layer of our own](toolkit-layer.md) is proposed, to be
+  tried by extraction with a second user. Jaime chose to explore it on both egui and our own SDK. Only one crate
+  of our SDK's sample names `masonry_core`, and this layer would take that crate's place.
 - M2, the domain layer: contexts, items, and search. The review sent it back over its shape, not its behavior:
   one damaged entry hid its page and every page after it, and two tests could pass on wrong code. A small
   command-line program, the second caller C12 asks for, showed which joins a view would have repeated.
