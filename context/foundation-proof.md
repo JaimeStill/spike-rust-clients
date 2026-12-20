@@ -61,6 +61,75 @@ By a second agent, at `103f110`, with the toolkit between the components and egu
   `1aad6bf` the 1,500 drags of check 1 had read what components ask for and not what egui paints, so a wrong
   highlight on screen would have passed. They read egui's own shapes again, and pass.
 
+### The whole screen, after the stall was mended
+
+At `e6e744f`, on the same laptop and graphics, nothing else running, each run in the build lock. After 200 earlier answers.
+Commands: `scripts/measure-demo.sh 2 screen CORES` with CORES `0-11` (performance) and `12-19` (efficiency), and
+`scripts/measure-demo.sh 1 screen 20-21` (low power). The dialog and the drawer open and close eight times, with 91 frames
+around each. Milliseconds, run 1 / run 2. "Over" counts the frames of both runs over 4 ms / over 8 ms. The last two columns
+are the thread that draws alone.
+
+| Cores | | Tool | Median | p99 | Worst | Over 4 / over 8, of all | Worst, drawing | Over 4 / over 8 |
+|---|---|---|---|---|---|---|---|---|
+| 0-11 | A tool comes | yes | 1.36 / 1.39 | 2.19 / 2.46 | 32.00 / 31.15 | 4 / 4 of 362 | 30.14 / 29.30 | 2 / 2 |
+| 0-11 | Dialog | yes | 1.63 / 1.59 | 2.64 / 2.63 | 3.26 / 3.45 | 0 / 0 of 2882 | 2.92 / 3.29 | 0 / 0 |
+| 0-11 | Drawer | yes | 1.39 / 1.36 | 2.37 / 2.33 | 3.08 / 3.46 | 0 / 0 of 2882 | 2.95 / 3.43 | 0 / 0 |
+| 0-11 | An answer streams | yes | 1.82 / 1.83 | 3.15 / 3.10 | 3.82 / 3.41 | 0 / 0 of 970 | 3.55 / 3.22 | 0 / 0 |
+| 0-11 | Scrolling | yes | 2.09 / 2.10 | 3.23 / 2.95 | 3.31 / 3.75 | 0 / 0 of 920 | 3.17 / 3.62 | 0 / 0 |
+| 0-11 | 5,000 rows opening | yes | 1.91 / 1.95 | 22.44 / 25.40 | 52.72 / 32.56 | 286 / 284 of 1214 | 13.07 / 12.70 | 18 / 18 |
+| 0-11 | Dialog | no | 1.39 / 1.39 | 2.23 / 2.31 | 2.71 / 4.11 | 1 / 0 of 2882 | 2.67 / 4.05 | 1 / 0 |
+| 0-11 | Drawer | no | 1.17 / 1.14 | 2.04 / 1.91 | 2.61 / 2.83 | 0 / 0 of 2882 | 2.59 / 2.77 | 0 / 0 |
+| 0-11 | An answer streams | no | 1.43 / 1.46 | 2.34 / 2.32 | 2.52 / 2.69 | 0 / 0 of 970 | 2.45 / 2.65 | 0 / 0 |
+| 0-11 | Scrolling | no | 1.39 / 1.41 | 2.30 / 2.23 | 3.54 / 2.52 | 0 / 0 of 918 | 3.51 / 2.43 | 0 / 0 |
+| 0-11 | 5,000 rows opening | no | 1.47 / 1.53 | 2.69 / 2.74 | 3.69 / 4.08 | 1 / 0 of 1223 | 3.67 / 4.06 | 1 / 0 |
+| 12-19 | A tool comes | yes | 2.30 / 2.63 | 9.20 / 6.79 | 50.01 / 44.13 | 6 / 5 of 363 | 47.60 / 41.87 | 2 / 2 |
+| 12-19 | Dialog | yes | 2.74 / 2.73 | 3.82 / 3.84 | 5.01 / 4.32 | 12 / 0 of 2882 | 4.67 / 4.10 | 5 / 0 |
+| 12-19 | Drawer | yes | 2.27 / 2.37 | 3.40 / 3.41 | 4.52 / 4.08 | 7 / 0 of 2882 | 4.05 / 3.49 | 1 / 0 |
+| 12-19 | An answer streams | yes | 3.43 / 3.38 | 4.82 / 5.26 | 5.62 / 5.66 | 156 / 0 of 970 | 5.18 / 5.16 | 118 / 0 |
+| 12-19 | Scrolling | yes | 3.20 / 3.56 | 4.46 / 4.81 | 4.83 / 5.39 | 213 / 0 of 913 | 4.64 / 5.13 | 62 / 0 |
+| 12-19 | 5,000 rows opening | yes | 3.61 / 3.64 | 91.14 / 153.98 | 220.35 / 505.40 | 320 / 154 of 993 | 21.32 / 26.70 | 204 / 10 |
+| 12-19 | Dialog | no | 2.24 / 2.27 | 3.12 / 3.10 | 4.02 / 4.18 | 2 / 0 of 2882 | 3.96 / 4.14 | 1 / 0 |
+| 12-19 | Drawer | no | 2.13 / 2.03 | 2.77 / 2.70 | 3.26 / 3.20 | 0 / 0 of 2882 | 3.22 / 3.17 | 0 / 0 |
+| 12-19 | An answer streams | no | 2.70 / 2.75 | 3.08 / 3.33 | 3.41 / 3.63 | 0 / 0 of 970 | 3.34 / 3.60 | 0 / 0 |
+| 12-19 | Scrolling | no | 2.38 / 2.64 | 3.10 / 3.16 | 3.59 / 3.30 | 0 / 0 of 911 | 3.55 / 3.26 | 0 / 0 |
+| 12-19 | 5,000 rows opening | no | 2.76 / 2.74 | 3.76 / 3.90 | 5.49 / 5.59 | 11 / 0 of 1215 | 5.44 / 5.52 | 10 / 0 |
+
+**The dialog and the drawer are met with a tool on both kinds of core.** The verifier had 54 and 90 ms at worst, and they
+take 3.46 and 5.01 now. Why is in [toolkit-layer.md](toolkit-layer.md#what-an-accessibility-tool-is-told-of).
+
+Not met:
+
+- **A tool listens, efficiency cores:** streaming has 156 of 970 frames over 4 ms, and scrolling 213 of 913, where one in a
+  hundred may. None is over 8. This is our own frame and not the adapter: 3.4 ms in the median, nearly all on the thread
+  that draws.
+- **No tool, none may be over 4 ms:** one frame of the dialog (4.11) and one of 5,000 rows (4.08) on performance cores, two
+  of the dialog (4.18) and 11 of 5,000 rows (5.59) on efficiency cores. What made the single ones isn't known.
+- **5,000 rows opening with a tool:** the thread that draws takes 13.1 ms at most on performance cores, within its 16.7, and
+  26.7 on efficiency cores, which isn't. The other threads then have 15 to 20 ms of work in each of some 30 frames after
+  every opening and closing, and up to 505 ms in one frame on efficiency cores. It is the difference between the process
+  and the thread that draws. It wasn't split further for this case. The adapter sends messages for each of 5,000 nodes that
+  come or go, and a tree that is whole can't avoid those from outside. Telling rows in portions would spread them, and
+  telling only those near the view would end them, at the price that toolkit-layer.md gives.
+- **A tool that comes:** its first frame takes 32.0 and 31.2 on performance cores, and 50.0 and 44.1 on efficiency cores,
+  where 50 is the limit. It isn't one frame alone: the next takes 15 to 20 for the process, and on efficiency cores a third
+  takes 7 to 9.
+
+Low-power cores, once, for the record. Nothing is met there with a tool, and without one only opening rows goes over 8 ms.
+
+| | Tool | Median | p99 | Worst | Worst, drawing |
+|---|---|---|---|---|---|
+| A tool comes | yes | 6.18 | 22.25 | 75.80 | 72.39 |
+| Dialog | yes | 5.34 | 8.19 | 9.97 | 9.46 |
+| Drawer | yes | 4.52 | 7.23 | 8.66 | 8.15 |
+| An answer streams | yes | 7.13 | 9.30 | 10.18 | 9.20 |
+| Scrolling | yes | 6.84 | 8.89 | 9.43 | 8.94 |
+| 5,000 rows opening | yes | 7.41 | 258.81 | 589.14 | 42.77 |
+| Dialog | no | 4.34 | 5.89 | 7.07 | 6.99 |
+| Drawer | no | 3.65 | 5.42 | 6.01 | 5.85 |
+| An answer streams | no | 4.84 | 6.35 | 6.69 | 6.49 |
+| Scrolling | no | 4.78 | 6.54 | 6.69 | 6.56 |
+| 5,000 rows opening | no | 5.18 | 7.05 | 29.20 | 28.77 |
+
 ## What was built
 
 - `crates/markdown` names no toolkit: the blocks of a message, read again only where they changed; a
