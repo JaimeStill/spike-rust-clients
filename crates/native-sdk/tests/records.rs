@@ -4,6 +4,7 @@
 mod support;
 
 use std::fs;
+use std::time::Duration;
 
 use native_sdk::records::Records;
 use support::{folder, runtime};
@@ -69,4 +70,23 @@ fn many_that_open_at_once_share_what_was_left() {
     let mut taken: Vec<u32> = taken.map(|(_, text)| text.parse().unwrap()).collect();
     taken.sort_unstable();
     assert!(taken.into_iter().eq(0..20));
+}
+
+/// A folder that is made and not locked yet looks like one that was left. The moment is too short for threads that
+/// race to meet it, so this holds the gate that another would hold then.
+#[test]
+fn one_opens_after_the_other() {
+    let folder = folder("records-gate");
+    let gate = fs::File::create(folder.join("gate")).unwrap();
+    gate.lock().unwrap();
+    let (opened, is_open) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| opened.send(Records::open::<String>(&folder).is_ok()));
+        let early = is_open.recv_timeout(Duration::from_millis(200));
+        let made = fs::read_dir(&folder).unwrap().count();
+        gate.unlock().unwrap();
+        assert!(early.is_err(), "it waits");
+        assert_eq!(made, 1, "and has made nothing");
+        assert_eq!(is_open.recv(), Ok(true));
+    });
 }
