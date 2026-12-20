@@ -7,7 +7,7 @@ mod covered;
 mod form;
 mod screen;
 
-pub use form::{Form, keep_backend};
+pub use form::{Act, Form, keep_backend};
 pub use screen::{Ink, Letters, Out};
 
 use crate::control::Told;
@@ -29,6 +29,8 @@ use std::time::{Duration, Instant};
 ///
 /// What a person does between two frames comes in one batch, as after a slow frame.
 pub trait Driver<A: App>: Sized {
+    /// Whether its fields take the keys of a Mac.
+    const MAC: bool = cfg!(target_os = "macos");
     /// Opens one that is this wide and high.
     fn open(size: (f32, f32), app: Watched<A>) -> Self;
     /// Shows a frame.
@@ -112,6 +114,48 @@ pub trait Driver<A: App>: Sized {
         self.point(to);
         self.button(to, false, false);
         self.frame();
+    }
+}
+
+/// What a system's fields take for what others use other keys for.
+#[derive(Clone, Copy, Debug)]
+pub struct Keys {
+    /// Held with an arrow, it moves by a word.
+    pub word: Modifiers,
+    /// Held with a letter, it copies, cuts, and selects everything.
+    pub command: Modifiers,
+    /// Goes to the start of the text.
+    pub start: (Key, Modifiers),
+    /// Goes to its end.
+    pub end: (Key, Modifiers),
+    /// Goes to the start of the line, as Home does.
+    pub line: (Key, Modifiers),
+}
+
+impl Keys {
+    /// Those of a Mac, or of any other system.
+    pub const fn of(is_mac: bool) -> Self {
+        const NONE: Modifiers = Modifiers::NONE;
+        let (control, alt, meta) = (true, true, true);
+        if is_mac {
+            let command = Modifiers { meta, ..NONE };
+            Self {
+                word: Modifiers { alt, ..NONE },
+                command,
+                start: (Key::Up, command),
+                end: (Key::Down, command),
+                line: (Key::Left, command),
+            }
+        } else {
+            let command = Modifiers { control, ..NONE };
+            Self {
+                word: command,
+                command,
+                start: (Key::Home, command),
+                end: (Key::End, command),
+                line: (Key::Home, NONE),
+            }
+        }
     }
 }
 
@@ -378,6 +422,11 @@ fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
             let is_drawn = |it: &Seen<A::Id>| it.id == now && it.shown.height() > 1.0;
             assert!(app.drawn.iter().any(is_drawn), "Tab: {now:?} isn't in view");
             assert!(app.is_marked, "Tab: {now:?} isn't marked");
+            look(&window, "Tab");
+            assert!(
+                has_ring(app, &now),
+                "Tab: nothing on the screen shows that {now:?} has the focus"
+            );
             if now == first {
                 break;
             }
@@ -390,6 +439,40 @@ fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
             seen.len()
         );
     }
+}
+
+/// The least width of the edge that shows where the focus is, and how far from its control that may be.
+const RING: (f32, f32) = (1.5, 6.0);
+
+/// Whether an edge was painted around a control, or around the part of it that is chosen, and shows.
+fn has_ring<A: App>(app: &Watched<A>, id: &A::Id) -> bool {
+    let near = |one: f32, other: f32| (one - other).abs() <= RING.1;
+    let mut marks = app.marks.iter().enumerate();
+    marks.any(|(place, mark)| {
+        let Mark::Edge(edge, width, color, clip) = mark else {
+            return false;
+        };
+        let shown = edge.cut(clip);
+        let is_there = shown.width() > 1.0 && shown.height() > 1.0;
+        let hides = |over: &Mark| match over {
+            Mark::Fill(rect, color) => color.3 == 255 && rect.cut(&shown) == shown,
+            _ => false,
+        };
+        let is_around = |it: &Seen<A::Id>| {
+            let sides = [
+                (edge.left, it.rect.left),
+                (edge.top, it.rect.top),
+                (edge.right, it.rect.right),
+                (edge.bottom, it.rect.bottom),
+            ];
+            it.id == *id && sides.into_iter().all(|(one, other)| near(one, other))
+        };
+        *width >= RING.0
+            && color.3 == 255
+            && is_there
+            && !app.marks[place + 1..].iter().any(hides)
+            && app.drawn.iter().any(is_around)
+    })
 }
 
 /// How many commands a press sends to the control with the focus, or `None` if the key isn't its own.
@@ -468,7 +551,7 @@ fn key_sends_once<D: Driver<A>, A: App<Id: Debug>>(
     sent
 }
 
-/// A field says what is typed into it, sends nothing for the Enter that accepts composed text, and sends once for
+/// A field says what is typed into it by a command, sends nothing else for the Enter that accepts composed text, and sends once for
 /// an Enter that comes with letters before it. See [`keep_backend`] for what it sends.
 fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     let stops = declared(&start::<D, A>(open).app().page());
@@ -484,7 +567,12 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
             } else {
                 window.text(text);
             }
+            let before = window.app().edits;
             settle(&mut window);
+            assert!(
+                window.app().edits > before,
+                "text: {text:?} in {id:?} is no command"
+            );
             assert!(
                 window.app().ran == 0,
                 "text: {text:?} in {id:?} sent something"
@@ -646,7 +734,7 @@ fn untold<A: App<Id: Debug>>(app: &Watched<A>, heard: &Heard) -> Option<String> 
     None
 }
 
-/// At every width, nothing is cut off at the side, every text can be told from what is behind it, and the
+/// At every width, each control is where its picture is, nothing is cut off at the side, every text can be told from what is behind it, and the
 /// focus stays.
 fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Look) {
     let mut window = D::open((WIDTHS[5], HEIGHT), Watched::new((open.app)(worn)));
@@ -676,6 +764,9 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
             );
         }
         drop(page);
+        if let Some(fault) = screen::apart(app) {
+            panic!("{worn:?} at {width}: {fault}");
+        }
         let texts = app.marks.iter().filter_map(|mark| match mark {
             Mark::Text(text) => Some(text),
             _ => None,
@@ -915,9 +1006,13 @@ impl Painted {
 pub struct Watched<A: App> {
     /// The program.
     pub app: A,
+    /// How many commands it ran, but for those that say what is in a field.
     ran: usize,
-    /// The commands it ran.
+    /// Those commands.
     sent: Vec<A::Command>,
+    /// How many said what is in a field, and how many are about to.
+    edits: usize,
+    due: usize,
     /// Where the focus is to go, as if the program wanted it.
     goes: Option<A::Id>,
     /// How often the program itself sent the focus somewhere.
@@ -938,6 +1033,8 @@ impl<A: App> Watched<A> {
             app,
             ran: 0,
             sent: Vec::new(),
+            edits: 0,
+            due: 0,
             goes: None,
             wants: 0,
             focus: None,
@@ -991,8 +1088,13 @@ impl<A: App> App for Watched<A> {
     }
 
     fn run(&mut self, command: A::Command, backend: &mut dyn Backend) {
-        self.ran += 1;
-        self.sent.push(command.clone());
+        if self.due > 0 {
+            // What is in the fields comes first after everything was shown.
+            (self.due, self.edits) = (self.due - 1, self.edits + 1);
+        } else {
+            self.ran += 1;
+            self.sent.push(command.clone());
+        }
         self.app.run(command, backend);
     }
 
@@ -1004,6 +1106,7 @@ impl<A: App> App for Watched<A> {
         self.marks = eyes.marks;
         self.shape = eyes.shape;
         let toolkit = &mut *ui.toolkit;
+        self.due = toolkit.edits.len();
         self.took = self.started.elapsed();
         self.focus.clone_from(&toolkit.focus);
         self.is_marked = toolkit.is_marked;

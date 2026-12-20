@@ -81,12 +81,6 @@ impl Rect {
         (self.left..=self.right).contains(&at.x) && (self.top..=self.bottom).contains(&at.y)
     }
 
-    /// Whether the two share more than an edge.
-    pub fn overlaps(&self, other: &Self) -> bool {
-        let shared = self.cut(other);
-        shared.width() > 0.0 && shared.height() > 0.0
-    }
-
     /// What lies in both. It has a negative size where nothing does.
     pub fn cut(&self, other: &Self) -> Self {
         Self::new(

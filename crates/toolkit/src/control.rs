@@ -182,7 +182,12 @@ pub struct Page<'a, I, C> {
     pub shortcuts: Vec<Shortcut<C>>,
     /// What Escape does.
     pub leave: Option<C>,
+    /// The command that says what is now in a field, whenever a person has changed that.
+    pub write: Option<Write<I, C>>,
 }
+
+/// Makes the command for the text that is in a field now, or none where the field isn't one.
+pub type Write<I, C> = fn(&I, String) -> Option<C>;
 
 impl<I, C> Default for Page<'_, I, C> {
     fn default() -> Self {
@@ -193,6 +198,7 @@ impl<I, C> Default for Page<'_, I, C> {
             keys: Vec::new(),
             shortcuts: Vec::new(),
             leave: None,
+            write: None,
         }
     }
 }
@@ -207,8 +213,8 @@ pub(crate) enum Told<'p, I, C> {
 
 impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     /// Says that something covers all that is added from here on, and why it can't be used then, or with `None`
-    /// that nothing does. A list is covered with a region around it. What is covered is drawn as before. Tab passes it by, no press, click, key, or wheel
-    /// reaches it, and it's hidden from accessibility tools.
+    /// that nothing does. A list is covered with a region around it. What is covered is drawn as before. Tab passes it
+    /// by, no press, click, key, or wheel reaches it, and it's hidden from accessibility tools.
     pub fn cover(&mut self, reason: Option<String>) {
         self.cover = reason.map(Rc::from);
     }

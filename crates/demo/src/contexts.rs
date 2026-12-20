@@ -6,14 +6,15 @@ use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, NewContext
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
-use mikoshi_state::command::{Change, Command as Asked, Refusal};
+use mikoshi_state::command::Change;
+use mikoshi_state::focus::Offer;
 use mikoshi_state::request::{Answer, Outcome, Request, Trouble};
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{Rest, RowKey, Shows, Tree, TreeId};
 use native_components::{Rows, Tone, Words};
 use native_sdk::error::Error as ServiceError;
 use native_sdk::page::{At, Page};
-use native_toolkit::router::Role;
+use native_toolkit::router::{Key, Place, Role, route};
 use native_toolkit::{Branch, Control, Many, node_id};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -268,7 +269,7 @@ pub struct Contexts<'a, I, C> {
     /// What a row is called on the screen, and which row a name is.
     name: fn(RowKey) -> I,
     key: fn(&I) -> Option<RowKey>,
-    wrap: fn(Asked) -> C,
+    wrap: fn(Offer) -> C,
 }
 
 const SIDE: TreeId = TreeId::Side;
@@ -277,7 +278,7 @@ const SIDE: TreeId = TreeId::Side;
 type Names<I> = (fn(RowKey) -> I, fn(&I) -> Option<RowKey>);
 
 impl<'a, I, C> Contexts<'a, I, C> {
-    pub fn new(state: &'a State, (name, key): Names<I>, wrap: fn(Asked) -> C) -> Option<Self> {
+    pub fn new(state: &'a State, (name, key): Names<I>, wrap: fn(Offer) -> C) -> Option<Self> {
         let tree = state.tree(SIDE)?;
         Some(Self {
             state,
@@ -290,12 +291,7 @@ impl<'a, I, C> Contexts<'a, I, C> {
 }
 
 /// One of the state's controls as the toolkit has it. What can't be used now says why.
-fn control<C>(control: mikoshi_state::focus::Control, wrap: fn(Asked) -> C) -> Control<C> {
-    let keep = |keys: Vec<(_, Result<Asked, Refusal>)>| {
-        let keys = keys.into_iter();
-        let keys = keys.filter_map(|(key, offer)| Some((key, wrap(offer.ok()?))));
-        keys.collect()
-    };
+fn control<C>(control: mikoshi_state::focus::Control, wrap: fn(Offer) -> C) -> Control<C> {
     let Role::Row {
         activate,
         moves,
@@ -309,13 +305,13 @@ fn control<C>(control: mikoshi_state::focus::Control, wrap: fn(Asked) -> C) -> C
         _ => None,
     };
     let row = Role::Row {
-        activate: activate.and_then(Result::ok).map(wrap),
-        moves: keep(moves),
-        acts: keep(acts),
+        activate,
+        moves,
+        acts,
     };
     Control {
         refused,
-        ..Control::new(control.label, row)
+        ..Control::new(control.label, row.map(wrap))
     }
 }
 
@@ -354,6 +350,19 @@ impl<I, C> Many<I, C> for Contexts<'_, I, C> {
     }
 }
 
+impl<I, C: Clone> Contexts<'_, I, C> {
+    /// What a key means on the row with the focus, for a bench.
+    pub fn press(&self, key: Key) -> Option<C> {
+        let row = self.control(self.stop()?);
+        let place = Place {
+            role: row.role,
+            leave: None,
+            hears_shortcuts: false,
+        };
+        route(&key.into(), &place, &[])
+    }
+}
+
 impl<I, C> Rows<I, C> for Contexts<'_, I, C> {
     fn words(&self, index: usize) -> Words<'_> {
         let quiet = |name: &'static str, tone| Words {
@@ -374,7 +383,7 @@ impl<I, C> Rows<I, C> for Contexts<'_, I, C> {
                 },
                 tone: Tone::Thing,
             },
-            Shows::More(Rest::Reading(_)) => quiet("Loading", Tone::Note),
+            Shows::More(Rest::Reading(_)) => quiet("Reading more", Tone::Note),
             Shows::More(Rest::Failed(_, error)) => Words {
                 name: Cow::Owned(format!("Try again: {error}")),
                 note: "",

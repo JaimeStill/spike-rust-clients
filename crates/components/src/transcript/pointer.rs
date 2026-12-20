@@ -86,7 +86,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         if over != 0.0 {
             let speed = (over * 12.0).clamp(-1800.0, 1800.0);
             // At least a point, which is what the view moves by.
-            let by = (speed * ui.input.step).abs().max(1.0).copysign(over);
+            let by = (speed * ui.step()).abs().max(1.0).copysign(over);
             self.list.scroll_by(f64::from(by));
             self.list.hold();
             ui.backend.wake();

@@ -1,8 +1,10 @@
 //! What a person does in the dialog and the drawer, from the first key to the last.
 
 use crate::client::{Client, Id, Open, Options, Region};
+use crate::session::Talk;
 use mikoshi_state::command::Task;
-use mikoshi_state::focus::{InDialog, InHeader, InPane};
+use mikoshi_state::focus::{InDialog, InHeader, InPane, InView};
+use mikoshi_state::location::Location;
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::router::{Key, Modifiers};
 use native_toolkit::{Point, Rect, Wheel};
@@ -14,6 +16,9 @@ on_each_backend!(
     the_drawer_opens_and_closes_and_gives_the_focus_back,
     a_sheet_takes_what_is_done_on_it_from_the_conversation_below,
     what_comes_under_a_pointer_that_rests_is_lit,
+    what_cant_be_done_says_why_until_something_can,
+    a_session_that_takes_no_message_shows,
+    an_answer_that_grows_keeps_what_is_selected,
 );
 
 const CREATE: Id = Id::Pane(InPane::Begin(Task::CreateContext));
@@ -25,7 +30,7 @@ fn open<D: Driver<Client>>(size: (f32, f32), open: Open) -> D {
         is_wide: size.0 > 768.0,
         ..Options::default()
     };
-    let mut window = D::open(size, Watched::new(Client::new(options)));
+    let mut window = D::open(size, Watched::new(Client::new(options, "none")));
     window.rest();
     window
 }
@@ -189,4 +194,78 @@ fn what_comes_under_a_pointer_that_rests_is_lit<D: Driver<Client>>() {
     window.rest();
     let lit = window.app().app.theme.colors.hover;
     assert_eq!(fills(&window).last(), Some(&lit), "the pointer is on it");
+}
+
+fn what_cant_be_done_says_why_until_something_can<D: Driver<Client>>() {
+    let mut window = open::<D>((390.0, 720.0), Open::Nothing);
+    while window.app().focus() != Some(&Id::Header(InHeader::Contexts)) {
+        window.tab(false);
+        window.frame();
+    }
+    let alert = Id::Region(Region::Refusal);
+    assert!(place(&window, &alert).is_none());
+    // Uploads come later, and no button for them shows here.
+    press(&mut window, Key::Char('u'));
+    assert!(says(&window, "doesn't have that yet"));
+    assert!(place(&window, &alert).is_some());
+    press(&mut window, Key::Char('n'));
+    assert!(
+        !says(&window, "doesn't have that yet"),
+        "the notices opened"
+    );
+}
+
+fn a_session_that_takes_no_message_shows<D: Driver<Client>>() {
+    for (talk, words) in [
+        (Talk::Silent, "Loading"),
+        (Talk::Broken, "can't be reached"),
+    ] {
+        let options = Options {
+            talk,
+            ..Options::default()
+        };
+        let mut client = Client::new(options, "none");
+        // Away from the session, there is nothing to write in.
+        let elsewhere = talk == Talk::Broken;
+        assert!(says(&shown::<D>(client), words), "{talk:?}");
+        client = Client::new(options, "none");
+        if elsewhere {
+            let home = mikoshi_state::command::Command::Open(Location::HOME);
+            assert_eq!(client.state.run(home), Ok(()));
+            let window = shown::<D>(client);
+            assert!(says(&window, "shows only sessions"));
+            assert!(place(&window, &Id::View(InView::Message)).is_none());
+        }
+    }
+}
+
+fn shown<D: Driver<Client>>(client: Client) -> D {
+    let mut window = D::open((1280.0, 720.0), Watched::new(client));
+    window.rest();
+    window
+}
+
+fn an_answer_that_grows_keeps_what_is_selected<D: Driver<Client>>() {
+    let mut window = shown::<D>(Client::new(Options::default(), "none"));
+    let Some(at) = place(&window, &Id::Region(Region::Conversation)) else {
+        panic!("the conversation isn't in view");
+    };
+    let from = Point::new(at.left + 60.0, at.center().y);
+    window.drag(from, from.moved(200.0, 60.0));
+    window.rest();
+    let before = window.app().app.transcript.selected();
+    let messages = |window: &D| window.app().app.transcript.conversation().messages().len();
+    let count = messages(&window);
+    assert!(before.is_some());
+    for _ in 0..4 {
+        assert!(window.app_mut().app.answer_on());
+        window.frame();
+    }
+    window.rest();
+    assert_eq!(window.app().app.transcript.selected(), before);
+    assert_eq!(
+        messages(&window),
+        count + 2,
+        "what was sent, and its answer"
+    );
 }

@@ -1,6 +1,7 @@
 //! A window without a screen, for tests.
 
 use crate::Program;
+use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
     self, Color32, Context, CursorIcon, Event, FontFamily, FullOutput, ImeEvent, Modifiers,
     MouseWheelSource, MouseWheelUnit, OutputCommand, Plugin, PointerButton, Pos2, Shape,
@@ -68,7 +69,8 @@ impl<A: App> Shown<A> for Window<A> {
 }
 
 /// A [`Window`] that the toolkit's contract is kept in, driven with the events that egui-winit sends.
-pub struct Contract<A: App> {
+/// It takes the keys of the system that it runs on, or with `MAC` those of a Mac.
+pub struct Contract<A: App, const MAC: bool = { cfg!(target_os = "macos") }> {
     /// The window.
     pub window: Window<Watched<A>>,
     copied: Option<String>,
@@ -113,17 +115,26 @@ fn known(key: Key) -> Option<egui::Key> {
     })
 }
 
-impl<A: App> Contract<A> {
+impl<A: App, const MAC: bool> Contract<A, MAC> {
     /// Adds to what the next frame gets. egui's harness would show a frame for each event.
     fn event(&mut self, event: Event) {
         self.window.input_mut().events.push(event);
     }
 }
 
-impl<A: App + 'static> Driver<A> for Contract<A> {
+impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
+    const MAC: bool = MAC;
+
     fn open(size: (f32, f32), app: Watched<A>) -> Self {
+        let window = open(size, app);
+        let system = if MAC {
+            OperatingSystem::Mac
+        } else {
+            OperatingSystem::Nix
+        };
+        window.ctx.set_os(system);
         Self {
-            window: open(size, app),
+            window,
             copied: None,
             is_closed: false,
         }
@@ -146,16 +157,18 @@ impl<A: App + 'static> Driver<A> for Contract<A> {
     }
 
     fn key(&mut self, key: Key, held: router::Modifiers, is_down: bool) {
+        // As egui-winit says it.
+        let is_command = if MAC { held.meta } else { held.control };
         let modifiers = Modifiers {
             alt: held.alt,
             ctrl: held.control,
             shift: held.shift,
-            mac_cmd: false,
-            command: held.control,
+            mac_cmd: MAC && held.meta,
+            command: is_command,
         };
         let meant = match key {
-            Key::Char('c') if held.control => Some(Event::Copy),
-            Key::Char('x') if held.control => Some(Event::Cut),
+            Key::Char('c') if is_command => Some(Event::Copy),
+            Key::Char('x') if is_command => Some(Event::Cut),
             _ => None,
         };
         if let Some(meant) = meant {
@@ -180,7 +193,7 @@ impl<A: App + 'static> Driver<A> for Contract<A> {
             Key::Space => Some(' '),
             _ => None,
         };
-        let is_typing = is_down && !held.control && !held.alt;
+        let is_typing = is_down && !held.control && !held.alt && !is_command;
         if let Some(typed) = typed.filter(|_| is_typing) {
             self.event(Event::Text(typed.to_string()));
         }
@@ -289,10 +302,10 @@ impl<A: App + 'static> Driver<A> for Contract<A> {
                 physical_key: None,
                 pressed,
                 repeat: false,
-                modifiers: if word {
-                    Modifiers::CTRL | Modifiers::COMMAND
-                } else {
-                    Modifiers::NONE
+                modifiers: match (word, MAC) {
+                    (true, true) => Modifiers::ALT,
+                    (true, false) => Modifiers::CTRL | Modifiers::COMMAND,
+                    (false, _) => Modifiers::NONE,
                 },
             });
         }
@@ -410,7 +423,7 @@ fn letters(it: &TextShape, add: &mut impl FnMut(Ink)) {
             let start = it.pos + placed.pos.to_vec2() + corner.to_vec2();
             let color = it.override_text_color.unwrap_or(top.color);
             let own = Letters {
-                starts: vec![Point::new(start.x, start.y)],
+                all: vec![(Some(glyph.chr), Point::new(start.x, start.y))],
                 size: format.font_id.size,
                 color: ink(color),
                 code: format.font_id.family == FontFamily::Monospace,
@@ -418,7 +431,7 @@ fn letters(it: &TextShape, add: &mut impl FnMut(Ink)) {
                 lean: top.pos.x > bottom.pos.x + 0.1,
             };
             match all.last_mut() {
-                Some(last) if is_alike(last, &own) => last.starts.extend(own.starts),
+                Some(last) if is_alike(last, &own) => last.all.extend(own.all),
                 _ => all.push(own),
             }
         }

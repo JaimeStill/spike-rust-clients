@@ -72,12 +72,15 @@ fn screen<D: Driver<Client>>(width: f32, open: Open) -> Report {
         if look.large {
             theme.text = Theme::LARGEST;
         }
-        Client::new(client::Options {
-            open,
-            theme,
-            is_wide: width >= WIDE,
-            ..client::Options::default()
-        })
+        Client::new(
+            client::Options {
+                open,
+                theme,
+                is_wide: width >= WIDE,
+                ..client::Options::default()
+            },
+            "none",
+        )
     });
     println!("REPORT {open:?} at {width} {report:?}");
     report

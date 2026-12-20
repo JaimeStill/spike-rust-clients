@@ -3,16 +3,11 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use native_own::Window;
-use native_toolkit::contract::{Driver as _, Form, Ink, Out, Watched};
-use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::contract::{Driver as _, Form, Ink, Keys, Out, Watched};
 use native_toolkit::{Point, Rect};
 
 /// Where the form has its field.
 const FIELD: Rect = Rect::new(10.0, 60.0, 300.0, 160.0);
-const CONTROL: Modifiers = Modifiers {
-    control: true,
-    ..Modifiers::NONE
-};
 
 fn form() -> Window<Form> {
     Window::open((400.0, 300.0), Watched::new(Form::default()))
@@ -40,7 +35,7 @@ fn letters_the_caret_and_the_selection_are_painted_inside_it() {
     };
     let first = |outs: &[Out]| {
         let mut baselines = outs.iter().filter_map(|out| match &out.what {
-            Ink::Letters(letters) => letters.starts.first().map(|at| at.y),
+            Ink::Letters(letters) => letters.all.first().map(|(_, at)| at.y),
             _ => None,
         });
         baselines.next().unwrap()
@@ -48,7 +43,8 @@ fn letters_the_caret_and_the_selection_are_painted_inside_it() {
     let at_end = inside(&window);
     assert!(caret(&at_end).top > FIELD.top && caret(&at_end).bottom < FIELD.bottom);
     assert!(first(&at_end) < FIELD.top, "it has scrolled to the caret");
-    window.press(Key::Home, CONTROL);
+    let (key, modifiers) = Keys::of(Window::<Form>::MAC).start;
+    window.press(key, modifiers);
     let at_start = inside(&window);
     assert!(first(&at_start) > FIELD.top, "and back");
     window.drag(Point::new(20.0, 75.0), Point::new(200.0, 120.0));

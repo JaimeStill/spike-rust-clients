@@ -95,7 +95,7 @@ impl<A: App> Driver<A> for Window<A> {
             Key::Space => ' ',
             _ => return,
         };
-        if !modifiers.control && !modifiers.alt {
+        if !modifiers.control && !modifiers.alt && !modifiers.meta {
             self.happens(Event::Text(typed.to_string()));
         }
     }

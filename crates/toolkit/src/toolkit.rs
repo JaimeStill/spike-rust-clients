@@ -134,6 +134,8 @@ pub struct Toolkit<I> {
     pub(crate) nodes: Vec<(NodeId, Node)>,
     pub(crate) lists: HashSet<&'static str>,
     pub(crate) fields: HashSet<NodeId>,
+    /// What the frame's fields say now, where a person has changed it.
+    pub(crate) edits: Vec<(I, String)>,
     /// What an accessibility tool asked of nodes that aren't controls.
     pub(crate) asked: Vec<(Action, NodeId)>,
     /// What happened after something was typed, and waits until the field has it.
@@ -168,6 +170,7 @@ impl<I> Default for Toolkit<I> {
             nodes: Vec::new(),
             lists: HashSet::new(),
             fields: HashSet::new(),
+            edits: Vec::new(),
             asked: Vec::new(),
             later: Vec::new(),
             own: 0,
@@ -265,6 +268,14 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let before = self.focus.clone();
         app.show(&mut Ui::new(self, &input, backend));
         self.has_gone = false;
+        for (id, text) in std::mem::take(&mut self.edits) {
+            let write = app.page().write;
+            if let Some(command) = write.and_then(|write| write(&id, text)) {
+                app.run(command, backend);
+            }
+            // Others may look otherwise for it, and so does the field where the text wasn't taken.
+            backend.wake();
+        }
         if self.focus != before
             && let Some(focus) = &self.focus
         {

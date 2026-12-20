@@ -1,12 +1,13 @@
 //! Measuring runs. They print the processor time of the whole process for each frame, from the start of
-//! one to the start of the next, so that drawing, accessibility, and every thread are in it.
+//! one to the start of the next, so that drawing, accessibility, and every thread are in it. Beside it
+//! they print the time of the thread that draws alone.
 
 use crate::app::App;
+use crate::client::Client;
 use native_components::Theme;
 use native_markdown::{self as markdown, Scroll};
 use native_toolkit::router::Key;
 use native_toolkit::{Backend, Input};
-use rustix::time::{ClockId, clock_gettime};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -14,8 +15,8 @@ use std::time::{Duration, Instant};
 const REST: Duration = Duration::from_secs(5);
 /// The frames looked at from a change on, and one before: a window is resized before its frame.
 const AROUND: usize = 90;
-/// What a frame may take, in milliseconds.
-const LIMIT: f64 = 4.0;
+/// What a frame may take, and what none may with an accessibility tool, in milliseconds.
+const LIMITS: [f64; 2] = [4.0, 8.0];
 const ROUNDS: usize = 8;
 
 /// What to measure.
@@ -29,6 +30,73 @@ pub enum Measure {
     Changes,
     /// The focus going down the tree, a row each frame, then the root closing and opening.
     Tree,
+    /// A dialog opening and closing over the whole screen.
+    Dialog,
+    /// The drawer doing so, where the window is narrow.
+    Drawer,
+}
+
+/// An app that can be measured.
+pub trait Subject {
+    /// Called each frame until the run begins.
+    fn wait(&mut self, measure: Measure);
+    /// Called in each frame of a run, to do what is measured. Returns whether there is more to come, which is
+    /// never so for what the app hasn't.
+    fn step(&mut self, bench: &mut Bench, is_resized: bool, backend: &mut dyn Backend) -> bool;
+    /// How many rows its tree has.
+    fn rows(&self) -> usize;
+    /// Does what a key means on the tree's row with the focus.
+    fn press(&mut self, key: Key, backend: &mut dyn Backend);
+}
+
+impl Subject for App {
+    fn wait(&mut self, measure: Measure) {
+        if measure == Measure::Changes {
+            self.stream_on();
+        } else {
+            self.rest();
+        }
+    }
+
+    fn step(&mut self, bench: &mut Bench, is_resized: bool, backend: &mut dyn Backend) -> bool {
+        match bench.measure {
+            Measure::Live => self.stream.as_ref().is_some_and(|stream| !stream.done()),
+            Measure::Scroll => bench.scroll(self, backend),
+            Measure::Changes => bench.change(self, is_resized),
+            Measure::Tree => bench.walk(self, backend),
+            Measure::Dialog | Measure::Drawer => bench.lacks(),
+        }
+    }
+
+    fn rows(&self) -> usize {
+        self.rows_in_tree()
+    }
+
+    fn press(&mut self, key: Key, backend: &mut dyn Backend) {
+        self.press_in_tree(key, backend);
+    }
+}
+
+impl Subject for Client {
+    fn wait(&mut self, _measure: Measure) {}
+
+    fn step(&mut self, bench: &mut Bench, _is_resized: bool, backend: &mut dyn Backend) -> bool {
+        match bench.measure {
+            Measure::Live => self.answer_on(),
+            Measure::Tree => bench.walk(self, backend),
+            Measure::Dialog => bench.open_and_close(|is_open| self.open_dialog(is_open)),
+            Measure::Drawer => bench.open_and_close(|is_open| self.open_drawer(is_open)),
+            Measure::Scroll | Measure::Changes => bench.lacks(),
+        }
+    }
+
+    fn rows(&self) -> usize {
+        self.rows_in_tree()
+    }
+
+    fn press(&mut self, key: Key, backend: &mut dyn Backend) {
+        self.press_in_tree(key, backend);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +104,8 @@ enum Change {
     Width,
     Size,
     Theme,
+    Open,
+    Close,
 }
 
 enum Phase {
@@ -87,11 +157,11 @@ impl Bench {
     }
 
     /// Called as each frame starts.
-    pub fn frame(&mut self, app: &mut App, input: &Input, backend: &mut dyn Backend) {
+    pub fn frame(&mut self, app: &mut impl Subject, input: &Input, backend: &mut dyn Backend) {
         let now = used();
         let took = (now - self.before).as_secs_f64() * 1000.0;
         self.before = now;
-        let thread = time_on(ClockId::ThreadCPUTime);
+        let thread = time_on(Clock::Thread);
         let drawn = (thread - self.thread).as_secs_f64() * 1000.0;
         self.thread = thread;
         let width = input.size.0;
@@ -105,23 +175,15 @@ impl Bench {
                     self.phase = Phase::Running;
                     self.started = Instant::now();
                     self.ticks = ticks();
-                } else if self.measure == Measure::Changes {
-                    app.stream_on();
                 } else {
-                    app.rest();
+                    app.wait(self.measure);
                 }
                 backend.wake();
             }
             Phase::Running => {
                 self.frames.push(took);
                 self.drawing.push(drawn);
-                let more = match self.measure {
-                    Measure::Live => app.stream.as_ref().is_some_and(|stream| !stream.done()),
-                    Measure::Scroll => self.scroll(app, backend),
-                    Measure::Changes => self.change(app, resized),
-                    Measure::Tree => self.walk(app, backend),
-                };
-                if more {
+                if app.step(self, resized, backend) {
                     backend.wake();
                 } else {
                     self.finish();
@@ -129,6 +191,31 @@ impl Bench {
             }
             Phase::Done => {}
         }
+    }
+
+    fn lacks(&self) -> bool {
+        println!("this screen has nothing for {:?}", self.measure);
+        false
+    }
+
+    /// Opens something and closes it again, as often as `ROUNDS` says.
+    fn open_and_close(&mut self, act: impl FnOnce(bool) -> bool) -> bool {
+        let frame = self.frames.len();
+        if let Some((change, asked, _)) = self.change {
+            if frame < asked + AROUND {
+                return true;
+            }
+            self.changes
+                .push((change, self.frames[asked - 1..frame].to_vec()));
+            self.change = None;
+        }
+        if self.changes.len() == 2 * ROUNDS {
+            return false;
+        }
+        let opens = self.changes.len().is_multiple_of(2);
+        let change = if opens { Change::Open } else { Change::Close };
+        self.change = Some((change, frame, Some(frame)));
+        act(opens) || self.lacks()
     }
 
     /// Goes through the conversation from the start, a step each frame, then a page each frame.
@@ -149,21 +236,21 @@ impl Bench {
         elapsed < Duration::from_millis(7500)
     }
 
-    fn walk(&mut self, app: &mut App, backend: &mut dyn Backend) -> bool {
+    fn walk(&mut self, app: &mut impl Subject, backend: &mut dyn Backend) -> bool {
         let elapsed = self.started.elapsed();
         let frame = self.frames.len();
         if elapsed < Duration::from_secs(5) {
-            app.press_in_tree(Key::Down, backend);
+            app.press(Key::Down, backend);
         } else {
             if !self.paging {
                 println!("closing and opening from frame {frame}");
-                app.press_in_tree(Key::Home, backend);
+                app.press(Key::Home, backend);
                 self.paging = true;
             }
             match frame % 60 {
-                0 => app.press_in_tree(Key::Left, backend),
+                0 => app.press(Key::Left, backend),
                 // Where it's still open, this would go on to the first row in it.
-                30 if app.rows_in_tree() == 1 => app.press_in_tree(Key::Right, backend),
+                30 if app.rows() == 1 => app.press(Key::Right, backend),
                 _ => {}
             }
         }
@@ -234,22 +321,21 @@ impl Bench {
         let rate = self.frames.len() as f64 / seconds;
         let summary = summary(&self.frames);
         println!("end {:?}: {summary}, {rate:.1} a second", self.measure);
-        let over = self
-            .frames
-            .iter()
-            .enumerate()
-            .filter(|(_, took)| **took > LIMIT);
-        let over: Vec<String> = over
-            .map(|(at, took)| format!("{took:.1} at {at}"))
-            .collect();
         let ticks = ticks() - self.ticks;
         println!(
             "the kernel's own count: {:.2} ms a frame",
             ticks as f64 * 10.0 / self.frames.len() as f64
         );
-        println!("over {LIMIT} ms: {}: {}", over.len(), over.join(", "));
+        report_over(&self.frames);
         println!("drawing thread: {}", self::summary(&self.drawing));
-        for kind in [Change::Width, Change::Size, Change::Theme] {
+        report_over(&self.drawing);
+        for kind in [
+            Change::Width,
+            Change::Size,
+            Change::Theme,
+            Change::Open,
+            Change::Close,
+        ] {
             let of_kind = || self.changes.iter().filter(|(change, _)| *change == kind);
             if of_kind().next().is_none() {
                 continue;
@@ -276,6 +362,17 @@ impl Bench {
     }
 }
 
+/// Prints the frames that took more than each limit.
+fn report_over(frames: &[f64]) {
+    for limit in LIMITS {
+        let over = frames.iter().enumerate().filter(|(_, took)| **took > limit);
+        let over: Vec<String> = over
+            .map(|(at, took)| format!("{took:.1} at {at}"))
+            .collect();
+        println!("  over {limit} ms: {}: {}", over.len(), over.join(", "));
+    }
+}
+
 fn summary(frames: &[f64]) -> String {
     let mut sorted = frames.to_vec();
     sorted.sort_by(f64::total_cmp);
@@ -285,22 +382,46 @@ fn summary(frames: &[f64]) -> String {
     };
     let mean = sorted.iter().sum::<f64>() / sorted.len().max(1) as f64;
     format!(
-        "{} frames, median {:.2} ms, p95 {:.2}, worst {:.2}, mean {mean:.2}",
+        "{} frames, median {:.2} ms, p95 {:.2}, p99 {:.2}, worst {:.2}, mean {mean:.2}",
         sorted.len(),
         at(0.5),
         at(0.95),
+        at(0.99),
         at(1.0)
     )
 }
 
 /// The processor time this process has used, on every thread.
 fn used() -> Duration {
-    time_on(ClockId::ProcessCPUTime)
+    time_on(Clock::Process)
 }
 
-fn time_on(clock: ClockId) -> Duration {
-    let time = clock_gettime(clock);
+/// Whose time is counted.
+#[derive(Clone, Copy)]
+enum Clock {
+    Process,
+    Thread,
+}
+
+/// Whether this system has the clocks that a run needs.
+pub const CAN_MEASURE: bool = cfg!(unix);
+
+#[cfg(unix)]
+fn time_on(clock: Clock) -> Duration {
+    use rustix::time::{ClockId, clock_gettime};
+    let time = clock_gettime(match clock {
+        Clock::Process => ClockId::ProcessCPUTime,
+        Clock::Thread => ClockId::ThreadCPUTime,
+    });
     Duration::new(time.tv_sec.unsigned_abs(), time.tv_nsec as u32)
+}
+
+/// Nothing, where [`CAN_MEASURE`] says so.
+#[cfg(not(unix))]
+fn time_on(clock: Clock) -> Duration {
+    match clock {
+        Clock::Process | Clock::Thread => Duration::ZERO,
+    }
 }
 
 /// The same as `/proc` has it, in hundredths of a second.

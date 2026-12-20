@@ -17,8 +17,11 @@ native-egui.workspace = true
 native-markdown.workspace = true
 native-sdk.workspace = true
 native-toolkit.workspace = true
-rustix.workspace = true
 serde_json.workspace = true
+
+# The clock of a process and of a thread, which `BENCH` reads.
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
 
 [dev-dependencies]
 native-egui = { workspace = true, features = ["testing"] }

@@ -25,6 +25,8 @@ pub enum Talk {
     Some,
     /// Several, some with long words.
     Long,
+    /// This many answers, which differ from each other.
+    Many(usize),
     /// Nothing yet.
     Empty,
     /// The service never answers.
@@ -33,9 +35,13 @@ pub enum Talk {
     Broken,
 }
 
-/// What the transcript shows: a session, whose side of it, and what number it has by now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Edition(SessionId, Option<SubagentId>, u64);
+/// What the transcript shows: whose side of which session, and each message in it.
+pub struct Shown {
+    of: (SessionId, Option<SubagentId>),
+    /// The number that the state gives a thread whenever its text does something else than grow.
+    edition: u64,
+    messages: Vec<(Speaker, String)>,
+}
 
 pub fn location() -> Option<Location> {
     Some(Location::Session {
@@ -47,9 +53,14 @@ pub fn location() -> Option<Location> {
 
 /// What the service answers when the session is read, or `None` while it doesn't.
 pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
-    use crate::app::{ANSWER, LONG, QUESTION};
+    use crate::app::{ANSWER, LONG, QUESTION, numbered};
+    let many: Vec<String> = match talk {
+        Talk::Many(count) => (0..count).map(numbered).collect(),
+        _ => Vec::new(),
+    };
     let turns = match talk {
         Talk::Some => vec![(QUESTION, ANSWER)],
+        Talk::Many(_) => many.iter().map(|it| (QUESTION, it.as_str())).collect(),
         Talk::Long => vec![
             (QUESTION, ANSWER),
             (LONG, LONG),
@@ -86,10 +97,11 @@ pub fn refused(status: u16, detail: &str) -> Error {
     })
 }
 
-/// Fills the transcript with what the state has, where that isn't what it shows.
+/// Brings the transcript to what the state has. What has grown is added to, so that an answer that streams costs
+/// only what is new of it, and a person keeps their place and what they have selected.
 pub fn follow<I: Clone + PartialEq + std::hash::Hash>(
     state: &State,
-    shown: &mut Option<Edition>,
+    shown: &mut Option<Shown>,
     transcript: &mut Transcript<I>,
     empty: impl FnOnce() -> Transcript<I>,
 ) {
@@ -100,21 +112,52 @@ pub fn follow<I: Clone + PartialEq + std::hash::Hash>(
     let Some(thread) = chat.and_then(|chat| chat.thread().shown()) else {
         return;
     };
-    let edition = Edition(view.session, view.agent, thread.edition());
-    if *shown == Some(edition) {
-        return;
-    }
-    *shown = Some(edition);
-    *transcript = empty();
-    let turns = thread.lane(view.agent).map(|lane| lane.turns());
-    let parts = turns.into_iter().flatten().flatten();
-    for part in parts.flat_map(|turn| &turn.parts).flatten() {
-        if let Part::Said { by, text, .. } = part {
-            let message = transcript.add(match by {
+    let of = (view.session, view.agent);
+    let edition = thread.edition();
+    let lane = thread.lane(view.agent);
+    let parts = lane.into_iter().flat_map(|lane| {
+        let kept = lane.turns().iter().flatten().flat_map(|turn| &turn.parts);
+        kept.flatten().chain(lane.arriving())
+    });
+    let messages = parts.filter_map(|part| match part {
+        Part::Said { by, text, .. } => Some((
+            match by {
                 Author::Person => Speaker::Person,
                 _ => Speaker::Answer,
-            });
-            transcript.push(message, text);
+            },
+            text.as_str(),
+        )),
+        _ => None,
+    });
+    let messages: Vec<(Speaker, &str)> = messages.collect();
+    let grows = shown.as_ref().is_some_and(|shown| {
+        let mut both = shown.messages.iter().zip(&messages);
+        let is_same = shown.edition == edition;
+        shown.of == of
+            && shown.messages.len() <= messages.len()
+            && both.all(|((speaker, before), (now, text))| {
+                speaker == now && (is_same || text.starts_with(before.as_str()))
+            })
+    });
+    if !grows {
+        *transcript = empty();
+        *shown = None;
+    }
+    let shown = shown.get_or_insert_with(|| Shown {
+        of,
+        edition,
+        messages: Vec::new(),
+    });
+    shown.edition = edition;
+    for (index, (speaker, text)) in messages.into_iter().enumerate() {
+        if index == shown.messages.len() {
+            transcript.add(speaker);
+            shown.messages.push((speaker, String::new()));
+        }
+        let before = &mut shown.messages[index].1;
+        if let Some(more) = text.get(before.len()..).filter(|more| !more.is_empty()) {
+            transcript.push(index, more);
+            before.push_str(more);
         }
     }
 }

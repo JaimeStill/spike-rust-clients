@@ -69,9 +69,14 @@ impl Frame<'_> {
                         metrics.strikethrough_size,
                     ));
                 }
-                let glyphs = run.positioned_glyphs();
+                let letters = self.kit.fonts.letters(run.run().font());
+                let glyphs = run.positioned_glyphs().map(|glyph| {
+                    let letter = letters.get(&glyph.id).copied();
+                    (letter, at.moved(glyph.x, glyph.y))
+                });
+                let all = glyphs.collect();
                 self.paint(Ink::Letters(Letters {
-                    starts: glyphs.map(|glyph| at.moved(glyph.x, glyph.y)).collect(),
+                    all,
                     size: run.run().font_size(),
                     color,
                     code: is_code(run.run().font()),

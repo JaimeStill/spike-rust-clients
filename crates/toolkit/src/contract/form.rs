@@ -1,6 +1,6 @@
 //! What a backend promises of its own, kept with a form of a field and a button.
 
-use super::{Driver, Ink, Open, Watched, fields_take_text, settle};
+use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
 use crate::{App, Backend, Color, Control, Field, Job, Page, Point, Rect, Shape, Style, Ui};
 use native_router::{Key, Modifiers, Role};
 use std::time::{Duration, Instant};
@@ -33,20 +33,33 @@ const INK: Style = Style {
     strike: false,
 };
 
+/// What a person can do in a [`Form`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    /// The field says this now.
+    Write(String),
+    /// Send it.
+    Send,
+}
+
 impl App for Form {
     type Id = u8;
-    type Command = ();
+    type Command = Act;
 
-    fn page(&self) -> Page<'_, u8, ()> {
+    fn page(&self) -> Page<'_, u8, Act> {
         let mut page = Page::default();
-        let (submit, urgent) = ((), ());
+        let (submit, urgent) = (Act::Send, Act::Send);
         page.add(DRAFT, Control::new("Draft", Role::Area { submit, urgent }));
-        page.add(SEND, Control::button("Send", ()));
+        page.add(SEND, Control::button("Send", Act::Send));
+        page.write = Some(|_, text| Some(Act::Write(text)));
         page
     }
 
-    fn run(&mut self, (): (), _backend: &mut dyn Backend) {
-        self.sent.push(std::mem::take(&mut self.draft));
+    fn run(&mut self, act: Act, _backend: &mut dyn Backend) {
+        match act {
+            Act::Write(text) => self.draft = text,
+            Act::Send => self.sent.push(std::mem::take(&mut self.draft)),
+        }
     }
 
     fn show(&mut self, ui: &mut Ui<'_, u8>) {
@@ -55,7 +68,7 @@ impl App for Form {
         ui.place(&SEND, Rect::new(10.0, 10.0, 90.0, 40.0));
         let field = Field {
             name: "Draft",
-            text: &mut self.draft,
+            text: &mut self.draft.clone(),
             rect: FIELD,
             style: INK,
             marks: (Color::new(200, 200, 255), INK.color),
@@ -170,10 +183,6 @@ fn the_same_text_is_laid_out_once<D: Driver<Form>>() {
     );
 }
 
-const CONTROL: Modifiers = Modifiers {
-    control: true,
-    ..Modifiers::NONE
-};
 const SHIFT: Modifiers = Modifiers {
     shift: true,
     ..Modifiers::NONE
@@ -183,8 +192,15 @@ const SHIFT: Modifiers = Modifiers {
 fn keys_work_in_a_field<D: Driver<Form>>() {
     use Key::{Char, Down, End, Home, Left, Right, Up};
     const NONE: Modifiers = Modifiers::NONE;
+    let Keys {
+        word,
+        command,
+        start,
+        end,
+        line,
+    } = Keys::of(D::MAC);
     // The bar is typed after the keys, and stands where the caret was.
-    let cases: [(&[(Key, Modifiers)], &str); 13] = [
+    let cases: [(&[(Key, Modifiers)], &str); 14] = [
         (&[], "one two\none two\none two|"),
         (&[(Left, NONE)], "one two\none two\none tw|o"),
         (
@@ -198,18 +214,13 @@ fn keys_work_in_a_field<D: Driver<Form>>() {
             &[(Up, NONE), (Up, NONE), (Down, NONE)],
             "one two\none two|\none two",
         ),
-        (&[(Left, CONTROL)], "one two\none two\none |two"),
-        (
-            &[(Home, NONE), (Right, CONTROL)],
-            "one two\none two\none| two",
-        ),
-        (&[(Home, CONTROL)], "|one two\none two\none two"),
-        (
-            &[(Home, CONTROL), (End, CONTROL)],
-            "one two\none two\none two|",
-        ),
+        (&[line], "one two\none two\n|one two"),
+        (&[(Left, word)], "one two\none two\none |two"),
+        (&[(Home, NONE), (Right, word)], "one two\none two\none| two"),
+        (&[start], "|one two\none two\none two"),
+        (&[start, end], "one two\none two\none two|"),
         (&[(Home, SHIFT)], "one two\none two\n|"),
-        (&[(Char('a'), CONTROL)], "|"),
+        (&[(Char('a'), command)], "|"),
     ];
     for (keys, due) in cases {
         let mut window = form::<D>(None);
@@ -249,8 +260,8 @@ fn keys_work_in_a_field<D: Driver<Form>>() {
         let mut window = form::<D>(None);
         window.text("one two");
         settle(&mut window);
-        window.press(Char('a'), CONTROL);
-        window.press(Char(letter), CONTROL);
+        window.press(Char('a'), command);
+        window.press(Char(letter), command);
         let (copied, draft) = (window.copied(), &window.app().app.draft);
         assert!(
             copied.as_deref() == Some("one two") && draft == left,
@@ -270,7 +281,7 @@ fn a_field_shows_its_text<D: Driver<Form>>() {
         if let Ink::Letters(some) = &out.what
             && out.clip.cut(&FIELD) == out.clip
         {
-            letters.extend(&some.starts);
+            letters.extend(some.all.iter().map(|(_, at)| at));
         }
     }
     letters.sort_by(|a, b| a.x.total_cmp(&b.x));

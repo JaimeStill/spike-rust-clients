@@ -13,8 +13,8 @@ use std::rc::Rc;
 pub struct Ui<'a, I> {
     /// Paints, and lays text out.
     pub backend: &'a mut dyn Backend,
-    /// What happened.
-    pub input: &'a Input,
+    /// What happened. Components don't see it: what it means is decided before they are shown.
+    pub(crate) input: &'a Input,
     pub(crate) toolkit: &'a mut Toolkit<I>,
     clip: Rect,
 }
@@ -38,6 +38,11 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     pub fn window(&self) -> Rect {
         let (width, height) = self.input.size;
         Rect::sized(Point::ZERO, width, height)
+    }
+
+    /// What a frame takes, in seconds, for what moves by itself.
+    pub fn step(&self) -> f32 {
+        self.input.step
     }
 
     /// Says where a control is drawn, so that a click there is a click on it. Something with no command takes the
@@ -152,8 +157,9 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         shown
     }
 
-    /// Shows a field for a control, which is named in the accessibility tree by the backend.
-    pub fn edit(&mut self, id: &I, field: Field<'_>) -> bool {
+    /// Shows a field for a control, which is named in the accessibility tree by the backend. What a person changes
+    /// in it is run as the command that [`Page::write`](crate::Page::write) makes of it, once everything is shown.
+    pub fn edit(&mut self, id: &I, field: Field<'_>) {
         self.place_drag(id, field.rect);
         let drags = self.drags(id);
         let node = node_id(id);
@@ -166,7 +172,14 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
             drags: &drags,
             is_under: at.is_some() && self.pointer_on(id).is_none(),
         };
-        self.backend.edit(node, field, doing)
+        let Field { text, .. } = field;
+        let field = Field {
+            text: &mut *text,
+            ..field
+        };
+        if self.backend.edit(node, field, doing) {
+            self.toolkit.edits.push((id.clone(), text.clone()));
+        }
     }
 
     /// The node that an accessibility tool asks to have in view.

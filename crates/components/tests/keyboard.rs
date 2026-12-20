@@ -20,6 +20,13 @@ on_each_backend!(
     the_click_that_goes_to_a_field_puts_the_caret_there,
 );
 
+/// What a person can do in the form.
+#[derive(Clone, Debug, PartialEq)]
+enum Act {
+    Write(String),
+    Send,
+}
+
 #[derive(Default)]
 struct Form {
     draft: String,
@@ -34,26 +41,30 @@ enum Id {
 
 impl App for Form {
     type Id = Id;
-    type Command = ();
+    type Command = Act;
 
-    fn page(&self) -> Page<'_, Id, ()> {
+    fn page(&self) -> Page<'_, Id, Act> {
         let mut page = Page::default();
         page.add(
             Id::Draft,
             Control::new(
                 "Draft",
                 Role::Area {
-                    submit: (),
-                    urgent: (),
+                    submit: Act::Send,
+                    urgent: Act::Send,
                 },
             ),
         );
-        page.add(Id::Send, Control::button("Send", ()));
+        page.add(Id::Send, Control::button("Send", Act::Send));
+        page.write = Some(|_, text| Some(Act::Write(text)));
         page
     }
 
-    fn run(&mut self, (): (), _backend: &mut dyn Backend) {
-        self.sent += 1;
+    fn run(&mut self, act: Act, _backend: &mut dyn Backend) {
+        match act {
+            Act::Write(text) => self.draft = text,
+            Act::Send => self.sent += 1,
+        }
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
@@ -62,7 +73,7 @@ impl App for Form {
         button(ui, &theme, Kind::Plain, &Id::Send, at);
         let field = Field {
             name: "Draft",
-            text: &mut self.draft,
+            text: &mut self.draft.clone(),
             rect: Rect::new(20.0, 80.0, 300.0, 140.0),
             style: theme.words(theme.colors.text),
             marks: (theme.colors.selection, theme.colors.accent),

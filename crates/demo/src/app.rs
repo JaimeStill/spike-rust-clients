@@ -2,15 +2,14 @@
 
 use crate::bench::{Bench, Measure};
 use crate::contexts::{Contexts, Service, Stock, name_of};
-use mikoshi_state::command::Command as Asked;
-use mikoshi_state::focus::{Focus, InPane};
+use mikoshi_state::focus::{Focus, InPane, Offer};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::RowKey;
 use native_components::{Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size, flow};
 use native_markdown::{self as markdown, Speaker};
 use native_toolkit::accesskit::Role as Access;
-use native_toolkit::router::{Key, Modifiers, Place, Press, Role, route};
+use native_toolkit::router::{Key, Modifiers, Press, Role};
 use native_toolkit::{
     Backend, Control, Event, Field, Input, Many as _, Page, Point, Rect, Style, Ui,
 };
@@ -21,7 +20,7 @@ pub const QUESTION: &str = "How long must we keep shipment records?\n\nCompare t
 pub const LONG: &str = "# Retention-of-shipment-records-for-every-carrier-warehouse-and-customs-agreement-in-the-archive\n\nSee `an_identifier_that_goes_on_and_on_and_on_and_on_and_on_and_on_and_on_and_on_and_on_and_on` and [a-link-with-no-place-to-break-it-that-is-longer-than-a-phone-is-wide-and-then-some-more](mikoshi://documents/7).\n\n| A column with a long name | Another | https://example.com/a/very/long/path/without/spaces |\n|:--|:-:|--:|\n| one | two words | 3 |\n\n> A quote\n>\n> - with a list\n> - and `code`\n\n![A drawing of the warehouse](drawing.png)\n\n东京的仓库协议。 Ångström, e\u{301}tude.";
 
 /// How much of an answer arrives at once, and how often.
-const PIECE: usize = 12;
+pub const PIECE: usize = 12;
 const PAUSE: f64 = 0.016;
 /// Where the streaming screen stops, inside the table.
 const STOPPED: usize = 598;
@@ -82,12 +81,14 @@ pub enum Id {
 pub enum Command {
     /// Something in the conversation.
     Conversation(markdown::Command),
-    /// Something with the contexts.
-    Mikoshi(Asked),
+    /// Something with the contexts, or why it can't be done now.
+    Mikoshi(Offer),
     /// Change from light to dark, or back.
     SwitchTheme,
     /// Make the text larger by this much.
     Enlarge(f32),
+    /// The message being written says this now.
+    Write(String),
     /// Send the draft.
     Send,
     Quit,
@@ -218,13 +219,7 @@ impl App {
     /// Does what a key means on the tree's row with the focus, for a bench.
     pub fn press_in_tree(&mut self, key: Key, backend: &mut dyn Backend) {
         let rows = self.side.as_ref().and_then(|side| side_rows(&side.state));
-        let row = rows.and_then(|rows| Some(rows.control(rows.stop()?)));
-        let place = row.map(|row| Place {
-            role: row.role,
-            leave: None,
-            hears_shortcuts: false,
-        });
-        if let Some(command) = place.and_then(|place| route(&key.into(), &place, &[])) {
+        if let Some(command) = rows.and_then(|rows| rows.press(key)) {
             native_toolkit::App::run(self, command, backend);
         }
     }
@@ -325,7 +320,7 @@ impl App {
         ui.backend.edge(field, 6.0, width, edge);
         let field = Field {
             name: "Message",
-            text: &mut self.draft,
+            text: &mut self.draft.clone(),
             rect: field,
             style: theme.words(theme.colors.text),
             marks: (theme.colors.selection, theme.colors.accent),
@@ -381,6 +376,7 @@ impl native_toolkit::App for App {
             ..Key::Char('q').into()
         };
         page.hear(quit, Command::Quit);
+        page.write = Some(|_, text| Some(Command::Write(text)));
         page
     }
 
@@ -393,9 +389,9 @@ impl native_toolkit::App for App {
                     println!("opened {target}");
                 }
             }
-            Command::Mikoshi(command) => {
+            Command::Mikoshi(offer) => {
                 if let Some(side) = &mut self.side {
-                    side.run(command);
+                    side.run(offer);
                 }
             }
             Command::SwitchTheme => {
@@ -407,6 +403,7 @@ impl native_toolkit::App for App {
             Command::Enlarge(by) => {
                 self.theme.text = (self.theme.text + by).clamp(11.0, Theme::LARGEST)
             }
+            Command::Write(text) => self.draft = text,
             Command::Send if self.draft.trim().is_empty() => {}
             Command::Send => println!("sent {:?}", std::mem::take(&mut self.draft)),
             Command::Quit => backend.close(),
@@ -496,7 +493,7 @@ impl Stream {
 }
 
 /// The answer, with a number in each block.
-fn numbered(copy: usize) -> String {
+pub fn numbered(copy: usize) -> String {
     let mut text = ANSWER.trim_end().replace("the ", &format!("the {copy} "));
     for word in [
         "Contract",
@@ -539,9 +536,10 @@ impl Side {
         self.state.settle_with(|request| service.answer(request));
     }
 
-    fn run(&mut self, command: Asked) {
-        // What can't be run says why where it shows.
-        _ = self.state.run(command);
+    fn run(&mut self, offer: Offer) {
+        if let Err(refusal) = offer.and_then(|command| self.state.run(command)) {
+            println!("refused: {refusal}");
+        }
         self.settle();
     }
 
