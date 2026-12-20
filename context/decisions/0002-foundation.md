@@ -10,43 +10,73 @@ worst. Check 1 passes, and so does check 2 with no tool ([evidence](../foundatio
 limits stay as they were written. The [toolkit layer](../toolkit-layer.md)'s trial, on egui and on our own SDK, decides it. Work that
 names no toolkit goes on.
 
-## Weighed again (proposed, 2026-12-20; under review)
+## Weighed again (proposed, 2026-12-20; not settled)
 
-**egui stays, beneath a toolkit layer of our own, and is the only backend that ships.** Components name neither. Where
-this section and the older text below disagree, this section holds.
+**egui stays, beneath a toolkit layer of our own, and is the only backend that ships.** `architect-reviewer` agrees with
+the choice and sent back the first draft of this text. It is settled when check 3 is confirmed by use and the limits
+below are measured on the whole screen, at the commit that settles it.
 
 | Check | Result |
 |---|---|
 | 1. Copied equals highlighted | Passes |
-| 2. At most 4 ms a frame | **Fails as written.** It passes with no accessibility tool. With one, no pinned frame of 20,677 on performance cores passed 4 ms, but 6 of 18,783 unpinned did, 4.47 ms at worst, and 49 of 11,858 on efficiency cores, 6.27 at worst |
-| 3. A whole screen, one press for one command | Passes, on both backends |
+| 2. At most 4 ms a frame | **Fails as written**, below |
+| 3. A whole screen, one press for one command | Passes by its builder's account, on both backends; being checked |
 | 4. egui's newest commit | Passes with no line changed, which is weak proof: it is 19 commits after a release |
 | 5 and 6. Android and iOS | Not run yet |
 
+**Check 2, at `103f110`, for the conversation alone.** With no accessibility tool, no pinned frame of 20,675 on
+performance cores took more than 4 ms. With one, none of 20,677 did there, but 6 of 18,783 unpinned did, 4.47 ms at
+worst, and on efficiency cores 49 of 10,036 while text and sizes changed, 6.27 at worst, and none of 1,822 while
+scrolling. The whole screen hasn't been measured.
+
 **Why egui, though check 2 fails:**
 
-- The overrun is under 3 ms, in 1 frame of 3,000 as the laptop schedules them. A frame at 60 a second has 16.7.
-- It happens only with an accessibility tool listening. Jaime made accessibility a score and not a gate, and check 2
-  was stricter than that.
-- Neither alternative does better on it. Iced has no accessibility tree at all. Our own toolkit had no such measurement
-  under the same load, and its window and renderer aren't joined to this layer.
-- What made the choice of egui risky was that leaving it meant writing the components again. It no longer does: they ran
-  on a second backend with no change to them.
+- The overrun is under 3 ms, and a frame at 60 a second has 16.7. It counts against egui's score all the same: check 2
+  named the accessibility tree on purpose, after accessibility had become a score.
+- **Iced doesn't do better:** it has no accessibility tree. Its last release is still 0.14.0, of 2025-12-07, its
+  development version still needs forks from git, and its accessibility work is an open draft. `masonry_core` is still
+  at 0.5.0. Both were looked up on 2026-12-20, and nothing released since changes the answer.
+- **The live alternative is our own backend, finished.** `native-own` runs the same components, without a window or a
+  renderer. Nothing measured says that it would be slower. It would add a window, a renderer, input methods, and five
+  platforms to what we own, and no fault met so far asks for that.
+- What made egui risky was that leaving it meant writing the components again. It no longer does: they ran on a second
+  backend unchanged.
+- **Faults in egui that we work around: four, and one borderline,** counted in the code by the reviewer. More than five
+  would reopen the choice ([the list](../foundation-proof.md)).
 
-**The limit from here on,** replacing check 2 for M3. It names the cores, which the first one didn't:
+**The limits from here on.** They were set by the lead after the measurements above and loosen check 2, so they are a new
+limit and not a pass. Jaime is asked to confirm them ([A5](../questions.md)). Processor time of the whole process for
+each frame, on the whole screen, pinned to performance cores and again to efficiency cores:
 
-- With no accessibility tool, no frame over 4 ms on performance cores.
-- With one, 95 of 100 frames within 4 ms and none over 8, on performance and efficiency cores alike.
-- Left out and recorded: the frame when a tool connects, and more than 100 rows opening at once.
+- With no accessibility tool, no frame over 4 ms.
+- With one listening, 99 of 100 within 4 ms and none over 8, which is one frame at 120 a second.
+- When a tool connects, one frame of at most 50 ms.
+- When up to 5,000 rows open with a tool listening, at most 16.7 ms on the thread that draws.
+- Low-power cores are measured and recorded, without a limit.
 
-This loosens a limit after it was missed, which is why it is written here and not changed in place.
+A miss reopens the choice.
 
 **The shape now.** Focus, Tab order, what a press lands on, scrolling, and the accessibility tree are ours, in
 `native-toolkit`. egui lays out and paints text, edits a field, opens the window, and delivers input, inside
-`native-egui` alone. The second backend, `native-own`, has no window. It stays as the test that the interface is honest.
+`native-egui` alone. This reverses the reason given below for leaving focus and events to egui: the proof's faults were
+mostly there, and owning them took about 2,200 lines and not the thousands the study guessed for a whole toolkit.
 
-**The toolkit's size:** 2,207 lines without comments and blanks, over a limit of 2,000 that was a guess. From here on a
-part is added only with a second user (C12), and never a widget tree, a layout engine, or a styling system.
+It replaces these parts of the older text: what egui owns in the first paragraph; items 2 and 5 of "The shape", since N6
+now holds for egui too; and of "What we accept", that order comes from drawing, that egui copies text that isn't
+highlighted, and that leaving it rewrites the components.
+
+**`native-own` is frozen:** no window and no renderer. It is kept until check 5 says whether phones need its text
+field, and dropped at the end of M3 if by then it has caught nothing that egui's run didn't.
+
+**What keeps the toolkit small.** It has 2,207 lines without comments and blanks, over a limit of 2,000 that was a guess
+and couldn't tell growth that pays from growth that doesn't. These replace it:
+
+- It depends on `accesskit` and the router alone, and CI checks that.
+- A part enters with two users named, or is listed with its one user and a date.
+- Layout stays functions from rectangles to rectangles, in the components. There is no tree of widgets that is kept, no
+  protocol for measuring and arranging, and no styling system.
+- A new public trait, or a new method on `Backend`, needs a line here. There are five and 13.
+- At 3,000 lines it is reviewed whole.
 
 ## As first settled
 
