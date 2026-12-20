@@ -179,7 +179,9 @@ with the item lists measures what is left, on a busy service, and mends what pay
 - A read brings a whole page for one changed row. Where what comes back is the same, nothing below may be laid out again.
 - The service gives lists no version, so a read can't be answered with "nothing changed". Only files have one, their
   digest. Whether lists should is a proposal for the capstone, with the numbers.
-- Events carry ids and not the new values for most changes, so applying one in place isn't safe without a read.
+- A context's events carry the whole context as it was stored (`docs/contexts.md`), and the client reads its branch again
+  all the same. A rename could be applied in place, without a read. But a context has no version, so an event and a read
+  that cross can't be put in order for certain. Weigh applying it at once and reading later, or asking for a version.
 
 **Each slice records how the strategy is holding up,** in the journal, for the report:
 
