@@ -89,6 +89,13 @@ TLS uses the operating system's trust store, so a private CA works with no certi
 4. Chat
 5. Tool rules, notices, stages and retry, the signal-flow view
 
+**Before the first slice, the web client's interface is assessed** (Jaime, 2026-12-20), so that its weak spots aren't
+copied into every native screen. An agent uses each of its screens on demo data, with mouse and keyboard, wide and
+narrow, light and dark, and holds them against the standards they were built to: the capstone's `STANDARDS.md` and
+`docs/client.md`, and `architecture/standards/web-elemental/`. `context/interface.md` records what works, what doesn't,
+and where a standard is wrong, silent, or not followed. The lead decides each finding for the native client: parity keeps
+what a person can do, and a better way to do it is marked **Differs**, with its reason. Larger changes go to Jaime.
+
 **Each slice records how the strategy is holding up,** in the journal, for the report:
 
 - what it reused from the foundation, what it added, and what it had to change there
@@ -130,7 +137,22 @@ across all of them.
 4. **Apply it and prove it.** Change the client to the layout and the conventions, one at a time, with the numbers before
    and after. One that doesn't pay is taken out again. `parity-verifier` then checks the whole client by use.
 
-Ends when the client follows the layout it recommends, parity still holds, and each convention has its evidence. What it
+**The interface is evaluated beside the code,** in both clients, on the same tasks: find an item, ask about it, upload a
+file, approve a tool, recover from an error.
+
+1. **Measure what can be measured:** steps and keys for each task, what is reachable without a mouse, contrast, target
+   sizes, what a person is told while waiting and after a failure, and whether the same thing looks and acts the same
+   everywhere.
+2. **Judge the rest, and say that it is judgment.** Agents can't stand in for people. Jaime uses both clients, if
+   willing, and what they report counts for more than an agent's opinion.
+3. **Revise the principles and guidelines.** For each rule in the existing standards: keep, change, drop, or add, with
+   the screen that shows why. Separate what holds for any client from what belongs to the web or to native alone.
+4. **Improve the native client** where a finding pays, and check it again by use.
+
+The web client, the capstone, and `~/architecture` are read-only here, so changes to them are written as proposals.
+
+Ends when the client follows the layout it recommends, parity still holds, the interface's findings are fixed or
+recorded, and each convention and guideline has its evidence. What it
 finds too large to change is written down for the report, with its cost.
 
 ## M6. The standard and the report
@@ -138,5 +160,6 @@ finds too large to change is written down for the report, with its cost.
 Both draw on what M5 proved in the code, and the standard recommends nothing that the client doesn't do.
 
 The draft in `standard/`, in the form of `architecture/standards/go-elemental/`: general Rust
-principles, with native clients as a group inside. Then the report, for a general reader.
+principles, with native clients as a group inside, and beside it the revised guidelines for interfaces, with the changes
+proposed to the web standard and the capstone. Then the report, for a general reader.
 Adopting either is Jaime's decision.
