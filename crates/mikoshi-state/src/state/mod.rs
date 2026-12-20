@@ -210,6 +210,10 @@ impl State {
     /// they get [`Refusal::Covered`], as the covered controls do. So the answer doesn't depend on who asks, and
     /// nobody's half-filled dialog is closed or overtaken by a command that never mentions it. Whoever means to
     /// leave it sends [`Command::Close`] first.
+    ///
+    /// So what the service tells unasked, such as an event, has to come in as an answer and never as a command,
+    /// which a dialog would keep out. A shell that is handed a link while a dialog is open gets
+    /// [`Refusal::Covered`] for it, and decides whether to send [`Command::Close`] first.
     pub fn check(&self, command: &Command) -> Result<(), Refusal> {
         if !self.reaches(command) {
             return Err(Refusal::Covered);

@@ -789,3 +789,39 @@ fn an_undo_is_kept_only_while_it_may_still_be_done() {
         assert_eq!(state.check(&Command::Undo).is_ok(), is_kept, "{trouble:?}");
     }
 }
+
+#[test]
+fn what_someone_else_changed_shows_as_they_left_it() {
+    let to = Move {
+        parent: context(ZULU),
+        name: None,
+    };
+    let rename = Change::RenameContext(context(PSYOPS), name("mine"));
+    for (change, parent, text, shown) in [
+        (rename, SHARE, "theirs", "Search share/theirs"),
+        (
+            Change::MoveContext(context(PSYOPS), to),
+            TOUR,
+            "psyops",
+            "Search tour/psyops",
+        ),
+    ] {
+        let world = World::new();
+        let mut state = world.open(&at(PSYOPS).to_string());
+        assert_eq!(state.run(Command::Change(change)), Ok(()));
+        let wait = state.waits_for().remove(0);
+        let parent = Some(context(parent));
+        let now = make(context(PSYOPS), parent, text, Contents::Explicit);
+        let mut contexts = world.contexts.borrow_mut();
+        contexts.retain(|it| it.id() != context(PSYOPS));
+        contexts.push(now.clone());
+        drop(contexts);
+        state.answer(&wait, Answer::Change(Err(Trouble::Changed { now })));
+        world.settle(&mut state);
+        assert_eq!(state.search_prompt(), shown);
+        let tree = state.tree(TreeId::Side).unwrap();
+        assert_eq!(tree.parent(context(PSYOPS)), parent);
+        assert_eq!(tree.names(context(PSYOPS)).unwrap().last().unwrap(), text);
+        assert_eq!(state.notices().len(), 1);
+    }
+}

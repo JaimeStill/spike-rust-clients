@@ -178,11 +178,13 @@ impl fmt::Display for Report {
 pub enum Trouble {
     /// The service refused it, or gave no answer that can be read, and then it may have been done.
     Failed(Error),
-    /// It was sent again after no answer came, and that was refused. The first may have been done.
+    /// No answer came, and trying again was refused, either the change itself or the read before it. The first
+    /// may have been done.
     Unsure(Error),
     /// What has to be read first couldn't be, so nothing was sent.
     NotSent(Error),
-    /// Someone else has changed the context since, so it was left as it is.
+    /// Someone else has changed the context since, so it was left as it is. A change sent again gets this too
+    /// when the first send was done after all and theirs came after it.
     Changed {
         /// The context as it is.
         now: Context,
@@ -233,7 +235,7 @@ impl fmt::Display for Trouble {
             Self::Unsure(error) => {
                 write!(
                     f,
-                    "No answer came, so it may have been done. Sent again: {error}."
+                    "No answer came, so it may have been done. Trying again failed: {error}."
                 )
             }
             Self::NotSent(error) => write!(f, "Nothing was changed: {error}."),

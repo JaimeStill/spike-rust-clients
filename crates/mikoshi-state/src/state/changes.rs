@@ -181,11 +181,15 @@ impl State {
         }
     }
 
-    /// Shows why a change wasn't done, or may not have been. An undo that can't be done any more is dropped.
+    /// Shows why a change wasn't done, or may not have been, and the context as someone else left it. An undo
+    /// that can't be done any more is dropped.
     fn failed(&mut self, sending: &Sending, trouble: &Trouble) {
         let Sending { change, from, .. } = sending;
         if *from == Origin::Undo && !trouble.may_pass() {
             self.undo.pop();
+        }
+        if let Trouble::Changed { now } = trouble {
+            self.context_altered(now);
         }
         if self.asks_for_count(change, *from, trouble) {
             return;
