@@ -110,6 +110,15 @@ what a person can do, and a better way to do it is marked **Differs**, with its 
    loader reads both.
 4. **Mend the palettes,** as proposals for web-foundation, which is read-only here, and at once in the native client.
 
+**What Jaime finds wrong with the palettes** (2026-12-20), and the design starts from: hues have too few variants to be
+expressive, and some themes lack hues altogether. In Zen, yellow and orange are one color, and so are purple and magenta;
+in Everforest, purple and magenta are. So each hue becomes a short scale, with steps for a faint fill, an edge, a solid
+fill, and text, and text that is read on the solid one. A palette states the steps it has an opinion on, and the rest are
+worked out from them. A test holds every pair of hues in a palette apart by a distance that a person can see, in both
+schemes. A palette whose source lacks a hue gets one made to match, marked as ours and not the source's.
+Distances in OKLab show others nearly alike: in Everforest dark, green and cyan (0.045) and cyan and blue (0.053), and in
+Zen dark, cyan and blue (0.052). GitHub and Catppuccin have eight hues that differ, the closest at 0.070.
+
 What a first look found, contrast against `--bg`, where text needs 4.5 and a control's edge 3:
 
 - **Everforest light fails the most:** text 5.2, second text 3.1, third 2.6, every hue 2.1 to 3.1, a control's edge 1.7.
