@@ -8,8 +8,8 @@
 //!
 //! `BENCH` measures: `live` while an answer streams, `scroll` from the first message to the last, and
 //! `changes` around each change of width, text size, and theme while an answer streams. On the whole screen,
-//! which `LOOK_SCREEN=client` is, it measures `live` beside the tree, `tree`, `dialog`, and, in a narrow
-//! window, `drawer`. There `DEMO_ROWS` says how many contexts there are.
+//! which `LOOK_SCREEN=client` is, it measures `live` beside the tree, `scroll`, `tree`, `dialog`, and, in a
+//! narrow window, `drawer`. `connect` measures an accessibility tool that comes while the app runs, on either. There `DEMO_ROWS` says how many contexts there are.
 
 /// Makes a test on each backend of a function that takes one.
 #[cfg(test)]
@@ -159,6 +159,7 @@ fn measure() -> Result<Option<Measure>, String> {
         Ok("changes") => Measure::Changes,
         Ok("dialog") => Measure::Dialog,
         Ok("drawer") => Measure::Drawer,
+        Ok("connect") => Measure::Connect,
         Ok(name) => return Err(format!("nothing to measure called '{name}'")),
         Err(_) => return Ok(None),
     };

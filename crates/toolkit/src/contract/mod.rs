@@ -380,8 +380,8 @@ fn declared<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec
     let mut stops = Vec::new();
     for told in page.told() {
         match told {
-            Told::Open(id, control, false) | Told::One(id, control, false)
-                if control.stop == Stop::Tab =>
+            Told::Open(id, control) | Told::One(id, control)
+                if control.stop == Stop::Tab && !page.covers(id) =>
             {
                 stops.push(id.clone());
             }
@@ -769,7 +769,7 @@ fn controls<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec
     let mut all = Vec::new();
     for told in page.told() {
         match told {
-            Told::Open(id, control, _) | Told::One(id, control, _) => {
+            Told::Open(id, control) | Told::One(id, control) => {
                 all.push((id.clone(), control.clone()))
             }
             Told::List(_, many) => all.extend(each(many)),

@@ -210,11 +210,11 @@ impl<I, C> Default for Page<'_, I, C> {
     }
 }
 
-/// What stands where in the accessibility tree, and whether it's covered.
+/// What stands where in the accessibility tree.
 pub(crate) enum Told<'p, I, C> {
-    Open(&'p I, &'p Control<C>, bool),
+    Open(&'p I, &'p Control<C>),
     Close,
-    One(&'p I, &'p Control<C>, bool),
+    One(&'p I, &'p Control<C>),
     List(&'static str, &'p (dyn Many<I, C> + 'p)),
 }
 
@@ -271,12 +271,11 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     }
 
     pub(crate) fn told(&self) -> impl Iterator<Item = Told<'_, I, C>> {
-        self.items.iter().filter_map(|(cover, item)| {
-            let is_covered = cover.is_some();
+        self.items.iter().filter_map(|(_, item)| {
             Some(match item {
-                Item::Open(id, control, _) => Told::Open(id, control, is_covered),
+                Item::Open(id, control, _) => Told::Open(id, control),
                 Item::Close => Told::Close,
-                Item::One(id, control) => Told::One(id, control, is_covered),
+                Item::One(id, control) => Told::One(id, control),
                 Item::Many(list, many) => Told::List(list, &**many),
                 Item::Scrolls(_) => return None,
             })

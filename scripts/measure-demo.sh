@@ -7,8 +7,8 @@
 #
 #   parts   The conversation alone: `live`, `scroll`, and `changes`, after 200 earlier answers that differ from
 #           each other, in one message and in a message each.
-#   screen  The whole screen: an answer that streams beside the tree, the dialog, 5,000 contexts opening, and in
-#           a narrow window the drawer, after 20 earlier answers.
+#   screen  The whole screen after 200 earlier answers: an answer that streams beside the tree, scrolling, the
+#           dialog, 5,000 contexts opening, in a narrow window the drawer, and a tool that comes while it runs.
 #
 # CORES, such as 0-3, are the processor's that it may use. `lscpu --extended` tells the quick from the slow ones.
 # crates/demo/src/bench.rs says what is counted. It holds the build lock, so that no build disturbs it.
@@ -30,15 +30,17 @@ pin=()
 
 # measure TITLE NAME SCREEN WIDTH SECONDS OPTIONS...
 measure() {
+  local target=demo-built
+  [ "$2" != screen-connect-with ] || target=demo-built-unheard
   local title="$1" name="measure-$2" screen="$3" width="$4" wait="$5" try log
   shift 5
   echo "== run $run: $title${cores:+, on cores $cores}"
-  log=".agent/shots/demo-built/$name/$width-light.log"
+  log=".agent/shots/$target/$name/$width-light.log"
   # grim sometimes gives no picture while the window changes. A run is repeated only when that
   # left it without a result, and a result is printed whatever it says.
   for ((try = 1; ; try++)); do
     rm -f "$log"
-    flock "$lock" "${pin[@]}" scripts/look.sh demo-built "$screen" --name "$name" --width "$width" --theme light \
+    flock "$lock" "${pin[@]}" scripts/look.sh "$target" "$screen" --name "$name" --width "$width" --theme light \
       --timeout 120 --step "wait $wait" --env WLR_RENDERER=gles2 --env WLR_RENDER_DRM_DEVICE="$node" \
       --env LIBGL_ALWAYS_SOFTWARE=0 --env WGPU_BACKEND=vulkan "$@" >/dev/null 2>&1 || true
     if grep -q '^end ' "$log" 2>/dev/null; then break; fi
@@ -65,13 +67,15 @@ for ((run = 1; run <= ${1:-1}; run++)); do
         done
         ;;
       screen)
-        for what in live dialog tree drawer; do
-          width=1280
+        for what in live scroll dialog tree drawer connect; do
+          [ "$what$tool" != connectwithout ] || continue
+          width=1280 wait=20
+          case "$what" in live) wait=22 ;; dialog | drawer) wait=36 ;; esac
           [ "$what" != drawer ] || width=390
           rows=()
           [ "$what" != tree ] || rows=(--env DEMO_ROWS=5000)
-          measure "the whole screen, $what, $tool an accessibility tool" "screen-$what-$tool" client "$width" 45 \
-            --env BENCH="$what" --env BENCH_COPIES=20 "${rows[@]}" "${tree[@]}"
+          measure "the whole screen, $what, $tool an accessibility tool" "screen-$what-$tool" client "$width" "$wait" \
+            --env BENCH="$what" --env BENCH_COPIES=200 "${rows[@]}" "${tree[@]}"
         done
         ;;
       *) echo "measure-demo: nothing to measure called '$2'" >&2; exit 2 ;;

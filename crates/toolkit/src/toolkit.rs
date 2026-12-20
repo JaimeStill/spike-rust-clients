@@ -604,12 +604,12 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 break;
             };
             match told {
-                Told::Open(id, control, _) => {
+                Told::Open(id, control) => {
                     around.push(node_id(id));
                     let node = node_of(&self.drawn, id, control);
                     open.push((node_id(id), node, Vec::new()));
                 }
-                Told::One(id, control, _) => {
+                Told::One(id, control) => {
                     around.push(node_id(id));
                     let mut node = node_of(&self.drawn, id, control);
                     for (option, told) in options(&self.drawn, id, control) {

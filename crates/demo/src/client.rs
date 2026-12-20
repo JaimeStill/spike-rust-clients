@@ -19,7 +19,7 @@ use native_components::{
     Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size, check, check_size, choice,
     choice_height, field, field_height, flow,
 };
-use native_markdown as markdown;
+use native_markdown::{self as markdown, Scroll};
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Press, Role, Shortcut};
 use native_toolkit::{
@@ -295,6 +295,11 @@ impl Client {
             self.ask(Asked::ToggleContexts);
         }
         self.state.has_drawer() && self.state.shows_contexts() == opens
+    }
+
+    /// Scrolls the conversation, for a bench.
+    pub fn scroll(&mut self, way: Scroll, backend: &mut dyn Backend) {
+        self.transcript.run(markdown::Command::Scroll(way), backend);
     }
 
     /// Sends a message, and then takes a little of its answer each time, for a bench. Returns whether there is

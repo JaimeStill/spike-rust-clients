@@ -34,6 +34,8 @@ pub enum Measure {
     Dialog,
     /// The drawer doing so, where the window is narrow.
     Drawer,
+    /// An accessibility tool that starts to listen. None may when the run begins.
+    Connect,
 }
 
 /// An app that can be measured.
@@ -61,10 +63,12 @@ impl Subject for App {
     fn step(&mut self, bench: &mut Bench, is_resized: bool, backend: &mut dyn Backend) -> bool {
         match bench.measure {
             Measure::Live => self.stream.as_ref().is_some_and(|stream| !stream.done()),
-            Measure::Scroll => bench.scroll(self, backend),
+            Measure::Scroll => bench.scroll(|way| {
+                self.transcript.run(markdown::Command::Scroll(way), backend);
+            }),
             Measure::Changes => bench.change(self, is_resized),
             Measure::Tree => bench.walk(self, backend),
-            Measure::Dialog | Measure::Drawer => bench.lacks(),
+            Measure::Dialog | Measure::Drawer | Measure::Connect => bench.lacks(),
         }
     }
 
@@ -86,7 +90,8 @@ impl Subject for Client {
             Measure::Tree => bench.walk(self, backend),
             Measure::Dialog => bench.open_and_close(|is_open| self.open_dialog(is_open)),
             Measure::Drawer => bench.open_and_close(|is_open| self.open_drawer(is_open)),
-            Measure::Scroll | Measure::Changes => bench.lacks(),
+            Measure::Scroll => bench.scroll(|way| self.scroll(way, backend)),
+            Measure::Changes | Measure::Connect => bench.lacks(),
         }
     }
 
@@ -106,6 +111,7 @@ enum Change {
     Theme,
     Open,
     Close,
+    Connect,
 }
 
 enum Phase {
@@ -183,7 +189,12 @@ impl Bench {
             Phase::Running => {
                 self.frames.push(took);
                 self.drawing.push(drawn);
-                if app.step(self, resized, backend) {
+                let is_more = if self.measure == Measure::Connect {
+                    self.connect(input.listener.is_some())
+                } else {
+                    app.step(self, resized, backend)
+                };
+                if is_more {
                     backend.wake();
                 } else {
                     self.finish();
@@ -218,8 +229,51 @@ impl Bench {
         act(opens) || self.lacks()
     }
 
+    /// Has a tool listen after a while, and waits until it has been told.
+    fn connect(&mut self, is_heard: bool) -> bool {
+        let frame = self.frames.len();
+        match self.change {
+            None if is_heard => {
+                println!("a tool was listening already");
+                false
+            }
+            None if frame == AROUND => {
+                let call = "gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+                            --method org.freedesktop.DBus.Properties.Set \
+                            org.a11y.Status IsEnabled '<true>' >/dev/null";
+                let started = Command::new("sh").args(["-c", call]).spawn();
+                if let Err(fault) = &started {
+                    println!("no tool can listen: {fault}");
+                }
+                self.change = Some((Change::Connect, frame, None));
+                started.is_ok()
+            }
+            None => true,
+            Some((change, asked, None)) => {
+                if is_heard {
+                    self.change = Some((change, asked, Some(frame)));
+                } else if frame > asked + 600 {
+                    println!("no tool came");
+                    return false;
+                }
+                true
+            }
+            Some((change, _, Some(since))) => {
+                if frame < since + AROUND {
+                    return true;
+                }
+                let frames = self.frames[since..frame].to_vec();
+                self.changes.push((change, frames));
+                let worst = self.drawing[since..frame].iter().copied();
+                let worst = worst.fold(0.0, f64::max);
+                println!("the thread that draws took {worst:.2} ms at most once it listened");
+                false
+            }
+        }
+    }
+
     /// Goes through the conversation from the start, a step each frame, then a page each frame.
-    fn scroll(&mut self, app: &mut App, backend: &mut dyn Backend) -> bool {
+    fn scroll(&mut self, mut go: impl FnMut(Scroll)) -> bool {
         let elapsed = self.started.elapsed();
         let way = if self.frames.len() == 1 {
             Scroll::Start
@@ -232,7 +286,7 @@ impl Bench {
             }
             Scroll::PageDown
         };
-        app.transcript.run(markdown::Command::Scroll(way), backend);
+        go(way);
         elapsed < Duration::from_millis(7500)
     }
 
@@ -335,6 +389,7 @@ impl Bench {
             Change::Theme,
             Change::Open,
             Change::Close,
+            Change::Connect,
         ] {
             let of_kind = || self.changes.iter().filter(|(change, _)| *change == kind);
             if of_kind().next().is_none() {
