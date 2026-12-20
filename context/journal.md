@@ -4,6 +4,10 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-19
 
+- The command layer was sent back by its reviewer, on a sound design. What covers a control was decided in one of
+  three places, so a click on an option could pass a dialog that a key couldn't. Undo would have reverted other
+  people's changes. 647,360 key presses had missed the drawer, which two planted faults showed: an exhaustive
+  sweep is only as good as the rules it asserts.
 - Jaime asked which reusable patterns would contain egui's friction. The transcript had solved problems inside
   itself that every list and control will have. [A toolkit layer of our own](toolkit-layer.md) is proposed, to be
   tried by extraction with a second user. Jaime chose to explore it on both egui and our own SDK. Only one crate

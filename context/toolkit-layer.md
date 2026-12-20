@@ -55,6 +55,13 @@ So the choice between them stops being one that every component is built on.
 it, and each backend does it differently. Painting that reaches for what one backend does well would leak. The trial
 must report both.
 
+## What already exists
+
+`mikoshi-state` (pull request 13) names every control without a toolkit: `Focus` is an id, `Control` a role, a name,
+and the command it sends, and `controls()` their order. Its reviewer found that a second registry would duplicate
+this. So the toolkit's registry is generic over the id and the command, and is filled from the state's controls.
+`Control` then needs a level, a position, whether it is expanded, and one Tab stop for a whole tree.
+
 ## The trial
 
 By extraction, not by building ahead (C12). Time it, and stop when a condition can't be met.
