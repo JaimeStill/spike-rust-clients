@@ -11,7 +11,7 @@ publish = false
 
 [workspace.dependencies]
 accesskit_winit = "0.34.3"
-eframe = { version = "0.38.1", default-features = false, features = [
+eframe = { git = "https://github.com/emilk/egui", rev = "74e4dac7ac472446af76e8e6ec85581bb777fdfb", version = "0.38.1", default-features = false, features = [
   "accesskit",
   "clipboard",
   "system_fonts",
@@ -19,8 +19,8 @@ eframe = { version = "0.38.1", default-features = false, features = [
   "wgpu",
   "x11",
 ] }
-egui = { version = "0.38.1", default-features = false }
-egui_kittest = { version = "0.38.1", features = ["eframe"] }
+egui = { git = "https://github.com/emilk/egui", rev = "74e4dac7ac472446af76e8e6ec85581bb777fdfb", version = "0.38.1", default-features = false }
+egui_kittest = { git = "https://github.com/emilk/egui", rev = "74e4dac7ac472446af76e8e6ec85581bb777fdfb", version = "0.38.1", features = ["eframe"] }
 native-components = { path = "crates/components" }
 native-markdown = { path = "crates/markdown" }
 native-egui = { path = "crates/toolkit-egui" }
