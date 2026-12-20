@@ -312,12 +312,14 @@ Still no widget tree, no layout engine, and no styling system.
 - **egui's field felt the pointer through the dialog:** the pointer's shape changed over it.
 - **A covered control loses its reason.** The state answers `Covered` for each, so Send lit up under the shade, having
   been gray. The screen remembers the last reason. `mikoshi-state` should say both.
-- **What a tree needs outside of the screen,** such as Move and Upload, is refused here with a reason.
 
-**What the first dialog cost:** 96 lines in the screen, 40 for a body that scrolls, and 275 for the field, the choice, and boxes side by side, which
-every later dialog shares. The toolkit grew by some 270 lines for all of the screen, the contract by some 1,000 with
-the mending above. It taught that a cover can't be drawn alone: Tab, keys, the wheel, the pointer, the tool's tree, and
-the backend's own field each had to be told, and each was wrong at first.
+Move, Upload, and Tool rules open dialogs with a tree or files of their own. They are refused here with a reason.
+
+**What the first dialog cost:** 96 lines in the screen, 40 for a body that scrolls, and 275 for the field, the choice,
+and boxes side by side, which every later dialog shares. The toolkit grew by some 270 lines for all of the screen, the
+contract by some 1,000 with the mending above. It taught that a cover is more than something drawn on top: Tab, keys,
+the wheel, the pointer, the tool's tree, and the backend's own field each have to be told. The last two were wrong at
+first, and only the contract showed it.
 
 **Compared with the web client** (`.agent/scratch/shots/13` and `14` of the main checkout): buttons say their names,
 where the web shows icons with a key. The context's path over the view and over the tree, the line under Chat, people's
@@ -326,10 +328,38 @@ that isn't a session shows its controls and says so. This screen is for the chec
 
 **Captures,** each looked at, at 1280 and 390, light and dark: `.agent/shots/demo-built/client*/`. With real input, a
 context made while the pointer, the wheel, and a drag tried what is covered: `real-keys/`, and the drawer:
-`drawer-hover/`.
+`drawer-hover/`. A name that is taken: `client-refused/`. Looking found what no test did: typed text stood 4 points too high
+in egui's field, and rows of options stood too far apart. Both are mended.
 
 **All 18 breaks are caught.** Five runs weren't a fair try at first: two didn't compile, and three were judged by tests
 that couldn't see them. One of those three needed a new test, another a new step in the contract.
+
+**Time,** after the screen was built (`scripts/measure-demo.sh 1`, on any core, with other work beside it, so compare
+loosely): with a tool 3 of 6,893 frames over 4 ms, worst 5.09. Without, 0 of 6,889, worst 3.92. This measures the
+conversation, and not the whole screen.
+
+## Check 4: egui's newest development commit
+
+On the branch `m2-egui-next`, which is never merged: egui, eframe, and egui_kittest at
+`74e4dac7ac472446af76e8e6ec85581bb777fdfb` of 2026-12-17. `deny.toml` allows that one source there.
+
+| | |
+|---|---|
+| Lines of code that name egui, before | 63, of which 62 are in `native-egui` and one is in a component's test |
+| The limit, a tenth | 6 |
+| Lines of code changed | **0.** Three lines of `Cargo.toml` name the commit |
+| Tests | `mise run check` passes, with 534 tests |
+| What broke | Nothing |
+| What broke silently | Nothing found: 16 captures of 4 screens have no pixel that differs |
+| Time | 15 minutes, with two starts lost to files missing in the new worktree, and no work on the code |
+
+**It passes, and proves little by itself.** The commit is 19 commits after the release of 0.38.0, on 2026-12-01, and
+touches little that we use. To see more, the same code was tried on older releases, without keeping it:
+
+- On 0.37.0, from 2026-10-15, it builds unchanged, and the 57 tests on egui pass.
+- On 0.36 the features of eframe have other names, so Cargo refuses. It wasn't tried further.
+
+One change may matter on macOS, where no test of ours runs: Control with a click is now the other button's click.
 
 ## The conditions
 
@@ -340,7 +370,7 @@ that couldn't see them. One of those three needed a new test, another a new step
 | No component names egui | None in `components/src` or `toolkit/src`. Three of their tests do, above | Yes |
 | The same contract tests pass on both backends | They do, with no change to the components and one to the trait | Yes, without a window |
 | Frame times on egui no worse | Above | Yes with a tool, within 0.3 ms without one. Thousands of rows at once with a tool miss 4 ms |
-| Under 2,000 lines without backends | 2,601, or 1,995 without comments and blank lines. It was 2,276 and 1,742 before the review | **No** |
+| Under 2,000 lines without backends | 2,873, or 2,207 without comments and blank lines, with what a whole screen needed. It was 2,601 and 1,995 before that, and 2,276 and 1,742 before the review | **No** |
 
 ## Left undone
 

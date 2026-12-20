@@ -568,7 +568,7 @@ impl Client {
             sizes.push((inside.width(), search));
             sizes.len() - 1
         };
-        let (mut places, bottom) = flow(inside, gap, sizes);
+        let (mut places, bottom) = flow(inside, (gap, gap), sizes);
         if is_one_row {
             let shift = inside.right - places.last().map_or(inside.right, |last| last.right);
             for place in &mut places[3..] {
@@ -715,7 +715,7 @@ impl Client {
         let start = subject.as_ref().map_or(0.0, |it| it.height + gap);
         let body = Rect::new(0.0, start, inner, start);
         let sizes: Vec<_> = ids.iter().map(|id| self.size(ui, id, inner)).collect();
-        let (places, mut end) = flow(body, gap, sizes);
+        let (places, mut end) = flow(body, (gap, gap), sizes);
         let trouble_at = end + gap;
         if let Some(trouble) = &trouble {
             end = trouble_at + trouble.height;
@@ -791,7 +791,8 @@ impl Client {
             .iter()
             .map(|id| self.size(ui, id, rect.width()))
             .collect();
-        let (places, bottom) = flow(rect, self.theme.scaled(GAP), sizes);
+        let gap = self.theme.scaled(GAP);
+        let (places, bottom) = flow(rect, (gap, gap), sizes);
         for (id, place) in ids.iter().zip(places) {
             self.put(ui, id, place);
         }
