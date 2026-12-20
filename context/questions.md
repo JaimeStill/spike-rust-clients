@@ -7,6 +7,10 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 | A2 | Will any client need Arabic, Hebrew, or other right-to-left text? egui can't lay it out | No | 2026-12-19 |
 | A3 | Is there an Android phone to try a test app on, for typing, scrolling, and selecting? | No: the emulator only, and the record says so | 2026-12-19 |
 | A4 | Where is the gateway key kept between runs? | The system's own store for secrets, one entry for each gateway address: the Secret Service on Linux, Keychain on macOS and iOS, Credential Manager on Windows, and a key of the Android Keystore that encrypts a file there. Where there is none, such as a Linux session without a Secret Service, the person types it at each start, and no file holds it. Nothing stores a key yet | 2026-12-20 |
+| A6 | On a narrow screen, one header row (the title as a glyph, actions in a menu, search a button that opens a field), so a view gets about 80% of the height and not 55%? ([interface](interface.md), 23) | Yes, and the web's two rows are a variant for M5 | 2026-12-20 |
+| A7 | Should search show how strong each match is, or drop weak ones? The service may not send a score, which would make it a capstone change ([interface](interface.md), 24) | Say "first 20" when the list is capped; show strength only if the service sends it, and propose the score to the capstone with what we measure | 2026-12-20 |
+| A8 | Do sessions get names, from their first message or written by the model? ([interface](interface.md), 25) | The first message, cut to a line; a name written by the model costs a model turn, so it waits until Jaime says real model turns are free on the local stack | 2026-12-20 |
+| A9 | Do a context's actions move into a labelled menu, in place of five glyphs? ([interface](interface.md), 26) | Yes, with each action's key shown beside it; the glyph row is a variant for M5 | 2026-12-20 |
 
 ## Answered
 

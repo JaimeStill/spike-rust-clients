@@ -213,6 +213,10 @@ isn't about.
 
 ## Proposals for the native client
 
+**Decided by the lead, 2026-12-20:** every Keep and Differs below stands, and each screen's slice builds to it. The four
+marked For Jaime are questions A6 to A9 in [questions](questions.md), and the slices go on their defaults. Where a
+default is only a guess at taste, it is one of the variants Jaime tries in M5.
+
 Parity keeps what a person can do. **Keep** is the web's way; **Differs** is a better way, with its reason; **For
 Jaime** is larger.
 
