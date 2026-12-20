@@ -3,7 +3,6 @@
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
@@ -279,10 +278,9 @@ fn whether_it_was_done_is_asked_only_after_a_send_that_got_no_answer() {
 
 #[test]
 fn work_nobody_waits_for_is_cancelled_and_its_answer_never_comes() {
-    let woken = Arc::new(AtomicUsize::new(0));
-    let wakes = Arc::clone(&woken);
+    let (woken, wakes) = channel();
     let runtime = Arc::new(runtime());
-    let mut jobs = Jobs::new(runtime, move || _ = wakes.fetch_add(1, Ordering::SeqCst));
+    let mut jobs = Jobs::new(runtime, move || _ = woken.send(()));
     let (dropped, is_dropped) = channel();
     let started = RefCell::new(Vec::new());
     let work = |request: &u8| {
@@ -306,7 +304,7 @@ fn work_nobody_waits_for_is_cancelled_and_its_answer_never_comes() {
         })
     );
     assert_eq!(is_dropped.recv_timeout(SOON), Ok(2));
-    assert!(woken.load(Ordering::SeqCst) > 0);
+    assert_eq!(wakes.recv_timeout(SOON), Ok(()));
     jobs.keep(vec![1, 3], work);
     jobs.keep(vec![3], work);
     let mut ended = [(); 2].map(|()| is_dropped.recv_timeout(SOON).unwrap());
