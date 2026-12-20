@@ -12,8 +12,12 @@ use reading::{ANSWER, Random, Reading, copied, let_go, move_to, open, painted, p
 /// A window tall enough to show everything at once.
 const TALL: f32 = 14_000.0;
 
-/// Reads the highlight in all of the conversation, with nothing out of view.
-fn highlighted(reading: &mut Reading, size: Vec2) -> String {
+/// Reads the highlight in all of the conversation, with nothing out of view. What shows at the size it has
+/// must be highlighted as it is there. Returns how many letters that are, too.
+fn highlighted(reading: &mut Reading, size: Vec2, told: &str) -> (String, usize) {
+    // A copy of what was only clicked shows in the next frame.
+    reading.step();
+    let before = painted(reading);
     reading.set_size(vec2(size.x, TALL));
     reading.run_steps(2);
     let height = painted(reading)
@@ -21,10 +25,31 @@ fn highlighted(reading: &mut Reading, size: Vec2) -> String {
         .last()
         .map_or(0.0, |line| line.rect.bottom());
     assert!(height < TALL, "not everything is in view");
-    let read = painted(reading).highlighted();
+    let whole = painted(reading);
+    let shown = before.assert_part_of(&whole, told);
+    let read = whole.highlighted();
     reading.set_size(size);
     reading.run_steps(2);
-    read
+    (read, shown)
+}
+
+/// The fixture, told from its other copies by a number in its blocks.
+fn numbered(copy: usize) -> String {
+    let mut text = ANSWER.to_owned();
+    for word in [
+        "Retention",
+        "What",
+        "The",
+        "Carrier",
+        "Warehouse",
+        "Customs",
+        "Records",
+        "SELECT",
+        "It",
+    ] {
+        text = text.replace(word, &format!("{word}{copy}"));
+    }
+    text
 }
 
 fn written(copies: usize, split: bool) -> Transcript {
@@ -34,7 +59,12 @@ fn written(copies: usize, split: bool) -> Transcript {
         if split && copy > 0 {
             message = transcript.add(Speaker::Answer);
         }
-        transcript.push(message, ANSWER);
+        let text = if copy == 0 {
+            ANSWER.to_owned()
+        } else {
+            numbered(copy)
+        };
+        transcript.push(message, &text);
         transcript.push(message, "\n");
     }
     transcript
@@ -62,7 +92,7 @@ impl Arriving {
 fn drags(size: Vec2, seed: u64) {
     const ROUNDS: usize = 500;
     let mut random = Random(seed);
-    let (mut copies, mut broken, mut beyond) = (0, 0, 0);
+    let (mut copies, mut broken, mut beyond, mut seen) = (0, 0, 0, 0);
     let mut round = 0;
     while round < ROUNDS {
         let split = random.below(2) == 0;
@@ -72,7 +102,7 @@ fn drags(size: Vec2, seed: u64) {
         }
         let mut reading = open(size, transcript);
         let mut arriving = Arriving {
-            letters: ANSWER.repeat(3).chars().collect(),
+            letters: (7..10).map(numbered).collect::<String>().chars().collect(),
             sent: 0,
         };
         for _ in 0..40 {
@@ -90,23 +120,26 @@ fn drags(size: Vec2, seed: u64) {
             }
             let what = drag(&mut random, &mut reading, &mut arriving, size);
             let text = copied(&mut reading);
-            let shown = painted(&reading).highlighted();
-            let read = highlighted(&mut reading, size);
+            let told = format!("round {round}: {what}");
+            let (read, shown) = highlighted(&mut reading, size, &told);
             if reading.state().theme.text == 15.0 {
-                assert_eq!(text, read, "round {round}: {what}");
+                assert_eq!(text, read, "{told}");
             } else {
                 // Distances differ there, so only the letters can be read.
                 let bare = |text: &str| text.split_whitespace().collect::<String>();
-                assert_eq!(bare(&text), bare(&read), "round {round}: {what}");
+                assert_eq!(bare(&text), bare(&read), "{told}");
             }
             copies += usize::from(!text.is_empty());
             broken += usize::from(text.contains('\n'));
-            beyond += usize::from(shown.len() < read.len());
+            beyond += usize::from(shown < read.chars().filter(|it| !it.is_whitespace()).count());
+            seen += usize::from(shown > 0);
         }
     }
     println!(
-        "{round} drags: {copies} copied something, {broken} a line break, {beyond} from out of view"
+        "{round} drags: {copies} copied something, {seen} in view, {broken} a line break, {beyond} from \
+         out of view"
     );
+    assert!(seen > ROUNDS / 2);
     assert!(copies > ROUNDS * 3 / 4 && broken > ROUNDS / 2 && beyond > ROUNDS / 8);
 }
 
@@ -242,7 +275,7 @@ fn everything_copies_as_it_reads() {
         reading.step();
         reading::key(&mut reading, eframe::egui::Key::A, Modifiers::COMMAND);
         assert_eq!(copied(&mut reading), WHOLE);
-        assert_eq!(highlighted(&mut reading, size), WHOLE);
+        assert_eq!(highlighted(&mut reading, size, "all").0, WHOLE);
     }
 }
 
@@ -313,7 +346,7 @@ fn a_drag_past_the_edge_scrolls_while_the_answer_grows() {
     let size = vec2(820.0, 400.0);
     let mut reading = open(size, written(3, true));
     let mut arriving = Arriving {
-        letters: ANSWER.repeat(2).chars().collect(),
+        letters: (7..9).map(numbered).collect::<String>().chars().collect(),
         sent: 0,
     };
     let start = pos2(200.0, 200.0);
@@ -338,7 +371,7 @@ fn a_drag_past_the_edge_scrolls_while_the_answer_grows() {
     reading.step();
     let text = copied(&mut reading);
     assert!(text.ends_with("for the full wording."), "{text}");
-    assert_eq!(text, highlighted(&mut reading, size));
+    assert_eq!(text, highlighted(&mut reading, size, "past the edge").0);
 }
 
 #[test]

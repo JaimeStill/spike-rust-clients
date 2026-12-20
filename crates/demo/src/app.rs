@@ -149,6 +149,7 @@ impl App {
             bar: 0.0,
         };
         app.restyle(ctx);
+        ctx.memory_mut(|memory| memory.request_focus(Id::unique("message")));
         app
     }
 

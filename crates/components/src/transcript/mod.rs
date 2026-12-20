@@ -735,7 +735,10 @@ impl Transcript {
                 CursorIcon::Text
             });
         }
-        let by_keyboard = ui.memory(|memory| memory.focused_via()).is_some();
+        let by_keyboard = matches!(
+            ui.memory(|memory| memory.focused_via()),
+            Some(FocusDirection::Next | FocusDirection::Previous)
+        );
         if let Some(link) = self.focused.filter(|_| by_keyboard) {
             for rect in self.link_rects(view, link) {
                 button::ring_in(&painter, theme, rect);

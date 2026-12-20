@@ -117,92 +117,196 @@ pub struct Line {
     pub rect: Rect,
     /// Which of the painted texts it's in.
     pub text: usize,
+    /// What of the window it was painted in, and after how many shapes.
+    clip: Rect,
+    order: usize,
 }
 
-/// Everything painted: the lines in order, and the boxes of the highlight.
+/// A filled box, as far as its clip let it show.
+struct Fill {
+    rect: Rect,
+    order: usize,
+    /// Whether it has the highlight's color.
+    marks: bool,
+}
+
+/// Everything painted: the lines, and the boxes before and after them, in order.
 pub struct Painted {
     pub lines: Vec<Line>,
-    pub marks: Vec<Rect>,
+    fills: Vec<Fill>,
     pub left: f32,
 }
 
 pub fn painted(reading: &Reading) -> Painted {
     let mut painted = Painted {
         lines: Vec::new(),
-        marks: Vec::new(),
+        fills: Vec::new(),
         left: f32::MAX,
     };
     let color = reading.state().theme.colors.selection;
-    let mut texts = 0;
+    let (mut texts, mut order) = (0, 0);
     for clipped in &reading.output().shapes {
-        collect(&clipped.shape, color, &mut texts, &mut painted);
+        let mut eye = Eye {
+            clip: clipped.clip_rect,
+            color,
+            texts: &mut texts,
+            order: &mut order,
+            painted: &mut painted,
+        };
+        eye.collect(&clipped.shape);
     }
     let lefts = painted.lines.iter().map(|line| line.rect.left());
     painted.left = lefts.fold(f32::MAX, f32::min);
     painted
 }
 
-fn collect(shape: &Shape, color: Color32, texts: &mut usize, painted: &mut Painted) {
-    match shape {
-        Shape::Vec(shapes) => {
-            for shape in shapes {
-                collect(shape, color, texts, painted);
+struct Eye<'a> {
+    clip: Rect,
+    color: Color32,
+    texts: &'a mut usize,
+    order: &'a mut usize,
+    painted: &'a mut Painted,
+}
+
+impl Eye<'_> {
+    fn collect(&mut self, shape: &Shape) {
+        *self.order += 1;
+        match shape {
+            Shape::Vec(shapes) => {
+                for shape in shapes {
+                    self.collect(shape);
+                }
             }
-        }
-        Shape::Rect(rect) if rect.fill == color => painted.marks.push(rect.rect),
-        // What has a color of its own is painted again in another where it's selected.
-        Shape::Text(text) if text.override_text_color.is_none() => {
-            for row in &text.galley.rows {
-                let at = text.pos + row.pos.to_vec2();
-                let y = at.y..=at.y + row.row.size.y;
-                let letters: Vec<_> = row
-                    .row
-                    .glyphs
-                    .iter()
-                    .map(|glyph| {
-                        let x = at.x + glyph.pos.x;
-                        let x = x..=x + glyph.advance_width;
-                        (glyph.chr, Rect::from_x_y_ranges(x, y.clone()))
-                    })
-                    .collect();
-                let start = pos2(at.x, at.y);
-                let end = letters.last().map_or(at.x, |(_, rect)| rect.right());
-                painted.lines.push(Line {
-                    letters,
-                    rect: Rect::from_min_max(start, pos2(end, *y.end())),
-                    text: *texts,
-                });
+            Shape::Rect(rect) if rect.fill.a() > 0 => self.painted.fills.push(Fill {
+                rect: rect.rect.intersect(self.clip),
+                order: *self.order,
+                marks: rect.fill == self.color,
+            }),
+            // What has a color of its own is painted again in another where it's selected.
+            Shape::Text(text) if text.override_text_color.is_none() => {
+                for row in &text.galley.rows {
+                    let at = text.pos + row.pos.to_vec2();
+                    let y = at.y..=at.y + row.row.size.y;
+                    let letters: Vec<_> = row
+                        .row
+                        .glyphs
+                        .iter()
+                        .map(|glyph| {
+                            let x = at.x + glyph.pos.x;
+                            let x = x..=x + glyph.advance_width;
+                            (glyph.chr, Rect::from_x_y_ranges(x, y.clone()))
+                        })
+                        .collect();
+                    let start = pos2(at.x, at.y);
+                    let end = letters.last().map_or(at.x, |(_, rect)| rect.right());
+                    self.painted.lines.push(Line {
+                        letters,
+                        rect: Rect::from_min_max(start, pos2(end, *y.end())),
+                        text: *self.texts,
+                        clip: self.clip,
+                        order: *self.order,
+                    });
+                }
+                *self.texts += 1;
             }
-            *texts += 1;
+            _ => {}
         }
-        _ => {}
     }
 }
 
+/// A line's letters, whether each is highlighted, and whether its line break is.
+type Seen = (Vec<(char, bool)>, bool);
+
 impl Painted {
+    /// Whether a place across a line is highlighted, from the line's top to its bottom, as far as it shows.
+    /// `None` where too little of the line shows to say.
+    fn is_lit(&self, line: &Line, x: f32) -> Option<bool> {
+        let shown = line.rect.y_range().intersection(line.clip.y_range());
+        if shown.span() < 4.0 {
+            return None;
+        }
+        let top = |y: f32| {
+            let at = pos2(x, y);
+            let over = self.fills.iter().filter(|fill| fill.rect.contains(at));
+            let top = over.max_by_key(|fill| fill.order);
+            top.is_some_and(|fill| fill.marks && fill.order < line.order)
+        };
+        let lit = [shown.min + 1.0, shown.center(), shown.max - 1.0].map(top);
+        assert!(
+            lit == [lit[0]; 3],
+            "a line is highlighted in part of its height: {lit:?} at {x} in {:?}",
+            line.rect
+        );
+        Some(lit[0])
+    }
+
+    fn seen(&self, line: &Line) -> Option<Seen> {
+        let letters = line.letters.iter().map(|(letter, rect)| {
+            let lit = self.is_lit(line, rect.center().x)?;
+            Some((*letter, lit))
+        });
+        let letters = letters.collect::<Option<Vec<_>>>()?;
+        let broken = self.fills.iter().any(|fill| {
+            let mark = fill.rect;
+            fill.marks
+                && line.rect.y_range().contains(mark.center().y)
+                && (mark.left() - line.rect.right()).abs() < 0.1
+                && (mark.width() - 6.0).abs() < 0.1
+        });
+        let broken = broken && self.is_lit(line, line.rect.right() + 3.0)?;
+        Some((letters, broken))
+    }
+
     /// Reads the highlighted letters as a person would: lines that touch are lines, those with space
     /// between are paragraphs, and words side by side are cells.
     pub fn highlighted(&self) -> String {
         let mut read = String::new();
         for (index, line) in self.lines.iter().enumerate() {
-            let marks: Vec<&Rect> = self
-                .marks
-                .iter()
-                .filter(|mark| (mark.center().y - line.rect.center().y).abs() < 1.0)
-                .collect();
-            let chosen = line.letters.iter().filter(|(_, rect)| {
-                let middle = rect.center().x;
-                marks.iter().any(|mark| mark.x_range().contains(middle))
-            });
+            let Some((letters, broken)) = self.seen(line) else {
+                continue;
+            };
+            let chosen = letters.iter().filter(|(_, lit)| *lit);
             read.extend(chosen.map(|(letter, _)| *letter));
-            let broken = marks.iter().any(|mark| {
-                (mark.left() - line.rect.right()).abs() < 0.1 && (mark.width() - 6.0).abs() < 0.1
-            });
             if broken {
                 read += &self.between(index);
             }
         }
         read
+    }
+
+    /// Finds what shows here in a window that shows everything, and asserts that the same letters are
+    /// highlighted in both. Returns how many that are.
+    pub fn assert_part_of(&self, whole: &Self, told: &str) -> usize {
+        let shown: Vec<(&Line, Seen)> = (self.lines.iter())
+            .filter_map(|line| Some((line, self.seen(line)?)))
+            .collect();
+        let Some((first, _)) = shown.first() else {
+            panic!("nothing shows: {told}");
+        };
+        let same = |a: &Line, b: &Line, down: f32| {
+            let off = b.rect.min - a.rect.min;
+            off.x.abs() < 0.1
+                && (off.y - down).abs() < 0.6
+                && a.letters.len() == b.letters.len()
+                && a.letters.iter().zip(&b.letters).all(|(a, b)| a.0 == b.0)
+        };
+        let find = |line: &Line, down: f32| whole.lines.iter().find(|it| same(line, it, down));
+        let downs = whole
+            .lines
+            .iter()
+            .map(|it| it.rect.top() - first.rect.top());
+        let mut places: Vec<f32> = downs
+            .filter(|down| shown.iter().all(|(line, _)| find(line, *down).is_some()))
+            .collect();
+        places.dedup_by(|a, b| (*a - *b).abs() < 0.6);
+        assert_eq!(places.len(), 1, "where is this view? {told}");
+        let mut lit = 0;
+        for (line, seen) in &shown {
+            let expected = find(line, places[0]).and_then(|line| whole.seen(line));
+            assert_eq!(Some(seen), expected.as_ref(), "{told}");
+            lit += seen.0.iter().filter(|(_, lit)| *lit).count();
+        }
+        lit
     }
 
     /// What stands between a line and the next.

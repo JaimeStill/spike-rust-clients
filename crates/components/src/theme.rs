@@ -93,7 +93,11 @@ impl Theme {
     /// Installs the fonts, and how the keyboard presses buttons. Once, before anything is drawn.
     pub fn prepare(ctx: &Context) {
         fonts::install(ctx);
-        ctx.add_plugin(button::OnePress);
+        ctx.add_plugin(button::Keyboard::default());
+        // A button that is clicked leaves the focus where it is, so that typing goes on.
+        ctx.options_mut(|options| {
+            options.input_options.surrender_focus_on = egui::SurrenderFocusOn::Never;
+        });
     }
 
     /// Gives egui's own widgets this look.
