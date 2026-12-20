@@ -1,0 +1,301 @@
+//! The runner against a service on loopback: what it sends, how often, and what it cancels.
+
+#[cfg(test)]
+mod support;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
+
+use mikoshi_domain::contexts::Move;
+use mikoshi_domain::id::ContextId;
+use mikoshi_fixture::answers::{SHARE, TOUR, problem};
+use mikoshi_fixture::server::{SOON, Service, respond, runtime, wait_for_close};
+use mikoshi_state::app::App;
+use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
+use mikoshi_state::focus::{Focus, InDialog, InPane};
+use mikoshi_state::kit::router::{Key, Press};
+use mikoshi_state::location::Location;
+use mikoshi_state::service::Options;
+use mikoshi_state::state::Start;
+use mikoshi_state::view::View;
+use support::service::{create, id, lines, name, opened, pdf, service, shared, usual};
+
+#[test]
+fn an_app_reads_what_its_place_needs() {
+    let service = service(|_| None);
+    let mut app = opened(&service, &format!("/contexts/{SHARE}"));
+    let View::Context(view) = app.state().view() else {
+        panic!("{:?}", app.state().view());
+    };
+    let covered = view.covered().shown().unwrap();
+    assert_eq!(
+        covered.below,
+        vec![Some(vec![name("share"), name("tour")]); 2]
+    );
+    assert_eq!(app.state().search_prompt(), "Search share");
+    assert_eq!(app.run(Command::Reload), Ok(()));
+    app.finish(SOON);
+    let sent = service.arrived();
+    let placed = sent
+        .iter()
+        .filter(|it| it.line.contains(&format!("{TOUR}/path")));
+    assert_eq!(placed.count(), 1, "one path for two items in one place");
+
+    let search = format!("/contexts/{SHARE}/search?q=ghost");
+    assert_eq!(app.run(Command::Open(Location::read(&search))), Ok(()));
+    app.finish(SOON);
+    let View::Search(view) = app.state().view() else {
+        panic!("{:?}", app.state().view());
+    };
+    let found = &view.asked().unwrap().found.shown().unwrap().matches.found[0];
+    assert_eq!((found.item, found.name.as_deref()), (pdf(), Some("a.pdf")));
+}
+
+#[test]
+fn a_read_that_a_newer_one_replaces_is_cancelled() {
+    let (hung_up, hangs_up) = channel();
+    let hung_up: Mutex<Sender<()>> = Mutex::new(hung_up);
+    let service = Service::handled(move |request, stream| {
+        if request.line.contains("q=slow") {
+            wait_for_close(stream);
+            _ = hung_up.lock().unwrap().send(());
+            return;
+        }
+        let (status, body) = usual(request);
+        respond(stream, status, &body);
+    });
+    let mut app = opened(&service, &format!("/contexts/{SHARE}"));
+    let search = |query: &str| {
+        let path = format!("/contexts/{SHARE}/search?q={query}");
+        Command::Open(Location::read(&path))
+    };
+    assert_eq!(app.run(search("slow")), Ok(()));
+    assert!(service.line().contains("q=slow"));
+    assert!(hangs_up.try_recv().is_err());
+    assert_eq!(app.run(search("fast")), Ok(()));
+    assert_eq!(hangs_up.recv_timeout(SOON), Ok(()));
+    app.finish(SOON);
+    let View::Search(view) = app.state().view() else {
+        panic!("{:?}", app.state().view());
+    };
+    let asked = view.asked().unwrap();
+    assert_eq!(asked.query.as_str(), "fast");
+    assert!(asked.found.shown().is_some());
+}
+
+#[test]
+fn a_change_is_sent_again_only_where_its_operation_says_that_is_safe() {
+    let to = Move {
+        parent: ContextId::ROOT,
+        name: None,
+    };
+    let tour = id(TOUR);
+    let delete = Change::DeleteContext {
+        context: tour,
+        descendants: 0,
+    };
+    for (change, sends) in [
+        (create("a"), 1),
+        (Change::RetryIngest(pdf()), 1),
+        (Change::RenameContext(tour, name("b")), 3),
+        (Change::MoveContext(tour, to), 3),
+        (delete, 3),
+        (Change::DeleteItem(pdf()), 3),
+    ] {
+        let service = service(|request| (!request.line.starts_with("GET")).then_some(None));
+        let mut app = opened(&service, "/");
+        assert_eq!(app.run(Command::Change(change.clone())), Ok(()));
+        let reports = app.finish(SOON);
+        assert_eq!(lines(&service).len(), sends, "{change:?}");
+        assert!(
+            reports[0].to_string().starts_with("No answer came"),
+            "{}",
+            reports[0]
+        );
+        let notice = app.state().notices().get(&NoticeKey::Failed(change));
+        assert!(notice.is_some());
+    }
+}
+
+#[test]
+fn a_refused_change_is_sent_once() {
+    let service = service(|request| {
+        let is_write = !request.line.starts_with("GET");
+        is_write.then(|| Some(problem(503, "busy", "")))
+    });
+    let mut app = opened(&service, "/");
+    let rename = Change::RenameContext(id(TOUR), name("b"));
+    assert_eq!(app.run(Command::Change(rename)), Ok(()));
+    assert_eq!(app.finish(SOON)[0].to_string(), "busy");
+    assert_eq!(lines(&service).len(), 1);
+}
+
+#[test]
+fn a_delete_that_is_gone_was_done_only_when_an_earlier_send_got_no_answer() {
+    for (lost, expected) in [
+        (0, "gone"),
+        (1, "Deleted the context."),
+        (2, "Deleted the context."),
+    ] {
+        let sent = AtomicUsize::new(0);
+        let service = service(move |request| {
+            if !request.line.starts_with("DELETE") {
+                return None;
+            }
+            let is_lost = sent.fetch_add(1, Ordering::SeqCst) < lost;
+            Some((!is_lost).then(|| problem(404, "gone", "")))
+        });
+        let mut app = opened(&service, "/");
+        let delete = Change::DeleteContext {
+            context: id(TOUR),
+            descendants: 0,
+        };
+        assert_eq!(app.run(Command::Change(delete)), Ok(()));
+        assert_eq!(app.finish(SOON)[0].to_string(), expected);
+        assert_eq!(lines(&service).len(), lost + 1);
+    }
+}
+
+#[test]
+fn a_read_that_got_no_answer_is_read_again() {
+    let lost = AtomicUsize::new(0);
+    let service = service(move |request| {
+        let is_lost = request.line.ends_with("/items") && lost.fetch_add(1, Ordering::SeqCst) < 2;
+        is_lost.then_some(None)
+    });
+    let app = opened(&service, "/");
+    let View::Context(view) = app.state().view() else {
+        panic!("{:?}", app.state().view());
+    };
+    assert!(view.covered().shown().is_some());
+}
+
+/// Deletes share from its dialog, with `act` for the two times it has to be confirmed.
+fn delete_share(mut act: impl FnMut(&mut App, Focus)) -> Vec<String> {
+    let service = service(|request| {
+        let is_first = request.line.starts_with("DELETE") && request.line.ends_with("confirm=0");
+        is_first.then(|| Some(problem(409, "no match", r#","descendants":1"#)))
+    });
+    let mut app = opened(&service, &format!("/contexts/{SHARE}"));
+    act(&mut app, Focus::Pane(InPane::Begin(Task::DeleteContext)));
+    assert!(app.state().dialog().is_some());
+    act(&mut app, Focus::Dialog(InDialog::Confirm));
+    app.finish(SOON);
+    let confirm = app.state().control(&Focus::Dialog(InDialog::Confirm));
+    let label = confirm.map(|control| control.label);
+    assert_eq!(label.as_deref(), Some("Delete it and its 1 descendant"));
+    act(&mut app, Focus::Dialog(InDialog::Confirm));
+    app.finish(SOON);
+    assert_eq!(app.state().location(), Location::HOME);
+    lines(&service)
+}
+
+#[test]
+fn a_key_and_a_click_send_the_same_requests() {
+    let clicked = delete_share(|app, focus| {
+        assert_eq!(app.click(&focus), Some(Ok(())));
+    });
+    let pressed = delete_share(|app, focus| {
+        app.take_focus();
+        app.focus_is(focus);
+        assert_eq!(app.press(&Press::from(Key::Enter)), Some(Ok(())));
+    });
+    let delete = |count| format!("DELETE /api/contexts/{SHARE}?confirm={count}");
+    assert_eq!(clicked, [delete(0), delete(1)]);
+    assert_eq!(pressed, clicked);
+}
+
+#[test]
+fn a_held_or_second_enter_creates_once() {
+    let service = service(|_| None);
+    let mut app = opened(&service, &format!("/contexts/{SHARE}"));
+    assert_eq!(app.run(Command::Begin(Task::CreateContext)), Ok(()));
+    assert_eq!(app.take_focus(), Some(Focus::Dialog(InDialog::Name)));
+    assert_eq!(app.run(Command::Write(Field::Name, "tour".into())), Ok(()));
+    let enter = Press::from(Key::Enter);
+    let held = Press {
+        repeated: true,
+        ..enter
+    };
+    assert_eq!(app.press(&enter), Some(Ok(())));
+    assert_eq!(app.press(&held), None);
+    assert_eq!(app.press(&enter), Some(Err(Refusal::Busy)));
+    assert_eq!(app.finish(SOON)[0].to_string(), "Created tour.");
+    assert_eq!(lines(&service), ["POST /api/contexts"]);
+    assert_eq!(app.state().location(), Location::Context(id(TOUR)));
+}
+
+#[test]
+fn an_undo_sends_what_the_context_was_just_before() {
+    let service = shared(false, false);
+    let mut app = opened(&service, "/");
+    let rename = Change::RenameContext(id(TOUR), name("b"));
+    assert_eq!(app.run(Command::Change(rename)), Ok(()));
+    assert_eq!(app.finish(SOON)[0].to_string(), "Renamed tour to b.");
+    assert_eq!(app.run(Command::Undo), Ok(()));
+    app.finish(SOON);
+    let sent = service.arrived().into_iter();
+    let sent = sent.filter(|request| request.line.starts_with("PUT"));
+    let bodies: Vec<String> = sent.map(|request| request.body).collect();
+    assert_eq!(bodies, [r#"{"name":"b"}"#, r#"{"name":"tour"}"#]);
+    assert_eq!(app.run(Command::Undo), Err(Refusal::NothingToUndo));
+}
+
+#[test]
+fn an_answer_wakes_the_ui_from_another_thread() {
+    let service = service(|_| None);
+    let (woken, wakes) = channel();
+    let wake = move || _ = woken.send(std::thread::current().id());
+    let runtime = Arc::new(runtime());
+    let start = Start::default();
+    let mut app = App::new(&service.client(), runtime, start, Options::default(), wake);
+    while !app.state().waits_for().is_empty() {
+        let thread = wakes.recv_timeout(SOON).unwrap();
+        assert_ne!(thread, std::thread::current().id());
+        assert_eq!(app.settle(), []);
+    }
+    assert!(app.state().path().shown().is_some());
+}
+
+#[test]
+fn a_dropped_app_hangs_up() {
+    let (hung_up, hangs_up) = channel();
+    let hung_up: Mutex<Sender<()>> = Mutex::new(hung_up);
+    let service = Service::handled(move |_, stream| {
+        wait_for_close(stream);
+        _ = hung_up.lock().unwrap().send(());
+    });
+    let runtime = Arc::new(runtime());
+    let start = Start::default();
+    let app = App::new(&service.client(), runtime, start, Options::default(), || {});
+    service.line();
+    drop(app);
+    assert_eq!(hangs_up.recv_timeout(SOON), Ok(()));
+}
+
+const LEFT: &str = "Someone else has changed theirs since, so it was left as it is.";
+
+#[test]
+fn an_undo_leaves_what_someone_else_has_changed_since() {
+    let service = shared(true, false);
+    let mut app = opened(&service, "/");
+    let rename = Change::RenameContext(id(TOUR), name("mine"));
+    assert_eq!(app.run(Command::Change(rename)), Ok(()));
+    app.finish(SOON);
+    assert_eq!(lines(&service).len(), 1);
+    assert_eq!(app.run(Command::Undo), Ok(()));
+    assert_eq!(app.finish(SOON)[0].to_string(), LEFT);
+    assert_eq!(lines(&service), [""; 0]);
+    assert_eq!(app.run(Command::Undo), Err(Refusal::NothingToUndo));
+}
+
+#[test]
+fn a_rename_is_not_sent_again_over_what_someone_else_has_changed_since() {
+    let service = shared(true, true);
+    let mut app = opened(&service, "/");
+    let rename = Change::RenameContext(id(TOUR), name("mine"));
+    assert_eq!(app.run(Command::Change(rename)), Ok(()));
+    assert_eq!(app.finish(SOON)[0].to_string(), LEFT);
+    assert_eq!(lines(&service).len(), 1);
+}

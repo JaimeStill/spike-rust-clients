@@ -8,12 +8,12 @@ use std::net::Shutdown;
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
-use native_sdk::client::{Options, Reply};
+use native_sdk::client::{Access, Options, Reply};
 use native_sdk::error::Error;
 use native_sdk::events::{Event, EventStream, Follow, Reconnect};
 use native_sdk::problem::Problem;
 use support::{
-    SOON, Service, answer, end, json, open_events, poll_once, problem, runtime, send,
+    SOON, Service, answer, end, follow_with, json, open_events, poll_once, problem, runtime, send,
     wait_for_close,
 };
 
@@ -32,11 +32,11 @@ fn event(name: &str, data: &str, id: Option<&str>) -> Event {
 }
 
 fn follow(service: &Service, after: Option<&str>) -> Follow {
-    service.follow(after, QUICK)
+    follow_with(service, after, QUICK)
 }
 
 async fn ask_with(service: &Service, options: Options) -> EventStream {
-    let client = service.client_with(options);
+    let client = service.client_with(Access::ReadWrite, options);
     match client.post_for_events::<()>(&["messages"], "hello").await {
         Ok(Reply::Events(events)) => events,
         other => panic!("{other:?}"),
@@ -56,7 +56,7 @@ fn refused(error: Error) -> Problem {
 
 #[test]
 fn reads_an_answer_as_it_streams() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         open_events(stream);
         for piece in [
             &b"event: delta\nda"[..],
@@ -84,7 +84,7 @@ fn reads_an_answer_as_it_streams() {
         assert_eq!(events.next().await, Ok(None));
     });
     let request = service.received();
-    assert_eq!(request.line, "POST /api/messages HTTP/1.1");
+    assert_eq!(request.line, "POST /api/messages");
     assert_eq!(request.body, r#""hello""#);
     assert!(
         request
@@ -97,7 +97,7 @@ fn reads_an_answer_as_it_streams() {
 
 #[test]
 fn an_event_arrives_before_the_stream_goes_on() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         open_events(stream);
         send(stream, "data: now\n\n");
         wait_for_close(stream);
@@ -110,7 +110,8 @@ fn an_event_arrives_before_the_stream_goes_on() {
 
 #[test]
 fn a_post_may_be_answered_without_a_stream() {
-    let service = Service::new(&[|stream| answer(stream, "202 Accepted", "application/json", "7")]);
+    let service =
+        Service::scripted(&[|stream| answer(stream, "202 Accepted", "application/json", "7")]);
     let client = service.client();
     let reply = runtime().block_on(client.post_for_events::<u32>(&["messages"], "hello"));
     assert!(matches!(reply, Ok(Reply::Answer(7))), "{reply:?}");
@@ -118,7 +119,7 @@ fn a_post_may_be_answered_without_a_stream() {
 
 #[test]
 fn an_answer_that_breaks_fails_and_is_not_asked_for_again() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         open_events(stream);
         send(stream, "data: a\n\n");
     }]);
@@ -133,7 +134,7 @@ fn an_answer_that_breaks_fails_and_is_not_asked_for_again() {
 
 #[test]
 fn dropping_an_answer_closes_its_connection() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         open_events(stream);
         send(stream, "data: a\n\n");
         wait_for_close(stream);
@@ -148,7 +149,7 @@ fn dropping_an_answer_closes_its_connection() {
 
 #[test]
 fn resumes_after_the_last_event_when_the_stream_breaks_or_ends() {
-    let service = Service::new(&[
+    let service = Service::scripted(&[
         |stream| {
             open_events(stream);
             send(
@@ -177,7 +178,7 @@ fn resumes_after_the_last_event_when_the_stream_breaks_or_ends() {
     assert_eq!(events.cursor(), Some("1:4:0:0"));
     let sent: Vec<_> = (0..3).map(|_| service.received()).collect();
     for request in &sent {
-        assert_eq!(request.line, "GET /api/events?start=end HTTP/1.1");
+        assert_eq!(request.line, "GET /api/events?start=end");
         assert_eq!(request.header("accept"), Some("text/event-stream"));
     }
     let cursors: Vec<_> = sent.iter().map(|it| it.header("last-event-id")).collect();
@@ -186,7 +187,7 @@ fn resumes_after_the_last_event_when_the_stream_breaks_or_ends() {
 
 #[test]
 fn waits_out_a_busy_service_and_gives_up_after_its_attempts() {
-    let service = Service::new(&[
+    let service = Service::scripted(&[
         |stream| problem(stream, "503 Service Unavailable", "{}"),
         |stream| problem(stream, "429 Too Many Requests", "{}"),
         |stream| {
@@ -213,7 +214,7 @@ fn a_cursor_the_service_does_not_know_ends_the_read() {
         let body = r#"{"type":"urn:standards-lab:problem:unknown-cursor","title":"Bad Request"}"#;
         problem(stream, "400 Bad Request", body);
     };
-    let service = Service::new(&[UNKNOWN]);
+    let service = Service::scripted(&[UNKNOWN]);
     let mut events = follow(&service, Some("9:9:0:0"));
     let failure = runtime().block_on(events.next()).unwrap_err();
     assert_eq!(failure, Error::UnknownCursor("9:9:0:0".into()));
@@ -227,7 +228,7 @@ fn a_cursor_the_service_does_not_know_ends_the_read() {
 
 #[test]
 fn a_refusal_that_will_not_pass_is_not_retried() {
-    let service = Service::new(&[
+    let service = Service::scripted(&[
         |stream| problem(stream, "404 Not Found", "{}"),
         |stream| json(stream, "{}"),
     ]);
@@ -243,7 +244,7 @@ fn a_refusal_that_will_not_pass_is_not_retried() {
 
 #[test]
 fn an_event_without_a_cursor_of_its_own_ends_the_read() {
-    let service = Service::new(&[
+    let service = Service::scripted(&[
         |stream| {
             open_events(stream);
             send(stream, "data: a\n\n");
@@ -272,7 +273,7 @@ fn idle_for(milliseconds: u64) -> Options {
 
 #[test]
 fn a_silent_stream_is_resumed_and_a_keepalive_is_not_silence() {
-    let service = Service::new(&[
+    let service = Service::scripted(&[
         |stream| {
             open_events(stream);
             send(stream, "id: 1\ndata: a\n\n");
@@ -289,7 +290,7 @@ fn a_silent_stream_is_resumed_and_a_keepalive_is_not_silence() {
             wait_for_close(stream);
         },
     ]);
-    let client = service.client_with(idle_for(1000));
+    let client = service.client_with(Access::ReadWrite, idle_for(1000));
     let mut events = client.follow(&["events"], &[], None, QUICK).unwrap();
     runtime().block_on(async {
         for expected in ["a", "b", "c"] {
@@ -302,7 +303,7 @@ fn a_silent_stream_is_resumed_and_a_keepalive_is_not_silence() {
 
 #[test]
 fn silence_is_counted_across_cancelled_reads() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         open_events(stream);
         wait_for_close(stream);
     }]);
@@ -321,13 +322,13 @@ fn silence_is_counted_across_cancelled_reads() {
 
 #[test]
 fn a_wait_to_reconnect_is_counted_across_cancelled_reads() {
-    let service = Service::new(&[|stream| problem(stream, "503 Service Unavailable", "{}")]);
+    let service = Service::scripted(&[|stream| problem(stream, "503 Service Unavailable", "{}")]);
     let runtime = runtime();
     let patient = Reconnect {
         delay: Duration::from_secs(1),
         ..QUICK
     };
-    let mut events = service.follow(None, patient);
+    let mut events = follow_with(&service, None, patient);
     {
         let mut read = std::pin::pin!(events.next());
         while service.is_serving() {
@@ -347,7 +348,7 @@ fn a_wait_to_reconnect_is_counted_across_cancelled_reads() {
 
 #[test]
 fn silence_is_counted_while_the_reader_is_away() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         open_events(stream);
         send(stream, "data: a\n\n");
         wait_for_close(stream);
@@ -363,7 +364,7 @@ fn silence_is_counted_while_the_reader_is_away() {
 
 #[test]
 fn a_reader_that_was_away_is_not_silence() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         open_events(stream);
         send(stream, "data: a\n\n");
         std::thread::sleep(Duration::from_millis(50));
@@ -389,7 +390,7 @@ fn a_reader_that_was_away_is_not_silence() {
 
 #[test]
 fn cancelling_a_read_loses_no_event() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         open_events(stream);
         for id in 1..=50 {
             let event = format!("id: {id}\ndata: {id}\n\n");
@@ -420,7 +421,7 @@ fn cancelling_a_read_loses_no_event() {
 
 #[test]
 fn dropping_a_follow_while_it_connects_closes_its_connection() {
-    let service = Service::new(&[wait_for_close]);
+    let service = Service::scripted(&[wait_for_close]);
     let runtime = runtime();
     let mut events = follow(&service, None);
     let task = runtime.spawn(async move { _ = events.next().await });
@@ -432,7 +433,7 @@ fn dropping_a_follow_while_it_connects_closes_its_connection() {
 
 #[test]
 fn dropping_a_follow_while_it_waits_sends_nothing_more() {
-    let service = Service::new(&[|stream| problem(stream, "503 Service Unavailable", "{}")]);
+    let service = Service::scripted(&[|stream| problem(stream, "503 Service Unavailable", "{}")]);
     let patient = Reconnect {
         delay: Duration::from_millis(100),
         ..QUICK
@@ -449,7 +450,7 @@ fn dropping_a_follow_while_it_waits_sends_nothing_more() {
 
 #[test]
 fn an_event_over_the_limit_fails_after_the_ones_before_it() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         open_events(stream);
         send(stream, "id: 1\ndata: a\n\nid: 2\ndata: ");
         while stream.write_all(b"400\r\n").is_ok() {
@@ -457,10 +458,13 @@ fn an_event_over_the_limit_fails_after_the_ones_before_it() {
             support::write(stream, "\r\n");
         }
     }]);
-    let client = service.client_with(Options {
-        event_limit: 4 << 10,
-        ..Options::default()
-    });
+    let client = service.client_with(
+        Access::ReadWrite,
+        Options {
+            event_limit: 4 << 10,
+            ..Options::default()
+        },
+    );
     let mut events = client.follow(&["events"], &[], None, QUICK).unwrap();
     runtime().block_on(async {
         assert_eq!(events.next().await.unwrap().data, "a");
@@ -471,7 +475,7 @@ fn an_event_over_the_limit_fails_after_the_ones_before_it() {
 
 #[test]
 fn a_stream_that_only_opens_and_ends_is_given_up_on_at_a_bounded_pace() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         open_events(stream);
         send(stream, "retry: 0\n\n");
         end(stream);
@@ -494,7 +498,7 @@ fn a_stream_that_stays_open_with_nothing_to_send_uses_up_no_attempts() {
         std::thread::sleep(Duration::from_millis(500));
         end(stream);
     };
-    let service = Service::new(&[QUIET, QUIET, QUIET, QUIET, |stream| {
+    let service = Service::scripted(&[QUIET, QUIET, QUIET, QUIET, |stream| {
         open_events(stream);
         send(stream, "id: 1\ndata: a\n\n");
         wait_for_close(stream);
@@ -511,7 +515,7 @@ fn a_stream_that_stays_open_with_nothing_to_send_uses_up_no_attempts() {
 
 #[test]
 fn the_wait_doubles_up_to_its_longest() {
-    let service = Service::new(&[|stream| problem(stream, "503 Service Unavailable", "{}")]);
+    let service = Service::scripted(&[|stream| problem(stream, "503 Service Unavailable", "{}")]);
     let (runtime, client) = (runtime(), service.client());
     let take = |attempts, longest_delay| {
         let reconnect = Reconnect {
@@ -536,7 +540,7 @@ fn an_event_starts_the_count_of_failures_again() {
         send(stream, format!("id: {:?}\ndata: a\n\n", Instant::now()));
         end(stream);
     };
-    let service = Service::new(&[ONE]);
+    let service = Service::scripted(&[ONE]);
     let mut events = follow(&service, None);
     runtime().block_on(async {
         for _ in 0..QUICK.attempts * 2 {
@@ -547,7 +551,7 @@ fn an_event_starts_the_count_of_failures_again() {
 
 #[test]
 fn a_follow_that_would_never_try_or_never_pause_is_refused() {
-    let service = Service::new(&[|stream| json(stream, "null")]);
+    let service = Service::scripted(&[|stream| json(stream, "null")]);
     for reconnect in [
         Reconnect {
             attempts: 0,
@@ -569,7 +573,7 @@ fn a_follow_that_would_never_try_or_never_pause_is_refused() {
 
 #[test]
 fn the_stream_sets_the_wait_before_a_reconnect() {
-    let service = Service::new(&[
+    let service = Service::scripted(&[
         |stream| {
             open_events(stream);
             send(stream, "retry: 300\nid: 1\ndata: a\n\n");

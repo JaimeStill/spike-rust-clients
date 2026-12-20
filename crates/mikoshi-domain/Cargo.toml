@@ -15,5 +15,8 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 uuid.workspace = true
 
+[dev-dependencies]
+mikoshi-fixture.workspace = true
+
 [lints]
 workspace = true

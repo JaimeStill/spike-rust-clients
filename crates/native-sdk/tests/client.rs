@@ -34,30 +34,30 @@ fn brief() -> Options {
 
 #[test]
 fn reads_typed_json() {
-    let service = Service::new(&[|stream| json(stream, r#"{"name":"Café","extra":1}"#)]);
+    let service = Service::scripted(&[|stream| json(stream, r#"{"name":"Café","extra":1}"#)]);
     let read = runtime().block_on(service.client().get::<Named>(&["contexts", "1"], &[]));
     assert_eq!(read, Ok(named("Café")));
     let request = service.received();
-    assert_eq!(request.line, "GET /api/contexts/1 HTTP/1.1");
+    assert_eq!(request.line, "GET /api/contexts/1");
     assert_eq!(request.header("content-type"), None);
 }
 
 #[test]
 fn an_id_cannot_change_the_route_or_the_query() {
-    let service = Service::new(&[|stream| json(stream, "null")]);
+    let service = Service::scripted(&[|stream| json(stream, "null")]);
     let query = [("text", "a&b=c é"), ("type", "x"), ("type", "y")];
     let read = service.client();
     let read = read.get::<()>(&["items", "a/../b?c#d%"], &query);
     assert_eq!(runtime().block_on(read), Ok(()));
     assert_eq!(
         service.received().line,
-        "GET /api/items/a%2F..%2Fb%3Fc%23d%25?text=a%26b%3Dc%20%C3%A9&type=x&type=y HTTP/1.1"
+        "GET /api/items/a%2F..%2Fb%3Fc%23d%25?text=a%26b%3Dc%20%C3%A9&type=x&type=y"
     );
 }
 
 #[test]
 fn a_segment_that_would_climb_or_vanish_is_never_sent() {
-    let service = Service::new(&[|stream| json(stream, "null")]);
+    let service = Service::scripted(&[|stream| json(stream, "null")]);
     for segment in ["", ".", ".."] {
         let client = service.client();
         let read = runtime().block_on(client.get::<()>(&["items", segment], &[]));
@@ -71,25 +71,25 @@ fn a_segment_that_would_climb_or_vanish_is_never_sent() {
 
 #[test]
 fn writes_json_and_reads_the_answer() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         answer(stream, "201 Created", "application/json", r#"{"name":"b"}"#)
     }]);
     let (runtime, client) = (runtime(), service.client());
     let posted = runtime.block_on(client.post::<Named>(&["contexts"], &named("a")));
     assert_eq!(posted, Ok(named("b")));
     let request = service.received();
-    assert_eq!(request.line, "POST /api/contexts HTTP/1.1");
+    assert_eq!(request.line, "POST /api/contexts");
     assert_eq!(request.header("content-type"), Some("application/json"));
     assert_eq!(request.body, r#"{"name":"a"}"#);
 
     let put = runtime.block_on(client.put::<Named>(&["contexts", "1"], &named("c")));
     assert_eq!(put, Ok(named("b")));
-    assert_eq!(service.received().line, "PUT /api/contexts/1 HTTP/1.1");
+    assert_eq!(service.received().line, "PUT /api/contexts/1");
 }
 
 #[test]
 fn unit_is_no_body_both_ways() {
-    let service = Service::new(&[|stream| answer(stream, "204 No Content", "", "")]);
+    let service = Service::scripted(&[|stream| answer(stream, "204 No Content", "", "")]);
     let (runtime, client) = (runtime(), service.client());
     assert_eq!(runtime.block_on(client.post::<()>(&["retry"], &())), Ok(()));
     let request = service.received();
@@ -97,15 +97,12 @@ fn unit_is_no_body_both_ways() {
 
     let deleted = runtime.block_on(client.delete::<()>(&["contexts", "1"], &[("confirm", "3")]));
     assert_eq!(deleted, Ok(()));
-    assert_eq!(
-        service.received().line,
-        "DELETE /api/contexts/1?confirm=3 HTTP/1.1"
-    );
+    assert_eq!(service.received().line, "DELETE /api/contexts/1?confirm=3");
 }
 
 #[test]
 fn a_refusal_carries_its_problem_and_the_members_it_adds() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         problem(
             stream,
             "409 Conflict",
@@ -126,7 +123,7 @@ fn a_refusal_carries_its_problem_and_the_members_it_adds() {
 
 #[test]
 fn a_refusal_without_a_problem_document_is_still_one() {
-    let service = Service::new(&[
+    let service = Service::scripted(&[
         |stream| answer(stream, "502 Bad Gateway", "text/html", "<h1>proxy</h1>"),
         |stream| problem(stream, "503 Service Unavailable", "{broken"),
         |stream| problem(stream, "404 Not Found", r#"{"detail":"gone"}"#),
@@ -153,7 +150,7 @@ fn a_refusal_without_a_problem_document_is_still_one() {
 
 #[test]
 fn a_redirect_is_not_followed() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         _ = stream.write_all(
             b"HTTP/1.1 307 Temporary Redirect\r\nlocation: /elsewhere\r\ncontent-length: 0\r\n\r\n",
         );
@@ -166,7 +163,7 @@ fn a_redirect_is_not_followed() {
 
 #[test]
 fn an_answer_of_the_wrong_kind_says_so() {
-    let service = Service::new(&[
+    let service = Service::scripted(&[
         |stream| answer(stream, "200 OK", "text/html", "<h1>sign in</h1>"),
         |stream| json(stream, r#"{"name":7}"#),
         |stream| json(stream, ""),
@@ -187,7 +184,7 @@ fn an_answer_of_the_wrong_kind_says_so() {
 
 #[test]
 fn a_write_that_breaks_is_not_sent_again() {
-    let service = Service::new(&[|_| {}]);
+    let service = Service::scripted(&[|_| {}]);
     let posted = runtime().block_on(service.client().post::<()>(&["x"], &named("a")));
     assert!(matches!(posted, Err(Error::Network(_))), "{posted:?}");
     service.received();
@@ -214,13 +211,13 @@ fn nobody_listening_is_a_network_error() {
 
 #[test]
 fn a_slow_answer_times_out_before_its_headers_and_inside_its_body() {
-    let service = Service::new(&[wait_for_close, |stream| {
+    let service = Service::scripted(&[wait_for_close, |stream| {
         _ = stream.write_all(
             b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 9\r\n\r\n{",
         );
         wait_for_close(stream);
     }]);
-    let (runtime, client) = (runtime(), service.client_with(brief()));
+    let (runtime, client) = (runtime(), service.client_with(Access::ReadWrite, brief()));
     let before = Instant::now();
     for _ in 0..2 {
         assert_eq!(
@@ -233,7 +230,7 @@ fn a_slow_answer_times_out_before_its_headers_and_inside_its_body() {
 
 #[test]
 fn dropping_a_task_closes_its_connection() {
-    let service = Service::new(&[wait_for_close]);
+    let service = Service::scripted(&[wait_for_close]);
     let (runtime, client) = (runtime(), service.client());
     let task = runtime.spawn(async move {
         _ = client.get::<()>(&["slow"], &[]).await;
@@ -246,7 +243,7 @@ fn dropping_a_task_closes_its_connection() {
 
 #[test]
 fn dropping_the_runtime_cancels_what_runs_on_it() {
-    let service = Service::new(&[wait_for_close]);
+    let service = Service::scripted(&[wait_for_close]);
     let (runtime, client) = (runtime(), service.client());
     let task = runtime.spawn(async move {
         _ = client.get::<()>(&["slow"], &[]).await;
@@ -268,7 +265,7 @@ fn a_task_tells_a_panic_from_an_end() {
 
 #[test]
 fn a_connection_is_kept_for_the_next_request() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         json_and_stay(stream, "1");
         read(stream);
         json(stream, "2");
@@ -289,7 +286,7 @@ fn a_write_is_not_sent_again_when_a_kept_connection_dies() {
         assert_eq!(runtime.block_on(client.get::<u32>(&["x"], &[])), Ok(1));
         let posted = runtime.block_on(client.post::<u32>(&["x"], "a"));
         let arrived: Vec<String> = service.arrived().into_iter().map(|it| it.line).collect();
-        assert_eq!(arrived, ["GET /api/x HTTP/1.1", "POST /api/x HTTP/1.1"]);
+        assert_eq!(arrived, ["GET /api/x", "POST /api/x"]);
         match posted {
             Err(Error::Network(_)) => true,
             missed => {
@@ -302,16 +299,19 @@ fn a_write_is_not_sent_again_when_a_kept_connection_dies() {
 
 #[test]
 fn an_answer_is_read_up_to_its_limit() {
-    let service = Service::new(&[|stream| json(stream, r#""12345678""#)]);
+    let service = Service::scripted(&[|stream| json(stream, r#""12345678""#)]);
     let runtime = runtime();
     for (answer_limit, expected) in [
         (10, Ok("12345678".to_owned())),
         (9, Err(Error::TooLarge { limit: 9 })),
     ] {
-        let client = service.client_with(Options {
-            answer_limit,
-            ..Options::default()
-        });
+        let client = service.client_with(
+            Access::ReadWrite,
+            Options {
+                answer_limit,
+                ..Options::default()
+            },
+        );
         assert_eq!(
             runtime.block_on(client.get::<String>(&["x"], &[])),
             expected
@@ -321,7 +321,7 @@ fn an_answer_is_read_up_to_its_limit() {
 
 #[test]
 fn an_endless_refusal_is_cut_and_still_a_refusal() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         let head = "HTTP/1.1 502 Bad Gateway\r\ncontent-type: application/problem+json\r\n\r\n";
         support::write(stream, head);
         while stream.write_all(&[b' '; 1 << 10]).is_ok() {}
@@ -335,7 +335,7 @@ fn an_endless_refusal_is_cut_and_still_a_refusal() {
 
 #[test]
 fn unit_takes_any_success_unread() {
-    let service = Service::new(&[
+    let service = Service::scripted(&[
         |stream| json(stream, r#"{"id":1}"#),
         |stream| answer(stream, "200 OK", "text/html", "<h1>done</h1>"),
     ]);
@@ -347,7 +347,7 @@ fn unit_takes_any_success_unread() {
 
 #[test]
 fn one_limit_covers_a_post_and_the_answer_that_is_not_a_stream() {
-    let service = Service::new(&[|stream| {
+    let service = Service::scripted(&[|stream| {
         std::thread::sleep(Duration::from_millis(600));
         let head =
             "HTTP/1.1 202 Accepted\r\ncontent-type: application/json\r\ncontent-length: 1\r\n\r\n";
@@ -355,10 +355,13 @@ fn one_limit_covers_a_post_and_the_answer_that_is_not_a_stream() {
         std::thread::sleep(Duration::from_millis(600));
         support::write(stream, "7");
     }]);
-    let client = service.client_with(Options {
-        request_timeout: Duration::from_millis(1000),
-        ..Options::default()
-    });
+    let client = service.client_with(
+        Access::ReadWrite,
+        Options {
+            request_timeout: Duration::from_millis(1000),
+            ..Options::default()
+        },
+    );
     let reply = runtime().block_on(client.post_for_events::<u32>(&["x"], "a"));
     assert!(matches!(reply, Err(Error::Timeout)), "{reply:?}");
 }
