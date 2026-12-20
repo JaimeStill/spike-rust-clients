@@ -263,6 +263,36 @@ pub fn json_and_stay(stream: &mut TcpStream, body: &str) {
     );
 }
 
+/// Opens an event stream that goes on until [`end`], or breaks when the connection closes first.
+pub fn open_events(stream: &mut TcpStream) {
+    let head =
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n";
+    write(stream, head);
+}
+
+/// Sends `bytes` as the next piece of an event stream.
+pub fn send(stream: &mut TcpStream, bytes: impl AsRef<[u8]>) {
+    let bytes = bytes.as_ref();
+    write(stream, format!("{:x}\r\n", bytes.len()));
+    write(stream, bytes);
+    write(stream, "\r\n");
+}
+
+/// Ends an event stream, as the service does when it has nothing more to say.
+pub fn end(stream: &mut TcpStream) {
+    write(stream, "0\r\n\r\n");
+}
+
+/// Sends one event named `name`.
+pub fn event(stream: &mut TcpStream, name: &str, data: &str) {
+    send(stream, format!("event: {name}\ndata: {data}\n\n"));
+}
+
+/// Sends one event a reader can resume after, by its cursor.
+pub fn resumable(stream: &mut TcpStream, cursor: &str, data: &str) {
+    send(stream, format!("id: {cursor}\ndata: {data}\n\n"));
+}
+
 /// Blocks until the client has read what it wanted and closed its side.
 pub fn wait_for_close(stream: &mut TcpStream) {
     _ = stream.read(&mut [0]);
