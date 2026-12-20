@@ -4,6 +4,11 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **0002's check 6 passes:** our screen opens, draws, and takes typed text on CI's iPhone simulator, in 234 lines against
+  800, through eframe's own UIKit path. Four rounds of ten minutes: two were the test harness (captures resolved after
+  `cd`, no logger installed, so the app died silently). A `cargo check` for the simulator's target on Linux caught the
+  clipboard library's break before any CI minute. Android's merge also failed once on its harness: an input method
+  selected before the system knew it.
 - **0002's check 5 passes:** selection by touch on the Android emulator in 251 lines of ours, against 600. Four CI rounds
   of 18 minutes: three found faults in the test script, one a fault of ours (tapping Copy moved the focus and scrolled
   the view). A host test written first would have found that in seconds; a local emulator would have found the rest in

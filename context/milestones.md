@@ -191,6 +191,11 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   call `note_request` (N6), and `Program` keeps to the safe area. `move_end` and `ends` move out of the transcript
   when a second thing selects text; until then they, `place_handle`, and `Drag::Began::finger` are in the one-user
   table. Only one touch selection is alive on a screen at a time.
+- **From check 6, for M4 before any iOS screen:** text composition on iOS (`UITextInput` of ours, or winit 0.31);
+  egui-wgpu asks for WebGPU's default limits, which the simulator's Metal doesn't meet (`bakeoff/egui-ios/src/screen.rs`
+  asks for the adapter's); the clipboard and system fonts are off on iOS, since arboard builds Wayland's code there, so
+  a bundled CJK fallback font is needed; the on-screen keyboard covers the lower half, with no insets from winit 0.30.
+  A test on a real iPhone needs an Apple developer account, which is Jaime's to decide.
 - A contract rule: a click on a control that then goes away doesn't move a list. `keep_focus` now scrolls only after a
   key; nothing but `touch.rs` guards it.
 - **A control may declare that it settles** (Jaime, 2026-12-20): for a time after it appears or changes what it
