@@ -3,6 +3,8 @@
 //! The crate knows no UI framework and no particular service. A [`client::Client`] sends requests to
 //! one base URL, and [`page`] and [`events`] read what comes back in parts. [`gather`] runs several
 //! requests at once, up to a limit. Everything that can go wrong is one [`error::Error`], a service's own refusal among them as a [`problem::Problem`].
+//! An [`upload::Upload`] sends a file too large to hold, and a [`download::Download`] writes one. [`mod@file`]
+//! holds the files themselves, and [`digest`] what says that they are whole.
 //! [`escape`] writes text into a URL as the client does.
 //!
 //! The futures here run on a [`runtime::Runtime`], which the composition root makes and owns.
@@ -13,11 +15,15 @@
 //! replacing them would change every type a caller reads or writes.
 
 pub mod client;
+pub mod digest;
+pub mod download;
 pub mod error;
 pub mod escape;
 pub mod events;
+pub mod file;
 pub mod gather;
 pub mod page;
 pub mod problem;
 pub mod runtime;
 mod transport;
+pub mod upload;

@@ -3,12 +3,16 @@
 //! This is the one module that names the HTTP and TLS libraries. It sends what it is given: which
 //! requests may be sent is `client`'s to decide.
 
+use std::convert::Infallible;
+use std::fmt;
 use std::net::IpAddr;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
-use http_body_util::{BodyExt, Full};
-use hyper::body::{Bytes, Incoming};
-use hyper::header::{ACCEPT, CONTENT_TYPE, HeaderName, HeaderValue};
+use http_body_util::BodyExt;
+use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
+use hyper::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Uri};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::Client;
@@ -17,13 +21,16 @@ use hyper_util::rt::{TokioExecutor, TokioTimer};
 
 use crate::error::Error;
 
-const LAST_EVENT_ID: HeaderName = HeaderName::from_static("last-event-id");
+/// How much of a body is handed over at once, and so how finely its progress is told.
+const FRAME: usize = 64 << 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Verb {
     Get,
+    Head,
     Post,
     Put,
+    Patch,
     Delete,
 }
 
@@ -33,13 +40,77 @@ pub(crate) struct Outgoing<'a> {
     pub(crate) verb: Verb,
     pub(crate) target: String,
     pub(crate) accept: &'static str,
-    pub(crate) last_event_id: Option<&'a str>,
-    pub(crate) json: Option<Vec<u8>>,
+    pub(crate) headers: Vec<(&'static str, &'a str)>,
+    pub(crate) body: Content,
+}
+
+/// What a request carries, handed to the connection a frame at a time.
+#[derive(Default)]
+pub(crate) struct Content {
+    rest: Bytes,
+    taken: Option<Taken>,
+}
+
+/// Told how many more bytes the connection took. They are on their way then, and not yet with the service.
+pub(crate) type Taken = Box<dyn Fn(usize) + Send + Sync>;
+
+impl Content {
+    pub(crate) fn new(bytes: Vec<u8>) -> Self {
+        Self {
+            rest: bytes.into(),
+            taken: None,
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.rest.is_empty()
+    }
+
+    pub(crate) fn told(bytes: Vec<u8>, taken: Taken) -> Self {
+        Self {
+            rest: bytes.into(),
+            taken: Some(taken),
+        }
+    }
+}
+
+impl fmt::Debug for Content {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Content({} bytes)", self.rest.len())
+    }
+}
+
+impl Body for Content {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        if self.rest.is_empty() {
+            return Poll::Ready(None);
+        }
+        let length = self.rest.len().min(FRAME);
+        let frame = self.rest.split_to(length);
+        if let Some(taken) = &self.taken {
+            taken(length);
+        }
+        Poll::Ready(Some(Ok(Frame::data(frame))))
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.rest.is_empty()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        SizeHint::with_exact(self.rest.len() as u64)
+    }
 }
 
 #[derive(Debug)]
 pub(crate) struct Transport {
-    client: Client<HttpsConnector<HttpConnector>, Full<Bytes>>,
+    client: Client<HttpsConnector<HttpConnector>, Content>,
 }
 
 impl Transport {
@@ -63,22 +134,21 @@ impl Transport {
     pub(crate) async fn send(&self, outgoing: Outgoing<'_>) -> Result<Answer, Error> {
         let method = match outgoing.verb {
             Verb::Get => Method::GET,
+            Verb::Head => Method::HEAD,
             Verb::Post => Method::POST,
             Verb::Put => Method::PUT,
+            Verb::Patch => Method::PATCH,
             Verb::Delete => Method::DELETE,
         };
         let mut request = Request::builder()
             .method(method)
             .uri(outgoing.target)
             .header(ACCEPT, outgoing.accept);
-        if let Some(id) = outgoing.last_event_id {
-            request = request.header(LAST_EVENT_ID, id.as_bytes());
-        }
-        if outgoing.json.is_some() {
-            request = request.header(CONTENT_TYPE, "application/json");
+        for (name, value) in outgoing.headers {
+            request = request.header(name, value.as_bytes());
         }
         let request = request
-            .body(Full::from(outgoing.json.unwrap_or_default()))
+            .body(outgoing.body)
             .map_err(|error| Error::Request(error.to_string()))?;
         let response = self.client.request(request).await.map_err(network)?;
         Ok(Answer {
@@ -89,6 +159,7 @@ impl Transport {
                 .unwrap_or_default()
                 .to_owned(),
             media_type: media_type(response.headers().get(CONTENT_TYPE)),
+            headers: response.headers().clone(),
             body: response.into_body(),
         })
     }
@@ -100,10 +171,20 @@ pub(crate) struct Answer {
     pub(crate) status: u16,
     pub(crate) reason: String,
     pub(crate) media_type: String,
+    headers: HeaderMap,
     body: Incoming,
 }
 
 impl Answer {
+    pub(crate) fn is_success(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+
+    /// The value of the header `name`, when it is text.
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name)?.to_str().ok()
+    }
+
     /// The next bytes of the body, or `None` at its end. Cancelling it loses none.
     pub(crate) async fn chunk(&mut self) -> Result<Option<Bytes>, Error> {
         while let Some(frame) = self.body.frame().await {

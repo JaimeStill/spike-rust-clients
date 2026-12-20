@@ -19,6 +19,15 @@ pub enum Error {
     /// The service doesn't know the cursor a read asked to resume after, which is carried here. What
     /// was read before it may no longer match, so the reader starts over with a new read.
     UnknownCursor(String),
+    /// The service doesn't hold the upload. It was never there, it expired, it was cancelled, or it finished
+    /// and the answer that said so was lost, which only the service's own records can tell apart.
+    UnknownUpload,
+    /// A file can't be opened, read, or written, a full disk among the reasons.
+    File(String),
+    /// A file isn't what it was when its upload began, so what the service holds of it is of no use.
+    FileChanged,
+    /// What was read isn't what its digest or its length promised. None of it is kept.
+    Corrupt(String),
     /// The connection could not be made, or broke.
     Network(String),
     /// The service took too long to answer, or a stream went silent.
@@ -58,6 +67,10 @@ impl fmt::Display for Error {
             Self::ReadOnly => f.write_str("the client is read-only"),
             Self::Refused(problem) => problem.fmt(f),
             Self::UnknownCursor(_) => f.write_str("the service no longer knows where to resume"),
+            Self::UnknownUpload => f.write_str("the service no longer holds the upload"),
+            Self::File(detail) => f.write_str(detail),
+            Self::FileChanged => f.write_str("the file changed while it was being sent"),
+            Self::Corrupt(detail) => write!(f, "what arrived isn't what was sent: {detail}"),
             Self::Network(detail) => write!(f, "network error: {detail}"),
             Self::Timeout => f.write_str("the service took too long"),
             Self::TooLarge { limit } => {

@@ -118,7 +118,7 @@ impl Reconnect {
         Ok(())
     }
 
-    fn wait(&self, failures: u32) -> Duration {
+    pub(crate) fn wait(&self, failures: u32) -> Duration {
         let doubled = 2_u32.saturating_pow(failures.saturating_sub(1));
         self.delay.saturating_mul(doubled).min(self.longest_delay)
     }
