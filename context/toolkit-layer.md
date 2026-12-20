@@ -81,3 +81,20 @@ Keep the layer if:
 **Then 0002 is decided on evidence:** which backend ships first, and whether the second is worth keeping. Two backends
 kept alive for good cost upkeep in every change, so the default is to ship one, and keep the other only as the proof
 that the interface is honest. If the third step fails and the first two hold, the layer still stands, on egui alone.
+
+## After steps 1 and 2
+
+Both are built, on egui ([evidence](toolkit-trial.md)), and an independent reviewer challenged them on 2026-12-20.
+
+- **The size condition failed:** 2,276 lines, where the limit was 2,000. Without comments and blank lines it is 1,742;
+  the limit didn't say which it meant, so it counts as failed. The contract adds 635 and the router 328. The layer is
+  kept all the same: the tree took 170 lines, and little in the toolkit has one user only.
+- **Where the layer stops,** since focus, events, hit-testing, and scrolling are already ours: no widget tree, no
+  layout engine beyond help with rectangles, no styling system. A text editor of our own only if phones force it.
+- **Four rules of the contract passed while broken,** and text was outside it. They are mended before step 3.
+- **Step 3 is done without a window first:** our own text and editor, painting that is recorded, and events put straight
+  in. It runs the contract and the parity tests on components that don't change, which is what the step asks. The
+  window and Vello are added only if 0002 then leans toward our own backend. Both were shown to work in
+  `bakeoff/own`, so what stays unproved is the two together.
+- **Before the first dialog: one owner for the pointer.** Three places now decide what a press lands on, and links take
+  their own clicks, past the check for what covers them. That breaks N7.
