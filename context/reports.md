@@ -8,7 +8,8 @@ Each milestone ends with a progress report for general readers, a Claude artifac
 | Autonomous Agent R&D, the article it all follows | [SEZTZSYVCmzq84WC5hXrjT](https://claude.ai/artifact/SEZTZSYVCmzq84WC5hXrjT) | Anyone | 2026-12-19 |
 | Agent R&D: Milestone 0 | [Rm1CAZ85aQrPR9Fu2VhvjY](https://claude.ai/artifact/Rm1CAZ85aQrPR9Fu2VhvjY) | Jaime | 2026-12-20 |
 | Agent R&D: Milestone 1 | [4cAXG1AZdLmTMdVxjFxfTg](https://claude.ai/artifact/4cAXG1AZdLmTMdVxjFxfTg) | Jaime | 2026-12-20 |
-| Agent R&D: Milestone 2 | Not made | | When M2 ends |
+| Agent R&D: Milestone 2 | [YJAMwjKwyxK8rmhfd68K1Z](https://claude.ai/artifact/YJAMwjKwyxK8rmhfd68K1Z) | Jaime | 2026-12-20 |
+| Agent R&D: Milestone 3 | Not made | | When M3 ends |
 
 "Who can open it" is as of 2026-12-20. Only Jaime changes that, so ask the artifact tools and don't trust this table.
 
@@ -24,7 +25,7 @@ Each milestone ends with a progress report for general readers, a Claude artifac
 ## Making the next one
 
 1. Read the report before it with `read_artifact`, for the style and the structure. The artifact is the source of
-   truth. Copies and the scripts that built them are in `.agent/reports/m0/` and `.agent/reports/m1/`, which Git
+   truth. Copies and the scripts that built them are in `.agent/reports/m0/`, `m1/`, and `m2/`, which Git
    ignores, so another machine won't have them. Start from the last report's page and not from its `build.py`, which
    reads an old session's transcript.
 2. Build in `.agent/reports/mN/`: `index.html` with its pictures beside it as `.webp`. Pictures show demo data only.

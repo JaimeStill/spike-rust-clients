@@ -21,6 +21,11 @@ native-toolkit.workspace = true
 unicode-segmentation.workspace = true
 winit.workspace = true
 
+# Not on iOS: arboard, beneath the clipboard, builds Wayland's code there, as egui-winit leaves it out on Android
+# alone.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+eframe = { workspace = true, features = ["clipboard", "system_fonts", "wayland", "x11"] }
+
 [dev-dependencies]
 egui.workspace = true
 

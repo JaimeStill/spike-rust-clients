@@ -14,8 +14,8 @@ names no toolkit goes on.
 
 **egui stays, beneath a toolkit layer of our own, and is the only backend that ships.** Settled by the lead after
 `architect-reviewer` sent the first draft back and then accepted the code and the choice, with checks 1 to 4 run and
-check 3 confirmed by use. Jaime accepted the limits below. Checks 5 and 6 go to Jaime with a recommendation, and don't
-hold M3.
+check 3 confirmed by use. Jaime accepted the limits below. Checks 5 and 6 pass, and went to Jaime with a recommendation: keep both phones in
+scope on egui, with iOS text composition and a test on a real device as the open risks, before any phone screens.
 
 | Check | Result |
 |---|---|
@@ -24,7 +24,7 @@ hold M3.
 | 3. A whole screen, one press for one command | Passes on both backends, and by hand in the real window: every control tried sent one command, the same by key and by click |
 | 4. egui's newest commit | Passes with no line changed, which is weak proof: it is 19 commits after a release |
 | 5. Android: selection by touch, at most 600 lines | **Passes,** in 251 lines, on CI's emulator (run 50682634304): a long press and both handles, and Copy puts exactly what is selected on Android's clipboard. [Evidence](../../bakeoff/egui-android/README.md) |
-| 6. iOS | Being run |
+| 6. iOS: opens, draws, and takes typed text, at most 800 lines | **Passes,** in 234 lines, on CI's iPhone simulator (run 50685649466): the app reads back what was typed. eframe's own UIKit path does it, with no shell of ours. Text composition is missing in winit 0.30 on iOS, so Chinese and Japanese input, dictation, and suggestions wait on a `UITextInput` of ours or winit 0.31. [Evidence](../../bakeoff/egui-ios/README.md) |
 
 **Check 2, on the whole screen, at `1510ef5`,** with 200 earlier answers, two runs each, pinned. Performance cores are
 0 to 11, efficiency cores 12 to 19. [The table and its commands](../foundation-proof.md).
