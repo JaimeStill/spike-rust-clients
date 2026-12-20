@@ -3,7 +3,8 @@
 //! `LOOK_SCREEN` names the screen and `LOOK_THEME` the theme. `BENCH_COPIES` puts that many copies of
 //! the answer before the one shown, which `BENCH_SPLIT=1` makes messages of their own, and
 //! `BENCH_DISTINCT=1` tells from each other by a number in each block, so that no two are laid out alike.
-//! `DEMO_HOLD` stops a live answer at that many characters, until a key or a button is let go.
+//! `DEMO_HOLD` stops a live answer at that many characters, until something is dragged, or a key
+//! or a button is let go.
 //!
 //! `BENCH` measures: `live` while an answer streams, `scroll` from the first message to the last, and
 //! `changes` around each change of width, text size, and theme while an answer streams.

@@ -3,7 +3,7 @@
 use crate::bench::{Bench, Measure};
 use eframe::egui::{
     Align, CentralPanel, Context, Event, FontId, Frame, Id, Key, Layout, Margin, Panel, RichText,
-    Role, TextEdit, Ui, UiBuilder, vec2,
+    Role, ScrollArea, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, vec2,
 };
 use native_components::{Kind, Theme, Transcript, button};
 use native_markdown::{self as markdown, Speaker};
@@ -185,7 +185,8 @@ impl App {
                 Event::Key { pressed: false, .. } | Event::PointerButton { pressed: false, .. }
             )
         };
-        if ui.input(|input| input.events.iter().any(let_go)) {
+        let dragged = ui.input(|input| input.pointer.primary_down() && input.pointer.is_moving());
+        if dragged || ui.input(|input| input.events.iter().any(let_go)) {
             stream.hold = None;
         }
         let now = ui.input(|input| input.time);
@@ -252,16 +253,42 @@ impl App {
     fn composer(&mut self, ui: &mut Ui, asked: &mut Vec<Command>) {
         let theme = self.theme;
         let label = ui.label(RichText::new("Message").small());
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let send = button(ui, &theme, Kind::Primary, "Send");
-            let field = TextEdit::multiline(&mut self.draft)
-                .id(Id::unique("message"))
-                .font(FontId::proportional(theme.text))
-                .desired_width(f32::INFINITY)
-                .desired_rows(2)
-                .margin(Margin::symmetric(8, 6));
-            ui.add(field).labelled_by(label.id);
-            if send.clicked() {
+        // The button comes after the field for Tab, so the field leaves room for it.
+        let row = ui.available_rect_before_wrap();
+        let split = row.right() - theme.scaled(72.0);
+        let id = Id::unique("message");
+        let focused = ui.memory(|memory| memory.has_focus(id));
+        let edge = if focused {
+            Stroke::new(2.0, theme.colors.accent)
+        } else {
+            Stroke::new(1.0, theme.colors.border)
+        };
+        ui.painter().rect(
+            row.with_max_x(split),
+            6.0,
+            theme.colors.background,
+            edge,
+            StrokeKind::Inside,
+        );
+        let inside = row.with_max_x(split).shrink(3.0);
+        ui.scope_builder(UiBuilder::new().max_rect(inside), |ui| {
+            ScrollArea::vertical()
+                .min_scrolled_height(0.0)
+                .show(ui, |ui| {
+                    let field = TextEdit::multiline(&mut self.draft)
+                        .id(id)
+                        .font(FontId::proportional(theme.text))
+                        .frame(Frame::NONE.inner_margin(Margin::symmetric(5, 3)))
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(2);
+                    ui.add(field).labelled_by(label.id);
+                });
+        });
+        let right = UiBuilder::new()
+            .max_rect(row.with_min_x(split))
+            .layout(Layout::right_to_left(Align::Center));
+        ui.scope_builder(right, |ui| {
+            if button(ui, &theme, Kind::Primary, "Send").clicked() {
                 asked.push(Command::Send);
             }
         });
