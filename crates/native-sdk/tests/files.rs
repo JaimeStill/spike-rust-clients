@@ -4,7 +4,6 @@
 mod support;
 
 use std::fs;
-use std::path::Path;
 use std::time::Duration;
 
 use mikoshi_fixture::server::{wait_for_close, write};
@@ -189,7 +188,7 @@ fn a_full_disk_leaves_what_was_there() {
         assert_eq!(fs::read_to_string(folder.join("a")).unwrap(), "older");
         return;
     };
-    let written = write_whole(&Path::new(&folder).join("a"), &[b'x'; 4096]);
+    let written = write_whole(&std::path::Path::new(&folder).join("a"), &[b'x'; 4096]);
     assert!(matches!(written, Err(Error::File(_))), "{written:?}");
 }
 
