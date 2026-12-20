@@ -27,7 +27,7 @@ fn query_context(kind: &str, filter: &str) -> String {
 
 #[test]
 fn the_root_is_the_one_context_with_no_parent() {
-    let service = Service::new([
+    let service = Service::answering([
         (200, root()),
         (200, root().replace(ROOT, SHARE)),
         (200, context(ROOT, SHARE, "root")),
@@ -50,7 +50,7 @@ fn the_root_is_the_one_context_with_no_parent() {
 
 #[test]
 fn children_are_read_a_page_at_a_time() {
-    let service = Service::new([(200, page(&[context(SHARE, ROOT, "share")]))]);
+    let service = Service::answering([(200, page(&[context(SHARE, ROOT, "share")]))]);
     let contexts = Contexts::new(service.client());
     let size = NonZeroU16::new(50);
     let number = NonZeroU64::new(3).unwrap();
@@ -119,7 +119,7 @@ fn what_a_newer_service_adds_does_not_hide_the_rest_of_the_list() {
         ),
         context(TOUR, ROOT, "tour").replace(r#""name""#, r#""color":"red","name""#),
     ];
-    let service = Service::new([(200, page(&sent))]);
+    let service = Service::answering([(200, page(&sent))]);
     let contexts = Contexts::new(service.client());
     let read = service.wait(contexts.children(ContextId::ROOT, &PageRequest::default()));
     let read: Vec<Contents> = read
@@ -179,7 +179,7 @@ fn a_child_that_breaks_a_promise_costs_its_own_row_and_says_why() {
         let tour = context(TOUR, ROOT, "tour");
         let more = page(&[tour.clone(), broken.clone(), tour])
             .replace(r#""more":false"#, r#""more":true,"next":"c""#);
-        let service = Service::new([(200, more), (200, broken)]);
+        let service = Service::answering([(200, more), (200, broken)]);
         let contexts = Contexts::new(service.client());
         let first = PageRequest::default();
         let read = service
@@ -207,7 +207,7 @@ fn a_list_whose_envelope_is_broken_fails_whole() {
         (r#""items":["#, r#""items":7,"x":["#),
     ] {
         let service =
-            Service::new([(200, page(std::slice::from_ref(&tour)).replace(right, wrong))]);
+            Service::answering([(200, page(std::slice::from_ref(&tour)).replace(right, wrong))]);
         let contexts = Contexts::new(service.client());
         let read = service.wait(contexts.children(ContextId::ROOT, &PageRequest::default()));
         assert!(
@@ -236,7 +236,7 @@ fn a_context_is_only_made_whole() {
 
 #[test]
 fn what_is_gone_is_told_from_other_refusals() {
-    let service = Service::new([
+    let service = Service::answering([
         problem(404, "", ""),
         problem(409, "a sibling context already has that name", ""),
         problem(503, "", ""),
@@ -269,7 +269,7 @@ fn a_path_goes_from_the_root_down() {
         context(SHARE, ROOT, "share"),
         context(TOUR, SHARE, "tour"),
     ];
-    let service = Service::new([
+    let service = Service::answering([
         (200, format!("[{}]", way.join(","))),
         (200, format!("[{}]", root())),
         (200, "[]".to_owned()),
@@ -296,7 +296,7 @@ fn a_path_goes_from_the_root_down() {
 
 #[test]
 fn a_filter_is_what_makes_a_query_context() {
-    let service = Service::new([(201, context(SHARE, ROOT, "a"))]);
+    let service = Service::answering([(201, context(SHARE, ROOT, "a"))]);
     let contexts = Contexts::new(service.client());
     let explicit = NewContext {
         parent: ContextId::ROOT,
@@ -333,7 +333,7 @@ fn a_filter_is_what_makes_a_query_context() {
 #[test]
 fn a_create_says_which_conditions_were_refused() {
     let detail = "invalid context: filter[2]: query: unknown field\ninvalid context: filter[0]: query: invalid value\nfilter[9]: none such";
-    let service = Service::new([problem(400, detail, ""), problem(400, "name is wrong", "")]);
+    let service = Service::answering([problem(400, detail, ""), problem(400, "name is wrong", "")]);
     let contexts = Contexts::new(service.client());
     let conditions = vec![condition(FILTER_FIELDS, "route[eq]", "a"); 3];
     let filter = Some(Filter::new(conditions).unwrap());
@@ -359,7 +359,7 @@ fn a_create_says_which_conditions_were_refused() {
 
 #[test]
 fn a_rename_and_a_move_answer_with_the_context_as_it_is_now() {
-    let service = Service::new([(200, context(SHARE, TOUR, "b"))]);
+    let service = Service::answering([(200, context(SHARE, TOUR, "b"))]);
     let contexts = Contexts::new(service.client());
     let share = context_id(SHARE);
     let renamed = service.wait(contexts.rename(share, &name("b"))).unwrap();
@@ -388,7 +388,7 @@ fn a_rename_and_a_move_answer_with_the_context_as_it_is_now() {
 #[test]
 fn a_delete_asks_again_when_the_count_is_another() {
     let unconfirmed = "the delete's confirmation does not match the context's descendants";
-    let service = Service::new([
+    let service = Service::answering([
         problem(409, unconfirmed, r#","descendants":3"#),
         (204, String::new()),
         problem(409, "the root context is fixed", ""),
@@ -409,7 +409,7 @@ fn a_delete_asks_again_when_the_count_is_another() {
 
 #[test]
 fn a_read_only_client_sends_no_command() {
-    let service = Service::new([(200, context(SHARE, ROOT, "a"))]);
+    let service = Service::answering([(200, context(SHARE, ROOT, "a"))]);
     let contexts = Contexts::new(service.client_with(Access::ReadOnly, Options::default()));
     let (share, root) = (context_id(SHARE), ContextId::ROOT);
     let new = NewContext {
@@ -443,7 +443,7 @@ fn a_read_only_client_sends_no_command() {
 
 #[test]
 fn an_answer_over_the_clients_limit_is_not_read() {
-    let service = Service::new([(200, page(&[context(SHARE, ROOT, &"n".repeat(500))]))]);
+    let service = Service::answering([(200, page(&[context(SHARE, ROOT, &"n".repeat(500))]))]);
     let options = Options {
         answer_limit: 500,
         ..Options::default()

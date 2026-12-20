@@ -517,10 +517,19 @@ name = "mikoshi-domain"
 version = "0.1.0"
 dependencies = [
  "jiff",
+ "mikoshi-fixture",
  "native-sdk",
  "serde",
  "serde_json",
  "uuid",
+]
+
+[[package]]
+name = "mikoshi-fixture"
+version = "0.1.0"
+dependencies = [
+ "native-sdk",
+ "serde_json",
 ]
 
 [[package]]
@@ -549,6 +558,7 @@ dependencies = [
  "hyper",
  "hyper-rustls",
  "hyper-util",
+ "mikoshi-fixture",
  "rcgen",
  "rustls",
  "serde",

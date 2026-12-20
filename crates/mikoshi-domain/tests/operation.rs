@@ -31,7 +31,7 @@ fn only_a_create_and_a_retry_are_not_sent_again() {
 fn only_a_delete_of_what_is_gone_was_done() {
     use Operation::*;
     let refused = |answer: (u16, String)| -> Error {
-        let service = Service::new([answer]);
+        let service = Service::answering([answer]);
         let id: ContextId = SHARE.parse().unwrap();
         service
             .wait(Contexts::new(service.client()).delete(id, 0))

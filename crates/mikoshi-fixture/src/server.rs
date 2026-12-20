@@ -1,0 +1,263 @@
+//! A service on loopback that a test scripts, and that keeps what it was asked.
+//!
+//! [`Service::answering`] gives whole answers in order, [`Service::routed`] decides each from its request,
+//! and [`Service::scripted`] goes down to the bytes of each write. Every connection has a thread of its own,
+//! so one that a test holds back doesn't hold back the others.
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, OnceLock};
+use std::thread;
+use std::time::Duration;
+
+use native_sdk::client::{Access, Client, Options};
+use native_sdk::runtime::Runtime;
+
+/// The longest a test waits for something that should happen at once.
+pub const SOON: Duration = Duration::from_secs(5);
+
+/// A request, byte for byte as it arrived, but for the HTTP version its first line ended in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Received {
+    /// The method and the target, such as `GET /api/items`.
+    pub line: String,
+    /// The headers, in order.
+    pub headers: Vec<(String, String)>,
+    /// The body.
+    pub body: String,
+}
+
+impl Received {
+    /// The value of the header `name`, whose case doesn't matter.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let mut headers = self.headers.iter();
+        let found = headers.find(|(header, _)| header.eq_ignore_ascii_case(name));
+        found.map(|(_, value)| value.as_str())
+    }
+}
+
+/// What the service does with a connection once it has read its request.
+pub type Script = fn(&mut TcpStream);
+
+/// A service on loopback, whose API is under `/api`.
+#[derive(Debug)]
+pub struct Service {
+    address: SocketAddr,
+    requests: Receiver<Received>,
+    endings: Receiver<()>,
+    runtime: OnceLock<Runtime>,
+}
+
+impl Service {
+    /// Gives `answers`, each a status and a body, in order, and the last one to every request after it.
+    pub fn answering<B: Into<String>>(answers: impl IntoIterator<Item = (u16, B)>) -> Self {
+        let answers: Vec<(u16, String)> = answers
+            .into_iter()
+            .map(|(status, body)| (status, body.into()))
+            .collect();
+        Self::reading(move |index, _, stream| {
+            let (status, body) = &answers[index.min(answers.len() - 1)];
+            respond(stream, *status, body);
+        })
+    }
+
+    /// Gives each request the status and body that `answer` makes for it. Requests are answered side by
+    /// side, so an answer that blocks holds back its own request alone.
+    pub fn routed(answer: impl Fn(&Received) -> (u16, String) + Send + Sync + 'static) -> Self {
+        Self::reading(move |_, request, stream| {
+            let (status, body) = answer(request);
+            respond(stream, status, &body);
+        })
+    }
+
+    /// Runs one of `scripts` on each connection, in order, and the last one on every connection after it.
+    pub fn scripted(scripts: &'static [Script]) -> Self {
+        Self::reading(move |index, _, stream| scripts[index.min(scripts.len() - 1)](stream))
+    }
+
+    /// Answers the first request on each connection with the JSON `body`, and closes the connection
+    /// once it has read a second one.
+    pub fn dying_on_reuse(body: &'static str) -> Self {
+        Self::serve(move |_, stream, requests| {
+            let Some(first) = read(stream) else {
+                return false;
+            };
+            _ = requests.send(first);
+            json_and_stay(stream, body);
+            if let Some(second) = read(stream) {
+                _ = requests.send(second);
+            }
+            true
+        })
+    }
+
+    fn reading(answer: impl Fn(usize, &Received, &mut TcpStream) + Send + Sync + 'static) -> Self {
+        Self::serve(move |index, stream, requests| {
+            let Some(request) = read(stream) else {
+                return false;
+            };
+            _ = requests.send(request.clone());
+            answer(index, &request, stream);
+            true
+        })
+    }
+
+    fn serve(
+        connection: impl Fn(usize, &mut TcpStream, &Sender<Received>) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        let connection = Arc::new(connection);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (sender, requests) = channel();
+        let (ended, endings) = channel();
+        thread::spawn(move || {
+            for (index, stream) in listener.incoming().enumerate() {
+                let mut stream = stream.unwrap();
+                let connection = Arc::clone(&connection);
+                let (sender, ended) = (sender.clone(), ended.clone());
+                thread::spawn(move || {
+                    if connection(index, &mut stream, &sender) {
+                        _ = ended.send(());
+                    }
+                });
+            }
+        });
+        Self {
+            address,
+            requests,
+            endings,
+            runtime: OnceLock::new(),
+        }
+    }
+
+    /// The API's base URL.
+    pub fn url(&self) -> String {
+        format!("http://{}/api", self.address)
+    }
+
+    /// A client that may write, with the default options.
+    pub fn client(&self) -> Client {
+        self.client_with(Access::ReadWrite, Options::default())
+    }
+
+    /// A client with `access` and `options`.
+    pub fn client_with(&self, access: Access, options: Options) -> Client {
+        Client::new(&self.url(), access, options).unwrap()
+    }
+
+    /// Runs `work` to its end on a runtime of the service's own.
+    pub fn wait<F: Future>(&self, work: F) -> F::Output {
+        self.runtime.get_or_init(runtime).block_on(work)
+    }
+
+    /// The next request, waiting for one that is on its way.
+    pub fn received(&self) -> Received {
+        self.requests.recv_timeout(SOON).unwrap()
+    }
+
+    /// The next request's first line, without the HTTP version.
+    pub fn line(&self) -> String {
+        self.received().line
+    }
+
+    /// Every request that has arrived and wasn't taken yet.
+    pub fn arrived(&self) -> Vec<Received> {
+        self.requests.try_iter().collect()
+    }
+
+    /// Whether every request was taken. An operation that has returned sent all it ever will.
+    pub fn is_done(&self) -> bool {
+        self.requests.try_recv().is_err()
+    }
+
+    /// Whether a connection is still being answered, such as by a script in [`wait_for_close`].
+    pub fn is_serving(&self) -> bool {
+        self.endings.try_recv().is_err()
+    }
+
+    /// Waits until a connection was answered.
+    pub fn served(&self) {
+        self.endings.recv_timeout(SOON).unwrap();
+    }
+
+    /// Whether nothing more arrives in a while. It waits on a clock, so it can pass when it should
+    /// not, if a request comes later than that. It can't fail when it should pass.
+    pub fn is_quiet(&self) -> bool {
+        let wait = Duration::from_millis(200);
+        self.requests.recv_timeout(wait).is_err()
+    }
+}
+
+/// A runtime for a test.
+pub fn runtime() -> Runtime {
+    Runtime::new().unwrap()
+}
+
+/// Reads one request, or nothing when the client closes its side first.
+pub fn read(stream: &mut TcpStream) -> Option<Received> {
+    let mut head = Vec::new();
+    let mut byte = [0];
+    while !head.ends_with(b"\r\n\r\n") {
+        if stream.read(&mut byte).ok()? == 0 {
+            return None;
+        }
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8(head).unwrap();
+    let mut lines = head.lines();
+    let line = lines.next().unwrap().strip_suffix(" HTTP/1.1").unwrap();
+    let mut request = Received {
+        line: line.to_owned(),
+        headers: lines
+            .filter_map(|line| line.split_once(": "))
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect(),
+        body: String::new(),
+    };
+    let length = request.header("content-length").unwrap_or("0");
+    let mut body = vec![0; length.parse().unwrap()];
+    stream.read_exact(&mut body).ok()?;
+    request.body = String::from_utf8(body).unwrap();
+    Some(request)
+}
+
+/// Writes `bytes` at once. A client that has gone is no error.
+pub fn write(stream: &mut TcpStream, bytes: impl AsRef<[u8]>) {
+    _ = stream.write_all(bytes.as_ref());
+    _ = stream.flush();
+}
+
+/// Answers with `body` as JSON, or as a problem document from status 400 on, and ends the connection.
+pub fn respond(stream: &mut TcpStream, status: u16, body: &str) {
+    let media_type = if status < 400 {
+        "application/json"
+    } else {
+        "application/problem+json"
+    };
+    answer(stream, &format!("{status} T"), media_type, body);
+}
+
+/// Answers with a status line's end, such as `200 OK`, a media type, and a body, and ends the connection.
+pub fn answer(stream: &mut TcpStream, status: &str, media_type: &str, body: &str) {
+    let length = body.len();
+    let head = format!(
+        "HTTP/1.1 {status}\r\ncontent-type: {media_type}\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n"
+    );
+    write(stream, head + body);
+}
+
+/// Answers with the JSON `body` and leaves the connection open for another request, which [`read`] waits for.
+pub fn json_and_stay(stream: &mut TcpStream, body: &str) {
+    let length = body.len();
+    let head = "HTTP/1.1 200 OK\r\ncontent-type: application/json";
+    write(
+        stream,
+        format!("{head}\r\ncontent-length: {length}\r\n\r\n{body}"),
+    );
+}
+
+/// Blocks until the client has read what it wanted and closed its side.
+pub fn wait_for_close(stream: &mut TcpStream) {
+    _ = stream.read(&mut [0]);
+}
