@@ -8,6 +8,7 @@ Newest first. Failures and dead ends stay in.
   teaching, as commands apart from controls was. It is M5 now, and the standard and the report are M6.
 - Jaime asked for the interface itself to be evaluated, the web client and its standards included. It comes twice: the web
   client before M3's first slice, so that weak spots aren't copied, and both clients in M5.
+- Jaime will test the client in M5 as its user, with about three variants to compare and combine.
 - 0002's first draft was sent back: its new speed limit was too loose to fail. Jaime accepted the stricter one.
 - The toolkit layer was checked independently. Pinned to performance cores, no frame of 20,677 passed 4 ms with an
   accessibility tool listening; unpinned, 6 of 18,783 did, so check 2 still fails as written, by less than half a

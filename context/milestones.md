@@ -143,15 +143,32 @@ file, approve a tool, recover from an error.
 1. **Measure what can be measured:** steps and keys for each task, what is reachable without a mouse, contrast, target
    sizes, what a person is told while waiting and after a failure, and whether the same thing looks and acts the same
    everywhere.
-2. **Judge the rest, and say that it is judgment.** Agents can't stand in for people. Jaime uses both clients, if
-   willing, and what they report counts for more than an agent's opinion.
+2. **Jaime tests it as its user** (asked for by Jaime, 2026-12-20), as below. An agent's judgment is labeled as that, and
+   what Jaime reports counts for more.
 3. **Revise the principles and guidelines.** For each rule in the existing standards: keep, change, drop, or add, with
    the screen that shows why. Separate what holds for any client from what belongs to the web or to native alone.
 4. **Improve the native client** where a finding pays, and check it again by use.
 
+**The user test.** Jaime is the user, and M5 waits for these sessions.
+
+- **About three variants of the working application,** not mockups, each a different answer to a question that the
+  assessments left open, such as how the tree, the content, and the chat share the window. Each says in a line what it
+  bets on. They share everything beneath the views, and what a variant has to change there is a finding about the
+  layers.
+- **One program that switches between them while it runs,** keeping the person's place, on the experiment's own Mikoshi
+  with demo data. It runs on Jaime's laptop, with a one-page guide: how to start it, the tasks to try, and nothing that
+  steers the answer. The web client is open beside it for the same tasks.
+- **Round one:** Jaime uses all of them, in an order that isn't the order we prefer, and says what feels right, in any
+  combination, and what doesn't. Feedback is recorded in their own words before it is interpreted.
+- **Round two and on:** the preferred parts are combined into one, Jaime uses it again, and it is refined until Jaime
+  accepts it. The variants' code is then removed.
+- Each preference that holds beyond this application becomes a guideline, with the variant that lost beside it.
+
+This comes before the code's layout is settled, since what is learned here may move it.
+
 The web client, the capstone, and `~/architecture` are read-only here, so changes to them are written as proposals.
 
-Ends when the client follows the layout it recommends, parity still holds, the interface's findings are fixed or
+Ends when Jaime accepts the refined client, it follows the layout it recommends, parity still holds, the interface's findings are fixed or
 recorded, and each convention and guideline has its evidence. What it
 finds too large to change is written down for the report, with its cost.
 
