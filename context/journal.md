@@ -4,6 +4,11 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **0002 is settled again:** egui, beneath our own toolkit layer. The dialog's stall came from hiding what it covers, which
+  made Linux's adapter remove and add 28,935 nodes. Covered nodes now stay, under a modal dialog, and the worst frame is
+  5.0 ms where it was 90. A gap of three times between two ways of timing came from the test screen: 200 "Save answer"
+  buttons that hid the answer being timed. Four limits are still missed, all in our own code, each dated for M3.
+- The second review took three minutes against fifteen, with a brief of four items in place of eight.
 - **Agents were given too much at once.** One builder's round after the review held 13 items, then 8 more, and ran past
   four hours before its first report. Its scripts plant 91 faults, most of them run through six crates' tests, and older
   ones were run again in code that hadn't changed. Two tests hung for 15 minutes with no limit. The measurement that

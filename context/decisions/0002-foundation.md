@@ -10,26 +10,43 @@ worst. Check 1 passes, and so does check 2 with no tool ([evidence](../foundatio
 limits stay as they were written. The [toolkit layer](../toolkit-layer.md)'s trial, on egui and on our own SDK, decides it. Work that
 names no toolkit goes on.
 
-## Weighed again (proposed, 2026-12-20; not settled)
+## Settled again, 2026-12-20
 
-**egui stays, beneath a toolkit layer of our own, and is the only backend that ships.** `architect-reviewer` agrees with
-the choice and sent back the first draft of this text. It is settled when check 3 is confirmed by use and the limits
-below are measured on the whole screen, at the commit that settles it.
+**egui stays, beneath a toolkit layer of our own, and is the only backend that ships.** Settled by the lead after
+`architect-reviewer` sent the first draft back and then accepted the code and the choice, with checks 1 to 4 run and
+check 3 confirmed by use. Jaime accepted the limits below. Checks 5 and 6 go to Jaime with a recommendation, and don't
+hold M3.
 
 | Check | Result |
 |---|---|
 | 1. Copied equals highlighted | Passes |
-| 2. At most 4 ms a frame | **Fails as written**, below |
-| 3. A whole screen, one press for one command | Passes by its builder's account, on both backends; being checked |
+| 2. Speed | **Not all met**, below. A miss is work for our own code, by the rule below, and none lies in egui |
+| 3. A whole screen, one press for one command | Passes on both backends, and by hand in the real window: every control tried sent one command, the same by key and by click |
 | 4. egui's newest commit | Passes with no line changed, which is weak proof: it is 19 commits after a release |
 | 5 and 6. Android and iOS | Not run yet |
 
-**Check 2, at `103f110`, for the conversation alone.** With no accessibility tool, no pinned frame of 20,675 on
-performance cores took more than 4 ms. With one, none of 20,677 did there, but 6 of 18,783 unpinned did, 4.47 ms at
-worst, and on efficiency cores 49 of 10,036 while text and sizes changed, 6.27 at worst, and none of 1,822 while
-scrolling. The whole screen hasn't been measured.
+**Check 2, on the whole screen, at `1510ef5`,** with 200 earlier answers, two runs each, pinned. Performance cores are
+0 to 11, efficiency cores 12 to 19. [The table and its commands](../foundation-proof.md).
 
-**Why egui, though check 2 fails:**
+| Limit | Performance cores | Efficiency cores |
+|---|---|---|
+| No tool: no frame over 4 ms | **Missed** by 2 frames of some 20,000: 4.11 and 4.08 ms | **Missed** by 15 frames, 5.59 ms at worst, most of them as 5,000 rows open |
+| A tool listening: 99 of 100 within 4 ms, none over 8, on the dialog and the drawer | Met: 3.46 ms at worst. It was 54 | Met: 5.01 ms at worst, 19 of 5,764 over 4. It was 90 |
+| The same, while an answer streams and the view scrolls | Met: 3.82 ms at worst | **Not measured on a fair screen,** below |
+| A tool connects: one frame, at most 50 ms | Met: 32 ms | At the limit: 50.0 and 44.1 ms |
+| 5,000 rows open with a tool: the drawing thread within 16.7 ms | Met: 13.1 ms | **Missed:** 26.7 ms. Other threads take up to 505 ms in one frame, in AccessKit's adapter for Linux |
+
+**The streaming scene was unfair.** With 200 earlier answers, the test screen shows 200 "Save answer" buttons in the
+view's toolbar, which fill the pane and hide the answer that streams, and cost 0.8 to 1.3 ms a frame. With them taken
+out, a median frame takes 1.1 ms on performance cores and 1.8 on efficiency cores. The web client keeps those answers in
+a dialog, and the native client will too, so no person sees this screen. The counts over 4 ms on a fair screen are
+measured again after M3's first slice.
+
+**Each miss has a date:** M3's first slice replaces the test screen, whose page is built several times a frame, and is
+measured again against these limits. What still misses at the end of M3 goes to Jaime with the measurements, split into
+the page, the drawing, telling the tool, and egui. The limits aren't loosened again.
+
+**Why egui, though check 2 isn't all met:**
 
 - The overrun is under 3 ms, and a frame at 60 a second has 16.7. It counts against egui's score all the same: check 2
   named the accessibility tree on purpose, after accessibility had become a score.

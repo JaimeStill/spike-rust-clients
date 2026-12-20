@@ -2,23 +2,18 @@
 
 **Milestone:** M2, the core without a UI ([milestones](milestones.md)), with the foundation's proof beside it.
 
-**Next action:** finish `m2-mend`, which mends what a review, CI, and a check by hand found in the toolkit and its first
-whole screen. Then, in order:
+**Next action:** 0002's checks 5 and 6, the Android emulator and the iOS simulator (`platform-engineer`), and a
+recommendation to Jaime. Then close M2: [costs](costs.md), the journal, M2's [report](reports.md), a notification, and
+clearing old worktrees.
 
-1. Merge it into `m2-foundation` (pull request 16). Have `parity-verifier` use it again and `architect-reviewer` read it.
-2. Measure the whole screen against the limits in [0002](decisions/0002-foundation.md), which Jaime accepted, and settle
-   0002. Opening a dialog with an accessibility tool attached had missed them.
-3. Merge pull request 16 once CI is green on all three systems.
-4. 0002's checks 5 and 6, the Android emulator and the iOS simulator (`platform-engineer`).
-5. Close M2: [costs](costs.md), the journal, M2's [report](reports.md), a notification, and clearing old worktrees.
+**0002 is settled again:** egui, beneath our own toolkit layer. Its speed limits aren't all met, and each miss is dated
+for M3's first slice. Pull request 16 merges when CI is green on all three systems.
 
 **The core is done:** the network layer, contexts, items, search, commands, chat, tool rules, events, uploads, content,
 and settings. Real model answers and real uploads are untested, since both may cost money.
 
 **M3 opens with design, not screens:** the web client's interface is assessed, and the token system is designed, as
 [milestones](milestones.md) says. M5 is a review of the whole, with Jaime as its user, and M6 the standard.
-
-**Gate:** M3 doesn't start until 0002 is settled again and its checks 1 to 4 pass.
 
 **Then build the full Mikoshi client,** M3 and M4. It is the evidence for the foundation.
 

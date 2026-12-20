@@ -183,6 +183,12 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   outside lists already do.
 - An accessibility tool's own actions on a covered field go straight to egui (`bridge.rs`), and no test sets a text so.
 - One frame on an efficiency core is split into page, show, tell, and egui, before and after the screen is rewritten.
+- Answers to save are kept in a dialog, as the web client does, and not as a button each in the toolbar.
+- The demonstration prints a trace of each frame and each command, when asked to by its environment. Checks patched
+  that into copies by hand.
+- A capture of a measured screen is looked at before its numbers count. One hid the answer that it timed.
+- Runs that time nothing don't wait behind the build lock.
+- Space toggles a check box once its save has finished, by hand in a window.
 - `scripts/` gets a task that makes a copy for breaking code, with the build cache cloned, for every reviewer.
 
 **Keeping state current without reading too much** (Jaime, 2026-12-20). `mikoshi-state/src/state/fresh.rs` decides it for
