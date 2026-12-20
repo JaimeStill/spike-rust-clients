@@ -102,6 +102,7 @@ fn the_handles_move_each_end_and_copy_takes_exactly_that<D: Driver<Window>>() {
     slide(&mut reading, start, Point::new(to.x, start.y));
     let selected = shown(&reading).transcript.selected();
     assert_eq!(selected.as_deref(), Some("three contracts agree"));
+    let before = painted(&reading).find("|three con");
     let copy = place(&reading, Grip::Copy);
     reading.copied();
     for is_down in [true, false] {
@@ -110,4 +111,10 @@ fn the_handles_move_each_end_and_copy_takes_exactly_that<D: Driver<Window>>() {
     }
     assert_eq!(reading.copied().as_deref(), Some("three contracts agree"));
     assert_eq!(shown(&reading).transcript.selected(), None);
+    reading.rest();
+    assert_eq!(
+        painted(&reading).find("|three con"),
+        before,
+        "the view moved"
+    );
 }

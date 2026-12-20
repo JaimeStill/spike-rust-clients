@@ -131,7 +131,9 @@ def main():
     shot("opened")
     found = boxes("opened")
     heading, paragraph = box(found, HEADING), box(found, "The three contracts")
-    note("heading", heading, "paragraph", paragraph)
+    # A text's box reaches down to the window's bottom, so the paragraph ends where the next heading starts.
+    after = box(found, "What each contract says")
+    note("heading", heading, "paragraph", paragraph, "next", after)
     # The first word of the paragraph: a little inside its first line.
     word = (paragraph[0] + 20, paragraph[1] + 25)
 
@@ -142,13 +144,17 @@ def main():
 
     # Again, and each handle moves its end: the end past the paragraph's last letter, the start to the heading's
     # first.
-    swipe(word, word, 1200)
     found = boxes("again")
+    expect("the view after copying: the heading's box", box(found, HEADING), heading)
+    swipe(word, word, 1200)
+    shot("again")
+    found = boxes("again-selected")
     handle = box(found, "Selection end")
     # A handle hangs below the line it points at, and points there wherever it's dragged: its middle is below
     # its top by half of it, and that is below the middle of the line by about half a line.
     below = middle(handle)[1] - handle[1] + 25
-    swipe(middle(handle), (paragraph[2] - 4, paragraph[3] - 25 + below), 1500)
+    # To the right of the paragraph's last line, which is about 90 pixels above the next heading's box.
+    swipe(middle(handle), (heading[2] - 4, after[1] - 90 + below), 1500)
     shot("end-moved")
     found = boxes("end-moved")
     start = middle(box(found, "Selection start"))
