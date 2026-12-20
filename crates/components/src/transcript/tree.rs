@@ -13,12 +13,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
 /// How many blocks a pass tells the new places of, beside those in view, which come first.
-const MOVING: usize = 8;
+const MOVING: usize = 4;
 /// How many blocks stand in one node. AccessKit compares every child of a node that changed with every
 /// other, which takes milliseconds for the thousands of blocks a message can have.
 const TOGETHER: usize = 32;
 /// How many messages, and parts of them, a pass tells the new places of.
-const SPANS: usize = 2;
+const SPANS: usize = 1;
 
 /// What a transcript has told of itself.
 pub struct Tree {
