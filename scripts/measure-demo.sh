@@ -33,8 +33,17 @@ for ((run = 1; run <= ${1:-1}; run++)); do
           --env BENCH="$what" --env BENCH_COPIES=200 --env BENCH_SPLIT="$split" --env BENCH_DISTINCT=1)
         [ "$tool" = without ] || options+=(--tree)
         echo "== run $run: $what, BENCH_SPLIT=$split, $tool an accessibility tool"
-        flock "$lock" scripts/look.sh demo-built live "${options[@]}" >/dev/null
-        cat ".agent/shots/demo-built/$name/1280-light.log"
+        log=".agent/shots/demo-built/$name/1280-light.log"
+        # grim sometimes gives no picture while the window changes. A run is repeated only when that
+        # left it without a result, and a result is printed whatever it says.
+        for ((try = 1; ; try++)); do
+          rm -f "$log"
+          flock "$lock" scripts/look.sh demo-built live "${options[@]}" >/dev/null 2>&1 || true
+          if grep -q '^end ' "$log" 2>/dev/null; then break; fi
+          echo "try $try gave no result"
+          [ "$try" -lt 4 ] || exit 1
+        done
+        cat "$log"
       done
     done
   done

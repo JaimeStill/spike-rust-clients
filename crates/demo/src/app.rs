@@ -226,21 +226,22 @@ impl App {
         let row = vec2(ui.available_width(), theme.scaled(34.0));
         ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
             ui.label(RichText::new("Mikoshi").heading());
-            ui.add_space((ui.available_width() - self.bar).max(0.0) - 10.0);
-            let buttons = ui.horizontal(|ui| {
-                let smaller = button(ui, &theme, Kind::Plain, "Smaller");
-                let larger = button(ui, &theme, Kind::Plain, "Larger");
-                let name = if theme.dark { "Light" } else { "Dark" };
-                let other = button(ui, &theme, Kind::Plain, name);
-                let pressed = [
-                    (smaller, Command::Enlarge(-1.0)),
-                    (larger, Command::Enlarge(1.0)),
-                    (other, Command::SwitchTheme),
-                ];
-                let pressed = pressed.into_iter().filter(|(button, _)| button.clicked());
-                asked.extend(pressed.map(|(_, command)| command));
-            });
-            let width = buttons.response.rect.width();
+            ui.add_space((ui.available_width() - self.bar).max(0.0));
+            let name = if theme.dark { "Light" } else { "Dark" };
+            let pressed = [
+                (
+                    button(ui, &theme, Kind::Plain, "Smaller"),
+                    Command::Enlarge(-1.0),
+                ),
+                (
+                    button(ui, &theme, Kind::Plain, "Larger"),
+                    Command::Enlarge(1.0),
+                ),
+                (button(ui, &theme, Kind::Plain, name), Command::SwitchTheme),
+            ];
+            let width = pressed[2].0.rect.right() - pressed[0].0.rect.left();
+            let pressed = pressed.into_iter().filter(|(button, _)| button.clicked());
+            asked.extend(pressed.map(|(_, command)| command));
             if (width - self.bar).abs() > 0.5 {
                 self.bar = width;
                 ui.ctx().request_discard("the buttons changed width");

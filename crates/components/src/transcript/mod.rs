@@ -769,7 +769,7 @@ impl Transcript {
             let padding = if person {
                 self.rows.inset(Speaker::Person)
             } else {
-                0.0
+                self.rows.quoted()
             };
             let depth = (from..to).map(|row| block(row).depth).min().unwrap_or(0);
             let left = if person {

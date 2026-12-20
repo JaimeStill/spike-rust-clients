@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 const MEASURING: Duration = Duration::from_micros(600);
 /// Between what the person wrote and the edges of its box.
 const PADDING: f32 = 12.0;
+/// Between a quote and the top and bottom of its box.
+const QUOTED: f32 = 8.0;
 /// Between two messages.
 const APART: f32 = 24.0;
 
@@ -166,16 +168,11 @@ impl Rows {
             .map(|row| (std::mem::take(&mut row.shaped), row.height))
             .collect::<Vec<_>>()
             .into_iter();
-        let padding = if said.speaker == Speaker::Person {
-            PADDING
-        } else {
-            0.0
-        };
         let rows: Vec<Row> = (from..blocks.len())
             .map(|index| {
                 let block = &blocks[index];
                 let (shaped, height) = earlier.next().unwrap_or_default();
-                let first = if message == 0 { 0.0 } else { APART };
+                let (above, below) = around(conversation, message, index);
                 Row {
                     message,
                     block: index,
@@ -185,15 +182,8 @@ impl Rows {
                     } else {
                         self.estimate(block)
                     },
-                    above: match index.checked_sub(1) {
-                        Some(above) => space_between(&blocks[above], block),
-                        None => first + padding,
-                    },
-                    below: if index + 1 == blocks.len() {
-                        padding
-                    } else {
-                        0.0
-                    },
+                    above,
+                    below,
                     measured: 0,
                     shaped,
                     drawn: 0,
@@ -203,6 +193,10 @@ impl Rows {
             .collect();
         let added = rows.len() as isize - (old.end - old.start - from) as isize;
         self.rows.splice(old.start + from..old.end, rows);
+        if let Some(last) = from.checked_sub(1) {
+            // It isn't the last any more.
+            self.rows[old.start + last].below = around(conversation, message, last).1;
+        }
         for first in &mut self.first[message + 1..] {
             *first = first.saturating_add_signed(added);
         }
@@ -371,6 +365,11 @@ impl Rows {
         Shaped::new(fonts, &self.theme, said.speaker, block, width, earlier)
     }
 
+    /// How far a quote's box reaches above and below its text.
+    pub fn quoted(&self) -> f32 {
+        self.theme.scaled(QUOTED)
+    }
+
     /// How far a message sets its blocks in.
     pub fn inset(&self, speaker: Speaker) -> f32 {
         if speaker == Speaker::Person {
@@ -533,11 +532,36 @@ impl Rows {
 /// Above the first block and below the last.
 const EDGE: f32 = 12.0;
 
-/// The space between two blocks of a message.
-fn space_between(above: &Block, block: &Block) -> f32 {
-    if above.quotes > 0 && block.quotes > 0 {
-        return 0.0;
+/// The space above and below a block that belongs to it, for text of the usual size.
+fn around(conversation: &Conversation, message: usize, block: usize) -> (f32, f32) {
+    let said = &conversation.messages()[message];
+    let blocks = said.blocks();
+    let quoted = |index: Option<usize>| {
+        let block = index.and_then(|index| blocks.get(index));
+        block.is_some_and(|block| block.quotes > 0)
+    };
+    let (before, after) = (block.checked_sub(1), block + 1);
+    let own = quoted(Some(block));
+    let padding = |edge| if edge { QUOTED } else { 0.0 };
+    let (mut above, mut below) = (
+        padding(own && !quoted(before)),
+        padding(own && !quoted(Some(after))),
+    );
+    let person = said.speaker == Speaker::Person;
+    if before.is_some() {
+        above += space_above(&blocks[block]);
+    } else {
+        above += if message == 0 { 0.0 } else { APART };
+        above += if person { PADDING } else { 0.0 };
     }
+    if person && after == blocks.len() {
+        below += PADDING;
+    }
+    (above, below)
+}
+
+/// The space between a block and the one above it.
+fn space_above(block: &Block) -> f32 {
     match &block.kind {
         Kind::Heading(1..=2, _) => 22.0,
         Kind::Heading(..) => 16.0,

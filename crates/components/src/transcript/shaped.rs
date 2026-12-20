@@ -16,9 +16,8 @@ const LIST: f32 = 26.0;
 const QUOTE: f32 = 14.0;
 /// Between a table's columns, and above and below the text in a row.
 const CELL: Vec2 = vec2(24.0, 7.0);
-/// Between code and the edges of its box, and between a quote and those of its own.
+/// Between code and the edges of its box.
 const CODE: f32 = 12.0;
-const QUOTED: f32 = 8.0;
 /// How wide a selected line break shows.
 const BREAK: f32 = 6.0;
 
@@ -119,11 +118,6 @@ impl Shaped {
         };
         let (code, cell) = (theme.scaled(CODE), CELL * theme.scaled(1.0));
         let left = indent(theme, block);
-        let quoted = if block.quotes > 0 {
-            theme.scaled(QUOTED)
-        } else {
-            0.0
-        };
         let room = (width - left - if block.quotes > 0 { code } else { 0.0 }).max(1.0);
         let mut shaped = Self {
             left,
@@ -135,20 +129,20 @@ impl Shaped {
         let mut index = 0;
         if let Some(marker) = &block.marker {
             let list = theme.scaled(LIST);
-            let at = pos2(left - list, quoted);
+            let at = pos2(left - list, 0.0);
             shaped.texts.push(setter.lay(&style(0), marker, at, list));
             index = 1;
         }
         let bottom = match &block.kind {
             Kind::Heading(_, text) | Kind::Paragraph(text) => {
-                let laid = setter.lay(&style(index), text, pos2(left, quoted), room);
+                let laid = setter.lay(&style(index), text, pos2(left, 0.0), room);
                 let bottom = laid.area.bottom();
                 shaped.texts.push(laid);
                 bottom
             }
             Kind::Code { lines, .. } => {
                 let style = style(index);
-                let mut y = quoted + code;
+                let mut y = code;
                 for line in lines {
                     let room = (room - 2.0 * code).max(1.0);
                     let laid = setter.lay(&style, line, pos2(left + code, y), room);
@@ -159,7 +153,7 @@ impl Shaped {
             }
             Kind::Image { words, .. } => {
                 let room = (room - 2.0 * code).max(1.0);
-                let at = pos2(left + code, quoted + code);
+                let at = pos2(left + code, code);
                 let laid = setter.lay(&style(index), words, at, room);
                 let bottom = laid.area.bottom();
                 shaped.texts.push(laid);
@@ -178,7 +172,7 @@ impl Shaped {
                     })
                     .collect();
                 let widths = column_widths(rows, &whole, room, cell.x);
-                let mut y = quoted;
+                let mut y = 0.0;
                 for (row, cells) in rows.iter().enumerate() {
                     let mut tallest: f32 = 0.0;
                     let mut x = left;
@@ -212,11 +206,11 @@ impl Shaped {
                 shaped.width = left + widths.iter().sum::<f32>() + cell.x * (count as f32 - 1.0);
                 y
             }
-            Kind::Rule => quoted + theme.scaled(9.0),
+            Kind::Rule => theme.scaled(9.0),
         };
         // A marker stands on the first line of what it marks, however tall that is.
         let texts = shaped.texts.iter().map(|text| text.area.bottom());
-        shaped.height = (texts.fold(bottom, f32::max) + quoted).ceil();
+        shaped.height = texts.fold(bottom, f32::max).ceil();
         shaped
     }
 
@@ -268,12 +262,9 @@ impl Shaped {
             let x = origin.x + self.left;
             Rect::from_min_max(pos2(x, y - 1.0), pos2(origin.x + self.width, y))
         };
-        let boxed = |inset: f32| {
-            let top = pos2(self.left, inset);
-            Rect::from_min_max(top, pos2(self.width, self.height - inset)).translate(offset)
-        };
+        let corner = pos2(self.left, 0.0);
+        let boxed = Rect::from_min_max(corner, pos2(self.width, self.height)).translate(offset);
         let quoted = block.quotes > 0;
-        let inset = if quoted { theme.scaled(QUOTED) } else { 0.0 };
         match &block.kind {
             Kind::Code { .. } => {
                 let color = if quoted {
@@ -281,12 +272,12 @@ impl Shaped {
                 } else {
                     colors.raised
                 };
-                painter.rect_filled(boxed(inset), 6.0, color);
+                painter.rect_filled(boxed, 6.0, color);
             }
             Kind::Image { .. } => {
                 let edge = Stroke::new(1.0, colors.line);
                 let kind = eframe::egui::StrokeKind::Inside;
-                painter.rect_stroke(boxed(inset), 6.0, edge, kind);
+                painter.rect_stroke(boxed, 6.0, edge, kind);
             }
             Kind::Table { .. } => {
                 for y in self.rules.iter().rev().skip(1) {
@@ -466,13 +457,27 @@ fn column_widths(rows: &[Vec<Text>], cells: &[Arc<Galley>], room: f32, gap: f32)
         .collect();
     let least: f32 = narrowest.iter().sum();
     if least >= room {
-        return narrowest.iter().map(|width| width * room / least).collect();
+        return shares(&narrowest, room);
     }
     let share = (room - least) / (all - least);
     let pairs = narrowest.iter().zip(&widest);
     pairs
         .map(|(narrow, wide)| narrow + (wide - narrow) * share)
         .collect()
+}
+
+/// Divides the room among columns that all need more than there is. Those that need less than an even
+/// share get what they need, and the rest share what is left.
+fn shares(needs: &[f32], room: f32) -> Vec<f32> {
+    let mut order: Vec<usize> = (0..needs.len()).collect();
+    order.sort_by(|a, b| needs[*a].total_cmp(&needs[*b]));
+    let mut given = vec![0.0; needs.len()];
+    let mut left = room;
+    for (done, column) in order.into_iter().enumerate() {
+        given[column] = needs[column].min(left / (needs.len() - done) as f32);
+        left -= given[column];
+    }
+    given
 }
 
 fn longest_word(galley: &Galley) -> f32 {
