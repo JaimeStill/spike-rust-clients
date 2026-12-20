@@ -249,9 +249,6 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             if let Event::Key(press) = event {
                 self.is_marked |= shows_focus(press);
             }
-            if matches!(event, Event::Down { .. }) {
-                self.is_marked = false;
-            }
             let page = app.page();
             let is_for_field = matches!(event, Event::Text(_) | Event::Own(_));
             is_typed |= is_for_field && self.is_in_field(&page);

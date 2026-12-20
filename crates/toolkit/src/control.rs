@@ -453,7 +453,13 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
             (false, true) => 0,
             (false, false) => 1,
         };
-        self.stop((place + step) % count)
+        // Of what was added twice under one name only the first is a stop. The focus can't be on the second, and would
+        // go from there to what follows the first, again and again.
+        (0..count).find_map(|more| {
+            let way = if back { count - more } else { more };
+            let at = (place + step + way) % count;
+            self.stop(at).filter(|id| self.place(id) == Some(at))
+        })
     }
 
     /// The regions around a control, itself included, and the lists that it's in or that are in it.

@@ -206,3 +206,19 @@ fn the_click_that_goes_to_a_field_puts_the_caret_there<D: Driver<Form>>() {
     page.frame();
     assert_eq!(form(&page).draft, "in one two out");
 }
+
+/// A page that names a control twice is wrong, and the contract says so. A person isn't caught by it all the same.
+#[test]
+fn tab_goes_past_a_control_that_was_added_twice() {
+    let mut page: Page<'_, char, ()> = Page::default();
+    for id in ['a', 'b', 'a', 'c'] {
+        page.add(id, Control::button("One", ()));
+    }
+    for (back, way) in [(false, "abca"), (true, "acba")] {
+        let mut at = 'a';
+        for next in way.chars().skip(1) {
+            at = page.next(&at, back).unwrap();
+            assert_eq!(at, next, "back: {back}");
+        }
+    }
+}

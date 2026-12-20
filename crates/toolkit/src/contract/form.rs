@@ -279,22 +279,25 @@ fn keys_work_in_a_field<D: Driver<Form>>() {
 
 /// What is shown under the name of a field that was there before is another field.
 fn a_field_that_opens_anew_starts_at_its_end<D: Driver<Form>>() {
-    let mut window = form::<D>(None);
-    window.text("one two");
-    settle(&mut window);
-    window.press(Key::Home, Modifiers::NONE);
-    window.press(Key::Right, SHIFT);
-    window.app_mut().app.hides = true;
-    settle(&mut window);
-    let form = &mut window.app_mut().app;
-    (form.hides, form.draft) = (false, "another".to_owned());
-    settle(&mut window);
-    window.app_mut().goes = Some(DRAFT);
-    settle(&mut window);
-    window.text("|");
-    settle(&mut window);
-    let draft = &window.app().app.draft;
-    assert!(draft == "another|", "keys: it left {draft:?}");
+    // It may hold the very same text.
+    for text in ["another", "one two"] {
+        let mut window = form::<D>(None);
+        window.text("one two");
+        settle(&mut window);
+        window.press(Key::Home, Modifiers::NONE);
+        window.press(Key::Right, SHIFT);
+        window.app_mut().app.hides = true;
+        settle(&mut window);
+        let form = &mut window.app_mut().app;
+        (form.hides, form.draft) = (false, text.to_owned());
+        settle(&mut window);
+        window.app_mut().goes = Some(DRAFT);
+        settle(&mut window);
+        window.text("|");
+        settle(&mut window);
+        let (draft, due) = (&window.app().app.draft, format!("{text}|"));
+        assert!(*draft == due, "keys: it left {draft:?}, not {due:?}");
+    }
 }
 
 /// What is typed is painted inside the field, with the caret after it.

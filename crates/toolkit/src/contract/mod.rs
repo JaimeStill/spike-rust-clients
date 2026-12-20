@@ -517,10 +517,16 @@ fn place<A: App>(window: &impl Driver<A>) -> Option<usize> {
 
 fn start_at<D: Driver<A>, A: App>(open: &Open<'_, A>, stop: usize) -> D {
     let mut window = start::<D, A>(open);
-    while place(&window) != Some(stop) {
+    let most = window.app().page().stops() + 1;
+    for _ in 0..most {
+        if place(&window) == Some(stop) {
+            break;
+        }
         window.tab(true);
         window.frame();
     }
+    let at = place(&window);
+    assert!(at == Some(stop), "Tab: never comes to stop {stop}");
     settle(&mut window);
     window
 }

@@ -7,7 +7,7 @@ use mikoshi_state::focus::{InDialog, InHeader, InPane, InView};
 use mikoshi_state::location::Location;
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::router::{Key, Modifiers};
-use native_toolkit::{Point, Rect, Wheel};
+use native_toolkit::{App as _, Point, Rect, Wheel};
 
 on_each_backend!(
     a_context_is_made_by_keys_and_by_clicks,
@@ -58,6 +58,19 @@ fn press<D: Driver<Client>>(window: &mut D, key: Key) {
     window.rest();
 }
 
+/// Presses Tab until the focus is on a control.
+fn tab_to<D: Driver<Client>>(window: &mut D, id: &Id) {
+    let most = window.app().page().stops();
+    for _ in 0..=most {
+        if window.app().focus() == Some(id) {
+            return;
+        }
+        window.tab(false);
+        window.frame();
+    }
+    panic!("Tab never comes to {id:?}");
+}
+
 fn says<D: Driver<Client>>(window: &D, words: &str) -> bool {
     let mut marks = window.app().marks().iter();
     marks.any(|mark| matches!(mark, Mark::Text(text) if text.text.contains(words)))
@@ -67,10 +80,7 @@ fn a_context_is_made_by_keys_and_by_clicks<D: Driver<Client>>() {
     let [by_keys, by_clicks] = [true, false].map(|is_by_keys| {
         let mut window = open::<D>((1280.0, 720.0), Open::Nothing);
         if is_by_keys {
-            while window.app().focus() != Some(&CREATE) {
-                window.tab(false);
-                window.frame();
-            }
+            tab_to(&mut window, &CREATE);
             press(&mut window, Key::Enter);
         } else {
             click(&mut window, &CREATE);
@@ -191,10 +201,7 @@ fn what_comes_under_a_pointer_that_rests_is_lit<D: Driver<Client>>() {
         });
         fills.collect()
     };
-    while window.app().focus() != Some(&CREATE) {
-        window.tab(false);
-        window.frame();
-    }
+    tab_to(&mut window, &CREATE);
     window.key(Key::Enter, Modifiers::NONE, true);
     window.frame();
     window.rest();
@@ -204,10 +211,7 @@ fn what_comes_under_a_pointer_that_rests_is_lit<D: Driver<Client>>() {
 
 fn what_cant_be_done_says_why_until_something_can<D: Driver<Client>>() {
     let mut window = open::<D>((390.0, 720.0), Open::Nothing);
-    while window.app().focus() != Some(&Id::Header(InHeader::Contexts)) {
-        window.tab(false);
-        window.frame();
-    }
+    tab_to(&mut window, &Id::Header(InHeader::Contexts));
     let alert = Id::Region(Region::Refusal);
     assert!(place(&window, &alert).is_none());
     // Uploads come later, and no button for them shows here.
@@ -342,10 +346,7 @@ fn tab_passes_by_headings_and_what_has_no_room<D: Driver<Client>>() {
 fn the_notices_leave_the_focus_where_it_was<D: Driver<Client>>() {
     let mut window = open::<D>((1280.0, 720.0), Open::Nothing);
     let whole = Id::Region(Region::Conversation);
-    while window.app().focus() != Some(&whole) {
-        window.tab(false);
-        window.frame();
-    }
+    tab_to(&mut window, &whole);
     let notices = Id::Region(Region::Notices);
     for is_open in [true, false] {
         press(&mut window, Key::Char('n'));

@@ -171,6 +171,27 @@ where
             "cover: a tool can do something with {id:?}, which is covered"
         );
     }
+    // What is in a list may be no control, such as a text.
+    let beneath: Vec<NodeId> = window.told(|heard| {
+        let nodes = heard.nodes.iter();
+        let mut modal = nodes.filter(|(_, node)| node.role() == Access::Dialog && node.is_modal());
+        let over = modal.next().map(|(id, _)| within(heard, *id));
+        let all = within(heard, ROOT).into_iter();
+        over.map_or(Vec::new(), |over| {
+            all.filter(|id| *id != ROOT && !over.contains(id)).collect()
+        })
+    });
+    window.rest();
+    let before = window.screen();
+    for node in &beneath {
+        window.ask(Action::ScrollIntoView, *node);
+    }
+    window.frame();
+    window.rest();
+    assert!(
+        window.screen() == before,
+        "cover: a tool can scroll what is covered"
+    );
     for at in places {
         through::<D, A>(&mut window, at);
     }
