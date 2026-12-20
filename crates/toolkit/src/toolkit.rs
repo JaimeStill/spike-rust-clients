@@ -491,7 +491,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         if last.is_none() {
             self.first = on.cloned();
         } else if self.first.as_ref() != on {
-            // The click before has put something else here, for which this one wasn't meant.
+            // The click before has put something else here, for which this one wasn't meant. The next one is: by
+            // then a person has seen what it is, as where each click takes away the row it's on.
+            self.first = on.cloned();
             return None;
         }
         let (id, part) = hit?;
@@ -586,7 +588,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         if is_new {
             self.told.clear();
         }
-        let mut open = vec![(ROOT, Node::new(Access::Window), Vec::new())];
+        // A tool's library ends the program over a node in two places, and names may come from a service.
+        let mut seen = HashSet::from([ROOT]);
+        let mut open = vec![(ROOT, Node::new(Access::Window), Vec::new(), true)];
         let mut there = HashSet::new();
         let mut add = |id, node| {
             there.insert(id);
@@ -597,15 +601,19 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         };
         let mut focus = None;
         for told in page.told() {
-            let Some((_, _, around)) = open.last_mut() else {
+            let Some((_, _, around, _)) = open.last_mut() else {
                 break;
             };
             match told {
                 Told::Open(id, control) => {
-                    around.push(node_id(id));
+                    let is_first = seen.insert(node_id(id));
+                    if is_first {
+                        around.push(node_id(id));
+                    }
                     let node = node_of(&self.drawn, id, control);
-                    open.push((node_id(id), node, Vec::new()));
+                    open.push((node_id(id), node, Vec::new(), is_first));
                 }
+                Told::One(id, _) if !seen.insert(node_id(id)) => {}
                 Told::One(id, control) => {
                     around.push(node_id(id));
                     let mut node = node_of(&self.drawn, id, control);
@@ -632,17 +640,25 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 }
                 Told::Close => {
                     if open.len() > 1
-                        && let Some((id, mut node, children)) = open.pop()
+                        && let Some((id, mut node, children, is_first)) = open.pop()
                     {
-                        node.set_children(children);
-                        add(id, node);
+                        if is_first {
+                            node.set_children(children);
+                            add(id, node);
+                        } else if let Some((_, _, around, _)) = open.last_mut() {
+                            around.extend(children);
+                        }
                     }
                 }
             }
         }
-        while let Some((id, mut node, children)) = open.pop() {
-            node.set_children(children);
-            add(id, node);
+        while let Some((id, mut node, children, is_first)) = open.pop() {
+            if is_first {
+                node.set_children(children);
+                add(id, node);
+            } else if let Some((_, _, around, _)) = open.last_mut() {
+                around.extend(children);
+            }
         }
         // What is gone is told anew if it comes back, since a tool has forgotten it.
         self.told.retain(|id, _| there.contains(id));

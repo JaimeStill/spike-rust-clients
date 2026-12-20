@@ -171,6 +171,20 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
 - In the narrow header, Tab goes down to Search and back up.
 - An empty session says nothing, and the Help and Delete dialogs have no text.
 
+**And from the second review of the toolkit,** the same day:
+
+- Modal is a property that a page sets, and not what `Access::Dialog` alone means: confirming a delete is an alert
+  dialog, and menus cover too.
+- Once a message is sent, the focus returns to the message field. The state decides that. A click on Send now leaves it
+  on Send, and what is typed next is lost.
+- A pointer that moves while a key is held lets the key's letter through (`spent` in `toolkit.rs`). Clear it on key and
+  button events alone.
+- The state refuses repeated keys where it reads a list, and `access.rs` survives them in a list's rows. Controls
+  outside lists already do.
+- An accessibility tool's own actions on a covered field go straight to egui (`bridge.rs`), and no test sets a text so.
+- One frame on an efficiency core is split into page, show, tell, and egui, before and after the screen is rewritten.
+- `scripts/` gets a task that makes a copy for breaking code, with the build cache cloned, for every reviewer.
+
 **Keeping state current without reading too much** (Jaime, 2026-12-20). `mikoshi-state/src/state/fresh.rs` decides it for
 the whole client: an event is a hint, what it concerns is read again if it shows, and bursts become one read. The slice
 with the item lists measures what is left, on a busy service, and mends what pays:
