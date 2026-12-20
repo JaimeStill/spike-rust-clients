@@ -2,17 +2,19 @@
 
 **Milestone:** M2, the core without a UI ([milestones](milestones.md)), with the foundation's proof beside it.
 
-**Next action:** two tracks, in separate worktrees.
+**Next action:** the toolkit trial (`ui-engineer`): [the toolkit layer](toolkit-layer.md), on `m2-toolkit`, not merged.
+[0002](decisions/0002-foundation.md) is reopened, and this trial decides it. Then its checks 3 to 6.
 
-1. **The core** (`core-engineer`): the network layer, contexts, items, search, and the commands are done. Next are
-   chat, tool rules, and events, on `m2-live`. Then uploads, item content, and stored preferences.
-2. **The toolkit trial** (`ui-engineer`): [the toolkit layer](toolkit-layer.md), on `m2-toolkit`, which starts from
-   the proof's unmerged branch. [0002](decisions/0002-foundation.md) is reopened, and this trial decides it. Then
-   its checks 3 to 6.
+**The core is done:** the network layer, contexts, items, search, commands, chat, tool rules, events, uploads, content,
+and settings. Real model answers and real uploads are untested, since both may cost money.
 
 **Gate:** M3 doesn't start until 0002 is settled again and its checks 1 to 4 pass.
 
 **Then build the full Mikoshi client,** M3 and M4. It is the evidence for the foundation.
+
+**Before `mikoshi-app` first opens a disk,** in M3's first slice: let `App` take its client from `Disk`, so that no
+mistake in the shell can send unfinished uploads to another service. The notes also need to say whose key they belong
+to, by an id that isn't secret, once keys are stored (A4).
 
 **Blockers:** none.
 

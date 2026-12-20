@@ -4,6 +4,9 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- The core is complete. The resume fault was real: a half-written note was read as a whole one, and a write that
+  outlived its client held no lock, so a file could be sent twice. The test had failed 393 of 1,500 runs under load,
+  and fails none of 1,000 now. CI had shown it by chance.
 - Uploads, item content, stages, and stored settings are built, the last slice of the core. Its review found that an
   unfinished upload went to whichever service the next run talked to: a person's file could have reached a service
   they never picked for it. Found by reading; 390 tests had passed.

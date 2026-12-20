@@ -73,7 +73,8 @@ impl std::fmt::Debug for Wake {
 impl App {
     /// Opens the client, and starts its first reads on `runtime`, which the composition root makes. `wake` is
     /// called on another thread, or on this one within [`settle`](Self::settle), when something is there for
-    /// `settle` to take. It must not block or panic.
+    /// `settle` to take. It must not block or panic. Each wake must be answered by `settle`, whether the window
+    /// is drawn or not: an upload waits there until it is noted on disk.
     pub fn new(
         client: &Client,
         runtime: Arc<Runtime>,

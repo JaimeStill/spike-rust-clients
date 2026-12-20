@@ -31,7 +31,7 @@
 //! let wake = move || context.request_repaint();
 //! let mut app = App::new(&client, runtime, Start::default(), Options::default(), wake);
 //!
-//! // Each frame:
+//! // Each frame, and each wake, drawn or not, so that uploads go on while the window is hidden:
 //! for report in app.settle() { announce(report.to_string()); }
 //! for news in app.take_news() { announce(news); }
 //! app.focus_is(page.focus());

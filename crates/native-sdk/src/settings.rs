@@ -1,4 +1,4 @@
-//! SettingsFile in a file that several windows, and several versions of a program, share.
+//! Settings in a file that several windows, and several versions of a program, share.
 //!
 //! The file is one JSON object. A change names its fields alone, and is made on the file as it is then, under a
 //! lock, so two windows that change different things both keep theirs, and a field that only a newer version
