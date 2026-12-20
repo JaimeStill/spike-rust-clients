@@ -136,6 +136,7 @@ pub(crate) async fn within<T>(
         .unwrap_or(Err(Error::Timeout))
 }
 
-pub(crate) async fn pause(length: Duration) {
+/// Waits for `length`, such as before sending something again. It panics outside a [`Runtime`].
+pub async fn pause(length: Duration) {
     tokio::time::sleep(length).await;
 }

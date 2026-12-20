@@ -19,7 +19,7 @@ const OTHER: &str = "01a28f0b-4c9b-7a07-a0f3-a64b98984d88";
 
 #[test]
 fn a_search_is_sent_with_its_conditions_and_size() {
-    let service = Service::new([(200, answer(&[], r#"{"ran":true}"#))]);
+    let service = Service::answering([(200, answer(&[], r#"{"ran":true}"#))]);
     let params = [
         ("created_at[ge]", "2026-01-01T00:00:00Z"),
         ("route[in]", "audio,video"),
@@ -53,7 +53,7 @@ fn a_hit_is_one_match_for_each_item_it_occurs_in() {
         ),
         hit("second", &[occurrence(OTHER, "output")]),
     ];
-    let service = Service::new([(200, answer(&hits, r#"{"ran":true}"#))]);
+    let service = Service::answering([(200, answer(&hits, r#"{"ran":true}"#))]);
     let search = search("text", &[]);
     let answer = service
         .wait(Searches::new(service.client()).run(&search))
@@ -99,7 +99,7 @@ fn a_search_by_words_alone_says_why() {
         ),
         (r#"{"ran":false}"#, String::new().into(), "doesn't know"),
     ] {
-        let service = Service::new([(200, answer(&[], sent))]);
+        let service = Service::answering([(200, answer(&[], sent))]);
         let answer = service.wait(Searches::new(service.client()).run(&search("a", &[])));
         assert!(reason.to_string().contains(phrase), "{reason}");
         assert_eq!(answer.unwrap().semantic, Semantic::LexicalOnly(reason));
@@ -124,7 +124,7 @@ fn a_refusal_names_conditions_in_the_order_they_were_given() {
         (4, vec![0]),
     ] {
         let detail = format!("invalid search request: filter[{named}]: no");
-        let service = Service::new([problem(400, &detail, "")]);
+        let service = Service::answering([problem(400, &detail, "")]);
         let refused = service.wait(Searches::new(service.client()).run(&search("a", &params)));
         assert_eq!(
             refused,
@@ -139,7 +139,7 @@ fn a_refusal_names_conditions_in_the_order_they_were_given() {
         (400, "bad size"),
         (404, "filter[0]"),
     ] {
-        let service = Service::new([problem(status, detail, "")]);
+        let service = Service::answering([problem(status, detail, "")]);
         let refused = service.wait(Searches::new(service.client()).run(&search("a", &params)));
         assert!(
             matches!(refused, Err(Error::Service(ServiceError::Refused(_)))),
@@ -247,7 +247,7 @@ fn parameters_that_are_no_search_are_refused() {
 fn a_hit_that_breaks_a_promise_costs_its_own_row() {
     let whole = hit("whole", &[occurrence(PDF, "output")]);
     let broken = whole.replace(r#""score":0.0163,"#, "");
-    let service = Service::new([(200, answer(&[broken, whole], r#"{"ran":true}"#))]);
+    let service = Service::answering([(200, answer(&[broken, whole], r#"{"ran":true}"#))]);
     let answer = service.wait(Searches::new(service.client()).run(&search("a", &[])));
     let answer = answer.unwrap();
     let digest = DIGEST.parse().unwrap();
@@ -263,7 +263,7 @@ fn a_hit_that_breaks_a_promise_costs_its_own_row() {
 
 #[test]
 fn an_unknown_context_is_the_services_own_refusal() {
-    let service = Service::new([problem(404, "the context does not exist", "")]);
+    let service = Service::answering([problem(404, "the context does not exist", "")]);
     let mut search = search("a", &[]);
     search.context = SHARE.parse().unwrap();
     let refused = service

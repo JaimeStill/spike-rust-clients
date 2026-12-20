@@ -11,7 +11,7 @@ use support::{Service, json, problem, runtime};
 
 #[test]
 fn reads_each_page_after_the_cursor_before_it() {
-    let service = Service::new(&[
+    let service = Service::scripted(&[
         |stream| {
             json(
                 stream,
@@ -36,17 +36,17 @@ fn reads_each_page_after_the_cursor_before_it() {
         );
         assert_eq!(pages.next().await, Ok(None));
     });
-    assert_eq!(service.received().line, "GET /api/contexts?size=2 HTTP/1.1");
+    assert_eq!(service.received().line, "GET /api/contexts?size=2");
     assert_eq!(
         service.received().line,
-        "GET /api/contexts?size=2&cursor=a%20b HTTP/1.1"
+        "GET /api/contexts?size=2&cursor=a%20b"
     );
     assert!(service.is_quiet());
 }
 
 #[test]
 fn a_page_that_failed_is_the_next_one_read() {
-    let service = Service::new(&[
+    let service = Service::scripted(&[
         |stream| json(stream, r#"{"items":[1],"size":1,"more":true,"next":"c"}"#),
         |stream| problem(stream, "503 Service Unavailable", "{}"),
         |stream| json(stream, r#"{"items":[2],"size":1,"more":false}"#),
@@ -63,7 +63,7 @@ fn a_page_that_failed_is_the_next_one_read() {
 
 #[test]
 fn a_list_that_cannot_go_on_is_an_error_and_not_its_end() {
-    let service = Service::new(&[
+    let service = Service::scripted(&[
         |stream| json(stream, r#"{"items":[1],"size":1,"more":true,"next":"c"}"#),
         |stream| json(stream, r#"{"items":[1],"size":1,"more":true,"next":"c"}"#),
         |stream| json(stream, r#"{"items":[1],"size":1,"more":true}"#),
@@ -82,8 +82,9 @@ fn a_list_that_cannot_go_on_is_an_error_and_not_its_end() {
 
 #[test]
 fn one_page_is_read_by_plain_data_and_names_the_one_after_it() {
-    let service =
-        Service::new(&[|stream| json(stream, r#"{"items":[1],"size":1,"more":true,"next":"c"}"#)]);
+    let service = Service::scripted(&[|stream| {
+        json(stream, r#"{"items":[1],"size":1,"more":true,"next":"c"}"#)
+    }]);
     let (runtime, client) = (runtime(), service.client());
     let size = NonZeroU16::new(50);
     let read = |request: &PageRequest| -> Page<u32> {
@@ -113,9 +114,6 @@ fn one_page_is_read_by_plain_data_and_names_the_one_after_it() {
         At::After("c".into())
     );
     for sent in ["&size=50", "&cursor=c&size=50", "&page=3"] {
-        assert_eq!(
-            service.received().line,
-            format!("GET /api/x?text=a{sent} HTTP/1.1")
-        );
+        assert_eq!(service.received().line, format!("GET /api/x?text=a{sent}"));
     }
 }

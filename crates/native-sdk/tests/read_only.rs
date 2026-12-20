@@ -29,8 +29,8 @@ fn every_write_is_refused_with_no_connection_made() {
 
 #[test]
 fn reads_are_sent() {
-    let service = Service::new(&[|stream| json(stream, "null")]);
+    let service = Service::scripted(&[|stream| json(stream, "null")]);
     let client = Client::new(&service.url(), Access::ReadOnly, Options::default()).unwrap();
     assert_eq!(runtime().block_on(client.get::<()>(&["x"], &[])), Ok(()));
-    assert_eq!(service.received().line, "GET /api/x HTTP/1.1");
+    assert_eq!(service.received().line, "GET /api/x");
 }

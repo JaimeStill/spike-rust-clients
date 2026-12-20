@@ -34,7 +34,7 @@ fn analysis(origin: &str) -> String {
 #[test]
 fn an_item_is_read_with_its_metadata_and_placements() {
     let recording = item(PDF, "Café.ogg").replace(r#""duration":null"#, r#""duration":12.5"#);
-    let service = Service::new([(200, recording)]);
+    let service = Service::answering([(200, recording)]);
     let found = service
         .wait(Items::new(service.client()).find(pdf()))
         .unwrap();
@@ -61,7 +61,7 @@ fn an_item_is_read_with_its_metadata_and_placements() {
 
 #[test]
 fn the_three_lists_are_read_by_page() {
-    let service = Service::new([(200, page(&[item(PDF, "a.pdf")]))]);
+    let service = Service::answering([(200, page(&[item(PDF, "a.pdf")]))]);
     let items = Items::new(service.client());
     let first = PageRequest::default();
     let digest: Sha256 = DIGEST.parse().unwrap();
@@ -85,7 +85,7 @@ fn words_a_newer_service_uses_are_kept_and_the_list_still_shows() {
         .replace(r#""type":"file""#, r#""type":"mail","thread":7"#)
         .replace(r#""ingest":"completed""#, r#""ingest":"paused""#);
     let none = item(PDF, "b").replace(r#","ingest":"completed""#, "");
-    let service = Service::new([(200, page(&[newer, none, item(PDF, "c")]))]);
+    let service = Service::answering([(200, page(&[newer, none, item(PDF, "c")]))]);
     let read = service.wait(Items::new(service.client()).all(&PageRequest::default()));
     let read: Vec<Item> = read
         .unwrap()
@@ -110,7 +110,7 @@ fn an_item_that_breaks_a_promise_costs_its_own_row_and_fails_its_own_read() {
         (r#""name":"a","#, ""),
     ] {
         let broken = item(PDF, "a").replace(right, wrong);
-        let service = Service::new([
+        let service = Service::answering([
             (200, broken.clone()),
             (200, page(&[broken, item(PDF, "b")])),
         ]);
@@ -134,7 +134,7 @@ fn an_analysis_says_how_it_was_made() {
     let approval = format!(
         r#"{bound},"approval":{{"decision_id":"{PDF}","decided_at":"2026-12-19T16:03:28Z"}},"subagent_session_id":"{SHARE}","continues":"{PDF}""#
     );
-    let service = Service::new([
+    let service = Service::answering([
         (
             200,
             analysis(r#""turn_seq":2,"system_prompt":"s","messages":["why?"]"#),
@@ -199,7 +199,7 @@ fn an_analysis_says_how_it_was_made() {
 #[test]
 fn an_origin_that_cannot_be_read_leaves_its_item_readable() {
     let known = analysis(r#""turn_seq":2"#);
-    let service = Service::new([
+    let service = Service::answering([
         (
             200,
             known.replace(r#""model":"m""#, r#""model":{"name":"m"}"#),
@@ -221,7 +221,7 @@ fn an_origin_that_cannot_be_read_leaves_its_item_readable() {
 #[test]
 fn a_placement_is_asked_for_made_and_undone() {
     let query = "a query context's contents are what its filter selects";
-    let service = Service::new([
+    let service = Service::answering([
         (204, String::new()),
         problem(404, "the item is not placed in the context", ""),
         problem(503, "", ""),
@@ -254,7 +254,7 @@ fn an_item_is_deleted_and_an_ingest_retried() {
     let retried =
         format!(r#"{{"sha256":"{DIGEST}","profile":"standard@v1","state":"pending","retries":1}}"#);
     let refusal = "only a failed, cancelled, or incomplete ingest is retried";
-    let service = Service::new([
+    let service = Service::answering([
         (204, String::new()),
         (202, retried),
         problem(409, refusal, r#","state":"running""#),
@@ -289,7 +289,7 @@ fn an_item_is_deleted_and_an_ingest_retried() {
 
 #[test]
 fn a_read_only_client_sends_no_command() {
-    let service = Service::new([(204, "")]);
+    let service = Service::answering([(204, "")]);
     let items = Items::new(service.client_with(Access::ReadOnly, Options::default()));
     let read_only = Err(Error::Service(ServiceError::ReadOnly));
     let share = context_id(SHARE);
@@ -304,7 +304,7 @@ fn a_read_only_client_sends_no_command() {
 fn an_item_listed_from_below_says_where_it_is() {
     let path = |contexts: &[String]| (200, format!("[{}]", contexts.join(",")));
     let (share, tour) = (context(SHARE, ROOT, "share"), context(TOUR, SHARE, "tour"));
-    let service = Service::new([
+    let service = Service::answering([
         (200, item(PDF, "a")),
         path(&[root(), share.clone()]),
         path(&[root(), share, tour]),
