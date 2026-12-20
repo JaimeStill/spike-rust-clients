@@ -10,6 +10,7 @@ use mikoshi_domain::chat::thread::Thread;
 use mikoshi_domain::chat::turn::{Author, Part};
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::id::SubagentId;
+use mikoshi_fixture::chat::{numbered, queued};
 use support::chat::{agent, answer, before, committed, opened, parse, text, told, took, words};
 
 /// The rules: after a cut at any point, however much further the service came without telling, and whether or
@@ -211,4 +212,13 @@ fn a_sub_agent_that_ends_is_told_of_in_the_turn_after_the_one_under_way() {
         lane(&thread).turns().last(),
         Some(Ok(turn)) if matches!(turn.parts[..], [Ok(Part::Reported(_))])
     ));
+}
+
+#[test]
+fn a_message_told_to_wait_after_the_answer_took_it_shows_once() {
+    let mut thread = opened(&before());
+    thread.take(took(None, 9, "late"));
+    let waits = queued(&numbered(9), "late");
+    thread.wait(parse(&waits), None);
+    assert_eq!(words(&thread)["late"], 1);
 }

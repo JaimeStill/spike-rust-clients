@@ -29,6 +29,7 @@ pub struct Thread {
     queued: Vec<Entry<Waiting, MessageId>>,
     pending: Vec<Entry<Pending, String>>,
     returned: Vec<Waiting>,
+    taken: Vec<MessageId>,
     redirected: Option<SubagentId>,
     edition: u64,
 }
@@ -220,6 +221,7 @@ impl Thread {
             queued: Vec::new(),
             pending: Vec::new(),
             returned: Vec::new(),
+            taken: Vec::new(),
             redirected: None,
             edition: 0,
         }
@@ -356,10 +358,12 @@ impl Thread {
         }
     }
 
-    /// Puts a message that was sent, and has to wait, at the end of the queue.
+    /// Puts a message that was sent, and has to wait, at the end of the queue. The answer under way can have
+    /// taken it before its sender is told that it waits, and then it doesn't any more.
     pub fn wait(&mut self, message: Queued, to: Option<SubagentId>) {
         let is_known = |it: &Waiting| it.message.id == message.id;
-        if !self.queued.iter().flatten().any(is_known) {
+        let is_taken = self.taken.contains(&message.id);
+        if !is_taken && !self.queued.iter().flatten().any(is_known) {
             self.queued.push(Ok(Waiting { message, to }));
         }
     }
@@ -464,6 +468,7 @@ impl Thread {
     }
 
     fn take_message(&mut self, agent: Option<SubagentId>, id: MessageId, text: String) {
+        self.taken.push(id);
         let is_it = |it: &Waiting| it.message.id == id;
         let place = self
             .queued
@@ -579,6 +584,7 @@ impl Thread {
             worker.asks.clear();
         }
         self.redirected = None;
+        self.taken.clear();
         self.returned.extend(taken.iter().cloned());
         self.queued.splice(0..0, taken.into_iter().map(Ok));
         if let Ending::Asks(calls) = ending {
