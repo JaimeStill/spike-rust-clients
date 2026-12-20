@@ -11,9 +11,9 @@ Evidence for the checks of [0002](decisions/0002-foundation.md). Checks 5 and 6 
 | 3. A whole screen: Tab's order, and a press and a click send the same command, once | Passes, on both backends ([how](toolkit-trial.md#check-3-a-whole-screen)) |
 | 4. egui's newest development commit, with at most a tenth of the lines that name egui changed | Passes: 0 of 63, 19 commits after 0.38.0 ([more](toolkit-trial.md#check-4-eguis-newest-development-commit)) |
 
-**A trigger of 0002 is met all the same:** it reopens the choice at more than five workarounds for faults in
-egui, and the builder counted eight
-([below](#workarounds-for-egui)). The independent check counts five.
+**The trigger of 0002 for workarounds isn't met:** it reopens the choice at more than five faults in egui that we work
+around, and there are four ([below](#workarounds-for-egui)). Before the toolkit layer the builder counted eight, and the
+independent check five.
 
 ## The independent check
 
@@ -154,18 +154,32 @@ end, so a wrong estimate moves only the scroll bar. `tests/layout.rs` tests each
 
 ## Workarounds for egui
 
-| # | Fault | What we do | What it costs a person |
-|---|---|---|---|
-| 1 | Copies what isn't highlighted, and nothing after a plain click | Our own selection | Nothing known by mouse. By touch, there is none yet |
-| 2 | `ScrollArea` springs back when content grows past last frame's end | Our own wheel, drag, and bar | A flick by finger doesn't glide |
-| 3 | eframe doesn't say when an accessibility tool asks for the tree anew | Our own window wrapper | Nothing |
-| 4 | Only drawn widgets are in the tree, and the focused link is in it twice | Nodes added through a plugin | A link out of view has its block's place until seen |
-| 5 | Only drawn widgets take Tab | Every link asks for it each frame | Nothing |
-| 6 | A click on a link loses its focus on release | Focus asked for again while pressed | Nothing |
-| 7 | Laid out text goes stale silently when the glyph texture is emptied | A sample text tells | Nothing |
-| 8 | A held key presses a button again and again | Repeats are dropped | Nothing |
+As the code is since the toolkit layer, which replaced what an earlier table here described. Only faults in egui or
+eframe count: they do what their own interface says they don't, or keep back what a program needs. All are in
+`crates/toolkit-egui/src/`.
 
-Numbers 1, 2, and 8 stand for parts of egui that we replace whole. Telling the tree in parts of 32 blocks is for
+| # | Fault | Where | What we do |
+|---|---|---|---|
+| 1 | A held key comes to the program without the word that it repeats, which winit gave | `bridge.rs`, `down` and `last`, and where `take` sets them | Remember which keys are down |
+| 2 | Text that was laid out before the texture of letters was emptied is drawn wrong, and nothing says so | `bridge.rs`, `sample` and `start_frame` | Ask for one short text each frame, and see whether it's a new one |
+| 3 | eframe doesn't tell its app that an accessibility tool asks for the tree anew, and AccessKit panics on what is sent then | `window.rs`, all of `Loop` | Wrap its event loop |
+| 4 | A field puts its caret where a press is before it takes the letters that came earlier in the same frame | `bridge.rs`, `later`, and `input_hook` | Keep the press for the next frame |
+
+**Four, where 0002 reopens at more than five.** The builder once counted eight, of the code before the toolkit. Of
+those, three are in the table as 1, 2, and 3. The others were egui's own selection, scrolling, Tab, and tree, and the
+focus of a clicked link. They are parts that the toolkit owns by choice now, and nothing in it works around egui's.
+
+These don't count:
+
+- **The theme guessed from an opaque fill** (`frame.rs`, `fill`), which the reviewer calls borderline. egui has
+  `set_theme`, and it works. The fault is ours: the toolkit's interface never says whether the window is dark, so this
+  backend has to guess. It costs one more thing in `Backend` to mend, which 0002 asks a line for.
+- **A field that something covers, told not to act and not to scroll** (`frame.rs`, `edit`). egui offers both
+  settings, and can't know what our dialogs cover.
+- **A field of one line put in the middle of its place** (`frame.rs`, `edit`). The toolkit asks for a higher line than
+  a field of egui takes, which is a difference and not a fault.
+
+Telling the tree in parts of 32 blocks is for
 AccessKit's Linux adapter, which compares siblings in quadratic time, and not for egui.
 
 ## Commands (N7)

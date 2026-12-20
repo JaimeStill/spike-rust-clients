@@ -88,7 +88,8 @@ Both are built, on egui ([evidence](toolkit-trial.md)), and an independent revie
 
 - **The size condition failed:** 2,276 lines, where the limit was 2,000. Without comments and blank lines it is 1,742;
   the limit didn't say which it meant, so it counts as failed. The contract adds 635 and the router 328. The layer is
-  kept all the same: the tree took 170 lines, and little in the toolkit has one user only.
+  kept all the same, since the tree took 170 lines. This note also said that little in the toolkit has one user only,
+  which was wrong ([the list](#parts-with-one-user)).
 - **Where the layer stops,** since focus, events, hit-testing, and scrolling are already ours: no widget tree, no
   layout engine beyond help with rectangles, no styling system. A text editor of our own only if phones force it.
 - **Four rules of the contract passed while broken,** and text was outside it. They are mended before step 3.
@@ -98,3 +99,63 @@ Both are built, on egui ([evidence](toolkit-trial.md)), and an independent revie
   `bakeoff/own`, so what stays unproved is the two together.
 - **Before the first dialog: one owner for the pointer.** Three places now decide what a press lands on, and links take
   their own clicks, past the check for what covers them. That breaks N7.
+
+## Parts with one user
+
+Counted on 2026-12-20, in `crates/components` and `crates/demo`, tests apart. 0002 lets a part stay with one user when it
+is listed here with a date. What isn't listed has two or more.
+
+| Part | Its one user | The second that is expected |
+|---|---|---|
+| `List::tell` with `Groups`: groups that differ, and rows that hold text and links | Transcript | Anything long that is read, such as an item's content. The code under it has two: a list of controls goes through the same one |
+| `Backend`'s and `Laid`'s `longest_word` | Transcript, for a table's columns | Tables of items |
+| `Ui::place_drag` and `Ui::drags` | Transcript, for its selection | Scroll bars, and the edge between two panes |
+| `Page::detour` | Transcript, from a link to the next | None known |
+| `List::scroll_by`, `scroll_lines`, `scroll_pages`, `scroll_to`, `is_at_end` | Transcript | A dialog that is read and scrolled by keys |
+| `List::set_around` | Transcript, for the space between messages | None known |
+| `Backend::copy` and `Backend::point` | Transcript | A button that copies, and any link |
+| `Ui::place_key` | Tree, for the mark that opens a row | None known. A second tree would use it through the same component |
+| `Ui::place_option` | Choice | Tabs |
+| `Page::cover` and `Page::scrolls` | The whole screen | Every screen that has a dialog |
+
+**Not moved: telling a list's rows to an accessibility tool** (`access.rs`). The review took the transcript for its
+only user. `List::tell_controls` calls the same code for every list of controls, the tree among them, as one group
+with parts of 32 rows. To move it, the transcript would need to see eight things that only the toolkit sees now: what was
+told of each row, the rows in view, the list's width, its place on the screen, the number of the drawing, the first row
+that changed, whether a tool listens, and a way to hand over nodes. The tree would need its own copy of what keeps the cost
+of 5,000 rows down. That is a wider interface for about 150 lines moved, and those lines twice.
+
+## One table for a screen
+
+A proposal for the start of M3. Some 60 screens will copy whatever the first does, and the demonstration's screen does it
+badly: `page` says in which order its parts come, and `show` says again where they are. Nothing but the contract's tests
+keeps the two alike.
+
+**A screen gives a list of its parts, once, and both read it.** Each part has a name, says what it holds, and says where it
+goes. It is plain data that is made anew each frame, as the page is:
+
+```rust
+fn parts(&self, window: Window) -> Vec<Part<Region>> {
+    vec![
+        Part::row(Region::Header, Edge::Top),
+        Part::list(Region::Contexts, Edge::Left(PANE)).when(window.is_wide),
+        Part::list(Region::Conversation, Edge::Rest),
+        Part::row(Region::Composer, Edge::Bottom),
+        Part::over(Region::Dialog, Over::Middle(DIALOG)).when(self.state.dialog().is_some()),
+    ]
+}
+```
+
+- **The order of the table is the order of Tab and of the tree.** Where a part stands is an edge it is cut from, so a
+  composer at the bottom can come after the conversation in both. A part that lies over the others covers those before
+  it, and nobody says that a second time.
+- **What a part holds comes from the state**, as now: `State::stops` names the controls of a region in order, and
+  `State::control` says what each is. A part lists no controls itself, but for text that only the screen has.
+- **Four ways to fill a part, and no more:** a row of controls that wraps, a column, a list that scrolls, and one that a
+  function draws. The last is the way out for what doesn't fit, such as the transcript.
+- **One function walks the table twice**, to declare the page and to cut the window. It is no widget tree: parts don't
+  nest, nothing is measured and then arranged again, and nothing is kept between frames.
+- **It lives in the components, not in the toolkit**, until two screens use it.
+- **The test of it:** the demonstration's screen gets shorter, its order in the narrow header is right without a
+  special case, and the second screen of M3 needs no fifth way. If it needs one, this is wrong, and the two functions
+  stay apart with the contract between them.
