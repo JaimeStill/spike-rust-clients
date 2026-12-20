@@ -280,16 +280,23 @@ fn a_connection_is_kept_for_the_next_request() {
 
 #[test]
 fn a_write_is_not_sent_again_when_a_kept_connection_dies() {
-    let service = Service::new(&[|stream| {
-        json_and_stay(stream, "1");
-        read(stream);
-    }]);
-    let (runtime, client) = (runtime(), service.client());
-    // A write that missed the kept connection is answered, and so is one that was sent again.
+    let runtime = runtime();
+    // A write can miss the kept connection, and is then answered on one of its own. Each attempt has
+    // a service and a client of its own, so that a miss leaves nothing behind for the next.
     eventually(|| {
-        let read = runtime.block_on(client.get::<u32>(&["x"], &[]));
+        let service = Service::dying_on_reuse("1");
+        let client = service.client();
+        assert_eq!(runtime.block_on(client.get::<u32>(&["x"], &[])), Ok(1));
         let posted = runtime.block_on(client.post::<u32>(&["x"], "a"));
-        read == Ok(1) && matches!(posted, Err(Error::Network(_)))
+        let arrived: Vec<String> = service.arrived().into_iter().map(|it| it.line).collect();
+        assert_eq!(arrived, ["GET /api/x HTTP/1.1", "POST /api/x HTTP/1.1"]);
+        match posted {
+            Err(Error::Network(_)) => true,
+            missed => {
+                assert_eq!(missed, Ok(1));
+                false
+            }
+        }
     });
 }
 

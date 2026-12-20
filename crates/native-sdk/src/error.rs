@@ -38,8 +38,9 @@ pub enum Error {
 }
 
 impl Error {
-    /// Whether the same request may succeed later with nothing changed: the network, a timeout, and
-    /// a service that is busy or failing.
+    /// Whether the same request may succeed later as it is: the network, a timeout, and a service that
+    /// is busy or failing. It doesn't say that this one did nothing. A write whose answer never came
+    /// may have happened.
     pub fn is_transient(&self) -> bool {
         match self {
             Self::Network(_) | Self::Timeout => true,

@@ -4,6 +4,18 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-19
 
+- M2, the domain layer: contexts, items, and search. The review sent it back over its shape, not its behavior:
+  one damaged entry hid its page and every page after it, and two tests could pass on wrong code. A small
+  command-line program, the second caller C12 asks for, showed which joins a view would have repeated.
+- Two faults in `capstone-mikoshi` at `ce3a365`, found by the builder and confirmed by the reviewer with reads on
+  the local stack. They are for its owner; nothing there was changed.
+  - A refused search filter is numbered after the server sorts them (go-web-sdk v0.22.0 `query.go:161`,
+    `domain/search/service.go:186`), and `web/src/domains/search.ts:168` applies the number to the order in the
+    URL. With two filters, the wrong one can be marked. Naming `field[op]` in the answer would fix it.
+  - `duration[like]` and `created_at[like]` answer 500 where contexts refuse them
+    (`domain/search/service.go:194`, against `domain/contexts/entities.go:215`).
+- The permission check stopped one command of the domain's builder: among its probes were a delete and a retry on
+  demo data, sent to see the refusals. Nothing ran. Briefs now forbid such probes.
 - Jaime proposed that keys and clicks invoke the same commands, instead of keys driving buttons. Adopted as
   candidate N7, and check 3 of the proof now tests it. It would have prevented Enter on Cancel creating a
   context, and Enter on a folder sending a draft, if the router knows where focus is.

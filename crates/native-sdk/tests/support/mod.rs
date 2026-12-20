@@ -11,7 +11,8 @@ pub mod tls;
 use std::future::{Future, poll_fn};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::Poll;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -49,6 +50,38 @@ pub struct Service {
 
 impl Service {
     pub fn new(scripts: &'static [Script]) -> Self {
+        Self::serve(move |index, stream, requests| {
+            if let Some(request) = read(stream) {
+                _ = requests.send(request);
+                scripts[index.min(scripts.len() - 1)](stream);
+                return true;
+            }
+            false
+        })
+    }
+
+    /// Answers the first request on each connection with the JSON `body`, and closes the connection
+    /// once it has read a second one.
+    pub fn dying_on_reuse(body: &'static str) -> Self {
+        Self::serve(move |_, stream, requests| {
+            let Some(first) = read(stream) else {
+                return false;
+            };
+            _ = requests.send(first);
+            json_and_stay(stream, body);
+            if let Some(second) = read(stream) {
+                _ = requests.send(second);
+            }
+            true
+        })
+    }
+
+    /// Runs `connection` on each connection, with its number and where to send the requests it reads.
+    /// It says whether it read any.
+    fn serve(
+        connection: impl Fn(usize, &mut TcpStream, &Sender<Received>) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        let connection = Arc::new(connection);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let (sender, requests) = channel();
@@ -56,12 +89,10 @@ impl Service {
         thread::spawn(move || {
             for (index, stream) in listener.incoming().enumerate() {
                 let mut stream = stream.unwrap();
-                let script = scripts[index.min(scripts.len() - 1)];
+                let connection = Arc::clone(&connection);
                 let (sender, ended) = (sender.clone(), ended.clone());
                 thread::spawn(move || {
-                    if let Some(request) = read(&mut stream) {
-                        _ = sender.send(request);
-                        script(&mut stream);
+                    if connection(index, &mut stream, &sender) {
                         _ = ended.send(());
                     }
                 });
@@ -95,6 +126,11 @@ impl Service {
     /// The next request, waiting for one that is on its way.
     pub fn received(&self) -> Received {
         self.requests.recv_timeout(SOON).unwrap()
+    }
+
+    /// Every request that has arrived and wasn't taken yet.
+    pub fn arrived(&self) -> Vec<Received> {
+        self.requests.try_iter().collect()
     }
 
     /// Whether a script is still running, such as one in [`wait_for_close`].
