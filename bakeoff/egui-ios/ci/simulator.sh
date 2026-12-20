@@ -4,10 +4,9 @@
 # macOS has no timeout(1): the workflow's step limits bound what could hang.
 # See ../README.md
 set -euo pipefail
-cd "$(dirname "$0")/.."
-
 mkdir -p "${1:?a folder for the captures}"
 out=$(cd "$1" && pwd)
+cd "$(dirname "$0")/.."
 app=target/Bakeoff.app
 bundle=dev.bakeoff.egui-ios
 typed="Hello from CI, 42"
@@ -30,6 +29,13 @@ keep() {
   xcrun simctl spawn "$udid" log show --last 10m --style compact \
     --predicate 'process == "bakeoff-egui-ios"' >"$out/system.log" 2>&1 || true
   cp ~/Library/Logs/DiagnosticReports/*bakeoff* "$out/" 2>/dev/null || true
+  echo "--- the system's log of the app, last lines"
+  tail -n 60 "$out/system.log"
+  for report in "$out"/*.ips; do
+    [[ -e $report ]] || continue
+    echo "--- $report"
+    head -c 6000 "$report"
+  done
 }
 trap keep EXIT
 xcrun simctl bootstatus "$udid" -b
