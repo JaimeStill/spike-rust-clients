@@ -2,16 +2,22 @@
 //!
 //! This module holds the state and says which part each command, change, and answer belongs to. Each feature
 //! has a module of its own, with whether its commands can be run, what they do, and what its answers change:
-//! `places`, `contexts`, `items`, and `search`. The rest is what they share: `overlay` is what is
-//! open on top and what that covers, `changes` sends a change and takes it back, and `focus` keeps the
-//! focus on something a person can use.
+//! `places`, `contexts`, `items`, `search`, `rules`, and for chat `chat`,
+//! `posts`, and `drafts`. The rest is what they share: `overlay` is
+//! what is open on top and what that covers, `changes` sends a change and takes it back, `fresh` reads again
+//! what an event made old, and `focus` keeps the focus on something a person can use.
 
 mod changes;
+mod chat;
 mod contexts;
+mod drafts;
 mod focus;
+mod fresh;
 mod items;
 mod overlay;
 mod places;
+mod posts;
+mod rules;
 mod search;
 
 use mikoshi_domain::contexts::Path;
@@ -19,6 +25,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
 
+use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Refusal, Task};
 use crate::dialog::Dialog;
 use crate::focus::{Focus, InHeader, InView};
@@ -26,11 +33,16 @@ use crate::kit::history::History;
 use crate::kit::load::Load;
 use crate::kit::notices::Notices;
 use crate::location::Location;
-use crate::request::{Answer, Report, Request, Wait};
+use crate::request::{Answer, Heard, Listen, Report, Request, Source, Trouble, Wait};
 use crate::tree::{Tree, TreeId};
 use crate::view::View;
 use changes::{Sending, Undo};
+use drafts::Draft;
+use fresh::Pin;
 use overlay::{Overlay, Pane};
+use posts::Post;
+
+pub use fresh::Live;
 
 /// How a client opens.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,16 +55,19 @@ pub struct Start {
     pub is_wide: bool,
     /// Whether the side pane shows where there is room, as it was left the last time.
     pub shows_contexts: bool,
+    /// Whether it listens to what others change. Without, what shows is as old as its last read.
+    pub is_live: bool,
 }
 
 impl Default for Start {
-    /// A wide window at the root, with the side pane, in UTC.
+    /// A wide window at the root, with the side pane, in UTC, which listens.
     fn default() -> Self {
         Self {
             location: Location::HOME,
             zone: Zone::UTC,
             is_wide: true,
             shows_contexts: true,
+            is_live: true,
         }
     }
 }
@@ -78,6 +93,14 @@ pub struct State {
     asked_in: u64,
     focus: Focus,
     asks_focus: bool,
+    chats: Vec<Chat>,
+    posts: Vec<Post>,
+    drafts: Vec<(Draft, String)>,
+    new_troubles: Vec<(ContextId, Trouble)>,
+    news: Vec<String>,
+    is_live: bool,
+    live: Live,
+    pins: Vec<Pin>,
 }
 
 impl Default for State {
@@ -112,6 +135,14 @@ impl State {
             asked_in: 0,
             focus: Focus::View(InView::Top),
             asks_focus: false,
+            chats: Vec::new(),
+            posts: Vec::new(),
+            drafts: Vec::new(),
+            new_troubles: Vec::new(),
+            news: Vec::new(),
+            is_live: start.is_live,
+            live: Live::default(),
+            pins: Vec::new(),
         };
         state.show(start.location);
         state
@@ -172,6 +203,11 @@ impl State {
     /// Everything the state waits for. Whoever runs it starts these, cancels what isn't among them any more,
     /// and hands what comes back to [`answer`](Self::answer).
     pub fn waits_for(&self) -> Vec<Wait> {
+        let reads = self.reads().into_iter().map(|request| self.wait(request));
+        self.sends().into_iter().chain(reads).collect()
+    }
+
+    fn reads(&self) -> Vec<Request> {
         let path = self.path.is_reading();
         let path = path.then_some(Request::Path(self.selected));
         let view = self.view.waits_for(self.selected);
@@ -181,18 +217,20 @@ impl State {
             read.waits_for()
                 .map(move |(parent, page)| Request::Children(tree, parent, page.clone()))
         });
-        let reads = path.into_iter().chain(view).chain(pages);
-        let reads = reads.map(|request| Wait {
-            turn: self.asked_in,
-            request,
-        });
-        self.sends().into_iter().chain(reads).collect()
+        let dialog = self.dialog().and_then(Dialog::waits_for);
+        let reads = path.into_iter().chain(view).chain(pages).chain(dialog);
+        reads.chain(self.chat_reads()).collect()
     }
 
-    /// Asks for everything that is under way anew, since an answer already on its way may be older than what
-    /// has just happened.
-    fn ask_anew(&mut self) {
-        self.asked_in = self.next_turn();
+    /// Everything the state listens to. Whoever runs it starts these, and cancels what isn't among them any
+    /// more, which is how an answer is stopped. What comes goes to [`hear`](Self::hear), in order for each.
+    pub fn listens(&self) -> Vec<Listen> {
+        let events = self.is_live && self.live != Live::Ended;
+        let events = events.then_some(Listen {
+            turn: 0,
+            source: Source::Events,
+        });
+        events.into_iter().chain(self.post_listens()).collect()
     }
 
     fn next_turn(&mut self) -> u64 {
@@ -241,12 +279,22 @@ impl State {
             Command::Begin(Task::RenameContext | Task::MoveContext | Task::DeleteContext) => {
                 self.check_begin_on_context()
             }
+            Command::Begin(Task::EditRules) => self.check_begin_rules(),
+            Command::Begin(Task::SaveAnswer(seq)) => self.check_begin_save(*seq),
             Command::Begin(Task::DeleteItem) => self.check_begin_delete_item(),
             Command::Begin(Task::FilterSearch) => self.check_begin_filters(),
             Command::Write(Field::Name | Field::Condition(_), _)
             | Command::ChooseKind(_)
             | Command::ChooseParent(_)
-            | Command::EditFilter(_) => self.check_edit(command),
+            | Command::EditFilter(_)
+            | Command::EditRule(_) => self.check_edit(command),
+            Command::Write(Field::Message, _) => self.check_message(),
+            Command::Write(Field::Note(call), _) => self.check_note(*call),
+            Command::ReadOlder => self.check_read_older(),
+            Command::Say(address, message) => self.check_say(*address, message),
+            Command::Stop(session) => self.check_stop(*session),
+            Command::Choose(session, call, _) => self.check_choose(*session, *call),
+            Command::Decide(session, decisions) => self.check_decide(*session, decisions),
             Command::Change(change) => self.check_change(change),
             Command::Undo => self.check_undo(),
         }
@@ -257,7 +305,7 @@ impl State {
     pub fn run(&mut self, command: Command) -> Result<(), Refusal> {
         self.check(&command)?;
         self.apply(command)?;
-        self.keep_focus();
+        self.settled();
         Ok(())
     }
 
@@ -287,6 +335,8 @@ impl State {
             Command::Begin(Task::RenameContext) => self.begin_rename()?,
             Command::Begin(Task::MoveContext) => self.begin_move(),
             Command::Begin(Task::DeleteContext) => self.begin_delete_context(),
+            Command::Begin(Task::EditRules) => self.begin_rules(),
+            Command::Begin(Task::SaveAnswer(seq)) => self.begin_save(seq),
             Command::Begin(Task::DeleteItem) => self.begin_delete_item()?,
             Command::Begin(Task::FilterSearch) => self.begin_filters()?,
             Command::Write(Field::Search, text) => self.query = text,
@@ -295,6 +345,14 @@ impl State {
             Command::ChooseKind(kind) => self.choose_kind(kind),
             Command::ChooseParent(parent) => self.choose_parent(parent),
             Command::EditFilter(edit) => self.edit_filter(edit),
+            Command::EditRule(edit) => self.edit_rule(edit),
+            Command::Write(Field::Message, text) => self.write_message(text),
+            Command::Write(Field::Note(call), note) => self.write_note(call, note),
+            Command::ReadOlder => self.read_older(),
+            Command::Say(address, message) => self.say(address, message),
+            Command::Stop(session) => self.stop(session),
+            Command::Choose(session, call, choice) => self.choose(session, call, choice),
+            Command::Decide(session, decisions) => self.decide(session, decisions),
             Command::Change(change) => self.change(change),
             Command::Undo => self.take_back(),
         }
@@ -310,9 +368,36 @@ impl State {
         if !self.waits_for().contains(wait) {
             return None;
         }
+        let again = self.unpin(wait);
         let report = self.take(&wait.request, answer);
-        self.keep_focus();
+        if let Some(topic) = again {
+            self.touch(&[topic]);
+        }
+        self.settled();
         report
+    }
+
+    /// Whether what `listen` gives next has its turn. What hasn't is kept, with what follows it, until more has
+    /// been heard.
+    pub fn is_ready(&self, listen: &Listen, heard: &Heard) -> bool {
+        self.has_turn(listen, heard)
+    }
+
+    /// Takes what one of the [`listens`](Self::listens) gives next. From one that nothing listens to any more it
+    /// changes nothing. It never closes or covers anything, whatever is open.
+    pub fn hear(&mut self, listen: &Listen, heard: Heard) {
+        match (&listen.source, heard) {
+            (Source::Events, Heard::Events(heard)) if self.is_live => self.hear_event(heard),
+            (Source::Events, Heard::Lost) if self.is_live => self.live = Live::Ended,
+            (Source::Events, _) => return,
+            (_, heard) => self.hear_post(listen, heard),
+        }
+        self.settled();
+    }
+
+    fn settled(&mut self) {
+        self.drop_pins();
+        self.keep_focus();
     }
 
     fn take(&mut self, request: &Request, answer: Answer) -> Option<Report> {
@@ -325,6 +410,16 @@ impl State {
             (Request::Item(_), Answer::Item(detail)) => self.take_item(*detail),
             (Request::Names(..), Answer::Names(names)) => self.take_names(names),
             (Request::Search(_), Answer::Search(found)) => self.take_found(found),
+            (Request::Sessions(_, page), Answer::Sessions(sessions)) => {
+                self.take_sessions(page, sessions);
+            }
+            (Request::Session(context, session), Answer::Session(read)) => {
+                self.take_session(*context, *session, *read);
+            }
+            (Request::Subagent(_, session, agent), Answer::Subagent(read)) => {
+                self.take_subagent(*session, *agent, *read);
+            }
+            (Request::Rules(_), Answer::Rules(ruled)) => self.take_rules(*ruled),
             (Request::Change(..), Answer::Change(result)) => return self.take_result(result),
             _ => {}
         }

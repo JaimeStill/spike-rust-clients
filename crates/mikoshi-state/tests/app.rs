@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 
 use mikoshi_domain::contexts::Move;
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_fixture::answers::{SHARE, TOUR, problem};
+use mikoshi_fixture::chat::{SESSION, numbered};
 use mikoshi_fixture::server::{SOON, Service, respond, runtime, wait_for_close};
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
@@ -95,6 +97,19 @@ fn a_change_is_sent_again_only_where_its_operation_says_that_is_safe() {
         context: tour,
         descendants: 0,
     };
+    let session = SESSION.parse().unwrap();
+    let save = Change::SaveAnswer {
+        context: tour,
+        session,
+        seq: 1,
+        name: None,
+    };
+    let rule = NewRule {
+        tool: "search".to_owned(),
+        only: None,
+        effect: Effect::Deny,
+    };
+    let removed = numbered(1).parse().unwrap();
     for (change, sends) in [
         (create("a"), 1),
         (Change::RetryIngest(pdf()), 1),
@@ -102,6 +117,10 @@ fn a_change_is_sent_again_only_where_its_operation_says_that_is_safe() {
         (Change::MoveContext(tour, to), 3),
         (delete, 3),
         (Change::DeleteItem(pdf()), 3),
+        (Change::SaveSession(tour, session, true), 3),
+        (save, 1),
+        (Change::AddRule(tour, rule), 1),
+        (Change::RemoveRule(tour, removed), 3),
     ] {
         let service = service(|request| (!request.line.starts_with("GET")).then_some(None));
         let mut app = opened(&service, "/");

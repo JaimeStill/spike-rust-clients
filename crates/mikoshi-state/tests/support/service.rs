@@ -79,10 +79,12 @@ pub fn service(
 pub fn opened(service: &Service, path: &str) -> App {
     let start = Start {
         location: Location::read(path),
+        is_live: false,
         ..Start::default()
     };
     let options = Options {
         pauses: vec![Duration::from_millis(1); 2],
+        ..Options::default()
     };
     let mut app = App::new(
         &service.client(),

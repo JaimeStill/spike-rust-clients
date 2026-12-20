@@ -43,6 +43,15 @@ impl State {
         let nearest = match self.focus {
             Focus::Pane(InPane::Row(_)) => row(TreeId::Side),
             Focus::Dialog(InDialog::Row(_)) => row(TreeId::Target),
+            // What acts on an answer or a decision goes with it, and writing is what comes next.
+            Focus::View(
+                InView::Interrupt
+                | InView::Stop
+                | InView::Verdict(_)
+                | InView::Always(_)
+                | InView::Note(_)
+                | InView::Decide,
+            ) => Some(Focus::View(InView::Message)),
             _ => None,
         };
         let top = if self.dialog().is_some() {

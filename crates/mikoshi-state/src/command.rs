@@ -3,10 +3,12 @@
 use std::fmt;
 use std::num::{NonZeroU16, NonZeroU64};
 
+use mikoshi_domain::chat::{Decided, NewMessage};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::filter::Op;
-use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId};
 use mikoshi_domain::operation::Operation;
+use mikoshi_domain::rules::{Effect, NewRule};
 
 use crate::location::Location;
 use crate::tree::{RowKey, TreeId};
@@ -58,10 +60,54 @@ pub enum Command {
     ChooseParent(ContextId),
     /// Change the conditions being edited.
     EditFilter(FilterEdit),
+    /// Change the rule being written.
+    EditRule(RuleEdit),
+    /// Show more of the sessions.
+    ReadOlder,
+    /// Send a message, and listen to its answer. It isn't a [`Change`], since an answer can take minutes, and
+    /// changes wait for each other.
+    Say(Address, NewMessage),
+    /// Stop the answer that streams into a session. What the service has kept of it stays.
+    Stop(SessionId),
+    /// Choose on a call that waits for a decision. Nothing is sent before [`Decide`](Self::Decide).
+    Choose(SessionId, InteractionId, Choice),
+    /// Send the decisions on every call a session waits with, and listen to the answer that goes on.
+    Decide(SessionId, Vec<Decided>),
     /// Change what the service holds.
     Change(Change),
     /// Take back the last change that can be.
     Undo,
+}
+
+/// Who a message is for, apart from the sub-agent that the [message](NewMessage::agent) itself names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Address {
+    /// A new session in a context, which is made for it.
+    New(ContextId),
+    /// A session of a context.
+    Session(ContextId, SessionId),
+}
+
+/// What a person chooses on a call, one part at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Choice {
+    /// It may run.
+    Approve,
+    /// It may not. What it is told is a [`Field::Note`].
+    Deny,
+    /// Whether an approval is for always.
+    Always(bool),
+}
+
+/// A change to the rule being written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuleEdit {
+    /// Set its tool, by name.
+    Tool(String),
+    /// Set what becomes of the calls.
+    Effect(Effect),
+    /// Set the context it is about, for a tool whose rules are about one.
+    Target(ContextId),
 }
 
 /// Something a dialog asks about.
@@ -79,6 +125,10 @@ pub enum Task {
     DeleteItem,
     /// Narrowing the search that shows.
     FilterSearch,
+    /// Seeing, adding, and removing the tool rules of the selected context.
+    EditRules,
+    /// Saving what the agent said in this turn of the session that shows.
+    SaveAnswer(u32),
 }
 
 /// A change to what the service holds. It says all there is to say, so it needs no dialog.
@@ -102,6 +152,23 @@ pub enum Change {
     DeleteItem(ItemId),
     /// Ingest an item's content again.
     RetryIngest(ItemId),
+    /// Keep a session of a context, or let it go once it has not been used for a while.
+    SaveSession(ContextId, SessionId, bool),
+    /// Save what the main agent said in one turn as an analysis.
+    SaveAnswer {
+        /// The session's context.
+        context: ContextId,
+        /// The session.
+        session: SessionId,
+        /// The turn.
+        seq: u32,
+        /// The analysis's name, or `None` for one the service gives.
+        name: Option<String>,
+    },
+    /// Add a tool rule to a context.
+    AddRule(ContextId, NewRule),
+    /// Remove a tool rule from its context.
+    RemoveRule(ContextId, RuleId),
 }
 
 impl Change {
@@ -114,6 +181,10 @@ impl Change {
             Self::DeleteContext { .. } => Operation::DeleteContext,
             Self::DeleteItem(_) => Operation::DeleteItem,
             Self::RetryIngest(_) => Operation::RetryIngest,
+            Self::SaveSession(..) => Operation::SaveSession,
+            Self::SaveAnswer { .. } => Operation::SaveAnswer,
+            Self::AddRule(..) => Operation::AddRule,
+            Self::RemoveRule(..) => Operation::RemoveRule,
         }
     }
 }
@@ -123,10 +194,15 @@ impl Change {
 pub enum Field {
     /// What to search for.
     Search,
-    /// The name of the context being made or renamed.
+    /// The name of the context being made or renamed, or of the answer being saved.
     Name,
     /// A condition's value.
     Condition(usize),
+    /// The message being written, where the client is. Each session, each of its sub-agents, and each context's
+    /// list of sessions keeps its own.
+    Message,
+    /// What an agent is told about a call that is denied.
+    Note(InteractionId),
 }
 
 /// What decides which items a new context holds.
@@ -160,6 +236,10 @@ pub enum FilterEdit {
 pub enum NoticeKey {
     /// A change that failed with no dialog open to say so.
     Failed(Change),
+    /// A session that waits for a person's decisions.
+    Waits(SessionId),
+    /// A session whose message or answer went wrong while something else showed.
+    Broke(SessionId),
 }
 
 /// Why a command can't be run now. It shows as a sentence a person can read.
@@ -185,6 +265,10 @@ pub enum Refusal {
     NotRetryable,
     /// No change is left that can be taken back.
     NothingToUndo,
+    /// The message before this one hasn't been answered yet, not even by the start of an answer.
+    Sending,
+    /// The sub-agent has ended, and takes no more messages.
+    Ended,
 }
 
 impl fmt::Display for Refusal {
@@ -200,6 +284,8 @@ impl fmt::Display for Refusal {
             Self::Unfinished(detail) => detail,
             Self::NotRetryable => "Only an ingest that ended unfinished can be retried.",
             Self::NothingToUndo => "There is nothing to undo.",
+            Self::Sending => "The message before is still being sent.",
+            Self::Ended => "The sub-agent has ended. Write to the main agent.",
         })
     }
 }

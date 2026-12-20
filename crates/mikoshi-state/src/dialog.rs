@@ -5,13 +5,16 @@ use std::fmt;
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::Filter;
-use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::id::{ContextId, ItemId, SessionId};
+use mikoshi_domain::rules::{Effect, NewRule, Tool};
 use mikoshi_domain::search::{Conditions, Query};
 use mikoshi_domain::time::Zone;
 
 use crate::command::{Change, Command, Field, Kind, Refusal};
 use crate::filter::FilterDraft;
+use crate::kit::load::Load;
 use crate::location::{Location, Terms};
+use crate::request::{Request, Ruled};
 use crate::tree::Tree;
 
 /// The open dialog, with what was filled in so far.
@@ -62,6 +65,26 @@ pub enum Dialog {
         /// How many contexts lose it.
         placements: usize,
     },
+    /// The tool rules of a context. It stays open while rules are added and removed.
+    Rules {
+        /// The context.
+        context: Subject,
+        /// Its rules and the tools.
+        read: Load<Ruled, Error>,
+        /// The rule being written.
+        draft: RuleDraft,
+    },
+    /// Saving an answer as an analysis.
+    SaveAnswer {
+        /// The context of its session.
+        context: ContextId,
+        /// Its session.
+        session: SessionId,
+        /// Its turn.
+        seq: u32,
+        /// The name to save it under. With none, the service gives it one.
+        name: String,
+    },
     /// Narrowing a search.
     FilterSearch {
         /// The context it searches.
@@ -71,6 +94,20 @@ pub enum Dialog {
         /// The conditions.
         filter: FilterDraft,
     },
+}
+
+/// A rule being written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RuleDraft {
+    /// The tool's name, once one is chosen.
+    pub tool: Option<String>,
+    /// What becomes of the calls.
+    pub effect: Effect,
+    /// The context it is about, once one is chosen. It counts for a tool whose rules are about one alone, and
+    /// is kept while another is chosen.
+    pub target: Option<ContextId>,
+    /// The tree to choose that from.
+    pub tree: Tree,
 }
 
 /// The context a dialog is about. It shows as its path of names, or as its id when they aren't known.
@@ -106,6 +143,8 @@ impl Dialog {
             Self::MoveContext { .. } => "Move context",
             Self::DeleteContext { .. } => "Delete context",
             Self::DeleteItem { .. } => "Delete item",
+            Self::Rules { .. } => "Tool rules",
+            Self::SaveAnswer { .. } => "Save answer",
             Self::FilterSearch { .. } => "Filters",
         }
     }
@@ -123,6 +162,8 @@ impl Dialog {
                 count => format!("Delete it and its {count} descendants"),
             },
             Self::DeleteItem { .. } => "Delete".to_owned(),
+            Self::Rules { .. } => "Add rule".to_owned(),
+            Self::SaveAnswer { .. } => "Save".to_owned(),
             Self::FilterSearch { .. } => "Apply".to_owned(),
         })
     }
@@ -169,6 +210,37 @@ impl Dialog {
                 descendants: *descendants,
             }),
             Self::DeleteItem { item, .. } => Command::Change(Change::DeleteItem(*item)),
+            Self::Rules { context, draft, .. } => {
+                let missing = |what: &str| Refusal::Unfinished(what.to_owned());
+                let tool = self.tool().ok_or_else(|| missing("Choose a tool."))?;
+                let only = match &tool.key {
+                    None => None,
+                    Some(key) => {
+                        let target = draft.target.ok_or_else(|| missing("Choose a context."))?;
+                        Some((key.clone(), vec![target.to_string()]))
+                    }
+                };
+                let rule = NewRule {
+                    tool: tool.name.clone(),
+                    only,
+                    effect: draft.effect.clone(),
+                };
+                Command::Change(Change::AddRule(context.id, rule))
+            }
+            Self::SaveAnswer {
+                context,
+                session,
+                seq,
+                name,
+            } => {
+                let name = name.trim();
+                Command::Change(Change::SaveAnswer {
+                    context: *context,
+                    session: *session,
+                    seq: *seq,
+                    name: (!name.is_empty()).then(|| name.to_owned()),
+                })
+            }
             Self::FilterSearch {
                 context,
                 query,
@@ -189,9 +261,12 @@ impl Dialog {
     /// The text in one of its fields, if it has that field.
     pub fn text(&self, field: Field) -> Option<&str> {
         match (self, field) {
-            (Self::CreateContext { name, .. } | Self::RenameContext { name, .. }, Field::Name) => {
-                Some(name)
-            }
+            (
+                Self::CreateContext { name, .. }
+                | Self::RenameContext { name, .. }
+                | Self::SaveAnswer { name, .. },
+                Field::Name,
+            ) => Some(name),
             (_, Field::Condition(index)) => Some(self.filter()?.drafts().get(index)?.text()),
             _ => None,
         }
@@ -217,8 +292,40 @@ impl Dialog {
         }
     }
 
+    /// The chosen tool of the rule being written.
+    pub fn tool(&self) -> Option<&Tool> {
+        let Self::Rules { read, draft, .. } = self else {
+            return None;
+        };
+        let name = draft.tool.as_ref()?;
+        let mut tools = read.shown()?.tools.iter().flatten();
+        tools.find(|tool| tool.name == *name)
+    }
+
+    /// Whether `change` removes one of the rules it lists.
+    pub(crate) fn removes(&self, change: &Change) -> bool {
+        let (Self::Rules { context, read, .. }, Change::RemoveRule(from, rule)) = (self, change)
+        else {
+            return false;
+        };
+        let own = read.shown().map(|ruled| &ruled.rules.own);
+        let mut own = own.into_iter().flatten().flatten();
+        *from == context.id && own.any(|held| held.id == *rule)
+    }
+
+    /// What it waits for besides its tree.
+    pub(crate) fn waits_for(&self) -> Option<Request> {
+        match self {
+            Self::Rules { context, read, .. } => {
+                read.is_reading().then_some(Request::Rules(context.id))
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn tree(&self) -> Option<&Tree> {
         match self {
+            Self::Rules { draft, .. } if self.tool()?.key.is_some() => Some(&draft.tree),
             Self::MoveContext { tree, .. } => Some(tree),
             _ => None,
         }
@@ -226,6 +333,7 @@ impl Dialog {
 
     pub(crate) fn tree_mut(&mut self) -> Option<&mut Tree> {
         match self {
+            Self::Rules { draft, .. } => Some(&mut draft.tree),
             Self::MoveContext { tree, .. } => Some(tree),
             _ => None,
         }

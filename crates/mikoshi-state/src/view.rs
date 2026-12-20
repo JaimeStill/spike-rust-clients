@@ -1,11 +1,14 @@
 //! What the main pane shows at each place.
 
+use mikoshi_domain::chat::Session;
+use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::items::{ItemDetail, Making, Origin, Provenance};
 use mikoshi_domain::search::{Conditions, Query, Search};
 use native_sdk::page::PageRequest;
 
+use crate::kit::list::{Growing, again};
 use crate::kit::load::Load;
 use crate::location::{Location, Terms, UnknownPath};
 use crate::request::{Covered, Found, Names, Request};
@@ -19,6 +22,11 @@ pub enum View {
     Item(ItemView),
     /// A search.
     Search(SearchView),
+    /// A context's chat sessions.
+    Sessions(SessionsView),
+    /// One chat session. What is in it outlives the view, so the state
+    /// [holds](crate::state::State::chat) it.
+    Session(SessionView),
     /// The signal flow, which a later slice fills.
     Signals,
     /// Nothing lives here.
@@ -45,6 +53,31 @@ pub struct ItemView {
 pub struct SearchView {
     pub(crate) conditions: Conditions,
     pub(crate) asked: Option<Asked>,
+}
+
+/// A context's chat sessions, the newest first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionsView {
+    pub(crate) sessions: Growing<Entry<Session, SessionId>, Error>,
+}
+
+/// One chat session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionView {
+    /// The session.
+    pub session: SessionId,
+    /// The sub-agent whose side shows, or `None` for the main agent's.
+    pub agent: Option<SubagentId>,
+}
+
+/// How many entries the service gives at once when it isn't told, and at the most.
+pub(crate) const PAGE_SIZES: (u16, u16) = (20, 100);
+
+impl SessionsView {
+    /// The sessions read so far, and what follows them.
+    pub fn sessions(&self) -> &Growing<Entry<Session, SessionId>, Error> {
+        &self.sessions
+    }
 }
 
 /// A search that was asked for.
@@ -171,6 +204,12 @@ impl View {
                     found: Load::Reading(None),
                 }),
             }),
+            Location::Sessions(_) => Self::Sessions(SessionsView {
+                sessions: Growing::reading(),
+            }),
+            Location::Session { session, agent, .. } => {
+                Self::Session(SessionView { session, agent })
+            }
             Location::Signals => Self::Signals,
             Location::Unknown(path) => Self::Unknown(path),
         }
@@ -187,6 +226,12 @@ impl View {
                 context,
                 terms: view.terms(),
             },
+            Self::Sessions(_) => Location::Sessions(context),
+            Self::Session(view) => Location::Session {
+                context,
+                session: view.session,
+                agent: view.agent,
+            },
             Self::Signals => Location::Signals,
             Self::Unknown(path) => Location::Unknown(path.clone()),
         }
@@ -201,7 +246,12 @@ impl View {
                     asked.found.again();
                 }
             }
-            Self::Signals | Self::Unknown(_) => {}
+            Self::Sessions(view) => {
+                let (usual, most) = PAGE_SIZES;
+                let held = view.sessions.entries().len();
+                view.sessions.restart(again(held, usual, most));
+            }
+            Self::Session(_) | Self::Signals | Self::Unknown(_) => {}
         }
     }
 
@@ -236,7 +286,11 @@ impl View {
                     size: None,
                 }))
             }
-            Self::Signals | Self::Unknown(_) => None,
+            Self::Sessions(view) => {
+                let page = view.sessions.awaited()?;
+                Some(Request::Sessions(context, page.clone()))
+            }
+            Self::Session(_) | Self::Signals | Self::Unknown(_) => None,
         }
     }
 }

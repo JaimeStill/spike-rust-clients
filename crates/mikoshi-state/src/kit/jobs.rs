@@ -7,7 +7,6 @@
 use std::fmt;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Instant;
 
 use native_sdk::runtime::{Runtime, Task};
 
@@ -87,21 +86,6 @@ impl<R: PartialEq, A: Send + 'static> Jobs<R, A> {
     pub fn ended(&mut self) -> Option<Ended<R, A>> {
         loop {
             let (ticket, answer) = self.ended.try_recv().ok()?;
-            if let Some(ended) = self.claim(ticket, answer) {
-                return Some(ended);
-            }
-        }
-    }
-
-    /// The next work that has ended, waiting for it until `deadline`. It is for tests and command lines: a
-    /// UI thread never calls it.
-    pub fn wait(&mut self, deadline: Instant) -> Option<Ended<R, A>> {
-        loop {
-            if self.running.is_empty() {
-                return None;
-            }
-            let left = deadline.saturating_duration_since(Instant::now());
-            let (ticket, answer) = self.ended.recv_timeout(left).ok()?;
             if let Some(ended) = self.claim(ticket, answer) {
                 return Some(ended);
             }

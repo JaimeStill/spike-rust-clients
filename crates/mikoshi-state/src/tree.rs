@@ -10,6 +10,9 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use native_sdk::page::{At, Page, PageRequest};
 
+use crate::kit::list::{self, again};
+use crate::view::PAGE_SIZES;
+
 /// Which of the client's trees.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TreeId {
@@ -67,18 +70,8 @@ enum Child {
     Unreadable(Unreadable<ContextId>),
 }
 
-/// What follows the children read so far.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Rest {
-    /// More, from this page on. With no children yet, nothing was read.
-    More(PageRequest),
-    /// This page is being read.
-    Reading(PageRequest),
-    /// This page couldn't be read.
-    Failed(PageRequest, Error),
-    /// Nothing.
-    End,
-}
+/// What follows the children read so far. With [`Rest::More`] and no children yet, nothing was read.
+pub type Rest = list::Rest<Error>;
 
 /// One row of the tree as it shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -381,6 +374,41 @@ impl Tree {
         }
         self.drop_unheld();
         self.lay_out();
+    }
+
+    /// Reads one branch again, as many of its children as it holds in one page, and no other.
+    pub(crate) fn read_branch_again(&mut self, id: ContextId) {
+        let Some(branch) = self.branches.get_mut(&id) else {
+            return;
+        };
+        if branch.is_open {
+            let (usual, most) = PAGE_SIZES;
+            branch.rest = Rest::Reading(again(branch.children.len(), usual, most));
+        } else {
+            branch.children.clear();
+            branch.rest = Rest::More(PageRequest::default());
+            self.drop_unheld();
+        }
+        self.lay_out();
+    }
+
+    /// The open branches, in an order that is always the same.
+    pub(crate) fn open_branches(&self) -> Vec<ContextId> {
+        let branches = self.branches.iter();
+        let mut open: Vec<ContextId> = branches
+            .filter(|(_, branch)| branch.is_open)
+            .map(|(id, _)| *id)
+            .collect();
+        open.sort_unstable();
+        open
+    }
+
+    /// The page of a context's children that is being read.
+    pub(crate) fn awaited(&self, id: ContextId) -> Option<&PageRequest> {
+        match &self.branches.get(&id)?.rest {
+            Rest::Reading(page) => Some(page),
+            _ => None,
+        }
     }
 
     /// Opens the tree down to where `path` ends, reading further pages until each context on the way shows.

@@ -18,7 +18,13 @@ use support::service::{id, lines, moving, name, usual};
 
 fn service(server: &Server) -> Service {
     let pauses = vec![Duration::from_millis(1); 2];
-    Service::new(&server.client(), Options { pauses })
+    Service::new(
+        &server.client(),
+        Options {
+            pauses,
+            ..Options::default()
+        },
+    )
 }
 
 #[test]

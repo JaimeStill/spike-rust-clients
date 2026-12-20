@@ -21,6 +21,15 @@ impl<T, E> Load<T, E> {
         }
     }
 
+    /// What there is to show, to change it in place.
+    pub fn shown_mut(&mut self) -> Option<&mut T> {
+        match self {
+            Self::Reading(shown) => shown.as_mut(),
+            Self::Ready(shown) => Some(shown),
+            Self::Failed(_) => None,
+        }
+    }
+
     /// Why it failed, if it did.
     pub fn error(&self) -> Option<&E> {
         match self {

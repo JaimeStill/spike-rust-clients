@@ -4,6 +4,7 @@
 mod support;
 
 use mikoshi_state::location::Location;
+use support::chat::{agent, quiet};
 use support::{ROOT, SHARE, conditions, context, item, terms};
 
 #[test]
@@ -12,6 +13,11 @@ fn every_place_reads_back_from_its_path() {
     let search = |query, params| Location::Search {
         context,
         terms: terms(query, conditions(params)),
+    };
+    let session = |agent| Location::Session {
+        context,
+        session: quiet(),
+        agent,
     };
     for (location, path) in [
         (Location::Context(ROOT), "/".to_owned()),
@@ -37,6 +43,18 @@ fn every_place_reads_back_from_its_path() {
         (
             search("", &[("duration[ge]", "1.5")]),
             format!("/contexts/{context}/search?duration%5Bge%5D=1.5"),
+        ),
+        (
+            Location::Sessions(context),
+            format!("/contexts/{context}/chat"),
+        ),
+        (
+            session(None),
+            format!("/contexts/{context}/chat/{}", quiet()),
+        ),
+        (
+            session(Some(agent())),
+            format!("/contexts/{context}/chat/{}?agent={}", quiet(), agent()),
         ),
         (Location::Signals, "/signals".to_owned()),
     ] {
@@ -67,6 +85,8 @@ fn a_path_that_leads_nowhere_is_kept_as_it_was() {
         "/contexts/1".to_owned(),
         format!("/contexts/{context}/items"),
         format!("/contexts/{context}/items/x"),
+        format!("/contexts/{context}/chat/x"),
+        format!("/contexts/{context}/chat/{}?agent=x", quiet()),
         format!("/contexts/{context}/search?route[eq]"),
         format!("/contexts/{context}/search?volume[eq]=1"),
         format!("/contexts/{context}/search?q=%FF"),

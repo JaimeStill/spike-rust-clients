@@ -1,0 +1,294 @@
+//! What an event makes old, and how it is read again.
+
+#[cfg(test)]
+mod support;
+
+use mikoshi_domain::chat::answer::Ending;
+use mikoshi_domain::events::{Happening, Heard as Told, Put};
+use mikoshi_domain::id::ContextId;
+use mikoshi_fixture::answers::DIGEST;
+use mikoshi_fixture::chat::{answered, asked, turn};
+use mikoshi_state::command::{Change, Command, Field, Task};
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Heard, Pace, Request};
+use mikoshi_state::state::{Live, State};
+use mikoshi_state::tree::TreeId;
+use mikoshi_state::view::View;
+use support::chat::{
+    chat_path, damaged, ended, happened, here, paused, posts, quiet, said, say, the_events, waiting,
+};
+use support::states::{at, of_item, run};
+use support::{FAILED, PLAIN, PSYOPS, ROOT, SHARE, TAPES, TOUR, World, context, drawn, item, name};
+
+fn hear(state: &mut State, heard: Heard) {
+    let events = the_events(state);
+    state.hear(&events, heard);
+}
+
+fn requests(state: &State) -> Vec<Request> {
+    let waits = state.waits_for().into_iter();
+    waits.map(|wait| wait.request).collect()
+}
+
+fn renamed(number: u32, parent: ContextId) -> Happening {
+    Happening::ContextPut {
+        context: context(number),
+        parent: Some(parent),
+        how: Put::Renamed,
+    }
+}
+
+fn turned() -> Happening {
+    Happening::Turn {
+        context: context(PSYOPS),
+        session: quiet(),
+    }
+}
+
+#[test]
+fn a_read_sent_before_an_event_is_never_the_last_word() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    hear(&mut state, happened(turned()));
+    let [early] = state.waits_for().try_into().unwrap();
+    assert_eq!(early.pace, Pace::Calm);
+    let old = world.answer(&early.request).unwrap();
+    let kept = turn(2, &[asked("and now?"), answered("gone")]);
+    world.chats.borrow_mut().held(quiet()).turns.push(kept);
+    hear(&mut state, happened(turned()));
+    assert_eq!(
+        state.waits_for(),
+        std::slice::from_ref(&early),
+        "it goes on"
+    );
+    state.answer(&early, old);
+    let [late] = state.waits_for().try_into().unwrap();
+    assert!(late.turn > early.turn);
+    world.give(&mut state, &late);
+    assert!(said(&state, quiet(), None).ends_with("and now?|gone"));
+    assert_eq!(state.waits_for(), []);
+}
+
+#[test]
+fn a_burst_of_events_is_one_read_under_way_and_one_after_it() {
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    let burst = |state: &mut State| {
+        for _ in 0..500 {
+            hear(state, happened(Happening::Ingest(DIGEST.parse().unwrap())));
+            hear(state, happened(renamed(TAPES, context(PSYOPS))));
+            hear(state, damaged());
+        }
+    };
+    burst(&mut state);
+    let first = state.waits_for();
+    burst(&mut state);
+    assert_eq!(state.waits_for(), first, "nothing under way starts anew");
+    let mut reads = 0;
+    while let Some(wait) = state.waits_for().first().cloned() {
+        world.give(&mut state, &wait);
+        reads += 1;
+    }
+    assert_eq!(reads, 2 * first.len());
+}
+
+type IsIt = Box<dyn Fn(&Request) -> bool>;
+
+#[test]
+fn an_event_reads_again_what_it_concerns_and_nothing_else() {
+    let session = Request::Session(context(PSYOPS), quiet());
+    let list = at(PSYOPS);
+    let chat = chat_path(quiet());
+    let tour = renamed(TOUR, ROOT);
+    let other = Happening::Turn {
+        context: context(PSYOPS),
+        session: waiting(),
+    };
+    let is_children = |of: ContextId| move |request: &Request| matches!(request, Request::Children(TreeId::Side, id, _) if *id == of);
+    let cases: Vec<(&str, Happening, Vec<IsIt>)> = vec![
+        (&chat, turned(), vec![Box::new(move |it| *it == session)]),
+        (&chat, other, vec![]),
+        (&chat, Happening::Rules(ROOT), vec![]),
+        (&chat, Happening::ItemMade(item(1)), vec![]),
+        (&chat, Happening::Decided(waiting()), vec![]),
+        (&chat, tour.clone(), vec![Box::new(is_children(ROOT))]),
+        (
+            &list,
+            tour,
+            vec![
+                Box::new(|it| matches!(it, Request::Covered(..))),
+                Box::new(is_children(ROOT)),
+            ],
+        ),
+        (
+            &list,
+            Happening::Placed {
+                item: item(9),
+                context: context(TOUR),
+            },
+            vec![Box::new(|it| matches!(it, Request::Covered(..)))],
+        ),
+    ];
+    for (path, what, expected) in cases {
+        let world = World::new();
+        let mut state = world.open(path);
+        hear(&mut state, happened(what.clone()));
+        let asked = requests(&state);
+        assert_eq!(asked.len(), expected.len(), "{path} {what:?}: {asked:?}");
+        for is_it in expected {
+            assert!(asked.iter().any(is_it), "{path} {what:?}: {asked:?}");
+        }
+    }
+    let world = World::new();
+    let mut state = world.open(&of_item(PLAIN));
+    hear(&mut state, happened(Happening::ItemDeleted(item(FAILED))));
+    assert_eq!(requests(&state), []);
+    hear(&mut state, happened(Happening::ItemDeleted(item(PLAIN))));
+    assert_eq!(requests(&state), [Request::Item(item(PLAIN))]);
+}
+
+#[test]
+fn the_events_of_an_answer_that_streams_here_wait_for_its_end() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    run(&mut state, [say(here(quiet()), "go")]);
+    let post = posts(&state).remove(0);
+    state.hear(&post, Heard::Started);
+    hear(&mut state, happened(turned()));
+    hear(&mut state, damaged());
+    let is_chat = |request: &Request| matches!(request, Request::Session(..));
+    assert!(!requests(&state).iter().any(is_chat));
+    state.hear(&post, ended(Ending::Done));
+    let mut reads = 0;
+    while let Some(wait) = state.waits_for().first().cloned() {
+        reads += usize::from(is_chat(&wait.request));
+        world.give(&mut state, &wait);
+    }
+    assert_eq!(reads, 1);
+}
+
+#[test]
+fn a_context_that_moved_leaves_the_branch_it_was_in() {
+    let world = World::new();
+    let mut state = world.open("/");
+    let moved = Change::MoveContext(
+        context(TOUR),
+        mikoshi_domain::contexts::Move {
+            parent: context(SHARE),
+            name: None,
+        },
+    );
+    world.answer(&Request::Change(moved, None)).unwrap();
+    hear(
+        &mut state,
+        happened(Happening::ContextPut {
+            context: context(TOUR),
+            parent: Some(context(SHARE)),
+            how: Put::Moved,
+        }),
+    );
+    world.settle(&mut state);
+    assert_eq!(drawn(&state), ["-root", "  +share", "  views", "  more"]);
+}
+
+#[test]
+fn an_event_neither_waits_for_a_dialog_nor_closes_it() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    run(
+        &mut state,
+        [
+            Command::Begin(Task::RenameContext),
+            Command::Write(Field::Name, "half".into()),
+        ],
+    );
+    let (dialog, focus) = (state.dialog().cloned(), state.focus().clone());
+    let kept = turn(2, &[asked("and now?")]);
+    world.chats.borrow_mut().held(quiet()).turns.push(kept);
+    for heard in [happened(turned()), damaged()] {
+        hear(&mut state, heard);
+        world.settle(&mut state);
+    }
+    assert!(said(&state, quiet(), None).ends_with("and now?"));
+    assert_eq!((state.dialog().cloned(), state.focus()), (dialog, &focus));
+}
+
+#[test]
+fn only_a_connection_that_missed_something_reads_everything_again() {
+    let world = World::new();
+    let mut state = world.open(&format!("{}/chat", at(PSYOPS)));
+    assert_eq!(state.live(), &Live::Waiting);
+    let connected = |missed| Heard::Events(Told::Connected { missed });
+    hear(&mut state, connected(false));
+    assert_eq!((state.live(), requests(&state)), (&Live::Connected, vec![]));
+    hear(&mut state, Heard::Events(Told::Lost(support::gone())));
+    assert_eq!(state.live(), &Live::Lost(support::gone()));
+    hear(&mut state, connected(true));
+    let asked = requests(&state);
+    assert!(asked.contains(&Request::Path(context(PSYOPS))));
+    assert!(asked.iter().any(|it| matches!(it, Request::Sessions(..))));
+    let open = [ROOT, context(SHARE)];
+    let branches = open.map(|id| {
+        let mut asked = asked.iter();
+        asked.any(|it| matches!(it, Request::Children(_, of, _) if *of == id))
+    });
+    assert_eq!(branches, [true; 2]);
+}
+
+#[test]
+fn the_work_that_listens_is_started_again_by_hand_alone() {
+    let world = World::new();
+    let mut state = world.open("/");
+    hear(&mut state, Heard::Lost);
+    assert_eq!((state.live(), state.listens()), (&Live::Ended, vec![]));
+    world.run(&mut state, Command::Reload);
+    assert_eq!(state.listens().len(), 1);
+}
+
+#[test]
+fn a_list_that_was_read_on_is_as_long_after_an_event() {
+    let world = World::new();
+    let mut state = world.open(&format!("{}/chat", at(PSYOPS)));
+    let count = |state: &State| {
+        let View::Sessions(view) = state.view() else {
+            panic!("{:?}", state.view());
+        };
+        view.sessions().entries().len()
+    };
+    assert_eq!(count(&state), 2);
+    world.run(&mut state, Command::ReadOlder);
+    assert_eq!(count(&state), 3);
+    for _ in 0..30 {
+        world.chats.borrow_mut().make();
+    }
+    hear(&mut state, happened(turned()));
+    assert_eq!(count(&state), 3, "what was there shows meanwhile");
+    world.settle(&mut state);
+    world.run(&mut state, Command::ReadOlder);
+    for _ in 0..12 {
+        world.run(&mut state, Command::ReadOlder);
+    }
+    let before = count(&state);
+    assert!(before > 20, "{before}");
+    hear(&mut state, happened(turned()));
+    world.settle(&mut state);
+    assert_eq!(count(&state), before);
+}
+
+#[test]
+fn a_command_after_an_event_asks_for_everything_anew() {
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    hear(&mut state, damaged());
+    let before = state.waits_for();
+    let rename = Change::RenameContext(context(TAPES), name("reels"));
+    run(&mut state, [Command::Change(rename)]);
+    let sends = state.waits_for().remove(0);
+    world.give(&mut state, &sends);
+    let after = state.waits_for();
+    assert!(after.iter().all(|wait| !before.contains(wait)));
+    assert!(after.iter().all(|wait| wait.pace == Pace::Now));
+    world.settle(&mut state);
+    let side = Location::read(&format!("{}?agent={}", chat_path(waiting()), paused()));
+    world.run(&mut state, Command::Open(side));
+}

@@ -3,10 +3,14 @@
 use std::num::NonZeroU64;
 
 use mikoshi_domain::filter::Op;
-use mikoshi_state::command::{Change, Command, Field, FilterEdit, Kind, Task};
+use mikoshi_state::command::{Change, Choice, Command, Field, FilterEdit, Kind, RuleEdit, Task};
 use mikoshi_state::location::Location;
+use mikoshi_state::request::{Heard, Trouble};
 use mikoshi_state::state::{Start, State};
 
+use super::chat::{
+    agent, calls, chat_path, hear, here, paused, posts, quiet, say, text, took, waiting,
+};
 use super::{
     ANALYSIS, FAILED, PLAIN, PSYOPS, SHARE, TOUR, VIEWS, World, context, item, refusal, silence,
 };
@@ -23,6 +27,81 @@ pub fn run(state: &mut State, commands: impl IntoIterator<Item = Command>) {
     for command in commands {
         assert_eq!(state.run(command), Ok(()));
     }
+}
+
+/// The states of chat and of tool rules.
+fn chats(world: &World) -> Vec<(&'static str, State)> {
+    let list = format!("{}/chat", at(PSYOPS));
+    let side = |session, agent| format!("{}?agent={agent}", chat_path(session));
+    let write = |text: &str| Command::Write(Field::Message, text.to_owned());
+    let mut written = world.open(&chat_path(quiet()));
+    run(&mut written, [write("next")]);
+    let mut sending = written.clone();
+    run(&mut sending, [say(here(quiet()), "next"), write("more")]);
+    let mut answering = sending.clone();
+    let post = posts(&answering).remove(0);
+    hear(
+        &mut answering,
+        &post,
+        [Heard::Started, took(61, "next"), text(None, "well")],
+    );
+    let mut stopped = answering.clone();
+    run(&mut stopped, [Command::Stop(quiet())]);
+    let mut refused = sending.clone();
+    let trouble = Trouble::Failed(refusal(422, "too long"));
+    hear(&mut refused, &post, [Heard::Refused(trouble)]);
+    let mut under_notices = answering.clone();
+    run(&mut under_notices, [Command::ToggleNotices]);
+    let mut under_dialog = answering.clone();
+    run(&mut under_dialog, [Command::ShowHelp]);
+    let [main, other] = calls();
+    let choose = |call, choice| Command::Choose(waiting(), call, choice);
+    let mut half = world.open(&chat_path(waiting()));
+    run(&mut half, [choose(main, Choice::Approve)]);
+    let mut decided = world.open(&side(waiting(), paused()));
+    run(
+        &mut decided,
+        [
+            choose(main, Choice::Approve),
+            choose(other, Choice::Deny),
+            Command::Write(Field::Note(other), "no".into()),
+        ],
+    );
+    let begin = |path: &str, task| {
+        let mut state = world.open(path);
+        world.run(&mut state, Command::Begin(task));
+        state
+    };
+    let rules = begin(&at(PSYOPS), Task::EditRules);
+    let mut ruled = rules.clone();
+    let tool = RuleEdit::Tool("start_subagent".into());
+    world.run(&mut ruled, Command::EditRule(tool));
+    let target = RuleEdit::Target(context(TOUR));
+    world.run(&mut ruled, Command::EditRule(target));
+    let mut new = world.open(&list);
+    run(&mut new, [write("hi")]);
+    vec![
+        ("sessions", world.open(&list)),
+        ("sessions, written", new),
+        ("session", world.open(&chat_path(quiet()))),
+        ("session, a sub-agent", world.open(&side(quiet(), agent()))),
+        ("session, written", written),
+        ("session, sending", sending),
+        ("session, answering", answering),
+        ("session, stopped", stopped),
+        ("session, refused", refused),
+        ("session, answering under notices", under_notices),
+        ("session, answering under a dialog", under_dialog),
+        ("session, waiting", world.open(&chat_path(waiting()))),
+        ("session, half decided", half),
+        ("session, decided", decided),
+        (
+            "save answer",
+            begin(&chat_path(quiet()), Task::SaveAnswer(1)),
+        ),
+        ("rules", rules),
+        ("rules, filled in", ruled),
+    ]
 }
 
 /// A state of each kind, by name.
@@ -79,7 +158,7 @@ pub fn states() -> Vec<(&'static str, State)> {
     let query = [named, vec![Command::ChooseKind(Kind::Query)]].concat();
     let mut chosen = begin(&at(PSYOPS), Task::MoveContext);
     world.run(&mut chosen, Command::ChooseParent(context(TOUR)));
-    vec![
+    let mut states = vec![
         ("unread", State::default()),
         ("failed", failed),
         ("root", world.open("/")),
@@ -111,7 +190,9 @@ pub fn states() -> Vec<(&'static str, State)> {
         ("delete, asked again", after("/", vec![delete(SHARE)])),
         ("delete item", begin(&of_item(PLAIN), Task::DeleteItem)),
         ("filters", filters),
-    ]
+    ];
+    states.extend(chats(&world));
+    states
 }
 
 /// A generator of its own, so that a failing walk can be walked again.
