@@ -2,7 +2,8 @@
 
 use crate::app::{App, Options, Screen};
 use crate::contexts::Stock;
-use native_toolkit::contract::{Driver, Report, keep};
+use native_components::Theme;
+use native_toolkit::contract::{Driver, Look, Report, keep};
 
 on_each_backend!(
     a_tree_keeps_the_contract,
@@ -12,10 +13,10 @@ on_each_backend!(
     a_tree_that_is_empty_loading_or_failed_keeps_the_contract,
 );
 
-fn app(stock: Stock, dark: bool) -> App {
+fn app(stock: Stock, look: Look) -> App {
     let options = Options {
         screen: Screen::Contexts(stock),
-        dark,
+        dark: look.dark,
         still: true,
         copies: 0,
         split: false,
@@ -23,11 +24,15 @@ fn app(stock: Stock, dark: bool) -> App {
         hold: None,
         measure: None,
     };
-    App::new(options, "none")
+    let mut app = App::new(options, "none");
+    if look.large {
+        app.theme.text = Theme::LARGEST;
+    }
+    app
 }
 
 fn kept<D: Driver<App>>(stock: Stock) -> Report {
-    let report = keep::<D, _>(|dark| app(stock, dark));
+    let report = keep::<D, _>(|look| app(stock, look));
     println!("{stock:?} {report:?}");
     report
 }

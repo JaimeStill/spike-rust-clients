@@ -3,8 +3,8 @@
 use native_toolkit::{Color, Job, Laid, Line, Shaped, Style};
 use parley::fontique::Blob;
 use parley::{
-    Cluster, FontContext, FontFamily, FontFamilyName, FontStyle, FontWeight, GenericFamily, Layout,
-    LayoutContext, LineHeight, OverflowWrap, StyleProperty,
+    Cluster, FontContext, FontData, FontFamily, FontFamilyName, FontStyle, FontWeight,
+    GenericFamily, Layout, LayoutContext, LineHeight, OverflowWrap, StyleProperty,
 };
 use std::any::Any;
 use std::borrow::Cow;
@@ -25,6 +25,11 @@ pub struct Fonts {
     code: String,
     /// Each text by what was asked for, and whether this frame asked for it.
     laid: HashMap<u64, (Rc<Laid>, bool)>,
+}
+
+/// Whether a font is the one for code.
+pub fn is_code(font: &FontData) -> bool {
+    font.data.as_ref().len() == MONO.len()
 }
 
 /// What is kept of a text.

@@ -1,37 +1,38 @@
 //! One frame: lays out, and records what is painted.
 
 use crate::field::Kept;
-use crate::text::{Fonts, Text};
+use crate::text::{Fonts, Text, is_code};
 use native_toolkit::accesskit::{Node, NodeId};
+use native_toolkit::contract::{Ink, Letters, Out};
 use native_toolkit::{Backend, Color, Drag, Event, Field, Job, Laid, Point, Rect, Shape};
 use parley::{Layout, PositionedLayoutItem};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// Something painted, as a painter would be told it.
-#[derive(Clone, Debug)]
-pub enum Paint {
-    /// What follows shows only in here.
-    Clip(Rect),
-    /// A box, how round its corners are, and its color.
-    Fill(Rect, f32, Color),
-    /// A box's edge, with its width.
-    Edge(Rect, f32, f32, Color),
-    /// Letters of one size and color, each by its number in the font, and where its baseline starts.
-    Glyphs(f32, Color, Vec<(u32, Point)>),
-}
-
 /// What outlives the frames.
 pub struct Kit {
     pub fonts: Fonts,
     pub fields: HashMap<NodeId, Kept>,
-    /// What the last frame painted.
-    pub painted: Vec<Paint>,
+    /// What the last frame painted, as a painter would be told it.
+    pub painted: Vec<Out>,
     /// What an accessibility tool is told next, and where the focus is.
     pub nodes: Vec<(NodeId, Node)>,
     pub focus: NodeId,
     pub copied: Option<String>,
+    /// When the next frame is wanted, the pointer's shape, and whether the window is to close.
+    pub wake: Option<Duration>,
+    pub shape: Option<Shape>,
+    pub is_closed: bool,
+}
+
+impl Kit {
+    /// Forgets what holds for one frame.
+    pub fn start_frame(&mut self) {
+        self.fonts.start_frame();
+        self.painted.clear();
+        (self.wake, self.shape) = (None, None);
+    }
 }
 
 pub struct Frame<'a> {
@@ -40,6 +41,11 @@ pub struct Frame<'a> {
 }
 
 impl Frame<'_> {
+    fn paint(&mut self, what: Ink) {
+        let clip = self.clip;
+        self.kit.painted.push(Out { clip, what });
+    }
+
     fn letters(&mut self, layout: &Layout<Color>, at: Point, color: Option<Color>) {
         for line in layout.lines() {
             for item in line.items() {
@@ -49,22 +55,34 @@ impl Frame<'_> {
                 let color = color.unwrap_or(run.style().brush);
                 let metrics = *run.run().font_metrics();
                 let (left, across) = (at.x + run.offset(), run.advance());
-                let mut rule = |offset: f32, size: f32| {
+                let rule = |offset: f32, size: f32| {
                     let top = at.y + (run.baseline() - offset).round();
                     let rect = Rect::sized(Point::new(left, top), across, size.round().max(1.0));
-                    self.kit.painted.push(Paint::Fill(rect, 0.0, color));
+                    Ink::Fill(rect, color)
                 };
                 if run.style().underline.is_some() {
-                    rule(metrics.underline_offset, metrics.underline_size);
+                    self.paint(rule(metrics.underline_offset, metrics.underline_size));
                 }
                 if run.style().strikethrough.is_some() {
-                    rule(metrics.strikethrough_offset, metrics.strikethrough_size);
+                    self.paint(rule(
+                        metrics.strikethrough_offset,
+                        metrics.strikethrough_size,
+                    ));
                 }
                 let glyphs = run.positioned_glyphs();
-                let glyphs = glyphs.map(|glyph| (glyph.id, at.moved(glyph.x, glyph.y)));
-                let size = run.run().font_size();
-                let glyphs = Paint::Glyphs(size, color, glyphs.collect());
-                self.kit.painted.push(glyphs);
+                self.paint(Ink::Letters(Letters {
+                    starts: glyphs.map(|glyph| at.moved(glyph.x, glyph.y)).collect(),
+                    size: run.run().font_size(),
+                    color,
+                    code: is_code(run.run().font()),
+                    // The fonts have one weight that isn't asked for, and all others are moved from it.
+                    strong: run
+                        .run()
+                        .normalized_coords()
+                        .iter()
+                        .any(|it| it.to_bits() != 0),
+                    lean: run.run().synthesis().skew().is_some(),
+                }));
             }
         }
     }
@@ -82,17 +100,14 @@ impl Backend for Frame<'_> {
 
     fn clip(&mut self, rect: Rect) {
         self.clip = rect;
-        self.kit.painted.push(Paint::Clip(rect));
     }
 
-    fn fill(&mut self, rect: Rect, round: f32, color: Color) {
-        self.kit.painted.push(Paint::Fill(rect, round, color));
+    fn fill(&mut self, rect: Rect, _round: f32, color: Color) {
+        self.paint(Ink::Fill(rect, color));
     }
 
-    fn edge(&mut self, rect: Rect, round: f32, width: f32, color: Color) {
-        self.kit
-            .painted
-            .push(Paint::Edge(rect, round, width, color));
+    fn edge(&mut self, rect: Rect, _round: f32, width: f32, color: Color) {
+        self.paint(Ink::Edge(rect, width, color));
     }
 
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {
@@ -116,10 +131,10 @@ impl Backend for Frame<'_> {
         kept.tell(node, field.name, field.lines, &mut kit.nodes);
 
         let (inner, origin, editor) = (kept.inner(), kept.origin(), kept.editor());
-        kit.painted.push(Paint::Clip(inner.cut(&self.clip)));
+        let around = self.clip;
+        self.clip = inner.cut(&around);
         let mut fill = |rect: Rect, color| {
-            let rect = rect.moved(origin.x, origin.y);
-            kit.painted.push(Paint::Fill(rect, 0.0, color));
+            self.paint(Ink::Fill(rect.moved(origin.x, origin.y), color));
         };
         if typed.is_some() {
             for rect in editor.highlight() {
@@ -132,20 +147,27 @@ impl Backend for Frame<'_> {
         if let Some(layout) = editor.layout() {
             self.letters(layout, origin, None);
         }
-        self.kit.painted.push(Paint::Clip(self.clip));
+        self.clip = around;
         self.kit.fields.insert(node, kept);
         is_changed
     }
 
-    fn point(&mut self, _shape: Shape) {}
+    fn point(&mut self, shape: Shape) {
+        self.kit.shape = Some(shape);
+    }
 
     fn copy(&mut self, text: String) {
         self.kit.copied = Some(text);
     }
 
-    // Its window shows a frame whenever a test asks for one, and is never closed.
-    fn wake_after(&mut self, _time: Duration) {}
-    fn close(&mut self) {}
+    // Its window shows a frame whenever a test asks for one, and says when it would have itself.
+    fn wake_after(&mut self, time: Duration) {
+        self.kit.wake = Some(self.kit.wake.map_or(time, |wake| wake.min(time)));
+    }
+
+    fn close(&mut self) {
+        self.kit.is_closed = true;
+    }
 
     fn tell(&mut self, nodes: Vec<(NodeId, Node)>, focus: NodeId) {
         self.kit.nodes.extend(nodes);

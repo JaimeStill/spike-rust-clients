@@ -35,6 +35,7 @@ mod bench;
 mod contexts;
 #[cfg(test)]
 mod contract;
+mod flow;
 #[cfg(test)]
 mod parity;
 

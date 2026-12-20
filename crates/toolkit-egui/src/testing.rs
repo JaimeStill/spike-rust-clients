@@ -2,13 +2,15 @@
 
 use crate::Program;
 use eframe::egui::{
-    self, Context, Event, FullOutput, ImeEvent, Modifiers, MouseWheelSource, MouseWheelUnit,
-    Plugin, PointerButton, Pos2, TouchDeviceId, TouchId, TouchPhase, Ui, Vec2,
+    self, Color32, Context, CursorIcon, Event, FontFamily, FullOutput, ImeEvent, Modifiers,
+    MouseWheelSource, MouseWheelUnit, OutputCommand, Plugin, PointerButton, Pos2, Shape,
+    TouchDeviceId, TouchId, TouchPhase, Ui, Vec2, ViewportCommand, ViewportId, epaint::TextShape,
 };
 use egui_kittest::Harness;
-use native_toolkit::contract::{Driver, Heard, Watched};
+use native_toolkit::contract::{Driver, Heard, Ink, Letters, Out, Watched};
 use native_toolkit::router::{self, Key};
-use native_toolkit::{App, Point, Wheel};
+use native_toolkit::{App, Color, Point, Rect, Wheel};
+use std::time::Duration;
 
 /// A program that tests show, and drive with egui's events.
 pub type Window<A> = Harness<'static, Option<Program<A>>>;
@@ -66,7 +68,12 @@ impl<A: App> Shown<A> for Window<A> {
 }
 
 /// A [`Window`] that the toolkit's contract is kept in, driven with the events that egui-winit sends.
-pub struct Contract<A: App>(pub Window<Watched<A>>);
+pub struct Contract<A: App> {
+    /// The window.
+    pub window: Window<Watched<A>>,
+    copied: Option<String>,
+    is_closed: bool,
+}
 
 /// Hears what egui hands on to accessibility tools.
 #[derive(Default)]
@@ -109,21 +116,33 @@ fn known(key: Key) -> Option<egui::Key> {
 impl<A: App> Contract<A> {
     /// Adds to what the next frame gets. egui's harness would show a frame for each event.
     fn event(&mut self, event: Event) {
-        self.0.input_mut().events.push(event);
+        self.window.input_mut().events.push(event);
     }
 }
 
 impl<A: App + 'static> Driver<A> for Contract<A> {
     fn open(size: (f32, f32), app: Watched<A>) -> Self {
-        Self(open(size, app))
+        Self {
+            window: open(size, app),
+            copied: None,
+            is_closed: false,
+        }
     }
 
     fn frame(&mut self) {
-        self.0.step();
+        self.window.step();
+        let output = self.window.output();
+        for command in &output.platform_output.commands {
+            if let OutputCommand::CopyText(text) = command {
+                self.copied = Some(text.clone());
+            }
+        }
+        let root = output.viewport_output.get(&ViewportId::ROOT);
+        self.is_closed |= root.is_some_and(|root| root.commands.contains(&ViewportCommand::Close));
     }
 
     fn resize(&mut self, size: (f32, f32)) {
-        self.0.set_size(size.into());
+        self.window.set_size(size.into());
     }
 
     fn key(&mut self, key: Key, held: router::Modifiers, is_down: bool) {
@@ -134,10 +153,15 @@ impl<A: App + 'static> Driver<A> for Contract<A> {
             mac_cmd: false,
             command: held.control,
         };
-        if key == Key::Char('c') && held.control {
+        let meant = match key {
+            Key::Char('c') if held.control => Some(Event::Copy),
+            Key::Char('x') if held.control => Some(Event::Cut),
+            _ => None,
+        };
+        if let Some(meant) = meant {
             // It says what the keys mean, and not which they were.
             if is_down {
-                self.event(Event::Copy);
+                self.event(meant);
             }
             return;
         }
@@ -250,15 +274,158 @@ impl<A: App + 'static> Driver<A> for Contract<A> {
         }
     }
 
+    fn erase(&mut self, back: bool, word: bool) {
+        for pressed in [true, false] {
+            self.event(Event::Key {
+                key: if back {
+                    egui::Key::Backspace
+                } else {
+                    egui::Key::Delete
+                },
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: if word {
+                    Modifiers::CTRL | Modifiers::COMMAND
+                } else {
+                    Modifiers::NONE
+                },
+            });
+        }
+    }
+
     fn app(&self) -> &Watched<A> {
-        &self.0.program().app
+        &self.window.program().app
     }
 
     fn app_mut(&mut self) -> &mut Watched<A> {
-        self.0.app()
+        self.window.app()
     }
 
     fn told<T>(&self, read: impl FnOnce(&Heard) -> T) -> T {
-        read(&self.0.ctx.plugin::<Ears>().lock().0)
+        read(&self.window.ctx.plugin::<Ears>().lock().0)
     }
+
+    fn screen(&self) -> Vec<Out> {
+        let mut screen = Vec::new();
+        for shown in &self.window.output().shapes {
+            let clip = rect(shown.clip_rect);
+            let mut add = |what| screen.push(Out { clip, what });
+            read(&shown.shape, &mut add);
+        }
+        screen
+    }
+
+    fn wakes(&self) -> Option<Duration> {
+        let output = self.window.output();
+        let root = output.viewport_output.get(&ViewportId::ROOT);
+        let delay = root.map(|root| root.repaint_delay);
+        delay.filter(|delay| *delay < Duration::MAX)
+    }
+
+    fn shape(&self) -> Option<native_toolkit::Shape> {
+        match self.window.output().platform_output.cursor_icon {
+            CursorIcon::PointingHand => Some(native_toolkit::Shape::Hand),
+            CursorIcon::Text => Some(native_toolkit::Shape::Text),
+            _ => None,
+        }
+    }
+
+    fn copied(&mut self) -> Option<String> {
+        self.copied.take()
+    }
+
+    fn is_closed(&self) -> bool {
+        self.is_closed
+    }
+}
+
+fn rect(it: egui::Rect) -> Rect {
+    Rect::new(it.min.x, it.min.y, it.max.x, it.max.y)
+}
+
+fn ink(color: Color32) -> Color {
+    let [red, green, blue, alpha] = color.to_srgba_unmultiplied();
+    Color(red, green, blue, alpha)
+}
+
+/// Says what one of egui's shapes is.
+fn read(shape: &Shape, add: &mut impl FnMut(Ink)) {
+    match shape {
+        Shape::Vec(all) => all.iter().for_each(|shape| read(shape, add)),
+        Shape::Rect(it) => {
+            if it.fill != Color32::TRANSPARENT {
+                add(Ink::Fill(rect(it.rect), ink(it.fill)));
+            }
+            if it.stroke.width > 0.0 {
+                add(Ink::Edge(
+                    rect(it.rect),
+                    it.stroke.width,
+                    ink(it.stroke.color),
+                ));
+            }
+        }
+        // The caret.
+        Shape::LineSegment { points, stroke } => {
+            let line = egui::Rect::from_points(points);
+            let line = line.expand2(Vec2::new(stroke.width / 2.0, 0.0));
+            add(Ink::Fill(rect(line), ink(stroke.color)));
+        }
+        Shape::Text(it) => letters(it, add),
+        _ => {}
+    }
+}
+
+/// Reads a text's letters: where and in which color from the mesh that is drawn, and their font from what egui
+/// laid out.
+fn letters(it: &TextShape, add: &mut impl FnMut(Ink)) {
+    let sections = &it.galley.job.sections;
+    let mut at = 0;
+    let mut section = 0;
+    let mut all: Vec<Letters> = Vec::new();
+    for placed in &it.galley.rows {
+        let vertices = &placed.row.visuals.mesh.vertices;
+        for glyph in &placed.row.glyphs {
+            while sections
+                .get(section)
+                .is_some_and(|own| own.byte_range.end.0 <= at)
+            {
+                section += 1;
+            }
+            at += glyph.chr.len_utf8();
+            let Some(format) = sections.get(section).map(|own| &own.format) else {
+                continue;
+            };
+            // Its corners: two at the top, and two at the bottom. What has no ink has none.
+            let first = glyph.first_vertex as usize;
+            let corners = vertices.get(first..first + 4);
+            let Some([top, _, bottom, _]) = corners.filter(|_| !glyph.uv_rect.is_nothing()) else {
+                continue;
+            };
+            let corner = Pos2::new(bottom.pos.x, top.pos.y) - glyph.uv_rect.offset;
+            let start = it.pos + placed.pos.to_vec2() + corner.to_vec2();
+            let color = it.override_text_color.unwrap_or(top.color);
+            let own = Letters {
+                starts: vec![Point::new(start.x, start.y)],
+                size: format.font_id.size,
+                color: ink(color),
+                code: format.font_id.family == FontFamily::Monospace,
+                strong: format.coords == crate::fonts::strong(),
+                lean: top.pos.x > bottom.pos.x + 0.1,
+            };
+            match all.last_mut() {
+                Some(last) if is_alike(last, &own) => last.starts.extend(own.starts),
+                _ => all.push(own),
+            }
+        }
+        at += usize::from(placed.ends_with_newline);
+    }
+    for letters in all {
+        add(Ink::Letters(letters));
+    }
+}
+
+fn is_alike(one: &Letters, other: &Letters) -> bool {
+    let looks = |it: &Letters| (it.color, it.code, it.strong, it.lean);
+    looks(one) == looks(other) && one.size.to_bits() == other.size.to_bits()
 }

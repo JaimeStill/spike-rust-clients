@@ -3,6 +3,12 @@
 //! [`keep`] opens a program again and again, uses it as a person would, and panics at the first rule that is
 //! broken. A backend takes part by being a [`Driver`].
 
+mod form;
+mod screen;
+
+pub use form::{Form, keep_backend};
+pub use screen::{Ink, Letters, Out};
+
 use crate::control::Told;
 use crate::toolkit::{Drawn, is_text};
 use crate::{
@@ -14,6 +20,7 @@ use native_router::{Key, Modifiers, Place, Press, Role, route};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::hash::Hash;
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -44,13 +51,40 @@ pub trait Driver<A: App>: Sized {
     fn finger(&mut self, at: Point, is_down: bool);
     /// The wheel turns, or two fingers move.
     fn wheel(&mut self, by: Wheel);
+    /// Backspace is pressed, or Delete, or either with the key that means a whole word.
+    fn erase(&mut self, back: bool, word: bool);
     /// The program.
     fn app(&self) -> &Watched<A>;
     /// The program, to change.
     fn app_mut(&mut self) -> &mut Watched<A>;
     /// Reads what an accessibility tool has been told, as the system gets it.
     fn told<T>(&self, read: impl FnOnce(&Heard) -> T) -> T;
+    /// What the last frame put on the screen, in order, as whatever draws it is told. It comes from the far side
+    /// of the backend: the program's side of it is in [`Watched::marks`].
+    fn screen(&self) -> Vec<Out>;
+    /// How long after the last frame the window shows the next by itself, or `None` while it rests.
+    fn wakes(&self) -> Option<Duration>;
+    /// The pointer's shape after the last frame, where it's a special one.
+    fn shape(&self) -> Option<Shape>;
+    /// What was put on the system's clipboard since this was asked last.
+    fn copied(&mut self) -> Option<String>;
+    /// Whether the window was told to close.
+    fn is_closed(&self) -> bool;
 
+    /// Shows frames until the window rests.
+    ///
+    /// # Panics
+    ///
+    /// If it never does.
+    fn rest(&mut self) {
+        for _ in 0..PATIENCE {
+            if self.wakes().is_none_or(|time| time >= LONG) {
+                return;
+            }
+            self.frame();
+        }
+        panic!("rest: it still asks for frames after {PATIENCE}");
+    }
     /// Presses a key and lets go of it, with a frame after each.
     fn press(&mut self, key: Key, modifiers: Modifiers) {
         for is_down in [true, false] {
@@ -112,7 +146,7 @@ impl Heard {
 }
 
 /// The widths that everything has to fit, from the narrowest phone to a wide screen.
-const WIDTHS: [f32; 5] = [320.0, 390.0, 768.0, 1280.0, 2560.0];
+const WIDTHS: [f32; 6] = [320.0, 390.0, 768.0, 420.0, 1280.0, 2560.0];
 const HEIGHT: f32 = 700.0;
 /// The least contrast of a text with what is behind it.
 const CONTRAST: f32 = 4.5;
@@ -120,6 +154,8 @@ const CONTRAST: f32 = 4.5;
 const FRAME: Duration = Duration::from_millis(if cfg!(debug_assertions) { 40 } else { 4 });
 /// The most frames in which an accessibility tool is told of everything.
 const PATIENCE: usize = 600;
+/// What is so far off that the window counts as resting.
+const LONG: Duration = Duration::from_secs(1);
 const KEYS: [Key; 12] = [
     Key::Enter,
     Key::Space,
@@ -134,6 +170,15 @@ const KEYS: [Key; 12] = [
     Key::PageDown,
     Key::Char('x'),
 ];
+
+/// How a program is to look.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    /// Light on dark.
+    pub dark: bool,
+    /// With the largest text that a person can choose.
+    pub large: bool,
+}
 
 /// What was found while the rules were kept.
 #[derive(Clone, Copy, Debug, Default)]
@@ -150,12 +195,12 @@ pub struct Report {
     pub most: Duration,
 }
 
-/// Keeps every rule, or panics. `open` makes the program, light or dark.
+/// Keeps every rule, or panics. `open` makes the program, to look as it's told.
 ///
 /// # Panics
 ///
 /// At the first rule that is broken.
-pub fn keep<D: Driver<A>, A: App<Id: Debug>>(open: impl Fn(bool) -> A) -> Report {
+pub fn keep<D: Driver<A>, A: App<Id: Debug>>(open: impl Fn(Look) -> A) -> Report {
     let mut report = Report::default();
     tab_goes_round::<D, A>(&open);
     for stop in 0..start::<D, A>(&open).app().page().stops() {
@@ -167,15 +212,17 @@ pub fn keep<D: Driver<A>, A: App<Id: Debug>>(open: impl Fn(bool) -> A) -> Report
     fields_take_text::<D, A>(&open);
     report.sent += click_sends_once::<D, A>(&open);
     (report.controls, report.undrawn) = everything_is_told::<D, A>(&open);
-    for dark in [false, true] {
-        everything_fits::<D, A>(&open, dark);
+    for (dark, large) in [(false, false), (true, false), (false, true)] {
+        everything_fits::<D, A>(&open, Look { dark, large });
     }
+    rest_is_rest::<D, A>(&open);
+    a_key_marks_the_focus::<D, A>(&open);
     (report.median, report.most) = frames_are_quick::<D, A>(&open);
     report
 }
 
-fn start<D: Driver<A>, A: App>(open: &impl Fn(bool) -> A) -> D {
-    let mut window = D::open((WIDTHS[2], HEIGHT), Watched::new(open(false)));
+fn start<D: Driver<A>, A: App>(open: &impl Fn(Look) -> A) -> D {
+    let mut window = D::open((WIDTHS[2], HEIGHT), Watched::new(open(Look::default())));
     settle(&mut window);
     window
 }
@@ -225,7 +272,7 @@ fn declared<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec
 
 /// Back, Tab stops once at each stop, against the order they are declared in, and comes round. Forward, it goes
 /// to the next, or where the page sends it, and comes round too. What it stops at is in view and marked.
-fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(bool) -> A) {
+fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(Look) -> A) {
     let mut window = start::<D, A>(open);
     let first = focus(&window, "it opened");
     let count = window.app().page().stops();
@@ -291,7 +338,7 @@ fn place<A: App>(window: &impl Driver<A>) -> Option<usize> {
     app.focus.as_ref().and_then(|id| app.page().place(id))
 }
 
-fn start_at<D: Driver<A>, A: App>(open: &impl Fn(bool) -> A, stop: usize) -> D {
+fn start_at<D: Driver<A>, A: App>(open: &impl Fn(Look) -> A, stop: usize) -> D {
     let mut window = start::<D, A>(open);
     while place(&window) != Some(stop) {
         window.tab(true);
@@ -304,7 +351,7 @@ fn start_at<D: Driver<A>, A: App>(open: &impl Fn(bool) -> A, stop: usize) -> D {
 /// A press sends what the control with the focus declares for it, once, and holding the key sends more only
 /// where the control says so. Returns how often it did.
 fn key_sends_once<D: Driver<A>, A: App<Id: Debug>>(
-    open: &impl Fn(bool) -> A,
+    open: &impl Fn(Look) -> A,
     known: &mut Option<D>,
     stop: usize,
     key: Key,
@@ -346,7 +393,7 @@ fn key_sends_once<D: Driver<A>, A: App<Id: Debug>>(
 
 /// A field says what is typed into it, sends nothing for the Enter that accepts composed text, and sends once for
 /// an Enter that comes with letters before it. See [`keep_backend`] for what it sends.
-fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(bool) -> A) {
+fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(Look) -> A) {
     let stops = declared(&start::<D, A>(open).app().page());
     for (stop, id) in stops.iter().enumerate() {
         let mut window = start_at::<D, A>(open, stop);
@@ -388,7 +435,7 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(bool) -> A) 
 
 /// A click, and a finger's tap, send what the control on top declares, once, and wherever they land, the focus is
 /// somewhere.
-fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(bool) -> A) -> usize {
+fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(Look) -> A) -> usize {
     let mut window = start::<D, A>(open);
     let hit = |window: &D, at: Point| {
         let mut drawn = window.app().drawn.iter().rev();
@@ -460,7 +507,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(bool) -> A) 
 
 /// An accessibility tool is told of every control, drawn or not, by a name, in the tree.
 fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(
-    open: &impl Fn(bool) -> A,
+    open: &impl Fn(Look) -> A,
 ) -> (usize, usize) {
     let mut window = start::<D, A>(open);
     let mut missing = None;
@@ -522,23 +569,31 @@ fn untold<A: App<Id: Debug>>(app: &Watched<A>, heard: &Heard) -> Option<String> 
 
 /// At every width, nothing is cut off at the side, every text can be told from what is behind it, and the
 /// focus stays.
-fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(bool) -> A, dark: bool) {
-    let mut window = D::open((WIDTHS[4], HEIGHT), Watched::new(open(dark)));
+fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(Look) -> A, worn: Look) {
+    let mut window = D::open((WIDTHS[5], HEIGHT), Watched::new(open(worn)));
     settle(&mut window);
     let before = focus(&window, "it opened");
     for width in WIDTHS {
         window.resize((width, HEIGHT));
         settle(&mut window);
+        look(&window, &format!("{worn:?} at {width}"));
         let app = window.app();
+        if let Some((one, other)) = screen::crossed(app.marks()) {
+            panic!("{worn:?} at {width}: {one:?} and {other:?} are painted over each other");
+        }
         let page = app.page();
         for it in &app.drawn {
             assert!(
                 page.find(&it.id).is_some(),
-                "width {width}: {:?} is placed, and isn't declared",
+                "{worn:?} at {width}: {:?} is placed, and isn't declared",
                 it.id
             );
             let is_inside = it.rect.left >= -1.0 && it.rect.right <= width + 1.0;
-            assert!(is_inside, "width {width}: {:?} is at {:?}", it.id, it.rect);
+            assert!(
+                is_inside,
+                "{worn:?} at {width}: {:?} is at {:?}",
+                it.id, it.rect
+            );
         }
         drop(page);
         let texts = app.marks.iter().filter_map(|mark| match mark {
@@ -546,7 +601,7 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(bool) -> A, d
             _ => None,
         });
         let texts: Vec<&Painted> = texts.collect();
-        assert!(!texts.is_empty(), "width {width}: no text shows");
+        assert!(!texts.is_empty(), "{worn:?} at {width}: no text shows");
         for Painted {
             text,
             rect,
@@ -561,26 +616,116 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(bool) -> A, d
             let is_inside = rect.left >= clip.left - 1.0 && rect.right <= clip.right + 1.0;
             assert!(
                 is_inside,
-                "width {width}: {text:?} at {rect:?} is cut off by {clip:?}"
+                "{worn:?} at {width}: {text:?} at {rect:?} is cut off by {clip:?}"
             );
             for (ink, behind) in inks {
                 let found = contrast(*ink, *behind);
                 assert!(
                     found >= CONTRAST,
-                    "dark {dark}: {text:?} has a contrast of {found:.1}, {ink:?} on {behind:?}"
+                    "{worn:?}: {text:?} has a contrast of {found:.1}, {ink:?} on {behind:?}"
                 );
             }
         }
         assert!(
             focus(&window, "a new width") == before,
-            "width {width}: the focus moved"
+            "{worn:?} at {width}: the focus moved"
+        );
+    }
+}
+
+/// Finds each of [`Watched::marks`] in [`Driver::screen`], by its place there.
+///
+/// # Panics
+///
+/// If one didn't come out, or not in its turn, or otherwise than it was asked for.
+pub fn look<A: App>(window: &impl Driver<A>, when: &str) -> Vec<usize> {
+    let app = window.app();
+    let places = screen::placed(app.marks(), &window.screen());
+    let places = places.unwrap_or_else(|fault| panic!("screen: {when}, {fault}"));
+    let (asked, shape) = (app.shape, window.shape());
+    assert!(
+        asked.is_none() || shape == asked,
+        "screen: {when}, the pointer is {shape:?}, not {asked:?}"
+    );
+    places
+}
+
+/// Three of a wheel's lines down the page.
+const LINES: Wheel = Wheel {
+    lines: -3.0,
+    points: 0.0,
+};
+
+/// Something a person does in a window.
+type Step<D> = fn(&mut D);
+
+/// A window that asks for no more frames looks and reads as it would after some more. One that forgot to ask would
+/// stand still half way.
+fn rest_is_rest<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(Look) -> A) {
+    let mut window = start::<D, A>(open);
+    let steps: [(&str, Step<D>); 7] = [
+        ("it opened", |_| {}),
+        ("Tab", |window| window.tab(false)),
+        ("Home", |window| window.press(Key::Home, Modifiers::NONE)),
+        ("the wheel", |window| {
+            window.point(Point::new(WIDTHS[2] / 2.0, HEIGHT / 2.0));
+            window.wheel(LINES);
+        }),
+        ("End", |window| window.press(Key::End, Modifiers::NONE)),
+        ("the wheel", |window| window.wheel(LINES)),
+        ("the pointer left", |window| {
+            window.point(Point::new(1.0, 1.0));
+        }),
+    ];
+    for (what, step) in steps {
+        step(&mut window);
+        window.frame();
+        window.rest();
+        look(&window, what);
+        let before = (window.screen(), window.told(Heard::clone));
+        for _ in 0..4 {
+            window.frame();
+        }
+        let after = (window.screen(), window.told(Heard::clone));
+        assert!(
+            before.0 == after.0,
+            "rest: after {what}, it looked otherwise later"
+        );
+        assert!(
+            before.1.nodes == after.1.nodes && before.1.focus == after.1.focus,
+            "rest: after {what}, a tool was told more later"
+        );
+    }
+}
+
+/// A key shows where the focus is, also after a click took it there.
+fn a_key_marks_the_focus<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(Look) -> A) {
+    let mut window = start::<D, A>(open);
+    let app = window.app();
+    let mut places: Vec<(Point, A::Id)> = Vec::new();
+    for it in &app.drawn {
+        let takes_focus = (app.page().find(&it.id)).is_some_and(|control| control.takes_focus());
+        let is_seen = it.shown.width() > 1.0 && it.shown.height() > 1.0;
+        if takes_focus && is_seen && places.iter().all(|(_, id)| *id != it.id) {
+            places.push((it.shown.center(), it.id.clone()));
+        }
+    }
+    for (at, id) in places.into_iter().take(8) {
+        window.click(at);
+        window.press(Key::Left, Modifiers::NONE);
+        let now = focus(&window, "a click and a key");
+        let control = window.app().page().find(&now);
+        let is_text = control.is_some_and(|control| is_text(&control.role));
+        assert!(
+            is_text || window.app().is_marked,
+            "focus: a click on {id:?} and a key left it on {now:?}, which isn't marked"
         );
     }
 }
 
 /// Frames take their time and no more while keys are held on each control, and while the width changes.
 fn frames_are_quick<D: Driver<A>, A: App<Id: Debug>>(
-    open: &impl Fn(bool) -> A,
+    open: &impl Fn(Look) -> A,
 ) -> (Duration, Duration) {
     let mut window = start::<D, A>(open);
     let mut took = Vec::new();
@@ -643,8 +788,8 @@ struct Seen<I> {
 pub enum Mark {
     /// A filled box, as much as shows of it.
     Fill(Rect, Color),
-    /// A box's edge, and how wide it is.
-    Edge(Rect, f32),
+    /// A box's edge, how wide it is, its color, and what was shown of the window then.
+    Edge(Rect, f32, Color, Rect),
     /// A text.
     Text(Painted),
 }
@@ -661,6 +806,8 @@ pub struct Painted {
     pub lines: Vec<Line>,
     /// The color that all of it was painted in, where one was given.
     pub color: Option<Color>,
+    /// How each part of it was to look.
+    styles: Vec<(Range<usize>, Style)>,
     /// Each color in it, and what is behind.
     inks: Vec<(Color, Color)>,
 }
@@ -681,7 +828,7 @@ pub struct Watched<A: App> {
     is_marked: bool,
     drawn: Vec<Seen<A::Id>>,
     marks: Vec<Mark>,
-    copied: Option<String>,
+    shape: Option<Shape>,
     started: Instant,
     took: Duration,
 }
@@ -696,7 +843,7 @@ impl<A: App> Watched<A> {
             is_marked: false,
             drawn: Vec::new(),
             marks: Vec::new(),
-            copied: None,
+            shape: None,
             started: Instant::now(),
             took: Duration::ZERO,
         }
@@ -717,9 +864,9 @@ impl<A: App> Watched<A> {
         &self.marks
     }
 
-    /// What was put on the clipboard since this was asked last.
-    pub fn take_copied(&mut self) -> Option<String> {
-        self.copied.take()
+    /// The pointer's shape that was asked for in the last frame.
+    pub fn shape(&self) -> Option<Shape> {
+        self.shape
     }
 }
 
@@ -738,9 +885,7 @@ impl<A: App> App for Watched<A> {
 
     fn run(&mut self, command: A::Command, backend: &mut dyn Backend) {
         self.ran += 1;
-        let mut eyes = Eyes::new(backend, Rect::default());
-        self.app.run(command, &mut eyes);
-        self.copied = eyes.copied.or(self.copied.take());
+        self.app.run(command, backend);
     }
 
     fn show(&mut self, ui: &mut Ui<'_, A::Id>) {
@@ -749,7 +894,7 @@ impl<A: App> App for Watched<A> {
         let mut own = Ui::new(&mut *ui.toolkit, ui.input, &mut eyes);
         self.app.show(&mut own);
         self.marks = eyes.marks;
-        self.copied = eyes.copied.or(self.copied.take());
+        self.shape = eyes.shape;
         let toolkit = &mut *ui.toolkit;
         self.took = self.started.elapsed();
         self.focus.clone_from(&toolkit.focus);
@@ -772,12 +917,12 @@ impl<A: App> App for Watched<A> {
     }
 }
 
-/// Hands everything on to a backend, and remembers what was painted and copied.
+/// Hands everything on to a backend, and remembers what was asked for.
 struct Eyes<'a> {
     backend: &'a mut dyn Backend,
     clip: Rect,
     marks: Vec<Mark>,
-    copied: Option<String>,
+    shape: Option<Shape>,
 }
 
 impl<'a> Eyes<'a> {
@@ -786,7 +931,7 @@ impl<'a> Eyes<'a> {
             backend,
             clip,
             marks: Vec::new(),
-            copied: None,
+            shape: None,
         }
     }
 
@@ -832,7 +977,7 @@ impl Backend for Eyes<'_> {
         self.backend.fill(rect, round, color);
     }
     fn edge(&mut self, rect: Rect, round: f32, width: f32, color: Color) {
-        self.marks.push(Mark::Edge(rect, width));
+        self.marks.push(Mark::Edge(rect, width, color, self.clip));
         self.backend.edge(rect, round, width, color);
     }
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {
@@ -847,6 +992,7 @@ impl Backend for Eyes<'_> {
             clip: self.clip,
             lines: laid.lines().to_vec(),
             color,
+            styles: laid.job.styles.clone(),
             inks: behind.map_or(Vec::new(), |behind| {
                 inks.map(|ink| (over(ink, behind), behind)).collect()
             }),
@@ -863,10 +1009,10 @@ impl Backend for Eyes<'_> {
         self.backend.edit(node, field, typed, drags)
     }
     fn point(&mut self, shape: Shape) {
+        self.shape = Some(shape);
         self.backend.point(shape);
     }
     fn copy(&mut self, text: String) {
-        self.copied = Some(text.clone());
         self.backend.copy(text);
     }
     fn wake_after(&mut self, time: Duration) {
@@ -878,157 +1024,4 @@ impl Backend for Eyes<'_> {
     fn tell(&mut self, nodes: Vec<(NodeId, Node)>, focus: NodeId) {
         self.backend.tell(nodes, focus);
     }
-}
-
-/// A field and a button, to keep [`keep_backend`] with.
-#[derive(Default)]
-pub struct Form {
-    /// What is in the field.
-    pub draft: String,
-    /// What was sent, each time.
-    pub sent: Vec<String>,
-    /// What is laid out twice in each frame, and how long the two took.
-    long: Option<Job>,
-    took: Vec<[Duration; 2]>,
-}
-
-const DRAFT: u8 = 0;
-const SEND: u8 = 1;
-const INK: Style = Style {
-    size: 15.0,
-    line: 22.0,
-    color: Color::new(0, 0, 0),
-    code: false,
-    strong: false,
-    lean: false,
-    under: false,
-    strike: false,
-};
-
-impl App for Form {
-    type Id = u8;
-    type Command = ();
-
-    fn page(&self) -> Page<'_, u8, ()> {
-        let mut page = Page::default();
-        let (submit, urgent) = ((), ());
-        page.add(DRAFT, Control::new("Draft", Role::Area { submit, urgent }));
-        page.add(SEND, Control::button("Send", ()));
-        page
-    }
-
-    fn run(&mut self, (): (), _backend: &mut dyn Backend) {
-        self.sent.push(std::mem::take(&mut self.draft));
-    }
-
-    fn show(&mut self, ui: &mut Ui<'_, u8>) {
-        let window = ui.window();
-        ui.backend.fill(window, 0.0, Color::new(255, 255, 255));
-        ui.place(&SEND, Rect::new(10.0, 10.0, 90.0, 40.0));
-        let field = Field {
-            name: "Draft",
-            text: &mut self.draft,
-            rect: Rect::new(10.0, 60.0, 300.0, 160.0),
-            style: INK,
-            marks: (Color::new(200, 200, 255), INK.color),
-            lines: true,
-        };
-        ui.edit(&DRAFT, field);
-        if let Some(job) = &self.long {
-            self.took.push([(); 2].map(|()| {
-                let (job, started) = (job.clone(), Instant::now());
-                ui.backend.lay(job);
-                started.elapsed()
-            }));
-        }
-    }
-}
-
-/// Keeps every rule that a backend has to fill and [`keep`] doesn't see, or panics. The two together are all
-/// that a backend promises.
-///
-/// # Panics
-///
-/// At the first rule that is broken.
-pub fn keep_backend<D: Driver<Form>>() {
-    fields_take_text::<D, _>(&|_| Form::default());
-    text_comes_in_order::<D>();
-    the_same_text_is_laid_out_once::<D>();
-}
-
-/// Opens the form with the focus on the field.
-fn form<D: Driver<Form>>(long: Option<Job>) -> D {
-    let form = Form {
-        long,
-        ..Form::default()
-    };
-    let mut window = D::open((400.0, 300.0), Watched::new(form));
-    settle(&mut window);
-    window
-}
-
-/// Everything that was typed before a key is in the field when it's heard, and nothing after it, however much
-/// comes at once.
-fn text_comes_in_order<D: Driver<Form>>() {
-    let shift = Modifiers {
-        shift: true,
-        ..Modifiers::NONE
-    };
-    let check = |window: &D, sent: &[&str], draft: &str, what: &str| {
-        let form = &window.app().app;
-        assert!(
-            form.sent == sent && form.draft == draft,
-            "text: {what} sent {:?} and left {:?}, not {sent:?} and {draft:?}",
-            form.sent,
-            form.draft
-        );
-    };
-    let mut window = form::<D>(None);
-    window.text("one");
-    window.text(" two");
-    window.key(Key::Enter, Modifiers::NONE, true);
-    window.key(Key::Enter, Modifiers::NONE, false);
-    window.text("three");
-    settle(&mut window);
-    check(&window, &["one two"], "three", "letters around Enter");
-
-    let mut window = form::<D>(None);
-    window.compose("\u{6771}\u{4eac}");
-    settle(&mut window);
-    check(&window, &[], "\u{6771}\u{4eac}", "composed text");
-
-    let mut window = form::<D>(None);
-    window.text("one");
-    window.key(Key::Enter, shift, true);
-    window.key(Key::Enter, shift, false);
-    window.text("two");
-    settle(&mut window);
-    check(&window, &[], "one\ntwo", "Shift and Enter");
-
-    let mut window = form::<D>(None);
-    window.text("one");
-    window.tab(false);
-    window.text("two");
-    window.tab(true);
-    window.text("three");
-    settle(&mut window);
-    settle(&mut window);
-    check(&window, &[], "onethree", "letters around Tab");
-}
-
-/// A component asks for its texts in every frame.
-fn the_same_text_is_laid_out_once<D: Driver<Form>>() {
-    let words = ["a word or so "; 4000].concat();
-    let mut job = Job::new(words, INK);
-    job.width = 300.0;
-    let mut window = form::<D>(Some(job));
-    window.frame();
-    let took = &window.app().app.took;
-    let first = took[0][0];
-    let again = took.iter().skip(1).flatten().min().copied();
-    let again = again.unwrap_or(Duration::MAX).min(took[0][1]);
-    assert!(
-        again * 5 < first,
-        "time: a text takes {first:?} to lay out, and {again:?} the next time"
-    );
 }

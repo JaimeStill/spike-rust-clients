@@ -2,12 +2,13 @@
 
 use crate::bench::{Bench, Measure};
 use crate::contexts::{Contexts, Service, Stock, name_of};
+use crate::flow::flow;
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::focus::{Focus, InPane};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::RowKey;
-use native_components::{Kind, LinkKey, Names, Theme, Transcript, Tree, button};
+use native_components::{Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size};
 use native_markdown::{self as markdown, Speaker};
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Place, Press, Role, route};
@@ -289,19 +290,27 @@ impl App {
         }
     }
 
-    fn header(&self, ui: &mut Ui<'_, Id>, rect: Rect) {
+    /// Shows the header, and returns its bottom.
+    fn header(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> f32 {
         let theme = self.theme;
-        let middle = rect.center().y;
         let title = Style::new(theme.scaled(18.0).round(), theme.colors.text);
         let title = ui.words("Mikoshi", title);
-        let at = Point::new(rect.left, middle - title.height / 2.0);
-        ui.backend.text(at, &title, None);
-        let mut right = rect.right;
-        for id in [Id::Dark, Id::Larger, Id::Smaller] {
-            let place = |width: f32, height: f32| Point::new(right - width, middle - height / 2.0);
-            let shown = button(ui, &theme, Kind::Plain, &id, place);
-            right = shown.left - 10.0;
+        let ids = [Id::Smaller, Id::Larger, Id::Dark];
+        let mut sizes = vec![(title.width, title.height)];
+        sizes.extend(ids.map(|id| button_size(ui, &theme, &id)));
+        let (places, bottom) = flow(rect, 10.0, sizes);
+        ui.backend.text(places[0].corner(), &title, None);
+        for (index, id) in ids.iter().enumerate() {
+            let place = places[index + 1];
+            // Each row ends at the right.
+            let row = places
+                .iter()
+                .filter(|it| (it.center().y - place.center().y).abs() < 1.0);
+            let end = row.map(|it| it.right).fold(place.right, f32::max);
+            let at = |_, _| place.corner().moved(rect.right - end, 0.0);
+            button(ui, &theme, Kind::Plain, id, at);
         }
+        bottom
     }
 
     fn composer(&mut self, ui: &mut Ui<'_, Id>, rect: Rect) {
@@ -402,7 +411,9 @@ impl native_toolkit::App for App {
                     ..Theme::new(!self.theme.dark)
                 };
             }
-            Command::Enlarge(by) => self.theme.text = (self.theme.text + by).clamp(11.0, 24.0),
+            Command::Enlarge(by) => {
+                self.theme.text = (self.theme.text + by).clamp(11.0, Theme::LARGEST)
+            }
             Command::Send if self.draft.trim().is_empty() => {}
             Command::Send => println!("sent {:?}", std::mem::take(&mut self.draft)),
             Command::Quit => backend.close(),
@@ -438,16 +449,9 @@ impl native_toolkit::App for App {
         let theme = self.theme;
         let whole = ui.window();
         ui.backend.fill(whole, 0.0, theme.colors.background);
-        let header = whole.top + theme.scaled(34.0) + 20.0;
-        let composer = (whole.bottom - theme.scaled(100.0)).max(header);
         let inside = whole.inset(12.0, 10.0);
-        self.header(
-            ui,
-            Rect {
-                bottom: header - 10.0,
-                ..inside
-            },
-        );
+        let header = self.header(ui, inside) + 10.0;
+        let composer = (whole.bottom - theme.scaled(100.0)).max(header);
         let mut answer = Rect::new(whole.left, header, whole.right, composer);
         if let Some(side) = &mut self.side {
             let pane = cut_side(&theme, &mut answer);

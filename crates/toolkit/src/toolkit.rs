@@ -204,6 +204,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 Event::Down { .. } => false,
                 _ => self.is_by_keyboard,
             };
+            if let Event::Key(press) = event {
+                self.is_marked |= shows_focus(press);
+            }
             let page = app.page();
             let is_for_field = matches!(event, Event::Text(_) | Event::Own(_));
             is_typed |= is_for_field && self.is_in_field(&page);
@@ -526,6 +529,14 @@ where
 
 pub(crate) fn is_text<C>(role: &Role<C>) -> bool {
     matches!(role, Role::Field { .. } | Role::Area { .. })
+}
+
+/// Whether a person who presses this uses the keyboard to get about, and has to see where the focus is. Escape and
+/// what types a letter or is held with another key are for wherever it is.
+fn shows_focus(press: &Press) -> bool {
+    let modifiers = press.modifiers;
+    let is_held = modifiers.control || modifiers.alt || modifiers.meta;
+    !is_held && !matches!(press.key, Key::Char(_) | Key::Escape)
 }
 
 /// Whether an event can mean something outside of the field that has the focus.

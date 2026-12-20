@@ -423,7 +423,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
 
     /// Stays where the view is, also when more arrives.
     pub fn hold(&mut self) {
-        if self.anchor == Anchor::End && self.length() > 0.0 {
+        if self.anchor == Anchor::End {
             self.hold_at(self.offset);
         }
     }
@@ -461,6 +461,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         } else if own.top + f64::from(last) > self.offset {
             last
         } else {
+            // It stays there, also where more arrives at the end.
+            self.hold();
             return;
         };
         self.anchor = Anchor::Row(row, shift);

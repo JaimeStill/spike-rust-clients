@@ -12,12 +12,13 @@ use native_toolkit::accesskit::{Affine, NodeId, Rect as Bounds, Role};
 use native_toolkit::contract::{Driver, Heard};
 use native_toolkit::router::{Key, Modifiers};
 use native_toolkit::{Point, ROOT, Rect};
-use reading::{ANSWER, CONTROL, Transcript, Window, change, frames, open, painted, shown};
+use reading::{ANSWER, CONTROL, Id, Transcript, Window, change, frames, open, painted, shown};
 
 on_each_backend!(
     every_block_of_two_hundred_answers_is_in_the_tree,
     what_arrives_while_much_has_moved_is_told_too,
     tab_reaches_every_link_and_back,
+    a_link_with_the_focus_stays_in_view_while_more_arrives,
     a_link_opens_by_a_click_and_not_by_a_drag,
     escape_lets_go_of_the_selection_and_keeps_the_keyboard,
     a_link_opens_once_while_its_key_is_held,
@@ -164,13 +165,13 @@ fn a_tree_told_in_parts_is_the_one_told_whole() {
         change(&mut reading).transcript.push(message, &piece);
         if count % 5 == 0 {
             // egui throws this pass away.
-            reading.0.ctx.request_discard("a test");
+            reading.window.ctx.request_discard("a test");
         }
         match count {
             20 => change(&mut reading).theme.text = 18.0,
             30 => reading.resize((400.0, 500.0)),
             40 => change(&mut reading).theme = Theme::new(true),
-            50 => drop(reading.0.set_pixels_per_point(1.5)),
+            50 => drop(reading.window.set_pixels_per_point(1.5)),
             _ => {}
         }
         reading.frame();
@@ -179,7 +180,7 @@ fn a_tree_told_in_parts_is_the_one_told_whole() {
     frames(&mut reading, 150);
     let mut fresh = open::<Contract<_>>((400.0, 500.0), written(4, true));
     change(&mut fresh).theme = Theme::new(true);
-    fresh.0.set_pixels_per_point(1.5);
+    fresh.window.set_pixels_per_point(1.5);
     frames(&mut fresh, 150);
     let parts = reading.told(read);
     let whole = fresh.told(read);
@@ -257,6 +258,42 @@ fn tab_reaches_every_link_and_back<D: Driver<Window>>() {
     }
 }
 
+fn a_link_with_the_focus_stays_in_view_while_more_arrives<D: Driver<Window>>() {
+    // One answer that fills the view already, and one that doesn't yet.
+    for lines in [30, 1] {
+        for by_click in [false, true] {
+            let mut transcript = reading::transcript();
+            let message = transcript.add(Speaker::Answer);
+            let text = "A line.\n\n".repeat(lines) + "See [the agreement](item:1).\n\n";
+            transcript.push(message, &text);
+            let mut reading: D = open(SIZE, transcript);
+            frames(&mut reading, 5);
+            let at = painted(&reading).find("the agree|ment");
+            if by_click {
+                reading.click(at);
+            } else {
+                reading.tab(false);
+                reading.frame();
+            }
+            for _ in 0..40 {
+                change(&mut reading)
+                    .transcript
+                    .push(message, "More of it.\n\n");
+                frames(&mut reading, 2);
+            }
+            let focus = reading.app().focus().copied();
+            let mut places = reading.app().places();
+            let is_in_view = |(id, rect, _): (&Id, Rect, _)| {
+                Some(*id) == focus && matches!(id, Id::Link(_)) && rect.height() > 4.0
+            };
+            assert!(
+                places.any(is_in_view),
+                "after {lines} lines, by a click: {by_click}, it's on {focus:?}"
+            );
+        }
+    }
+}
+
 fn a_link_opens_by_a_click_and_not_by_a_drag<D: Driver<Window>>() {
     let mut reading = open::<D>(SIZE, written(2, false));
     let at = painted(&reading).find("carrier agr|eement for");
@@ -304,7 +341,7 @@ impl Plugin for Counting {
 #[test]
 fn a_change_of_look_does_not_tell_everything_anew() {
     let mut reading = open::<Contract<_>>(SIZE, written(COPIES, false));
-    let ctx = reading.0.ctx.clone();
+    let ctx = reading.window.ctx.clone();
     ctx.add_plugin(Counting::default());
     for text in [15.0, 18.0] {
         let dark = !shown(&reading).theme.dark;

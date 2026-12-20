@@ -1,9 +1,9 @@
-//! What our own field does with what the toolkit has no word for, and where it paints.
+//! What our own field does with what a program changes, and where it scrolls.
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use native_own::{Paint, Window};
-use native_toolkit::contract::{Driver as _, Form, Watched};
+use native_own::Window;
+use native_toolkit::contract::{Driver as _, Form, Ink, Out, Watched};
 use native_toolkit::router::{Key, Modifiers};
 use native_toolkit::{Point, Rect};
 
@@ -23,44 +23,24 @@ fn draft(window: &Window<Form>) -> &str {
 }
 
 #[test]
-fn it_erases_letters_words_and_what_is_selected() {
-    let mut window = form();
-    window.text("one two three");
-    window.erase(true, false);
-    window.frame();
-    assert_eq!(draft(&window), "one two thre");
-    window.erase(true, true);
-    window.frame();
-    assert_eq!(draft(&window), "one two ");
-    window.press(Key::Home, CONTROL);
-    window.erase(false, false);
-    window.frame();
-    assert_eq!(draft(&window), "ne two ");
-    window.press(Key::Char('a'), CONTROL);
-    window.press(Key::Char('x'), CONTROL);
-    assert_eq!((draft(&window), window.copied()), ("", Some("ne two ")));
-}
-
-#[test]
 fn letters_the_caret_and_the_selection_are_painted_inside_it() {
     let mut window = form();
     for _ in 0..20 {
         window.text("a line\n");
     }
     window.frame();
-    let clip = |paint: &Paint| matches!(paint, Paint::Clip(rect) if rect.top > 1.0);
-    let inside = |window: &Window<Form>| {
-        let painted = window.painted();
-        let start = painted.iter().position(clip).unwrap();
-        painted[start + 1..].to_vec()
+    let inside = |window: &Window<Form>| -> Vec<Out> {
+        let mut screen = window.screen();
+        screen.retain(|out| out.clip.top > 1.0);
+        screen
     };
-    let caret = |paints: &[Paint]| match paints[0] {
-        Paint::Fill(rect, ..) => rect,
+    let caret = |outs: &[Out]| match outs[0].what {
+        Ink::Fill(rect, _) => rect,
         _ => panic!("no caret"),
     };
-    let first = |paints: &[Paint]| {
-        let mut baselines = paints.iter().filter_map(|paint| match paint {
-            Paint::Glyphs(.., glyphs) => glyphs.first().map(|(_, at)| at.y),
+    let first = |outs: &[Out]| {
+        let mut baselines = outs.iter().filter_map(|out| match &out.what {
+            Ink::Letters(letters) => letters.starts.first().map(|at| at.y),
             _ => None,
         });
         baselines.next().unwrap()
@@ -73,7 +53,9 @@ fn letters_the_caret_and_the_selection_are_painted_inside_it() {
     assert!(first(&at_start) > FIELD.top, "and back");
     window.drag(Point::new(20.0, 75.0), Point::new(200.0, 120.0));
     let selected = inside(&window);
-    let fills = selected.iter().filter(|it| matches!(it, Paint::Fill(..)));
+    let fills = selected
+        .iter()
+        .filter(|it| matches!(it.what, Ink::Fill(..)));
     assert_eq!(fills.count(), 4, "three lines and the caret");
 }
 

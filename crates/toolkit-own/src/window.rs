@@ -1,12 +1,13 @@
 //! A window without a screen, which takes the toolkit's own events.
 
 use crate::field::Edit;
-use crate::frame::{Frame, Kit, Paint};
+use crate::frame::{Frame, Kit};
 use crate::text::Fonts;
-use native_toolkit::contract::{Driver, Heard, Watched};
+use native_toolkit::contract::{Driver, Heard, Out, Watched};
 use native_toolkit::router::{Key, Modifiers, Press};
-use native_toolkit::{App, Event, Input, Own, Point, ROOT, Rect, Toolkit, Wheel};
+use native_toolkit::{App, Event, Input, Own, Point, ROOT, Rect, Shape, Toolkit, Wheel};
 use std::collections::HashMap;
+use std::time::Duration;
 
 /// What a frame takes, in seconds.
 const STEP: f32 = 0.016;
@@ -24,21 +25,6 @@ pub struct Window<A: App> {
 }
 
 impl<A: App> Window<A> {
-    /// What the last frame painted, in order.
-    pub fn painted(&self) -> &[Paint] {
-        &self.kit.painted
-    }
-
-    /// What a field, or the program, has put on the clipboard last.
-    pub fn copied(&self) -> Option<&str> {
-        self.kit.copied.as_deref()
-    }
-
-    /// Backspace is pressed, or Delete, or either with the key that means a whole word.
-    pub fn erase(&mut self, back: bool, word: bool) {
-        self.happens(Event::Own(Own::new(Edit::Erase { back, word })));
-    }
-
     fn happens(&mut self, event: Event) {
         self.input.events.push(event);
     }
@@ -56,6 +42,9 @@ impl<A: App> Driver<A> for Window<A> {
                 nodes: Vec::new(),
                 focus: ROOT,
                 copied: None,
+                wake: None,
+                shape: None,
+                is_closed: false,
             },
             input: Input {
                 size,
@@ -75,8 +64,7 @@ impl<A: App> Driver<A> for Window<A> {
         let input = self.input.clone();
         self.input.events.clear();
         self.input.wheel = Wheel::default();
-        self.kit.fonts.start_frame();
-        self.kit.painted.clear();
+        self.kit.start_frame();
         let mut frame = Frame {
             clip: Rect::sized(Point::ZERO, input.size.0, input.size.1),
             kit: &mut self.kit,
@@ -161,6 +149,10 @@ impl<A: App> Driver<A> for Window<A> {
         self.input.wheel = by;
     }
 
+    fn erase(&mut self, back: bool, word: bool) {
+        self.happens(Event::Own(Own::new(Edit::Erase { back, word })));
+    }
+
     fn app(&self) -> &Watched<A> {
         &self.app
     }
@@ -171,5 +163,25 @@ impl<A: App> Driver<A> for Window<A> {
 
     fn told<T>(&self, read: impl FnOnce(&Heard) -> T) -> T {
         read(&self.heard)
+    }
+
+    fn screen(&self) -> Vec<Out> {
+        self.kit.painted.clone()
+    }
+
+    fn wakes(&self) -> Option<Duration> {
+        self.kit.wake
+    }
+
+    fn shape(&self) -> Option<Shape> {
+        self.kit.shape
+    }
+
+    fn copied(&mut self) -> Option<String> {
+        self.kit.copied.take()
+    }
+
+    fn is_closed(&self) -> bool {
+        self.kit.is_closed
     }
 }

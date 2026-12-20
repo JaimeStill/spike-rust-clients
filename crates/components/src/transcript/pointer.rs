@@ -36,7 +36,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 Drag::Moved(_) => self.extend(theme, view),
                 Drag::Ended(_) => {
                     self.extend(theme, view);
-                    self.release();
+                    self.release(ui.focus().is_some_and(|id| self.link(id).is_some()));
                 }
             }
         }
@@ -67,11 +67,11 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         }
     }
 
-    /// Follows the end again, where nothing was selected.
-    fn release(&mut self) {
+    /// Follows the end again, where nothing was selected and no link has the focus, which would go out of view.
+    fn release(&mut self, is_on_link: bool) {
         self.pointer.is_held = false;
         let range = self.selection.and_then(|it| it.range(&self.conversation));
-        if range.is_none() && self.pointer.was_at_end {
+        if range.is_none() && self.pointer.was_at_end && !is_on_link {
             self.list.follow();
         }
     }

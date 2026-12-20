@@ -221,6 +221,47 @@ caret.
 - Two tests in `components/tests/tree.rs` and one in `layout.rs`, which need its scale and its thrown away passes.
 - The line in each test macro that picks the backend.
 
+## What the second check found
+
+A second agent used the toolkit at `103f110` and broke it on purpose. Four faults, mended here.
+
+**1. No test saw what a backend paints.** The tests read what components asked for, so egui could paint no text at
+all and pass, and eight of nine breaks in our own parts did. Each driver now says what came out on its far side:
+`Driver::screen` gives boxes, edges, and letters with their place, size, color, weight, and slant, from egui's
+shapes and from the mesh of each letter there, and from the recorded painting here. `look` finds every mark that was
+asked for among them, in its order and inside its clip, with each letter where `Laid::lines` says it is. `keep` does
+it at every width and after every step, and the tests that read a highlight read it from there.
+
+| A backend's own promises | In `contract/form.rs` |
+|---|---|
+| Letters large, heavy, slanted, colored, and over several lines; boxes; edges; clipping | `styles_come_out` |
+| Each key of the field, Backspace and Delete by letter and word, copy and cut | `keys_work_in_a_field` |
+| The field's letters inside it, and the caret beside them | `a_field_shows_its_text` |
+| The clipboard, the next frame, the pointer's shape, closing | `what_is_asked_for_comes_out` |
+
+And one for components: a window that asks for no more frames looks, and reads to a tool, as it does after four
+more. `native-own` records wakes, so a forgotten one shows there too.
+
+**2. The focus went out of view.** A list that follows its end went on following when Tab reached a link already in
+view. Now it holds, also while what it shows is shorter than the view, and after a click on a link:
+`a_link_with_the_focus_stays_in_view_while_more_arrives`.
+
+**3. Large text covered the header at 320 and 420.** Its buttons now wrap. The contract tries the largest text at every
+width, 420 added, and refuses two texts painted over each other. Captures after nine presses of Larger:
+`.agent/shots/demo-built/header-large/`.
+
+**4. A key that left the focus where a click had put it showed no mark.** Enter, Space, and every key that moves
+now show it. Escape and shortcuts don't.
+
+**All 26 breaks are caught,** the verifier's 15 and 11 more, with the 1,500 drags left out of the run: the three of
+the highlight (4 to 8 tests each), egui's text, boxes, edges, clip, weight, clipboard, wakes, hand, and close
+(1 to 22), our own parts' nine (1 to 21), and one for each mended fault (2 to 8). Before the mending the new rules failed
+28 of 91 tests, for faults 3 and 4 and for a mistake of their own: the font for code joins two dashes into one sign, so
+only letters and digits are looked for in code.
+
+**Not seen still:** lines under and through a text, how round a corner is, and a selection that egui's own field
+paints.
+
 ## The conditions
 
 | Condition | Found | Met |

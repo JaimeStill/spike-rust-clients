@@ -8,7 +8,7 @@ mod theme;
 mod transcript;
 mod tree;
 
-pub use button::{Kind, button, ring};
+pub use button::{Kind, button, button_size, ring};
 pub use theme::{Colors, Theme};
 pub use transcript::{LinkKey, Names, Transcript};
 pub use tree::{Rows, Tone, Tree, Words};

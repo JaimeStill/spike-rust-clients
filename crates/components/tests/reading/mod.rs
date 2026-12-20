@@ -3,7 +3,7 @@
 
 use native_components::{LinkKey, Names, Theme};
 use native_markdown::Command;
-use native_toolkit::contract::{Driver, Mark, Watched};
+use native_toolkit::contract::{Driver, Ink, Mark, Watched, look};
 use native_toolkit::router::{Key, Modifiers};
 use native_toolkit::{App, Backend, Input, Page, Point, Rect, Ui, Wheel};
 
@@ -127,11 +127,11 @@ pub fn fingers(points: f32) -> Wheel {
 
 /// What a copy puts on the clipboard.
 pub fn copied(reading: &mut impl Driver<Window>) -> String {
-    reading.app_mut().take_copied();
+    reading.copied();
     reading.key(Key::Char('c'), CONTROL, true);
     reading.key(Key::Char('c'), CONTROL, false);
     reading.frame();
-    reading.app_mut().take_copied().unwrap_or_default()
+    reading.copied().unwrap_or_default()
 }
 
 /// A line of text as painted.
@@ -170,6 +170,7 @@ pub struct Painted {
     pub left: f32,
 }
 
+/// Reads what is on the screen: the boxes as they are there, and the texts whose every letter was found there.
 pub fn painted(reading: &impl Driver<Window>) -> Painted {
     let mut painted = Painted {
         lines: Vec::new(),
@@ -177,14 +178,22 @@ pub fn painted(reading: &impl Driver<Window>) -> Painted {
         left: f32::MAX,
     };
     let color = shown(reading).theme.colors.selection;
-    let mut texts = 0;
-    for (order, mark) in reading.app().marks().iter().enumerate() {
-        match mark {
-            Mark::Fill(rect, fill) => painted.fills.push(Fill {
-                rect: *rect,
+    for (order, out) in reading.screen().iter().enumerate() {
+        // A lower one is the line under a link.
+        if let Ink::Fill(rect, fill) = &out.what
+            && rect.height() > 3.0
+        {
+            painted.fills.push(Fill {
+                rect: rect.cut(&out.clip),
                 order,
                 marks: *fill == color,
-            }),
+            });
+        }
+    }
+    let mut texts = 0;
+    let orders = look(reading, "to be read");
+    for (order, mark) in orders.into_iter().zip(reading.app().marks()) {
+        match mark {
             // What has a color of its own is painted again in another where it's selected.
             Mark::Text(text) if text.color.is_none() => {
                 for line in &text.lines {

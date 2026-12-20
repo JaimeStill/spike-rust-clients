@@ -103,14 +103,14 @@ fn the_first_frame_after_a_change_is_exact() {
     ];
     for look in changes {
         let mut reading: Contract<_> = open(LOOK.size, written());
-        reading.0.set_pixels_per_point(look.scale);
+        reading.window.set_pixels_per_point(look.scale);
         wear(&mut reading, look);
         reading.frame();
         let first = lines(&reading);
         frames(&mut reading, 200);
         let settled = lines(&reading);
         let mut fresh: Contract<_> = open(look.size, transcript());
-        fresh.0.set_pixels_per_point(look.scale);
+        fresh.window.set_pixels_per_point(look.scale);
         wear(&mut fresh, look);
         fresh.frame();
         change(&mut fresh).transcript = written();

@@ -74,6 +74,8 @@ pub struct Theme {
 
 impl Theme {
     const TEXT: f32 = 15.0;
+    /// The largest text that everything still has room for, on the narrowest phone.
+    pub const LARGEST: f32 = 24.0;
 
     /// The light theme, or the dark one, with text of the usual size.
     pub fn new(dark: bool) -> Self {

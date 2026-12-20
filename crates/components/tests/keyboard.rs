@@ -130,7 +130,7 @@ fn a_drag_that_starts_on_a_link_shows_no_ring<D: Driver<Window>>() {
     let mut reading: D = reading::open((500.0, 200.0), transcript);
     let ringed = |reading: &D| {
         let mut marks = reading.app().marks().iter();
-        marks.any(|mark| matches!(mark, Mark::Edge(_, width) if *width > 1.5))
+        marks.any(|mark| matches!(mark, Mark::Edge(_, width, ..) if *width > 1.5))
     };
     let at = reading::painted(&reading).find("carrier agr|eement");
     reading.point(at);

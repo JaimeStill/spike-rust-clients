@@ -1,7 +1,7 @@
 //! A button.
 
 use crate::Theme;
-use native_toolkit::{Point, Rect, Ui};
+use native_toolkit::{Laid, Point, Rect, Ui};
 use std::hash::Hash;
 
 /// How much a button asks to be pressed.
@@ -11,6 +11,26 @@ pub enum Kind {
     Primary,
     /// Any other.
     Plain,
+}
+
+/// How wide and high a control is as a button.
+pub fn button_size<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+) -> (f32, f32) {
+    let control = ui.control(id);
+    let name = control.as_ref().map_or("", |control| &control.name);
+    let words = ui.words(name, theme.words(theme.colors.text));
+    size(theme, &words)
+}
+
+fn size(theme: &Theme, words: &Laid) -> (f32, f32) {
+    let (across, down) = (theme.scaled(12.0), theme.scaled(4.0));
+    (
+        (words.width + 2.0 * across).ceil(),
+        (words.height + 2.0 * down).ceil(),
+    )
 }
 
 /// Shows a control of the page as a button. `place` says where its top left corner goes, given how wide and
@@ -27,9 +47,7 @@ pub fn button<I: Clone + PartialEq + Hash>(
     let control = ui.control(id);
     let name = control.as_ref().map_or("", |control| &control.name);
     let words = ui.words(name, theme.words(colors.text));
-    let (across, down) = (theme.scaled(12.0), theme.scaled(4.0));
-    let width = (words.width + 2.0 * across).ceil();
-    let height = (words.height + 2.0 * down).ceil();
+    let (width, height) = size(theme, &words);
     let rect = Rect::sized(place(width, height), width, height);
     ui.place(id, rect);
     let is_usable = control.is_some_and(|control| control.refused.is_none());

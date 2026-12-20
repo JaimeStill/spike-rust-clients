@@ -37,6 +37,28 @@ By a second agent, at `f84f473`, on the same laptop. It corrects the builder's a
   our own toolkit's 1.4 to 3.3, this module 0.73 to 0.91. One run each, measured differently, so compare loosely.
 - **Not measured:** a change while scrolled up, a real screen reader, and scrolling past answer 134 of 200.
 
+### The toolkit layer, checked again
+
+By a second agent, at `103f110`, with the toolkit between the components and egui. Milliseconds, whole process, as above.
+
+| | Frames | Over 4 ms | Worst |
+|---|---|---|---|
+| With a tool, on performance cores 0 to 11 | 20,677 | 0 | 3.88 |
+| No tool, on the same | 20,675 | 0 | 3.13 |
+| With a tool, on any core | 18,783 | 6 | 4.47. At `f84f473`: 16 of 34,471, 5.10 |
+| With a tool, on efficiency cores, changes | 10,036 | 49 | 6.27 |
+| The same, scrolling | | 0 | 3.28 |
+
+- **So check 2 passes on performance cores, and narrowly fails as it was written,** which names no core.
+- When a tool connects, one frame takes 27 to 28 ms, where it was 40 to 41.
+- Opening rows with a tool takes 4.7 ms for 100, 16 to 19 for 250, and 21 to 48 for 5,000. No gap passed 25 ms on
+  screen.
+- Ten runs of the changes were repeated because the machine was busy or gave no result, and weren't kept.
+- By use, every earlier fault is mended.
+- **It found four faults,** mended since ([how](toolkit-trial.md#what-the-second-check-found)). The worst: since
+  `1aad6bf` the 1,500 drags of check 1 had read what components ask for and not what egui paints, so a wrong
+  highlight on screen would have passed. They read egui's own shapes again, and pass.
+
 ## What was built
 
 - `crates/markdown` names no toolkit: the blocks of a message, read again only where they changed; a

@@ -10,5 +10,4 @@ mod frame;
 mod text;
 mod window;
 
-pub use frame::Paint;
 pub use window::Window;

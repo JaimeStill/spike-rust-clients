@@ -4,9 +4,17 @@ mod reading;
 
 use native_components::{Kind, Theme, button};
 use native_markdown::Speaker;
-use native_toolkit::contract::{Driver, Form, Mark, Watched, keep, keep_backend};
+use native_toolkit::contract::{Driver, Form, Look, Mark, Watched, keep, keep_backend};
 use native_toolkit::{App, Backend, Control, Page, Point, Ui};
 use reading::{ANSWER, Window, transcript};
+
+fn worn(look: Look) -> Theme {
+    let mut theme = Theme::new(look.dark);
+    if look.large {
+        theme.text = Theme::LARGEST;
+    }
+    theme
+}
 
 /// Three buttons, the last of which can't be used.
 struct Buttons(Theme);
@@ -38,12 +46,12 @@ impl App for Buttons {
     fn show(&mut self, ui: &mut Ui<'_, u8>) {
         let window = ui.window();
         ui.backend.fill(window, 0.0, self.0.colors.background);
-        let mut left = 12.0;
+        let mut top = 12.0;
         for id in 0..3 {
             let kind = if id == 1 { Kind::Primary } else { Kind::Plain };
-            let at = |_, _| Point::new(left, 12.0);
+            let at = |_, _| Point::new(12.0, top);
             let shown = button(ui, &self.0, kind, &id, at);
-            left = shown.right + 10.0;
+            top = shown.bottom + 10.0;
         }
     }
 }
@@ -60,7 +68,7 @@ fn the_backend_keeps_the_contract<D: Driver<Form>>() {
 }
 
 fn the_button_keeps_the_contract<D: Driver<Buttons>>() {
-    let report = keep::<D, _>(|dark| Buttons(Theme::new(dark)));
+    let report = keep::<D, _>(|look| Buttons(worn(look)));
     println!("{report:?}");
     // Enter and Space, a click, and a tap, on the two that can be used.
     assert_eq!((report.controls, report.sent), (3, 8));
@@ -85,7 +93,7 @@ fn a_button_says_what_was_declared_and_whether_it_can_be_used<D: Driver<Buttons>
 }
 
 fn the_transcript_keeps_the_contract<D: Driver<Window>>() {
-    let report = keep::<D, _>(|dark| {
+    let report = keep::<D, _>(|look| {
         let mut transcript = transcript();
         for _ in 0..4 {
             let message = transcript.add(Speaker::Answer);
@@ -93,7 +101,7 @@ fn the_transcript_keeps_the_contract<D: Driver<Window>>() {
         }
         Window {
             transcript,
-            theme: Theme::new(dark),
+            theme: worn(look),
             opened: Vec::new(),
             asked: Vec::new(),
         }
