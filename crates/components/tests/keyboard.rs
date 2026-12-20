@@ -17,6 +17,7 @@ on_each_backend!(
     escape_on_a_button_leaves_the_focus_there,
     a_drag_that_starts_on_a_link_shows_no_ring,
     enter_sends_a_draft_and_shift_with_it_starts_a_line,
+    the_click_that_goes_to_a_field_puts_the_caret_there,
 );
 
 #[derive(Default)]
@@ -172,4 +173,22 @@ fn enter_sends_a_draft_and_shift_with_it_starts_a_line<D: Driver<Form>>() {
     }
     assert_eq!(form(&page).draft, draft, "only Shift starts a line");
     assert_eq!(form(&page).sent, 2, "once for each, however long it's held");
+}
+
+fn the_click_that_goes_to_a_field_puts_the_caret_there<D: Driver<Form>>() {
+    let mut page: D = page();
+    page.text("one two");
+    page.frame();
+    page.tab(false);
+    page.frame();
+    assert_eq!(page.app().focus(), Some(&Id::Send));
+    page.click(Point::new(24.0, 96.0));
+    assert_eq!(page.app().focus(), Some(&Id::Draft));
+    page.text("in ");
+    page.frame();
+    assert_eq!(form(&page).draft, "in one two");
+    page.press(Key::End, Modifiers::NONE);
+    page.text(" out");
+    page.frame();
+    assert_eq!(form(&page).draft, "in one two out");
 }

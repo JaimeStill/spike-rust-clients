@@ -24,6 +24,7 @@ egui_kittest = { version = "0.38.1", features = ["eframe"] }
 native-components = { path = "crates/components" }
 native-markdown = { path = "crates/markdown" }
 native-egui = { path = "crates/toolkit-egui" }
+native-own = { path = "crates/toolkit-own" }
 native-router = { path = "crates/router" }
 native-toolkit = { path = "crates/toolkit" }
 accesskit = "0.25.2"

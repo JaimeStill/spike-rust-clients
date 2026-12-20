@@ -1,6 +1,6 @@
 //! What lies beneath the toolkit: the one interface that a backend has to fill.
 
-use crate::{Color, Job, Laid, Point, Rect, Style};
+use crate::{Color, Drag, Job, Laid, Point, Rect, Style};
 use accesskit::{Action, Node, NodeId};
 use native_router::Press;
 use std::any::Any;
@@ -29,8 +29,15 @@ pub trait Backend {
     /// Shows a field and lets the person edit it. Returns whether the text has changed. The backend tells
     /// `node` itself, with the text in it. `typed` is there while the field has the focus, and is what
     /// happened since it got it: the field takes these events, and none that it finds elsewhere, since what
-    /// comes after them may not be for it.
-    fn edit(&mut self, node: NodeId, field: Field<'_>, typed: Option<&[Event]>) -> bool;
+    /// comes after them may not be for it. `drags` is what the pointer did to it, with the press that gave it
+    /// the focus, for a backend whose field doesn't follow the pointer itself.
+    fn edit(
+        &mut self,
+        node: NodeId,
+        field: Field<'_>,
+        typed: Option<&[Event]>,
+        drags: &[Drag],
+    ) -> bool;
 
     /// Changes the pointer's shape, for this frame.
     fn point(&mut self, shape: Shape);

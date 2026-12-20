@@ -20,6 +20,7 @@ rustix.workspace = true
 
 [dev-dependencies]
 native-egui = { workspace = true, features = ["testing"] }
+native-own.workspace = true
 native-toolkit = { workspace = true, features = ["contract"] }
 
 [lints]

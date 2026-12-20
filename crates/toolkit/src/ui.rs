@@ -129,12 +129,13 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
 
     /// Shows a field for a control, which is named in the accessibility tree by the backend.
     pub fn edit(&mut self, id: &I, field: Field<'_>) -> bool {
-        self.place(id, field.rect);
+        self.place_drag(id, field.rect);
+        let drags = self.drags(id);
         let node = node_id(id);
         self.toolkit.fields.insert(node);
         let typed = self.input.events.get(self.toolkit.own..);
         let typed = typed.filter(|_| self.focus() == Some(id));
-        self.backend.edit(node, field, typed)
+        self.backend.edit(node, field, typed, &drags)
     }
 
     /// The node that an accessibility tool asks to have in view.

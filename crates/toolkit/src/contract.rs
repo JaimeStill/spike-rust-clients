@@ -6,8 +6,8 @@
 use crate::control::Told;
 use crate::toolkit::{Drawn, is_text};
 use crate::{
-    App, Backend, Color, Control, Event, Field, Input, Job, Laid, Line, Many, Page, Point, ROOT,
-    Rect, Shape, Style, Ui, Wheel, node_id,
+    App, Backend, Color, Control, Drag, Event, Field, Input, Job, Laid, Line, Many, Page, Point,
+    ROOT, Rect, Shape, Style, Ui, Wheel, node_id,
 };
 use accesskit::{Node, NodeId};
 use native_router::{Key, Modifiers, Place, Press, Role, route};
@@ -853,8 +853,14 @@ impl Backend for Eyes<'_> {
         }));
         self.backend.text(at, laid, color);
     }
-    fn edit(&mut self, node: NodeId, field: Field<'_>, typed: Option<&[Event]>) -> bool {
-        self.backend.edit(node, field, typed)
+    fn edit(
+        &mut self,
+        node: NodeId,
+        field: Field<'_>,
+        typed: Option<&[Event]>,
+        drags: &[Drag],
+    ) -> bool {
+        self.backend.edit(node, field, typed, drags)
     }
     fn point(&mut self, shape: Shape) {
         self.backend.point(shape);
@@ -875,6 +881,7 @@ impl Backend for Eyes<'_> {
 }
 
 /// A field and a button, to keep [`keep_backend`] with.
+#[derive(Default)]
 pub struct Form {
     /// What is in the field.
     pub draft: String,
@@ -944,6 +951,7 @@ impl App for Form {
 ///
 /// At the first rule that is broken.
 pub fn keep_backend<D: Driver<Form>>() {
+    fields_take_text::<D, _>(&|_| Form::default());
     text_comes_in_order::<D>();
     the_same_text_is_laid_out_once::<D>();
 }
@@ -951,10 +959,8 @@ pub fn keep_backend<D: Driver<Form>>() {
 /// Opens the form with the focus on the field.
 fn form<D: Driver<Form>>(long: Option<Job>) -> D {
     let form = Form {
-        draft: String::new(),
-        sent: Vec::new(),
         long,
-        took: Vec::new(),
+        ..Form::default()
     };
     let mut window = D::open((400.0, 300.0), Watched::new(form));
     settle(&mut window);

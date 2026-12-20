@@ -1,0 +1,254 @@
+//! A field to type in, from one frame to the next.
+
+use crate::editor::{Editor, Step};
+use crate::text::Fonts;
+use native_toolkit::accesskit::{
+    Action, Node, NodeId, Role, TextPosition, TextSelection as Selected,
+};
+use native_toolkit::router::{Key, Press};
+use native_toolkit::{Drag, Event, Field, Line, Point, Rect, Style, node_id};
+
+/// Between the field's edge and its text.
+const PADDING: (f32, f32) = (8.0, 6.0);
+
+/// What the toolkit's events have no word for.
+#[derive(Clone, Debug)]
+pub enum Edit {
+    /// An input method shows this text while it is being composed. Nothing ends it.
+    Compose(String),
+    /// Backspace, or Delete, and with the key that means a whole word.
+    Erase { back: bool, word: bool },
+}
+
+/// What is kept of a field.
+pub struct Kept {
+    editor: Editor,
+    style: Style,
+    /// What the program has been given.
+    text: String,
+    scroll: f32,
+    rect: Rect,
+}
+
+impl Kept {
+    pub fn new(fonts: &mut Fonts, field: &Field<'_>) -> Self {
+        Self {
+            editor: Editor::new(fonts, field.text, &field.style),
+            style: field.style,
+            text: field.text.clone(),
+            scroll: 0.0,
+            rect: field.rect,
+        }
+    }
+
+    /// Takes over what the program has changed, then what the person did. Returns whether that changed the text.
+    /// What is copied goes to `copy`.
+    pub fn follow(
+        &mut self,
+        fonts: &mut Fonts,
+        field: &mut Field<'_>,
+        (typed, drags): (Option<&[Event]>, &[Drag]),
+        copy: &mut dyn FnMut(String),
+    ) -> bool {
+        if self.style != field.style {
+            let text = std::mem::take(&mut self.text);
+            self.editor = Editor::new(fonts, &text, &field.style);
+            (self.style, self.text) = (field.style, text);
+        }
+        if self.text != *field.text {
+            self.editor.set_text(fonts, field.text);
+        }
+        self.rect = field.rect;
+        self.editor.wrap(fonts, self.inner().width());
+        for drag in drags {
+            self.drag(fonts, *drag);
+        }
+        for event in typed.unwrap_or_default() {
+            match event {
+                Event::Text(text) => {
+                    let text = fit(text, field.lines);
+                    self.editor.insert(fonts, &text);
+                }
+                Event::Key(press) if !press.composed && !self.editor.is_composing() => {
+                    self.key(fonts, press, field.lines, copy);
+                }
+                Event::Own(own) => match own.get() {
+                    Some(Edit::Compose(text)) => self.editor.compose(fonts, text, None),
+                    Some(Edit::Erase { back, word }) => self.editor.erase(fonts, *back, *word),
+                    None => {}
+                },
+                _ => {}
+            }
+        }
+        if typed.is_none() && self.editor.is_composing() {
+            // The keyboard has left. What was typed stays, as it looks.
+            self.editor.accept(fonts);
+        }
+        self.editor.wrap(fonts, self.inner().width());
+        self.show_caret();
+        self.text = self.editor.text();
+        let is_changed = self.text != *field.text;
+        field.text.clone_from(&self.text);
+        is_changed
+    }
+
+    /// Where the text shows.
+    pub fn inner(&self) -> Rect {
+        self.rect.inset(PADDING.0, PADDING.1)
+    }
+
+    /// Where the text's top left corner is in the window.
+    pub fn origin(&self) -> Point {
+        self.inner().corner().moved(0.0, -self.scroll)
+    }
+
+    pub fn editor(&self) -> &Editor {
+        &self.editor
+    }
+
+    fn show_caret(&mut self) {
+        let Some(caret) = self.editor.caret() else {
+            return;
+        };
+        let lowest = caret.bottom - self.inner().height();
+        self.scroll = self.scroll.max(lowest).min(caret.top).max(0.0);
+    }
+
+    fn drag(&mut self, fonts: &mut Fonts, drag: Drag) {
+        let origin = self.origin();
+        let from_text = |at: Point| at.moved(-origin.x, -origin.y);
+        match drag {
+            // The text under composition is the input method's to change.
+            _ if self.editor.is_composing() => {}
+            Drag::Began { at, shift, count } => {
+                self.editor.press(fonts, from_text(at), count, shift);
+            }
+            Drag::Moved(at) => self.editor.drag(fonts, from_text(at)),
+            Drag::Ended(_) => {}
+        }
+    }
+
+    /// Does what a key asks.
+    fn key(
+        &mut self,
+        fonts: &mut Fonts,
+        press: &Press,
+        has_lines: bool,
+        copy: &mut dyn FnMut(String),
+    ) {
+        let held = press.modifiers;
+        let mac = cfg!(target_os = "macos");
+        let by_word = if mac { held.alt } else { held.control };
+        let to_end = mac && held.meta;
+        let is_command = if mac { held.meta } else { held.control };
+        let step = match press.key {
+            Key::Char('a') if is_command => return self.editor.select_all(fonts),
+            Key::Char(letter @ ('c' | 'x')) if is_command => {
+                if let Some(text) = self.editor.selected() {
+                    copy(text.to_owned());
+                    if letter == 'x' {
+                        self.editor.erase(fonts, true, false);
+                    }
+                }
+                return;
+            }
+            Key::Enter => {
+                if held.shift && !held.control && !held.alt && !held.meta && has_lines {
+                    self.editor.insert(fonts, "\n");
+                }
+                return;
+            }
+            Key::Left if to_end => Step::LineStart,
+            Key::Right if to_end => Step::LineEnd,
+            Key::Up if to_end => Step::Start,
+            Key::Down if to_end => Step::End,
+            Key::Left if by_word => Step::WordLeft,
+            Key::Right if by_word => Step::WordRight,
+            Key::Home if by_word => Step::Start,
+            Key::End if by_word => Step::End,
+            Key::Left => Step::Left,
+            Key::Right => Step::Right,
+            Key::Up => Step::Up,
+            Key::Down => Step::Down,
+            Key::Home => Step::LineStart,
+            Key::End => Step::LineEnd,
+            _ => return,
+        };
+        self.editor.step(fonts, step, held.shift);
+    }
+
+    /// Tells of the field, and of each line in it.
+    pub fn tell(&self, node: NodeId, name: &str, has_lines: bool, nodes: &mut Vec<(NodeId, Node)>) {
+        let mut own = Node::new(if has_lines {
+            Role::MultilineTextInput
+        } else {
+            Role::TextInput
+        });
+        let (text, lines) = (self.editor.shown(), self.editor.lines());
+        own.set_label(name);
+        own.set_value(text);
+        own.set_bounds(self.rect.into());
+        own.add_action(Action::Focus);
+        let line_id = |line: usize| node_id(&(node.0, "line", line));
+        own.set_children((0..lines.len()).map(line_id).collect::<Vec<_>>());
+        let position = |offset: usize| {
+            let starts = |line: &Line| line.stops.first().is_some_and(|stop| stop.0 <= offset);
+            let line = lines.iter().rposition(starts).unwrap_or(0);
+            let before = |stop: &&(usize, f32)| stop.0 < offset;
+            let stops = lines.get(line)?.stops.iter();
+            Some(TextPosition {
+                node: line_id(line),
+                character_index: stops.filter(before).count(),
+            })
+        };
+        let (anchor, focus) = self.editor.selection();
+        if let (Some(anchor), Some(focus)) = (position(anchor), position(focus)) {
+            own.set_text_selection(Selected { anchor, focus });
+        }
+        nodes.push((node, own));
+        for (index, line) in lines.iter().enumerate() {
+            nodes.push((line_id(index), run(text, line, self.origin())));
+        }
+    }
+}
+
+/// A line of text as accessibility tools read it.
+fn run(text: &str, line: &Line, origin: Point) -> Node {
+    let mut run = Node::new(Role::TextRun);
+    let start = line.stops.first().map_or((0, 0.0), |stop| *stop);
+    let end = line.stops.last().map_or(start, |stop| *stop);
+    let to = end.0 + usize::from(line.hard);
+    run.set_value(text.get(start.0..to).unwrap_or_default());
+    let rect = Rect::new(start.1, line.top, end.1, line.bottom);
+    run.set_bounds(rect.moved(origin.x, origin.y).into());
+    let mut letters: Vec<(usize, f32, f32)> = line
+        .stops
+        .windows(2)
+        .map(|ends| {
+            (
+                ends[1].0 - ends[0].0,
+                ends[0].1 - start.1,
+                ends[1].1 - ends[0].1,
+            )
+        })
+        .collect();
+    if line.hard {
+        letters.push((1, end.1 - start.1, 0.0));
+    }
+    // A letter may be no longer than a byte counts.
+    let length = |it: &(usize, f32, f32)| u8::try_from(it.0).unwrap_or(u8::MAX);
+    run.set_character_lengths(letters.iter().map(length).collect::<Vec<_>>());
+    run.set_character_positions(letters.iter().map(|it| it.1).collect::<Vec<_>>());
+    run.set_character_widths(letters.iter().map(|it| it.2).collect::<Vec<_>>());
+    run
+}
+
+/// Text as a field takes it.
+fn fit(text: &str, has_lines: bool) -> String {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    if has_lines {
+        text
+    } else {
+        text.trim_end_matches('\n').replace('\n', " ")
+    }
+}

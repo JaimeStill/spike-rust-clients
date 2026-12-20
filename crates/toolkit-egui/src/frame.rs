@@ -8,7 +8,7 @@ use eframe::egui::{
     Rect as Box2, ScrollArea, Stroke, StrokeKind, TextEdit, Theme, Ui, UiBuilder, ViewportCommand,
     pos2,
 };
-use native_toolkit::{Backend, Color, Event, Field, Job, Laid, Point, Rect, Shape};
+use native_toolkit::{Backend, Color, Drag, Event, Field, Job, Laid, Point, Rect, Shape};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -82,7 +82,13 @@ impl Backend for Frame<'_> {
         }
     }
 
-    fn edit(&mut self, node: NodeId, field: Field<'_>, typed: Option<&[Event]>) -> bool {
+    fn edit(
+        &mut self,
+        node: NodeId,
+        field: Field<'_>,
+        typed: Option<&[Event]>,
+        _drags: &[Drag],
+    ) -> bool {
         let id = Id::unique(("field", node.0));
         self.ui.memory_mut(|memory| {
             if typed.is_some() && !memory.has_focus(id) {

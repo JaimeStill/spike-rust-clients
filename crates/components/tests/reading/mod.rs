@@ -17,6 +17,12 @@ macro_rules! on_each_backend {
                 super::$test::<native_egui::testing::Contract<_>>();
             })*
         }
+        mod on_own {
+            $(#[test]
+            fn $test() {
+                super::$test::<native_own::Window<_>>();
+            })*
+        }
     };
 }
 
