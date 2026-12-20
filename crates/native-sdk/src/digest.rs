@@ -24,6 +24,11 @@ impl Digest {
         &self.0
     }
 
+    /// The digest in hex, which is a file's name on any system.
+    pub(crate) fn hex(&self) -> String {
+        self.0.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
     /// The digest as RFC 9530's `Content-Digest` and `Repr-Digest` write it.
     pub(crate) fn field(&self) -> String {
         format!("sha-256=:{}:", base64(&self.0))

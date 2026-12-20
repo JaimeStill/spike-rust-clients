@@ -46,7 +46,7 @@ pub fn saved(
     let result = service.wait(async {
         let download = client.download(&["content"]).await?;
         let tell = |written| told.lock().unwrap().push(written);
-        download.save(&to, promise(), tell).await
+        download.save(&to, promise(), None, tell).await
     });
     assert_eq!(names(&folder), ["tape.txt"], "nothing is left behind");
     if result.is_ok() {

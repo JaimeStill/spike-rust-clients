@@ -4,6 +4,8 @@
 //! how far it is comes through a [`Slot`](crate::kit::streams::Slot), so a window that is hidden holds nothing
 //! back. Letting go of it pauses it, and what it reached is noted on disk each time that changes.
 
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use mikoshi_domain::contexts::Contents;
@@ -26,14 +28,18 @@ use crate::view::View;
 /// How many are sent at once. More would only share the same line.
 const AT_ONCE: usize = 3;
 
-/// What is on disk of an upload. One write is under way at a time, since two could end in either order.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct Note {
-    id: UploadId,
+/// How many notes are written at once.
+const WRITES: usize = 8;
+
+/// What is on disk of the uploads. With thousands of them, only those that something changed on are looked at.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Notes {
     /// What is there.
-    kept: Option<Noted>,
-    /// What is being written, with its turn.
-    writing: Option<(u64, Option<Noted>)>,
+    kept: BTreeMap<UploadId, Noted>,
+    /// What is being written, with its turn: one write for each upload, since two could end in either order.
+    writing: Vec<(UploadId, u64, Option<Noted>)>,
+    /// Those whose note may be behind. The first come first, as they do in being sent, which waits for it.
+    behind: BTreeSet<UploadId>,
 }
 
 /// What shows.
@@ -45,7 +51,19 @@ impl State {
 
     /// One of them.
     pub fn upload(&self, id: UploadId) -> Option<&Upload> {
-        self.uploads.iter().find(|upload| upload.id == id)
+        self.uploads.get(self.place_of(id)?)
+    }
+
+    /// They are in the order of their ids.
+    fn place_of(&self, id: UploadId) -> Option<usize> {
+        self.uploads.binary_search_by_key(&id, |it| it.id).ok()
+    }
+
+    /// One of them, to change it, after which its note may be behind.
+    fn upload_mut(&mut self, id: UploadId) -> Option<&mut Upload> {
+        let place = self.place_of(id)?;
+        self.notes.behind.insert(id);
+        self.uploads.get_mut(place)
     }
 
     /// Why no file can be uploaded into a context, if none can.
@@ -106,11 +124,13 @@ impl State {
 
     /// Takes the files that aren't on their way there already.
     pub(super) fn upload_files(&mut self, context: ContextId, files: Vec<PathBuf>) {
-        for path in files {
-            let is_it = |it: &Upload| it.order.path == path && it.order.context == context;
-            if self.uploads.iter().any(|it| is_it(it) && !it.is_over()) {
-                continue;
-            }
+        let there = self.uploads.iter();
+        let there = there.filter(|it| it.order.context == context && !it.is_over());
+        let mut there: HashSet<&OsStr> = there.map(|it| it.order.path.as_os_str()).collect();
+        let is_new = files.iter().map(|path| there.insert(path.as_os_str()));
+        let is_new: Vec<bool> = is_new.collect();
+        self.uploads.reserve(files.len());
+        for (path, _) in files.into_iter().zip(is_new).filter(|(_, is_new)| *is_new) {
             let order = Order {
                 path,
                 context,
@@ -123,6 +143,7 @@ impl State {
     }
 
     fn add_upload(&mut self, id: UploadId, order: Order, stage: Stage) {
+        self.notes.behind.insert(id);
         let name = order.path.file_name().unwrap_or(order.path.as_os_str());
         self.uploads.push(Upload {
             id,
@@ -146,11 +167,7 @@ impl State {
                 Stage::Waiting
             };
             self.add_upload(id, noted.order.clone(), stage);
-            self.notes.push(Note {
-                id,
-                kept: Some(noted),
-                writing: None,
-            });
+            self.notes.kept.insert(id, noted);
         }
         let name = |it: &Upload| it.name.clone();
         let going = self.uploads.iter().filter(|it| it.stage == Stage::Waiting);
@@ -183,7 +200,7 @@ impl State {
 
     /// Sends it on from where it is. A file that changed can't go on, so it is sent from its start, as it is.
     pub(super) fn go_on(&mut self, id: UploadId) {
-        if let Some(upload) = self.uploads.iter_mut().find(|it| it.id == id) {
+        if let Some(upload) = self.upload_mut(id) {
             if matches!(
                 upload.stage,
                 Stage::Failed(Error::Service(ServiceError::FileChanged))
@@ -210,13 +227,17 @@ impl State {
     }
 
     pub(super) fn clear_upload(&mut self, id: UploadId) {
+        self.remove_upload(id);
+    }
+
+    fn remove_upload(&mut self, id: UploadId) {
         self.uploads.retain(|upload| upload.id != id);
     }
 
     /// Puts it in `stage`, with the work for that beginning from what is known now.
     fn set_stage(&mut self, id: UploadId, stage: Stage) {
         let turn = self.next_turn();
-        if let Some(upload) = self.uploads.iter_mut().find(|it| it.id == id) {
+        if let Some(upload) = self.upload_mut(id) {
             upload.from = upload.order.clone();
             upload.turn = turn;
             upload.stage = stage;
@@ -257,7 +278,7 @@ impl State {
     }
 
     pub(super) fn hear_upload(&mut self, id: UploadId, heard: Heard) {
-        let Some(upload) = self.uploads.iter_mut().find(|it| it.id == id) else {
+        let Some(upload) = self.upload_mut(id) else {
             return;
         };
         match heard {
@@ -280,7 +301,7 @@ impl State {
             Heard::Cancelled(Cancelled::Stopped) => {
                 let told = format!("Cancelled {}.", upload.name);
                 self.news.push(told);
-                self.uploads.retain(|it| it.id != id);
+                self.remove_upload(id);
             }
             Heard::Cancelled(Cancelled::Arrived(item)) => self.left(id, item),
             Heard::Failed(error) => self.upload_failed(id, error),
@@ -293,7 +314,7 @@ impl State {
     }
 
     fn left(&mut self, id: UploadId, item: ItemId) {
-        if let Some(upload) = self.uploads.iter_mut().find(|it| it.id == id) {
+        if let Some(upload) = self.upload_mut(id) {
             upload.stage = Stage::Left(item);
             let told = format!("{}: {upload}.", upload.name);
             self.news.push(told);
@@ -301,7 +322,7 @@ impl State {
     }
 
     fn upload_failed(&mut self, id: UploadId, error: Error) {
-        let Some(upload) = self.uploads.iter_mut().find(|it| it.id == id) else {
+        let Some(upload) = self.upload_mut(id) else {
             return;
         };
         upload.stage = Stage::Failed(error.clone());
@@ -327,54 +348,55 @@ impl State {
 
 /// What is noted on disk.
 impl State {
-    /// Has what is on disk follow what is known.
+    /// Has what is on disk follow what is known, as far as there is room for another write.
     pub(super) fn keep_notes(&mut self) {
-        let mut begun = Vec::new();
-        for upload in &self.uploads {
-            if !self.notes.iter().any(|note| note.id == upload.id) {
-                begun.push(Note {
-                    id: upload.id,
-                    kept: None,
-                    writing: None,
-                });
+        while self.notes.writing.len() < WRITES
+            && let Some(id) = self.notes.behind.pop_first()
+        {
+            // It is looked at again once that is written.
+            if self.notes.writing.iter().any(|(busy, ..)| *busy == id) {
+                continue;
             }
-        }
-        self.notes.extend(begun);
-        let mut notes = std::mem::take(&mut self.notes);
-        for note in &mut notes {
-            let upload = self.upload(note.id).filter(|it| !it.is_over());
+            let upload = self.upload(id).filter(|it| !it.is_over());
+            let is_paused = |upload: &Upload| upload.stage == Stage::Paused;
+            let is_kept = match (upload, self.notes.kept.get(&id)) {
+                (Some(upload), Some(kept)) => {
+                    kept.order == upload.order && kept.is_paused == is_paused(upload)
+                }
+                (None, None) => true,
+                _ => false,
+            };
+            if is_kept {
+                continue;
+            }
             let wanted = upload.map(|upload| Noted {
                 order: upload.order.clone(),
-                is_paused: upload.stage == Stage::Paused,
+                is_paused: is_paused(upload),
             });
-            if note.writing.is_none() && note.kept != wanted {
-                note.writing = Some((self.next_turn(), wanted));
-            }
+            let turn = self.next_turn();
+            self.notes.writing.push((id, turn, wanted));
         }
-        notes.retain(|note| {
-            let is_needed = self.upload(note.id).is_some_and(|it| !it.is_over());
-            is_needed || note.kept.is_some() || note.writing.is_some()
-        });
-        self.notes = notes;
     }
 
     pub(super) fn note_writes(&self) -> impl Iterator<Item = Wait> {
-        self.notes.iter().filter_map(|note| {
-            let (turn, noted) = note.writing.clone()?;
-            Some(Wait {
-                turn,
-                request: Request::Note(note.id, noted.map(Box::new)),
-                pace: Pace::Now,
-            })
+        let writing = self.notes.writing.iter().cloned();
+        writing.map(|(id, turn, noted)| Wait {
+            turn,
+            request: Request::Note(id, noted.map(Box::new)),
+            pace: Pace::Now,
         })
     }
 
     /// One that couldn't be written isn't written again by itself. What comes next of the same upload is.
     pub(super) fn note_written(&mut self, id: UploadId, written: Result<(), Error>) {
-        if let Some(note) = self.notes.iter_mut().find(|note| note.id == id)
-            && let Some((_, noted)) = note.writing.take()
-        {
-            note.kept = noted;
+        let mut writing = self.notes.writing.iter();
+        if let Some(place) = writing.position(|(busy, ..)| *busy == id) {
+            let (id, _, noted) = self.notes.writing.remove(place);
+            match noted {
+                Some(noted) => _ = self.notes.kept.insert(id, noted),
+                None => _ = self.notes.kept.remove(&id),
+            }
+            self.notes.behind.insert(id);
         }
         if let Err(error) = written
             && !std::mem::replace(&mut self.told_of_notes, true)

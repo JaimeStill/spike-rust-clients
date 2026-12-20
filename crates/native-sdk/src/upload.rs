@@ -162,6 +162,19 @@ impl Upload {
         self.print.as_ref().map(|print| &print.whole)
     }
 
+    /// Reads the file and has the service make room for it, unless it has some already. Nothing of the file is
+    /// sent, so a caller can write the ticket down first, and no piece then goes where nobody finds it again.
+    /// [`send`](Self::send) does this too when it wasn't done. It tells and fails as that does.
+    pub async fn begin(
+        &mut self,
+        tell: impl Fn(Progress) + Send + Sync + 'static,
+    ) -> Result<(), Error> {
+        let tell: Tell = Arc::new(tell);
+        self.go_on::<serde::de::IgnoredAny>(&tell, |upload| upload.ticket.is_some())
+            .await
+            .map(|_| ())
+    }
+
     /// Sends what the service doesn't hold yet, and gives its answer to the whole file. `tell` is called on
     /// the runtime's threads, so it only passes on what it is told.
     ///
@@ -173,6 +186,19 @@ impl Upload {
         tell: impl Fn(Progress) + Send + Sync + 'static,
     ) -> Result<T, Error> {
         let tell: Tell = Arc::new(tell);
+        // It goes on until there is an answer, since nothing else is enough.
+        match self.go_on(&tell, |_| false).await? {
+            Some(answer) => Ok(answer),
+            None => Err(Error::UnknownUpload),
+        }
+    }
+
+    /// Takes steps until one gives the answer, or until `is_enough`.
+    async fn go_on<T: DeserializeOwned>(
+        &mut self,
+        tell: &Tell,
+        is_enough: impl Fn(&Self) -> bool,
+    ) -> Result<Option<T>, Error> {
         if self.print.is_none() {
             let read = |read| tell(Progress::Reading(read));
             self.print = Some(self.source.print(read).await?);
@@ -185,10 +211,10 @@ impl Upload {
             return Err(Error::FileChanged);
         }
         let mut failures = 0;
-        loop {
+        while !is_enough(self) {
             let before = self.offset;
-            match self.step(&tell).await {
-                Ok(Step::Done(answer)) => return Ok(answer),
+            match self.step(tell).await {
+                Ok(Step::Done(answer)) => return Ok(Some(answer)),
                 Ok(Step::Further) => {
                     if before.is_some() {
                         failures = 0;
@@ -208,6 +234,7 @@ impl Upload {
                 }
             }
         }
+        Ok(None)
     }
 
     /// Has the service drop what it holds. It says whether there was anything: when there wasn't, after all of

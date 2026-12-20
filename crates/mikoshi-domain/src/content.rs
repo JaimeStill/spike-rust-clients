@@ -10,6 +10,7 @@ use native_sdk::content::{Kind, decode, format_json, sniff};
 use native_sdk::digest::Digest;
 use native_sdk::download::{Download, Promise};
 use native_sdk::error::Error as ServiceError;
+use native_sdk::leftovers::Leftovers;
 
 use crate::error::Error;
 use crate::items::{Item, Items};
@@ -98,9 +99,18 @@ impl Items {
     /// Writes `item`'s content to the file `to`, which is replaced once all of it has arrived and is what the
     /// item promises. A person chooses `to`: [`safe_name`](native_sdk::file::safe_name) makes a name to suggest
     /// out of the item's. `written` is told how many bytes have come.
-    pub async fn save(&self, item: &Item, to: &Path, written: impl Fn(u64)) -> Result<(), Error> {
+    ///
+    /// What a crash leaves of it is for `leftovers` to remove.
+    pub async fn save(
+        &self,
+        item: &Item,
+        to: &Path,
+        leftovers: Option<&Leftovers>,
+        written: impl Fn(u64),
+    ) -> Result<(), Error> {
         let download = self.open(item).await?;
-        Ok(download.save(to, item.promise(), written).await?)
+        let saved = download.save(to, item.promise(), leftovers, written);
+        Ok(saved.await?)
     }
 
     async fn open(&self, item: &Item) -> Result<Download, Error> {

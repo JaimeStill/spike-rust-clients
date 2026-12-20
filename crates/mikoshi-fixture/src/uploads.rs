@@ -91,6 +91,11 @@ impl Uploads {
         self.held().finished.clone()
     }
 
+    /// How many bytes have arrived in the uploads that are open.
+    pub fn sent(&self) -> usize {
+        self.held().open.values().map(|open| open.bytes.len()).sum()
+    }
+
     /// How many uploads are open.
     pub fn open(&self) -> usize {
         self.held().open.len()

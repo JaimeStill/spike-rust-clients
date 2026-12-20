@@ -11,7 +11,7 @@
 //!   says what changed, and the state reads that again.
 //! - An [`Upload`](uploads::Upload), a [`Save`](state::Save), and the [content](view::ContentView) that shows are
 //!   listened to as well, so none of them holds back a change or another of its kind.
-//! - A [`Disk`](disk::Disk) is what the client keeps on this machine: the [`preferences`], and the
+//! - A [`Disk`](disk::Disk) is what the client keeps on this machine: the [`settings`], and the
 //!   uploads to go on with after a restart.
 //! - [`Service`](service::Service) answers a request from Mikoshi, and sends again what is safe to.
 //! - [`App`](app::App) owns a state, and has the service answer what the state waits for and listens to.
@@ -63,9 +63,9 @@ pub mod filter;
 pub mod focus;
 pub mod kit;
 pub mod location;
-pub mod preferences;
 pub mod request;
 pub mod service;
+pub mod settings;
 pub mod state;
 pub mod tree;
 pub mod uploads;

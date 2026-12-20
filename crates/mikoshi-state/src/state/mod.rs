@@ -38,8 +38,8 @@ use crate::kit::history::History;
 use crate::kit::load::Load;
 use crate::kit::notices::Notices;
 use crate::location::Location;
-use crate::preferences::Preferences;
 use crate::request::{Answer, Heard, Listen, Report, Request, Source, Trouble, Wait};
+use crate::settings::Settings;
 use crate::tree::{Tree, TreeId};
 use crate::uploads::Upload;
 use crate::view::View;
@@ -49,7 +49,7 @@ use fresh::Pin;
 use overlay::{Overlay, Pane};
 use posts::Post;
 use settings::Unsaved;
-use uploads::Note;
+use uploads::Notes;
 
 pub(crate) use answers::beginning;
 pub(crate) use chat::is_savable;
@@ -95,11 +95,11 @@ pub struct State {
     view: View,
     tree: Tree,
     pane: Pane,
-    preferences: Preferences,
+    settings: Settings,
     unsaved: Unsaved,
     uploads: Vec<Upload>,
     next_upload: u64,
-    notes: Vec<Note>,
+    notes: Notes,
     told_of_notes: bool,
     saves: Vec<Save>,
     pick: Option<Pick>,
@@ -133,7 +133,7 @@ impl State {
     /// The state a client opens in, waiting for its first reads.
     pub fn new(start: Start) -> Self {
         let Left {
-            preferences,
+            settings,
             uploads,
             news,
         } = start.left;
@@ -149,11 +149,11 @@ impl State {
             } else {
                 Pane::Drawer { is_open: false }
             },
-            preferences,
+            settings,
             unsaved: Unsaved::default(),
             uploads: Vec::new(),
             next_upload: 0,
-            notes: Vec::new(),
+            notes: Notes::default(),
             told_of_notes: false,
             saves: Vec::new(),
             pick: None,
@@ -238,10 +238,7 @@ impl State {
     /// and hands what comes back to [`answer`](Self::answer).
     pub fn waits_for(&self) -> Vec<Wait> {
         let reads = self.reads().into_iter().map(|request| self.wait(request));
-        let writes = self
-            .preferences_write()
-            .into_iter()
-            .chain(self.note_writes());
+        let writes = self.settings_write().into_iter().chain(self.note_writes());
         let sends = self.sends().into_iter().chain(writes);
         sends.chain(reads).collect()
     }
@@ -310,7 +307,7 @@ impl State {
             | Command::ToggleNotices
             | Command::ShowHelp
             | Command::ShowSettings
-            | Command::Prefer(_)
+            | Command::Set(_)
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
@@ -386,7 +383,7 @@ impl State {
             Command::Dismiss(key) => self.notices.clear(&key),
             Command::ShowHelp => self.ask(Dialog::Help),
             Command::ShowSettings => self.ask(Dialog::Settings),
-            Command::Prefer(choice) => self.prefer(choice),
+            Command::Set(choice) => self.set(choice),
             Command::Close => self.close(),
             Command::EditSearch => {
                 self.overlay = None;
@@ -484,7 +481,7 @@ impl State {
         self.drop_pins();
         self.start_uploads();
         self.keep_notes();
-        self.save_preferences();
+        self.save_settings();
         self.keep_focus();
     }
 
@@ -509,7 +506,7 @@ impl State {
             }
             (Request::Cited(items), Answer::Names(names)) => self.take_cited(items, names),
             (Request::Note(id, _), Answer::Note(written)) => self.note_written(*id, written),
-            (Request::Prefer(_), Answer::Prefer(written)) => self.preferences_written(written),
+            (Request::Settings(_), Answer::Settings(written)) => self.settings_written(written),
             (Request::Rules(_), Answer::Rules(ruled)) => self.take_rules(*ruled),
             (Request::Change(..), Answer::Change(result)) => return self.take_result(result),
             _ => {}

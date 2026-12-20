@@ -18,8 +18,8 @@ use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::kit::router::{Key, Modifiers, Press, Role, route};
 use mikoshi_state::location::Location;
-use mikoshi_state::preferences::{Palette, Preference, Preferences};
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
+use mikoshi_state::settings::{Palette, Setting, Settings};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, Tree, TreeId};
 use mikoshi_state::uploads::{Stage, UploadId};
@@ -129,7 +129,7 @@ fn may_send(command: &Command, focus: &Focus) -> bool {
         Command::Upload(..) | Command::Save(..) => false,
         Command::Pause(id) | Command::GoOn(id) => *focus == Focus::Dialog(InDialog::Pause(*id)),
         Command::Cancel(id) | Command::Clear(id) => *focus == Focus::Dialog(InDialog::Cancel(*id)),
-        Command::Prefer(_) => {
+        Command::Set(_) => {
             use InDialog::{CodeLines, Letters, Palette, Scheme, Shortcuts, Space};
             let mut controls = [Palette, Scheme, Space, Letters, CodeLines, Shortcuts].into_iter();
             controls.any(|control| *focus == Focus::Dialog(control))
@@ -184,7 +184,7 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
                     );
                 }
                 if let Key::Char(_) = pressed.key {
-                    assert!(state.preferences().has_shortcuts, "{}", told());
+                    assert!(state.settings().has_shortcuts, "{}", told());
                     let takes = matches!(
                         role,
                         Role::Field { .. } | Role::Area { .. } | Role::Choice { .. }
@@ -207,7 +207,7 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
 fn what_a_dialog_is_not_for_is_out_of_reach_under_it() {
     let states = states();
     let find = |kind| &states.iter().find(|(known, _)| *known == kind).unwrap().1;
-    let dark = Command::Prefer(Preference::Palette(Palette::Github));
+    let dark = Command::Set(Setting::Palette(Palette::Github));
     assert_eq!(find("help").check(&dark), Err(Refusal::Covered));
     assert_eq!(find("settings").check(&dark), Ok(()));
     let id = find("uploads").uploads()[2].id();
@@ -451,8 +451,8 @@ fn offers(state: &State) -> Vec<Command> {
             ["a", "b", "c", "d", "e"].map(Into::into).into(),
         ),
         Command::Save(Box::new(detail(item(PLAIN)).item), "a".into()),
-        Command::Prefer(Preference::Palette(Palette::Github)),
-        Command::Prefer(Preference::Palette(Palette::Catppuccin)),
+        Command::Set(Setting::Palette(Palette::Github)),
+        Command::Set(Setting::Palette(Palette::Catppuccin)),
         Command::Begin(Task::Upload),
         Command::Open(Location::read(&support::states::of_item(PLAIN))),
     ];
@@ -606,13 +606,13 @@ fn going(state: &State) -> Vec<Listen> {
 }
 
 /// Does to the disk what `request` asks.
-fn write(disk: &mut Vec<(UploadId, Noted)>, kept: &mut Preferences, request: &Request) {
+fn write(disk: &mut Vec<(UploadId, Noted)>, kept: &mut Settings, request: &Request) {
     match request {
         Request::Note(id, noted) => {
             disk.retain(|(known, _)| known != id);
             disk.extend(noted.iter().map(|noted| (*id, (**noted).clone())));
         }
-        Request::Prefer(choices) => {
+        Request::Settings(choices) => {
             *kept = choices.iter().fold(*kept, |all, choice| all.with(*choice));
         }
         _ => {}
@@ -639,7 +639,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
         let mut read: Vec<(Request, usize)> = Vec::new();
         let mut damaged_at = None;
         let mut disk: Vec<(UploadId, Noted)> = Vec::new();
-        let mut kept = Preferences::default();
+        let mut kept = Settings::default();
         for step in 0..120 {
             let told = format!("seed {seed}, step {step}");
             let listened = state.listens();
@@ -768,7 +768,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                 waits.iter().filter(|wait| is_it(&wait.request)).count()
             };
             assert!(
-                writes(&|it| matches!(it, Request::Prefer(_))) <= 1,
+                writes(&|it| matches!(it, Request::Settings(_))) <= 1,
                 "{told}"
             );
             for upload in state.uploads() {
@@ -828,7 +828,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
             .map(|(id, noted)| (*id, noted.is_paused))
             .collect();
         assert_eq!(noted, open, "seed {seed}: the notes are old");
-        assert_eq!(*state.preferences(), kept, "seed {seed}: a choice is lost");
+        assert_eq!(*state.settings(), kept, "seed {seed}: a choice is lost");
         if let Some(damaged_at) = damaged_at {
             let path = Request::Path(state.selected());
             let found = read.iter().find(|(request, _)| *request == path);

@@ -96,7 +96,7 @@ fn a_cancelled_download_leaves_nothing_behind() {
     let to = folder.join("tape.txt");
     let work = async move {
         let download = client.download(&["content"]).await.unwrap();
-        _ = download.save(&to, promise(), |_| {}).await;
+        _ = download.save(&to, promise(), None, |_| {}).await;
     };
     let task = runtime.spawn(work);
     support::eventually(|| !names(&folder).is_empty());

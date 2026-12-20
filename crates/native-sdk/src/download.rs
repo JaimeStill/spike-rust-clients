@@ -1,13 +1,14 @@
 //! An answer too large to hold, read as it arrives or written to a file.
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::client::Client;
 use crate::digest::{Digest, Hasher};
 use crate::error::Error;
-use crate::file::Partial;
+use crate::file::{Partial, beside, failed};
+use crate::leftovers::Leftovers;
 use crate::runtime::{blocking, within};
 use crate::transport::{Answer, Content, Outgoing, Verb};
 
@@ -74,7 +75,27 @@ impl Download {
     /// and left as it was otherwise. `written` is told how many bytes have been. Cancelling it leaves nothing
     /// behind.
     pub async fn save(
+        self,
+        to: &Path,
+        promise: Promise,
+        leftovers: Option<&Leftovers>,
+        written: impl Fn(u64),
+    ) -> Result<(), Error> {
+        let path = beside(to)?;
+        let Some(leftovers) = leftovers else {
+            return self.write(path, to, promise, written).await;
+        };
+        let noted = leftovers.note(&path).await;
+        let saved = self.write(path.clone(), to, promise, written).await;
+        if let Some(noted) = noted {
+            leftovers.settle(noted, path).await;
+        }
+        saved
+    }
+
+    async fn write(
         mut self,
+        path: PathBuf,
         to: &Path,
         promise: Promise,
         written: impl Fn(u64),
@@ -87,7 +108,12 @@ impl Download {
             return Err(Error::Corrupt(detail));
         }
         let to = to.to_owned();
-        let begun = blocking(move || Ok((Partial::create(&to)?, Hasher::new()))).await?;
+        let begun = blocking(move || {
+            let partial = Partial::create_at(path, &to);
+            let partial = partial.map_err(|error| failed("write", &to, &error))?;
+            Ok((partial, Hasher::new()))
+        })
+        .await?;
         let (mut partial, mut hasher) = begun;
         let mut length = 0;
         let mut is_over = false;

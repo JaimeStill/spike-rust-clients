@@ -12,50 +12,48 @@ use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
 use mikoshi_state::kit::router::{Key, Press, Role, route};
-use mikoshi_state::preferences::{
-    CodeLines, Letters, Palette, Preference, Preferences, Scheme, Space,
-};
 use mikoshi_state::request::{Answer, Request, Wait};
+use mikoshi_state::settings::{CodeLines, Letters, Palette, Scheme, Setting, Settings, Space};
 use mikoshi_state::state::State;
 use support::files::Place;
 use support::states::run;
 use support::{World, silence};
 
-fn writes(state: &State) -> Vec<(Vec<Preference>, Wait)> {
+fn writes(state: &State) -> Vec<(Vec<Setting>, Wait)> {
     let waits = state.waits_for().into_iter();
     let writes = waits.filter_map(|wait| match &wait.request {
-        Request::Prefer(choices) => Some((choices.clone(), wait.clone())),
+        Request::Settings(choices) => Some((choices.clone(), wait.clone())),
         _ => None,
     });
     writes.collect()
 }
 
-fn written(state: &mut State, kept: Result<Option<Preferences>, Error>) {
+fn written(state: &mut State, kept: Result<Option<Settings>, Error>) {
     let (_, wait) = writes(state).remove(0);
-    state.answer(&wait, Answer::Prefer(kept));
+    state.answer(&wait, Answer::Settings(kept));
 }
 
-const DARK: Preference = Preference::Scheme(Scheme::Dark);
-const LIGHT: Preference = Preference::Scheme(Scheme::Light);
-const FOREST: Preference = Preference::Palette(Palette::Everforest);
+const DARK: Setting = Setting::Scheme(Scheme::Dark);
+const LIGHT: Setting = Setting::Scheme(Scheme::Light);
+const FOREST: Setting = Setting::Palette(Palette::Everforest);
 
 #[test]
 fn a_choice_holds_at_once_and_only_one_write_is_under_way() {
     let mut state = World::new().open("/");
     run(&mut state, [Command::ShowSettings]);
     assert_eq!(state.focus(), &Focus::Dialog(InDialog::Palette));
-    run(&mut state, [DARK, FOREST, LIGHT].map(Command::Prefer));
-    assert_eq!(state.preferences().scheme, Scheme::Light);
+    run(&mut state, [DARK, FOREST, LIGHT].map(Command::Set));
+    assert_eq!(state.settings().scheme, Scheme::Light);
     let first = writes(&state);
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].0, [DARK]);
     // Another window chose sans meanwhile, and its light scheme is older than what was chosen here.
-    let there = Preferences::default()
+    let there = Settings::default()
         .with(DARK)
-        .with(Preference::Letters(Letters::Sans))
-        .with(Preference::Contexts(false));
+        .with(Setting::Letters(Letters::Sans))
+        .with(Setting::Contexts(false));
     written(&mut state, Ok(Some(there)));
-    let here = state.preferences();
+    let here = state.settings();
     assert_eq!(
         (here.scheme, here.palette),
         (Scheme::Light, Palette::Everforest)
@@ -70,18 +68,18 @@ fn a_choice_holds_at_once_and_only_one_write_is_under_way() {
 #[test]
 fn a_write_that_fails_is_told_and_goes_with_the_next_choice() {
     let mut state = World::new().open("/");
-    run(&mut state, [DARK, FOREST].map(Command::Prefer));
+    run(&mut state, [DARK, FOREST].map(Command::Set));
     written(&mut state, Err(silence()));
     assert_eq!(writes(&state)[0].0, [DARK, FOREST]);
     written(&mut state, Err(silence()));
     assert_eq!(writes(&state), [], "it isn't tried for ever");
-    assert_eq!(state.preferences().scheme, Scheme::Dark);
-    assert_eq!(state.preferences_trouble(), Some(&silence()));
+    assert_eq!(state.settings().scheme, Scheme::Dark);
+    assert_eq!(state.settings_trouble(), Some(&silence()));
     assert_eq!(state.take_news().len(), 2);
-    run(&mut state, [Command::Prefer(LIGHT)]);
+    run(&mut state, [Command::Set(LIGHT)]);
     assert_eq!(writes(&state)[0].0, [FOREST, LIGHT]);
     written(&mut state, Ok(None));
-    assert_eq!(state.preferences_trouble(), None);
+    assert_eq!(state.settings_trouble(), None);
 }
 
 #[test]
@@ -92,33 +90,33 @@ fn every_choice_is_kept_for_the_next_client() {
     let choices = [
         FOREST,
         DARK,
-        Preference::Space(Space::Compact),
-        Preference::Letters(Letters::Sans),
-        Preference::CodeLines(CodeLines::Scroll),
-        Preference::Shortcuts(false),
+        Setting::Space(Space::Compact),
+        Setting::Letters(Letters::Sans),
+        Setting::CodeLines(CodeLines::Scroll),
+        Setting::Shortcuts(false),
     ];
     for choice in choices {
-        assert_eq!(app.run(Command::Prefer(choice)), Ok(()));
+        assert_eq!(app.run(Command::Set(choice)), Ok(()));
     }
     assert_eq!(app.run(Command::ToggleContexts), Ok(()));
     app.finish(SOON);
-    let chosen = *app.state().preferences();
+    let chosen = *app.state().settings();
     assert!(!chosen.shows_contexts && !app.state().shows_contexts());
     let all = choices
         .iter()
-        .fold(Preferences::default(), |all, it| all.with(*it));
-    assert_eq!(chosen, all.with(Preference::Contexts(false)));
-    assert_eq!(place.open("/").state().preferences(), &chosen);
+        .fold(Settings::default(), |all, it| all.with(*it));
+    assert_eq!(chosen, all.with(Setting::Contexts(false)));
+    assert_eq!(place.open("/").state().settings(), &chosen);
 
     // Two that run at once keep each other's.
     let (mut one, mut two) = (place.open("/"), place.open("/"));
-    assert_eq!(one.run(Command::Prefer(LIGHT)), Ok(()));
-    let zen = Preference::Palette(Palette::Zen);
-    assert_eq!(two.run(Command::Prefer(zen)), Ok(()));
+    assert_eq!(one.run(Command::Set(LIGHT)), Ok(()));
+    let zen = Setting::Palette(Palette::Zen);
+    assert_eq!(two.run(Command::Set(zen)), Ok(()));
     one.finish(SOON);
     two.finish(SOON);
     let last = place.open("/");
-    let last = last.state().preferences();
+    let last = last.state().settings();
     assert_eq!((last.scheme, last.palette), (Scheme::Light, Palette::Zen));
 }
 
@@ -128,11 +126,11 @@ fn settings_that_are_damaged_or_newer_cost_only_what_cannot_be_read() {
     let file = place.folders().settings.join("settings.json");
     fs::create_dir_all(place.folders().settings).unwrap();
     fs::write(&file, r#"{"palette":"neon","scheme":"dark","newer":[1]}"#).unwrap();
-    let (_, left) = Disk::open(&place.folders());
-    assert_eq!(left.preferences, Preferences::default().with(DARK));
+    let (_, left) = Disk::open(&place.folders(), &place.service.client());
+    assert_eq!(left.settings, Settings::default().with(DARK));
     assert_eq!(left.news, [""; 0]);
     let mut app = place.open("/");
-    assert_eq!(app.run(Command::Prefer(LIGHT)), Ok(()));
+    assert_eq!(app.run(Command::Set(LIGHT)), Ok(()));
     app.finish(SOON);
     let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     assert_eq!(kept["newer"][0], 1);
@@ -143,7 +141,7 @@ fn settings_that_are_damaged_or_newer_cost_only_what_cannot_be_read() {
 
     fs::write(&file, r#"{"palette":"#).unwrap();
     let mut app = place.open("/");
-    assert_eq!(app.state().preferences(), &Preferences::default());
+    assert_eq!(app.state().settings(), &Settings::default());
     assert_eq!(app.take_news().len(), 1);
 }
 

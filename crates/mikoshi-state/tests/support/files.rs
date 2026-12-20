@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mikoshi_domain::events::Heard as Told;
@@ -21,6 +21,7 @@ use mikoshi_state::request::{Heard, Listen, Source};
 use mikoshi_state::service::Options;
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::uploads::{Upload, UploadId};
+use native_sdk::client::Client;
 use native_sdk::events::Reconnect;
 use native_sdk::folders::Folders;
 use native_sdk::upload;
@@ -118,6 +119,8 @@ pub struct Place {
     pub store: Store,
     pub service: Service,
     pub folder: PathBuf,
+    /// The pieces that arrived before the ticket for them was on disk.
+    pub early: Arc<Mutex<Vec<String>>>,
 }
 
 impl Place {
@@ -126,7 +129,14 @@ impl Place {
         _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
         let of_store = store.clone();
+        let early = Arc::new(Mutex::new(Vec::new()));
+        let (state, told) = (folder.join("state"), Arc::clone(&early));
         let service = store.serve(move |request, stream| {
+            let id = request.line.rsplit('/').next().unwrap();
+            let is_noted = || notes_in(&state).iter().any(|note| note.contains(id));
+            if request.line.starts_with("PATCH") && !is_noted() {
+                told.lock().unwrap().push(request.line.clone());
+            }
             if !of_store.answer(request, stream) {
                 let (status, body) = usual(request);
                 respond(stream, status, &body);
@@ -137,6 +147,7 @@ impl Place {
             store,
             service,
             folder,
+            early,
         }
     }
 
@@ -156,13 +167,18 @@ impl Place {
 
     /// Opens a client, as after a restart.
     pub fn open(&self, path: &str) -> App {
+        self.open_at(path, &self.service.client())
+    }
+
+    /// Opens a client of another service on the same machine.
+    pub fn open_at(&self, path: &str, client: &Client) -> App {
         let brief = Duration::from_millis(1);
         let reconnect = Reconnect {
             attempts: 3,
             delay: brief,
             longest_delay: brief,
         };
-        let (disk, left) = Disk::open(&self.folders());
+        let (disk, left) = Disk::open(&self.folders(), client);
         let start = Start {
             location: Location::read(path),
             is_live: false,
@@ -180,7 +196,7 @@ impl Place {
             ..Options::default()
         };
         let runtime = Arc::new(runtime());
-        App::new(&self.service.client(), runtime, start, options, || {})
+        App::new(client, runtime, start, options, || {})
     }
 
     /// Opens a client once the one before is gone, whose last work can take a moment to let go.
@@ -196,20 +212,25 @@ impl Place {
 
     /// What is noted on disk of unfinished uploads.
     pub fn notes(&self) -> Vec<String> {
-        fn files(folder: &Path, found: &mut Vec<String>) {
-            for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    files(&path, found);
-                } else if path.extension().is_some_and(|it| it == "json") {
-                    found.extend(fs::read_to_string(path));
-                }
+        notes_in(&self.folder.join("state"))
+    }
+}
+
+/// Every note under `state`.
+fn notes_in(state: &Path) -> Vec<String> {
+    fn files(folder: &Path, found: &mut Vec<String>) {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                files(&path, found);
+            } else if path.extension().is_some_and(|it| it == "json") {
+                found.extend(fs::read_to_string(path));
             }
         }
-        let mut found = Vec::new();
-        files(&self.folder.join("state"), &mut found);
-        found
     }
+    let mut found = Vec::new();
+    files(state, &mut found);
+    found
 }
 
 pub fn share() -> String {

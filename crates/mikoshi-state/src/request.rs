@@ -22,7 +22,7 @@ use native_sdk::page::{Page, PageRequest};
 
 use crate::command::{Address, Change};
 use crate::disk::Noted;
-use crate::preferences::{Preference, Preferences};
+use crate::settings::{Setting, Settings};
 use crate::tree::TreeId;
 use crate::uploads::UploadId;
 
@@ -69,7 +69,8 @@ pub enum Source {
     Message(Address, NewMessage),
     /// The answer that goes on after a person's decisions.
     Decisions(ContextId, SessionId, Vec<Decided>),
-    /// An upload, from this far on.
+    /// An upload, from this far on. Where there is a disk to keep notes on, it sends nothing of the file before a
+    /// [`Request::Note`] was answered that holds the ticket it told of.
     Upload(UploadId, Order),
     /// Giving up an upload that came this far.
     Cancel(UploadId, Order),
@@ -151,7 +152,7 @@ pub enum Request {
     /// Note on this machine how far an upload is, or, with nothing to note, drop what is noted.
     Note(UploadId, Option<Box<Noted>>),
     /// Keep these choices on this machine.
-    Prefer(Vec<Preference>),
+    Settings(Vec<Setting>),
     /// A change. An undo says how the context has to be for it, which is how the change it takes back left it.
     Change(Change, Option<Context>),
 }
@@ -181,8 +182,8 @@ pub enum Answer {
     Rules(Box<Result<Ruled, Error>>),
     /// For [`Request::Note`].
     Note(Result<(), Error>),
-    /// For [`Request::Prefer`]: all there is by now, or `None` when nothing is kept.
-    Prefer(Result<Option<Preferences>, Error>),
+    /// For [`Request::Settings`]: all there is by now, or `None` when nothing is kept.
+    Settings(Result<Option<Settings>, Error>),
     /// For [`Request::Change`].
     Change(Result<Outcome, Trouble>),
 }
@@ -202,7 +203,7 @@ impl Request {
             Self::Subagent(..) => Answer::Subagent(Box::new(Err(error))),
             Self::Rules(_) => Answer::Rules(Box::new(Err(error))),
             Self::Note(..) => Answer::Note(Err(error)),
-            Self::Prefer(_) => Answer::Prefer(Err(error)),
+            Self::Settings(_) => Answer::Settings(Err(error)),
             Self::Change(..) => Answer::Change(Err(Trouble::Failed(error))),
         }
     }

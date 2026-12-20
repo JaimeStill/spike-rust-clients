@@ -329,7 +329,7 @@ impl State {
     /// The page's shortcuts, with what each does, which the help lists. There are none while the person has them
     /// off.
     pub fn shortcuts(&self) -> Vec<Shortcut<Offer>> {
-        if !self.preferences().has_shortcuts {
+        if !self.settings().has_shortcuts {
             return Vec::new();
         }
         let shortcuts = [

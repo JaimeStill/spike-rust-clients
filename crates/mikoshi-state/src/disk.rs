@@ -2,12 +2,14 @@
 
 use mikoshi_domain::uploads::Order;
 use native_sdk::cache::Cache;
+use native_sdk::client::Client;
 use native_sdk::folders::Folders;
+use native_sdk::leftovers::Leftovers;
 use native_sdk::records::Records;
-use native_sdk::settings::Settings;
+use native_sdk::settings::SettingsFile;
 use serde::{Deserialize, Serialize};
 
-use crate::preferences::{Preferences, kept_in};
+use crate::settings::{Settings, kept_in};
 
 /// How much fetched content is kept, so that a recording or two needn't come again.
 const ROOM: u64 = 1 << 30;
@@ -16,9 +18,11 @@ const ROOM: u64 = 1 << 30;
 #[derive(Debug, Clone, Default)]
 pub struct Disk {
     /// What the person chose.
-    pub settings: Option<Settings>,
-    /// The uploads that aren't finished.
+    pub settings: Option<SettingsFile>,
+    /// The uploads to one service that aren't finished.
     pub records: Option<Records>,
+    /// What is half written where a person saves.
+    pub leftovers: Option<Leftovers>,
     /// The content a decoder or a player opens.
     pub cache: Option<Cache>,
 }
@@ -36,7 +40,7 @@ pub struct Noted {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Left {
     /// What the person chose.
-    pub preferences: Preferences,
+    pub settings: Settings,
     /// The uploads it hadn't finished, by the number each is noted under.
     pub uploads: Vec<(u64, Noted)>,
     /// What to tell the person about it.
@@ -44,14 +48,18 @@ pub struct Left {
 }
 
 impl Disk {
-    /// Opens what is in `folders`. What can't be opened is told, and the client does without. It waits for the
-    /// disk, so it comes before the window.
-    pub fn open(folders: &Folders) -> (Self, Left) {
+    /// Opens what is in `folders` for the service that `client` reaches, which has to be the one the app gets. What
+    /// can't be opened is told, and the client does without. It waits for the disk, so it comes before the window.
+    ///
+    /// The uploads are kept apart by service, since a file goes to the one it was picked for and to no other. Those
+    /// of another stay as they are until that one is used again. The settings are about this client, the saves about
+    /// this machine, and the content is looked up by its digest, so those are shared.
+    pub fn open(folders: &Folders, client: &Client) -> (Self, Left) {
         let mut left = Left::default();
         let settings = kept_in(&folders.settings);
         match settings.read_now() {
             Ok(values) => {
-                left.preferences = Preferences::read(&values);
+                left.settings = Settings::read(&values);
                 if values.is_damaged() {
                     let told = "The settings were damaged, so they are the usual ones.";
                     left.news.push(told.to_owned());
@@ -59,7 +67,7 @@ impl Disk {
             }
             Err(error) => left.news.push(format!("No settings: {error}.")),
         }
-        let records = match Records::open(&folders.state.join("uploads")) {
+        let records = match Records::open(&folders.state.join("uploads").join(client.service())) {
             Ok((records, uploads)) => {
                 left.uploads = uploads;
                 Some(records)
@@ -73,6 +81,8 @@ impl Disk {
         let disk = Self {
             settings: Some(settings),
             records,
+            // Saving works without, and only a crash then leaves something.
+            leftovers: Leftovers::open(&folders.state.join("saves")).ok(),
             cache: Some(Cache::new(folders.cache.join("content"), ROOM)),
         };
         (disk, left)

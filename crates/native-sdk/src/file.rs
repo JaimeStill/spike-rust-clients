@@ -2,13 +2,12 @@
 //!
 //! No future here blocks the thread that polls it, and none holds more than a block of a file at once.
 
-use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::digest::{Digest, Hasher};
 use crate::error::Error;
@@ -171,6 +170,77 @@ fn read_at(file: &File, mut bytes: &mut [u8], mut at: u64) -> io::Result<()> {
     Ok(())
 }
 
+/// The end of a file's name while it is half written.
+const PARTIAL: &str = ".part";
+
+/// A name beside `to` for what will be there, which nothing had before and nothing gets again.
+pub(crate) fn beside(to: &Path) -> Result<PathBuf, Error> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let Some(start) = start_of(to) else {
+        return Err(Error::File(format!("{} has no name", to.display())));
+    };
+    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let since = since.unwrap_or_default().as_nanos();
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let process = std::process::id();
+    Ok(to.with_file_name(format!("{start}{process}-{since}-{count}{PARTIAL}")))
+}
+
+/// How the name of each file that [`beside`] names for `to` begins. A name may be as long as the system allows
+/// already, so only its start is in there.
+fn start_of(to: &Path) -> Option<String> {
+    let name = to.file_name()?.to_string_lossy();
+    let start: String = name.chars().take(32).collect();
+    Some(format!(".{start}."))
+}
+
+/// Whether `path` is named as [`beside`] names a file, be it for `to` or, without one, for any.
+pub(crate) fn is_partial(path: &Path, to: Option<&Path>) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let of = to.and_then(start_of);
+    let name = match &of {
+        Some(of) => name.strip_prefix(of.as_str()),
+        None => name.strip_prefix('.').and_then(|name| {
+            let (_, number) = name.strip_suffix(PARTIAL)?.rsplit_once('.')?;
+            Some(&name[name.len() - PARTIAL.len() - number.len()..])
+        }),
+    };
+    let number = name.and_then(|name| name.strip_suffix(PARTIAL));
+    number.is_some_and(|it| {
+        let is_number = |byte| matches!(byte, b'0'..=b'9' | b'-');
+        !it.is_empty() && it.bytes().all(is_number)
+    })
+}
+
+/// Takes the lock on `path`, which is made when there is none, and waits for it as long as `patience` says. It
+/// is let go of with the file, however the program ends.
+pub(crate) fn lock(path: &Path, patience: Duration) -> Result<File, Error> {
+    let mut options = OpenOptions::new();
+    let options = options.create(true).truncate(false).write(true);
+    let file = options
+        .open(path)
+        .map_err(|error| failed("lock", path, &error))?;
+    let since = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if since.elapsed() < patience => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(TryLockError::WouldBlock) => return Err(Error::Timeout),
+            Err(TryLockError::Error(error)) => return Err(failed("lock", path, &error)),
+        }
+    }
+}
+
+/// What is in `folder`, in order.
+pub(crate) fn entries(folder: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut paths: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
+    paths.sort();
+    paths
+}
+
 /// A file under a name of its own until it is whole. Dropped before [`keep`](Self::keep), it is removed.
 #[derive(Debug)]
 pub struct Partial {
@@ -183,33 +253,25 @@ impl Partial {
     /// Begins a file that will be at `to`. It is written beside it, so that it can take its place at once,
     /// and where the system has users, only this one can read it.
     pub fn create(to: &Path) -> Result<Self, Error> {
-        static COUNT: AtomicU64 = AtomicU64::new(0);
-        let Some(name) = to.file_name() else {
-            return Err(Error::File(format!("{} has no name", to.display())));
-        };
+        loop {
+            match Self::create_at(beside(to)?, to) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                created => return created.map_err(|error| failed("write", to, &error)),
+            }
+        }
+    }
+
+    /// Begins one at `path`, which [`beside`] gave for `to`, and where nothing may be yet.
+    pub(crate) fn create_at(path: PathBuf, to: &Path) -> io::Result<Self> {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        loop {
-            let count = COUNT.fetch_add(1, Ordering::Relaxed);
-            let mut partial = OsString::from(".");
-            // A name may be as long as the system allows already, so only its start goes in.
-            let start: String = name.to_string_lossy().chars().take(32).collect();
-            partial.push(format!("{start}.{}-{count}.part", std::process::id()));
-            let path = to.with_file_name(partial);
-            match options.open(&path) {
-                Ok(file) => {
-                    return Ok(Self {
-                        file: Some(file),
-                        path,
-                        to: to.to_owned(),
-                    });
-                }
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(failed("write", to, &error)),
-            }
-        }
+        Ok(Self {
+            file: Some(options.open(&path)?),
+            path,
+            to: to.to_owned(),
+        })
     }
 
     /// Adds `bytes` to it.

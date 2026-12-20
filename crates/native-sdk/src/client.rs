@@ -6,13 +6,14 @@ use std::time::Duration;
 use serde::de::{DeserializeOwned, Visitor};
 use serde::{Deserializer, Serialize};
 
+use crate::digest::Digest;
 use crate::error::Error;
 use crate::escape::escape;
 use crate::events::{EVENT_STREAM, EventStream, Follow, Reconnect};
 use crate::page::{Page, PageRequest, Pages};
 use crate::problem::Problem;
 use crate::runtime::within;
-use crate::transport::{Answer, Content, Outgoing, Transport, Verb, base};
+use crate::transport::{Answer, Content, Outgoing, Transport, Verb, address, base};
 
 pub(crate) const JSON: &str = "application/json, application/problem+json";
 
@@ -116,6 +117,12 @@ impl Client {
                 options,
             }),
         })
+    }
+
+    /// What names the service among others, for what a program keeps apart for each. It is the same for every
+    /// way of writing its address, and it doesn't show that. Two addresses of one service are two.
+    pub fn service(&self) -> String {
+        Digest::of(address(&self.shared.base).as_bytes()).hex()
     }
 
     /// Reads the resource at `path`.

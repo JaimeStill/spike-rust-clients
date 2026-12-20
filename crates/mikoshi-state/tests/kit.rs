@@ -12,6 +12,7 @@ use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::kit::bell::Bell;
 use mikoshi_state::kit::history::History;
 use mikoshi_state::kit::jobs::{Ended, Jobs};
+use mikoshi_state::kit::known::Known;
 use mikoshi_state::kit::list::{Growing, Rest, again};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::kit::notices::{Notice, Notices};
@@ -680,6 +681,25 @@ fn a_list_grows_and_is_read_again_without_shrinking() {
 }
 
 #[test]
+fn what_waits_goes_on_once_it_is_told_enough() {
+    let known: Known<u8, u32> = Known::default();
+    known.tell(1, Some(5));
+    let (sender, ended) = channel();
+    let (waits, runtime) = (known.clone(), runtime());
+    let _task = runtime.spawn(async move {
+        waits.until(&1, |told| *told == 7).await;
+        _ = sender.send(());
+    });
+    for (key, value) in [(2, Some(7)), (1, Some(6)), (1, None)] {
+        known.tell(key, value);
+        assert!(ended.recv_timeout(Duration::from_millis(20)).is_err());
+    }
+    known.tell(1, Some(7));
+    assert_eq!(ended.recv_timeout(SOON), Ok(()));
+    runtime.block_on(known.until(&1, |told| *told == 7));
+}
+
+#[test]
 fn the_kit_names_nothing_of_mikoshis() {
     let kit = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/kit");
     let mut read = 0;
@@ -696,5 +716,5 @@ fn the_kit_names_nothing_of_mikoshis() {
         }
         read += 1;
     }
-    assert_eq!(read, 10);
+    assert_eq!(read, 11);
 }

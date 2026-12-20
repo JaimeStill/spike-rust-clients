@@ -8,7 +8,7 @@ use crate::dialog::Dialog;
 use crate::kit::load::Load;
 use crate::kit::router::Role;
 use crate::location::Location;
-use crate::preferences::{CodeLines, Letters, Palette, Preference, Scheme, Space};
+use crate::settings::{CodeLines, Letters, Palette, Scheme, Setting, Space};
 use crate::state::{State, beginning};
 use crate::uploads::{Stage, UploadId};
 use crate::view::ItemView;
@@ -58,36 +58,31 @@ impl State {
         }
     }
 
-    pub(super) fn preference_control(&self, dialog: &Dialog, control: InDialog) -> Option<Control> {
+    pub(super) fn setting_control(&self, dialog: &Dialog, control: InDialog) -> Option<Control> {
         if *dialog != Dialog::Settings {
             return None;
         }
-        let chosen = self.preferences();
+        let chosen = self.settings();
         Some(match control {
             InDialog::Palette => {
                 let options = Palette::ALL.iter().map(|&it| (it.label(), it));
-                self.choice("Palette", options, chosen.palette, Preference::Palette)
+                self.choice("Palette", options, chosen.palette, Setting::Palette)
             }
             InDialog::Scheme => {
                 let options = Scheme::ALL.iter().map(|&it| (it.label(), it));
-                self.choice("Scheme", options, chosen.scheme, Preference::Scheme)
+                self.choice("Scheme", options, chosen.scheme, Setting::Scheme)
             }
             InDialog::Space => {
                 let options = Space::ALL.iter().map(|&it| (it.label(), it));
-                self.choice("Space", options, chosen.space, Preference::Space)
+                self.choice("Space", options, chosen.space, Setting::Space)
             }
             InDialog::Letters => {
                 let options = Letters::ALL.iter().map(|&it| (it.label(), it));
-                self.choice("Type", options, chosen.letters, Preference::Letters)
+                self.choice("Type", options, chosen.letters, Setting::Letters)
             }
             InDialog::CodeLines => {
                 let options = CodeLines::ALL.iter().map(|&it| (it.label(), it));
-                self.choice(
-                    "Code lines",
-                    options,
-                    chosen.code_lines,
-                    Preference::CodeLines,
-                )
+                self.choice("Code lines", options, chosen.code_lines, Setting::CodeLines)
             }
             InDialog::Shortcuts => {
                 let label =
@@ -96,9 +91,7 @@ impl State {
                     label: label.to_owned(),
                     role: Role::Check {
                         checked: chosen.has_shortcuts,
-                        toggle: self.offer(Command::Prefer(Preference::Shortcuts(
-                            !chosen.has_shortcuts,
-                        ))),
+                        toggle: self.offer(Command::Set(Setting::Shortcuts(!chosen.has_shortcuts))),
                     },
                 }
             }
@@ -111,11 +104,11 @@ impl State {
         label: &str,
         options: impl Iterator<Item = (&'static str, T)>,
         chosen: T,
-        prefer: impl Fn(T) -> Preference,
+        choose: impl Fn(T) -> Setting,
     ) -> Control {
         let options: Vec<(&str, T)> = options.collect();
         let option = |(label, it): &(&str, T)| {
-            let command = Command::Prefer(prefer(*it));
+            let command = Command::Set(choose(*it));
             ((*label).to_owned(), self.offer(command))
         };
         Control {

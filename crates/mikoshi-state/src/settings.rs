@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use native_sdk::settings::{Settings, Values};
+use native_sdk::settings::{SettingsFile, Values};
 use serde::{Deserialize, Serialize};
 
 /// Declares the options of one choice, by the word each is kept as and the words a person reads.
@@ -87,7 +87,7 @@ options! {
 
 /// Everything there is to choose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Preferences {
+pub struct Settings {
     /// The colors.
     pub palette: Palette,
     /// Whether it is light or dark.
@@ -106,30 +106,30 @@ pub struct Preferences {
 
 /// One choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Preference {
-    /// For [`Preferences::palette`].
+pub enum Setting {
+    /// For [`Settings::palette`].
     Palette(Palette),
-    /// For [`Preferences::scheme`].
+    /// For [`Settings::scheme`].
     Scheme(Scheme),
-    /// For [`Preferences::space`].
+    /// For [`Settings::space`].
     Space(Space),
-    /// For [`Preferences::letters`].
+    /// For [`Settings::letters`].
     Letters(Letters),
-    /// For [`Preferences::code_lines`].
+    /// For [`Settings::code_lines`].
     CodeLines(CodeLines),
-    /// For [`Preferences::has_shortcuts`].
+    /// For [`Settings::has_shortcuts`].
     Shortcuts(bool),
-    /// For [`Preferences::shows_contexts`].
+    /// For [`Settings::shows_contexts`].
     Contexts(bool),
 }
 
-impl Default for Preferences {
+impl Default for Settings {
     fn default() -> Self {
         Self::read(&Values::default())
     }
 }
 
-impl Preferences {
+impl Settings {
     /// Those in `values`. One that is missing or can't be read is as it is for a person who never chose.
     pub fn read(values: &Values) -> Self {
         Self {
@@ -144,21 +144,21 @@ impl Preferences {
     }
 
     /// These with one choice made otherwise.
-    pub fn with(mut self, preference: Preference) -> Self {
-        match preference {
-            Preference::Palette(it) => self.palette = it,
-            Preference::Scheme(it) => self.scheme = it,
-            Preference::Space(it) => self.space = it,
-            Preference::Letters(it) => self.letters = it,
-            Preference::CodeLines(it) => self.code_lines = it,
-            Preference::Shortcuts(it) => self.has_shortcuts = it,
-            Preference::Contexts(it) => self.shows_contexts = it,
+    pub fn with(mut self, setting: Setting) -> Self {
+        match setting {
+            Setting::Palette(it) => self.palette = it,
+            Setting::Scheme(it) => self.scheme = it,
+            Setting::Space(it) => self.space = it,
+            Setting::Letters(it) => self.letters = it,
+            Setting::CodeLines(it) => self.code_lines = it,
+            Setting::Shortcuts(it) => self.has_shortcuts = it,
+            Setting::Contexts(it) => self.shows_contexts = it,
         }
         self
     }
 }
 
-impl Preference {
+impl Setting {
     /// Whether `other` is a choice of the same thing.
     pub fn is_same_as(&self, other: &Self) -> bool {
         std::mem::discriminant(self) == std::mem::discriminant(other)
@@ -184,6 +184,6 @@ impl Preference {
 }
 
 /// The file they are in, in the folder for settings.
-pub(crate) fn kept_in(folder: &Path) -> Settings {
-    Settings::at(folder.join("settings.json"))
+pub(crate) fn kept_in(folder: &Path) -> SettingsFile {
+    SettingsFile::at(folder.join("settings.json"))
 }

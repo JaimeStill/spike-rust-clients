@@ -4,9 +4,10 @@
 mod support;
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use mikoshi_domain::error::Error;
-use mikoshi_domain::uploads::{Cancelled, Reached};
+use mikoshi_domain::uploads::{Cancelled, Doing, Reached};
 use mikoshi_fixture::answers::SHARE as SHARED;
 use mikoshi_fixture::server::SOON;
 use mikoshi_fixture::store::Store;
@@ -304,6 +305,47 @@ fn how_far_it_is_is_noted_once_for_each_change_and_one_write_at_a_time() {
     assert_eq!(noted(&state), []);
 }
 
+/// Thousands of files make as many notes. They aren't all written at once, and an upload that waits for its own goes
+/// first.
+#[test]
+fn a_few_notes_are_written_at_once_and_those_of_what_is_sent_come_first() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    let names: Vec<String> = (0..20).map(|it| format!("{it}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    send(&mut state, &names);
+    let first = noted(&state);
+    assert_eq!(first.len(), 8);
+    let listen = upload(&state, "0").unwrap();
+    let reached = Reached::Arrived(item(7));
+    hear(&mut state, &listen, [sending(1, reached.clone())]);
+    assert_eq!(noted(&state), first, "its first note is still written");
+    state.answer(&first[0].1, Answer::Note(Ok(())));
+    let next = noted(&state);
+    assert_eq!(next.len(), 8);
+    let Request::Note(id, Some(told)) = &next[7].1.request else {
+        panic!("{next:?}");
+    };
+    assert_eq!(
+        (*id, &told.order.reached),
+        (named(&state, "0").id(), &reached)
+    );
+    state.answer(&next[7].1, Answer::Note(Ok(())));
+    hear(&mut state, &listen, [sending(1, Reached::Arrived(item(8)))]);
+    state.answer(&next[0].1, Answer::Note(Ok(())));
+    let Request::Note(id, _) = noted(&state)[7].1.request else {
+        panic!("{:?}", noted(&state));
+    };
+    assert_eq!(id, named(&state, "0").id(), "before the others' first");
+    let mut written = 3;
+    while let Some((_, wait)) = noted(&state).first() {
+        state.answer(wait, Answer::Note(Ok(())));
+        written += 1;
+        assert!(noted(&state).len() <= 8);
+    }
+    assert_eq!(written, 22);
+}
+
 #[test]
 fn files_go_up_into_the_context_and_nothing_is_left_noted() {
     let place = Place::new("up", Store::new(4, |it| it));
@@ -348,17 +390,23 @@ fn an_upload_goes_on_in_the_next_client_from_where_it_was() {
     assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
     let has_sent = |state: &State| {
         let now = state.uploads()[0].now();
-        now.is_some_and(|now| now.doing == mikoshi_domain::uploads::Doing::Sending(12))
+        now.is_some_and(|now| now.doing == Doing::Sending(12))
     };
     app.wait_until(SOON, |state| {
         has_sent(state) && state.waits_for().is_empty()
     });
     assert!(has_sent(app.state()), "{:?}", app.state().uploads());
+    assert_eq!(app.state().waits_for(), []);
     assert_eq!(place.notes().len(), 1);
+    // The service may still be at that piece, which counts for the first client.
+    let since = Instant::now();
+    while place.store.uploads.sent() < 12 && since.elapsed() < SOON {
+        std::thread::yield_now();
+    }
+    assert_eq!(place.store.uploads.sent(), 12);
     drop(app);
     drop(hold);
     place.service.arrived();
-
     let mut app = place.reopen();
     assert_eq!(app.take_news(), ["Going on with a.txt."]);
     app.finish(SOON);
@@ -372,6 +420,108 @@ fn an_upload_goes_on_in_the_next_client_from_where_it_was() {
     assert_eq!(place.store.items().len(), 1);
     assert_eq!(place.store.items()[0].contexts, [SHARED]);
     assert_eq!(place.notes(), [""; 0]);
+    assert_eq!(*place.early.lock().unwrap(), [""; 0]);
+}
+
+/// Were a piece sent before that, a client that ends there would leave it where nobody finds it, and the next would
+/// send it again.
+#[test]
+fn nothing_of_a_file_is_sent_before_what_finds_it_again_is_on_disk() {
+    let place = Place::new("ticket", Store::new(4, |it| it));
+    let path = place.file("a.txt", b"0123456789ab");
+    let mut app = place.open(&share());
+    app.finish(SOON);
+    assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
+    // The state hears nothing meanwhile, so nothing can be noted, however fast the disk is.
+    while !place.service.line().starts_with("POST") {}
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(*place.early.lock().unwrap(), [""; 0]);
+    app.finish(SOON);
+    assert_eq!(stands(app.state()), ["a.txt: Uploaded"]);
+    assert_eq!(*place.early.lock().unwrap(), [""; 0]);
+}
+
+/// A person picked a service for the file, and the next client may be of another.
+#[test]
+fn an_upload_waits_for_the_service_it_was_meant_for() {
+    let (store, _hold) = {
+        let mut hold = None;
+        let store = Store::new(4, |it| {
+            let (uploads, held) = it.holds("PATCH", 2);
+            hold = Some(held);
+            uploads
+        });
+        (store, hold)
+    };
+    let place = Place::new("meant-for", store);
+    let other = Place::new("meant-for-no-one", Store::new(4, |it| it));
+    let path = place.file("a.txt", b"0123456789ab");
+    let mut app = place.open(&share());
+    app.finish(SOON);
+    assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
+    let is_so = |state: &State| {
+        let now = state.uploads()[0].now();
+        let doing = now.map(|now| now.doing.clone());
+        doing == Some(Doing::Sending(8)) && state.waits_for().is_empty()
+    };
+    app.wait_until(SOON, is_so);
+    assert!(is_so(app.state()));
+    drop(app);
+
+    for _ in 0..3 {
+        let mut app = place.open_at("/", &other.service.client());
+        assert_eq!(app.state().uploads(), []);
+        assert_eq!(app.take_news(), [""; 0]);
+        app.finish(SOON);
+    }
+    let arrived = other.service.arrived().into_iter().map(|it| it.line);
+    let arrived: Vec<String> = arrived.filter(|it| it.contains("uploads")).collect();
+    assert_eq!(arrived, [""; 0]);
+    let folder = place.folders().state.join("uploads");
+    let names = std::fs::read_dir(folder).unwrap().flatten();
+    for name in names.map(|it| it.file_name().into_string().unwrap()) {
+        assert!(!name.contains("127.0.0.1"), "{name} shows the address");
+    }
+
+    let mut app = place.reopen();
+    app.finish(SOON);
+    assert_eq!(stands(app.state()), ["a.txt: Uploaded"]);
+    assert_eq!(place.store.items()[0].bytes, b"0123456789ab");
+    assert_eq!(other.store.items().len(), 0);
+}
+
+/// Another client hangs while it opens. This one opens all the same, and says what it has to do without.
+#[test]
+fn a_client_opens_beside_one_that_is_stuck() {
+    let place = Place::new("stuck", Store::new(4, |it| it));
+    drop(place.open("/"));
+    let mut folders = vec![place.folders().state];
+    let mut gates = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for path in std::fs::read_dir(folder)
+            .unwrap()
+            .flatten()
+            .map(|it| it.path())
+        {
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.ends_with("gate") {
+                let gate = std::fs::File::create(path).unwrap();
+                gate.lock().unwrap();
+                gates.push(gate);
+            }
+        }
+    }
+    assert!(!gates.is_empty());
+    let mut app = place.open("/");
+    drop(gates);
+    let news = app.take_news();
+    assert_eq!(news.len(), 1, "{news:?}");
+    assert!(news[0].starts_with("Uploads won't go on after a restart"));
+    let path = place.file("a.txt", b"0123456789ab");
+    assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
+    app.finish(SOON);
+    assert_eq!(stands(app.state()), ["a.txt: Uploaded"]);
 }
 
 #[test]

@@ -136,7 +136,12 @@ fn content_that_is_not_what_the_item_promises_is_neither_shown_nor_saved() {
         assert!(is_told, "{shown:?}");
         let to = folder.join("saved");
         let items = Items::new(shelf.service.client());
-        assert!(shelf.service.wait(items.save(&item, &to, |_| {})).is_err());
+        assert!(
+            shelf
+                .service
+                .wait(items.save(&item, &to, None, |_| {}))
+                .is_err()
+        );
         assert!(!to.exists());
     }
 }
@@ -149,7 +154,10 @@ fn saving_says_how_far_it_is() {
     let told = Mutex::new(Vec::new());
     let items = Items::new(shelf.service.client());
     let tell = |written| told.lock().unwrap().push(written);
-    shelf.service.wait(items.save(&item, &to, tell)).unwrap();
+    shelf
+        .service
+        .wait(items.save(&item, &to, None, tell))
+        .unwrap();
     let told = told.into_inner().unwrap();
     assert!(
         told.len() > 1 && told.is_sorted() && told.ends_with(&[600_000]),

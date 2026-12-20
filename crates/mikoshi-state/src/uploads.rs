@@ -7,7 +7,7 @@ use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::uploads::{Doing, Now, Order};
 
 /// Tells one upload of this client from the others.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UploadId(pub(crate) u64);
 
 /// One file on its way into a context, or there.
@@ -88,7 +88,7 @@ impl Upload {
     }
 
     /// Whether going on with it is for the person to say.
-    pub(crate) fn is_stopped(&self) -> bool {
+    pub fn is_stopped(&self) -> bool {
         matches!(self.stage, Stage::Paused | Stage::Failed(_))
     }
 

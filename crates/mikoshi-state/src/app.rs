@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use native_sdk::client::Client;
-use native_sdk::runtime::{Runtime, pause};
+use native_sdk::runtime::{Runtime, Task, pause};
 
 use crate::command::{Command, Pick, Refusal};
 use crate::focus::Focus;
@@ -58,6 +58,7 @@ pub struct App {
     at_once: NonZeroUsize,
     bell: Bell,
     wake: Wake,
+    _tidying: Task,
 }
 
 #[derive(Clone)]
@@ -87,13 +88,17 @@ impl App {
             wake();
         }));
         let (for_jobs, for_streams) = (wake.clone(), wake.clone());
+        let (calm, at_once) = (options.calm, options.at_once);
+        let service = Service::new(client, options);
+        let tidies = service.clone();
         let mut app = Self {
+            _tidying: runtime.spawn(async move { tidies.tidy().await }),
             state: State::new(start),
             jobs: Jobs::new(Arc::clone(&runtime), move || (for_jobs.0)()),
             streams: Streams::new(runtime, ROOM, move || (for_streams.0)()),
-            calm: options.calm,
-            at_once: options.at_once,
-            service: Service::new(client, options),
+            calm,
+            at_once,
+            service,
             bell,
             wake,
         };
@@ -160,10 +165,14 @@ impl App {
     }
 
     /// Takes in every answer that has come and what the streams have given, and returns at once. A UI calls it
-    /// at the start of each frame. When more came than fits a frame, it wakes the UI for another.
+    /// at the start of each frame, and when it is woken while it draws none, such as with its window hidden: an
+    /// upload waits here for what is noted of it. When more came than fits a frame, it wakes the UI for another.
     pub fn settle(&mut self) -> Vec<Report> {
         let mut reports = Vec::new();
-        while let Some(ended) = self.jobs.ended() {
+        // An answer can start more work, which may end before the last of these is taken in, and is for the next
+        // frame: it wakes the UI for that.
+        let ended: Vec<_> = std::iter::from_fn(|| self.jobs.ended()).collect();
+        for ended in ended {
             reports.extend(self.take(ended));
         }
         let is_all = hear(&mut self.state, &mut self.streams, self.at_once);

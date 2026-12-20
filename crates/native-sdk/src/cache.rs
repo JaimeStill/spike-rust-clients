@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 use crate::digest::Digest;
 use crate::download::{Download, Promise};
 use crate::error::Error;
-use crate::file::{Source, failed};
+use crate::file::{Source, failed, is_partial};
 use crate::runtime::blocking;
 
 /// How old a half-written file is before nobody can still be writing it.
@@ -60,7 +60,7 @@ impl Cache {
         })
         .await?;
         let path = self.path(&promise.digest);
-        download.save(&path, promise, written).await?;
+        download.save(&path, promise, None, written).await?;
         let (cache, kept) = (self.clone(), path.clone());
         blocking(move || {
             cache.make_room(&kept);
@@ -71,12 +71,7 @@ impl Cache {
     }
 
     fn path(&self, digest: &Digest) -> PathBuf {
-        let name: String = digest
-            .as_bytes()
-            .iter()
-            .map(|it| format!("{it:02x}"))
-            .collect();
-        self.folder.join(name)
+        self.folder.join(digest.hex())
     }
 
     /// One that can't be removed, such as one that Windows has open, stays for another time.
@@ -93,8 +88,7 @@ impl Cache {
         held.sort();
         // What a crash left half written has no other end.
         held.retain(|(since, _, path)| {
-            let is_left = path.extension().is_some_and(|it| it == "part")
-                && since.elapsed().is_ok_and(|age| age > LEFT);
+            let is_left = is_partial(path, None) && since.elapsed().is_ok_and(|age| age > LEFT);
             !(is_left && fs::remove_file(path).is_ok())
         });
         let mut size: u64 = held.iter().map(|(_, length, _)| length).sum();

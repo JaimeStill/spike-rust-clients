@@ -1,4 +1,4 @@
-//! Settings survive other windows, other versions, and damage.
+//! SettingsFile survive other windows, other versions, and damage.
 
 #[cfg(test)]
 mod support;
@@ -9,14 +9,15 @@ use std::path::Path;
 
 use native_sdk::error::Error;
 use native_sdk::folders::{Folders, System};
-use native_sdk::settings::{Settings, Values};
+use native_sdk::settings::{SettingsFile, Values};
+use support::saving::names;
 use support::{folder, runtime};
 
 #[test]
 fn a_change_keeps_what_it_does_not_name() {
     let path = folder("settings-kept").join("deep/settings.json");
     let runtime = runtime();
-    let settings = Settings::at(&path);
+    let settings = SettingsFile::at(&path);
     assert_eq!(settings.read_now(), Ok(Values::default()));
     let one = Values::default().with("palette", "zen").with("wide", true);
     runtime.block_on(settings.change(one)).unwrap();
@@ -41,7 +42,7 @@ fn many_windows_that_write_at_once_all_keep_their_own() {
         for window in 0..8 {
             let path = &path;
             scope.spawn(move || {
-                let (runtime, settings) = (runtime(), Settings::at(path));
+                let (runtime, settings) = (runtime(), SettingsFile::at(path));
                 for round in 0..10 {
                     let name = format!("window {window}");
                     let change = Values::default().with(&name, round).with("last", window);
@@ -50,7 +51,7 @@ fn many_windows_that_write_at_once_all_keep_their_own() {
             });
         }
     });
-    let values = Settings::at(&path).read_now().unwrap();
+    let values = SettingsFile::at(&path).read_now().unwrap();
     for window in 0..8 {
         assert_eq!(values.get(&format!("window {window}")), Some(9), "{window}");
     }
@@ -72,7 +73,7 @@ fn a_damaged_file_counts_as_empty_and_is_put_aside() {
         let folder = folder(&format!("settings-damaged-{index}"));
         let path = folder.join("settings.json");
         fs::write(&path, damaged).unwrap();
-        let settings = Settings::at(&path);
+        let settings = SettingsFile::at(&path);
         let read = settings.read_now().unwrap();
         assert!(read.is_damaged(), "{index}");
         assert_eq!(read.get::<String>("palette"), None);
@@ -87,10 +88,33 @@ fn a_damaged_file_counts_as_empty_and_is_put_aside() {
 }
 
 #[test]
+fn what_a_crash_left_half_written_goes_with_the_next_change() {
+    let folder = folder("settings-left");
+    let settings = SettingsFile::at(folder.join("settings.json"));
+    let others = [
+        ".other.json.1-1.part",
+        ".settings.json.my notes.part",
+        "settings.json.1-1.part",
+    ];
+    for name in [".settings.json.7-1.part", ".settings.json.7-99-1.part"]
+        .iter()
+        .chain(&others)
+    {
+        fs::write(folder.join(name), "{").unwrap();
+    }
+    let change = Values::default().with("a", 1);
+    runtime().block_on(settings.change(change)).unwrap();
+    let mut left = others.map(str::to_owned).to_vec();
+    left.extend(["settings.json", "settings.lock"].map(str::to_owned));
+    left.sort();
+    assert_eq!(names(&folder), left);
+}
+
+#[test]
 fn what_cannot_be_written_says_so() {
     let folder = folder("settings-refused");
     fs::write(folder.join("file"), "").unwrap();
-    let settings = Settings::at(folder.join("file/settings.json"));
+    let settings = SettingsFile::at(folder.join("file/settings.json"));
     let changed = runtime().block_on(settings.change(Values::default().with("a", 1)));
     assert!(matches!(changed, Err(Error::File(_))), "{changed:?}");
 }

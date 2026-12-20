@@ -10,6 +10,7 @@ use mikoshi_fixture::answers::problem;
 use mikoshi_fixture::server::respond;
 use mikoshi_fixture::store::Store;
 use mikoshi_fixture::uploads::Fault;
+use native_sdk::upload::Ticket;
 use support::SHARE;
 use support::uploads::{Case, TEXT};
 
@@ -173,4 +174,29 @@ fn a_file_that_is_gone_or_changed_since_is_refused() {
     let gone = case.send(&order).0.unwrap_err().to_string();
     assert!(gone.contains("can't read"), "{gone}");
     assert!(case.store.items().is_empty());
+}
+
+/// Each ticket is noted before a byte of the file is sent for it, also the one after the service forgot the first.
+#[test]
+fn a_ticket_is_noted_before_anything_is_sent() {
+    let store = Store::new(4, |it| it.fails("PATCH", 3, Fault::Forgotten));
+    let case = Case::new("noted", store);
+    let (placed, told, noted) = case.send_noting(&case.order);
+    assert!(placed.is_ok(), "{placed:?}");
+    let [(first, 0), (second, 0)] = &noted[..] else {
+        panic!("{noted:?}");
+    };
+    assert_ne!(first, second);
+    let known = |ticket: &Ticket| Reached::Sending(ticket.clone());
+    let reached: Vec<&Reached> = told.iter().map(|now| &now.reached).collect();
+    assert!(reached.contains(&&known(first)) && reached.contains(&&known(second)));
+
+    let case = Case::new(
+        "noted-before",
+        Store::new(4, |it| it.fails("PATCH", 2, Fault::Refused(403))),
+    );
+    let (_, told) = case.send(&case.order);
+    let (placed, _, noted) = case.send_noting(&case.reached(&told));
+    assert!(placed.is_ok(), "{placed:?}");
+    assert_eq!(noted, [], "it was noted by whoever has it");
 }

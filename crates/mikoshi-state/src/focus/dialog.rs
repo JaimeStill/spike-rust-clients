@@ -90,7 +90,7 @@ impl State {
             | InDialog::Space
             | InDialog::Letters
             | InDialog::CodeLines
-            | InDialog::Shortcuts => self.preference_control(dialog, control)?,
+            | InDialog::Shortcuts => self.setting_control(dialog, control)?,
             InDialog::Pause(id) | InDialog::Cancel(id) | InDialog::Uploaded(id) => {
                 self.upload_control(dialog, control, id)?
             }

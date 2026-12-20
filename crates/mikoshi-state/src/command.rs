@@ -13,7 +13,7 @@ use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule};
 
 use crate::location::Location;
-use crate::preferences::Preference;
+use crate::settings::Setting;
 use crate::tree::{RowKey, TreeId};
 use crate::uploads::UploadId;
 
@@ -39,7 +39,7 @@ pub enum Command {
     /// Show what can be chosen about the client itself.
     ShowSettings,
     /// Have it so, now and the next time.
-    Prefer(Preference),
+    Set(Setting),
     /// Go to the search field.
     EditSearch,
     /// Leave the search field, keeping its text.

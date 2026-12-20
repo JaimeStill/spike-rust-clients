@@ -4,10 +4,12 @@
 mod support;
 
 use std::fs;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use native_sdk::error::Error;
 use native_sdk::records::Records;
-use support::{folder, runtime};
+use support::saving::names;
+use support::{SOON, folder, poll_once, runtime};
 
 type Opened = (Records, Vec<(u64, String)>);
 
@@ -88,5 +90,55 @@ fn one_opens_after_the_other() {
         assert!(early.is_err(), "it waits");
         assert_eq!(made, 1, "and has made nothing");
         assert_eq!(is_open.recv(), Ok(true));
+    });
+}
+
+/// A note is written under another name first. One that a crash left so far is no note, though it may be whole.
+#[test]
+fn what_a_crash_left_half_written_is_no_note() {
+    let folder = folder("records-torn");
+    let left = folder.join("1-1");
+    fs::create_dir(&left).unwrap();
+    fs::write(left.join("0.json"), "\"old\"").unwrap();
+    fs::write(left.join(".0.json.1-5.part"), "\"new\"").unwrap();
+    let (_records, found): Opened = Records::open(&folder).unwrap();
+    assert_eq!(found, [(0, "old".to_owned())]);
+    assert!(!left.exists(), "{:?}", names(&left));
+}
+
+/// Cancelling doesn't stop a write that has begun, and until it ends the notes aren't anybody else's.
+#[test]
+fn a_write_that_outlives_its_owner_ends_before_the_next_one_reads() {
+    let folder = folder("records-late");
+    let runtime = runtime();
+    for round in 0..20 {
+        let (records, _): Opened = Records::open(&folder).unwrap();
+        runtime.block_on(records.put(0, &"old")).unwrap();
+        let begun = poll_once(&runtime, records.put(0, &format!("new {round}")));
+        drop(records);
+        let since = Instant::now();
+        let mut found = Vec::new();
+        while begun.is_pending() && found.is_empty() && since.elapsed() < SOON {
+            let (next, left): Opened = Records::open(&folder).unwrap();
+            for (id, _) in &left {
+                runtime.block_on(next.remove(*id)).unwrap();
+            }
+            found = left;
+        }
+        assert_eq!(found, [(0, format!("new {round}"))]);
+    }
+}
+
+#[test]
+fn one_that_is_stuck_holds_nobody_up() {
+    let folder = folder("records-stuck");
+    let gate = fs::File::create(folder.join("gate")).unwrap();
+    gate.lock().unwrap();
+    let (opened, is_open) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| opened.send(Records::open::<String>(&folder).map(|_| ())));
+        let given_up = is_open.recv_timeout(SOON);
+        gate.unlock().unwrap();
+        assert_eq!(given_up, Ok(Err(Error::Timeout)));
     });
 }

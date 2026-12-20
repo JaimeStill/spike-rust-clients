@@ -1,20 +1,20 @@
-//! Settings in a file that several windows, and several versions of a program, share.
+//! SettingsFile in a file that several windows, and several versions of a program, share.
 //!
 //! The file is one JSON object. A change names its fields alone, and is made on the file as it is then, under a
 //! lock, so two windows that change different things both keep theirs, and a field that only a newer version
 //! knows stays. The file is replaced whole, so a crash leaves the one before. One that can't be read counts as
 //! empty, and is put aside under another name before anything is written in its place.
 
-use std::fs::{self, File, TryLockError};
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::error::Error;
-use crate::file::{failed, read_whole, write_whole};
+use crate::file::{entries, failed, is_partial, lock, read_whole, write_whole};
 use crate::runtime::blocking;
 
 /// A few settings are far smaller than this.
@@ -24,7 +24,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 
 /// The file settings are in.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Settings {
+pub struct SettingsFile {
     path: PathBuf,
 }
 
@@ -56,7 +56,7 @@ impl Values {
     }
 }
 
-impl Settings {
+impl SettingsFile {
     /// Those in the file at `path`, which need not exist.
     pub fn at(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
@@ -95,7 +95,12 @@ impl Settings {
             fs::create_dir_all(folder).map_err(|error| failed("write", &self.path, &error))?;
         }
         // The settings' own file is replaced, so a lock on it would be one on the file before.
-        let _lock = lock(&self.path.with_extension("lock"))?;
+        let _lock = lock(&self.path.with_extension("lock"), PATIENCE)?;
+        // Nobody writes them without the lock, so one that is half written is one that a crash left.
+        let beside = self.path.parent().map(entries).unwrap_or_default();
+        for left in beside.iter().filter(|it| is_partial(it, Some(&self.path))) {
+            _ = fs::remove_file(left);
+        }
         let mut values = self.read_now()?;
         if values.is_damaged {
             let aside = self.path.with_extension("damaged");
@@ -108,24 +113,5 @@ impl Settings {
         let text = serde_json::to_vec_pretty(&values.held).map_err(detail)?;
         write_whole(&self.path, &text)?;
         Ok(values)
-    }
-}
-
-fn lock(path: &Path) -> Result<File, Error> {
-    let mut options = File::options();
-    let options = options.create(true).truncate(false).write(true);
-    let file = options
-        .open(path)
-        .map_err(|error| failed("lock", path, &error))?;
-    let since = Instant::now();
-    loop {
-        match file.try_lock() {
-            Ok(()) => return Ok(file),
-            Err(TryLockError::WouldBlock) if since.elapsed() < PATIENCE => {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Err(TryLockError::WouldBlock) => return Err(Error::Timeout),
-            Err(TryLockError::Error(error)) => return Err(failed("lock", path, &error)),
-        }
     }
 }

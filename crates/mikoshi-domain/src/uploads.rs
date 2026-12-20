@@ -112,16 +112,21 @@ impl Uploads {
     /// Sends `order`, from where it is. `tell` is called on the runtime's threads, and only passes on what it
     /// is told. Dropping this pauses it: the same order with what [`Now::reached`] said last goes on.
     ///
+    /// `noted` is awaited for each ticket the service gives, after `tell` was told it and before anything of the
+    /// file is sent. It ends once the ticket is where a restart finds it, or can't be. So a file is never sent
+    /// twice because what was known of the first time is gone.
+    ///
     /// A file that changed on the way is refused with [`ServiceError::FileChanged`], and one that has changed
     /// since the order came so far is too. To send it as it is now takes a new order.
     ///
     /// When the answer to the last piece is lost, the service has forgotten the upload and the item is looked
     /// for by its content and name. The service itself makes no second item of the same content and name, so
     /// one found that way is the one it would have given.
-    pub async fn send(
+    pub async fn send<F: Future<Output = ()>>(
         &self,
         order: &Order,
         tell: impl Fn(Now) + Send + Sync + 'static,
+        noted: impl Fn(Ticket) -> F,
     ) -> Result<Placed, Error> {
         let tell: Tell = Arc::new(tell);
         if let Reached::Arrived(item) = order.reached {
@@ -136,6 +141,11 @@ impl Uploads {
         }
         let mut was_forgotten = false;
         let item = loop {
+            let is_new = upload.ticket().is_none();
+            upload.begin(told(&tell, length, upload.ticket())).await?;
+            if is_new && let Some(ticket) = upload.ticket() {
+                noted(ticket.clone()).await;
+            }
             match upload
                 .send::<Item>(told(&tell, length, upload.ticket()))
                 .await

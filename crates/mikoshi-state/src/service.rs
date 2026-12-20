@@ -12,22 +12,24 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::Items;
 use mikoshi_domain::rules::Rules;
 use mikoshi_domain::search::Searches;
-use mikoshi_domain::uploads::Uploads;
+use mikoshi_domain::uploads::{Reached, Uploads};
 use native_sdk::client::Client;
 use native_sdk::error::Error as ServiceError;
 use native_sdk::events::Reconnect;
 use native_sdk::gather::gather;
 use native_sdk::page::PageRequest;
-use native_sdk::upload;
+use native_sdk::upload::{self, Ticket};
 
 use crate::command::{Address, Change};
 use crate::disk::Disk;
+use crate::kit::known::Known;
 use crate::kit::resend::resend;
 use crate::kit::streams::Sink;
-use crate::preferences::{Preference, Preferences};
 use crate::request::{
     Answer, Covered, Found, Heard, Names, Outcome, Request, Ruled, Source, Trouble, is_unanswered,
 };
+use crate::settings::{Setting, Settings};
+use crate::uploads::UploadId;
 
 const READS_AT_ONCE: NonZeroUsize = NonZeroUsize::new(8).unwrap();
 
@@ -78,6 +80,7 @@ pub struct Service {
     events: Events,
     uploads: Uploads,
     disk: Disk,
+    noted: Known<UploadId, Reached>,
     reconnect: Reconnect,
     pauses: Arc<[Duration]>,
 }
@@ -94,8 +97,25 @@ impl Service {
             events: Events::new(client.clone()),
             uploads: Uploads::new(client.clone(), options.upload),
             disk: options.disk,
+            noted: Known::default(),
             reconnect: options.reconnect,
             pauses: options.pauses.into(),
+        }
+    }
+
+    /// Waits until the ticket is on disk, if there is one. The state hears of it and has it written, so what is on
+    /// disk has one writer.
+    async fn until_noted(&self, id: UploadId, ticket: Ticket) {
+        if self.disk.records.is_some() {
+            let ticket = Reached::Sending(ticket);
+            self.noted.until(&id, |reached| *reached == ticket).await;
+        }
+    }
+
+    /// Removes what programs that crashed left half written where a person saves.
+    pub async fn tidy(&self) {
+        if let Some(leftovers) = &self.disk.leftovers {
+            leftovers.clear().await;
         }
     }
 
@@ -139,19 +159,21 @@ impl Service {
                 let Some(records) = &self.disk.records else {
                     return Answer::Note(Ok(()));
                 };
-                let written = match noted {
-                    Some(noted) => records.put(id.0, &noted).await,
+                let written = match &noted {
+                    Some(noted) => records.put(id.0, noted).await,
                     None => records.remove(id.0).await,
                 };
+                // One that can't be written holds nothing up: the person is told, and it is sent all the same.
+                self.noted.tell(id, noted.map(|noted| noted.order.reached));
                 Answer::Note(written.map_err(Error::from))
             }
-            Request::Prefer(choices) => {
+            Request::Settings(choices) => {
                 let Some(settings) = &self.disk.settings else {
-                    return Answer::Prefer(Ok(None));
+                    return Answer::Settings(Ok(None));
                 };
-                let kept = settings.change(Preference::values(&choices)).await;
-                let kept = kept.map(|values| Some(Preferences::read(&values)));
-                Answer::Prefer(kept.map_err(Error::from))
+                let kept = settings.change(Setting::values(&choices)).await;
+                let kept = kept.map(|values| Some(Settings::read(&values)));
+                Answer::Settings(kept.map_err(Error::from))
             }
             Request::Search(search) => {
                 let answer = self.read(|| self.searches.run(&search)).await;
@@ -225,11 +247,13 @@ impl Service {
                 let sent = self.sessions.decide(context, session, &decisions).await;
                 sent.map(Reply::Answer)
             }
-            Source::Upload(_, order) => {
+            Source::Upload(id, order) => {
                 let slot = sink.slot();
-                let sent = self
-                    .uploads
-                    .send(&order, move |now| slot.show(Heard::Upload(now)));
+                let sent = self.uploads.send(
+                    &order,
+                    move |now| slot.show(Heard::Upload(now)),
+                    |ticket| self.until_noted(id, ticket),
+                );
                 let sent = sent.await.map_or_else(Heard::Failed, Heard::Placed);
                 sink.send(sent).await;
                 return sink;
@@ -251,7 +275,10 @@ impl Service {
             Source::Save(item, to) => {
                 let slot = sink.slot();
                 let written = |written| slot.show(Heard::Read(written));
-                let saved = self.items.save(&item, &to, written).await;
+                let saved = self
+                    .items
+                    .save(&item, &to, self.disk.leftovers.as_ref(), written)
+                    .await;
                 let saved = saved.map_or_else(Heard::Failed, |()| Heard::Saved);
                 sink.send(saved).await;
                 return sink;

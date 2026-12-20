@@ -5,6 +5,7 @@ mod support;
 
 use std::fs;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::events::Heard as Told;
@@ -193,4 +194,34 @@ fn an_item_shows_and_is_saved_whole_or_not_at_all() {
         panic!("it is told once");
     };
     assert!(told.contains("evil.txt wasn't saved"), "{told}");
+}
+
+/// A client that ended in the middle of a save noted what it was writing.
+#[test]
+fn what_a_crash_left_of_a_save_goes_when_a_client_opens() {
+    let store = Store::new(4, |it| it);
+    let held = store.add("tape.txt", "text/plain", b"a ghost", &[SHARED]);
+    let place = Place::new("left", store);
+    let left = place.file(".tape.txt.7-99-1.part", b"a gh");
+    let mine = place.file(".mine.part", b"mine");
+    let ended = place.folders().state.join("saves").join("1-7");
+    fs::create_dir_all(&ended).unwrap();
+    let note = serde_json::to_vec(&left).unwrap();
+    fs::write(ended.join("0.json"), note).unwrap();
+    let mut app = place.open(&format!("/contexts/{SHARED}/items/{}", held.id));
+    let since = Instant::now();
+    while left.exists() && since.elapsed() < SOON {
+        app.finish(Duration::from_millis(10));
+    }
+    assert!(!left.exists() && mine.exists());
+
+    app.finish(SOON);
+    let item = Box::new(shown(app.state()).detail().shown().unwrap().item.clone());
+    let away = place.folder.join("unplugged").join("tape.txt");
+    assert_eq!(app.run(Command::Save(item, away)), Ok(()));
+    app.finish(SOON);
+    let [note] = &place.notes()[..] else {
+        panic!("what can't be looked for stays noted: {:?}", place.notes());
+    };
+    assert!(note.contains("unplugged"), "{note}");
 }

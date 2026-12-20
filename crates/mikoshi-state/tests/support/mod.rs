@@ -193,7 +193,7 @@ impl World {
                 items: items.into_iter().map(|id| (id, item_name(id))).collect(),
             }),
             Request::Note(..) => Answer::Note(Ok(())),
-            Request::Prefer(_) => Answer::Prefer(Ok(None)),
+            Request::Settings(_) => Answer::Settings(Ok(None)),
             Request::Search(search) => {
                 let found = found(&search);
                 Answer::Search(Ok(found))

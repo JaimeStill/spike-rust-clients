@@ -242,6 +242,17 @@ pub(crate) fn base(url: &str, allow_plain_http: bool) -> Result<String, Error> {
     Ok(url.trim_end_matches('/').to_owned())
 }
 
+/// A base URL that [`base`] gave, as one address is always written: with its scheme and its host in lowercase,
+/// and without a port that goes without saying.
+pub(crate) fn address(base: &str) -> String {
+    let (scheme, rest) = base.split_once("://").unwrap_or(("", base));
+    let scheme = scheme.to_ascii_lowercase();
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let usual = if scheme == "http" { ":80" } else { ":443" };
+    let host = host.strip_suffix(usual).unwrap_or(host);
+    format!("{scheme}://{}{path}", host.to_ascii_lowercase())
+}
+
 fn is_loopback(host: &str) -> bool {
     let address = host.trim_start_matches('[').trim_end_matches(']');
     host.eq_ignore_ascii_case("localhost")
