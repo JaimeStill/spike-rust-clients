@@ -124,7 +124,7 @@ impl Backend for Frame<'_> {
     fn edit(&mut self, node: NodeId, mut field: Field<'_>, doing: Doing<'_>) -> bool {
         let Doing { typed, drags, .. } = doing;
         let kit = &mut *self.kit;
-        let kept = kit.fields.remove(&node);
+        let kept = kit.fields.remove(&node).filter(|_| !doing.is_new);
         let mut kept = kept.unwrap_or_else(|| Kept::new(&mut kit.fonts, &field));
         let copy = &mut |text| kit.copied = Some(text);
         let is_changed = kept.follow(&mut kit.fonts, &mut field, (typed, drags), copy);

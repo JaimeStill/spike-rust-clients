@@ -3,6 +3,7 @@
 use crate::field::Edit;
 use crate::frame::{Frame, Kit};
 use crate::text::Fonts;
+use native_toolkit::accesskit::{Action, NodeId};
 use native_toolkit::contract::{Driver, Heard, Out, Watched};
 use native_toolkit::router::{Key, Modifiers, Press};
 use native_toolkit::{App, Event, Input, Own, Point, ROOT, Rect, Shape, Toolkit, Wheel};
@@ -151,6 +152,10 @@ impl<A: App> Driver<A> for Window<A> {
 
     fn wheel(&mut self, by: Wheel) {
         self.input.wheel = by;
+    }
+
+    fn ask(&mut self, action: Action, node: NodeId) {
+        self.happens(Event::Asked(action, node));
     }
 
     fn erase(&mut self, back: bool, word: bool) {

@@ -23,7 +23,7 @@ use native_markdown as markdown;
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Press, Role, Shortcut};
 use native_toolkit::{
-    Backend, Color, Control, Input, Job, List, Many as _, Page, Point, Rect, Style, Ui,
+    Backend, Color, Control, Input, Job, List, Many as _, Page, Point, Rect, Stop, Style, Ui,
 };
 
 /// How wide a window is at least that has room for the contexts beside the conversation.
@@ -360,9 +360,11 @@ impl Client {
         } else {
             refusal(&own.role).map(ToString::to_string)
         };
-        let is_heading = own.role == Role::Inert;
+        let is_heading = self.state.is_heading(at);
+        let stop = if is_heading { Stop::Program } else { Stop::Tab };
         Some(Control {
             refused,
+            stop,
             access: is_heading.then_some(Access::Heading),
             ..Control::new(own.label, own.role.map(offered))
         })
@@ -371,7 +373,15 @@ impl Client {
     fn region(&self, region: Region) -> Control<Command> {
         let (label, access) = match region {
             Region::Header => ("Header".to_owned(), Access::Header),
-            Region::Pane => ("Contexts".to_owned(), Access::Navigation),
+            Region::Pane => {
+                // As a drawer it covers the rest, as a dialog does.
+                let access = if self.state.has_drawer() {
+                    Access::Dialog
+                } else {
+                    Access::Navigation
+                };
+                ("Contexts".to_owned(), access)
+            }
             Region::Contexts => ("Context tree".to_owned(), Access::Tree),
             Region::View => ("Session".to_owned(), Access::Main),
             Region::Conversation => ("Conversation".to_owned(), Access::Log),
@@ -426,8 +436,8 @@ impl Client {
 
     /// The controls of a region that stand there now, in order, but for rows.
     fn ids(&self, is_it: impl Fn(&Id) -> bool) -> Vec<Id> {
-        let stops = self.state.stops().into_iter();
-        let ids = stops.filter_map(|focus| name(&focus));
+        let order = self.state.order().into_iter();
+        let ids = order.filter_map(|focus| name(&focus));
         ids.filter(|id| !matches!(id, Id::Pane(InPane::Row(_))) && is_it(id))
             .collect()
     }
@@ -459,7 +469,7 @@ impl native_toolkit::App for Client {
         };
         let mut open = None;
         let mut has_talk = self.has_conversation();
-        for at in state.stops() {
+        for at in state.order() {
             let Some(id) = name(&at) else {
                 continue;
             };

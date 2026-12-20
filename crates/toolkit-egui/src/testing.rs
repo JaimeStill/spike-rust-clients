@@ -1,6 +1,7 @@
 //! A window without a screen, for tests.
 
 use crate::Program;
+use eframe::egui::accesskit::{Action, ActionRequest, NodeId, TreeId};
 use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
     self, Color32, Context, CursorIcon, Event, FontFamily, FullOutput, ImeEvent, Modifiers,
@@ -289,6 +290,15 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
                 modifiers: Modifiers::NONE,
             });
         }
+    }
+
+    fn ask(&mut self, action: Action, node: NodeId) {
+        self.event(Event::AccessKitActionRequest(ActionRequest {
+            action,
+            target_tree: TreeId::ROOT,
+            target_node: node,
+            data: None,
+        }));
     }
 
     fn erase(&mut self, back: bool, word: bool) {

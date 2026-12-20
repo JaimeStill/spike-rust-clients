@@ -4,6 +4,8 @@ use crate::bridge::{self, theirs};
 use crate::shaped::{self, Text, color};
 use eframe::egui::accesskit::{Node, NodeId};
 use eframe::egui::containers::scroll_area::ScrollSource;
+use eframe::egui::text::{CCursor, CCursorRange};
+use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
     Align2, CursorIcon, Frame as Around, Id, Key, KeyboardShortcut, Margin, Modifiers, Painter,
     Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind, TextEdit, Theme, Ui, UiBuilder,
@@ -96,6 +98,13 @@ impl Backend for Frame<'_> {
         bridge::with(self.ui.ctx(), |bridge| {
             bridge.shows((node, id, field.name.to_owned()), typed.is_some());
         });
+        if doing.is_new {
+            // egui keeps what it knew of a field by its name, which another may have had.
+            let end = CCursorRange::one(CCursor::new(field.text.chars().count()));
+            let mut state = TextEditState::default();
+            state.cursor.set_char_range(Some(end));
+            state.store(self.ui.ctx(), id);
+        }
         if let Some(typed) = typed {
             let typed: Vec<_> = typed.iter().filter_map(theirs).collect();
             self.ui.input_mut(|input| input.events.extend(typed));

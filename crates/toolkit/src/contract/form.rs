@@ -12,6 +12,8 @@ pub struct Form {
     pub draft: String,
     /// What was sent, each time.
     pub sent: Vec<String>,
+    /// Whether the field isn't there now.
+    hides: bool,
     /// What is said to the backend in each frame.
     say: Option<fn(&mut dyn Backend)>,
     /// What is laid out twice in each frame, and how long the two took.
@@ -49,7 +51,9 @@ impl App for Form {
     fn page(&self) -> Page<'_, u8, Act> {
         let mut page = Page::default();
         let (submit, urgent) = (Act::Send, Act::Send);
-        page.add(DRAFT, Control::new("Draft", Role::Area { submit, urgent }));
+        if !self.hides {
+            page.add(DRAFT, Control::new("Draft", Role::Area { submit, urgent }));
+        }
         page.add(SEND, Control::button("Send", Act::Send));
         page.write = Some(|_, text| Some(Act::Write(text)));
         page
@@ -74,7 +78,9 @@ impl App for Form {
             marks: (Color::new(200, 200, 255), INK.color),
             lines: true,
         };
-        ui.edit(&DRAFT, field);
+        if !self.hides {
+            ui.edit(&DRAFT, field);
+        }
         if let Some(say) = self.say {
             say(ui.backend);
         }
@@ -101,6 +107,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     text_comes_in_order::<D>();
     the_same_text_is_laid_out_once::<D>();
     keys_work_in_a_field::<D>();
+    a_field_that_opens_anew_starts_at_its_end::<D>();
     a_field_shows_its_text::<D>();
     what_is_asked_for_comes_out::<D>();
     styles_come_out::<D>();
@@ -268,6 +275,26 @@ fn keys_work_in_a_field<D: Driver<Form>>() {
             "keys: {letter} copied {copied:?} and left {draft:?}"
         );
     }
+}
+
+/// What is shown under the name of a field that was there before is another field.
+fn a_field_that_opens_anew_starts_at_its_end<D: Driver<Form>>() {
+    let mut window = form::<D>(None);
+    window.text("one two");
+    settle(&mut window);
+    window.press(Key::Home, Modifiers::NONE);
+    window.press(Key::Right, SHIFT);
+    window.app_mut().app.hides = true;
+    settle(&mut window);
+    let form = &mut window.app_mut().app;
+    (form.hides, form.draft) = (false, "another".to_owned());
+    settle(&mut window);
+    window.app_mut().goes = Some(DRAFT);
+    settle(&mut window);
+    window.text("|");
+    settle(&mut window);
+    let draft = &window.app().app.draft;
+    assert!(draft == "another|", "keys: it left {draft:?}");
 }
 
 /// What is typed is painted inside the field, with the caret after it.

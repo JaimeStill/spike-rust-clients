@@ -109,8 +109,8 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// A control as the page declared it for this frame, without its commands. Those in lists aren't found.
     pub fn control(&self, id: &I) -> Option<Control<()>> {
         let mut all = self.toolkit.controls.iter();
-        let found = all.find(|(own, _)| own == id);
-        found.map(|(_, control)| control.clone())
+        let found = all.find(|(own, ..)| own == id);
+        found.map(|(_, control, _)| control.clone())
     }
 
     /// Where the focus is.
@@ -164,13 +164,17 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         let drags = self.drags(id);
         let node = node_id(id);
         self.toolkit.fields.insert(node);
+        let is_new = !self.toolkit.known.contains(&node);
         let typed = self.input.events.get(self.toolkit.own..);
         let typed = typed.filter(|_| self.focus() == Some(id));
         let at = self.pointer_in(field.rect);
+        let mut controls = self.toolkit.controls.iter();
+        let is_covered = controls.any(|(own, _, is_covered)| own == id && *is_covered);
         let doing = Doing {
             typed,
             drags: &drags,
-            is_under: at.is_some() && self.pointer_on(id).is_none(),
+            is_under: is_covered || at.is_some() && self.pointer_on(id).is_none(),
+            is_new,
         };
         let Field { text, .. } = field;
         let field = Field {
@@ -182,8 +186,11 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         }
     }
 
-    /// The node that an accessibility tool asks to have in view.
-    pub fn wanted(&self) -> Option<NodeId> {
+    /// The node that an accessibility tool asks a list to have in view.
+    pub fn wanted(&self, list: &str) -> Option<NodeId> {
+        if self.is_covered(list) {
+            return None;
+        }
         let mut asked = self.toolkit.asked.iter();
         let wanted = asked.rfind(|(action, _)| *action == Action::ScrollIntoView);
         wanted.map(|(_, node)| *node)
