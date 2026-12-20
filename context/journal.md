@@ -61,6 +61,10 @@ Newest first. Failures and dead ends stay in.
   behind an interface of ours so that it can be replaced, and its shape starts the Rust Elemental
   principles. It goes into the standard as candidate N6. One small screen on `masonry_core` and
   `parley` is to test it, beside egui, before decision 0002.
+- Android: the egui sample [runs on an emulator](../bakeoff/egui-android/README.md). Unchanged, it receives
+  no typed text and hangs when reopened. 475 lines of our own, with no fork, fix both. Touch selection
+  is the hardest part left, and no real phone has been tried.
+- No sample but our own SDK's drew anything in CI, so egui gained a test that draws through wgpu.
 - Wrote one spec and fixture for every sample.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.

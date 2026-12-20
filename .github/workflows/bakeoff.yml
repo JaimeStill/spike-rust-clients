@@ -23,7 +23,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - id: list
         run: |
-          names=$(find bakeoff -mindepth 2 -maxdepth 2 -name Cargo.toml -printf '%h\n' |
+          # android.yml builds the Android one.
+          names=$(find bakeoff -mindepth 2 -maxdepth 2 -name Cargo.toml -not -path '*-android/*' -printf '%h\n' |
             xargs -r -n1 basename | sort | jq -Rnc '[inputs]')
           echo "names=$names" >> "$GITHUB_OUTPUT"
 

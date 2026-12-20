@@ -3,8 +3,9 @@
 name: android
 
 on:
-  push:
-    branches: [m1-android]
+  pull_request:
+    paths: ["bakeoff/egui-android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read

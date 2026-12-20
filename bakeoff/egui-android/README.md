@@ -15,3 +15,30 @@ Without the shell, `ci/drive.py` can read neither the tree nor the field, so it 
 and leaves the answer to the pictures. A step that fails is noted in `notes.txt` and doesn't fail
 the job. The emulator draws about two full-size frames a second, so it can't show a fling coasting:
 egui needs three positions within 0.1 s to give one a speed.
+
+## What it showed
+
+From CI run 50555625952, on an API 36 emulator. *Plain* is the sample unchanged, and *shell* is the same
+APK with our 475 lines switched on. It needs no fork, patch, or git source.
+
+| | Plain | Shell |
+|---|---|---|
+| Builds, opens, draws through wgpu (Vulkan, in software) | Works | Works |
+| Tap, drag to scroll | Works | Works |
+| Safe area | Draws under the status bar, and the keyboard covers the field | Works, in landscape too |
+| Typing with Gboard: letters, correction, a suggestion, backspace, é from the popup | Nothing arrives | Works |
+| Composing 你好 and 日本, an emoji, deleting, moving the cursor, through our test input method | Nothing arrives | Works |
+| Rotation, background and return | Keeps its process | Keeps its process and the typed text |
+| Back, then reopening | Hangs on the splash screen | Opens afresh, so an unsent draft is lost |
+| Accessibility nodes with names | 0 | 21 |
+
+- **Still wrong with the shell:** status-bar icons are white on white. Long press only moves the cursor, and
+  an answer can't be selected by touch, since egui turns that off. Landscape leaves little room.
+- **Still to write** (*estimates*): clipboard, 80 to 150 lines; theme and icon color, 50 to 100; Back as
+  navigation, 50 to 100; saved state, 50 to 100; touch selection with handles and a menu, 300 to 600.
+- **Not shown:** a real Chinese or Japanese keyboard, Gboard's own Enter, TalkBack, a fling, frame rate, or any
+  real phone. The arm64 APK was built and never run.
+- **One odd result:** Gboard once offered and entered `tomorr3`. 3 is what a long press on E types, so a
+  tap on the slow emulator probably counted as one. Nobody confirmed that.
+- **Size:** the arm64 APK is 18.9 MB. `deny.toml` covers the crates and not the Maven packages, whose
+  licenses nobody has checked.
