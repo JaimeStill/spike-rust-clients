@@ -68,7 +68,8 @@ impl EventStream {
                 return Ok(None);
             };
             // Silence counts from the last bytes, whoever was reading. The first read starts it, since
-            // the transport holds bytes ready only once they have been asked for.
+            // the transport holds bytes ready only once they have been asked for. A late reader still gets
+            // waiting bytes before the silence counts, because hyper keeps one chunk ready.
             let silence = self.heard.get_or_insert_with(Instant::now).elapsed();
             let read = within(self.idle.saturating_sub(silence), answer.chunk()).await;
             self.heard = Some(Instant::now());
@@ -166,7 +167,8 @@ impl Follow {
     /// Cancelling it loses no event.
     ///
     /// After an error, another call tries again from the same cursor. That is of no use after
-    /// [`Error::UnknownCursor`], which needs a new read.
+    /// [`Error::UnknownCursor`], or after [`Error::TooLarge`], since the same event comes again. Both need
+    /// a new read.
     pub async fn next(&mut self) -> Result<Event, Error> {
         loop {
             if let Some((since, wait)) = self.waiting {

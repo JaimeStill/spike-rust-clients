@@ -66,6 +66,9 @@ The targets are `x86_64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`, `aarch64-a
   its small Kotlin part, and the shell passes it the Java context before the first client is made.
   Without that, it panics. M4 builds it, and nothing here has been compiled for Android.
 
+- **A trusted certificate is tested on Linux only.** Each system has a verifier of its own. The test that
+  refuses an unknown certificate runs on all three desktops.
+
 ## What a replacement would change
 
 `transport.rs`, and `runtime.rs` if the runtime goes too. The tests speak to a service over loopback in
