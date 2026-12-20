@@ -4,6 +4,11 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **0002's check 5 passes:** selection by touch on the Android emulator in 251 lines of ours, against 600. Four CI rounds
+  of 18 minutes: three found faults in the test script, one a fault of ours (tapping Copy moved the focus and scrolled
+  the view). A host test written first would have found that in seconds; a local emulator would have found the rest in
+  minutes. In egui's way: its clipboard is memory only on Android, and its long press is private. Reviewed and
+  accepted; two lines changed after the review.
 - **0002 is settled again:** egui, beneath our own toolkit layer. The dialog's stall came from hiding what it covers, which
   made Linux's adapter remove and add 28,935 nodes. Covered nodes now stay, under a modal dialog, and the worst frame is
   5.0 ms where it was 90. A gap of three times between two ways of timing came from the test screen: 200 "Save answer"

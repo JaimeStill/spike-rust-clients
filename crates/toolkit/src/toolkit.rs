@@ -411,7 +411,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         drop(page);
         if let Some(id) = &nearest {
             app.focus_is(id);
-            self.has_gone = true;
+            // Only a key goes looking for where the focus went: a tap that took its control away leaves the view.
+            self.has_gone = self.is_by_keyboard;
         }
         self.focus = nearest;
     }

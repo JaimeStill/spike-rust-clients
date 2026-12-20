@@ -64,7 +64,7 @@ pub fn show_grips<I: Clone + PartialEq + Hash>(
         top = top.or(Some(at));
         let handle = Rect::sized(below.moved(-drawn / 2.0, 0.0), drawn, drawn);
         let touched = Rect::sized(below.moved(-reach / 2.0, 0.0), reach, reach);
-        ui.place_handle(&name(grip), touched);
+        ui.place_handle(&name(grip), touched.cut(&clip));
         ui.backend.fill(handle, drawn / 2.0, theme.colors.accent);
         ui.backend.fill(
             Rect::new(at.x - 1.0, at.y, at.x + 1.0, below.y),
