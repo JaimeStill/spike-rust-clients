@@ -1,0 +1,44 @@
+# Builds our toolkit's screen for the iOS simulator, types into it, and reads the text back.
+# See bakeoff/egui-ios/README.md
+name: ios
+
+on:
+  push:
+    branches: [m2-ios]
+    paths: ["bakeoff/egui-ios/**", "crates/toolkit-egui/Cargo.toml", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["bakeoff/egui-ios/**", "crates/toolkit-egui/Cargo.toml", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: rust aqua:EmbarkStudios/cargo-deny
+      - run: rustup target add aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bakeoff/egui-ios
+      - run: cargo deny --locked --all-features check
+        working-directory: bakeoff/egui-ios
+      - run: bakeoff/egui-ios/ci/build.sh
+        timeout-minutes: 25
+      - run: bakeoff/egui-ios/ci/simulator.sh shots
+        timeout-minutes: 10
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots
+          path: shots
+          retention-days: 14

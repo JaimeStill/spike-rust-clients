@@ -11,14 +11,8 @@ publish = false
 
 [workspace.dependencies]
 accesskit_winit = "0.34.3"
-eframe = { version = "0.38.1", default-features = false, features = [
-  "accesskit",
-  "clipboard",
-  "system_fonts",
-  "wayland",
-  "wgpu",
-  "x11",
-] }
+# The rest of its features are named in native-egui, for each system.
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "wgpu"] }
 egui = { version = "0.38.1", default-features = false }
 egui_kittest = { version = "0.38.1", features = ["eframe"] }
 native-components = { path = "crates/components" }

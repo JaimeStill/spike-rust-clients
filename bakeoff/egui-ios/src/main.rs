@@ -1,0 +1,14 @@
+//! Opens a small screen of ours on iOS: the fixture's answer in our transcript, and a field below it.
+//!
+//! eframe, through winit's UIKit backend and wgpu on Metal, does the window, the drawing, and the keyboard.
+//! What is typed is printed to the standard error as `field: "…"`, which is how CI reads it back.
+
+#[cfg(target_os = "ios")]
+mod screen;
+
+fn main() {
+    #[cfg(target_os = "ios")]
+    if let Err(error) = screen::run() {
+        eprintln!("ended: {error}");
+    }
+}

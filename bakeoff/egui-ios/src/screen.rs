@@ -1,0 +1,134 @@
+//! The screen: the fixture's answer, and a field to type into, on our toolkit.
+
+use eframe::egui::Context;
+use native_components::{LinkKey, Names, Theme, Transcript};
+use native_markdown::{Command, Speaker};
+use native_router::Role;
+use native_toolkit::{App, Backend, Control, Field, Page, Rect, Style, Ui};
+
+/// The answer every sample shows.
+const ANSWER: &str = include_str!("../../fixture/answer.md");
+/// The field's height.
+const FIELD: f32 = 56.0;
+
+/// What there is to use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Id {
+    Whole,
+    Link(LinkKey),
+    Draft,
+}
+
+/// What a person can ask for.
+#[derive(Clone, Debug)]
+pub enum Act {
+    Read(Command),
+    Write(String),
+}
+
+/// The window.
+struct Screen {
+    transcript: Transcript<Id>,
+    theme: Theme,
+    draft: String,
+    /// Whether the field still has to take the focus, as the screen opens.
+    is_new: bool,
+    /// Where the system's bars leave room, which our toolkit doesn't know yet.
+    context: Context,
+}
+
+impl App for Screen {
+    type Id = Id;
+    type Command = Act;
+
+    fn page(&self) -> Page<'_, Id, Act> {
+        let mut page = Page::default();
+        self.transcript.declare(&mut page, Act::Read);
+        let role = Role::Area {
+            submit: Act::Write(String::new()),
+            urgent: Act::Write(String::new()),
+        };
+        page.add(Id::Draft, Control::new("Draft", role));
+        page.write = Some(|_, text| Some(Act::Write(text)));
+        page
+    }
+
+    fn run(&mut self, act: Act, backend: &mut dyn Backend) {
+        match act {
+            Act::Read(command) => {
+                self.transcript.run(command, backend);
+            }
+            Act::Write(text) => {
+                eprintln!("field: {text:?}");
+                self.draft = text;
+            }
+        }
+    }
+
+    fn take_focus(&mut self) -> Option<Id> {
+        std::mem::take(&mut self.is_new).then_some(Id::Draft)
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, Id>) {
+        let window = ui.window();
+        let inside = self.context.content_rect();
+        let (top, bottom) = (inside.min.y, inside.max.y.min(window.bottom));
+        let colors = &self.theme.colors;
+        ui.backend.fill(window, 0.0, colors.background);
+        let field = Rect::new(
+            window.left + 8.0,
+            top + 8.0,
+            window.right - 8.0,
+            top + 8.0 + FIELD,
+        );
+        ui.backend.edge(field, 6.0, 1.0, colors.border);
+        let style = Style::new(self.theme.text, colors.text);
+        ui.edit(
+            &Id::Draft,
+            Field {
+                name: "Draft",
+                text: &mut self.draft.clone(),
+                rect: field,
+                style,
+                marks: (colors.selection, colors.text),
+                lines: false,
+            },
+        );
+        let rest = Rect::new(window.left, field.bottom + 8.0, window.right, bottom);
+        self.transcript.show(ui, &self.theme, rest);
+    }
+}
+
+/// Opens the window, and returns when it is gone.
+pub fn run() -> eframe::Result {
+    eframe::run_native(
+        "bakeoff-egui-ios",
+        eframe::NativeOptions::default(),
+        Box::new(|creation| {
+            if let Some(render) = &creation.wgpu_render_state {
+                eprintln!("adapter: {:?}", render.adapter.get_info());
+            }
+            let ctx = &creation.egui_ctx;
+            let dark = ctx.theme() == eframe::egui::Theme::Dark;
+            let names = Names {
+                whole: Id::Whole,
+                link: Id::Link,
+                read: |id| match id {
+                    Id::Link(link) => Some(*link),
+                    Id::Whole | Id::Draft => None,
+                },
+            };
+            let mut transcript = Transcript::new("answer", names);
+            let message = transcript.add(Speaker::Answer);
+            transcript.push(message, ANSWER);
+            let screen = Screen {
+                transcript,
+                theme: Theme::new(dark),
+                draft: String::new(),
+                is_new: true,
+                context: ctx.clone(),
+            };
+            Ok(Box::new(native_egui::Program::new(ctx, screen, false)))
+        }),
+    )
+}
