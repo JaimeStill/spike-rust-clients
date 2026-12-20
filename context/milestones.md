@@ -162,6 +162,14 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   What is Mikoshi's own stays.
 - `Look::paint` tells only dark from light today. It must change with everything that changes what is painted.
 
+**Faults of the test screen that the first slice mends,** found by use on 2026-12-20:
+
+- Why a control is refused shows nowhere on the screen, by mouse or by key. Only an accessibility tool is told.
+- At the largest text on the narrowest phone, the header and the message field leave the conversation no room.
+- Long labels are cut at a dialog's edge, with no ellipsis and no second line.
+- In the narrow header, Tab goes down to Search and back up.
+- An empty session says nothing, and the Help and Delete dialogs have no text.
+
 **Each slice records how the strategy is holding up,** in the journal, for the report:
 
 - what it reused from the foundation, what it added, and what it had to change there

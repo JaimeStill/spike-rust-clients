@@ -4,6 +4,12 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- The whole screen was used by hand and timed at `98273f3`. Without an accessibility tool no frame passed 2.2 ms. With
+  one, streaming stays under 3.4 ms, but opening the dialog or the drawer takes up to 54 ms on performance cores and 90
+  on efficiency cores, and it grows with the conversation. That misses the limit set the same morning, so 0002 isn't
+  settled. A check of the conversation alone could never have shown it.
+- Used by hand, `/` sent its command and typed itself too, and a double click on Send also pressed the Stop that took its
+  place. Every test had passed: they press keys without the text a window sends along, and click once.
 - Jaime asked for a review of the finished whole before the standard is written, to find waste and the conventions worth
   teaching, as commands apart from controls was. It is M5 now, and the standard and the report are M6.
 - Jaime asked for the interface itself to be evaluated, the web client and its standards included. It comes twice: the web
