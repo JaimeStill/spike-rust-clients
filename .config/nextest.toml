@@ -1,4 +1,4 @@
-# The slowest sound test takes some 80 seconds on a laptop, on all its cores. A test that hangs fails by its name after 20
-# minutes, and not when CI ends the whole job.
+# A test that hangs fails by its name, and not when CI gives the whole job up after hours. The slowest sound one takes
+# 192 seconds on CI's slowest machine, and this is twelve times that.
 [profile.default]
-slow-timeout = { period = "60s", terminate-after = 20 }
+slow-timeout = { period = "60s", terminate-after = 40 }
