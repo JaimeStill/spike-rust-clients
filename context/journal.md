@@ -4,6 +4,13 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-19
 
+- M2, the transport: the review found no size limit on anything read, and a reconnect loop of 601 requests a
+  second. Both are fixed, and became rule C11. A test for a promise about cancelling found a third fault:
+  a reader that cancels after each poll never timed out on a silent stream.
+- The transport's builder committed two 8 GB crash dumps beside its fixes, and GitHub refused the push. They
+  are dated to when it was breaking code on purpose to test the tests. The private-details check had passed
+  them, because it skips binary files. It now refuses dumps and any file over 1 MiB. The commits were made
+  again on a clean branch, and the first ones never left the laptop.
 - Started M1. Screened GPUI and Makepad ([frameworks](frameworks.md)). GPUI has the strongest
   features so far but fails the license gate on three MPL-2.0 crates, now question A2. Makepad drew
   with a third of its window black in headless `sway`.
