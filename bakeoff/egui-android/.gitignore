@@ -1,0 +1,5 @@
+.gradle/
+build/
+jniLibs/
+/target/
+__pycache__/

@@ -304,3 +304,18 @@ their crates' `dlopen` features, and the binary links only libc, libm, and libgc
 
 `cargo test --locked` runs 18 tests, in `tests/interface.rs` and `tests/copying.rs`, through egui_kittest, without a display.
 The harness fails on characters no font has, so these allow them: CI machines differ in fonts.
+
+## Drawn on three systems
+
+`tests/drawing.rs` draws the sample through wgpu, without a window, and counts the dark pixels of a
+heading. In CI, with no graphics card:
+
+| System | Drawn by |
+|---|---|
+| Windows | Microsoft Basic Render Driver (WARP) 10.0.26100.33648, through DX12 |
+| macOS | Apple Paravirtual device, through Metal |
+| Linux | Mesa's llvmpipe, through Vulkan, installed for this test alone |
+
+The sample of [our own SDK](../own/README.md) crashes on that same WARP version, in Vello's shaders. egui's
+own tests are reported to crash on WARP now and then when several draw at once
+([egui #8772](https://github.com/emilk/egui/issues/8772)). This is one test, passed once on each system.
