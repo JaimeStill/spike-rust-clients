@@ -1,11 +1,11 @@
-//! eframe's application, with what it lacks on Android added through its public hooks.
+//! eframe's application, with what it lacks on Android added through its public hooks: the safe area, the
+//! keyboard, the accessibility tree's bounds, the clipboard, and an end when the activity is gone.
 
 use std::cell::OnceCell;
 use std::rc::Rc;
 
-use bakeoff_egui::ui::{Options, Sample};
 use eframe::egui::accesskit::Rect;
-use eframe::egui::{Context, FullOutput, RawInput, Ui, UiBuilder};
+use eframe::egui::{Context, FullOutput, OutputCommand, RawInput, Ui, UiBuilder};
 use eframe::{EframeWinitApplication, UserEvent};
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
@@ -17,8 +17,11 @@ use winit::window::WindowId;
 use crate::insets;
 use crate::keyboard::Keyboard;
 
-/// Runs the sample with the insets and the keyboard connected.
-pub fn run(app: AndroidApp, options: Options) -> eframe::Result {
+/// What the shell shows, made once there is a context.
+pub type Build = Box<dyn FnOnce(&Context) -> Box<dyn eframe::App>>;
+
+/// Runs what `build` makes with the insets, the keyboard, and the clipboard connected.
+pub fn run(app: AndroidApp, build: Build) -> eframe::Result {
     let event_loop = EventLoop::<UserEvent>::with_user_event()
         .with_android_app(app.clone())
         .build()?;
@@ -32,7 +35,7 @@ pub fn run(app: AndroidApp, options: Options) -> eframe::Result {
             crate::log_adapter(creation);
             let _ = shared.set(creation.egui_ctx.clone());
             Ok(Box::new(Shell {
-                sample: Sample::new(&creation.egui_ctx, options),
+                view: build(&creation.egui_ctx),
                 keyboard: Keyboard::new(hooked.clone()),
                 app: hooked,
             }))
@@ -51,7 +54,7 @@ pub fn run(app: AndroidApp, options: Options) -> eframe::Result {
 }
 
 struct Shell {
-    sample: Sample,
+    view: Box<dyn eframe::App>,
     keyboard: Keyboard,
     app: AndroidApp,
 }
@@ -62,7 +65,7 @@ impl eframe::App for Shell {
         ui.painter()
             .rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
         let safe = UiBuilder::new().max_rect(ui.ctx().content_rect());
-        self.sample.ui(&mut ui.new_child(safe), frame);
+        self.view.ui(&mut ui.new_child(safe), frame);
     }
 
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
@@ -84,6 +87,11 @@ impl eframe::App for Shell {
         }
         self.keyboard
             .write(ctx, output.platform_output.accesskit_update.as_ref());
+        for command in &output.platform_output.commands {
+            if let OutputCommand::CopyText(text) = command {
+                crate::clipboard::copy(&self.app, text);
+            }
+        }
     }
 }
 

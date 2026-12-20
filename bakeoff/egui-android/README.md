@@ -16,6 +16,28 @@ and leaves the answer to the pictures. A step that fails is noted in `notes.txt`
 the job. The emulator draws about two full-size frames a second, so it can't show a fling coasting:
 egui needs three positions within 0.1 s to give one a speed.
 
+## Selection by touch, check 5 of decision 0002
+
+`setprop debug.bakeoff.app transcript` shows the fixture's answer in our transcript component instead, on our
+toolkit and `native-egui`, inside the same shell (`src/transcript.rs`). Touch is in the toolkit and the
+components, so any later screen gets it:
+
+- **The toolkit** (`crates/toolkit/src/toolkit.rs`, `ui.rs`, `list.rs`): a finger held still for 0.5 s on what
+  can be dragged is a second press there, which selects a word. `Ui::place_handle` places a handle, which a
+  finger drags from the moment it touches, and the list doesn't scroll under it. `Drag::Began` says whether a
+  finger began it.
+- **The components** (`crates/components/src/grips.rs`): two handles and a menu with Copy, declared and shown by
+  whatever selects text. The transcript shows them while a finger made its selection, moves each end with its
+  handle, and lets go of the selection once it's copied, as a phone does.
+- **The clipboard** (`src/clipboard.rs`): egui-winit has none on Android, so the shell sends egui's copy to
+  Android's `ClipboardManager` through JNI.
+
+`ci/select.py` runs first on the emulator and fails the job when the copied text is wrong: a long press, Copy,
+and the clipboard read back; then a long press, the end handle to the paragraph's end, the start handle to the
+heading's start, and Copy. The clipboard is read by `ClipReader` in the test input method's package, since
+Android lets only the focused app or the default input method read it. `crates/components/tests/touch.rs`
+drives the same gestures on both backends without a screen.
+
 ## What it showed
 
 From CI run 50555625952, on an API 36 emulator. *Plain* is the sample unchanged, and *shell* is the same
