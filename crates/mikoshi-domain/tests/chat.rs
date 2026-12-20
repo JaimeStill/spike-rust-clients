@@ -66,9 +66,9 @@ fn a_session_is_read_with_everything_in_it() {
         )],
         queued: vec![queued(&numbered(1), "wait")],
         pending: vec![
-            pending(&numbered(2), "call-2", "start_subagent", r#"{"target":"share/tour"}"#),
-            pending(&numbered(3), "call-1/call-9", "extract", "not json")
-                .replace('}', r#","decision":"approve"}"#),
+            pending(&numbered(2), "call-2", "start_subagent", &format!(r#"{{"target":"{TOUR}"}}"#)),
+            pending(&numbered(3), "call-1/call-9", "list", "{}")
+                .replace(r#""{}"}"#, r#""{}","decision":"approve"}"#),
         ],
         children: vec![child(AGENT, "call-1", TOUR, "paused")],
     };
@@ -112,9 +112,9 @@ fn a_session_is_read_with_everything_in_it() {
         panic!("{:?}", read.pending);
     };
     let (first, second) = (first.as_ref().unwrap(), second.as_ref().unwrap());
-    let target = Allowance::SubagentsOn("share/tour".into());
+    let target = Allowance::SubagentsOn(TOUR.into());
     assert_eq!(first.always_allows(), target);
-    assert_eq!(second.always_allows(), Allowance::Tool("extract".into()));
+    assert_eq!(second.always_allows(), Allowance::Tool("list".into()));
     assert_eq!(
         second.call.id.starter(),
         Some(read.subagents[0].as_ref().unwrap().call.clone())
@@ -165,7 +165,7 @@ fn what_cannot_be_read_in_a_session_costs_its_own_place() {
 fn an_answer_tells_each_thing_it_does() {
     let heard = updates(|stream| {
         open_events(stream);
-        let ask = pending(&numbered(2), "call-9", "extract", "{}");
+        let ask = pending(&numbered(2), "call-1/call-9", "list", "{}");
         for (name, data) in [
             ("message_started", took(&numbered(1), "hi")),
             ("text_delta", delta("caf\u{e9} \u{1f600}")),

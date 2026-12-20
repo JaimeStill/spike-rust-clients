@@ -120,11 +120,6 @@ impl CallId {
     pub fn starter(&self) -> Option<Self> {
         self.0.split_once('/').map(|(start, _)| Self::new(start))
     }
-
-    /// The call `own` of the sub-agent this call started.
-    pub(crate) fn below(&self, own: &Self) -> Self {
-        Self(format!("{self}/{own}"))
-    }
 }
 
 impl fmt::Display for CallId {

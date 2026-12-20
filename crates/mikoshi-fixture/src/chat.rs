@@ -89,6 +89,19 @@ pub fn returned(call: &str, output: &str) -> String {
     format!(r#"{{"type":"function_call_output","call_id":"{call}","output":{output}}}"#)
 }
 
+/// What the call that starts a sub-agent gives, which is at once.
+pub fn launched(agent: &str, target: &str) -> String {
+    format!(r#"{{"subagent_id":"{agent}","target":"{target}","name":"Survey","status":"running"}}"#)
+}
+
+/// What a sub-agent that ended tells the main agent, as a turn holds it.
+pub fn reported(agent: &str, target: &str, item: &str, content: &str) -> String {
+    let content = text(content);
+    format!(
+        r#"{{"type":"subagent_result","subagent_id":"{agent}","target":"{target}","name":"Survey","status":"finished","item_id":"{item}","content":{content}}}"#
+    )
+}
+
 /// A message that waits.
 pub fn queued(id: &str, said: &str) -> String {
     let said = text(said);
@@ -103,8 +116,12 @@ pub fn pending(id: &str, call: &str, name: &str, arguments: &str) -> String {
 
 /// A sub-agent over `target`, which `call` started.
 pub fn child(id: &str, call: &str, target: &str, status: &str) -> String {
+    let ended = match status {
+        "running" | "paused" => "null".to_owned(),
+        _ => format!(r#""{TIME}""#),
+    };
     format!(
-        r#"{{"id":"{id}","call_id":"{call}","turn":1,"target":"{target}","name":"Survey","status":"{status}","item_id":null,"started_at":"{TIME}","ended_at":null}}"#
+        r#"{{"id":"{id}","call_id":"{call}","turn":1,"target":"{target}","name":"Survey","status":"{status}","item_id":null,"started_at":"{TIME}","ended_at":{ended}}}"#
     )
 }
 
@@ -187,6 +204,8 @@ pub fn happened(id: &str, kind: &str, subject: &str, data: &str) -> String {
 
 /// The event of a turn that was kept.
 pub fn turn_happened(id: &str, session: &str) -> String {
-    let data = format!(r#"{{"session_id":"{session}","took_ms":12,"text":"","truncated":false}}"#);
+    let data = format!(
+        r#"{{"session_id":"{session}","took_ms":12,"usage":{{"input_tokens":1,"output_tokens":1,"total_tokens":2,"cached_tokens":0,"reasoning_tokens":0}},"model":"m","tool_calls":[],"citations":[],"text":"","truncated":false}}"#
+    );
     happened(id, "mikoshi.chat.turn.committed", SHARE, &data)
 }

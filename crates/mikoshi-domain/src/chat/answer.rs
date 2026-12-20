@@ -87,7 +87,7 @@ pub enum Update {
     Paused {
         /// Which.
         agent: SubagentId,
-        /// Its calls, by its own names for them.
+        /// Its calls, as the session names them and as [`Asks`](Ending::Asks) lists them.
         calls: Vec<Entry<Pending, String>>,
     },
     /// A sub-agent ended.

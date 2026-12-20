@@ -8,8 +8,8 @@ use mikoshi_domain::chat::turn::Part;
 use mikoshi_domain::chat::{NewMessage, SubagentTranscript, Transcript};
 use mikoshi_domain::id::{ContextId, SessionId, SubagentId};
 use mikoshi_fixture::chat::{
-    AGENT, Held, SESSION, answered, asked, called, child, child_transcript, numbered, queued,
-    returned, transcript, turn,
+    AGENT, Held, SESSION, answered, asked, called, child, child_transcript, launched, numbered,
+    queued, returned, transcript, turn,
 };
 
 use super::{SHARE, TOUR};
@@ -93,7 +93,8 @@ impl Kept {
 
 /// An answer by two agents at once, which takes three messages. Each word is said once.
 pub fn answer() -> Vec<(Update, Kept)> {
-    const START: &str = r#"{"target":"tour","instruction":"survey"}"#;
+    const START: &str = r#"{"target":"share/tour","instruction":"survey","name":"Survey"}"#;
+    let output = launched(AGENT, TOUR);
     let mut kept = Kept {
         main: vec![turn(1, &[asked("before"), answered("long ago")])],
         waiting: vec![(1, "ask1"), (2, "ask2"), (3, "ask3")],
@@ -114,7 +115,7 @@ pub fn answer() -> Vec<(Update, Kept)> {
             agent: agent(),
             call: parse("\"call-1\""),
             target: TOUR.parse().unwrap(),
-            name: None,
+            name: Some("Survey".to_owned()),
         },
     );
     step(&kept, text(Some(agent()), "three "));
@@ -123,7 +124,7 @@ pub fn answer() -> Vec<(Update, Kept)> {
         Update::Returned {
             agent: None,
             call: parse("\"call-1\""),
-            output: "{}".to_owned(),
+            output: output.clone(),
         },
     );
     step(&kept, text(Some(agent()), "four"));
@@ -133,7 +134,7 @@ pub fn answer() -> Vec<(Update, Kept)> {
             asked("ask1"),
             answered("one two"),
             called("call-1", "start_subagent", START),
-            returned("call-1", "{}"),
+            returned("call-1", &output),
         ],
     ));
     kept.waiting.remove(0);

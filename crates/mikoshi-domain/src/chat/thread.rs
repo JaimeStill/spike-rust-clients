@@ -418,14 +418,7 @@ impl Thread {
             Update::Paused { agent, calls } => {
                 if let Some(worker) = self.worker_mut(agent) {
                     worker.subagent.status = SubagentStatus::Paused;
-                    let start = worker.subagent.call.clone();
-                    let calls = calls.into_iter().map(|call| {
-                        call.map(|mut pending| {
-                            pending.call.id = start.below(&pending.call.id);
-                            pending
-                        })
-                    });
-                    worker.asks = calls.collect();
+                    worker.asks = calls;
                 }
             }
             Update::Finished {

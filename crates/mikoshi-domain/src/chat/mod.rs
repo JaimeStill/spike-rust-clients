@@ -125,7 +125,8 @@ impl Pending {
 pub enum Allowance {
     /// Every call of a tool.
     Tool(String),
-    /// Sub-agents on one context, as the call names it.
+    /// Sub-agents on one context, by its id, which the service puts in a call that waits whatever the model
+    /// wrote.
     SubagentsOn(String),
 }
 

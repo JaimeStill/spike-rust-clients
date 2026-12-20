@@ -10,7 +10,7 @@ use mikoshi_domain::entry::Entry;
 use mikoshi_domain::events::{Event, Events, Feed, Happening, Heard, KNOWN_TYPES, Put};
 use mikoshi_domain::id::ContextId;
 use mikoshi_fixture::answers::DIGEST;
-use mikoshi_fixture::chat::{OTHER, SESSION, happened, numbered, rule, turn_happened};
+use mikoshi_fixture::chat::{OTHER, SESSION, happened, numbered, turn_happened};
 use mikoshi_fixture::server::{end, open_events, respond, resumable};
 use native_sdk::events::Reconnect;
 use native_sdk::runtime::Runtime;
@@ -54,29 +54,39 @@ const RESUMED: Heard = Heard::Connected { missed: false };
 fn each_event_says_what_happened() {
     let service = Service::handled(|_, stream| {
         open_events(stream);
-        let put =
-            format!(r#"{{"id":"{TOUR}","parent_id":"{SHARE}","name":"t","kind":"explicit"}}"#);
+        let put = format!(
+            r#"{{"id":"{TOUR}","parent_id":"{SHARE}","name":"t","kind":"explicit","filter":null}}"#
+        );
+        let left = format!(r#"{{"id":"{TOUR}"}}"#);
+        let made = format!(
+            r#"{{"id":"{PDF}","type":"file","name":"a","media_type":"application/pdf","sha256":"{DIGEST}","size":1,"route":"pdf","kind":null,"duration":null}}"#
+        );
         let gone = format!(r#"{{"id":"{PDF}"}}"#);
         let placed = format!(r#"{{"context_id":"{SHARE}","item_id":"{PDF}"}}"#);
-        let content = format!(r#"{{"sha256":"{DIGEST}","outcome":"failed"}}"#);
-        let decided = format!(r#"{{"session_id":"{SESSION}","decision_id":"x","calls":[]}}"#);
-        let added = rule(&numbered(1), SHARE, "extract", "deny");
-        for (index, (kind, data)) in [
-            ("mikoshi.context.moved", put.as_str()),
-            ("mikoshi.context.deleted", &format!(r#"{{"id":"{TOUR}"}}"#)),
-            ("mikoshi.context.item.added", &placed),
-            ("mikoshi.context.item.removed", &placed),
-            ("mikoshi.item.created", &gone),
-            ("mikoshi.item.deleted", &gone),
-            ("mikoshi.content.ingest.ended", &content),
-            ("mikoshi.chat.interaction.decided", &decided),
-            ("mikoshi.chat.rule.removed", &added),
-            ("mikoshi.seance.held", "{}"),
+        let content =
+            format!(r#"{{"sha256":"{DIGEST}","profile":"p","outcome":"failed","error":"e"}}"#);
+        let decided = format!(
+            r#"{{"session_id":"{SESSION}","decision_id":"x","calls":[{{"interaction_id":"{TOUR}","tool":"extract","decision":"deny"}}]}}"#
+        );
+        let id = numbered(1);
+        let removed =
+            format!(r#"{{"id":"{id}","context_id":"{SHARE}","tool":"extract","effect":"deny"}}"#);
+        for (index, (kind, subject, data)) in [
+            ("mikoshi.context.moved", TOUR, put.as_str()),
+            ("mikoshi.context.deleted", TOUR, &left),
+            ("mikoshi.context.item.added", SHARE, &placed),
+            ("mikoshi.context.item.removed", SHARE, &placed),
+            ("mikoshi.item.created", PDF, &made),
+            ("mikoshi.item.deleted", PDF, &gone),
+            ("mikoshi.content.ingest.ended", DIGEST, &content),
+            ("mikoshi.chat.interaction.decided", SESSION, &decided),
+            ("mikoshi.chat.rule.removed", SHARE, &removed),
+            ("mikoshi.seance.held", SHARE, "{}"),
         ]
         .into_iter()
         .enumerate()
         {
-            let sent = happened(&index.to_string(), kind, SHARE, data);
+            let sent = happened(&index.to_string(), kind, subject, data);
             resumable(stream, &format!("1:{index}:0:0"), &sent);
         }
         resumable(stream, "1:99:0:0", &turn_happened("99", SESSION));
