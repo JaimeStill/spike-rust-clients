@@ -6,7 +6,7 @@
 //! An [`upload::Upload`] sends a file too large to hold, and a [`download::Download`] writes one. [`mod@file`]
 //! holds the files themselves, and [`digest`] what says that they are whole.
 //! [`content`] says what something is shown as, [`cache`] keeps what can be fetched again, [`settings`] keeps
-//! what a person chose, and [`folders`] says where each system wants those.
+//! what a person chose, [`records`] what isn't finished, and [`folders`] says where each system wants those.
 //! [`escape`] writes text into a URL as the client does.
 //!
 //! The futures here run on a [`runtime::Runtime`], which the composition root makes and owns.
@@ -29,6 +29,7 @@ pub mod folders;
 pub mod gather;
 pub mod page;
 pub mod problem;
+pub mod records;
 pub mod runtime;
 pub mod settings;
 mod transport;
