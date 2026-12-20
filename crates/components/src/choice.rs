@@ -8,8 +8,8 @@ use std::rc::Rc;
 
 /// How wide the mark before an option is, and the space after it.
 const MARK: (f32, f32) = (16.0, 8.0);
-/// Between two options, and around them.
-const GAP: f32 = 16.0;
+/// Between two options, across and down.
+const GAP: (f32, f32) = (16.0, 2.0);
 
 fn words<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
@@ -34,7 +34,8 @@ fn options<I: Clone + PartialEq + Hash>(
         .map(|(name, ())| words(ui, theme, name).1)
         .collect();
     let top = rect.top + theme.notes().line;
-    flow(Rect { top, ..rect }, theme.scaled(GAP), sizes)
+    let gap = (theme.scaled(GAP.0), theme.scaled(GAP.1));
+    flow(Rect { top, ..rect }, gap, sizes)
 }
 
 /// How high a choice is in a place as wide as this.

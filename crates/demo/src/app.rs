@@ -291,7 +291,7 @@ impl App {
         let ids = [Id::Smaller, Id::Larger, Id::Dark];
         let mut sizes = vec![(title.width, title.height)];
         sizes.extend(ids.map(|id| button_size(ui, &theme, &id)));
-        let (places, bottom) = flow(rect, 10.0, sizes);
+        let (places, bottom) = flow(rect, (10.0, 10.0), sizes);
         ui.backend.text(places[0].corner(), &title, None);
         for (index, id) in ids.iter().enumerate() {
             let place = places[index + 1];

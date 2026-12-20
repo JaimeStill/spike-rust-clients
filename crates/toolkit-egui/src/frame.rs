@@ -5,9 +5,9 @@ use crate::shaped::{self, Text, color};
 use eframe::egui::accesskit::{Node, NodeId};
 use eframe::egui::containers::scroll_area::ScrollSource;
 use eframe::egui::{
-    CursorIcon, Frame as Around, Id, Key, KeyboardShortcut, Margin, Modifiers, Painter, Pos2,
-    Rect as Box2, ScrollArea, Stroke, StrokeKind, TextEdit, Theme, Ui, UiBuilder, ViewportCommand,
-    pos2,
+    Align2, CursorIcon, Frame as Around, Id, Key, KeyboardShortcut, Margin, Modifiers, Painter,
+    Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind, TextEdit, Theme, Ui, UiBuilder,
+    ViewportCommand, pos2,
 };
 use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Point, Rect, Shape};
 use std::rc::Rc;
@@ -114,7 +114,10 @@ impl Backend for Frame<'_> {
                     .desired_rows(1)
                     .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
             } else {
+                // Its line is lower than the toolkit's, so it stands in the middle of the place.
                 TextEdit::singleline(field.text)
+                    .min_size(ui.available_size())
+                    .align(Align2::LEFT_CENTER)
             };
             edit = edit
                 .id(id)

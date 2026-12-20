@@ -9,6 +9,7 @@ Evidence for the checks of [0002](decisions/0002-foundation.md). Checks 5 and 6 
 | 2. At most 4 ms, with a tool listening | **Fails**, narrowly: the worst took 5.62 ms |
 | 2. Every block in the tree, and every link reached by Tab | Passes, in both shapes |
 | 3. A whole screen: Tab's order, and a press and a click send the same command, once | Passes, on both backends ([how](toolkit-trial.md#check-3-a-whole-screen)) |
+| 4. egui's newest development commit, with at most a tenth of the lines that name egui changed | Passes: 0 of 63, 19 commits after 0.38.0 ([more](toolkit-trial.md#check-4-eguis-newest-development-commit)) |
 
 **A trigger of 0002 is met all the same:** it reopens the choice at more than five workarounds for faults in
 egui, and the builder counted eight
