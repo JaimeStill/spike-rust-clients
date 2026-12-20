@@ -9,6 +9,10 @@
 //! - What gives many answers is a [`Listen`](request::Listen): the service's events, and the answer to a chat
 //!   message. The state [hears](state::State::hear) each piece, which no open dialog keeps out. An event only
 //!   says what changed, and the state reads that again.
+//! - An [`Upload`](uploads::Upload), a [`Save`](state::Save), and the [content](view::ContentView) that shows are
+//!   listened to as well, so none of them holds back a change or another of its kind.
+//! - A [`Disk`](disk::Disk) is what the client keeps on this machine: the [`settings`], and the
+//!   uploads to go on with after a restart.
 //! - [`Service`](service::Service) answers a request from Mikoshi, and sends again what is safe to.
 //! - [`App`](app::App) owns a state, and has the service answer what the state waits for and listens to.
 //! - [`Focus`](focus::Focus) names every control there is. A state says what each one is and which command it
@@ -27,7 +31,7 @@
 //! let wake = move || context.request_repaint();
 //! let mut app = App::new(&client, runtime, Start::default(), Options::default(), wake);
 //!
-//! // Each frame:
+//! // Each frame, and each wake, drawn or not, so that uploads go on while the window is hidden:
 //! for report in app.settle() { announce(report.to_string()); }
 //! for news in app.take_news() { announce(news); }
 //! app.focus_is(page.focus());
@@ -35,6 +39,9 @@
 //! if let Some(control) = app.state().control(&focus) { /* draw it; when clicked: */ app.click(&focus); }
 //! if let Some(focus) = app.take_focus() { page.request_focus(focus); }
 //! ```
+//!
+//! A system's own dialog, such as the one for files, isn't the state's. [`App::take_pick`](app::App::take_pick) says when one is
+//! wanted, and its answer comes back as a command that carries all of it.
 //!
 //! # Without one
 //!
@@ -51,12 +58,15 @@ pub mod app;
 pub mod chat;
 pub mod command;
 pub mod dialog;
+pub mod disk;
 pub mod filter;
 pub mod focus;
 pub mod kit;
 pub mod location;
 pub mod request;
 pub mod service;
+pub mod settings;
 pub mod state;
 pub mod tree;
+pub mod uploads;
 pub mod view;

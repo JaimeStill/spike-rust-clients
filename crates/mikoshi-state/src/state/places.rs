@@ -77,6 +77,7 @@ impl State {
         self.path.again();
         self.tree.read_again();
         self.view.read_again();
+        self.reload_item();
         if let View::Session(view) = self.view {
             self.read_chat_again(view.session);
         }

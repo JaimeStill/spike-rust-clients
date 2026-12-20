@@ -118,7 +118,8 @@ impl Reconnect {
         Ok(())
     }
 
-    fn wait(&self, failures: u32) -> Duration {
+    /// How long to wait before the next attempt, after this many failures in a row.
+    pub fn wait(&self, failures: u32) -> Duration {
         let doubled = 2_u32.saturating_pow(failures.saturating_sub(1));
         self.delay.saturating_mul(doubled).min(self.longest_delay)
     }

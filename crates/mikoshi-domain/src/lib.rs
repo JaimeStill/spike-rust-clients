@@ -1,8 +1,8 @@
 //! Mikoshi's entities, and the operations over them, for any native client.
 //!
 //! Each domain is one service over a [`Client`](native_sdk::client::Client):
-//! [`contexts::Contexts`], [`items::Items`], [`search::Searches`], [`chat::Sessions`], [`rules::Rules`], and
-//! [`events::Events`]. Each of their methods is one
+//! [`contexts::Contexts`], [`items::Items`], [`search::Searches`], [`chat::Sessions`], [`rules::Rules`],
+//! [`events::Events`], and [`uploads::Uploads`]. Each of their methods is one
 //! operation. It takes and returns plain data, holds no state, and knows nothing of who called it, so
 //! a view, a key, a test, a command line, and another app use it unchanged. A service's queries and
 //! its commands are separate `impl` blocks, and a read-only client refuses every command before it
@@ -32,6 +32,7 @@
 //! by design: they are what every client's crates share. The crates for ids, times, and JSON aren't.
 
 pub mod chat;
+pub mod content;
 pub mod contexts;
 pub mod digest;
 pub mod entry;
@@ -44,5 +45,7 @@ pub mod occurrence;
 pub mod operation;
 pub mod rules;
 pub mod search;
+pub mod stages;
 pub mod time;
+pub mod uploads;
 pub mod word;

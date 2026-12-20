@@ -1,0 +1,155 @@
+//! An item's content: what it is shown as, and getting it onto a disk.
+//!
+//! The service sends content whole and reads no ranges of it, so what is played is fetched into a file first.
+//! Whatever is written is checked against the length and the digest that the item promises.
+
+use std::path::{Path, PathBuf};
+
+use native_sdk::cache::Cache;
+use native_sdk::content::{Kind, decode, format_json, sniff};
+use native_sdk::digest::Digest;
+use native_sdk::download::{Download, Promise};
+use native_sdk::error::Error as ServiceError;
+use native_sdk::leftovers::Leftovers;
+
+use crate::error::Error;
+use crate::items::{Item, Items};
+
+/// The most of a text that is shown, which is far more than a person reads here.
+pub const TEXT_LIMIT: usize = 4 << 20;
+/// How much of content of an unknown type is looked at.
+const SNIFF_LIMIT: usize = 1 << 20;
+
+/// An item's content, ready to show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Preview {
+    /// There is nothing in it.
+    Empty,
+    /// Text.
+    Text(Text),
+    /// A file that a decoder or a player opens. The cache may remove it once something else shows.
+    File {
+        /// What opens it.
+        kind: Kind,
+        /// Where it is.
+        path: PathBuf,
+    },
+    /// Too large to fetch without being asked to.
+    Large(Kind),
+    /// Nothing this client can show. It can be saved.
+    Unshown,
+}
+
+/// Text to show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Text {
+    /// How: as it is, as Markdown, or as JSON.
+    pub kind: Kind,
+    /// The text. JSON is laid out already.
+    pub text: String,
+    /// Whether that is all of it.
+    pub is_whole: bool,
+    /// Why JSON shows as it was sent.
+    pub note: Option<String>,
+}
+
+impl Item {
+    /// What its content has to turn out to be.
+    pub fn promise(&self) -> Promise {
+        Promise {
+            length: self.size,
+            digest: Digest::from(*self.sha256.as_bytes()),
+        }
+    }
+}
+
+/// Queries of content, which change nothing in the service.
+impl Items {
+    /// Reads `item`'s content to show it. What is no text is fetched into `cache`, unless it is there, when it
+    /// is at most `most` bytes long. Without a cache it fails. `read` is told how many have come.
+    pub async fn preview(
+        &self,
+        item: &Item,
+        cache: Option<&Cache>,
+        most: u64,
+        read: impl Fn(u64),
+    ) -> Result<Preview, Error> {
+        if item.size == 0 {
+            return Ok(Preview::Empty);
+        }
+        let kind = Kind::of(&item.media_type);
+        if kind.is_text() || kind == Kind::Unknown {
+            return self.read_text(item, kind).await;
+        }
+        let Some(cache) = cache else {
+            let detail = "there is no folder to fetch it into".to_owned();
+            return Err(ServiceError::File(detail).into());
+        };
+        let promise = item.promise();
+        if let Some(path) = cache.find(&promise).await? {
+            return Ok(Preview::File { kind, path });
+        }
+        if item.size > most {
+            return Ok(Preview::Large(kind));
+        }
+        let path = cache.put(self.open(item).await?, promise, read).await?;
+        Ok(Preview::File { kind, path })
+    }
+
+    /// Writes `item`'s content to the file `to`, which is replaced once all of it has arrived and is what the
+    /// item promises. A person chooses `to`: [`safe_name`](native_sdk::file::safe_name) makes a name to suggest
+    /// out of the item's. `written` is told how many bytes have come.
+    ///
+    /// What a crash leaves of it is for `leftovers` to remove.
+    pub async fn save(
+        &self,
+        item: &Item,
+        to: &Path,
+        leftovers: Option<&Leftovers>,
+        written: impl Fn(u64),
+    ) -> Result<(), Error> {
+        let download = self.open(item).await?;
+        let saved = download.save(to, item.promise(), leftovers, written);
+        Ok(saved.await?)
+    }
+
+    async fn open(&self, item: &Item) -> Result<Download, Error> {
+        let path = ["items", &item.id.to_string(), "content"];
+        Ok(self.client().download(&path).await?)
+    }
+
+    async fn read_text(&self, item: &Item, kind: Kind) -> Result<Preview, Error> {
+        let limit = match kind {
+            Kind::Unknown => SNIFF_LIMIT,
+            _ => TEXT_LIMIT,
+        };
+        let (bytes, is_whole) = self.open(item).await?.start(limit).await?;
+        if is_whole && Digest::of(&bytes) != item.promise().digest {
+            let detail = "its digest is another".to_owned();
+            return Err(ServiceError::Corrupt(detail).into());
+        }
+        let text = match kind {
+            Kind::Unknown => match sniff(&bytes, is_whole) {
+                Some(text) => text,
+                None => return Ok(Preview::Unshown),
+            },
+            _ => decode(&bytes, is_whole),
+        };
+        let plain = |kind, text, note| {
+            Preview::Text(Text {
+                kind,
+                text,
+                is_whole,
+                note,
+            })
+        };
+        Ok(match kind {
+            Kind::Json if is_whole => match format_json(&text) {
+                Ok(laid_out) => plain(Kind::Json, laid_out, None),
+                Err(why) => plain(Kind::Text, text, Some(why)),
+            },
+            Kind::Markdown => plain(Kind::Markdown, text, None),
+            _ => plain(Kind::Text, text, None),
+        })
+    }
+}

@@ -2,7 +2,8 @@
 //!
 //! It is to [`Jobs`] what a stream is to one answer. The state says which streams it listens to, and
 //! [`Streams::keep`] makes that so. Each stream has room for so many pieces that nobody has taken yet. Once that
-//! is full its work waits, so a slow reader costs no memory, and the service at the other end notices.
+//! is full its work waits, so a slow reader costs no memory, and the service at the other end notices. How far
+//! work is goes in a [`Slot`] instead, where the latest takes the place of the one before.
 //!
 //! [`Jobs`]: ../jobs/struct.Jobs.html
 
@@ -62,6 +63,8 @@ struct Pipe<I>(Arc<Mutex<Held<I>>>);
 
 struct Held<I> {
     pieces: VecDeque<Piece<I>>,
+    /// Whether the last of the pieces was [shown](Slot::show), and gives way to the next that is.
+    is_shown: bool,
     blocked: Option<Waker>,
 }
 
@@ -73,8 +76,34 @@ impl<I> Pipe<I> {
     /// Puts a piece at the end, and says whether it is the only one.
     fn put(&self, piece: Piece<I>) -> bool {
         let mut held = self.held();
+        held.is_shown = false;
         held.pieces.push_back(piece);
         held.pieces.len() == 1
+    }
+}
+
+/// Where a stream's work shows how far it is. What was shown and nobody has read yet gives way to what is shown
+/// next, so it needs no room, and work that shows often is never held back by a reader that is away.
+pub struct Slot<I> {
+    pipe: Pipe<I>,
+    wake: Wake,
+}
+
+impl<I> Slot<I> {
+    /// Shows `piece` after what was sent so far. It returns at once. What is shown after
+    /// the stream's end is never read.
+    pub fn show(&self, piece: I) {
+        let mut held = self.pipe.held();
+        if held.is_shown {
+            held.pieces.pop_back();
+        }
+        held.is_shown = true;
+        held.pieces.push_back(Piece::Item(piece));
+        let wakes = held.pieces.len() == 1;
+        drop(held);
+        if wakes {
+            (self.wake)();
+        }
     }
 }
 
@@ -85,6 +114,14 @@ impl<I> Clone for Pipe<I> {
 }
 
 impl<I> Sink<I> {
+    /// The place to show how far the work is.
+    pub fn slot(&self) -> Slot<I> {
+        Slot {
+            pipe: self.pipe.clone(),
+            wake: Arc::clone(&self.wake),
+        }
+    }
+
     /// Gives the next piece, once there is room for it. A stream that nobody listens to any more is cancelled
     /// here, as anywhere else it waits.
     pub async fn send(&mut self, piece: I) {
@@ -95,6 +132,7 @@ impl<I> Sink<I> {
                 held.blocked = Some(context.waker().clone());
                 return Poll::Pending;
             }
+            held.is_shown = false;
             held.pieces.extend(piece.take().map(Piece::Item));
             Poll::Ready(held.pieces.len() == 1)
         });
@@ -148,6 +186,7 @@ impl<R: PartialEq, I: Send + 'static> Streams<R, I> {
             }
             let pipe = Pipe(Arc::new(Mutex::new(Held {
                 pieces: VecDeque::new(),
+                is_shown: false,
                 blocked: None,
             })));
             let sink = Sink {
@@ -192,6 +231,7 @@ impl<R: PartialEq, I: Send + 'static> Streams<R, I> {
             let Some(piece) = held.pieces.pop_front() else {
                 continue;
             };
+            held.is_shown &= !held.pieces.is_empty();
             let blocked = held.blocked.take();
             drop(held);
             if let Some(blocked) = blocked {
@@ -212,6 +252,12 @@ impl<R: fmt::Debug, I> fmt::Debug for Streams<R, I> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let running = self.running.iter().map(|stream| &stream.request);
         f.debug_list().entries(running).finish()
+    }
+}
+
+impl<I> fmt::Debug for Slot<I> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Slot").finish_non_exhaustive()
     }
 }
 

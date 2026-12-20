@@ -432,3 +432,32 @@ fn a_base_url_is_checked_when_the_client_is_made() {
         Ok(_) => panic!("a URL with credentials was taken"),
     }
 }
+
+#[test]
+fn a_service_has_one_id_for_every_way_to_write_its_address() {
+    let id = |url: &str| {
+        let client = Client::new(url, Access::ReadOnly, Options::default());
+        client.unwrap().service()
+    };
+    let one = id("https://example.com/api");
+    for same in [
+        "https://example.com/api/",
+        "HTTPS://Example.COM:443/api",
+        "https://example.com:443/api",
+    ] {
+        assert_eq!(id(same), one, "{same}");
+    }
+    for other in [
+        "https://example.com",
+        "https://example.com/API",
+        "https://example.com:80/api",
+        "https://example.org/api",
+        "https://example.com.org/api",
+    ] {
+        assert_ne!(id(other), one, "{other}");
+    }
+    assert_eq!(id("http://localhost:80"), id("http://localhost"));
+    assert_ne!(id("http://localhost:443"), id("http://localhost"));
+    let is_name = |byte: u8| byte.is_ascii_hexdigit();
+    assert!(one.len() == 64 && one.bytes().all(is_name), "{one}");
+}

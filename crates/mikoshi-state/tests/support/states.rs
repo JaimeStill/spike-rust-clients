@@ -2,17 +2,23 @@
 
 use std::num::NonZeroU64;
 
+use mikoshi_domain::content::Preview;
 use mikoshi_domain::filter::Op;
 use mikoshi_state::command::{Change, Choice, Command, Field, FilterEdit, Kind, RuleEdit, Task};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Trouble};
+use mikoshi_state::settings::Setting;
 use mikoshi_state::state::{Start, State};
+use mikoshi_state::tree::TreeId;
+use native_sdk::content::Kind as Shown;
 
 use super::chat::{
     agent, calls, chat_path, hear, here, paused, posts, quiet, say, text, took, waiting,
 };
+use super::files::{content, ingest, stages, uploads};
 use super::{
-    ANALYSIS, FAILED, PLAIN, PSYOPS, SHARE, TOUR, VIEWS, World, context, item, refusal, silence,
+    ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, TOUR, VIEWS, World, context, item, refusal,
+    silence,
 };
 
 pub fn at(number: u32) -> String {
@@ -104,6 +110,58 @@ fn chats(world: &World) -> Vec<(&'static str, State)> {
     ]
 }
 
+/// The states of uploads, of settings, and of what is in an item.
+fn files(world: &World) -> Vec<(&'static str, State)> {
+    let begin = |path: &str, command| {
+        let mut state = world.open(path);
+        world.run(&mut state, command);
+        state
+    };
+    let upload = Command::Begin(Task::Upload);
+    let shown = |number, preview| {
+        let mut state = world.open(&of_item(number));
+        let listen = content(&state).unwrap();
+        hear(&mut state, &listen, [preview]);
+        state
+    };
+    let large = Heard::Preview(Preview::Large(Shown::Video));
+    let mut failing = shown(FAILED, large);
+    let stages = stages(&failing).unwrap();
+    hear(&mut failing, &stages, ingest());
+    let mut saving = shown(PLAIN, Heard::Failed(silence()));
+    let held = super::detail(item(PLAIN)).item;
+    run(&mut saving, [Command::Save(Box::new(held), "a".into())]);
+    let mut busy = begin(&at(SHARE), upload.clone());
+    uploads(&mut busy);
+    let mut closed = busy.clone();
+    run(&mut closed, [Command::Close, Command::ToggleNotices]);
+    let mut quiet_keys = begin("/", Command::Set(Setting::Shortcuts(false)));
+    run(&mut quiet_keys, [Command::ShowSettings]);
+    vec![
+        ("upload", begin(&at(PSYOPS), upload.clone())),
+        ("upload, a query context", {
+            let mut state = begin(&at(PSYOPS), upload);
+            world.run(&mut state, Command::ReadMore(TreeId::Target, ROOT));
+            run(&mut state, [Command::ChooseTarget(context(VIEWS))]);
+            state
+        }),
+        ("uploads", busy),
+        ("uploads, closed", closed),
+        ("settings", begin("/", Command::ShowSettings)),
+        ("settings, no shortcuts", quiet_keys),
+        ("item, large", failing),
+        ("item, saving", saving),
+        (
+            "citations",
+            begin(&chat_path(quiet()), Command::Begin(Task::Citations)),
+        ),
+        (
+            "answers",
+            begin(&chat_path(quiet()), Command::Begin(Task::Answers)),
+        ),
+    ]
+}
+
 /// A state of each kind, by name.
 pub fn states() -> Vec<(&'static str, State)> {
     let world = World::new();
@@ -192,6 +250,7 @@ pub fn states() -> Vec<(&'static str, State)> {
         ("filters", filters),
     ];
     states.extend(chats(&world));
+    states.extend(files(&world));
     states
 }
 

@@ -18,6 +18,7 @@ impl State {
             view.names = None;
             view.detail.settle(detail);
         }
+        self.show_content();
     }
 
     pub(super) fn take_names(&mut self, names: Names) {
@@ -47,12 +48,12 @@ impl State {
     }
 
     pub(super) fn check_retry(&self, item: ItemId) -> Result<(), Refusal> {
-        let detail = match &self.view {
-            View::Item(view) if view.id == item => view.detail.shown(),
+        let ingest = match &self.view {
+            View::Item(view) if view.id == item => view.ingest(),
             _ => None,
         };
-        match detail {
-            Some(detail) if !detail.item.ingest.is_retryable() => Err(Refusal::NotRetryable),
+        match ingest {
+            Some(ingest) if !ingest.is_retryable() => Err(Refusal::NotRetryable),
             _ => Ok(()),
         }
     }

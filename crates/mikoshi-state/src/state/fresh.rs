@@ -169,6 +169,7 @@ impl State {
         let topics = match heard {
             Heard::Connected { missed } => {
                 self.live = Live::Connected;
+                self.connection_is_back();
                 if missed { self.all() } else { Vec::new() }
             }
             Heard::Lost(error) => {

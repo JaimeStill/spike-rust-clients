@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use native_sdk::client::Client;
 use native_sdk::error::Error as ServiceError;
-use native_sdk::events::{Event as Sent, Follow, Reconnect, Step};
+use native_sdk::events::{Event as Told, Follow, Reconnect, Step};
 use native_sdk::runtime::pause;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -18,6 +18,7 @@ use crate::digest::Sha256;
 use crate::entry::{Entry, Unreadable};
 use crate::error::Error;
 use crate::id::{ContextId, ItemId, SessionId};
+use crate::stages::{Progress, STAGE_TYPES};
 use crate::time::Timestamp;
 use crate::word::UnknownWord;
 
@@ -109,38 +110,66 @@ pub const KNOWN_TYPES: [&str; 16] = [
     "mikoshi.chat.rule.removed",
 ];
 
+/// An event as the service writes one, around what its type makes of it.
+pub(crate) struct Sent<'a> {
+    pub(crate) kind: &'a str,
+    pub(crate) subject: &'a str,
+    pub(crate) time: Option<Timestamp>,
+    pub(crate) correlation: Option<&'a str>,
+    pub(crate) data: &'a str,
+}
+
+/// Reads one, and what `of` makes of it.
+pub(crate) fn read_event<T>(
+    json: &str,
+    of: impl FnOnce(&str, Sent<'_>) -> serde_json::Result<T>,
+) -> (Option<String>, Entry<T, String>) {
+    #[derive(Deserialize)]
+    struct Envelope {
+        id: String,
+        #[serde(rename = "type")]
+        kind: String,
+        #[serde(default)]
+        subject: String,
+        #[serde(default)]
+        time: Option<Timestamp>,
+        #[serde(default, rename = "correlationid")]
+        correlation: Option<String>,
+        #[serde(default)]
+        data: Option<Box<RawValue>>,
+    }
+    #[derive(Deserialize)]
+    struct Named {
+        id: Option<String>,
+    }
+    let read = serde_json::from_str(json).and_then(|envelope: Envelope| {
+        let sent = Sent {
+            kind: &envelope.kind,
+            subject: &envelope.subject,
+            time: envelope.time,
+            correlation: envelope.correlation.as_deref(),
+            data: envelope.data.as_deref().map_or("null", RawValue::get),
+        };
+        of(&envelope.id, sent)
+    });
+    let named = serde_json::from_str::<Named>(json).ok();
+    let id = named.and_then(|named| named.id);
+    let read = read.map_err(|error| Unreadable {
+        id: id.clone(),
+        reason: error.to_string(),
+    });
+    (id, read)
+}
+
 impl Event {
     /// Reads one as the service sends it.
-    fn read(json: &str) -> Entry<Self, String> {
-        #[derive(Deserialize)]
-        struct Envelope {
-            id: String,
-            #[serde(rename = "type")]
-            kind: String,
-            #[serde(default)]
-            subject: Option<String>,
-            #[serde(default)]
-            time: Option<Timestamp>,
-            #[serde(default)]
-            data: Option<Box<RawValue>>,
-        }
-        #[derive(Deserialize)]
-        struct Named {
-            id: Option<String>,
-        }
-        let unreadable = |error: serde_json::Error| Unreadable {
-            id: serde_json::from_str::<Named>(json)
-                .ok()
-                .and_then(|named| named.id),
-            reason: error.to_string(),
-        };
-        let envelope: Envelope = serde_json::from_str(json).map_err(unreadable)?;
-        let data = envelope.data.as_deref().map_or("null", RawValue::get);
-        let subject = envelope.subject.unwrap_or_default();
-        Ok(Self {
-            what: happening(envelope.kind, &subject, data).map_err(unreadable)?,
-            id: envelope.id,
-            time: envelope.time,
+    fn read(json: &str) -> (Option<String>, Entry<Self, String>) {
+        read_event(json, |id, sent| {
+            Ok(Self {
+                what: happening(sent.kind.to_owned(), sent.subject, sent.data)?,
+                id: id.to_owned(),
+                time: sent.time,
+            })
         })
     }
 }
@@ -233,9 +262,31 @@ impl Events {
     /// Reads what happens from now on, of the types this client [knows](KNOWN_TYPES). It goes on for as long
     /// as it is read, whatever breaks, and [says](Heard) when something may have been missed.
     pub fn feed(&self, reconnect: Reconnect) -> Result<Feed, Error> {
+        let mut query = types(&KNOWN_TYPES);
+        query.push(("start", "end".to_owned()));
+        self.read(query, Event::read, reconnect)
+    }
+
+    /// Reads what became of `item`'s ingest, from the oldest event the service keeps, and then as it
+    /// happens. After each [`Heard::Connected`] with `missed` it starts from the oldest again, so what was made
+    /// of the events before has to be dropped.
+    pub fn of_item(&self, item: ItemId, reconnect: Reconnect) -> Result<Feed<Progress>, Error> {
+        let mut query = types(&STAGE_TYPES);
+        query.push(("item", item.to_string()));
+        self.read(query, Progress::read, reconnect)
+    }
+
+    fn read<T>(
+        &self,
+        query: Vec<(&'static str, String)>,
+        read: Read<T>,
+        reconnect: Reconnect,
+    ) -> Result<Feed<T>, Error> {
         Ok(Feed {
-            follow: follow(&self.client, reconnect)?,
+            follow: follow(&self.client, &query, reconnect)?,
             client: self.client.clone(),
+            query,
+            read,
             reconnect,
             seen: VecDeque::new(),
             resting: None,
@@ -243,15 +294,28 @@ impl Events {
     }
 }
 
-fn follow(client: &Client, reconnect: Reconnect) -> Result<Follow, Error> {
-    let types = KNOWN_TYPES.map(|it| ("type", it));
-    let query: Vec<(&str, &str)> = types.into_iter().chain([("start", "end")]).collect();
+/// Reads an event from its JSON, with its id when that could be read.
+type Read<T> = fn(&str) -> (Option<String>, Entry<T, String>);
+
+fn types(types: &[&str]) -> Vec<(&'static str, String)> {
+    types.iter().map(|&it| ("type", it.to_owned())).collect()
+}
+
+fn follow(
+    client: &Client,
+    query: &[(&'static str, String)],
+    reconnect: Reconnect,
+) -> Result<Follow, Error> {
+    let query: Vec<(&str, &str)> = query
+        .iter()
+        .map(|(name, it)| (*name, it.as_str()))
+        .collect();
     Ok(client.follow(&["events"], &query, None, reconnect)?)
 }
 
 /// What a [`Feed`] hears.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Heard {
+pub enum Heard<T = Event> {
     /// It is connected. With `missed`, things may have happened that it never tells of, so what was read
     /// before has to be read again. That is so the first time, and after a break with nothing to resume from.
     Connected {
@@ -259,28 +323,30 @@ pub enum Heard {
         missed: bool,
     },
     /// Something happened. One that can't be read still says that something did.
-    Event(Entry<Event, String>),
+    Event(Entry<T, String>),
     /// It can't connect, and goes on trying at longer intervals.
     Lost(Error),
 }
 
 /// What happens in the service, across every break.
 #[derive(Debug)]
-pub struct Feed {
+pub struct Feed<T = Event> {
     client: Client,
+    query: Vec<(&'static str, String)>,
+    read: Read<T>,
     reconnect: Reconnect,
     follow: Follow,
     seen: VecDeque<String>,
     resting: Option<(Instant, Duration)>,
 }
 
-impl Feed {
+impl<T> Feed<T> {
     /// What it hears next. Cancelling this loses nothing.
     ///
     /// An event that comes again is left out. After [`Heard::Lost`] it waits for the longest delay before it
     /// tries again, from where it was when it can, and from now when the service doesn't know that place any
     /// more or can't get past it.
-    pub async fn next(&mut self) -> Heard {
+    pub async fn next(&mut self) -> Heard<T> {
         loop {
             if let Some((since, rest)) = self.resting {
                 pause(rest.saturating_sub(since.elapsed())).await;
@@ -289,6 +355,10 @@ impl Feed {
             match self.follow.step().await {
                 Ok(Step::Opened) => {
                     let missed = self.follow.cursor().is_none();
+                    if missed {
+                        // What comes now may have come before, and is wanted again.
+                        self.seen.clear();
+                    }
                     return Heard::Connected { missed };
                 }
                 Ok(Step::Event(sent)) => {
@@ -303,7 +373,9 @@ impl Feed {
                             | ServiceError::TooLarge { .. }
                             | ServiceError::Decode { .. }
                     );
-                    if is_stuck && let Ok(follow) = follow(&self.client, self.reconnect) {
+                    if is_stuck
+                        && let Ok(follow) = follow(&self.client, &self.query, self.reconnect)
+                    {
                         self.follow = follow;
                     }
                     // A cursor the service forgot is ordinary, so a new read starts at once. Anything else
@@ -318,20 +390,16 @@ impl Feed {
         }
     }
 
-    fn hear(&mut self, sent: &Sent) -> Option<Entry<Event, String>> {
-        let event = Event::read(&sent.data);
-        let id = match &event {
-            Ok(event) => Some(&event.id),
-            Err(unreadable) => unreadable.id.as_ref(),
-        };
+    fn hear(&mut self, sent: &Told) -> Option<Entry<T, String>> {
+        let (id, event) = (self.read)(&sent.data);
         if let Some(id) = id {
-            if self.seen.contains(id) {
+            if self.seen.contains(&id) {
                 return None;
             }
             if self.seen.len() == REMEMBERED {
                 self.seen.pop_front();
             }
-            self.seen.push_back(id.clone());
+            self.seen.push_back(id);
         }
         Some(event)
     }

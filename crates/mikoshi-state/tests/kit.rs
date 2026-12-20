@@ -12,6 +12,7 @@ use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::kit::bell::Bell;
 use mikoshi_state::kit::history::History;
 use mikoshi_state::kit::jobs::{Ended, Jobs};
+use mikoshi_state::kit::known::Known;
 use mikoshi_state::kit::list::{Growing, Rest, again};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::kit::notices::{Notice, Notices};
@@ -464,6 +465,36 @@ fn a_slow_reader_holds_the_work_back_and_loses_nothing() {
     assert_eq!(piece(&mut streams, &bell), (1, Piece::End(End::Finished)));
 }
 
+/// The reader is away for as long as the work goes on, as a hidden window is. Only where the work stands is kept.
+#[test]
+fn what_is_shown_gives_way_to_the_next_and_holds_nothing_back() {
+    let runtime = Arc::new(runtime());
+    let (mut streams, bell) = streams(&runtime);
+    let (done, is_done) = channel();
+    streams.keep(vec![1], move |_, mut sink| {
+        let done = done.clone();
+        async move {
+            let slot = sink.slot();
+            (0..1000).for_each(|number| slot.show(number));
+            sink.send(5000).await;
+            (6000..7000).for_each(|number| slot.show(number));
+            _ = done.send(slot);
+            sink
+        }
+    });
+    let slot = is_done.recv_timeout(SOON).unwrap();
+    for expected in [999, 5000, 6999] {
+        assert_eq!(piece(&mut streams, &bell), (1, Piece::Item(expected)));
+    }
+    assert_eq!(piece(&mut streams, &bell), (1, Piece::End(End::Finished)));
+    slot.show(1);
+    assert_eq!(
+        streams.next(|_, _| true),
+        None,
+        "nothing comes after the end"
+    );
+}
+
 #[test]
 fn a_fast_stream_leaves_the_others_their_turn() {
     let runtime = Arc::new(runtime());
@@ -603,6 +634,24 @@ fn a_list_longer_than_a_page_shows_whole_until_it_is_read_again_as_far() {
 }
 
 #[test]
+fn a_list_is_read_again_to_its_last_entry_and_no_further() {
+    for (held, pages) in [(99, 1), (100, 1), (101, 2), (200, 2), (201, 3)] {
+        let mut list: Growing<u32, ServiceError> = Growing::reading();
+        list.settle(&PageRequest::default(), Ok(page(0, held, Some("more"))));
+        list.restart(again(held.try_into().unwrap(), 20, 100));
+        let mut read = 0;
+        while let Some(asked) = list.awaited().cloned() {
+            let size = asked.size.map_or(20, |size| size.get().into());
+            read += 1;
+            let next = read.to_string();
+            list.settle(&asked, Ok(page(read * size, size, Some(&next))));
+        }
+        assert_eq!(read, pages, "{held}");
+        assert!(list.entries().len() >= held.try_into().unwrap(), "{held}");
+    }
+}
+
+#[test]
 fn a_list_grows_and_is_read_again_without_shrinking() {
     let mut list: Growing<u32, ServiceError> = Growing::reading();
     let first = PageRequest::default();
@@ -632,6 +681,25 @@ fn a_list_grows_and_is_read_again_without_shrinking() {
 }
 
 #[test]
+fn what_waits_goes_on_once_it_is_told_enough() {
+    let known: Known<u8, u32> = Known::default();
+    known.tell(1, Some(5));
+    let (sender, ended) = channel();
+    let (waits, runtime) = (known.clone(), runtime());
+    let _task = runtime.spawn(async move {
+        waits.until(&1, |told| *told == 7).await;
+        _ = sender.send(());
+    });
+    for (key, value) in [(2, Some(7)), (1, Some(6)), (1, None)] {
+        known.tell(key, value);
+        assert!(ended.recv_timeout(Duration::from_millis(20)).is_err());
+    }
+    known.tell(1, Some(7));
+    assert_eq!(ended.recv_timeout(SOON), Ok(()));
+    runtime.block_on(known.until(&1, |told| *told == 7));
+}
+
+#[test]
 fn the_kit_names_nothing_of_mikoshis() {
     let kit = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/kit");
     let mut read = 0;
@@ -648,5 +716,5 @@ fn the_kit_names_nothing_of_mikoshis() {
         }
         read += 1;
     }
-    assert_eq!(read, 10);
+    assert_eq!(read, 11);
 }

@@ -6,6 +6,7 @@
 )]
 
 pub mod chat;
+pub mod files;
 pub mod live;
 pub mod service;
 pub mod states;
@@ -187,6 +188,12 @@ impl World {
                 };
                 Answer::Names(names)
             }
+            Request::Cited(items) => Answer::Names(Names {
+                contexts: Vec::new(),
+                items: items.into_iter().map(|id| (id, item_name(id))).collect(),
+            }),
+            Request::Note(..) => Answer::Note(Ok(())),
+            Request::Settings(_) => Answer::Settings(Ok(None)),
             Request::Search(search) => {
                 let found = found(&search);
                 Answer::Search(Ok(found))

@@ -1,0 +1,181 @@
+//! Items with their content and their places, and the uploads that make them, as Mikoshi's `domain/items` and
+//! `domain/uploads` at `ce3a365` serve them.
+
+use std::net::TcpStream;
+use std::sync::{Arc, Mutex};
+
+use native_sdk::digest::Digest;
+
+use crate::answers::{DIGEST, SHARE, item, page, problem};
+use crate::server::{Received, Service, reply, respond};
+use crate::uploads::Uploads;
+
+/// An item that a [`Store`] holds.
+#[derive(Debug, Clone)]
+pub struct Held {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its media type.
+    pub media_type: String,
+    /// Its content.
+    pub bytes: Vec<u8>,
+    /// The contexts it is placed in.
+    pub contexts: Vec<String>,
+}
+
+impl Held {
+    /// The item as the service sends it.
+    pub fn json(&self) -> String {
+        let digest = Digest::of(&self.bytes);
+        let digest: String = digest
+            .as_bytes()
+            .iter()
+            .map(|it| format!("{it:02x}"))
+            .collect();
+        let contexts = serde_json::to_string(&self.contexts).unwrap();
+        item(&self.id, &self.name)
+            .replace("application/pdf", &self.media_type)
+            .replace(DIGEST, &digest)
+            .replace("745752", &self.bytes.len().to_string())
+            .replace(&format!(r#"["{SHARE}"]"#), &contexts)
+    }
+}
+
+/// What a service holds. Its clones hold the same.
+#[derive(Clone)]
+pub struct Store {
+    /// The uploads, which a test can have fail.
+    pub uploads: Uploads,
+    items: Arc<Mutex<Vec<Held>>>,
+}
+
+impl Store {
+    /// One with nothing in it, whose uploads take pieces of `limit` bytes and go through what `breaks` makes
+    /// of them.
+    pub fn new(limit: usize, breaks: impl FnOnce(Uploads) -> Uploads) -> Self {
+        let items = Arc::new(Mutex::new(Vec::new()));
+        let made = Arc::clone(&items);
+        let uploads = Uploads::new(limit, move |name, media_type, bytes| {
+            let mut items = made.lock().unwrap();
+            let is_it = |held: &&Held| held.name == name && held.bytes == bytes;
+            if let Some(held) = items.iter().find(is_it) {
+                return (200, held.json());
+            }
+            let held = Held {
+                id: format!("01a28f0b-0000-7000-8000-{:012}", items.len() + 1),
+                name: name.to_owned(),
+                media_type: media_type.to_owned(),
+                bytes: bytes.to_vec(),
+                contexts: Vec::new(),
+            };
+            let json = held.json();
+            items.push(held);
+            (201, json)
+        });
+        Self {
+            uploads: breaks(uploads),
+            items,
+        }
+    }
+
+    /// Adds an item as if someone else had made it.
+    pub fn add(&self, name: &str, media_type: &str, bytes: &[u8], contexts: &[&str]) -> Held {
+        let mut items = self.items.lock().unwrap();
+        let held = Held {
+            id: format!("01a28f0b-0000-7000-8000-{:012}", items.len() + 1),
+            name: name.to_owned(),
+            media_type: media_type.to_owned(),
+            bytes: bytes.to_vec(),
+            contexts: contexts.iter().map(|&it| it.to_owned()).collect(),
+        };
+        items.push(held.clone());
+        held
+    }
+
+    /// The items, in the order they were made.
+    pub fn items(&self) -> Vec<Held> {
+        self.items.lock().unwrap().clone()
+    }
+
+    /// A service with this store. `special` answers first, and says whether it did.
+    pub fn serve(
+        &self,
+        special: impl Fn(&Received, &mut TcpStream) -> bool + Send + Sync + 'static,
+    ) -> Service {
+        let (tears, answers) = (self.clone(), self.clone());
+        Service::tearing(
+            move |request| {
+                let is_upload = request.line.contains("/api/uploads");
+                is_upload.then(|| tears.uploads.tear(request)).flatten()
+            },
+            move |request, stream| {
+                if !special(request, stream) && !answers.answer(request, stream) {
+                    let (status, body) = problem(404, "no such thing", "");
+                    respond(stream, status, &body);
+                }
+            },
+        )
+    }
+
+    /// Answers a request that is about uploads, items, or their places, and says whether it was.
+    pub fn answer(&self, request: &Received, stream: &mut TcpStream) -> bool {
+        let (method, target) = request.line.split_once(' ').unwrap();
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        let parts: Vec<&str> = path.split('/').skip(2).collect();
+        let missing = || problem(404, "not found", "");
+        let mut items = match parts[..] {
+            ["uploads", ..] => {
+                self.uploads.answer(request, stream);
+                return true;
+            }
+            ["items", ..] | ["contexts", _, "items", _] => self.items.lock().unwrap(),
+            _ => return false,
+        };
+        let id = parts.last().copied().unwrap_or_default();
+        let (status, body) = match (method, &parts[..]) {
+            ("GET", ["items"]) => {
+                let sha256 = query.strip_prefix("sha256=").unwrap();
+                let found = items.iter().map(Held::json);
+                (
+                    200,
+                    page(&found.filter(|it| it.contains(sha256)).collect::<Vec<_>>()),
+                )
+            }
+            ("GET", ["items", id, "content"]) => {
+                if let Some(held) = items.iter().find(|held| held.id == *id) {
+                    let headers = [("Content-Type", held.media_type.as_str())];
+                    let length = held.bytes.len().to_string();
+                    let headers = [headers[0], ("Content-Length", &length)];
+                    reply(stream, 200, &headers, &held.bytes);
+                    return true;
+                }
+                missing()
+            }
+            ("GET", ["items", id]) => {
+                let held = items.iter().find(|held| held.id == *id);
+                held.map_or_else(missing, |held| (200, held.json()))
+            }
+            (_, ["contexts", context, "items", _]) => {
+                let held = items.iter_mut().find(|held| held.id == id);
+                let is_there = held
+                    .as_ref()
+                    .is_some_and(|it| it.contexts.iter().any(|it| it == context));
+                match (method, held) {
+                    ("GET", _) if is_there => (204, String::new()),
+                    ("PUT", Some(held)) => {
+                        if !is_there {
+                            held.contexts.push((*context).to_owned());
+                        }
+                        (204, String::new())
+                    }
+                    _ => missing(),
+                }
+            }
+            _ => return false,
+        };
+        respond(stream, status, &body);
+        true
+    }
+}

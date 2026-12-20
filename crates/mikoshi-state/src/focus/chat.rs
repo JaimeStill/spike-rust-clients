@@ -10,7 +10,7 @@ use crate::command::{Address, Change, Choice, Command, Refusal, Task};
 use crate::kit::list::Rest;
 use crate::kit::router::Role;
 use crate::location::Location;
-use crate::state::State;
+use crate::state::{State, is_savable};
 use crate::view::{SessionView, SessionsView, View};
 
 impl State {
@@ -58,6 +58,7 @@ impl State {
             return controls;
         };
         if let Some((thread, lane)) = shown(chat, view) {
+            controls.extend([InView::Answers, InView::Citations]);
             for turn in lane.turns().iter().flatten() {
                 controls.extend([InView::SaveAnswer(turn.seq), InView::Saved(turn.seq)]);
             }
@@ -107,9 +108,15 @@ impl State {
             }
             InView::SaveAnswer(seq) if view.agent.is_none() => {
                 let mut turns = lane.turns().iter().flatten();
-                turns.find(|turn| turn.seq == *seq && turn.has_answer())?;
+                turns.find(|turn| turn.seq == *seq && is_savable(turn))?;
                 let label = format!("Save answer {seq}");
                 self.button(label, Command::Begin(Task::SaveAnswer(*seq)))
+            }
+            InView::Answers if view.agent.is_none() && !self.answers().is_empty() => {
+                self.button("Answers", Command::Begin(Task::Answers))
+            }
+            InView::Citations if !lane.citations().is_empty() => {
+                self.button("Citations", Command::Begin(Task::Citations))
             }
             InView::Saved(seq) if view.agent.is_none() => {
                 let item = chat.saved_as(*seq)?;
@@ -327,7 +334,7 @@ fn shown<'a>(chat: &'a Chat, view: &SessionView) -> Option<(&'a Thread, &'a Lane
 }
 
 /// The items a side cites, each once, in the order they are first cited.
-fn cited(lane: &Lane) -> Vec<ItemId> {
+pub(crate) fn cited(lane: &Lane) -> Vec<ItemId> {
     let mut items = Vec::new();
     for occurrence in lane.citations().into_iter().flat_map(|it| &it.occurrences) {
         if !items.contains(&occurrence.item) {

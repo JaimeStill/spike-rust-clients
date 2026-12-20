@@ -6,10 +6,13 @@
     reason = "each test file compiles this module and uses its own part of it"
 )]
 
+pub mod saving;
 pub mod tls;
+pub mod uploading;
 
 use std::future::{Future, poll_fn};
 use std::net::TcpStream;
+use std::path::PathBuf;
 use std::task::Poll;
 use std::thread;
 use std::time::Instant;
@@ -51,4 +54,12 @@ pub fn eventually(happened: impl Fn() -> bool) {
 pub fn poll_once<F: Future>(runtime: &Runtime, work: F) -> Poll<F::Output> {
     let mut work = Box::pin(work);
     runtime.block_on(poll_fn(|context| Poll::Ready(work.as_mut().poll(context))))
+}
+
+/// An empty folder for `test`, under the build's own folder for tests.
+pub fn folder(test: &str) -> PathBuf {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(test);
+    _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
 }

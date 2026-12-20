@@ -140,3 +140,15 @@ pub(crate) async fn within<T>(
 pub async fn pause(length: Duration) {
     tokio::time::sleep(length).await;
 }
+
+/// Runs `work`, which blocks, where it holds up no other future. Reading and writing files is such work, and
+/// a file on a network share can take minutes. Cancelling this doesn't stop `work`, so each piece is short.
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(done) => done,
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        Err(_) => Err(Error::Setup("the runtime is shutting down".to_owned())),
+    }
+}

@@ -5,15 +5,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use native_sdk::client::Client;
-use native_sdk::runtime::{Runtime, pause};
+use native_sdk::runtime::{Runtime, Task, pause};
 
-use crate::command::{Command, Refusal};
+use crate::command::{Command, Pick, Refusal};
 use crate::focus::Focus;
 use crate::kit::bell::Bell;
 use crate::kit::jobs::{Ended, Jobs};
 use crate::kit::router::{Press, route};
 use crate::kit::streams::{Piece, Streams};
-use crate::request::{Answer, Heard, Listen, Pace, Report, Source, Wait};
+use crate::request::{Answer, Heard, Listen, Pace, Report, Wait};
 use crate::service::{Options, Service};
 use crate::state::{Start, State};
 
@@ -58,6 +58,7 @@ pub struct App {
     at_once: NonZeroUsize,
     bell: Bell,
     wake: Wake,
+    _tidying: Task,
 }
 
 #[derive(Clone)]
@@ -72,7 +73,8 @@ impl std::fmt::Debug for Wake {
 impl App {
     /// Opens the client, and starts its first reads on `runtime`, which the composition root makes. `wake` is
     /// called on another thread, or on this one within [`settle`](Self::settle), when something is there for
-    /// `settle` to take. It must not block or panic.
+    /// `settle` to take. It must not block or panic. Each wake must be answered by `settle`, whether the window
+    /// is drawn or not: an upload waits there until it is noted on disk.
     pub fn new(
         client: &Client,
         runtime: Arc<Runtime>,
@@ -87,13 +89,17 @@ impl App {
             wake();
         }));
         let (for_jobs, for_streams) = (wake.clone(), wake.clone());
+        let (calm, at_once) = (options.calm, options.at_once);
+        let service = Service::new(client, options);
+        let tidies = service.clone();
         let mut app = Self {
+            _tidying: runtime.spawn(async move { tidies.tidy().await }),
             state: State::new(start),
             jobs: Jobs::new(Arc::clone(&runtime), move || (for_jobs.0)()),
             streams: Streams::new(runtime, ROOM, move || (for_streams.0)()),
-            calm: options.calm,
-            at_once: options.at_once,
-            service: Service::new(client, options),
+            calm,
+            at_once,
+            service,
             bell,
             wake,
         };
@@ -149,16 +155,25 @@ impl App {
         self.state.take_news()
     }
 
+    /// What the shell is to ask the person for with the system's own dialog, if anything.
+    pub fn take_pick(&mut self) -> Option<Pick> {
+        self.state.take_pick()
+    }
+
     /// Says whether the window has room for the side pane beside the view.
     pub fn set_wide(&mut self, is_wide: bool) {
         self.state.set_wide(is_wide);
     }
 
     /// Takes in every answer that has come and what the streams have given, and returns at once. A UI calls it
-    /// at the start of each frame. When more came than fits a frame, it wakes the UI for another.
+    /// at the start of each frame, and when it is woken while it draws none, such as with its window hidden: an
+    /// upload waits here for what is noted of it. When more came than fits a frame, it wakes the UI for another.
     pub fn settle(&mut self) -> Vec<Report> {
         let mut reports = Vec::new();
-        while let Some(ended) = self.jobs.ended() {
+        // An answer can start more work, which may end before the last of these is taken in, and is for the next
+        // frame: it wakes the UI for that.
+        let ended: Vec<_> = std::iter::from_fn(|| self.jobs.ended()).collect();
+        for ended in ended {
             reports.extend(self.take(ended));
         }
         let is_all = hear(&mut self.state, &mut self.streams, self.at_once);
@@ -169,12 +184,13 @@ impl App {
         reports
     }
 
-    /// Waits until nothing is under way any more, or for `limit` at most: no read, no change, and no answer. It
-    /// blocks, so it is for tests and command lines. Listening to events goes on and isn't waited for.
+    /// Waits until nothing is under way any more, or for `limit` at most: no read, no change, no answer, and no
+    /// upload. It blocks, so it is for tests and command lines. Listening to events goes on and isn't waited
+    /// for.
     pub fn finish(&mut self, limit: Duration) -> Vec<Report> {
         self.wait_until(limit, |state| {
             let listens = state.listens();
-            let is_still = listens.iter().all(|it| it.source == Source::Events);
+            let is_still = listens.iter().all(|it| it.source.is_endless());
             is_still && state.waits_for().is_empty()
         })
     }

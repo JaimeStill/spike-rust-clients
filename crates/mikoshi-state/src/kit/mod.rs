@@ -6,6 +6,7 @@
 pub mod bell;
 pub mod history;
 pub mod jobs;
+pub mod known;
 pub mod list;
 pub mod load;
 pub mod notices;

@@ -246,7 +246,7 @@ impl State {
                 self.take_update(index, Update::Ended(Ending::Cut(None)));
             }
             Heard::Lost => self.hear_post(listen, Heard::Refused(Trouble::Died)),
-            Heard::Events(_) => {}
+            _ => {}
         }
     }
 

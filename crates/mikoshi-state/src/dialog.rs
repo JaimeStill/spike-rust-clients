@@ -5,16 +5,16 @@ use std::fmt;
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::Filter;
-use mikoshi_domain::id::{ContextId, ItemId, SessionId};
+use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::rules::{Effect, NewRule, Tool};
 use mikoshi_domain::search::{Conditions, Query};
 use mikoshi_domain::time::Zone;
 
-use crate::command::{Change, Command, Field, Kind, Refusal};
+use crate::command::{Change, Command, Field, Kind, Pick, Refusal};
 use crate::filter::FilterDraft;
 use crate::kit::load::Load;
 use crate::location::{Location, Terms};
-use crate::request::{Request, Ruled};
+use crate::request::{Names, Request, Ruled};
 use crate::tree::Tree;
 
 /// The open dialog, with what was filled in so far.
@@ -22,6 +22,26 @@ use crate::tree::Tree;
 pub enum Dialog {
     /// What the keys do.
     Help,
+    /// What can be chosen about the client itself. Each choice holds at once, so there is nothing to confirm.
+    Settings,
+    /// Uploading files, over the list of uploads. It can close while they go on.
+    Upload {
+        /// The tree to choose from.
+        tree: Tree,
+        /// The context to upload into.
+        target: ContextId,
+    },
+    /// Every place that one side of the session that shows cites.
+    Citations {
+        /// The sub-agent whose side it is, or `None` for the main agent's.
+        agent: Option<SubagentId>,
+        /// The names of the cited items, as far as they are read.
+        names: Names,
+        /// The items whose names were asked for. One that couldn't be read shows its id.
+        asked: Vec<ItemId>,
+    },
+    /// The answers of the session that shows, each of which can be saved.
+    Answers,
     /// Making a context.
     CreateContext {
         /// The context to make it in.
@@ -138,6 +158,10 @@ impl Dialog {
     pub fn title(&self) -> &'static str {
         match self {
             Self::Help => "Keyboard shortcuts",
+            Self::Settings => "Settings",
+            Self::Upload { .. } => "Upload",
+            Self::Citations { .. } => "Citations",
+            Self::Answers => "Answers",
             Self::CreateContext { .. } => "New context",
             Self::RenameContext { .. } => "Rename context",
             Self::MoveContext { .. } => "Move context",
@@ -152,7 +176,8 @@ impl Dialog {
     /// What its button that goes ahead says, if it has one.
     pub fn action(&self) -> Option<String> {
         Some(match self {
-            Self::Help => return None,
+            Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers => return None,
+            Self::Upload { .. } => "Choose files".to_owned(),
             Self::CreateContext { .. } => "Create".to_owned(),
             Self::RenameContext { .. } => "Rename".to_owned(),
             Self::MoveContext { .. } => "Move".to_owned(),
@@ -172,7 +197,10 @@ impl Dialog {
     /// could have given with no dialog.
     pub fn command(&self, zone: &Zone) -> Result<Command, Refusal> {
         Ok(match self {
-            Self::Help => return Err(Refusal::NotThere),
+            Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers => {
+                return Err(Refusal::NotThere);
+            }
+            Self::Upload { target, .. } => Command::Pick(Pick::Files(*target)),
             Self::CreateContext {
                 parent,
                 name,
@@ -326,7 +354,7 @@ impl Dialog {
     pub(crate) fn tree(&self) -> Option<&Tree> {
         match self {
             Self::Rules { draft, .. } if self.tool()?.key.is_some() => Some(&draft.tree),
-            Self::MoveContext { tree, .. } => Some(tree),
+            Self::MoveContext { tree, .. } | Self::Upload { tree, .. } => Some(tree),
             _ => None,
         }
     }
@@ -334,7 +362,7 @@ impl Dialog {
     pub(crate) fn tree_mut(&mut self) -> Option<&mut Tree> {
         match self {
             Self::Rules { draft, .. } => Some(&mut draft.tree),
-            Self::MoveContext { tree, .. } => Some(tree),
+            Self::MoveContext { tree, .. } | Self::Upload { tree, .. } => Some(tree),
             _ => None,
         }
     }
