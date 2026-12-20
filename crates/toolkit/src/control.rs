@@ -346,6 +346,41 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         self.stop((place + step) % count)
     }
 
+    /// The regions around a control, itself included, and the lists that it's in or that are in it.
+    pub(crate) fn reach(&self, id: &I) -> (Vec<I>, Vec<&'static str>) {
+        let mut around: Vec<&I> = Vec::new();
+        let mut lists = Vec::new();
+        // How deep the control itself is, where it's a region.
+        let mut own = None;
+        for item in &self.items {
+            match item {
+                Item::Open(region, ..) => {
+                    around.push(region);
+                    if region == id {
+                        own = Some(around.len());
+                    }
+                }
+                Item::Close if own == Some(around.len()) => break,
+                Item::Close => _ = around.pop(),
+                Item::One(one, _) if one == id => {
+                    around.push(one);
+                    break;
+                }
+                Item::Many(list, many) => {
+                    let is_in = many.index(id).is_some();
+                    if is_in || own.is_some() {
+                        lists.push(*list);
+                    }
+                    if is_in {
+                        break;
+                    }
+                }
+                Item::One(..) => {}
+            }
+        }
+        (around.into_iter().cloned().collect(), lists)
+    }
+
     /// What a press means to the regions around a control, from the innermost out.
     pub(crate) fn heard(&self, id: &I, press: &Press) -> Option<C> {
         let mut around: Vec<&[(Press, C)]> = vec![&self.keys];

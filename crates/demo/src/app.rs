@@ -434,7 +434,7 @@ impl native_toolkit::App for App {
         }
     }
 
-    fn show(&mut self, ui: &mut Ui<'_, Id>) -> Vec<Command> {
+    fn show(&mut self, ui: &mut Ui<'_, Id>) {
         let theme = self.theme;
         let whole = ui.window();
         ui.backend.fill(whole, 0.0, theme.colors.background);
@@ -460,8 +460,7 @@ impl native_toolkit::App for App {
             };
             ui.backend.fill(line, 0.0, theme.colors.line);
         }
-        let asked = self.transcript.show(ui, &theme, answer).into_iter();
-        let asked = asked.map(Command::Conversation).collect();
+        self.transcript.show(ui, &theme, answer);
         if self.transcript.conversation().messages().is_empty() {
             let words = ui.words("No messages yet", theme.words(theme.colors.muted));
             let at = answer
@@ -476,7 +475,6 @@ impl native_toolkit::App for App {
                 ..inside
             },
         );
-        asked
     }
 }
 

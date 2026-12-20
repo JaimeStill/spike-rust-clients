@@ -260,9 +260,8 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         Some(own.start + place)
     }
 
-    /// Shows it. Returns what the person asked for, which [`Self::run`] does.
-    #[must_use = "nothing the person asks for happens until it is run"]
-    pub fn show(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, outer: Rect) -> Vec<Command> {
+    /// Shows it. What the person asks for comes from its controls, and [`Self::run`] does it.
+    pub fn show(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, outer: Rect) {
         let (rect, track) = List::<(usize, usize), Shaped>::divide(outer);
         let margin = theme.scaled(MARGIN);
         let width = (rect.width() - 2.0 * margin).clamp(1.0, theme.scaled(WIDEST));
@@ -272,10 +271,10 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             width: width.floor(),
         };
         self.text = theme.text;
-        ui.place(&self.names.whole, rect);
+        ui.place_drag(&self.names.whole, rect);
         self.settle(ui, theme, view);
         self.reveal(ui, theme, view);
-        let asked = self.follow_pointer(ui, theme, view);
+        self.follow_pointer(ui, theme, view);
         self.list.scroll(ui, outer);
         self.drag(ui, theme, view);
         self.settle(ui, theme, view);
@@ -289,7 +288,6 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         if self.list.measure(ui.budget(), &mut lay) {
             ui.backend.wake();
         }
-        asked
     }
 
     /// Does what was asked for, by a person or by a program. Returns a command that isn't the
@@ -449,21 +447,24 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             row.laid
                 .paint(backend, view.rect, theme, origin, block, selected);
         }
-        let is_held = self.pointer.is_held();
-        if let Some(at) = ui.pointer_in(view.rect).or_else(|| self.pointer.held_at()) {
-            let is_dragging = is_held && range.is_some();
-            let link = self.link_at(theme, view, at).filter(|_| !is_dragging);
-            let shape = link.map_or(Shape::Text, |_| Shape::Hand);
-            ui.backend.point(shape);
-        }
+        let held = self.pointer.held_at();
+        let is_dragging = held.is_some() && range.is_some();
+        let pointer = ui.pointer_in(view.rect).or(held);
+        let mut shape = Shape::Text;
         for link in self.links_shown() {
             let id = self.name_of(&self.links[link]);
             for rect in self.rects_of(theme, view, &self.links[link]) {
-                ui.place_own(&id, rect);
+                ui.place(&id, rect);
+                if !is_dragging && pointer.is_some_and(|at| rect.contains(at)) {
+                    shape = Shape::Hand;
+                }
                 if ui.is_marked(&id) {
                     ring(ui, theme, rect);
                 }
             }
+        }
+        if pointer.is_some() {
+            ui.backend.point(shape);
         }
     }
 

@@ -35,7 +35,7 @@ impl App for Buttons {
         assert_ne!(command, 2, "it can't be used");
     }
 
-    fn show(&mut self, ui: &mut Ui<'_, u8>) -> Vec<u8> {
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
         let window = ui.window();
         ui.backend.fill(window, 0.0, self.0.colors.background);
         let mut left = 12.0;
@@ -45,7 +45,6 @@ impl App for Buttons {
             let shown = button(ui, &self.0, kind, &id, at);
             left = shown.right + 10.0;
         }
-        Vec::new()
     }
 }
 
@@ -63,8 +62,8 @@ fn the_backend_keeps_the_contract<D: Driver<Form>>() {
 fn the_button_keeps_the_contract<D: Driver<Buttons>>() {
     let report = keep::<D, _>(|dark| Buttons(Theme::new(dark)));
     println!("{report:?}");
-    // Enter and Space, and a click, on the two that can be used.
-    assert_eq!((report.controls, report.sent), (3, 6));
+    // Enter and Space, a click, and a tap, on the two that can be used.
+    assert_eq!((report.controls, report.sent), (3, 8));
 }
 
 fn a_button_says_what_was_declared_and_whether_it_can_be_used<D: Driver<Buttons>>() {

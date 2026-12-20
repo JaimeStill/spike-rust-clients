@@ -75,9 +75,9 @@ impl App for Window {
         }
     }
 
-    fn show(&mut self, ui: &mut Ui<'_, Id>) -> Vec<Command> {
+    fn show(&mut self, ui: &mut Ui<'_, Id>) {
         let rect = ui.window();
-        self.transcript.show(ui, &self.theme, rect)
+        self.transcript.show(ui, &self.theme, rect);
     }
 }
 

@@ -55,7 +55,7 @@ impl App for Form {
         self.sent += 1;
     }
 
-    fn show(&mut self, ui: &mut Ui<'_, Id>) -> Vec<()> {
+    fn show(&mut self, ui: &mut Ui<'_, Id>) {
         let theme = Theme::new(false);
         let at = |_, _| Point::new(20.0, 20.0);
         button(ui, &theme, Kind::Plain, &Id::Send, at);
@@ -68,7 +68,6 @@ impl App for Form {
             lines: true,
         };
         ui.edit(&Id::Draft, field);
-        Vec::new()
     }
 }
 

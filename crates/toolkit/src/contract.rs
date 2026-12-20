@@ -40,6 +40,8 @@ pub trait Driver<A: App>: Sized {
     fn point(&mut self, at: Point);
     /// The pointer's main button goes down or up at a place, or with Shift.
     fn button(&mut self, at: Point, shift: bool, is_down: bool);
+    /// A finger touches a place, or leaves it.
+    fn finger(&mut self, at: Point, is_down: bool);
     /// The wheel turns, or two fingers move.
     fn wheel(&mut self, by: Wheel);
     /// The program.
@@ -384,7 +386,8 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(bool) -> A) 
     }
 }
 
-/// A click sends what the control declares, once, and wherever it lands, the focus is somewhere.
+/// A click, and a finger's tap, send what the control on top declares, once, and wherever they land, the focus is
+/// somewhere.
 fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(bool) -> A) -> usize {
     let mut window = start::<D, A>(open);
     let hit = |window: &D, at: Point| {
@@ -397,7 +400,10 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(bool) -> A) 
     let places = places.filter_map(|at| Some((at, hit(&window, at)?)));
     let places: Vec<(Point, Seen<A::Id>)> = places.collect();
     let mut sent = 0;
-    for (at, first) in places {
+    let both = places
+        .into_iter()
+        .flat_map(|it| [(it.clone(), false), (it, true)]);
+    for ((at, first), is_finger) in both {
         // The same window goes on until a click has put something else there.
         let is_it = |now: Seen<A::Id>| now.id == first.id && now.key == first.key;
         if !hit(&window, at).is_some_and(is_it) {
@@ -416,12 +422,21 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &impl Fn(bool) -> A) 
         };
         drop(page);
         let before = app.ran;
-        window.click(at);
+        for is_down in [true, false] {
+            if is_finger {
+                window.finger(at, is_down);
+            } else {
+                window.point(at);
+                window.button(at, false, is_down);
+            }
+            window.frame();
+        }
         settle(&mut window);
         let ran = window.app().ran - before;
+        let what = if is_finger { "tap" } else { "click" };
         assert!(
             due.map_or(ran <= 1, |due| ran == due),
-            "a click on {:?} sent {ran} commands, not {due:?}",
+            "a {what} on {:?} sent {ran} commands, not {due:?}",
             hit.id
         );
         focus(&window, &format!("a click on {:?}", hit.id));
@@ -728,11 +743,11 @@ impl<A: App> App for Watched<A> {
         self.copied = eyes.copied.or(self.copied.take());
     }
 
-    fn show(&mut self, ui: &mut Ui<'_, A::Id>) -> Vec<A::Command> {
+    fn show(&mut self, ui: &mut Ui<'_, A::Id>) {
         let window = ui.window();
         let mut eyes = Eyes::new(&mut *ui.backend, window);
         let mut own = Ui::new(&mut *ui.toolkit, ui.input, &mut eyes);
-        let asked = self.app.show(&mut own);
+        self.app.show(&mut own);
         self.marks = eyes.marks;
         self.copied = eyes.copied.or(self.copied.take());
         let toolkit = &mut *ui.toolkit;
@@ -746,7 +761,6 @@ impl<A: App> App for Watched<A> {
             key: it.key,
         };
         self.drawn = toolkit.drawn.iter().map(place).collect();
-        asked
     }
 
     fn take_focus(&mut self) -> Option<A::Id> {
@@ -900,7 +914,7 @@ impl App for Form {
         self.sent.push(std::mem::take(&mut self.draft));
     }
 
-    fn show(&mut self, ui: &mut Ui<'_, u8>) -> Vec<()> {
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
         let window = ui.window();
         ui.backend.fill(window, 0.0, Color::new(255, 255, 255));
         ui.place(&SEND, Rect::new(10.0, 10.0, 90.0, 40.0));
@@ -920,7 +934,6 @@ impl App for Form {
                 started.elapsed()
             }));
         }
-        Vec::new()
     }
 }
 

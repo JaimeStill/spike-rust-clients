@@ -1,15 +1,12 @@
-//! The pointer in a conversation: what it selects, and the links it opens.
+//! The pointer in a conversation: what it selects.
 
 use super::{Transcript, View};
 use crate::Theme;
 use crate::transcript::rows::inset;
-use native_markdown::{At, Command, Grain, Reference, Selection};
-use native_toolkit::{Event, Point, Ui};
+use native_markdown::{At, Grain, Reference, Selection};
+use native_toolkit::{Drag, Point, Ui};
 use std::hash::Hash;
 use std::ops::Range;
-
-/// How long after a press, and how near to it, another is one more of the same.
-const AGAIN: (f64, f32) = (0.3, 6.0);
 
 /// The pointer's button.
 #[derive(Default)]
@@ -19,18 +16,9 @@ pub struct Pointer {
     is_held: bool,
     /// Whether the end was in view when it went down.
     was_at_end: bool,
-    /// The link it went down on.
-    link: Option<usize>,
-    /// When and where it last went down, and how often in a row.
-    last: Option<(f64, Point)>,
-    count: u32,
 }
 
 impl Pointer {
-    pub fn is_held(&self) -> bool {
-        self.is_held
-    }
-
     /// Where it is, while it's held.
     pub fn held_at(&self) -> Option<Point> {
         self.is_held.then_some(self.at)
@@ -38,64 +26,25 @@ impl Pointer {
 }
 
 impl<I: Clone + PartialEq + Hash> Transcript<I> {
-    /// Takes what the pointer did, in order.
-    pub(super) fn follow_pointer(
-        &mut self,
-        ui: &mut Ui<'_, I>,
-        theme: &Theme,
-        view: View,
-    ) -> Vec<Command> {
-        let mut asked = Vec::new();
-        for event in &ui.input.events {
-            match *event {
-                Event::Moved(at) => {
-                    self.pointer.at = at;
-                    if self.pointer.is_held {
-                        self.extend(theme, view);
-                    }
-                }
-                Event::Down { at, shift, touch } if view.rect.contains(at) && !touch => {
-                    self.pointer.at = at;
-                    self.press(ui, theme, view, shift);
-                }
-                Event::Up(at) if self.pointer.is_held => {
-                    self.pointer.at = at;
+    /// Takes what was dragged, in order.
+    pub(super) fn follow_pointer(&mut self, ui: &Ui<'_, I>, theme: &Theme, view: View) {
+        for drag in ui.drags(&self.names.whole) {
+            let (Drag::Began { at, .. } | Drag::Moved(at) | Drag::Ended(at)) = drag;
+            self.pointer.at = at;
+            match drag {
+                Drag::Began { shift, count, .. } => self.press(theme, view, shift, count),
+                Drag::Moved(_) => self.extend(theme, view),
+                Drag::Ended(_) => {
                     self.extend(theme, view);
-                    asked.extend(self.release(theme, view));
+                    self.release();
                 }
-                _ => {}
             }
         }
-        // A press that ended where we weren't told.
-        if self.pointer.is_held && !ui.input.held {
-            asked.extend(self.release(theme, view));
-        }
-        asked
     }
 
-    fn press(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, view: View, shift: bool) {
-        let (now, at) = (ui.input.time, self.pointer.at);
-        let is_again = self.pointer.last.is_some_and(|(time, before)| {
-            let away = (at.x - before.x).hypot(at.y - before.y);
-            now - time <= AGAIN.0 && away <= AGAIN.1
-        });
-        let count = if is_again {
-            self.pointer.count % 3 + 1
-        } else {
-            1
-        };
-        let link = self.link_at(theme, view, at);
-        if let Some(link) = link {
-            ui.go(self.name_of(&self.links[link]));
-        }
-        self.pointer = Pointer {
-            at,
-            is_held: true,
-            was_at_end: self.list.is_at_end(),
-            link,
-            last: Some((now, at)),
-            count,
-        };
+    fn press(&mut self, theme: &Theme, view: View, shift: bool, count: u32) {
+        self.pointer.is_held = true;
+        self.pointer.was_at_end = self.list.is_at_end();
         self.list.hold();
         let grain = match count {
             1 => Grain::Letter,
@@ -104,7 +53,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         };
         if shift && self.selection.is_some() {
             self.extend(theme, view);
-        } else if let Some((near, under)) = self.hit(theme, view, at) {
+        } else if let Some((near, under)) = self.hit(theme, view, self.pointer.at) {
             self.selection = Selection::new(&self.conversation, near, under, grain);
         }
     }
@@ -118,21 +67,13 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         }
     }
 
-    /// Asks for a link that was clicked.
-    fn release(&mut self, theme: &Theme, view: View) -> Option<Command> {
+    /// Follows the end again, where nothing was selected.
+    fn release(&mut self) {
         self.pointer.is_held = false;
-        let selection = self.selection;
-        let range = selection.and_then(|it| it.range(&self.conversation));
-        if range.is_some() {
-            return None;
-        }
-        if self.pointer.was_at_end {
+        let range = self.selection.and_then(|it| it.range(&self.conversation));
+        if range.is_none() && self.pointer.was_at_end {
             self.list.follow();
         }
-        let is_click = selection.is_none_or(|it| it.is_click());
-        let link = self.pointer.link.filter(|_| is_click)?;
-        let is_same = self.link_at(theme, view, self.pointer.at) == Some(link);
-        is_same.then(|| Command::Open(self.links[link].target.clone()))
     }
 
     /// Scrolls while a selection is drawn past an edge, and takes it along with whatever moved.
@@ -190,16 +131,6 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             offset,
         };
         Some((at(hit.near), at(hit.under)))
-    }
-
-    pub(super) fn link_at(&self, theme: &Theme, view: View, point: Point) -> Option<usize> {
-        if !view.rect.contains(point) {
-            return None;
-        }
-        self.links_shown().find(|link| {
-            let rects = self.rects_of(theme, view, &self.links[*link]);
-            rects.iter().any(|rect| rect.contains(point))
-        })
     }
 
     /// The links in the rows in view.

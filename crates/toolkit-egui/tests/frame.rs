@@ -22,7 +22,7 @@ impl App for Sheet {
 
     fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
 
-    fn show(&mut self, ui: &mut Ui<'_, u8>) -> Vec<()> {
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
         let window = ui.window();
         ui.backend.fill(window, 0.0, self.background);
         ui.backend.fill(window, 0.0, self.over);
@@ -34,7 +34,6 @@ impl App for Sheet {
         if let Some(time) = self.wake {
             ui.backend.wake_after(time);
         }
-        Vec::new()
     }
 }
 

@@ -1,6 +1,6 @@
 //! What a component is shown with.
 
-use crate::toolkit::{Drawn, Toolkit};
+use crate::toolkit::{Drag, Drawn, Toolkit};
 use crate::{Backend, Budget, Control, Field, Input, Job, Laid, Point, Rect, Style, node_id};
 use accesskit::{Action, Node, NodeId};
 use native_router::Key;
@@ -43,10 +43,24 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.draw(id, rect, None, false);
     }
 
-    /// Says where a control is drawn whose clicks the component takes itself, since they may begin something
-    /// else, such as a selection.
-    pub fn place_own(&mut self, id: &I, rect: Rect) {
+    /// Says where a control is drawn that follows a drag, such as text to select. [`Self::drags`] says what it
+    /// does. A drag may begin on a control inside it, and then isn't a click on that.
+    pub fn place_drag(&mut self, id: &I, rect: Rect) {
         self.draw(id, rect, None, true);
+    }
+
+    /// What was dragged on a control since the last frame, in order. A finger scrolls instead.
+    pub fn drags(&self, id: &I) -> Vec<Drag> {
+        let all = self.toolkit.drags.iter();
+        all.filter(|(own, _)| own == id)
+            .map(|(_, drag)| *drag)
+            .collect()
+    }
+
+    /// Whether a press or a turn of the wheel at the pointer is for a list, and not for what covers it.
+    pub(crate) fn reaches(&self, list: &str) -> bool {
+        let reached = self.toolkit.reached.as_ref();
+        reached.is_none_or(|lists| lists.contains(&list))
     }
 
     /// Says where a part of a control is drawn that does what one of its keys does.
@@ -54,13 +68,13 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.draw(id, rect, Some(key), false);
     }
 
-    fn draw(&mut self, id: &I, rect: Rect, key: Option<Key>, is_left: bool) {
+    fn draw(&mut self, id: &I, rect: Rect, key: Option<Key>, drags: bool) {
         self.toolkit.drawn.push(Drawn {
             id: id.clone(),
             rect,
             shown: rect.cut(&self.clip),
             key,
-            is_left,
+            drags,
         });
     }
 
@@ -89,11 +103,6 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     /// Whether the focus has just gone somewhere that may be out of view.
     pub fn has_gone(&self) -> bool {
         self.toolkit.has_gone
-    }
-
-    /// Gives a control the focus, for a click that only the component can tell from others.
-    pub fn go(&mut self, id: I) {
-        self.toolkit.go(id, false);
     }
 
     /// Where the pointer is, if it's in a box that isn't covered.

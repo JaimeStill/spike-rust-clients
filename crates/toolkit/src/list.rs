@@ -490,7 +490,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         self.turn(ui, rect);
         for event in &ui.input.events {
             match *event {
-                Event::Down { at, touch, .. } if ui.pointer_in(rect).is_some() => {
+                Event::Down { at, touch, .. } if rect.contains(at) && ui.reaches(self.name) => {
                     if track.contains(at) && self.length() > 0.0 {
                         let (handle, _) = self.handle(track);
                         // A press beside the handle brings it there.
@@ -521,7 +521,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     /// Follows the wheel: fingers at once, and notches over a few frames.
     fn turn<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) {
         let mut by = 0.0;
-        if ui.pointer_in(rect).is_some() {
+        if ui.pointer_in(rect).is_some() && ui.reaches(self.name) {
             by = -f64::from(ui.input.wheel.points);
             self.glide -= f64::from(ui.input.wheel.lines) * LINE;
         }

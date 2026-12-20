@@ -3,7 +3,7 @@
 use crate::Program;
 use eframe::egui::{
     self, Context, Event, FullOutput, ImeEvent, Modifiers, MouseWheelSource, MouseWheelUnit,
-    Plugin, PointerButton, Pos2, TouchPhase, Ui, Vec2,
+    Plugin, PointerButton, Pos2, TouchDeviceId, TouchId, TouchPhase, Ui, Vec2,
 };
 use egui_kittest::Harness;
 use native_toolkit::contract::{Driver, Heard, Watched};
@@ -211,6 +211,28 @@ impl<A: App + 'static> Driver<A> for Contract<A> {
                 Modifiers::NONE
             },
         });
+    }
+
+    fn finger(&mut self, at: Point, is_down: bool) {
+        self.event(Event::Touch {
+            device_id: TouchDeviceId(0),
+            id: TouchId(0),
+            phase: if is_down {
+                TouchPhase::Start
+            } else {
+                TouchPhase::End
+            },
+            pos: pos(at),
+            force: None,
+        });
+        // It sends what a pointer would do beside it.
+        if is_down {
+            self.point(at);
+        }
+        self.button(at, false, is_down);
+        if !is_down {
+            self.event(Event::PointerGone);
+        }
     }
 
     fn wheel(&mut self, by: Wheel) {

@@ -64,11 +64,6 @@ impl Selection {
         conversation.tight((start, end))
     }
 
-    /// Whether it's a plain click, which selected nothing.
-    pub fn is_click(&self) -> bool {
-        self.still
-    }
-
     /// Where it starts now, also where nothing is selected.
     pub fn place(&self, conversation: &Conversation) -> Option<At> {
         conversation.find(self.anchor.0.min(self.focus.0))
