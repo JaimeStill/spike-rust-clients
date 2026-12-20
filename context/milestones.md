@@ -171,6 +171,16 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
 - In the narrow header, Tab goes down to Search and back up.
 - An empty session says nothing, and the Help and Delete dialogs have no text.
 
+**Keeping state current without reading too much** (Jaime, 2026-12-20). `mikoshi-state/src/state/fresh.rs` decides it for
+the whole client: an event is a hint, what it concerns is read again if it shows, and bursts become one read. The slice
+with the item lists measures what is left, on a busy service, and mends what pays:
+
+- An item placed in any context reads the open list again, though the event names the context.
+- A read brings a whole page for one changed row. Where what comes back is the same, nothing below may be laid out again.
+- The service gives lists no version, so a read can't be answered with "nothing changed". Only files have one, their
+  digest. Whether lists should is a proposal for the capstone, with the numbers.
+- Events carry ids and not the new values for most changes, so applying one in place isn't safe without a read.
+
 **Each slice records how the strategy is holding up,** in the journal, for the report:
 
 - what it reused from the foundation, what it added, and what it had to change there
