@@ -3,6 +3,7 @@
 //! The selection, its highlight, and what is copied are our own, in [`native_markdown::Selection`].
 //! egui's own selection of labels is off.
 
+mod keys;
 mod rows;
 mod shaped;
 mod tree;
@@ -10,13 +11,12 @@ mod tree;
 use crate::{Theme, button};
 use eframe::egui::accesskit::{Action, NodeId};
 use eframe::egui::{
-    CursorIcon, Event, EventFilter, FocusDirection, Id, Key, Modifiers, PointerButton, Pos2, Rect,
-    Sense, Ui, pos2, vec2,
+    Context, CursorIcon, Event, EventFilter, FocusDirection, Id, Key, Modifiers, PointerButton,
+    Pos2, Rect, Sense, Ui, pos2, vec2,
 };
-use native_markdown::{At, Conversation, Grain, Reference, Selection, Speaker};
+use native_markdown::{At, Command, Conversation, Grain, Reference, Scroll, Selection, Speaker};
 use rows::Rows;
 use std::ops::Range;
-use std::sync::Arc;
 use tree::{Place, Tree, link_id};
 
 /// The widest the text gets, and the space beside it where it's narrower.
@@ -25,7 +25,7 @@ const MARGIN: f32 = 16.0;
 /// How wide the scroll bar is, with the space around it.
 const BAR: f32 = 12.0;
 /// What an arrow key scrolls by.
-const STEP: f32 = 60.0;
+const STEP: f64 = 60.0;
 
 /// Shows a [`Conversation`], and lets the person read, select, copy, and follow links.
 ///
@@ -135,8 +135,9 @@ impl Transcript {
         self.rows.anchor = rows::Anchor::End;
     }
 
-    /// Shows it in all the space there is. Returns the target of a link the person followed.
-    pub fn show(&mut self, ui: &mut Ui, theme: &Theme) -> Option<Arc<str>> {
+    /// Shows it in all the space there is. Returns what the person asked for, which [`Self::run`] does.
+    #[must_use = "nothing the person asks for happens until it is run"]
+    pub fn show(&mut self, ui: &mut Ui, theme: &Theme) -> Vec<Command> {
         let outer = ui.available_rect_before_wrap();
         ui.advance_cursor_after_rect(outer);
         let bar = outer.with_min_x((outer.right() - BAR).max(outer.left() + 1.0));
@@ -151,8 +152,9 @@ impl Transcript {
         let whole = ui.interact(rect, self.id, Sense::click());
         self.settle(ui, theme, view);
 
-        let mut opened = self.tab_stops(ui, theme, view);
-        opened = self.events(ui, theme, view).or(opened);
+        self.tab_stops(ui, theme, view);
+        let mut asked = self.requests(ui, theme, view);
+        asked.extend(self.events(ui, view));
         self.scroll(ui, view, outer);
         self.drag(ui, view);
         self.settle(ui, theme, view);
@@ -171,7 +173,31 @@ impl Transcript {
         if self.rows.measure(ui.ctx(), &self.conversation) {
             ui.ctx().request_repaint();
         }
-        opened
+        asked
+    }
+
+    /// Does what was asked for, by a person or by a program. Returns a command that isn't the
+    /// conversation's to run: where a link leads is for the rest of the program to know.
+    pub fn run(&mut self, ctx: &Context, command: Command) -> Option<Command> {
+        ctx.request_repaint();
+        let rows = &mut self.rows;
+        let page = (rows.view() - STEP).max(STEP);
+        match command {
+            Command::Copy => self.copy(ctx),
+            Command::SelectAll => {
+                rows.hold();
+                self.selection = Selection::all(&self.conversation);
+            }
+            Command::ClearSelection => self.selection = None,
+            Command::Scroll(Scroll::Start) => rows.scroll_to(0.0),
+            Command::Scroll(Scroll::End) => self.follow(),
+            Command::Scroll(Scroll::Up) => rows.scroll_by(-STEP),
+            Command::Scroll(Scroll::Down) => rows.scroll_by(STEP),
+            Command::Scroll(Scroll::PageUp) => rows.scroll_by(-page),
+            Command::Scroll(Scroll::PageDown) => rows.scroll_by(page),
+            Command::Open(_) => return Some(command),
+        }
+        None
     }
 
     /// Follows the wheel, and a finger on the text.
@@ -190,7 +216,7 @@ impl Transcript {
             }
         });
         if by != 0.0 {
-            self.rows.scroll_to(self.rows.target() - f64::from(by));
+            self.rows.scroll_by(-f64::from(by));
         }
     }
 
@@ -271,8 +297,7 @@ impl Transcript {
     }
 
     /// Makes every link a stop for Tab, in view or not, and shows the one that has the keyboard.
-    /// Returns the target of a link the keyboard or an accessibility tool opened.
-    fn tab_stops(&mut self, ui: &Ui, theme: &Theme, view: View) -> Option<Arc<str>> {
+    fn tab_stops(&mut self, ui: &Ui, theme: &Theme, view: View) {
         let layer = ui.layer_id();
         let before = ui.memory(|memory| memory.focused());
         self.widget = before.filter(|id| self.link(*id).is_some());
@@ -341,7 +366,6 @@ impl Transcript {
             };
             ui.memory_mut(|memory| memory.set_focus_lock_filter(own, filter));
         }
-        self.requests(ui, theme, view)
     }
 
     /// Makes only the links Tab should reach from the whole stops, so that it goes to the first.
@@ -381,8 +405,9 @@ impl Transcript {
         self.settle(ui, theme, view);
     }
 
-    /// Does what an accessibility tool asks.
-    fn requests(&mut self, ui: &Ui, theme: &Theme, view: View) -> Option<Arc<str>> {
+    /// What an accessibility tool asks for. Where the keyboard goes and what is in view are this
+    /// component's own.
+    fn requests(&mut self, ui: &Ui, theme: &Theme, view: View) -> Vec<Command> {
         let requests: Vec<(Action, NodeId)> = ui.input(|input| {
             let requests = input.events.iter().filter_map(|event| match event {
                 Event::AccessKitActionRequest(request) => {
@@ -392,12 +417,12 @@ impl Transcript {
             });
             requests.collect()
         });
-        let mut opened = None;
+        let mut asked = Vec::new();
         for (action, node) in requests {
             let mut links = self.links.iter().flatten();
             let link = links.find(|(_, id)| id.accesskit_id() == node).cloned();
             match (action, link) {
-                (Action::Click, Some((link, _))) => opened = Some(link.target),
+                (Action::Click, Some((link, _))) => asked.push(Command::Open(link.target)),
                 (Action::Focus, Some((_, id))) => {
                     ui.memory_mut(|memory| memory.request_focus(id));
                     ui.ctx().request_repaint();
@@ -415,17 +440,14 @@ impl Transcript {
                 _ => {}
             }
         }
-        opened
+        asked
     }
 
     /// The pointer and the keyboard, in the order things happened.
-    fn events(&mut self, ui: &Ui, theme: &Theme, view: View) -> Option<Arc<str>> {
+    fn events(&mut self, ui: &Ui, view: View) -> Vec<Command> {
         let events = ui.input(|input| input.events.clone());
-        let mut opened = None;
+        let mut asked = Vec::new();
         for event in events {
-            let focused = ui.memory(|memory| memory.focused());
-            let link = focused.and_then(|id| self.link(id)).cloned();
-            let own = focused == Some(self.id) || link.is_some();
             match event {
                 Event::PointerMoved(pos) => {
                     self.pointer = pos;
@@ -453,67 +475,41 @@ impl Transcript {
                 } if self.press.held => {
                     self.pointer = pos;
                     self.extend(view);
-                    opened = self.release(view).or(opened);
+                    asked.extend(self.release(view));
                 }
-                Event::Copy if !ui.ctx().text_edit_focused() => self.copy(ui),
+                Event::Copy if !ui.ctx().text_edit_focused() => asked.push(Command::Copy),
                 Event::Key {
                     key,
                     pressed: true,
                     repeat,
                     modifiers,
                     ..
-                } if own => {
-                    if let (Key::Enter | Key::Space, Some(link)) = (key, link) {
-                        if !repeat && modifiers.is_none() {
-                            opened = Some(link.target);
-                        }
-                    } else {
-                        self.key(key, modifiers, view);
+                } => {
+                    let focused = ui.memory(|memory| memory.focused());
+                    let link = focused.and_then(|id| self.link(id));
+                    if focused == Some(self.id) || link.is_some() {
+                        let command = keys::command(key, modifiers, link);
+                        let once = |command: &Command| matches!(command, Command::Open(_));
+                        asked.extend(command.filter(|command| !repeat || !once(command)));
                     }
-                    self.settle(ui, theme, view);
                 }
                 _ => {}
             }
         }
         // A press that ended where we weren't told.
         if self.press.held && !ui.input(|input| input.pointer.primary_down()) {
-            opened = self.release(view).or(opened);
+            asked.extend(self.release(view));
         }
         let typing = ui.ctx().text_edit_focused();
         if typing && !self.typing {
             // Text is selected there now, and nowhere else.
-            self.selection = None;
+            asked.push(Command::ClearSelection);
         }
         self.typing = typing;
-        opened
+        asked
     }
 
-    fn key(&mut self, key: Key, modifiers: Modifiers, view: View) {
-        let page = f64::from((view.rect.height() - STEP).max(STEP));
-        let by = match key {
-            Key::A if modifiers.command_only() => {
-                self.selection = Selection::all(&self.conversation);
-                self.rows.hold();
-                return;
-            }
-            Key::Escape => {
-                self.selection = None;
-                return;
-            }
-            Key::Home => -f64::INFINITY,
-            Key::End => f64::INFINITY,
-            Key::ArrowUp => -f64::from(STEP),
-            Key::ArrowDown => f64::from(STEP),
-            Key::PageUp => -page,
-            Key::PageDown => page,
-            Key::Space if modifiers.shift_only() => -page,
-            Key::Space => page,
-            _ => return,
-        };
-        self.rows.scroll_to(self.rows.target() + by);
-    }
-
-    fn copy(&mut self, ui: &Ui) {
+    fn copy(&mut self, ctx: &Context) {
         let Some(selection) = self.selection else {
             return;
         };
@@ -522,7 +518,7 @@ impl Transcript {
             self.selection = Some(clicked);
         }
         if let Some(text) = self.selected() {
-            ui.ctx().copy_text(text);
+            ctx.copy_text(text);
         }
     }
 
@@ -566,8 +562,8 @@ impl Transcript {
         }
     }
 
-    /// Returns the target of a link that was clicked.
-    fn release(&mut self, view: View) -> Option<Arc<str>> {
+    /// Asks for a link that was clicked.
+    fn release(&mut self, view: View) -> Option<Command> {
         self.press.held = false;
         let marked = self.selection.and_then(|it| it.range(&self.conversation));
         if marked.is_some() {
@@ -581,7 +577,7 @@ impl Transcript {
         let same = self.link_at(view, self.pointer) == Some(link);
         self.link(link)
             .filter(|_| same)
-            .map(|link| link.target.clone())
+            .map(|link| Command::Open(link.target.clone()))
     }
 
     /// Scrolls while a selection is drawn past an edge, and takes it along with whatever moved.
@@ -596,7 +592,7 @@ impl Transcript {
             let time = ui.input(|input| input.stable_dt.min(0.1));
             // At least a point, which is what the view moves by.
             let by = (speed * time).abs().max(1.0).copysign(over);
-            self.rows.scroll_to(self.rows.target() + f64::from(by));
+            self.rows.scroll_by(f64::from(by));
             self.rows.hold();
             ui.ctx().request_repaint();
         }

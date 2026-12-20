@@ -6,7 +6,7 @@ use eframe::egui::{
     Role, TextEdit, Ui, UiBuilder, vec2,
 };
 use native_components::{Kind, Theme, Transcript, button};
-use native_markdown::Speaker;
+use native_markdown::{self as markdown, Speaker};
 
 const ANSWER: &str = include_str!("../../../bakeoff/fixture/answer.md");
 const REFUSAL: &str = "You can't ask about this context: it needs the access level \"Confidential\", and yours is \"Internal\".";
@@ -47,6 +47,18 @@ pub struct Options {
     pub distinct: bool,
     pub hold: Option<usize>,
     pub measure: Option<Measure>,
+}
+
+/// What a person can do here.
+enum Command {
+    /// Something in the conversation.
+    Conversation(markdown::Command),
+    /// Change from light to dark, or back.
+    SwitchTheme,
+    /// Make the text larger by this much.
+    Enlarge(f32),
+    /// Send the draft.
+    Send,
 }
 
 /// An answer as it arrives.
@@ -186,7 +198,30 @@ impl App {
         }
     }
 
-    fn header(&mut self, ui: &mut Ui) {
+    /// The one place where anything is done.
+    fn run(&mut self, ctx: &Context, command: Command) {
+        match command {
+            Command::Conversation(command) => {
+                if let Some(markdown::Command::Open(target)) = self.transcript.run(ctx, command) {
+                    println!("opened {target}");
+                }
+                return;
+            }
+            Command::SwitchTheme => {
+                self.theme = Theme {
+                    text: self.theme.text,
+                    ..Theme::new(!self.theme.dark)
+                };
+            }
+            Command::Enlarge(by) => self.theme.text = (self.theme.text + by).clamp(11.0, 24.0),
+            Command::Send if self.draft.trim().is_empty() => return,
+            Command::Send => println!("sent {:?}", std::mem::take(&mut self.draft)),
+        }
+        self.restyle(ctx);
+        ctx.request_repaint();
+    }
+
+    fn header(&mut self, ui: &mut Ui, asked: &mut Vec<Command>) {
         let theme = self.theme;
         let row = vec2(ui.available_width(), theme.scaled(34.0));
         ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), |ui| {
@@ -197,18 +232,13 @@ impl App {
                 let larger = button(ui, &theme, Kind::Plain, "Larger");
                 let name = if theme.dark { "Light" } else { "Dark" };
                 let other = button(ui, &theme, Kind::Plain, name);
-                if smaller.clicked() {
-                    self.theme.text = (theme.text - 1.0).max(11.0);
-                }
-                if larger.clicked() {
-                    self.theme.text = (theme.text + 1.0).min(24.0);
-                }
-                if other.clicked() {
-                    self.theme = Theme {
-                        text: theme.text,
-                        ..Theme::new(!theme.dark)
-                    };
-                }
+                let pressed = [
+                    (smaller, Command::Enlarge(-1.0)),
+                    (larger, Command::Enlarge(1.0)),
+                    (other, Command::SwitchTheme),
+                ];
+                let pressed = pressed.into_iter().filter(|(button, _)| button.clicked());
+                asked.extend(pressed.map(|(_, command)| command));
             });
             let width = buttons.response.rect.width();
             if (width - self.bar).abs() > 0.5 {
@@ -216,13 +246,9 @@ impl App {
                 ui.ctx().request_discard("the buttons changed width");
             }
         });
-        if self.theme != theme {
-            self.restyle(ui.ctx());
-            ui.ctx().request_repaint();
-        }
     }
 
-    fn composer(&mut self, ui: &mut Ui) {
+    fn composer(&mut self, ui: &mut Ui, asked: &mut Vec<Command>) {
         let theme = self.theme;
         let label = ui.label(RichText::new("Message").small());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -234,8 +260,8 @@ impl App {
                 .desired_rows(2)
                 .margin(Margin::symmetric(8, 6));
             ui.add(field).labelled_by(label.id);
-            if send.clicked() && !self.draft.trim().is_empty() {
-                println!("sent {:?}", std::mem::take(&mut self.draft));
+            if send.clicked() {
+                asked.push(Command::Send);
             }
         });
     }
@@ -249,13 +275,14 @@ impl eframe::App for App {
         }
         self.arrive(ui);
         let theme = self.theme;
+        let mut asked = Vec::new();
         let pane = Frame::new()
             .fill(theme.colors.background)
             .inner_margin(Margin::symmetric(12, 10));
         Panel::top("header")
             .frame(pane)
             .show_separator_line(false)
-            .show(ui, |ui| self.header(ui));
+            .show(ui, |ui| self.header(ui, &mut asked));
         let body = Frame::new().fill(theme.colors.background);
         // The field comes after the conversation for Tab, and before it for the space it takes.
         let field = theme.scaled(100.0);
@@ -269,13 +296,12 @@ impl eframe::App for App {
                 .accessibility_role(Role::Region)
                 .accessibility_label("Answer");
             ui.scope_builder(region, |ui| {
-                if let Some(target) = self.transcript.show(ui, &theme) {
-                    println!("opened {target}");
-                }
+                let commands = self.transcript.show(ui, &theme).into_iter();
+                asked.extend(commands.map(Command::Conversation));
             });
             let below = whole.with_min_y(split).shrink2([12.0, 10.0].into());
             let region = UiBuilder::new().id_salt("composer").max_rect(below);
-            ui.scope_builder(region, |ui| self.composer(ui));
+            ui.scope_builder(region, |ui| self.composer(ui, &mut asked));
         });
         if self.transcript.conversation().messages().is_empty() {
             let at = ui.max_rect().center();
@@ -283,6 +309,9 @@ impl eframe::App for App {
             let middle = eframe::egui::Align2::CENTER_CENTER;
             ui.painter()
                 .text(at, middle, "No messages yet", font, theme.colors.muted);
+        }
+        for command in asked {
+            self.run(ui.ctx(), command);
         }
         let quit =
             |input: &eframe::egui::InputState| input.modifiers.command && input.key_pressed(Key::Q);

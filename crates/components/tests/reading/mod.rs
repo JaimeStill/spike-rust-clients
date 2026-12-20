@@ -7,6 +7,7 @@ use eframe::egui::{
 };
 use egui_kittest::Harness;
 use native_components::{Theme, Transcript};
+use native_markdown::Command;
 
 pub const ANSWER: &str = include_str!("../../../../bakeoff/fixture/answer.md");
 
@@ -37,10 +38,11 @@ pub fn open(size: Vec2, transcript: Transcript) -> Reading {
             ui.ctx().request_repaint();
         }
         let theme = window.theme;
-        let opened = window.transcript.show(ui, &theme);
-        window
-            .opened
-            .extend(opened.map(|target| target.to_string()));
+        for command in window.transcript.show(ui, &theme) {
+            if let Some(Command::Open(target)) = window.transcript.run(ui.ctx(), command) {
+                window.opened.push(target.to_string());
+            }
+        }
     };
     let mut reading = Harness::builder()
         .with_size(size)

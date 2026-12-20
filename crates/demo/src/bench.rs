@@ -165,7 +165,7 @@ impl Bench {
         let odd = round % 2 == 1;
         match self.changes.len() % 3 {
             0 => {
-                let size = ["820x720", "1280x720", "390x720", "1000x720"][round % 4];
+                let size = ["820x720", "390x720", "1000x720", "1280x720"][round % 4];
                 // The command is started well before it acts, and its own time is its own.
                 let act =
                     format!("sleep 0.7; swaymsg output HEADLESS-1 resolution {size} >/dev/null");

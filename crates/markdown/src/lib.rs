@@ -4,12 +4,14 @@
 //! [`Place`] in it still names the same letter after more has arrived and the text was parsed anew.
 
 mod builder;
+mod command;
 mod conversation;
 mod document;
 mod parser;
 mod selection;
 mod text;
 
+pub use command::{Command, Scroll};
 pub use conversation::{At, Conversation, Message, Reference, Speaker, Spot};
 pub use document::Document;
 pub use selection::{Grain, Selection};

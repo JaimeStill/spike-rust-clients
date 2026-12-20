@@ -470,9 +470,14 @@ impl Rows {
         }
     }
 
-    /// Where the view is going to be, after what has moved it in this pass.
-    pub fn target(&self) -> f64 {
-        self.anchored()
+    /// Moves the view, from where it's going to be after what has moved it already.
+    pub fn scroll_by(&mut self, distance: f64) {
+        self.scroll_to(self.anchored() + distance);
+    }
+
+    /// The height of the view.
+    pub fn view(&self) -> f64 {
+        f64::from(self.view)
     }
 
     /// How far there is to scroll.

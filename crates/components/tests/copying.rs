@@ -6,7 +6,7 @@ mod reading;
 
 use eframe::egui::{Modifiers, Pos2, Vec2, pos2, vec2};
 use native_components::{Theme, Transcript};
-use native_markdown::Speaker;
+use native_markdown::{Command, Speaker};
 use reading::{ANSWER, Random, Reading, copied, let_go, move_to, open, painted, press, wheel};
 
 /// A window tall enough to show everything at once.
@@ -339,4 +339,17 @@ fn a_drag_past_the_edge_scrolls_while_the_answer_grows() {
     let text = copied(&mut reading);
     assert!(text.ends_with("for the full wording."), "{text}");
     assert_eq!(text, highlighted(&mut reading, size));
+}
+
+#[test]
+fn a_program_sends_the_commands_that_keys_do() {
+    let mut reading = open(vec2(820.0, 600.0), written(1, false));
+    let ctx = reading.ctx.clone();
+    let transcript = &mut reading.state_mut().transcript;
+    assert_eq!(transcript.run(&ctx, Command::SelectAll), None);
+    assert_eq!(transcript.selected().as_deref(), Some(WHOLE));
+    assert_eq!(transcript.run(&ctx, Command::ClearSelection), None);
+    assert_eq!(transcript.selected(), None);
+    let open = Command::Open("item:carrier".into());
+    assert_eq!(transcript.run(&ctx, open.clone()), Some(open));
 }
