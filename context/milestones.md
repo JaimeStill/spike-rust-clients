@@ -15,7 +15,9 @@ Each ends with its records updated, its scratch files removed, and a short notif
 alone, for general readers, in the style and format of [M0](https://claude.ai/artifact/Rm1CAZ85aQrPR9Fu2VhvjY)
 and [M1](https://claude.ai/artifact/4cAXG1AZdLmTMdVxjFxfTg). Never fold two milestones into one, or replace an
 earlier report. It gives the milestone's full story: what was built and checked, pictures, decisions with what
-they give up, corrections, what it cost, and what is open. It links to the report before it. Check its figures
+they give up, corrections, what it cost, and what is open. From M2 on it also holds a map of the
+signal flow: what happens from a key press to the service and back, which layer owns each step, and what each layer
+promises the next. Jaime steers from the layers, not the syntax, so a layer that can't be explained there is badly drawn. It links to the report before it. Check its figures
 against the records.
 
 ## M0. Bootstrap
@@ -133,7 +135,7 @@ across all of them.
    that enforces it. Record the ones turned down too, with the reason.
 3. **Settle the layout.** Weigh at least two layouts of the crates and modules against each other: which way
    dependencies point, where a new feature goes, what another client could take unchanged, and what each costs to build.
-   `architect-reviewer` challenges the choice.
+   `architect-reviewer` challenges the choice, and Jaime reviews the shape and structure of the code before it is applied.
 4. **Apply it and prove it.** Change the client to the layout and the conventions, one at a time, with the numbers before
    and after. One that doesn't pay is taken out again. `parity-verifier` then checks the whole client by use.
 
