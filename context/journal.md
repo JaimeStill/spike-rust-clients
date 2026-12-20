@@ -4,6 +4,12 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- The toolkit layer was checked independently. Pinned to performance cores, no frame of 20,677 passed 4 ms with an
+  accessibility tool listening; unpinned, 6 of 18,783 did, so check 2 still fails as written, by less than half a
+  millisecond. The same components run on our own text and editor with no change to them.
+- **A refactoring had blinded the tests.** When they moved onto the shared driver, they began to read what components
+  ask to be painted, and no longer what egui paints. All 94 passed with no text drawn at all. A test that is moved has
+  to be seen failing again.
 - The core is complete. The resume fault was real: a half-written note was read as a whole one, and a write that
   outlived its client held no lock, so a file could be sent twice. The test had failed 393 of 1,500 runs under load,
   and fails none of 1,000 now. CI had shown it by chance.
