@@ -29,7 +29,7 @@ pub fn open(size: Vec2, transcript: Transcript) -> Reading {
     };
     let show = |ui: &mut Ui, window: &mut Window| {
         if window.installed.is_none() {
-            Theme::install_fonts(ui.ctx());
+            Theme::prepare(ui.ctx());
         }
         if window.installed != Some(window.theme) {
             window.theme.install(ui.ctx());
@@ -148,7 +148,8 @@ fn collect(shape: &Shape, color: Color32, texts: &mut usize, painted: &mut Paint
             }
         }
         Shape::Rect(rect) if rect.fill == color => painted.marks.push(rect.rect),
-        Shape::Text(text) => {
+        // What has a color of its own is painted again in another where it's selected.
+        Shape::Text(text) if text.override_text_color.is_none() => {
             for row in &text.galley.rows {
                 let at = text.pos + row.pos.to_vec2();
                 let y = at.y..=at.y + row.row.size.y;

@@ -264,3 +264,32 @@ fn a_link_opens_by_a_click_and_not_by_a_drag() {
     reading.step();
     assert_eq!(reading.state().opened.len(), 1);
 }
+
+#[test]
+fn escape_lets_go_of_the_selection_and_keeps_the_keyboard() {
+    let mut reading = open(SIZE, written(2, false));
+    key(&mut reading, Key::Tab, Modifiers::NONE);
+    key(&mut reading, Key::A, Modifiers::COMMAND);
+    assert!(reading.state().transcript.selected().is_some());
+    key(&mut reading, Key::Escape, Modifiers::NONE);
+    assert_eq!(reading.state().transcript.selected(), None);
+    assert_eq!(focused(&reading).unwrap().0, "Conversation");
+}
+
+#[test]
+fn a_link_opens_once_while_its_key_is_held() {
+    let mut reading = open(SIZE, written(2, false));
+    key(&mut reading, Key::Tab, Modifiers::NONE);
+    key(&mut reading, Key::Tab, Modifiers::NONE);
+    for (held, name) in [(false, Key::Space), (true, Key::Space), (true, Key::Space)] {
+        reading.event(eframe::egui::Event::Key {
+            key: name,
+            physical_key: None,
+            pressed: true,
+            repeat: held,
+            modifiers: Modifiers::NONE,
+        });
+        reading.step();
+    }
+    assert_eq!(reading.state().opened.len(), 1);
+}

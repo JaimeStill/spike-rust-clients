@@ -2,7 +2,8 @@
 
 use crate::Theme;
 use eframe::egui::{
-    Align2, FontId, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
+    Align2, Context, Event, FontId, Key, Painter, Plugin, RawInput, Rect, Response, Role, Sense,
+    Stroke, StrokeKind, Ui, WidgetInfo, vec2,
 };
 
 /// How much a button asks to be pressed.
@@ -37,6 +38,33 @@ pub fn button(ui: &mut Ui, theme: &Theme, kind: Kind, label: &str) -> Response {
         ring(ui, theme, rect);
     }
     response
+}
+
+/// Makes a key that is held press a button once. egui presses it again and again, and with it the next
+/// button to take the keyboard.
+pub struct OnePress;
+
+impl Plugin for OnePress {
+    fn debug_name(&self) -> &'static str {
+        "one press"
+    }
+
+    fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
+        if ctx.text_edit_focused() {
+            return;
+        }
+        let repeats = |event: &Event| {
+            matches!(
+                event,
+                Event::Key {
+                    key: Key::Enter | Key::Space,
+                    repeat: true,
+                    ..
+                }
+            )
+        };
+        input.events.retain(|event| !repeats(event));
+    }
 }
 
 /// The outline around what has the keyboard, just outside it.

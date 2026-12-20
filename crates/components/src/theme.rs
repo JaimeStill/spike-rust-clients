@@ -1,6 +1,6 @@
 //! The colors, and the size that all others follow.
 
-use crate::fonts;
+use crate::{button, fonts};
 use eframe::egui::{self, Color32, Context, CornerRadius, FontId, Stroke, TextStyle, vec2};
 
 /// The colors everything is drawn in.
@@ -90,9 +90,10 @@ impl Theme {
         length * self.text / Self::TEXT
     }
 
-    /// Installs the fonts. Once, before anything is drawn.
-    pub fn install_fonts(ctx: &Context) {
+    /// Installs the fonts, and how the keyboard presses buttons. Once, before anything is drawn.
+    pub fn prepare(ctx: &Context) {
         fonts::install(ctx);
+        ctx.add_plugin(button::OnePress);
     }
 
     /// Gives egui's own widgets this look.

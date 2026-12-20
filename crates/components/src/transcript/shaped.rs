@@ -57,6 +57,8 @@ pub struct Shaped {
     rules: Vec<f32>,
     left: f32,
     width: f32,
+    /// Whether its text has a color that can't be read on the selection's, as a link's can't either.
+    tinted: bool,
 }
 
 /// Lays texts out. A text laid out before in the same way is taken over as it is.
@@ -115,6 +117,7 @@ impl Shaped {
         let mut shaped = Self {
             left,
             width,
+            tinted: speaker == Speaker::Refusal || matches!(block.kind, Kind::Image { .. }),
             ..Self::default()
         };
         let style = |index| Style::of(theme, speaker, block, index);
@@ -302,13 +305,22 @@ impl Shaped {
                     painter.rect_filled(back, 3.0, color);
                 }
             }
-            if let Some((range, broken)) = selected(index) {
-                for rect in laid.rects(letters, &range, broken) {
-                    painter.rect_filled(rect.translate(offset), 0.0, colors.selection);
-                }
+            let marked = selected(index).map_or_else(Vec::new, |(range, broken)| {
+                laid.rects(letters, &range, broken)
+            });
+            let marked = marked.into_iter().map(|rect| rect.translate(offset));
+            let marked: Vec<Rect> = marked.collect();
+            for rect in &marked {
+                painter.rect_filled(*rect, 0.0, colors.selection);
             }
             let at = pos2(laid.origin.x, laid.origin.y) + offset;
             painter.galley(at, laid.galley.clone(), colors.text);
+            let linked = || text.spans().iter().any(|(_, look)| look.link.is_some());
+            for rect in marked.iter().filter(|_| self.tinted || linked()) {
+                let painter = painter.with_clip_rect(rect.intersect(clip));
+                let galley = laid.galley.clone();
+                painter.galley_with_override_text_color(at, galley, colors.text);
+            }
         }
     }
 }
@@ -493,10 +505,7 @@ impl<'a> Style<'a> {
             },
         };
         if marker {
-            return Self {
-                color: theme.colors.muted,
-                ..style
-            };
+            return style;
         }
         match &block.kind {
             Kind::Heading(level, _) => Self {

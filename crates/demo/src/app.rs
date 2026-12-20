@@ -70,7 +70,7 @@ pub struct App {
 
 impl App {
     pub fn new(ctx: &Context, options: Options) -> Self {
-        Theme::install_fonts(ctx);
+        Theme::prepare(ctx);
         let mut transcript = Transcript::new("conversation");
         let mut message = None;
         for copy in 0..options.copies {
