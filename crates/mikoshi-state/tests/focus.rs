@@ -349,7 +349,7 @@ fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
         let mut late: Vec<Answer> = Vec::new();
         for step in 0..80 {
             let told = format!("seed {seed}, step {step}");
-            match dice.roll(4) {
+            match dice.roll(5) {
                 0 | 1 => {
                     let offers = offers(&state);
                     let command = offers[dice.roll(offers.len())].clone();
@@ -373,6 +373,7 @@ fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
                         state.answer(answer);
                     }
                 }
+                3 => state.set_wide(dice.roll(2) == 0),
                 _ if late.is_empty() => {}
                 _ => {
                     let answer = late[dice.roll(late.len())].clone();

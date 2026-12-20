@@ -746,6 +746,7 @@ impl State {
             (false, Pane::Docked) => self.pane = Pane::Drawer { is_open: false },
             _ => {}
         }
+        self.keep_focus();
     }
 
     /// Says where the focus is. It counts for nothing while the state has asked for it elsewhere and the UI
