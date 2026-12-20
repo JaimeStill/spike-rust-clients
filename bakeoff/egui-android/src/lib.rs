@@ -63,7 +63,7 @@ fn android_main(app: AndroidApp) {
         shell::run(
             app,
             Box::new(move |ctx| {
-                let reading = transcript::Reading::new(dark);
+                let reading = transcript::Reading::new(ctx, dark);
                 Box::new(native_egui::Program::new(ctx, reading, false))
             }),
         )

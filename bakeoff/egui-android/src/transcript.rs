@@ -1,8 +1,9 @@
 //! The fixture's answer in the transcript component, on our toolkit: what selection by touch is shown on.
 
+use eframe::egui::Context;
 use native_components::{Grip, LinkKey, Names, Theme, Transcript};
 use native_markdown::{Command, Scroll, Speaker};
-use native_toolkit::{App, Backend, Input, Page, Ui};
+use native_toolkit::{App, Backend, Input, Page, Rect, Ui};
 
 /// The answer every sample shows.
 const ANSWER: &str = include_str!("../../fixture/answer.md");
@@ -19,12 +20,14 @@ pub enum Id {
 pub struct Reading {
     transcript: Transcript<Id>,
     theme: Theme,
-    /// Whether it has yet to be shown, from the start of the answer.
-    is_new: bool,
+    /// The frames it has shown, as the first few go to the start of the answer while it's measured.
+    frames: u32,
+    /// Where the system's bars leave room, which our toolkit doesn't know yet.
+    context: Context,
 }
 
 impl Reading {
-    pub fn new(dark: bool) -> Self {
+    pub fn new(context: &Context, dark: bool) -> Self {
         let names = Names {
             whole: Id::Whole,
             link: Id::Link,
@@ -40,7 +43,8 @@ impl Reading {
         Self {
             transcript,
             theme: Theme::new(dark),
-            is_new: true,
+            frames: 0,
+            context: context.clone(),
         }
     }
 }
@@ -50,7 +54,8 @@ impl App for Reading {
     type Command = Command;
 
     fn begin(&mut self, _input: &Input, backend: &mut dyn Backend) {
-        if std::mem::take(&mut self.is_new) {
+        if self.frames < 5 {
+            self.frames += 1;
             self.run(Command::Scroll(Scroll::Start), backend);
         }
     }
@@ -68,7 +73,9 @@ impl App for Reading {
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
-        let rect = ui.window();
+        let window = ui.window();
+        let top = self.context.content_rect().min.y;
+        let rect = Rect::new(window.left, top, window.right, top + window.height());
         ui.backend.fill(rect, 0.0, self.theme.colors.background);
         self.transcript.show(ui, &self.theme, rect);
     }

@@ -148,6 +148,10 @@ impl ApplicationHandler<UserEvent> for Waker<'_> {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
+        if let Some(context) = self.context.get() {
+            // Our toolkit sends the whole tree again only when it knows that it was asked for.
+            native_egui::note_request(context, &event);
+        }
         self.inner.user_event(event_loop, event);
     }
 

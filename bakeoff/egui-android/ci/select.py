@@ -155,6 +155,8 @@ except Exception as error:  # noqa: BLE001 - a step that can't be done fails the
     note("ERROR", repr(error))
     shot("error")
     failures.append(repr(error))
+# The older steps start the sample, not this.
+shell("setprop debug.bakeoff.app ''")
 if failures:
     note("failed:", failures)
     sys.exit(1)
