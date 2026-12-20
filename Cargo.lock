@@ -533,6 +533,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mikoshi-state"
+version = "0.1.0"
+dependencies = [
+ "mikoshi-domain",
+ "mikoshi-fixture",
+ "native-sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

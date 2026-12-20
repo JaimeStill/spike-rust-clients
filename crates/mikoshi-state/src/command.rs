@@ -1,0 +1,207 @@
+//! Everything a person can ask of the client, as plain data.
+
+use std::fmt;
+use std::num::{NonZeroU16, NonZeroU64};
+
+use mikoshi_domain::contexts::{Move, Name, NewContext};
+use mikoshi_domain::filter::Op;
+use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::operation::Operation;
+
+use crate::location::Location;
+use crate::tree::{RowKey, TreeId};
+
+/// What a person wants done. A click, a key, a menu, a screen reader, and a script all send the same one.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    /// Go somewhere. A search is a place, so this also searches and filters.
+    Open(Location),
+    /// Go back to the place before.
+    Back,
+    /// Go forward again.
+    Forward,
+    /// Read what shows again, the tree included.
+    Reload,
+    /// Show or hide the side pane.
+    ToggleContexts,
+    /// Show or hide the notices.
+    ToggleNotices,
+    /// Take a notice away.
+    Dismiss(NoticeKey),
+    /// Show what the keys do.
+    ShowHelp,
+    /// Go to the search field.
+    EditSearch,
+    /// Leave the search field, keeping its text.
+    LeaveSearch,
+    /// Show a context's children in a tree.
+    Expand(TreeId, ContextId),
+    /// Hide them.
+    Collapse(TreeId, ContextId),
+    /// Read more of a context's children.
+    ReadMore(TreeId, ContextId),
+    /// Go to a row of a tree.
+    GoToRow(TreeId, RowKey),
+    /// Show another page of a context's items.
+    ShowPage(NonZeroU64),
+    /// Show this many items a page, from the first page.
+    ShowPageSize(NonZeroU16),
+    /// Start on something that needs to be filled in or confirmed first.
+    Begin(Task),
+    /// Put away what is open on top, and whatever was filled in there.
+    Close,
+    /// Write this text in a field, in place of what is there.
+    Write(Field, String),
+    /// Make the new context of this kind.
+    ChooseKind(Kind),
+    /// Move the context into this one.
+    ChooseParent(ContextId),
+    /// Change the conditions being edited.
+    EditFilter(FilterEdit),
+    /// Change what the service holds.
+    Change(Change),
+    /// Take back the last change that can be.
+    Undo,
+}
+
+/// Something a dialog asks about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Task {
+    /// Making a context in the selected one.
+    CreateContext,
+    /// Renaming the selected context.
+    RenameContext,
+    /// Moving the selected context.
+    MoveContext,
+    /// Deleting the selected context.
+    DeleteContext,
+    /// Deleting the item that shows.
+    DeleteItem,
+    /// Narrowing the search that shows.
+    FilterSearch,
+}
+
+/// A change to what the service holds. It says all there is to say, so it needs no dialog.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change {
+    /// Make a context.
+    CreateContext(NewContext),
+    /// Rename a context.
+    RenameContext(ContextId, Name),
+    /// Move a context.
+    MoveContext(ContextId, Move),
+    /// Delete a context and the contexts below it.
+    DeleteContext {
+        /// The context.
+        context: ContextId,
+        /// How many contexts below it the person agreed to lose. With another number there, nothing is
+        /// deleted, and the person is asked.
+        descendants: u64,
+    },
+    /// Delete an item, out of every context.
+    DeleteItem(ItemId),
+    /// Ingest an item's content again.
+    RetryIngest(ItemId),
+}
+
+impl Change {
+    /// The operation that makes it, which says whether it is safe to send twice.
+    pub fn operation(&self) -> Operation {
+        match self {
+            Self::CreateContext(_) => Operation::CreateContext,
+            Self::RenameContext(..) => Operation::RenameContext,
+            Self::MoveContext(..) => Operation::MoveContext,
+            Self::DeleteContext { .. } => Operation::DeleteContext,
+            Self::DeleteItem(_) => Operation::DeleteItem,
+            Self::RetryIngest(_) => Operation::RetryIngest,
+        }
+    }
+}
+
+/// A field of text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Field {
+    /// What to search for.
+    Search,
+    /// The name of the context being made or renamed.
+    Name,
+    /// A condition's value.
+    Condition(usize),
+}
+
+/// What decides which items a new context holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// Items are placed in it.
+    Explicit,
+    /// A filter selects them.
+    Query,
+}
+
+/// A change to the conditions being edited, each named by its place in the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FilterEdit {
+    /// Add a condition at the end.
+    Add,
+    /// Remove one.
+    Remove(usize),
+    /// Set the field one is on, by name.
+    Field(usize, String),
+    /// Set how one compares.
+    Op(usize, Op),
+    /// Set the one word it compares with, where the field takes only certain words.
+    Word(usize, String),
+    /// Add a word to its list, or take it out again.
+    Toggle(usize, String),
+}
+
+/// What names a notice.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NoticeKey {
+    /// A change that failed with no dialog open to say so.
+    Failed(Change),
+}
+
+/// Why a command can't be run now. It shows as a sentence a person can read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// There is nothing behind, or ahead, to go to.
+    NowhereToGo,
+    /// A dialog is open, and it comes first.
+    Covered,
+    /// What the command acts on isn't there, or not any more.
+    NotThere,
+    /// The selected context hasn't been read yet.
+    NotRead,
+    /// A query context holds no other contexts.
+    HoldsNone,
+    /// The root can't be renamed, moved, or deleted. A view may hide the control.
+    Root,
+    /// Another change is still being sent.
+    Busy,
+    /// What is filled in isn't complete, and this is what is wrong with it.
+    Unfinished(String),
+    /// An ingest can't be retried from its state.
+    NotRetryable,
+    /// No change is left that can be taken back.
+    NothingToUndo,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NowhereToGo => "There is nowhere to go.",
+            Self::Covered => "Close the open dialog first.",
+            Self::NotThere => "That isn't there.",
+            Self::NotRead => "The context is still being read.",
+            Self::HoldsNone => "A query context holds no other contexts.",
+            Self::Root => "The root can't be renamed, moved, or deleted.",
+            Self::Busy => "Another change is still being sent.",
+            Self::Unfinished(detail) => detail,
+            Self::NotRetryable => "Only an ingest that ended unfinished can be retried.",
+            Self::NothingToUndo => "There is nothing to undo.",
+        })
+    }
+}
+
+impl std::error::Error for Refusal {}

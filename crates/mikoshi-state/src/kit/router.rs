@@ -1,0 +1,248 @@
+//! What a key means where the focus is.
+//!
+//! [`route`] is the one place that decides it. It sees a [`Press`], the [`Place`] the focus is in, and the
+//! page's [`Shortcut`]s, and gives at most one command. A command is whatever type `C` the client gives:
+//! the router only hands one back.
+//!
+//! Two things stay with the toolkit: text typed into a field, and Tab, which moves the focus in the order the
+//! page declares.
+
+/// A key that can mean a command. A toolkit's other keys aren't reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Key {
+    /// Enter, on either part of the keyboard.
+    Enter,
+    /// The space bar.
+    Space,
+    /// Escape.
+    Escape,
+    /// The up arrow.
+    Up,
+    /// The down arrow.
+    Down,
+    /// The left arrow.
+    Left,
+    /// The right arrow.
+    Right,
+    /// Home.
+    Home,
+    /// End.
+    End,
+    /// The character the key types on the person's own keyboard layout.
+    Char(char),
+}
+
+/// The modifiers held during a press.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Modifiers {
+    /// Shift.
+    pub shift: bool,
+    /// Control.
+    pub control: bool,
+    /// Alt, or Option.
+    pub alt: bool,
+    /// Command, the Windows key, or Super.
+    pub meta: bool,
+}
+
+impl Modifiers {
+    /// No modifier held.
+    pub const NONE: Self = Self {
+        shift: false,
+        control: false,
+        alt: false,
+        meta: false,
+    };
+}
+
+/// One press of a key, as the toolkit reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Press {
+    /// The key.
+    pub key: Key,
+    /// What was held with it.
+    pub modifiers: Modifiers,
+    /// Whether the press comes from a key that was already down.
+    pub repeated: bool,
+    /// Whether an input method used it, such as the Enter that accepts composed text. Some input methods
+    /// pass that Enter on after the text, and only the toolkit's side can tell.
+    pub composed: bool,
+}
+
+impl From<Key> for Press {
+    /// The key's first press, with nothing else held.
+    fn from(key: Key) -> Self {
+        Self {
+            key,
+            modifiers: Modifiers::NONE,
+            repeated: false,
+            composed: false,
+        }
+    }
+}
+
+/// Where the focus is, as far as keys go.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place<C> {
+    /// What has the focus.
+    pub role: Role<C>,
+    /// What Escape does here.
+    pub leave: Option<C>,
+    /// Whether the page's shortcuts are heard here. Under a modal they aren't.
+    pub hears_shortcuts: bool,
+}
+
+/// What a control is to a person, and the command each way of using it sends.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Role<C> {
+    /// Something to read, or nothing at all.
+    Inert,
+    /// Enter and Space press it.
+    Button(C),
+    /// Enter follows it.
+    Link(C),
+    /// Space checks or unchecks it.
+    Check {
+        /// Whether it is checked.
+        checked: bool,
+        /// Changes that.
+        toggle: C,
+    },
+    /// One line of text. Enter sends what it is for, and every other key is text.
+    Field {
+        /// What it is for.
+        submit: C,
+    },
+    /// One of a few options, such as a group of radio buttons or a list that opens. The arrows choose the
+    /// one before or after. It has one place in the Tab order.
+    Choice {
+        /// Which option is chosen.
+        chosen: Option<usize>,
+        /// Each option's name and the command that chooses it.
+        options: Vec<(String, C)>,
+    },
+    /// One row of a tree or list that has one place in the Tab order.
+    Row {
+        /// What Enter, Space, and a click do.
+        activate: Option<C>,
+        /// The keys that move the focus to another row. Held down, they go on.
+        moves: Vec<(Key, C)>,
+        /// The keys that change the row, such as Right to open it.
+        acts: Vec<(Key, C)>,
+    },
+}
+
+impl<C> Role<C> {
+    /// The command a click sends. Clicking a field only gives it the focus, and a choice is made by clicking
+    /// one of its options.
+    pub fn click(&self) -> Option<&C> {
+        match self {
+            Self::Button(command) | Self::Link(command) => Some(command),
+            Self::Check { toggle, .. } => Some(toggle),
+            Self::Row { activate, .. } => activate.as_ref(),
+            Self::Inert | Self::Field { .. } | Self::Choice { .. } => None,
+        }
+    }
+
+    fn step(&self, key: Key) -> Option<&C> {
+        match self {
+            Self::Row { moves, .. } => keyed(moves, key),
+            Self::Choice { chosen, options } => {
+                let option = match (key, chosen) {
+                    (Key::Down | Key::Right, None) => 0,
+                    (Key::Down | Key::Right, Some(chosen)) => chosen + 1,
+                    (Key::Up | Key::Left, Some(chosen)) => chosen.checked_sub(1)?,
+                    _ => return None,
+                };
+                options.get(option).map(|(_, command)| command)
+            }
+            _ => None,
+        }
+    }
+
+    fn act(&self, key: Key) -> Option<&C> {
+        match (self, key) {
+            (Self::Button(command), Key::Enter | Key::Space)
+            | (Self::Link(command), Key::Enter)
+            | (
+                Self::Check {
+                    toggle: command, ..
+                },
+                Key::Space,
+            )
+            | (Self::Field { submit: command }, Key::Enter) => Some(command),
+            (Self::Row { activate, .. }, Key::Enter | Key::Space) => activate.as_ref(),
+            (Self::Row { acts, .. }, key) => keyed(acts, key),
+            _ => None,
+        }
+    }
+
+    fn takes_letters(&self) -> bool {
+        matches!(self, Self::Field { .. } | Self::Choice { .. })
+    }
+}
+
+fn keyed<C>(commands: &[(Key, C)], key: Key) -> Option<&C> {
+    let found = commands.iter().find(|(known, _)| *known == key);
+    found.map(|(_, command)| command)
+}
+
+/// A character that means a command anywhere on the page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shortcut<C> {
+    /// The character. A letter is written in lowercase and is heard without Shift, whatever Caps Lock says.
+    pub character: char,
+    /// What it does.
+    pub command: C,
+}
+
+impl<C> Shortcut<C> {
+    fn is(&self, press: &Press) -> bool {
+        let Modifiers {
+            shift,
+            control,
+            alt,
+            meta,
+        } = press.modifiers;
+        let Key::Char(typed) = press.key else {
+            return false;
+        };
+        if control || alt || meta {
+            return false;
+        }
+        if self.character.is_alphabetic() {
+            return !shift && typed.to_lowercase().eq([self.character]);
+        }
+        typed == self.character
+    }
+}
+
+/// The command `press` means in `place`, if it means one.
+///
+/// - A press an input method used means nothing.
+/// - A held key moves on through rows and options, and never repeats anything else.
+/// - The control with the focus is asked first, then Escape leaves, then the page's shortcuts are heard,
+///   but not from a control that takes letters.
+pub fn route<C: Clone>(press: &Press, place: &Place<C>, shortcuts: &[Shortcut<C>]) -> Option<C> {
+    if press.composed {
+        return None;
+    }
+    let plain = press.modifiers == Modifiers::NONE;
+    if plain && let Some(step) = place.role.step(press.key) {
+        return Some(step.clone());
+    }
+    if press.repeated {
+        return None;
+    }
+    if plain && let Some(act) = place.role.act(press.key) {
+        return Some(act.clone());
+    }
+    if plain && press.key == Key::Escape {
+        return place.leave.clone();
+    }
+    if !place.hears_shortcuts || place.role.takes_letters() {
+        return None;
+    }
+    let shortcut = shortcuts.iter().find(|shortcut| shortcut.is(press));
+    shortcut.map(|shortcut| shortcut.command.clone())
+}
