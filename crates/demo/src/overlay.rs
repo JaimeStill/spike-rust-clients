@@ -1,0 +1,192 @@
+//! What a person does in the dialog and the drawer, from the first key to the last.
+
+use crate::client::{Client, Id, Open, Options, Region};
+use mikoshi_state::command::Task;
+use mikoshi_state::focus::{InDialog, InHeader, InPane};
+use native_toolkit::contract::{Driver, Mark, Watched};
+use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::{Point, Rect, Wheel};
+
+on_each_backend!(
+    a_context_is_made_by_keys_and_by_clicks,
+    a_name_that_is_taken_is_said_so,
+    a_dialog_higher_than_the_window_scrolls_and_keeps_the_focus_in_view,
+    the_drawer_opens_and_closes_and_gives_the_focus_back,
+    a_sheet_takes_what_is_done_on_it_from_the_conversation_below,
+    what_comes_under_a_pointer_that_rests_is_lit,
+);
+
+const CREATE: Id = Id::Pane(InPane::Begin(Task::CreateContext));
+const NAME: Id = Id::Dialog(InDialog::Name);
+
+fn open<D: Driver<Client>>(size: (f32, f32), open: Open) -> D {
+    let options = Options {
+        open,
+        is_wide: size.0 > 768.0,
+        ..Options::default()
+    };
+    let mut window = D::open(size, Watched::new(Client::new(options)));
+    window.rest();
+    window
+}
+
+fn place<D: Driver<Client>>(window: &D, id: &Id) -> Option<Rect> {
+    let mut places = window.app().places();
+    let found = places.find(|(own, ..)| *own == id).map(|it| it.1);
+    found.filter(|rect| rect.height() > 1.0)
+}
+
+fn click<D: Driver<Client>>(window: &mut D, id: &Id) {
+    let at = place(window, id).unwrap_or_else(|| panic!("{id:?} isn't in view"));
+    window.click(at.center());
+    window.rest();
+}
+
+fn press<D: Driver<Client>>(window: &mut D, key: Key) {
+    window.press(key, Modifiers::NONE);
+    window.rest();
+}
+
+fn says<D: Driver<Client>>(window: &D, words: &str) -> bool {
+    let mut marks = window.app().marks().iter();
+    marks.any(|mark| matches!(mark, Mark::Text(text) if text.text.contains(words)))
+}
+
+fn a_context_is_made_by_keys_and_by_clicks<D: Driver<Client>>() {
+    let [by_keys, by_clicks] = [true, false].map(|is_by_keys| {
+        let mut window = open::<D>((1280.0, 720.0), Open::Nothing);
+        if is_by_keys {
+            while window.app().focus() != Some(&CREATE) {
+                window.tab(false);
+                window.frame();
+            }
+            press(&mut window, Key::Enter);
+        } else {
+            click(&mut window, &CREATE);
+        }
+        assert_eq!(window.app().focus(), Some(&NAME), "where typing begins");
+        window.text("Harbors");
+        window.rest();
+        if is_by_keys {
+            press(&mut window, Key::Enter);
+        } else {
+            click(&mut window, &Id::Dialog(InDialog::Confirm));
+        }
+        assert!(window.app().app.state.dialog().is_none(), "it's done");
+        assert_eq!(window.app().focus(), Some(&CREATE), "where it was opened");
+        assert!(says(&window, "Harbors"), "it's in the tree");
+        window
+    });
+    let path = |window: &D| format!("{:?}", window.app().app.state.path());
+    assert_eq!(path(&by_keys), path(&by_clicks));
+}
+
+fn a_name_that_is_taken_is_said_so<D: Driver<Client>>() {
+    let mut window = open::<D>((390.0, 720.0), Open::Dialog);
+    window.text("Coast");
+    window.rest();
+    press(&mut window, Key::Enter);
+    assert!(says(&window, "already there"));
+    assert_eq!(window.app().focus(), Some(&NAME));
+    press(&mut window, Key::Escape);
+    assert!(window.app().app.state.dialog().is_none());
+}
+
+fn a_dialog_higher_than_the_window_scrolls_and_keeps_the_focus_in_view<D: Driver<Client>>() {
+    let mut window = open::<D>((390.0, 420.0), Open::Query);
+    let before = place(&window, &NAME).map(|rect| rect.top);
+    // Over a control that has nothing to do with the list that shows it.
+    let kind = Id::Dialog(InDialog::Kind);
+    let at = place(&window, &kind).map(|rect| rect.center());
+    window.point(at.unwrap_or(Point::ZERO));
+    window.wheel(Wheel {
+        lines: 0.0,
+        points: -20.0,
+    });
+    window.frame();
+    window.rest();
+    let after = place(&window, &NAME).map(|rect| rect.top);
+    assert!(after < before, "{before:?}, and then {after:?}");
+    for _ in 0..window.app().app.state.stops().len() {
+        window.tab(false);
+        window.frame();
+        window.rest();
+        let Some(focus) = window.app().focus().cloned() else {
+            panic!("the focus is nowhere");
+        };
+        assert!(matches!(focus, Id::Dialog(_)), "{focus:?}");
+        assert!(place(&window, &focus).is_some(), "{focus:?} is out of view");
+    }
+}
+
+fn the_drawer_opens_and_closes_and_gives_the_focus_back<D: Driver<Client>>() {
+    let contexts = Id::Header(InHeader::Contexts);
+    let mut window = open::<D>((390.0, 720.0), Open::Nothing);
+    assert!(place(&window, &CREATE).is_none());
+    click(&mut window, &contexts);
+    assert!(place(&window, &CREATE).is_some());
+    let focus = window.app().focus().cloned();
+    assert!(matches!(focus, Some(Id::Pane(InPane::Row(_)))), "{focus:?}");
+    press(&mut window, Key::Escape);
+    assert!(place(&window, &CREATE).is_none());
+    assert_eq!(window.app().focus(), Some(&contexts));
+}
+
+/// The notices cover nothing: what lies beside them is there to use.
+fn a_sheet_takes_what_is_done_on_it_from_the_conversation_below<D: Driver<Client>>() {
+    let mut window = open::<D>((1280.0, 720.0), Open::Notices);
+    let Some(sheet) = place(&window, &Id::Region(Region::Notices)) else {
+        panic!("the notices aren't in view");
+    };
+    // Where the sheet lies over the conversation.
+    let at = Point::new(sheet.left + 60.0, sheet.bottom - 6.0);
+    let Some(below) = place(&window, &Id::Region(Region::Conversation)) else {
+        panic!("the conversation isn't in view");
+    };
+    assert!(below.contains(at), "{below:?} isn't under {at:?}");
+    window.point(at);
+    window.frame();
+    window.rest();
+    assert_eq!(window.shape(), None);
+    let before = (window.screen(), window.app().focus().cloned());
+    window.drag(at, at.moved(-20.0, 4.0));
+    window.point(at);
+    window.wheel(Wheel {
+        lines: 0.0,
+        points: 60.0,
+    });
+    window.frame();
+    window.rest();
+    assert!(window.screen() == before.0, "something below has changed");
+    assert_eq!(window.app().focus(), before.1.as_ref());
+}
+
+fn what_comes_under_a_pointer_that_rests_is_lit<D: Driver<Client>>() {
+    let mut window = open::<D>((1280.0, 720.0), Open::Nothing);
+    click(&mut window, &CREATE);
+    let close = Id::Dialog(InDialog::Close);
+    let Some(at) = place(&window, &close).map(|rect| rect.center()) else {
+        panic!("there is no way to close it");
+    };
+    press(&mut window, Key::Escape);
+    window.point(at);
+    window.frame();
+    window.rest();
+    let fills = |window: &D| -> Vec<_> {
+        let marks = window.app().marks().iter();
+        let fills = marks.filter_map(|mark| match mark {
+            Mark::Fill(rect, color) if rect.contains(at) => Some(*color),
+            _ => None,
+        });
+        fills.collect()
+    };
+    while window.app().focus() != Some(&CREATE) {
+        window.tab(false);
+        window.frame();
+    }
+    window.key(Key::Enter, Modifiers::NONE, true);
+    window.frame();
+    window.rest();
+    let lit = window.app().app.theme.colors.hover;
+    assert_eq!(fills(&window).last(), Some(&lit), "the pointer is on it");
+}

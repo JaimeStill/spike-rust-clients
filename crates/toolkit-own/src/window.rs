@@ -134,6 +134,10 @@ impl<A: App> Driver<A> for Window<A> {
         });
     }
 
+    fn lose(&mut self) {
+        self.happens(Event::Lost);
+    }
+
     fn finger(&mut self, at: Point, is_down: bool) {
         self.input.held = is_down;
         if is_down {

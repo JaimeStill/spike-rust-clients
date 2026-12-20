@@ -182,26 +182,29 @@ fn is_like(one: Color, other: Color) -> bool {
 
 /// Two texts that are painted over each other, where nothing lies between them.
 pub(super) fn crossed(marks: &[Mark]) -> Option<(String, String)> {
-    let mut seen: Vec<(&Painted, Rect)> = Vec::new();
-    for mark in marks {
+    let mut seen: Vec<(usize, &Painted, Rect)> = Vec::new();
+    let mut fills: Vec<(usize, &Rect)> = Vec::new();
+    for (place, mark) in marks.iter().enumerate() {
         match mark {
-            Mark::Fill(rect, color) if color.3 == 255 => {
-                seen.retain(|(_, own)| !rect.contains(own.center()));
-            }
+            Mark::Fill(rect, color) if color.3 == 255 => fills.push((place, rect)),
             Mark::Text(text) => {
                 let own = text.rect.cut(&text.clip);
-                let crosses = |(other, rect): &&(&Painted, Rect)| {
+                let crosses = |(before, other, rect): &&(usize, &Painted, Rect)| {
                     let shared = own.cut(rect);
+                    let is_between = |(fill, over): &(usize, &Rect)| {
+                        fill > before && over.cut(&shared) == shared
+                    };
                     // What is selected is painted again, in its place.
                     (other.text != text.text || other.rect != text.rect)
                         && shared.width() > 2.0
                         && shared.height() > 4.0
+                        && !fills.iter().any(is_between)
                 };
-                if let Some((other, _)) = seen.iter().find(crosses) {
+                if let Some((_, other, _)) = seen.iter().find(crosses) {
                     return Some((other.text.clone(), text.text.clone()));
                 }
                 if is_there(&own) {
-                    seen.push((text, own));
+                    seen.push((place, text, own));
                 }
             }
             _ => {}

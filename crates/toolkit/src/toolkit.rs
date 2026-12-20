@@ -1,7 +1,7 @@
 //! What outlives the frames: the focus, what was drawn where, and what an accessibility tool knows.
 
 use crate::access::content_id;
-use crate::control::Told;
+use crate::control::{Told, option_id};
 use crate::{Backend, Budget, Control, Event, Input, Page, Point, Rect, Ui, Wheel, node_id};
 use accesskit::{Action, Node, NodeId, Role as Access};
 use native_router::{Key, Place, Press, Role, route};
@@ -38,10 +38,21 @@ pub(crate) struct Drawn<I> {
     /// Where it is, and how much of that shows.
     pub rect: Rect,
     pub shown: Rect,
-    /// The key that a click stands for, where it isn't the control's own click.
-    pub key: Option<Key>,
+    /// What of it this is.
+    pub part: Part,
     /// Whether it follows a drag that begins there, or on something in it.
     pub drags: bool,
+}
+
+/// What of a control is drawn somewhere.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Part {
+    /// All of it.
+    Whole,
+    /// What does as one of its keys.
+    Key(Key),
+    /// One of a choice's options.
+    Option(usize),
 }
 
 /// What the pointer does to a control that is shown with [`Ui::place_drag`], while its button is down.
@@ -65,7 +76,7 @@ pub enum Drag {
 /// What the pointer, or a finger, went down on.
 struct Pressed<I> {
     id: I,
-    key: Option<Key>,
+    part: Part,
     at: Point,
     is_finger: bool,
 }
@@ -83,6 +94,9 @@ struct Held<I> {
 const STRAY: (f32, f32) = (8.0, 4.0);
 /// How long after a press, and how near to it, another is one more of the same.
 const AGAIN: (f64, f32) = (0.3, 6.0);
+
+/// Controls, and lists.
+type Reach<I> = (Vec<I>, Vec<&'static str>);
 
 /// What outlives the frames: the focus, and what has been drawn and told.
 pub struct Toolkit<I> {
@@ -106,6 +120,11 @@ pub struct Toolkit<I> {
     /// The lists that a press or a turn of the wheel at the pointer is for, or `None` where nothing is drawn.
     pub(crate) reached: Option<Vec<&'static str>>,
     pub(crate) pointer: Option<Point>,
+    /// What is under the pointer, with the regions around it, and the lists that it's in, or `None` where nothing
+    /// is drawn. Something that is covered is nothing that a person can reach, so then both are empty.
+    pub(crate) under: Option<Reach<I>>,
+    /// The lists that are covered.
+    pub(crate) covered: Vec<&'static str>,
     pub(crate) budget: Budget,
     /// The frame's number, and how often a tool had asked for everything by the last.
     pub(crate) frame: u64,
@@ -140,6 +159,8 @@ impl<I> Default for Toolkit<I> {
             last: None,
             reached: None,
             pointer: None,
+            under: None,
+            covered: Vec::new(),
             budget: Budget::default(),
             frame: 0,
             listener: None,
@@ -229,13 +250,18 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             // It ended where we weren't told.
             self.let_go(None);
         }
-        if input.wheel != Wheel::default()
-            && let Some(at) = self.pointer
-        {
-            self.reached = self.hit(at).map(|hit| app.page().reach(&hit.id).1);
+        let page = app.page();
+        if self.held.as_ref().is_some_and(|held| page.covers(&held.id)) {
+            self.let_go(None);
         }
+        self.covered = page.covered_lists();
+        self.controls = page.plain();
+        self.under = self.reach(&page);
+        if input.wheel != Wheel::default() {
+            self.reached = self.under.as_ref().map(|(_, lists)| lists.clone());
+        }
+        drop(page);
         self.drawn.clear();
-        self.controls = app.page().plain();
         let before = self.focus.clone();
         app.show(&mut Ui::new(self, &input, backend));
         self.has_gone = false;
@@ -244,7 +270,25 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         {
             app.focus_is(focus);
         }
-        self.tell(&app.page(), &input, backend);
+        let page = app.page();
+        if self.reach(&page) != self.under {
+            // Something else has come under the pointer, and shows it in the next frame.
+            backend.wake();
+        }
+        self.tell(&page, &input, backend);
+    }
+
+    /// What the pointer reaches of what was drawn last.
+    fn reach<C: Clone>(&self, page: &Page<'_, I, C>) -> Option<Reach<I>> {
+        let hit = self.hit(self.pointer?)?;
+        if page.covers(&hit.id) {
+            return Some(Reach::default());
+        }
+        let (mut around, lists) = page.reach(&hit.id);
+        if !around.contains(&hit.id) {
+            around.push(hit.id.clone());
+        }
+        Some((around, lists))
     }
 
     fn is_in_field<C: Clone>(&self, page: &Page<'_, I, C>) -> bool {
@@ -310,18 +354,28 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 self.pointer = None;
                 None
             }
+            Event::Lost => {
+                self.let_go(None);
+                self.pressed = None;
+                None
+            }
             Event::Down { at, touch, shift } => self.press(at, (touch, shift), now, page),
             Event::Up(at) => {
                 self.pointer = Some(at);
                 self.let_go(Some(at));
                 let pressed = self.pressed.take().filter(|pressed| {
                     let hit = self.hit(at);
-                    hit.is_some_and(|hit| hit.id == pressed.id && hit.key == pressed.key)
+                    hit.is_some_and(|hit| hit.id == pressed.id && hit.part == pressed.part)
                 });
                 pressed
-                    .and_then(|Pressed { id, key, .. }| match key {
-                        Some(key) => press_at(page, &id, &Press::from(key)),
-                        None => click(page.find(&id)?),
+                    .and_then(|Pressed { id, part, .. }| match part {
+                        Part::Whole => click(page.find(&id)?),
+                        Part::Key(key) => press_at(page, &id, &Press::from(key)),
+                        Part::Option(index) => {
+                            let control = page.find(&id)?;
+                            let picked = control.role.pick(index);
+                            picked.filter(|_| control.refused.is_none()).cloned()
+                        }
                     })
                     .map(Outcome::Command)
             }
@@ -342,6 +396,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         page: &Page<'_, I, C>,
     ) -> Option<Outcome<I, C>> {
         self.pointer = Some(at);
+        // The one before ended where we weren't told.
+        self.let_go(None);
+        self.pressed = None;
         let count = match self.last {
             Some((then, before, count)) if now - then <= AGAIN.0 && away(at, before) <= AGAIN.1 => {
                 count % 3 + 1
@@ -349,11 +406,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             _ => 1,
         };
         self.last = Some((now, at, count));
-        let hit = self.hit(at).map(|hit| (hit.id.clone(), hit.key));
-        let reach = hit.as_ref().map(|(id, _)| page.reach(id));
-        let (around, lists) = reach.unzip();
+        let (around, lists) = self.reach(page).unzip();
         self.reached = lists;
-        let (id, key) = hit?;
+        let hit = self.hit(at).filter(|hit| !page.covers(&hit.id));
+        let (id, part) = hit.map(|hit| (hit.id.clone(), hit.part))?;
         let mut drawn = self.drawn.iter().rev().filter(|it| it.drags && !is_finger);
         let around = around.unwrap_or_default();
         let drags = drawn.find(|it| it.shown.contains(at) && around.contains(&it.id));
@@ -370,7 +426,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         self.pressed = is_click.then(|| Pressed {
             id: id.clone(),
-            key,
+            part,
             at,
             is_finger,
         });
@@ -398,7 +454,15 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             Action::Collapse => Some(Key::Left),
             _ => None,
         };
+        if action == Action::Click
+            && let Some(command) = page.picked(node)
+        {
+            return Some(Outcome::Command(command));
+        }
         let id = page.named(node);
+        if id.as_ref().is_some_and(|id| page.covers(id)) {
+            return None;
+        }
         match (action, id) {
             (Action::Focus, Some(id)) => Some(Outcome::Focus(id, true)),
             (Action::Click, Some(id)) => click(page.find(&id)?).map(Outcome::Command),
@@ -437,7 +501,16 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             self.told.clear();
         }
         let mut open = vec![(ROOT, Node::new(Access::Window), Vec::new())];
+        let node_of = |id: &I, control: &Control<C>, is_covered: bool| {
+            let mut node = node_of(&self.drawn, id, control);
+            if is_covered {
+                node.set_hidden();
+            }
+            node
+        };
+        let mut there = HashSet::new();
         let mut add = |id, node| {
+            there.insert(id);
             if self.told.get(&id) != Some(&node) {
                 self.told.insert(id, node.clone());
                 nodes.push((id, node));
@@ -449,15 +522,20 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 break;
             };
             match told {
-                Told::Open(id, control) => {
+                Told::Open(id, control, is_covered) => {
                     around.push(node_id(id));
-                    open.push((node_id(id), node_of(&self.drawn, id, control), Vec::new()));
+                    open.push((node_id(id), node_of(id, control, is_covered), Vec::new()));
                 }
-                Told::One(id, control) => {
+                Told::One(id, control, is_covered) => {
                     around.push(node_id(id));
+                    let mut node = node_of(id, control, is_covered);
+                    for (option, told) in options(&self.drawn, id, control) {
+                        node.push_child(option);
+                        add(option, told);
+                    }
                     // The backend tells of a field itself, with the text in it.
                     if !fields.contains(&node_id(id)) {
-                        add(node_id(id), node_of(&self.drawn, id, control));
+                        add(node_id(id), node);
                     }
                 }
                 Told::List(list, many) => {
@@ -486,6 +564,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             node.set_children(children);
             add(id, node);
         }
+        // What is gone is told anew if it comes back, since a tool has forgotten it.
+        self.told.retain(|id, _| there.contains(id));
         let focus = focus.or(self.focus.as_ref().map(node_id)).unwrap_or(ROOT);
         backend.tell(nodes, focus);
     }
@@ -562,9 +642,36 @@ fn click<C: Clone>(control: Control<C>) -> Option<C> {
     control.role.click().filter(|_| is_usable).cloned()
 }
 
+/// The options of a choice, as an accessibility tool reads them.
+fn options<I: PartialEq + Hash, C>(
+    drawn: &[Drawn<I>],
+    id: &I,
+    control: &Control<C>,
+) -> Vec<(NodeId, Node)> {
+    let Role::Choice { chosen, options } = &control.role else {
+        return Vec::new();
+    };
+    let options = options.iter().enumerate().map(|(index, (name, _))| {
+        let mut node = Node::new(Access::RadioButton);
+        node.set_label(name.as_str());
+        node.set_toggled((*chosen == Some(index)).into());
+        if control.refused.is_some() {
+            node.set_disabled();
+        } else {
+            node.add_action(Action::Click);
+        }
+        let mut drawn = drawn.iter();
+        if let Some(own) = drawn.find(|it| it.id == *id && it.part == Part::Option(index)) {
+            node.set_bounds(own.rect.into());
+        }
+        (option_id(id, index), node)
+    });
+    options.collect()
+}
+
 fn node_of<I: PartialEq, C>(drawn: &[Drawn<I>], id: &I, control: &Control<C>) -> Node {
     let mut node = control.node();
-    let mut own = drawn.iter().filter(|it| it.key.is_none());
+    let mut own = drawn.iter().filter(|it| it.part == Part::Whole);
     if let Some(own) = own.find(|it| it.id == *id) {
         node.set_bounds(own.rect.into());
     }

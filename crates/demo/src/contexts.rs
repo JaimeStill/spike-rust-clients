@@ -1,13 +1,13 @@
 //! The tree of contexts: what `mikoshi-state` has of it, as the toolkit's controls, and made-up answers for
 //! what it asks the service.
 
-use crate::app::{Command, Id};
-use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, Path};
+use crate::session::{self, Talk};
+use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, NewContext, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
-use mikoshi_state::command::{Command as Asked, Refusal};
-use mikoshi_state::request::{Answer, Request};
+use mikoshi_state::command::{Change, Command as Asked, Refusal};
+use mikoshi_state::request::{Answer, Outcome, Request, Trouble};
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{Rest, RowKey, Shows, Tree, TreeId};
 use native_components::{Rows, Tone, Words};
@@ -16,7 +16,7 @@ use native_sdk::page::{At, Page};
 use native_toolkit::router::Role;
 use native_toolkit::{Branch, Control, Many, node_id};
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 /// How many children the service sends at once.
 const PAGE: usize = 50;
@@ -73,18 +73,30 @@ const SOME: [(u64, u64, &str); 17] = [
 const LONG: u64 = 2;
 const SLOW: u64 = 4;
 const FAILS: u64 = 5;
+/// The number of the first one that is made here.
+const MADE: u64 = 900_000;
 
 /// A made-up service.
 pub struct Service {
     stock: Stock,
+    talk: Talk,
     has_failed: Cell<bool>,
+    /// The contexts that were made since.
+    made: RefCell<Vec<Context>>,
 }
 
 impl Service {
     pub fn new(stock: Stock) -> Self {
+        Self::talking(stock, Talk::default())
+    }
+
+    /// One with a session too.
+    pub fn talking(stock: Stock, talk: Talk) -> Self {
         Self {
             stock,
+            talk,
             has_failed: Cell::new(false),
+            made: RefCell::default(),
         }
     }
 
@@ -108,11 +120,50 @@ impl Service {
                 let path = Path::try_from(contexts.collect::<Vec<_>>());
                 Some(Answer::Path(Ok(path.ok()?)))
             }
+            Request::Session(..) => Some(Answer::Session(Box::new(session::read(self.talk)?))),
+            Request::Change(Change::CreateContext(new), _) => {
+                Some(Answer::Change(self.make(new)?.map_err(Trouble::Failed)))
+            }
             _ => None,
         }
     }
 
+    /// Makes a context, where there is none with its name yet.
+    fn make(&self, new: &NewContext) -> Option<Result<Outcome, Error>> {
+        let here = self.children(number(new.parent), 0)?.ok()?.items;
+        let mut here = here.iter().flatten();
+        if here.any(|context| context.name() == &new.name) {
+            return Some(Err(session::refused(
+                409,
+                &format!("a context named {:?} is already there", new.name.as_str()),
+            )));
+        }
+        let mut made = self.made.borrow_mut();
+        let contents = match &new.filter {
+            Some(filter) => Contents::Query(Some(filter.clone())),
+            None => Contents::Explicit,
+        };
+        let context = Context::new(ContextParts {
+            id: name_of(MADE + made.len() as u64)?,
+            parent: Some(new.parent),
+            name: new.name.clone(),
+            contents,
+            created: "2026-12-20T09:00:00Z".parse().ok()?,
+        });
+        made.push(context.ok()?.clone());
+        made.last().cloned().map(Outcome::Created).map(Ok)
+    }
+
+    fn made(&self, id: u64) -> Option<Context> {
+        let made = self.made.borrow();
+        made.get(usize::try_from(id.checked_sub(MADE)?).ok()?)
+            .cloned()
+    }
+
     fn above(&self, id: u64) -> Option<u64> {
+        if let Some(made) = self.made(id) {
+            return made.parent().map(number);
+        }
         match (self.stock, id) {
             (_, 0) => None,
             (Stock::Many(_), _) => Some(0),
@@ -134,6 +185,9 @@ impl Service {
     }
 
     fn context(&self, id: u64) -> Option<Context> {
+        if let Some(made) = self.made(id) {
+            return Some(made);
+        }
         let name = self.name(id);
         let contents = if name.ends_with('?') {
             Contents::Query(None)
@@ -152,7 +206,7 @@ impl Service {
 
     fn children(&self, parent: u64, after: usize) -> Option<Children> {
         let is_first = !self.has_failed.get();
-        let (ids, size): (Vec<u64>, usize) = match (self.stock, parent) {
+        let (mut ids, size): (Vec<u64>, usize) = match (self.stock, parent) {
             (Stock::Silent, _) | (_, SLOW) => return None,
             (Stock::Broken, 0) | (Stock::Some, FAILS) if is_first => {
                 self.has_failed.set(true);
@@ -167,6 +221,16 @@ impl Service {
                 (own.map(|(id, ..)| *id).collect(), PAGE)
             }
         };
+        let made = self
+            .made
+            .borrow()
+            .iter()
+            .map(|it| (number(it.id()), it.parent()))
+            .collect::<Vec<_>>();
+        let made = made
+            .into_iter()
+            .filter(|(_, above)| above.map(number) == Some(parent));
+        ids.extend(made.map(|(id, _)| id));
         let end = (after + size).min(ids.len());
         let here = ids.get(after..end).unwrap_or_default();
         let items: Vec<_> = here
@@ -198,23 +262,35 @@ fn number(id: ContextId) -> u64 {
 
 /// The side pane's tree as controls.
 #[derive(Clone, Copy)]
-pub struct Contexts<'a> {
+pub struct Contexts<'a, I, C> {
     state: &'a State,
     tree: &'a Tree,
+    /// What a row is called on the screen, and which row a name is.
+    name: fn(RowKey) -> I,
+    key: fn(&I) -> Option<RowKey>,
+    wrap: fn(Asked) -> C,
 }
 
 const SIDE: TreeId = TreeId::Side;
 
-impl<'a> Contexts<'a> {
-    pub fn new(state: &'a State) -> Option<Self> {
+/// What a row is called on the screen, and which row a name is.
+type Names<I> = (fn(RowKey) -> I, fn(&I) -> Option<RowKey>);
+
+impl<'a, I, C> Contexts<'a, I, C> {
+    pub fn new(state: &'a State, (name, key): Names<I>, wrap: fn(Asked) -> C) -> Option<Self> {
         let tree = state.tree(SIDE)?;
-        Some(Self { state, tree })
+        Some(Self {
+            state,
+            tree,
+            name,
+            key,
+            wrap,
+        })
     }
 }
 
 /// One of the state's controls as the toolkit has it. What can't be used now says why.
-fn control(control: mikoshi_state::focus::Control) -> Control<Command> {
-    let wrap = Command::Mikoshi;
+fn control<C>(control: mikoshi_state::focus::Control, wrap: fn(Asked) -> C) -> Control<C> {
     let keep = |keys: Vec<(_, Result<Asked, Refusal>)>| {
         let keys = keys.into_iter();
         let keys = keys.filter_map(|(key, offer)| Some((key, wrap(offer.ok()?))));
@@ -243,31 +319,28 @@ fn control(control: mikoshi_state::focus::Control) -> Control<Command> {
     }
 }
 
-impl Many<Id, Command> for Contexts<'_> {
+impl<I, C> Many<I, C> for Contexts<'_, I, C> {
     fn count(&self) -> usize {
         self.tree.count()
     }
 
-    fn id(&self, index: usize) -> Id {
+    fn id(&self, index: usize) -> I {
         let row = self.tree.row(index);
-        row.map_or(Id::Contexts, |row| Id::Row(row.key))
+        (self.name)(row.map_or(self.tree.current(), |row| row.key))
     }
 
-    fn index(&self, id: &Id) -> Option<usize> {
-        match id {
-            Id::Row(key) => self.tree.index(*key),
-            _ => None,
-        }
+    fn index(&self, id: &I) -> Option<usize> {
+        self.tree.index((self.key)(id)?)
     }
 
-    fn control(&self, index: usize) -> Control<Command> {
+    fn control(&self, index: usize) -> Control<C> {
         let mut rows = self.state.row_controls(SIDE, index..index + 1);
         let Some((_, own)) = rows.pop() else {
             return Control::inert("", native_toolkit::accesskit::Role::Unknown);
         };
         Control {
             branch: Some(self.branch(index)),
-            ..control(own)
+            ..control(own, self.wrap)
         }
     }
 
@@ -281,7 +354,7 @@ impl Many<Id, Command> for Contexts<'_> {
     }
 }
 
-impl Rows<Id, Command> for Contexts<'_> {
+impl<I, C> Rows<I, C> for Contexts<'_, I, C> {
     fn words(&self, index: usize) -> Words<'_> {
         let quiet = |name: &'static str, tone| Words {
             name: name.into(),

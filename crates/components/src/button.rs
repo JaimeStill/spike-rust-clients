@@ -11,6 +11,8 @@ pub enum Kind {
     Primary,
     /// Any other.
     Plain,
+    /// One that goes somewhere, as a link in a text does.
+    Link,
 }
 
 /// How wide and high a control is as a button.
@@ -54,7 +56,8 @@ pub fn button<I: Clone + PartialEq + Hash>(
     let (fill, edge, ink) = match kind {
         _ if !is_usable => (colors.raised, colors.line, colors.muted),
         Kind::Primary => (colors.accent, colors.accent, colors.on_accent),
-        Kind::Plain if ui.pointer_in(rect).is_some() => (colors.hover, colors.border, colors.text),
+        Kind::Link => (colors.background, colors.background, colors.link),
+        Kind::Plain if ui.pointer_on(id).is_some() => (colors.hover, colors.border, colors.text),
         Kind::Plain => (colors.background, colors.border, colors.text),
     };
     ui.backend.fill(rect, 5.0, fill);

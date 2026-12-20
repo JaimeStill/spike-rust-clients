@@ -142,7 +142,7 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
         let back = rect.inset(4.0, 1.0);
         if branch.is_chosen {
             ui.backend.fill(back, 5.0, colors.hover);
-        } else if ui.pointer_in(rect).is_some() {
+        } else if ui.pointer_on(&id).is_some() {
             ui.backend.fill(back, 5.0, colors.raised);
         }
         let left = rect.left + self.indent(&branch);

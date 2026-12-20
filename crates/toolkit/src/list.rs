@@ -358,7 +358,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         self.moved = true;
     }
 
-    /// Spends a little time on measuring what is out of view. Returns whether some is left to measure.
+    /// Spends a little time on measuring what is out of view. Returns whether some is left to measure, or
+    /// something has moved since it was painted, so that another frame has to come.
     pub fn measure(
         &mut self,
         (budget, backend): (&mut Budget, &mut dyn Backend),
@@ -370,6 +371,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         // From the view outwards, since the next to be seen is near.
         let (mut above, mut below) = (self.shown.start, self.shown.start);
         let mut is_below = false;
+        let had_moved = std::mem::take(&mut self.moved);
         self.unmeasured = budget.work(|| {
             let behind = |row: &usize| self.rows[*row].measured != self.measure;
             is_below = !is_below;
@@ -388,7 +390,9 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             }
             above > 0 || below < self.rows.len()
         });
-        self.unmeasured
+        let has_moved = std::mem::replace(&mut self.moved, had_moved);
+        self.moved |= has_moved;
+        self.unmeasured || has_moved
     }
 
     /// Moves the view to an offset from the top of everything.
@@ -489,6 +493,10 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     /// with the focus, or by commands.
     pub fn scroll<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) {
         let (view, track) = Self::divide(rect);
+        if ui.is_covered(self.name) {
+            (self.held, self.finger, self.glide) = (None, None, 0.0);
+            return;
+        }
         self.turn(ui, rect);
         for event in &ui.input.events {
             match *event {
@@ -511,7 +519,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                         self.scroll_by(f64::from(from.y - at.y));
                     }
                 }
-                Event::Up(_) | Event::Left => (self.held, self.finger) = (None, None),
+                Event::Up(_) | Event::Left | Event::Lost => (self.held, self.finger) = (None, None),
                 _ => {}
             }
         }
@@ -569,7 +577,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         let Some((look, _)) = self.look.filter(|_| self.length() > 0.0) else {
             return;
         };
-        let is_hot = self.held.is_some() || ui.pointer_in(track).is_some();
+        let is_hot =
+            self.held.is_some() || ui.pointer_in(track).is_some() && ui.points_at(self.name);
         let color = if is_hot { look.bar.1 } else { look.bar.0 };
         ui.backend.fill(self.handle(track).0, 4.0, color);
     }

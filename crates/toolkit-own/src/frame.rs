@@ -4,7 +4,7 @@ use crate::field::Kept;
 use crate::text::{Fonts, Text, is_code};
 use native_toolkit::accesskit::{Node, NodeId};
 use native_toolkit::contract::{Ink, Letters, Out};
-use native_toolkit::{Backend, Color, Drag, Event, Field, Job, Laid, Point, Rect, Shape};
+use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Point, Rect, Shape};
 use parley::{Layout, PositionedLayoutItem};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -116,13 +116,8 @@ impl Backend for Frame<'_> {
         }
     }
 
-    fn edit(
-        &mut self,
-        node: NodeId,
-        mut field: Field<'_>,
-        typed: Option<&[Event]>,
-        drags: &[Drag],
-    ) -> bool {
+    fn edit(&mut self, node: NodeId, mut field: Field<'_>, doing: Doing<'_>) -> bool {
+        let Doing { typed, drags, .. } = doing;
         let kit = &mut *self.kit;
         let kept = kit.fields.remove(&node);
         let mut kept = kept.unwrap_or_else(|| Kept::new(&mut kit.fonts, &field));

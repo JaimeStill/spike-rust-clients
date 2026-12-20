@@ -218,7 +218,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         page.close();
         // What is selected can be copied from anywhere.
         let copy = press(Key::Char('c'), control, false);
-        page.keys.push((copy, wrap(Command::Copy)));
+        page.hear(copy, wrap(Command::Copy));
         if let Some(first) = self.first_link() {
             page.detour(self.names.whole.clone(), first);
         }
@@ -449,7 +449,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         }
         let held = self.pointer.held_at();
         let is_dragging = held.is_some() && range.is_some();
-        let pointer = ui.pointer_in(view.rect).or(held);
+        let pointer = ui.pointer_on(&self.names.whole).or(held);
         let mut shape = Shape::Text;
         for link in self.links_shown() {
             let id = self.name_of(&self.links[link]);

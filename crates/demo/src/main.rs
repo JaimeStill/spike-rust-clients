@@ -32,29 +32,34 @@ macro_rules! on_each_backend {
 
 mod app;
 mod bench;
+mod client;
 mod contexts;
 #[cfg(test)]
 mod contract;
-mod flow;
+#[cfg(test)]
+mod overlay;
 #[cfg(test)]
 mod parity;
+mod session;
 
 use app::{App, Options, Screen};
 use bench::Measure;
+use client::Open;
 use contexts::Stock;
+use native_components::Theme;
+use session::Talk;
 use std::env;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let outcome = options().and_then(|options| {
-        let window = native_egui::Options {
-            title: "Mikoshi",
-            size: (1280.0, 720.0),
-            is_still: options.still,
-        };
-        native_egui::open(window, |adapter| App::new(options, adapter))
-            .map_err(|fault| fault.to_string())
-    });
+    let outcome = match client() {
+        Ok(Some((options, window))) => {
+            native_egui::open(window, move |_| client::Client::new(options))
+                .map_err(|fault| fault.to_string())
+        }
+        Ok(None) => show(),
+        Err(fault) => Err(fault),
+    };
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(fault) => {
@@ -62,6 +67,48 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The whole screen, where that is asked for: `client`, and what is open over it, or how its conversation is.
+fn client() -> Result<Option<(client::Options, native_egui::Options<'static>)>, String> {
+    let Ok(screen) = env::var("LOOK_SCREEN") else {
+        return Ok(None);
+    };
+    let Some(which) = screen.strip_prefix("client") else {
+        return Ok(None);
+    };
+    let mut options = client::Options {
+        theme: Theme::new(is_dark()?),
+        ..client::Options::default()
+    };
+    match which {
+        "" => {}
+        "-drawer" => (options.open, options.is_wide) = (Open::Drawer, false),
+        "-dialog" => options.open = Open::Dialog,
+        "-query" => options.open = Open::Query,
+        "-notices" => options.open = Open::Notices,
+        "-long" => options.talk = Talk::Long,
+        "-empty" => (options.stock, options.talk) = (Stock::Empty, Talk::Empty),
+        "-loading" => (options.stock, options.talk) = (Stock::Silent, Talk::Silent),
+        "-failed" => (options.stock, options.talk) = (Stock::Broken, Talk::Broken),
+        _ => return Err(format!("no screen '{screen}'")),
+    }
+    Ok(Some((options, window(true))))
+}
+
+fn window(is_still: bool) -> native_egui::Options<'static> {
+    native_egui::Options {
+        title: "Mikoshi",
+        size: (1280.0, 720.0),
+        is_still,
+    }
+}
+
+fn show() -> Result<(), String> {
+    let options = options()?;
+    let window = window(options.still);
+    native_egui::open(window, |adapter| App::new(options, adapter))
+        .map_err(|fault| fault.to_string())
 }
 
 fn options() -> Result<Options, String> {
@@ -86,11 +133,7 @@ fn options() -> Result<Options, String> {
             Some("error") => Screen::Error,
             Some(name) => return Err(format!("no screen '{name}'")),
         },
-        dark: match env::var("LOOK_THEME").as_deref() {
-            Ok("light") | Err(_) => false,
-            Ok("dark") => true,
-            Ok(name) => return Err(format!("no theme '{name}'")),
-        },
+        dark: is_dark()?,
         copies: number("BENCH_COPIES")?.unwrap_or(0),
         split: env::var("BENCH_SPLIT").as_deref() == Ok("1"),
         distinct: env::var("BENCH_DISTINCT").as_deref() == Ok("1"),
@@ -104,6 +147,14 @@ fn options() -> Result<Options, String> {
             Err(_) => None,
         },
     })
+}
+
+fn is_dark() -> Result<bool, String> {
+    match env::var("LOOK_THEME").as_deref() {
+        Ok("light") | Err(_) => Ok(false),
+        Ok("dark") => Ok(true),
+        Ok(name) => Err(format!("no theme '{name}'")),
+    }
 }
 
 fn number(name: &str) -> Result<Option<usize>, String> {

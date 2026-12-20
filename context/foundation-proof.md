@@ -1,6 +1,6 @@
-# The foundation's proof: checks 1 and 2
+# The foundation's proof: checks 1 to 4
 
-Evidence for the first two checks of [0002](decisions/0002-foundation.md). Checks 3 to 6 aren't started.
+Evidence for the checks of [0002](decisions/0002-foundation.md). Checks 5 and 6 aren't started.
 
 | | Result |
 |---|---|
@@ -8,6 +8,7 @@ Evidence for the first two checks of [0002](decisions/0002-foundation.md). Check
 | 2. At most 4 ms, with no accessibility tool listening | Passes: the worst of 13,786 frames took 3.64 ms |
 | 2. At most 4 ms, with a tool listening | **Fails**, narrowly: the worst took 5.62 ms |
 | 2. Every block in the tree, and every link reached by Tab | Passes, in both shapes |
+| 3. A whole screen: Tab's order, and a press and a click send the same command, once | Passes, on both backends ([how](toolkit-trial.md#check-3-a-whole-screen)) |
 
 **A trigger of 0002 is met all the same:** it reopens the choice at more than five workarounds for faults in
 egui, and the builder counted eight

@@ -1,6 +1,6 @@
 //! What a backend promises of its own, kept with a form of a field and a button.
 
-use super::{Driver, Ink, Watched, fields_take_text, settle};
+use super::{Driver, Ink, Open, Watched, fields_take_text, settle};
 use crate::{App, Backend, Color, Control, Field, Job, Page, Point, Rect, Shape, Style, Ui};
 use native_router::{Key, Modifiers, Role};
 use std::time::{Duration, Instant};
@@ -82,7 +82,9 @@ impl App for Form {
 ///
 /// At the first rule that is broken.
 pub fn keep_backend<D: Driver<Form>>() {
-    fields_take_text::<D, _>(&|_| Form::default());
+    let app = |_| Form::default();
+    let width = 400.0;
+    fields_take_text::<D, _>(&Open { app: &app, width });
     text_comes_in_order::<D>();
     the_same_text_is_laid_out_once::<D>();
     keys_work_in_a_field::<D>();

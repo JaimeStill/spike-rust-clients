@@ -237,6 +237,10 @@ impl<A: App + 'static> Driver<A> for Contract<A> {
         });
     }
 
+    fn lose(&mut self) {
+        self.event(Event::WindowFocused(false));
+    }
+
     fn finger(&mut self, at: Point, is_down: bool) {
         self.event(Event::Touch {
             device_id: TouchDeviceId(0),

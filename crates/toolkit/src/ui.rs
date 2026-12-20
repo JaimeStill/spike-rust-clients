@@ -1,7 +1,9 @@
 //! What a component is shown with.
 
-use crate::toolkit::{Drag, Drawn, Toolkit};
-use crate::{Backend, Budget, Control, Field, Input, Job, Laid, Point, Rect, Style, node_id};
+use crate::toolkit::{Drag, Drawn, Part, Toolkit};
+use crate::{
+    Backend, Budget, Control, Doing, Field, Input, Job, Laid, Point, Rect, Style, node_id,
+};
 use accesskit::{Action, Node, NodeId};
 use native_router::Key;
 use std::hash::Hash;
@@ -38,15 +40,16 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         Rect::sized(Point::ZERO, width, height)
     }
 
-    /// Says where a control is drawn, so that a click there is a click on it.
+    /// Says where a control is drawn, so that a click there is a click on it. Something with no command takes the
+    /// click all the same, and does nothing: the ground of a dialog is such a one.
     pub fn place(&mut self, id: &I, rect: Rect) {
-        self.draw(id, rect, None, false);
+        self.draw(id, rect, Part::Whole, false);
     }
 
     /// Says where a control is drawn that follows a drag, such as text to select. [`Self::drags`] says what it
     /// does. A drag may begin on a control inside it, and then isn't a click on that.
     pub fn place_drag(&mut self, id: &I, rect: Rect) {
-        self.draw(id, rect, None, true);
+        self.draw(id, rect, Part::Whole, true);
     }
 
     /// What was dragged on a control since the last frame, in order. A finger scrolls instead.
@@ -57,23 +60,38 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
             .collect()
     }
 
-    /// Whether a press or a turn of the wheel at the pointer is for a list, and not for what covers it.
+    /// Whether a press or a turn of the wheel at the pointer is for a list, and not for what lies over it.
     pub(crate) fn reaches(&self, list: &str) -> bool {
         let reached = self.toolkit.reached.as_ref();
         reached.is_none_or(|lists| lists.contains(&list))
     }
 
-    /// Says where a part of a control is drawn that does what one of its keys does.
-    pub fn place_key(&mut self, id: &I, rect: Rect, key: Key) {
-        self.draw(id, rect, Some(key), false);
+    /// The same for the pointer that only hovers.
+    pub(crate) fn points_at(&self, list: &str) -> bool {
+        let under = self.toolkit.under.as_ref();
+        !self.is_covered(list) && under.is_none_or(|(_, lists)| lists.contains(&list))
     }
 
-    fn draw(&mut self, id: &I, rect: Rect, key: Option<Key>, drags: bool) {
+    pub(crate) fn is_covered(&self, list: &str) -> bool {
+        self.toolkit.covered.contains(&list)
+    }
+
+    /// Says where a part of a control is drawn that does what one of its keys does.
+    pub fn place_key(&mut self, id: &I, rect: Rect, key: Key) {
+        self.draw(id, rect, Part::Key(key), false);
+    }
+
+    /// Says where one of a choice's options is drawn, by its place among them.
+    pub fn place_option(&mut self, id: &I, index: usize, rect: Rect) {
+        self.draw(id, rect, Part::Option(index), false);
+    }
+
+    fn draw(&mut self, id: &I, rect: Rect, part: Part, drags: bool) {
         self.toolkit.drawn.push(Drawn {
             id: id.clone(),
             rect,
             shown: rect.cut(&self.clip),
-            key,
+            part,
             drags,
         });
     }
@@ -105,8 +123,15 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.toolkit.has_gone
     }
 
-    /// Where the pointer is, if it's in a box that isn't covered.
-    pub fn pointer_in(&self, rect: Rect) -> Option<Point> {
+    /// Where the pointer is, if a control is under it, or a region around that. What lies over it, or covers it,
+    /// keeps the pointer from it.
+    pub fn pointer_on(&self, id: &I) -> Option<Point> {
+        let (around, _) = self.toolkit.under.as_ref()?;
+        self.toolkit.pointer.filter(|_| around.contains(id))
+    }
+
+    /// Where the pointer is, if it's in a box, whatever lies over that.
+    pub(crate) fn pointer_in(&self, rect: Rect) -> Option<Point> {
         let shown = rect.cut(&self.clip);
         self.toolkit.pointer.filter(|at| shown.contains(*at))
     }
@@ -135,7 +160,13 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.toolkit.fields.insert(node);
         let typed = self.input.events.get(self.toolkit.own..);
         let typed = typed.filter(|_| self.focus() == Some(id));
-        self.backend.edit(node, field, typed, &drags)
+        let at = self.pointer_in(field.rect);
+        let doing = Doing {
+            typed,
+            drags: &drags,
+            is_under: at.is_some() && self.pointer_on(id).is_none(),
+        };
+        self.backend.edit(node, field, doing)
     }
 
     /// The node that an accessibility tool asks to have in view.

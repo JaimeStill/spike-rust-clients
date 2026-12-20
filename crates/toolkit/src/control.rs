@@ -4,6 +4,7 @@
 use accesskit::{Action, Node, NodeId, Role as Access};
 use native_router::{Press, Role, Shortcut};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
 
 /// A control as it is now.
 #[derive(Clone, Debug, PartialEq)]
@@ -94,6 +95,9 @@ impl<C> Control<C> {
         if let Role::Check { checked, .. } = self.role {
             node.set_toggled(checked.into());
         }
+        if role == Access::Dialog {
+            node.set_modal();
+        }
         if self.stop {
             node.add_action(Action::Focus);
         }
@@ -152,6 +156,9 @@ pub trait Many<I, C> {
     fn stop(&self) -> Option<usize>;
 }
 
+/// Why what is added can't be reached now, where something covers it.
+type Cover = Option<Rc<str>>;
+
 enum Item<'a, I, C> {
     /// Begins a region: a control that others are in, with the keys heard in all of it.
     Open(I, Control<C>, Vec<(Press, C)>),
@@ -159,15 +166,18 @@ enum Item<'a, I, C> {
     One(I, Control<C>),
     /// The controls in a list, by the list's name.
     Many(&'static str, Box<dyn Many<I, C> + 'a>),
+    /// The region is shown in the list that has this name.
+    Scrolls(&'static str),
 }
 
 /// Everything a window has for a person to use, in order.
 pub struct Page<'a, I, C> {
-    items: Vec<Item<'a, I, C>>,
+    items: Vec<(Cover, Item<'a, I, C>)>,
+    cover: Cover,
     /// Where Tab goes from a control, where that isn't the next one.
     pub(crate) detours: Vec<(I, I)>,
     /// Keys heard wherever the focus is, but where they are letters.
-    pub keys: Vec<(Press, C)>,
+    keys: Vec<(Press, C)>,
     /// Letters that mean a command.
     pub shortcuts: Vec<Shortcut<C>>,
     /// What Escape does.
@@ -178,6 +188,7 @@ impl<I, C> Default for Page<'_, I, C> {
     fn default() -> Self {
         Self {
             items: Vec::new(),
+            cover: None,
             detours: Vec::new(),
             keys: Vec::new(),
             shortcuts: Vec::new(),
@@ -186,34 +197,58 @@ impl<I, C> Default for Page<'_, I, C> {
     }
 }
 
-/// What stands where in the accessibility tree.
+/// What stands where in the accessibility tree, and whether it's covered.
 pub(crate) enum Told<'p, I, C> {
-    Open(&'p I, &'p Control<C>),
+    Open(&'p I, &'p Control<C>, bool),
     Close,
-    One(&'p I, &'p Control<C>),
+    One(&'p I, &'p Control<C>, bool),
     List(&'static str, &'p (dyn Many<I, C> + 'p)),
 }
 
 impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
+    /// Says that something covers all that is added from here on, and why it can't be used then, or with `None`
+    /// that nothing does. A list is covered with a region around it. What is covered is drawn as before. Tab passes it by, no press, click, key, or wheel
+    /// reaches it, and it's hidden from accessibility tools.
+    pub fn cover(&mut self, reason: Option<String>) {
+        self.cover = reason.map(Rc::from);
+    }
+
+    fn push(&mut self, item: Item<'a, I, C>) {
+        self.items.push((self.cover.clone(), item));
+    }
+
+    /// Adds a key that is heard wherever the focus is, but where it's a letter.
+    pub fn hear(&mut self, press: Press, command: C) {
+        if self.cover.is_none() {
+            self.keys.push((press, command));
+        }
+    }
+
+    /// Says that the list with this name shows the open region, so that the wheel over a control in it is that
+    /// list's. It isn't needed for a list whose rows are controls.
+    pub fn scrolls(&mut self, list: &'static str) {
+        self.push(Item::Scrolls(list));
+    }
+
     /// Adds a control.
     pub fn add(&mut self, id: I, control: Control<C>) {
-        self.items.push(Item::One(id, control));
+        self.push(Item::One(id, control));
     }
 
     /// Begins a region, which is a control itself. Each of `keys` is heard while the focus is in it, after
     /// the control that has it.
     pub fn open(&mut self, id: I, control: Control<C>, keys: Vec<(Press, C)>) {
-        self.items.push(Item::Open(id, control, keys));
+        self.push(Item::Open(id, control, keys));
     }
 
     /// Ends the region that began last.
     pub fn close(&mut self) {
-        self.items.push(Item::Close);
+        self.push(Item::Close);
     }
 
     /// Adds the controls of the list that has this name, which shows them.
     pub fn add_many(&mut self, list: &'static str, many: impl Many<I, C> + 'a) {
-        self.items.push(Item::Many(list, Box::new(many)));
+        self.push(Item::Many(list, Box::new(many)));
     }
 
     /// Takes Tab from one control to another that isn't the next.
@@ -222,18 +257,22 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     }
 
     pub(crate) fn told(&self) -> impl Iterator<Item = Told<'_, I, C>> {
-        self.items.iter().map(|item| match item {
-            Item::Open(id, control, _) => Told::Open(id, control),
-            Item::Close => Told::Close,
-            Item::One(id, control) => Told::One(id, control),
-            Item::Many(list, many) => Told::List(list, &**many),
+        self.items.iter().filter_map(|(cover, item)| {
+            let is_covered = cover.is_some();
+            Some(match item {
+                Item::Open(id, control, _) => Told::Open(id, control, is_covered),
+                Item::Close => Told::Close,
+                Item::One(id, control) => Told::One(id, control, is_covered),
+                Item::Many(list, many) => Told::List(list, &**many),
+                Item::Scrolls(_) => return None,
+            })
         })
     }
 
     /// Every key that is heard around controls.
     #[cfg(feature = "contract")]
     pub(crate) fn around(&self) -> impl Iterator<Item = &Press> {
-        let regions = self.items.iter().filter_map(|item| match item {
+        let regions = self.items.iter().filter_map(|(_, item)| match item {
             Item::Open(_, _, keys) => Some(keys),
             _ => None,
         });
@@ -241,56 +280,101 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         all.map(|(known, _)| known)
     }
 
-    fn singles(&self) -> impl Iterator<Item = (&I, &Control<C>)> {
-        self.items.iter().filter_map(|item| match item {
-            Item::Open(id, control, _) | Item::One(id, control) => Some((id, control)),
+    fn singles(&self) -> impl Iterator<Item = (&I, &Control<C>, &Cover)> {
+        self.items.iter().filter_map(|(cover, item)| match item {
+            Item::Open(id, control, _) | Item::One(id, control) => Some((id, control, cover)),
             _ => None,
         })
     }
 
-    /// The controls that aren't in a list, without their commands.
+    /// The controls that aren't in a list, without their commands, as they are but for what covers them.
     pub(crate) fn plain(&self) -> Vec<(I, Control<()>)> {
         let all = self.singles();
-        all.map(|(id, control)| (id.clone(), control.plain()))
+        all.map(|(id, control, _)| (id.clone(), control.plain()))
             .collect()
     }
 
-    fn lists(&self) -> impl Iterator<Item = &dyn Many<I, C>> {
-        self.items.iter().filter_map(|item| match item {
-            Item::Many(_, many) => Some(&**many),
+    fn lists(&self) -> impl Iterator<Item = (&dyn Many<I, C>, &Cover)> {
+        self.items.iter().filter_map(|(cover, item)| match item {
+            Item::Many(_, many) => Some((&**many, cover)),
             _ => None,
         })
     }
 
-    /// The control with this name, if there is one now.
+    /// The lists that are covered, and can't scroll.
+    pub(crate) fn covered_lists(&self) -> Vec<&'static str> {
+        let covered = self.items.iter().filter(|(cover, _)| cover.is_some());
+        let lists = covered.filter_map(|(_, item)| match item {
+            Item::Many(list, _) | Item::Scrolls(list) => Some(*list),
+            _ => None,
+        });
+        lists.collect()
+    }
+
+    /// The control with this name, if there is one now. One that is covered is refused, and Tab doesn't stop there.
     pub fn find(&self, id: &I) -> Option<Control<C>> {
-        let single = self.singles().find(|(own, _)| *own == id);
-        single.map(|(_, control)| control.clone()).or_else(|| {
+        let single = self.singles().find(|(own, ..)| *own == id);
+        let single = single.map(|(_, control, cover)| (control.clone(), cover));
+        let (control, cover) = single.or_else(|| {
             self.lists()
-                .find_map(|many| Some(many.control(many.index(id)?)))
+                .find_map(|(many, cover)| Some((many.control(many.index(id)?), cover)))
+        })?;
+        Some(match cover {
+            Some(reason) => Control {
+                refused: Some(reason.to_string()),
+                stop: false,
+                ..control
+            },
+            None => control,
         })
+    }
+
+    /// Whether something covers a control.
+    pub(crate) fn covers(&self, id: &I) -> bool {
+        let is_it = |item: &Item<'_, I, C>| match item {
+            Item::Open(own, ..) | Item::One(own, _) => own == id,
+            Item::Many(_, many) => many.index(id).is_some(),
+            _ => false,
+        };
+        let found = self.items.iter().find(|(_, item)| is_it(item));
+        found.is_some_and(|(cover, _)| cover.is_some())
     }
 
     /// The control an accessibility tool names.
     pub(crate) fn named(&self, node: NodeId) -> Option<I> {
-        let single = self.singles().find(|(id, _)| node_id(*id) == node);
-        single.map(|(id, _)| id.clone()).or_else(|| {
-            self.lists().find_map(|many| {
+        let single = self.singles().find(|(id, ..)| node_id(*id) == node);
+        single.map(|(id, ..)| id.clone()).or_else(|| {
+            self.lists().find_map(|(many, _)| {
                 let mut ids = (0..many.count()).map(|index| many.id(index));
                 ids.find(|id| node_id(id) == node)
             })
         })
     }
 
-    /// How many stops there are for Tab.
-    pub fn stops(&self) -> usize {
-        self.items.iter().map(|item| self.stops_in(item)).sum()
+    /// The command that an accessibility tool means by a click on one of a choice's options.
+    pub(crate) fn picked(&self, node: NodeId) -> Option<C> {
+        self.singles().find_map(|(id, control, cover)| {
+            let Role::Choice { options, .. } = &control.role else {
+                return None;
+            };
+            let is_usable = cover.is_none() && control.refused.is_none();
+            let index = (0..options.len()).find(|index| option_id(id, *index) == node)?;
+            control.role.pick(index).filter(|_| is_usable).cloned()
+        })
     }
 
-    fn stops_in(&self, item: &Item<'_, I, C>) -> usize {
+    /// How many stops there are for Tab.
+    pub fn stops(&self) -> usize {
+        self.items.iter().map(|it| self.stops_in(it)).sum()
+    }
+
+    fn stops_in(&self, (cover, item): &(Cover, Item<'_, I, C>)) -> usize {
+        if cover.is_some() {
+            return 0;
+        }
         match item {
             Item::Open(_, control, _) | Item::One(_, control) => usize::from(control.stop),
-            Item::Close => 0,
+            Item::Close | Item::Scrolls(_) => 0,
             Item::Many(_, many) => match many.stop() {
                 Some(_) => many.count().min(1),
                 None => many.count(),
@@ -303,10 +387,10 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         for item in &self.items {
             let stops = self.stops_in(item);
             if place < stops {
-                return match item {
+                return match &item.1 {
                     Item::Open(id, ..) | Item::One(id, _) => Some(id.clone()),
                     Item::Many(_, many) => Some(many.id(many.stop().unwrap_or(place))),
-                    Item::Close => None,
+                    Item::Close | Item::Scrolls(_) => None,
                 };
             }
             place -= stops;
@@ -318,13 +402,15 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     pub fn place(&self, id: &I) -> Option<usize> {
         let mut before = 0;
         for item in &self.items {
-            match item {
+            let is_covered = item.0.is_some();
+            match &item.1 {
                 Item::Open(own, control, _) | Item::One(own, control) if own == id => {
-                    return control.stop.then_some(before);
+                    return (control.stop && !is_covered).then_some(before);
                 }
                 Item::Many(_, many) => {
                     if let Some(index) = many.index(id) {
-                        return Some(before + if many.stop().is_some() { 0 } else { index });
+                        let within = if many.stop().is_some() { 0 } else { index };
+                        return (!is_covered).then_some(before + within);
                     }
                 }
                 _ => {}
@@ -337,7 +423,9 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     /// Where Tab goes from a control.
     pub fn next(&self, from: &I, back: bool) -> Option<I> {
         let detour = self.detours.iter().find(|(own, _)| !back && own == from);
-        if let Some((_, to)) = detour {
+        if let Some((_, to)) = detour
+            && self.place(to).is_some()
+        {
             return Some(to.clone());
         }
         let count = self.stops();
@@ -348,14 +436,15 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
 
     /// The regions around a control, itself included, and the lists that it's in or that are in it.
     pub(crate) fn reach(&self, id: &I) -> (Vec<I>, Vec<&'static str>) {
-        let mut around: Vec<&I> = Vec::new();
+        // Each with the list that shows it.
+        let mut around: Vec<(&I, Option<&'static str>)> = Vec::new();
         let mut lists = Vec::new();
         // How deep the control itself is, where it's a region.
         let mut own = None;
-        for item in &self.items {
+        for (_, item) in &self.items {
             match item {
                 Item::Open(region, ..) => {
-                    around.push(region);
+                    around.push((region, None));
                     if region == id {
                         own = Some(around.len());
                     }
@@ -363,7 +452,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
                 Item::Close if own == Some(around.len()) => break,
                 Item::Close => _ = around.pop(),
                 Item::One(one, _) if one == id => {
-                    around.push(one);
+                    around.push((one, None));
                     break;
                 }
                 Item::Many(list, many) => {
@@ -375,16 +464,25 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
                         break;
                     }
                 }
+                Item::Scrolls(list) => {
+                    if let Some((_, shown_by)) = around.last_mut() {
+                        *shown_by = Some(list);
+                    }
+                }
                 Item::One(..) => {}
             }
         }
-        (around.into_iter().cloned().collect(), lists)
+        lists.extend(around.iter().filter_map(|(_, list)| *list));
+        (
+            around.into_iter().map(|(id, _)| id.clone()).collect(),
+            lists,
+        )
     }
 
     /// What a press means to the regions around a control, from the innermost out.
     pub(crate) fn heard(&self, id: &I, press: &Press) -> Option<C> {
         let mut around: Vec<&[(Press, C)]> = vec![&self.keys];
-        for item in &self.items {
+        for (_, item) in &self.items {
             let is_here = match item {
                 Item::Open(own, _, keys) => {
                     around.push(keys);
@@ -396,6 +494,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
                 }
                 Item::One(own, _) => own == id,
                 Item::Many(_, many) => many.index(id).is_some(),
+                Item::Scrolls(_) => false,
             };
             if is_here {
                 break;
@@ -410,6 +509,11 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         let found = around.find_map(|keys| keys.iter().find(is_it));
         found.map(|(_, command)| command.clone())
     }
+}
+
+/// The accessibility node of one of a choice's options.
+pub(crate) fn option_id(id: &impl Hash, index: usize) -> NodeId {
+    node_id(&("option", node_id(id).0, index))
 }
 
 /// The accessibility node that stands for a name.

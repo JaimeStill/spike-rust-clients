@@ -262,6 +262,75 @@ only letters and digits are looked for in code.
 **Not seen still:** lines under and through a text, how round a corner is, and a selection that egui's own field
 paints.
 
+## Check 3: a whole screen
+
+`crates/demo/src/client.rs` shows the header, the context tree, the conversation, the message field, the drawer at 390,
+and a dialog that makes a context. All of it comes from `mikoshi-state`, on fixture data: the controls, their order,
+what each sends or why not, what covers what, and where the focus goes. `mise run look -- demo client`, and
+`client-dialog`, `-query`, `-drawer`, `-notices`, `-long`, `-empty`, `-loading`, `-failed`.
+
+| 0002 asks | Evidence, on both backends |
+|---|---|
+| Tab follows a declared order | `tab_goes_round` in the contract, over the state's `stops()`: forward and back, once each, in view, marked |
+| One press sends one command | `key_sends_once`: 12 keys on every stop, pressed and held |
+| The same one a click sends, for every control | `a_click_is_its_key`: compares the commands themselves, in fresh windows. 37 places at 1280, 14 at 390, 25 in the drawer, 3 and 7 in the dialog |
+
+The contract runs at 1280 with nothing open, the dialog, the dialog with a filter, and the notices, and at 390 with
+nothing open, the drawer, and the dialog. `overlay.rs` makes a context by keys alone and by clicks alone, and ends in the
+same place.
+
+**What was open after the review is settled,** each by a rule that was seen to fail:
+
+| Question | Answer | Broken on purpose |
+|---|---|---|
+| What is covered | `Page::cover`, which the screen fills from the state's `covers()`. Tab passes it by, nothing reaches it, and it's hidden from tools. Nothing else decides it | Tab, the press, the wheel, the hidden flag, and the order of drawing: 4 to 6 tests each |
+| Hover that ignores what covers it | `Ui::pointer_on` asks what is on top, and `pointer_in` isn't public any more. What comes under a pointer that rests is lit | 6, and 1 for that last part |
+| A press on a dialog's empty area | Does nothing, since the ground is placed as a region without a command | 2, by the notices, which cover nothing. Under the dialog a press is stopped by the cover already |
+| A surface that isn't a control | The same | |
+| A release never heard | `Event::Lost`, sent when the window goes behind another: the drag ends, and a late release is no click | 6, and 3 for egui's bridge alone |
+
+**What the screen needed that the toolkit didn't have:**
+
+| Added to the toolkit | Left in the screen or the components |
+|---|---|
+| `cover`, `hear`, and `scrolls` on the page | Boxes side by side (`flow`), in components |
+| `place_option`: one of a choice's options as a place to press, and as a node for tools | The shade, the sheet, where everything stands |
+| `pointer_on`, in place of `pointer_in` | The dialog's body that scrolls: a `List` of one row |
+| `Doing`: the field is told when something lies over it | Why a covered control couldn't be used before, see below |
+| `Event::Lost` | A hint in a field, cut to its width |
+
+Still no widget tree, no layout engine, and no styling system.
+
+**Faults that the screen found:**
+
+- **The tree of a program that changes its controls could end the program.** A control that went away and came back
+  wasn't told to accessibility tools again, and AccessKit panics at a child it doesn't know. No screen so far had
+  controls that go. Both drivers now hold what is told to AccessKit's own rules.
+- **A list could rest half done.** When the last row out of view was measured, the scroll bar was already painted, and no
+  other frame was asked for. It showed as one failure in some 50 runs, on a busy machine. The contract now starts
+  counting at the first frame, and fails each time without the mending.
+- **egui's field felt the pointer through the dialog:** the pointer's shape changed over it.
+- **A covered control loses its reason.** The state answers `Covered` for each, so Send lit up under the shade, having
+  been gray. The screen remembers the last reason. `mikoshi-state` should say both.
+- **What a tree needs outside of the screen,** such as Move and Upload, is refused here with a reason.
+
+**What the first dialog cost:** 96 lines in the screen, 40 for a body that scrolls, and 275 for the field, the choice, and boxes side by side, which
+every later dialog shares. The toolkit grew by some 270 lines for all of the screen, the contract by some 1,000 with
+the mending above. It taught that a cover can't be drawn alone: Tab, keys, the wheel, the pointer, the tool's tree, and
+the backend's own field each had to be told, and each was wrong at first.
+
+**Compared with the web client** (`.agent/scratch/shots/13` and `14` of the main checkout): buttons say their names,
+where the web shows icons with a key. The context's path over the view and over the tree, the line under Chat, people's
+messages at the right, and the hint in the message field are missing. The dialog has the web's words and order. A view
+that isn't a session shows its controls and says so. This screen is for the check, and M3 builds the real one.
+
+**Captures,** each looked at, at 1280 and 390, light and dark: `.agent/shots/demo-built/client*/`. With real input, a
+context made while the pointer, the wheel, and a drag tried what is covered: `real-keys/`, and the drawer:
+`drawer-hover/`.
+
+**All 18 breaks are caught.** Five runs weren't a fair try at first: two didn't compile, and three were judged by tests
+that couldn't see them. One of those three needed a new test, another a new step in the contract.
+
 ## The conditions
 
 | Condition | Found | Met |
@@ -280,8 +349,5 @@ paints.
 - The contract's clock leaves out painting and telling the tool. The bench has both.
 - No test with a real screen reader, or by finger in a real window. With an input method, pinyin was tried by hand in
   `look`: the Enter that accepts doesn't send.
-- What is under the pointer, as shown, ignores what covers it. The first dialog has to settle it, and has to be a placed
-  control itself to cover anything.
-- A drag that ends because the button's release was never heard has no test.
 - The contract gives a tree 600 frames to be told, and the demo changes by itself after 1.5 seconds, so a row that is
   told late by luck passes.

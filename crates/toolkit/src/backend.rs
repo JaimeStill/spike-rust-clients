@@ -27,17 +27,8 @@ pub trait Backend {
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>);
 
     /// Shows a field and lets the person edit it. Returns whether the text has changed. The backend tells
-    /// `node` itself, with the text in it. `typed` is there while the field has the focus, and is what
-    /// happened since it got it: the field takes these events, and none that it finds elsewhere, since what
-    /// comes after them may not be for it. `drags` is what the pointer did to it, with the press that gave it
-    /// the focus, for a backend whose field doesn't follow the pointer itself.
-    fn edit(
-        &mut self,
-        node: NodeId,
-        field: Field<'_>,
-        typed: Option<&[Event]>,
-        drags: &[Drag],
-    ) -> bool;
+    /// `node` itself, with the text in it.
+    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> bool;
 
     /// Changes the pointer's shape, for this frame.
     fn point(&mut self, shape: Shape);
@@ -79,6 +70,20 @@ pub struct Field<'a> {
     pub marks: (Color, Color),
     /// Whether it takes several lines, and Shift with Enter starts one. Enter alone is the program's.
     pub lines: bool,
+}
+
+/// What a person does to a field.
+#[derive(Clone, Copy, Debug)]
+pub struct Doing<'a> {
+    /// What happened since the field got the focus, while it has it. The field takes these events, and none that
+    /// it finds elsewhere, since what comes after them may not be for it.
+    pub typed: Option<&'a [Event]>,
+    /// What the pointer did to it, with the press that gave it the focus, for a backend whose field doesn't follow
+    /// the pointer itself.
+    pub drags: &'a [Drag],
+    /// Whether the pointer is over it and on something that lies over it, so that a field that follows the pointer
+    /// itself must not.
+    pub is_under: bool,
 }
 
 /// What happened since the last frame, and how things stand.
@@ -139,6 +144,9 @@ pub enum Event {
     Up(Point),
     /// The pointer left the window.
     Left,
+    /// Whether the button is still down can't be known any more, such as since another window is in front. What
+    /// it did ends without a click.
+    Lost,
     /// An accessibility tool acts on a node.
     Asked(Action, NodeId),
 }

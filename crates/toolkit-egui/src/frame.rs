@@ -3,12 +3,13 @@
 use crate::bridge::{self, theirs};
 use crate::shaped::{self, Text, color};
 use eframe::egui::accesskit::{Node, NodeId};
+use eframe::egui::containers::scroll_area::ScrollSource;
 use eframe::egui::{
     CursorIcon, Frame as Around, Id, Key, KeyboardShortcut, Margin, Modifiers, Painter, Pos2,
     Rect as Box2, ScrollArea, Stroke, StrokeKind, TextEdit, Theme, Ui, UiBuilder, ViewportCommand,
     pos2,
 };
-use native_toolkit::{Backend, Color, Drag, Event, Field, Job, Laid, Point, Rect, Shape};
+use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Point, Rect, Shape};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -82,13 +83,8 @@ impl Backend for Frame<'_> {
         }
     }
 
-    fn edit(
-        &mut self,
-        node: NodeId,
-        field: Field<'_>,
-        typed: Option<&[Event]>,
-        _drags: &[Drag],
-    ) -> bool {
+    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> bool {
+        let typed = doing.typed;
         let id = Id::unique(("field", node.0));
         self.ui.memory_mut(|memory| {
             if typed.is_some() && !memory.has_focus(id) {
@@ -125,12 +121,16 @@ impl Backend for Frame<'_> {
                 .font(shaped::font(&field.style))
                 .text_color(ink)
                 .frame(Around::NONE.inner_margin(Margin::symmetric(5, 3)))
+                .interactive(!doing.is_under)
                 .desired_width(f32::INFINITY);
             ui.add(edit).changed()
         };
         let shown = self.ui.scope_builder(inside, |ui| {
             if field.lines {
-                let scrolled = ScrollArea::vertical().min_scrolled_height(0.0);
+                let mut scrolled = ScrollArea::vertical().min_scrolled_height(0.0);
+                if doing.is_under {
+                    scrolled = scrolled.scroll_source(ScrollSource::NONE);
+                }
                 scrolled.show(ui, show).inner
             } else {
                 show(ui)

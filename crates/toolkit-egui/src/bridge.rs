@@ -172,7 +172,7 @@ impl Bridge {
             }
             egui::Event::WindowFocused(false) => {
                 self.down.clear();
-                true
+                self.pass(Event::Lost)
             }
             egui::Event::AccessKitActionRequest(request) => {
                 let node = request.target_node;

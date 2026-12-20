@@ -2,13 +2,12 @@
 
 use crate::bench::{Bench, Measure};
 use crate::contexts::{Contexts, Service, Stock, name_of};
-use crate::flow::flow;
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::focus::{Focus, InPane};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::RowKey;
-use native_components::{Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size};
+use native_components::{Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size, flow};
 use native_markdown::{self as markdown, Speaker};
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Place, Press, Role, route};
@@ -16,10 +15,10 @@ use native_toolkit::{
     Backend, Control, Event, Field, Input, Many as _, Page, Point, Rect, Style, Ui,
 };
 
-const ANSWER: &str = include_str!("../../../bakeoff/fixture/answer.md");
+pub const ANSWER: &str = include_str!("../../../bakeoff/fixture/answer.md");
 const REFUSAL: &str = "You can't ask about this context: it needs the access level \"Confidential\", and yours is \"Internal\".";
-const QUESTION: &str = "How long must we keep shipment records?\n\nCompare the carrier, warehouse, and customs agreements, and say when the period starts in\neach.";
-const LONG: &str = "# Retention-of-shipment-records-for-every-carrier-warehouse-and-customs-agreement-in-the-archive\n\nSee `an_identifier_that_goes_on_and_on_and_on_and_on_and_on_and_on_and_on_and_on_and_on_and_on` and [a-link-with-no-place-to-break-it-that-is-longer-than-a-phone-is-wide-and-then-some-more](mikoshi://documents/7).\n\n| A column with a long name | Another | https://example.com/a/very/long/path/without/spaces |\n|:--|:-:|--:|\n| one | two words | 3 |\n\n> A quote\n>\n> - with a list\n> - and `code`\n\n![A drawing of the warehouse](drawing.png)\n\n东京的仓库协议。 Ångström, e\u{301}tude.";
+pub const QUESTION: &str = "How long must we keep shipment records?\n\nCompare the carrier, warehouse, and customs agreements, and say when the period starts in\neach.";
+pub const LONG: &str = "# Retention-of-shipment-records-for-every-carrier-warehouse-and-customs-agreement-in-the-archive\n\nSee `an_identifier_that_goes_on_and_on_and_on_and_on_and_on_and_on_and_on_and_on_and_on_and_on` and [a-link-with-no-place-to-break-it-that-is-longer-than-a-phone-is-wide-and-then-some-more](mikoshi://documents/7).\n\n| A column with a long name | Another | https://example.com/a/very/long/path/without/spaces |\n|:--|:-:|--:|\n| one | two words | 3 |\n\n> A quote\n>\n> - with a list\n> - and `code`\n\n![A drawing of the warehouse](drawing.png)\n\n东京的仓库协议。 Ångström, e\u{301}tude.";
 
 /// How much of an answer arrives at once, and how often.
 const PIECE: usize = 12;
@@ -79,7 +78,7 @@ pub enum Id {
 }
 
 /// What a person can do here.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// Something in the conversation.
     Conversation(markdown::Command),
@@ -212,19 +211,13 @@ impl App {
 
     /// How many rows the tree has, for a bench.
     pub fn rows_in_tree(&self) -> usize {
-        let rows = self
-            .side
-            .as_ref()
-            .and_then(|side| Contexts::new(&side.state));
+        let rows = self.side.as_ref().and_then(|side| side_rows(&side.state));
         rows.map_or(0, |rows| rows.count())
     }
 
     /// Does what a key means on the tree's row with the focus, for a bench.
     pub fn press_in_tree(&mut self, key: Key, backend: &mut dyn Backend) {
-        let rows = self
-            .side
-            .as_ref()
-            .and_then(|side| Contexts::new(&side.state));
+        let rows = self.side.as_ref().and_then(|side| side_rows(&side.state));
         let row = rows.and_then(|rows| Some(rows.control(rows.stop()?)));
         let place = row.map(|row| Place {
             role: row.role,
@@ -363,7 +356,7 @@ impl native_toolkit::App for App {
             page.add(id, self.control(id));
         }
         if let Some(side) = &self.side
-            && let Some(rows) = Contexts::new(&side.state)
+            && let Some(rows) = side_rows(&side.state)
         {
             page.open(Id::Side, self.control(Id::Side), Vec::new());
             side.tree
@@ -387,7 +380,7 @@ impl native_toolkit::App for App {
             modifiers: control,
             ..Key::Char('q').into()
         };
-        page.keys.push((quit, Command::Quit));
+        page.hear(quit, Command::Quit);
         page
     }
 
@@ -553,7 +546,7 @@ impl Side {
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, pane: Rect) {
-        let Some(rows) = Contexts::new(&self.state) else {
+        let Some(rows) = side_rows(&self.state) else {
             return;
         };
         self.tree.show(ui, theme, pane, &rows);
@@ -577,4 +570,13 @@ fn cut_side(theme: &Theme, answer: &mut Rect) -> Rect {
             ..whole
         }
     }
+}
+
+/// The rows of the side pane's tree.
+pub fn side_rows(state: &State) -> Option<Contexts<'_, Id, Command>> {
+    let key = |id: &Id| match id {
+        Id::Row(key) => Some(*key),
+        _ => None,
+    };
+    Contexts::new(state, (Id::Row, key), Command::Mikoshi)
 }

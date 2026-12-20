@@ -1,7 +1,8 @@
 //! The tree of contexts on the path the real app takes: the rows of `context/parity.md`, by key and by click.
 
+use crate::app::side_rows;
 use crate::app::{App, Id, Options, Screen};
-use crate::contexts::{Contexts, Stock};
+use crate::contexts::Stock;
 use native_toolkit::Many as _;
 use native_toolkit::contract::{Driver, Watched};
 use native_toolkit::router::Key::{self, Down, End, Enter, Home, Left, Right, Space, Up};
@@ -50,7 +51,7 @@ impl<D: Driver<App>> Tree<D> {
     /// What is in the tree, set in by its level, the chosen one with a star.
     fn rows(&self) -> Vec<String> {
         let side = self.0.app().app.side.as_ref();
-        let Some(rows) = side.and_then(|side| Contexts::new(&side.state)) else {
+        let Some(rows) = side.and_then(|side| side_rows(&side.state)) else {
             return Vec::new();
         };
         let row = |index| {
@@ -64,10 +65,7 @@ impl<D: Driver<App>> Tree<D> {
 
     fn on(&self) -> String {
         let app = &self.0.app().app;
-        let rows = app
-            .side
-            .as_ref()
-            .and_then(|side| Contexts::new(&side.state));
+        let rows = app.side.as_ref().and_then(|side| side_rows(&side.state));
         let focus = self.0.app().focus();
         rows.zip(focus)
             .and_then(|(rows, id)| Some(rows.control(rows.index(id)?).name))
@@ -78,7 +76,7 @@ impl<D: Driver<App>> Tree<D> {
     fn click(&mut self, name: &str, on_mark: bool) {
         let app = self.0.app();
         let side = app.app.side.as_ref();
-        let rows = side.and_then(|side| Contexts::new(&side.state));
+        let rows = side.and_then(|side| side_rows(&side.state));
         let found = rows.and_then(|rows| {
             let mut all = 0..rows.count();
             let index = all.find(|index| rows.control(*index).name == name)?;
