@@ -4,6 +4,9 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-19
 
+- Jaime asked which reusable patterns would contain egui's friction. The transcript had solved problems inside
+  itself that every list and control will have. [A widget layer of our own](widget-layer.md) is proposed, to be
+  tried by extraction with a second user.
 - M2, the domain layer: contexts, items, and search. The review sent it back over its shape, not its behavior:
   one damaged entry hid its page and every page after it, and two tests could pass on wrong code. A small
   command-line program, the second caller C12 asks for, showed which joins a view would have repeated.
