@@ -22,6 +22,20 @@ pub enum Operation {
     DeleteItem,
     /// [`Items::retry`](crate::items::Items::retry).
     RetryIngest,
+    /// [`Sessions::create`](crate::chat::Sessions::create).
+    CreateSession,
+    /// [`Sessions::send`](crate::chat::Sessions::send).
+    SendMessage,
+    /// [`Sessions::decide`](crate::chat::Sessions::decide).
+    Decide,
+    /// [`Sessions::set_saved`](crate::chat::Sessions::set_saved).
+    SaveSession,
+    /// [`Sessions::save_answer`](crate::chat::Sessions::save_answer).
+    SaveAnswer,
+    /// [`Rules::add`](crate::rules::Rules::add).
+    AddRule,
+    /// [`Rules::remove`](crate::rules::Rules::remove).
+    RemoveRule,
 }
 
 impl Operation {
@@ -35,8 +49,16 @@ impl Operation {
             | Self::DeleteContext
             | Self::PlaceItem
             | Self::WithdrawItem
-            | Self::DeleteItem => true,
-            Self::CreateContext | Self::RetryIngest => false,
+            | Self::DeleteItem
+            | Self::SaveSession
+            | Self::RemoveRule => true,
+            Self::CreateContext
+            | Self::RetryIngest
+            | Self::CreateSession
+            | Self::SendMessage
+            | Self::Decide
+            | Self::SaveAnswer
+            | Self::AddRule => false,
         }
     }
 
@@ -46,6 +68,10 @@ impl Operation {
     /// It is for that error alone. On a first attempt the same error says that there was nothing to
     /// delete, and a person sees it.
     pub fn was_done(self, again: &Error) -> bool {
-        matches!(self, Self::DeleteContext | Self::DeleteItem) && again.is_gone()
+        let deletes = matches!(
+            self,
+            Self::DeleteContext | Self::DeleteItem | Self::RemoveRule
+        );
+        deletes && again.is_gone()
     }
 }

@@ -1,7 +1,8 @@
 //! Mikoshi's entities, and the operations over them, for any native client.
 //!
 //! Each domain is one service over a [`Client`](native_sdk::client::Client):
-//! [`contexts::Contexts`], [`items::Items`], and [`search::Searches`]. Each of their methods is one
+//! [`contexts::Contexts`], [`items::Items`], [`search::Searches`], [`chat::Sessions`], [`rules::Rules`], and
+//! [`events::Events`]. Each of their methods is one
 //! operation. It takes and returns plain data, holds no state, and knows nothing of who called it, so
 //! a view, a key, a test, a command line, and another app use it unchanged. A service's queries and
 //! its commands are separate `impl` blocks, and a read-only client refuses every command before it
@@ -19,6 +20,9 @@
 //!   its own row: an [`Unreadable`](entry::Unreadable) in its place, with its id if that could be read.
 //!   A read of one thing fails.
 //!
+//! An event of an answer, or of the service, is read the same way: one that breaks a promise is named in
+//! its place, and the ones after it still come.
+//!
 //! The client's [`Options`](native_sdk::client::Options) bound every read in bytes and in time.
 //!
 //! # What it shares
@@ -27,15 +31,18 @@
 //! [`PageRequest`](native_sdk::page::PageRequest), and [`Error`](native_sdk::error::Error) are in this interface
 //! by design: they are what every client's crates share. The crates for ids, times, and JSON aren't.
 
+pub mod chat;
 pub mod contexts;
 pub mod digest;
 pub mod entry;
 pub mod error;
+pub mod events;
 pub mod filter;
 pub mod id;
 pub mod items;
 pub mod occurrence;
 pub mod operation;
+pub mod rules;
 pub mod search;
 pub mod time;
 pub mod word;

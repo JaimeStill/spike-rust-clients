@@ -1,0 +1,282 @@
+//! Keeping what shows as new as the service: which reads an event makes old, and when they are asked again.
+//!
+//! An event only says that something changed, so what it concerns is read again. Three rules hold:
+//!
+//! 1. A read that was asked again after an event is never answered by one sent before it.
+//! 2. However many events come, a read is under way at most once, and asked again at most once after that.
+//! 3. An event neither closes nor covers anything, whatever is open on top.
+
+use mikoshi_domain::contexts::{Context, Path};
+use mikoshi_domain::digest::Sha256;
+use mikoshi_domain::error::Error;
+use mikoshi_domain::events::{Event, Happening, Heard, Put};
+use mikoshi_domain::id::{ContextId, SessionId};
+
+use super::State;
+use crate::dialog::Dialog;
+use crate::request::{Pace, Request, Wait};
+use crate::tree::TreeId;
+use crate::view::View;
+
+/// Something that shows and was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Topic {
+    /// The way down to the selected context.
+    Path,
+    /// One context's children in a tree.
+    Branch(TreeId, ContextId),
+    /// What the main pane shows.
+    View,
+    /// A session.
+    Chat(SessionId),
+    /// The open dialog's rules.
+    Rules,
+}
+
+/// A read that doesn't go by the turn of all the others.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Pin {
+    wait: Wait,
+    /// What to read again once it has been answered, since something happened while it was under way.
+    again: Option<Topic>,
+}
+
+/// How the client hears of what others change.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Live {
+    /// It connects for the first time, or isn't meant to.
+    #[default]
+    Waiting,
+    /// It hears everything.
+    Connected,
+    /// It has lost the service, and tries again by itself. What shows may be old.
+    Lost(Error),
+    /// The work that listens broke down. Reading again by hand starts it anew.
+    Ended,
+}
+
+impl State {
+    /// Whether what others change still reaches this client.
+    pub fn live(&self) -> &Live {
+        &self.live
+    }
+
+    pub(super) fn wait(&self, request: Request) -> Wait {
+        let pinned = self.pins.iter().find(|pin| pin.wait.request == request);
+        match pinned {
+            Some(pin) => pin.wait.clone(),
+            None => Wait {
+                turn: self.asked_in,
+                request,
+                pace: Pace::Now,
+            },
+        }
+    }
+
+    /// Asks for everything that is under way anew, since an answer already on its way may be older than what
+    /// has just happened.
+    pub(super) fn ask_anew(&mut self) {
+        self.asked_in = self.next_turn();
+        self.pins.clear();
+    }
+
+    /// Reads `topics` again, each after a rest. One that is being read already is let go on and is read once more
+    /// after its answer, so a burst of events never starts a burst of reads, and never keeps a read from ending.
+    pub(super) fn touch(&mut self, topics: &[Topic]) {
+        self.drop_pins();
+        for request in self.reads() {
+            if !self.pins.iter().any(|pin| pin.wait.request == request) {
+                let wait = self.wait(request);
+                self.pins.push(Pin { wait, again: None });
+            }
+        }
+        self.asked_in = self.next_turn();
+        for &topic in topics {
+            match self.awaited(topic) {
+                Some(request) => {
+                    let mut pins = self.pins.iter_mut();
+                    let pin = pins.find(|pin| pin.wait.request == request);
+                    if let Some(pin) = pin {
+                        pin.again = Some(topic);
+                    }
+                }
+                None => self.read_anew(topic),
+            }
+        }
+        self.drop_pins();
+    }
+
+    fn read_anew(&mut self, topic: Topic) {
+        match topic {
+            Topic::Path => self.path.again(),
+            Topic::Branch(tree, context) => {
+                self.with_tree(tree, |tree| tree.read_branch_again(context));
+            }
+            Topic::View => self.view.read_again(),
+            Topic::Chat(session) => self.read_chat_again(session),
+            Topic::Rules => {
+                if let Some(Dialog::Rules { read, .. }) = self.dialog_mut() {
+                    read.again();
+                }
+            }
+        }
+        if let Some(request) = self.awaited(topic) {
+            let wait = Wait {
+                turn: self.asked_in,
+                request,
+                pace: Pace::Calm,
+            };
+            self.pins.push(Pin { wait, again: None });
+        }
+    }
+
+    /// The read of `topic` that is under way.
+    fn awaited(&self, topic: Topic) -> Option<Request> {
+        match topic {
+            Topic::Path => {
+                let is_reading = self.path.is_reading();
+                is_reading.then_some(Request::Path(self.selected))
+            }
+            Topic::Branch(tree, context) => {
+                let page = self.tree(tree)?.awaited(context)?;
+                Some(Request::Children(tree, context, page.clone()))
+            }
+            Topic::View => self.view.waits_for(self.selected),
+            Topic::Chat(session) => self.awaited_chat(session),
+            Topic::Rules => self.dialog()?.waits_for(),
+        }
+    }
+
+    /// Lets go of the pin on a read that was answered, and says what to read again when something happened
+    /// meanwhile.
+    pub(super) fn unpin(&mut self, wait: &Wait) -> Option<Topic> {
+        let place = self.pins.iter().position(|pin| pin.wait == *wait)?;
+        self.pins.remove(place).again
+    }
+
+    pub(super) fn drop_pins(&mut self) {
+        if self.pins.is_empty() {
+            return;
+        }
+        let reads = self.reads();
+        self.pins.retain(|pin| reads.contains(&pin.wait.request));
+    }
+}
+
+/// Events.
+impl State {
+    pub(super) fn hear_event(&mut self, heard: Heard) {
+        let topics = match heard {
+            Heard::Connected { missed } => {
+                self.live = Live::Connected;
+                if missed { self.all() } else { Vec::new() }
+            }
+            Heard::Lost(error) => {
+                self.live = Live::Lost(error);
+                Vec::new()
+            }
+            Heard::Event(Ok(Event { what, .. })) => self.concerns(&what),
+            // It can't say what changed, so anything may have.
+            Heard::Event(Err(_)) => self.all(),
+        };
+        if !topics.is_empty() {
+            self.touch(&topics);
+        }
+    }
+
+    /// Everything that shows. A search isn't among it, for what it found is the answer to a question a person
+    /// asked then.
+    fn all(&self) -> Vec<Topic> {
+        let mut topics = vec![Topic::Path, Topic::Rules];
+        for id in [TreeId::Side, TreeId::Target] {
+            let open = self.tree(id).map(|tree| tree.open_branches());
+            let open = open.into_iter().flatten();
+            topics.extend(open.map(|context| Topic::Branch(id, context)));
+        }
+        topics.extend((!matches!(self.view, View::Search(_))).then_some(Topic::View));
+        topics.extend(self.chats.iter().map(|chat| Topic::Chat(chat.id)));
+        topics
+    }
+
+    fn concerns(&self, what: &Happening) -> Vec<Topic> {
+        let is_list = matches!(self.view, View::Context(_));
+        let view = |concerns: bool| concerns.then_some(Topic::View);
+        match what {
+            Happening::ContextPut {
+                context,
+                parent,
+                how,
+            } => {
+                let was_in = self.tree.parent(*context).filter(|_| *how == Put::Moved);
+                let branches = parent.iter().copied().chain(was_in);
+                let mut topics = self.branches(branches);
+                topics.extend(self.is_on_path(*context).then_some(Topic::Path));
+                topics.extend(view(is_list && *how != Put::Made));
+                topics
+            }
+            Happening::ContextDeleted(context) => {
+                let mut topics = self.branches(self.tree.parent(*context));
+                topics.extend(self.is_on_path(*context).then_some(Topic::Path));
+                topics.extend(view(is_list));
+                topics
+            }
+            Happening::Placed { item, .. } | Happening::ItemDeleted(item) => {
+                let shows = matches!(&self.view, View::Item(view) if view.id == *item);
+                view(is_list || shows).into_iter().collect()
+            }
+            Happening::Ingest(sha256) => view(self.shows_content(*sha256)).into_iter().collect(),
+            Happening::Turn { context, session } => {
+                let lists = matches!(self.view, View::Sessions(_)) && self.selected == *context;
+                let chat = self.chat(*session).map(|chat| Topic::Chat(chat.id));
+                view(lists).into_iter().chain(chat).collect()
+            }
+            Happening::Decided(session) => {
+                let chat = self.chat(*session).map(|chat| Topic::Chat(chat.id));
+                chat.into_iter().collect()
+            }
+            Happening::Rules(context) => {
+                let is_open = matches!(self.dialog(), Some(Dialog::Rules { .. }));
+                let concerns = is_open && self.is_on_path(*context);
+                concerns.then_some(Topic::Rules).into_iter().collect()
+            }
+            Happening::ItemMade(_) | Happening::Unknown(_) => Vec::new(),
+        }
+    }
+
+    fn branches(&self, contexts: impl IntoIterator<Item = ContextId>) -> Vec<Topic> {
+        let contexts = contexts.into_iter();
+        let both =
+            |context| [TreeId::Side, TreeId::Target].map(|tree| Topic::Branch(tree, context));
+        contexts.flat_map(both).collect()
+    }
+
+    /// Whether a context is the selected one or above it. While that isn't known it may be.
+    fn is_on_path(&self, context: ContextId) -> bool {
+        let Some(path) = self.path.shown() else {
+            return true;
+        };
+        context == self.selected || is_in(path, context)
+    }
+
+    /// Whether what shows has this content. While that isn't read it may have.
+    fn shows_content(&self, sha256: Sha256) -> bool {
+        match &self.view {
+            View::Item(view) => {
+                let detail = view.detail.shown();
+                detail.is_none_or(|detail| detail.item.sha256 == sha256)
+            }
+            View::Context(view) => view.covered.shown().is_none_or(|covered| {
+                let mut items = covered.page.items.iter().flatten();
+                items.any(|item| item.sha256 == sha256)
+            }),
+            _ => false,
+        }
+    }
+}
+
+fn is_in(path: &Path, context: ContextId) -> bool {
+    path.contexts()
+        .iter()
+        .map(Context::id)
+        .any(|id| id == context)
+}

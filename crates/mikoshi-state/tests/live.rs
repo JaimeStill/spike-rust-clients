@@ -5,22 +5,28 @@
 //! cargo nextest run -p mikoshi-state --test live --run-ignored only
 //! ```
 //!
-//! It changes only the contexts it makes, which it removes again. It needs the demo tree.
+//! It changes only the contexts it makes, which it removes again. It needs the demo tree. It sends no message, since
+//! the agent behind it may cost money.
 
 #[cfg(test)]
 mod support;
 
+use mikoshi_domain::chat::Sessions;
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::rules::{Effect, NewRule};
+use mikoshi_fixture::server::{SOON, runtime};
+use mikoshi_state::app::App;
 use mikoshi_state::command::{Change, Command, Field, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader};
 use mikoshi_state::kit::router::{Key, Press};
 use mikoshi_state::location::Location;
+use mikoshi_state::state::{Live, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::view::View;
 use native_sdk::client::Access;
-use support::live::{Cleanup, app, finish, run};
+use support::live::{Cleanup, app, client, finish, run};
 
 #[test]
 #[ignore = "it needs this experiment's own Mikoshi running"]
@@ -113,4 +119,76 @@ fn a_context_is_made_renamed_moved_taken_back_and_deleted() {
     assert_eq!(app.click(&confirm), Some(Ok(())));
     assert_eq!(finish(&mut app), ["Deleted the context."]);
     assert_eq!(app.state().location(), Location::HOME);
+}
+
+#[test]
+#[ignore = "it needs this experiment's own Mikoshi running"]
+fn what_one_client_changes_shows_in_another() {
+    let mut ours = app(Access::ReadWrite);
+    let mut theirs = app(Access::ReadWrite);
+    let is_live = |app: &mut App| {
+        app.wait_until(SOON, |state| *state.live() == Live::Connected);
+        assert_eq!(app.state().live(), &Live::Connected);
+    };
+    is_live(&mut ours);
+    is_live(&mut theirs);
+    let made = format!("mikoshi-state-test-{}-live", std::process::id());
+    let create = Change::CreateContext(NewContext {
+        parent: ContextId::ROOT,
+        name: Name::new(made).unwrap(),
+        filter: None,
+    });
+    run(&mut ours, Command::Change(create));
+    let top = ours.state().selected();
+    let _cleanup = Cleanup(top);
+    let sessions = Sessions::new(client(Access::ReadWrite));
+    let session = runtime().block_on(sessions.create(top)).unwrap().id;
+    let there = Location::Session {
+        context: top,
+        session,
+        agent: None,
+    };
+    run(&mut ours, Command::Open(there));
+    let thread = ours.state().shown_chat().unwrap().thread();
+    assert!(thread.shown().is_some(), "{thread:?}");
+    let save = Change::SaveSession(top, session, true);
+    let saved = run(&mut ours, Command::Change(save));
+    assert_eq!(saved, ["Saved the session."]);
+
+    run(&mut theirs, Command::Open(Location::Context(top)));
+    run(&mut theirs, Command::Begin(Task::EditRules));
+    let own = |state: &State| {
+        let Some(Dialog::Rules { read, .. }) = state.dialog() else {
+            return Vec::new();
+        };
+        let own = read.shown().map(|ruled| ruled.rules.own.clone());
+        own.unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(own(theirs.state()), []);
+    let rule = NewRule {
+        tool: "search".to_owned(),
+        only: None,
+        effect: Effect::Deny,
+    };
+    let added = run(&mut ours, Command::Change(Change::AddRule(top, rule)));
+    assert_eq!(added, ["Added a rule for search."]);
+    theirs.wait_until(SOON, |state| own(state).len() == 1);
+    let rules = own(theirs.state());
+    assert_eq!(rules.len(), 1);
+    let remove = Change::RemoveRule(top, rules[0].id);
+    assert_eq!(
+        run(&mut ours, Command::Change(remove)),
+        ["Removed the rule."]
+    );
+    theirs.wait_until(SOON, |state| own(state).is_empty());
+    assert_eq!(own(theirs.state()), []);
+
+    let name = Name::new("renamed-by-the-test").unwrap();
+    run(&mut ours, Command::Change(Change::RenameContext(top, name)));
+    let shows = |state: &State| state.search_prompt() == "Search renamed-by-the-test";
+    theirs.wait_until(SOON, shows);
+    assert!(shows(theirs.state()), "{}", theirs.state().search_prompt());
 }

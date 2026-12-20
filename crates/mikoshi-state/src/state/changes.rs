@@ -10,7 +10,7 @@ use crate::dialog::Dialog;
 use crate::focus::{Focus, InDialog};
 use crate::kit::notices::Notice;
 use crate::location::Location;
-use crate::request::{Outcome, Report, Request, Trouble, Wait};
+use crate::request::{Outcome, Pace, Report, Request, Trouble, Wait};
 
 const UNDO_LIMIT: usize = 50;
 
@@ -57,6 +57,7 @@ impl State {
         Some(Wait {
             turn: sending.turn,
             request,
+            pace: Pace::Now,
         })
     }
 
@@ -84,7 +85,11 @@ impl State {
             | Change::MoveContext(context, _)
             | Change::DeleteContext { context, .. } => self.check_not_root(*context),
             Change::RetryIngest(item) => self.check_retry(*item),
-            Change::DeleteItem(_) => Ok(()),
+            Change::DeleteItem(_)
+            | Change::SaveSession(..)
+            | Change::SaveAnswer { .. }
+            | Change::AddRule(..)
+            | Change::RemoveRule(..) => Ok(()),
         }
     }
 
@@ -142,7 +147,8 @@ impl State {
     fn done(&mut self, sending: &Sending, outcome: &Outcome) {
         let failed = NoticeKey::Failed(sending.change.clone());
         self.notices.clear(&failed);
-        if sending.from == Origin::Dialog {
+        let stays_open = matches!(self.dialog(), Some(Dialog::Rules { .. }));
+        if sending.from == Origin::Dialog && !stays_open {
             self.close();
         }
         match (&sending.change, outcome) {
@@ -159,6 +165,14 @@ impl State {
             (Change::RetryIngest(item), Outcome::Retried(state)) => {
                 self.ingest_retried(*item, state);
             }
+            (Change::SaveSession(_, session, _), Outcome::SessionSaved(is_saved)) => {
+                self.session_saved(*session, *is_saved);
+            }
+            (Change::SaveAnswer { session, seq, .. }, Outcome::AnswerSaved(item)) => {
+                self.answer_saved(*session, *seq, item.id);
+            }
+            (Change::AddRule(context, _), _) => self.rules_changed(*context, true),
+            (Change::RemoveRule(context, rule), _) => self.rule_removed(*context, *rule),
             _ => {}
         }
     }
@@ -191,6 +205,9 @@ impl State {
         if let Trouble::Changed { now } = trouble {
             self.context_altered(now);
         }
+        if let Change::AddRule(context, _) | Change::RemoveRule(context, _) = change {
+            self.rules_changed(*context, false);
+        }
         if self.asks_for_count(change, *from, trouble) {
             return;
         }
@@ -212,6 +229,17 @@ impl State {
                 context: self.selected,
                 item: *item,
             },
+            Change::SaveSession(context, session, _)
+            | Change::SaveAnswer {
+                context, session, ..
+            } => Location::Session {
+                context: *context,
+                session: *session,
+                agent: None,
+            },
+            Change::AddRule(context, _) | Change::RemoveRule(context, _) => {
+                Location::Context(*context)
+            }
         };
         let text = trouble.to_string();
         let key = NoticeKey::Failed(change.clone());

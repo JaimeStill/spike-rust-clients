@@ -4,7 +4,7 @@ use std::fmt;
 
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::Condition;
-use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::search::{Conditions, Query, SEARCH_FIELDS};
 use native_sdk::escape::{escape, unescape};
 
@@ -27,6 +27,17 @@ pub enum Location {
         context: ContextId,
         /// What to find in it.
         terms: Terms,
+    },
+    /// A context's chat sessions.
+    Sessions(ContextId),
+    /// One chat session, by what one of its agents said and did.
+    Session {
+        /// The context.
+        context: ContextId,
+        /// The session.
+        session: SessionId,
+        /// The sub-agent, or `None` for the main agent.
+        agent: Option<SubagentId>,
     },
     /// How the latest ingests crossed the service, over every context.
     Signals,
@@ -75,6 +86,12 @@ impl Location {
                 context: context.parse().ok()?,
                 item: item.parse().ok()?,
             },
+            ["contexts", context, "chat"] => Self::Sessions(context.parse().ok()?),
+            ["contexts", context, "chat", session] => Self::Session {
+                context: context.parse().ok()?,
+                session: session.parse().ok()?,
+                agent: read_agent(query)?,
+            },
             ["contexts", context, "search"] => Self::Search {
                 context: context.parse().ok()?,
                 terms: Terms::read(query)?,
@@ -86,9 +103,11 @@ impl Location {
     /// The context it is in, or `None` for a place that spans every context.
     pub fn context(&self) -> Option<ContextId> {
         match self {
-            Self::Context(context) | Self::Item { context, .. } | Self::Search { context, .. } => {
-                Some(*context)
-            }
+            Self::Context(context)
+            | Self::Item { context, .. }
+            | Self::Search { context, .. }
+            | Self::Sessions(context)
+            | Self::Session { context, .. } => Some(*context),
             Self::Signals | Self::Unknown(_) => None,
         }
     }
@@ -101,10 +120,28 @@ impl fmt::Display for Location {
             Self::Context(context) => write!(f, "/contexts/{context}"),
             Self::Item { context, item } => write!(f, "/contexts/{context}/items/{item}"),
             Self::Search { context, terms } => write!(f, "/contexts/{context}/search{terms}"),
+            Self::Sessions(context) => write!(f, "/contexts/{context}/chat"),
+            Self::Session {
+                context,
+                session,
+                agent,
+            } => {
+                write!(f, "/contexts/{context}/chat/{session}")?;
+                agent.map_or(Ok(()), |agent| write!(f, "?agent={agent}"))
+            }
             Self::Signals => f.write_str("/signals"),
             Self::Unknown(path) => path.fmt(f),
         }
     }
+}
+
+/// The sub-agent a session's query names, if it names one, or `None` when that can't be read.
+fn read_agent(query: &str) -> Option<Option<SubagentId>> {
+    let mut params = query.split('&').filter_map(|param| param.split_once('='));
+    let named = params.find(|(name, _)| *name == "agent");
+    named
+        .map(|(_, agent)| agent.parse().ok())
+        .map_or(Some(None), |agent| Some(Some(agent?)))
 }
 
 impl Terms {

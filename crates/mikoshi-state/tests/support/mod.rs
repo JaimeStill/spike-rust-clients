@@ -5,9 +5,11 @@
     reason = "each test file compiles this module and uses its own part of it"
 )]
 
+pub mod chat;
 pub mod live;
 pub mod service;
 pub mod states;
+pub mod stream;
 
 use std::cell::RefCell;
 use std::num::{NonZeroU64, NonZeroUsize};
@@ -22,12 +24,14 @@ use mikoshi_fixture::answers::{self, DIGEST};
 use mikoshi_state::command::{Change, Command};
 use mikoshi_state::location::{Location, Terms};
 use mikoshi_state::request::{
-    Answer, Covered, Found, Names, Outcome, Report, Request, Trouble, Wait,
+    Answer, Covered, Found, Names, Outcome, Report, Request, Ruled, Trouble, Wait,
 };
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{Rest, Row, Shows, TreeId};
 use native_sdk::error::Error as ServiceError;
 use native_sdk::page::{At, Page, PageRequest};
+
+use chat::Chats;
 
 pub const ROOT: ContextId = ContextId::ROOT;
 /// How many children a page holds, so that some lists go on.
@@ -76,6 +80,7 @@ pub const PLAIN: u32 = 3;
 /// ```
 pub struct World {
     pub contexts: RefCell<Vec<Context>>,
+    pub chats: RefCell<Chats>,
 }
 
 pub fn make(id: ContextId, parent: Option<ContextId>, text: &str, contents: Contents) -> Context {
@@ -105,6 +110,7 @@ impl World {
         ];
         Self {
             contexts: RefCell::new(contexts),
+            chats: RefCell::new(Chats::new()),
         }
     }
 
@@ -185,6 +191,23 @@ impl World {
                 let found = found(&search);
                 Answer::Search(Ok(found))
             }
+            Request::Sessions(_, page) => Answer::Sessions(Ok(self.chats.borrow().page(&page))),
+            Request::Session(_, session) => {
+                Answer::Session(Box::new(self.chats.borrow().read(session)))
+            }
+            Request::Subagent(_, session, agent) => {
+                Answer::Subagent(Box::new(self.chats.borrow().subagent(session, agent)))
+            }
+            Request::Rules(context) => {
+                let named = self.chats.borrow().ruled(context);
+                let paths = named.2.into_iter();
+                let paths = paths.filter_map(|id| Some((id, self.path(id).ok()?)));
+                Answer::Rules(Box::new(Ok(Ruled {
+                    rules: named.0,
+                    tools: named.1,
+                    paths: paths.collect(),
+                })))
+            }
             Request::Change(change, _) => {
                 Answer::Change(self.change(&change).map_err(Trouble::Failed))
             }
@@ -226,6 +249,22 @@ impl World {
             }
             Change::DeleteItem(_) => Ok(Outcome::ItemDeleted),
             Change::RetryIngest(_) => Ok(Outcome::Retried(IngestState::Pending)),
+            Change::SaveSession(_, session, is_saved) => {
+                self.chats.borrow_mut().save(*session, *is_saved);
+                Ok(Outcome::SessionSaved(*is_saved))
+            }
+            Change::SaveAnswer { .. } => {
+                let item = detail(item(ANALYSIS)).item;
+                Ok(Outcome::AnswerSaved(Box::new(item)))
+            }
+            Change::AddRule(context, rule) => {
+                let added = self.chats.borrow_mut().add_rule(*context, rule);
+                Ok(Outcome::RuleAdded(Box::new(added)))
+            }
+            Change::RemoveRule(_, rule) => {
+                self.chats.borrow_mut().remove_rule(*rule);
+                Ok(Outcome::RuleRemoved)
+            }
         }
     }
 

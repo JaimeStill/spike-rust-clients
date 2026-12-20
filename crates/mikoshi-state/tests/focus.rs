@@ -3,13 +3,21 @@
 #[cfg(test)]
 mod support;
 
-use mikoshi_state::command::{Change, Command, Field, FilterEdit, Kind, Refusal, Task};
+use mikoshi_domain::chat::answer::Ending;
+use mikoshi_domain::events::{Happening, Heard as Told, Put};
+use mikoshi_domain::id::SessionId;
+use mikoshi_state::command::{Address, Change, Command, Field, FilterEdit, Kind, Refusal, Task};
+use mikoshi_state::dialog::{Dialog, RuleDraft};
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
+use mikoshi_state::kit::load::Load;
 use mikoshi_state::kit::router::{Key, Modifiers, Press, Role, route};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Wait};
+use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
 use mikoshi_state::state::{Start, State};
-use mikoshi_state::tree::{RowKey, TreeId};
+use mikoshi_state::tree::{RowKey, Tree, TreeId};
+use support::chat::{
+    chat_path, committed, damaged, ended, happened, here, quiet, text, took, waiting, waits,
+};
 use support::states::{Dice, at, run, states};
 use support::{PSYOPS, ROOT, SHARE, TOUR, World, context, gone, item, silence};
 
@@ -74,6 +82,7 @@ fn offered(role: Role<Result<Command, Refusal>>) -> Vec<Result<Command, Refusal>
             keyed.chain(activate).collect()
         }
         Role::Field { submit } => vec![submit],
+        Role::Area { submit, urgent } => vec![submit, urgent],
         role => role.click().cloned().into_iter().collect(),
     }
 }
@@ -89,11 +98,22 @@ fn is_covered(state: &State, focus: &Focus) -> bool {
 
 /// The controls that may send a change, which is every one a person means to.
 fn may_change(focus: &Focus) -> bool {
-    use InDialog::{Confirm, Filter, Name};
+    use InDialog::{Confirm, Filter, Name, RemoveRule};
     matches!(
         focus,
-        Focus::Dialog(Confirm | Name | Filter(InFilter::Value(_))) | Focus::View(InView::Retry)
+        Focus::Dialog(Confirm | Name | Filter(InFilter::Value(_)) | RemoveRule(_))
+            | Focus::View(InView::Retry | InView::Keep)
     )
+}
+
+/// The controls that may send what a person wrote or chose.
+fn may_send(command: &Command, focus: &Focus) -> bool {
+    use InView::{Decide, Interrupt, Message, Note, Send};
+    match command {
+        Command::Say(..) => matches!(focus, Focus::View(Message | Send | Interrupt)),
+        Command::Decide(..) => matches!(focus, Focus::View(Decide | Note(_))),
+        _ => true,
+    }
 }
 
 #[test]
@@ -123,6 +143,16 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
                 if matches!(command, Command::Change(_)) {
                     assert!(may_change(focus), "{}", told());
                 }
+                assert!(may_send(&command, focus), "{}", told());
+                if let Command::Stop(_) = command {
+                    let is_free = !state.has_modal() && !state.shows_notices();
+                    let is_meant = *focus == Focus::View(InView::Stop)
+                        || (is_free && pressed.key == Key::Escape);
+                    assert!(is_meant, "{}", told());
+                }
+                if matches!(role, Role::Area { .. }) && pressed.modifiers.shift {
+                    assert_ne!(pressed.key, Key::Enter, "{}", told());
+                }
                 if is_covered {
                     assert_eq!(
                         (pressed.key, &command),
@@ -132,7 +162,10 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
                     );
                 }
                 if let Key::Char(_) = pressed.key {
-                    let takes = matches!(role, Role::Field { .. } | Role::Choice { .. });
+                    let takes = matches!(
+                        role,
+                        Role::Field { .. } | Role::Area { .. } | Role::Choice { .. }
+                    );
                     assert!(!takes, "{}", told());
                     let Modifiers {
                         control, alt, meta, ..
@@ -366,6 +399,12 @@ fn offers(state: &State) -> Vec<Command> {
         Command::Write(Field::Search, "walked".into()),
         Command::ChooseKind(Kind::Query),
         Command::EditFilter(FilterEdit::Remove(0)),
+        Command::Begin(Task::EditRules),
+        Command::Write(Field::Message, "walked".into()),
+        Command::Open(Location::read(&chat_path(quiet()))),
+        Command::Open(Location::read(&chat_path(waiting()))),
+        Command::Stop(quiet()),
+        Command::Stop(waiting()),
     ];
     for focus in state.controls() {
         offers.extend(offered(state.place(&focus).role).into_iter().flatten());
@@ -373,16 +412,122 @@ fn offers(state: &State) -> Vec<Command> {
     offers
 }
 
+/// What a stream gives next, as the dice have it. A session that is made is made in `world` too.
+fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) -> Heard {
+    let Source::Events = &listen.source else {
+        let has_session = match &listen.source {
+            Source::Message(Address::New(_), _) => {
+                // The state tells it apart by where the post goes now.
+                let of_it = |id: &SessionId| state.sent_to(here(*id)).is_some();
+                let chats = world.chats.borrow();
+                let mut made = chats.sessions.iter().map(|(id, ..)| id);
+                made.any(of_it) || state.sent_to(Address::New(context(PSYOPS))).is_none()
+            }
+            _ => true,
+        };
+        if !has_session {
+            return match dice.roll(3) {
+                0 => Heard::Refused(Trouble::NotSent(silence())),
+                _ => Heard::Made(world.chats.borrow_mut().make()),
+            };
+        }
+        let number = [0, 1, 2, 3, 4][dice.roll(5)];
+        return match dice.roll(10) {
+            0 => Heard::Refused(Trouble::Failed(silence())),
+            1 => Heard::Queued(waits(70 + number, "walked")),
+            2 => Heard::Lost,
+            3 => ended(Ending::Done),
+            4 => ended(Ending::Cut(None)),
+            5 => Heard::Started,
+            6 => took(70 + number, "walked"),
+            7 => committed(),
+            _ => text(None, "word "),
+        };
+    };
+    let turn = |session| Happening::Turn {
+        context: context(PSYOPS),
+        session,
+    };
+    let put = |parent, how| Happening::ContextPut {
+        context: context(TOUR),
+        parent: Some(parent),
+        how,
+    };
+    match dice.roll(9) {
+        0 => damaged(),
+        1 => Heard::Events(Told::Connected { missed: true }),
+        2 => Heard::Events(Told::Lost(silence())),
+        3 => happened(turn(quiet())),
+        4 => happened(turn(waiting())),
+        5 => happened(put(ROOT, Put::Renamed)),
+        6 => happened(put(context(SHARE), Put::Moved)),
+        7 => happened(Happening::Rules(ROOT)),
+        _ => happened(Happening::ItemDeleted(item(1))),
+    }
+}
+
+/// What a person sees that nothing heard may take from them.
+fn in_hand(state: &State) -> (Option<Dialog>, bool, bool, String, String) {
+    let dialog = state.dialog().cloned().map(|dialog| match dialog {
+        // Its lists are read again, and what is written in it stays.
+        Dialog::Rules { context, draft, .. } => Dialog::Rules {
+            context,
+            read: Load::Reading(None),
+            draft: RuleDraft {
+                tree: Tree::new(),
+                ..draft
+            },
+        },
+        Dialog::MoveContext {
+            context, parent, ..
+        } => Dialog::MoveContext {
+            context,
+            parent,
+            tree: Tree::new(),
+        },
+        other => other,
+    });
+    (
+        dialog,
+        state.shows_notices(),
+        state.shows_contexts(),
+        state.query().to_owned(),
+        state.location().to_string(),
+    )
+}
+
+/// Each read that shows in the end was sent after everything that was heard before: the turn it was sent in,
+/// by the state's own count, is checked through `sent`, which holds when each was first waited for.
+fn first_waited(sent: &mut Vec<(Wait, usize)>, state: &State, now: usize) {
+    for wait in state.waits_for() {
+        if !sent.iter().any(|(known, _)| *known == wait) {
+            sent.push((wait, now));
+        }
+    }
+}
+
+/// The rules, after each step: (1) what is refused changes nothing, (2) what is late changes nothing, (3) nothing
+/// is waited for or listened to twice, (4) what is heard never stops a read that is under way, (5) nor closes,
+/// covers, or moves anything a person has in hand, (6) a post that ended is never listened to again, and (7) the
+/// focus is on something that can be used. In the end, (8) what was read last was asked after the last event
+/// that could be about it.
 #[test]
-fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
-    for seed in 1..=300 {
+fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction() {
+    let mut heard_in_all = 0;
+    for seed in 1..=400 {
         let mut dice = Dice(seed * 0x9e37_79b9);
         let world = World::new();
         let mut state = State::default();
         let mut late: Vec<(Wait, Answer)> = Vec::new();
-        for step in 0..80 {
+        let mut over: Vec<Listen> = Vec::new();
+        let mut sent: Vec<(Wait, usize)> = Vec::new();
+        let mut read: Vec<(Request, usize)> = Vec::new();
+        let mut damaged_at = None;
+        for step in 0..120 {
             let told = format!("seed {seed}, step {step}");
-            match dice.roll(6) {
+            let listened = state.listens();
+            first_waited(&mut sent, &state, step);
+            match dice.roll(8) {
                 0 | 1 => {
                     let offers = offers(&state);
                     let command = offers[dice.roll(offers.len())].clone();
@@ -405,6 +550,9 @@ fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
                         };
                         late.push((wait.clone(), answer.clone()));
                         state.answer(&wait, answer);
+                        let at = sent.iter().find(|(known, _)| *known == wait).unwrap().1;
+                        read.retain(|(request, _)| *request != wait.request);
+                        read.push((wait.request, at));
                     }
                 }
                 3 => state.set_wide(dice.roll(2) == 0),
@@ -413,20 +561,74 @@ fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
                     let controls = state.controls();
                     state.focus_is(controls[dice.roll(controls.len())].clone());
                 }
-                _ if late.is_empty() => {}
-                _ => {
+                5 if !late.is_empty() => {
                     let (wait, answer) = late[dice.roll(late.len())].clone();
                     let before = state.clone();
                     let is_awaited = state.waits_for().contains(&wait);
                     state.answer(&wait, answer);
                     assert!(is_awaited || state == before, "{told}: {wait:?} was late");
                 }
+                _ => {
+                    let listen = if over.is_empty() || dice.roll(4) > 0 {
+                        let listens = state.listens();
+                        if listens.is_empty() {
+                            continue;
+                        }
+                        listens[dice.roll(listens.len())].clone()
+                    } else {
+                        over[dice.roll(over.len())].clone()
+                    };
+                    let heard = next_heard(&mut dice, &world, &state, &listen);
+                    if !state.is_ready(&listen, &heard) {
+                        continue;
+                    }
+                    let before = state.clone();
+                    state.hear(&listen, heard.clone());
+                    heard_in_all += 1;
+                    if over.contains(&listen) {
+                        assert_eq!(state, before, "{told}: {heard:?} after its end");
+                    }
+                    if heard == damaged() && state != before {
+                        damaged_at = Some(step);
+                    }
+                    let opens = matches!(heard, Heard::Made(_));
+                    assert!(
+                        opens || in_hand(&state) == in_hand(&before),
+                        "{told}: {heard:?}"
+                    );
+                    if listen.source == Source::Events {
+                        let after = state.waits_for();
+                        for wait in before.waits_for() {
+                            // A closed branch forgets what is below it when it changes.
+                            let is_forgotten = match wait.request {
+                                Request::Children(id, of, _) => {
+                                    state.tree(id).unwrap().contents(of).is_none()
+                                }
+                                _ => false,
+                            };
+                            let goes_on = after.contains(&wait) || is_forgotten;
+                            assert!(goes_on, "{told}: {wait:?} was stopped");
+                        }
+                    }
+                }
+            }
+            let listens = state.listens();
+            let ended = listened.iter().filter(|it| !listens.contains(it));
+            let ended = ended.filter(|it| it.source != Source::Events);
+            over.extend(ended.cloned());
+            for (index, listen) in listens.iter().enumerate() {
+                assert!(!over.contains(listen), "{told}: {listen:?} again");
+                assert!(
+                    !listens[..index].contains(listen),
+                    "{told}: {listen:?} twice"
+                );
             }
             let waits = state.waits_for();
-            for (index, request) in waits.iter().enumerate() {
+            for (index, wait) in waits.iter().enumerate() {
+                let mut others = waits[..index].iter();
                 assert!(
-                    !waits[..index].contains(request),
-                    "{told}: {request:?} twice"
+                    !others.any(|other| other.request == wait.request),
+                    "{told}: {wait:?} twice"
                 );
             }
             let tree = state.tree(TreeId::Side).unwrap();
@@ -456,7 +658,21 @@ fn no_walk_of_commands_and_answers_in_any_order_ends_in_a_contradiction() {
                 state.focus()
             );
         }
-        world.settle(&mut state);
+        while let Some(wait) = state.waits_for().first().cloned() {
+            first_waited(&mut sent, &state, 120);
+            world.give(&mut state, &wait);
+            let at = sent.iter().find(|(known, _)| *known == wait).unwrap().1;
+            read.retain(|(request, _)| *request != wait.request);
+            read.push((wait.request, at));
+        }
         assert_eq!(state.sending(), None);
+        if let Some(damaged_at) = damaged_at {
+            let path = Request::Path(state.selected());
+            let found = read.iter().find(|(request, _)| *request == path);
+            let is_new = found.is_some_and(|(_, at)| *at > damaged_at);
+            let same = state.path().shown().is_none();
+            assert!(is_new || same, "seed {seed}: {path:?} is old");
+        }
     }
+    assert!(heard_in_all > 5_000, "{heard_in_all}");
 }

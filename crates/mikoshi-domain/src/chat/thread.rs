@@ -1,0 +1,667 @@
+//! A session as a person reads it, while answers stream into it.
+//!
+//! A [`Thread`] holds what the service keeps and what still arrives, apart. The service keeps whole turns alone,
+//! so when an answer is cut off, the turn under way is lost to it, and the messages that turn took go back to
+//! the queue. The thread does the same, and goes on showing the words that came until the next answer starts.
+//!
+//! # Reading only what is new
+//!
+//! Text that streams only ever grows at its end. A view that keeps how many bytes of a part it has read takes
+//! the rest from there, for as long as [`Thread::edition`] stays the same. When that changes, something other
+//! than growth happened, and the view reads the thread again.
+
+use serde::Deserialize;
+
+use super::answer::{Ending, Update};
+use super::turn::{Author, CallId, Outcome, Part, SubagentStatus, Turn};
+use super::{NewMessage, Pending, Queued, Session, Subagent, SubagentTranscript, Transcript};
+use crate::entry::{Entry, Unreadable};
+use crate::id::{ItemId, MessageId, SubagentId};
+use crate::items::Citation;
+
+/// A session's turns, what arrives, and what waits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Thread {
+    session: Session,
+    main: Lane,
+    workers: Vec<Worker>,
+    unreadable: Vec<Unreadable<SubagentId>>,
+    queued: Vec<Entry<Waiting, MessageId>>,
+    pending: Vec<Entry<Pending, String>>,
+    returned: Vec<Waiting>,
+    taken: Vec<MessageId>,
+    redirected: Option<SubagentId>,
+    edition: u64,
+}
+
+/// What one agent said and did.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Lane {
+    turns: Vec<Entry<Turn, u32>>,
+    arriving: Vec<Part>,
+    taken: Vec<Waiting>,
+    reports: Vec<Part>,
+    is_cut: bool,
+    is_whole: bool,
+}
+
+/// A sub-agent, with what it said and did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Worker {
+    subagent: Subagent,
+    lane: Lane,
+    asks: Vec<Entry<Pending, String>>,
+}
+
+/// A message in the queue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waiting {
+    /// The message.
+    pub message: Queued,
+    /// The sub-agent it was sent to, which the service doesn't say. It is known only where it was sent from.
+    pub to: Option<SubagentId>,
+}
+
+impl Lane {
+    /// The turns the service keeps, the oldest first.
+    pub fn turns(&self) -> &[Entry<Turn, u32>] {
+        &self.turns
+    }
+
+    /// The turn under way, as far as it has come. It becomes the last of the [turns](Self::turns) once the
+    /// service keeps it.
+    pub fn arriving(&self) -> &[Part] {
+        &self.arriving
+    }
+
+    /// The number that the turn under way gets.
+    pub fn next_seq(&self) -> u32 {
+        self.last().saturating_add(1)
+    }
+
+    /// Whether what [arrived](Self::arriving) was cut off there, and the service doesn't keep it.
+    pub fn is_cut(&self) -> bool {
+        self.is_cut
+    }
+
+    /// Whether the turns are all there are. Those of a sub-agent have to be read, unless the thread saw it
+    /// start.
+    pub fn is_whole(&self) -> bool {
+        self.is_whole
+    }
+
+    /// Everything its turns cite, each handle once.
+    pub fn citations(&self) -> Vec<&Citation> {
+        let mut cited: Vec<&Citation> = Vec::new();
+        let turns = self.turns.iter().flatten();
+        for citation in turns.flat_map(|turn| &turn.citations).flatten() {
+            if cited.iter().all(|it| it.handle != citation.handle) {
+                cited.push(citation);
+            }
+        }
+        cited
+    }
+
+    fn whole(turns: Vec<Entry<Turn, u32>>) -> Self {
+        Self {
+            turns,
+            is_whole: true,
+            ..Self::default()
+        }
+    }
+
+    fn last(&self) -> u32 {
+        let counted = u32::try_from(self.turns.len()).unwrap_or(u32::MAX);
+        match self.turns.last() {
+            Some(Ok(turn)) => turn.seq,
+            Some(Err(unreadable)) => unreadable.id.unwrap_or(counted),
+            None => 0,
+        }
+    }
+
+    /// Readies it for something new. Words that were cut off go.
+    fn goes_on(&mut self) -> &mut Vec<Part> {
+        if std::mem::take(&mut self.is_cut) {
+            self.arriving.clear();
+        }
+        &mut self.arriving
+    }
+
+    fn commit(&mut self, citations: Vec<Entry<Citation, String>>) {
+        self.goes_on();
+        let parts = std::mem::replace(&mut self.arriving, std::mem::take(&mut self.reports));
+        self.turns.push(Ok(Turn {
+            seq: self.next_seq(),
+            parts: parts.into_iter().map(Ok).collect(),
+            created: None,
+            citations,
+        }));
+        self.taken.clear();
+    }
+
+    /// Ends what was under way, and gives back the messages it took.
+    fn end(&mut self) -> Vec<Waiting> {
+        self.reports.clear();
+        let taken = std::mem::take(&mut self.taken);
+        self.arriving.retain(|part| {
+            let is_message = matches!(
+                part,
+                Part::Said {
+                    by: Author::Person,
+                    ..
+                }
+            );
+            !is_message && !matches!(part, Part::Reported(_))
+        });
+        self.is_cut = !self.arriving.is_empty();
+        taken
+    }
+
+    /// Takes the turns as they were read again. Words that were cut off stay, unless a turn was kept that this
+    /// didn't know of, since that is the one they were of. Says whether anything but growth happened.
+    fn renew(&mut self, turns: Vec<Entry<Turn, u32>>) -> bool {
+        let known = self.last();
+        let had_words = self.is_cut;
+        let parts = |turns: &[Entry<Turn, u32>]| {
+            let turns = turns.iter().map(|turn| {
+                let turn = turn.as_ref();
+                turn.map(|it| (it.seq, it.parts.clone(), it.citations.clone()))
+                    .map_err(Clone::clone)
+            });
+            turns.collect::<Vec<_>>()
+        };
+        let is_same = parts(&self.turns) == parts(&turns);
+        self.turns = turns;
+        self.is_whole = true;
+        if self.is_cut && self.last() > known {
+            self.goes_on();
+        }
+        !is_same || had_words != self.is_cut
+    }
+
+    /// Whether a turn after `seq` holds a person's message that says `text`.
+    fn says_after(&self, seq: u32, text: &str) -> bool {
+        let turns = self.turns.iter().flatten().filter(|turn| turn.seq > seq);
+        let mut parts = turns.flat_map(|turn| &turn.parts).flatten();
+        parts.any(|part| is_message(part, text))
+    }
+}
+
+fn is_message(part: &Part, text: &str) -> bool {
+    matches!(part, Part::Said { by: Author::Person, text: said, .. } if said == text)
+}
+
+impl Worker {
+    /// The sub-agent.
+    pub fn subagent(&self) -> &Subagent {
+        &self.subagent
+    }
+
+    /// What it said and did.
+    pub fn lane(&self) -> &Lane {
+        &self.lane
+    }
+
+    /// The calls it waits with while the answer goes on. They can be decided once that has ended, and are then
+    /// among the thread's [`asks`](Thread::asks).
+    pub fn waits_with(&self) -> impl Iterator<Item = &Pending> {
+        self.asks.iter().flatten()
+    }
+}
+
+/// What it holds.
+impl Thread {
+    /// A session that was just made, with nothing in it.
+    pub fn started(session: Session) -> Self {
+        Self {
+            session,
+            main: Lane::whole(Vec::new()),
+            workers: Vec::new(),
+            unreadable: Vec::new(),
+            queued: Vec::new(),
+            pending: Vec::new(),
+            returned: Vec::new(),
+            taken: Vec::new(),
+            redirected: None,
+            edition: 0,
+        }
+    }
+
+    /// A session as it was read.
+    pub fn new(read: Transcript) -> Self {
+        let mut thread = Self::started(read.session.clone());
+        thread.renew(read);
+        thread.edition = 0;
+        thread
+    }
+
+    /// The session.
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// The main agent's side of it, or a sub-agent's.
+    pub fn lane(&self, agent: Option<SubagentId>) -> Option<&Lane> {
+        match agent {
+            None => Some(&self.main),
+            Some(agent) => self.worker(agent).map(Worker::lane),
+        }
+    }
+
+    /// Its sub-agents, in the order they were started.
+    pub fn workers(&self) -> &[Worker] {
+        &self.workers
+    }
+
+    /// One of its sub-agents.
+    pub fn worker(&self, agent: SubagentId) -> Option<&Worker> {
+        self.workers.iter().find(|it| it.subagent.id == agent)
+    }
+
+    /// The sub-agent a call of the main agent's started.
+    pub fn started_by(&self, call: &CallId) -> Option<&Worker> {
+        self.workers.iter().find(|it| it.subagent.call == *call)
+    }
+
+    /// The sub-agents that couldn't be read.
+    pub fn unreadable(&self) -> &[Unreadable<SubagentId>] {
+        &self.unreadable
+    }
+
+    /// The messages that wait, in the order they will be taken.
+    pub fn queued(&self) -> &[Entry<Waiting, MessageId>] {
+        &self.queued
+    }
+
+    /// The calls that wait for a person's decision, the main agent's first. They are decided all at once.
+    pub fn asks(&self) -> impl Iterator<Item = &Pending> {
+        let pending = self.pending.iter().flatten();
+        pending.filter(|it| it.decided.is_none())
+    }
+
+    /// The calls that wait and can't be read. While there is one, the others can't be decided either.
+    pub fn unreadable_asks(&self) -> impl Iterator<Item = &Unreadable<String>> {
+        self.pending.iter().filter_map(|it| it.as_ref().err())
+    }
+
+    /// Another number each time something other than growth happened to its text.
+    pub fn edition(&self) -> u64 {
+        self.edition
+    }
+
+    /// The first thing a person said in it, which is what tells sessions apart.
+    pub fn opening(&self) -> Option<&str> {
+        let turns = self
+            .main
+            .turns
+            .iter()
+            .flatten()
+            .flat_map(|turn| &turn.parts);
+        let said = turns.flatten().chain(&self.main.arriving);
+        let mut said = said.filter_map(|part| match part {
+            Part::Said {
+                by: Author::Person,
+                text,
+                ..
+            } => Some(text.as_str()),
+            _ => None,
+        });
+        let queued = || self.queued.iter().flatten().next();
+        said.next()
+            .or_else(|| queued().map(|it| it.message.text.as_str()))
+    }
+
+    /// How often `message` is in it, said or waiting. A send that got no answer arrived when this has grown.
+    pub fn holds(&self, message: &NewMessage) -> usize {
+        let lanes = self.workers.iter().map(|it| &it.lane).chain([&self.main]);
+        let parts = lanes.flat_map(|lane| {
+            let kept = lane.turns.iter().flatten().flat_map(|turn| &turn.parts);
+            kept.flatten().chain(&lane.arriving)
+        });
+        let said = parts.filter(|part| is_message(part, message.text()));
+        let waiting = self.queued.iter().flatten();
+        said.count()
+            + waiting
+                .filter(|it| it.message.text == message.text())
+                .count()
+    }
+
+    /// Whether a message waits that a cut-off answer had taken and the service hasn't shown since. It shows
+    /// again in the queue, or in a turn, once the service has noticed.
+    pub fn is_unsettled(&self) -> bool {
+        !self.returned.is_empty()
+    }
+
+    fn lane_mut(&mut self, agent: Option<SubagentId>) -> Option<&mut Lane> {
+        match agent {
+            None => Some(&mut self.main),
+            Some(agent) => {
+                let mut workers = self.workers.iter_mut();
+                let found = workers.find(|it| it.subagent.id == agent);
+                found.map(|it| &mut it.lane)
+            }
+        }
+    }
+
+    fn worker_mut(&mut self, agent: SubagentId) -> Option<&mut Worker> {
+        self.workers.iter_mut().find(|it| it.subagent.id == agent)
+    }
+}
+
+/// What happens to it.
+impl Thread {
+    /// Notes that an answer has started, by a message or by decisions. No call waits for a decision then.
+    pub fn goes_on(&mut self) {
+        self.pending.clear();
+        for worker in &mut self.workers {
+            worker.asks.clear();
+        }
+    }
+
+    /// Puts a message that was sent, and has to wait, at the end of the queue. The answer under way can have
+    /// taken it before its sender is told that it waits, and then it doesn't any more.
+    pub fn wait(&mut self, message: Queued, to: Option<SubagentId>) {
+        let is_known = |it: &Waiting| it.message.id == message.id;
+        let is_taken = self.taken.contains(&message.id);
+        if !is_taken && !self.queued.iter().flatten().any(is_known) {
+            self.queued.push(Ok(Waiting { message, to }));
+        }
+    }
+
+    /// Says whether the session is kept, after that was changed.
+    pub fn set_saved(&mut self, is_saved: bool) {
+        self.session.is_saved = is_saved;
+    }
+
+    /// Takes the next update of the answer under way. An update about a sub-agent this doesn't know changes
+    /// nothing, and shows once the session is read again.
+    pub fn take(&mut self, update: Update) {
+        match update {
+            Update::Text { agent, delta } => self.grow(agent, &delta),
+            Update::Took {
+                agent,
+                message,
+                text,
+            } => self.take_message(agent, message, text),
+            Update::Redirected { agent, status } => {
+                if let Some(worker) = self.worker_mut(agent) {
+                    worker.subagent.status = status;
+                }
+                self.redirected = Some(agent);
+            }
+            Update::Called { agent, call } => self.add(agent, Part::Called(call)),
+            Update::Returned {
+                agent,
+                call,
+                output,
+            } => self.add(agent, Part::Returned { call, output }),
+            Update::Committed { agent, citations } => {
+                if let Some(lane) = self.lane_mut(agent) {
+                    let was_cut = lane.is_cut;
+                    lane.commit(citations);
+                    self.edition += u64::from(was_cut);
+                }
+            }
+            Update::Started {
+                agent,
+                call,
+                target,
+                name,
+            } => self.start(Subagent {
+                id: agent,
+                call,
+                target,
+                name,
+                status: SubagentStatus::Running,
+                item: None,
+            }),
+            Update::Paused { agent, calls } => {
+                if let Some(worker) = self.worker_mut(agent) {
+                    worker.subagent.status = SubagentStatus::Paused;
+                    worker.asks = calls;
+                }
+            }
+            Update::Finished {
+                agent,
+                status,
+                item,
+            } => self.finish(agent, status, item),
+            Update::Ended(ending) => self.end(ending),
+            Update::Unreadable(_) => {}
+        }
+    }
+
+    fn grow(&mut self, agent: Option<SubagentId>, delta: &str) {
+        let Some(lane) = self.lane_mut(agent) else {
+            return;
+        };
+        let was_cut = lane.is_cut;
+        match lane.goes_on().last_mut() {
+            Some(Part::Said {
+                by: Author::Agent,
+                text,
+                ..
+            }) => text.push_str(delta),
+            _ => lane.arriving.push(Part::Said {
+                by: Author::Agent,
+                text: delta.to_owned(),
+                to: None,
+            }),
+        }
+        self.edition += u64::from(was_cut);
+    }
+
+    fn add(&mut self, agent: Option<SubagentId>, part: Part) {
+        let Some(lane) = self.lane_mut(agent) else {
+            return;
+        };
+        let was_cut = lane.is_cut;
+        lane.goes_on().push(part);
+        self.edition += u64::from(was_cut);
+    }
+
+    fn take_message(&mut self, agent: Option<SubagentId>, id: MessageId, text: String) {
+        self.taken.push(id);
+        let is_it = |it: &Waiting| it.message.id == id;
+        let place = self
+            .queued
+            .iter()
+            .position(|it| it.as_ref().is_ok_and(is_it));
+        let held = place.and_then(|place| self.queued.remove(place).ok());
+        self.returned.retain(|it| !is_it(it));
+        let mut held = held.unwrap_or_else(|| Waiting {
+            message: Queued {
+                id,
+                text: text.clone(),
+                interrupts: false,
+            },
+            to: None,
+        });
+        // Who took it is who it was for, which the service's queue doesn't say.
+        held.to = agent.or(held.to);
+        let to = match agent {
+            None => self.redirected.take(),
+            Some(_) => None,
+        };
+        self.add(
+            agent,
+            Part::Said {
+                by: Author::Person,
+                text,
+                to,
+            },
+        );
+        if let Some(lane) = self.lane_mut(agent) {
+            lane.taken.push(held);
+        }
+    }
+
+    fn start(&mut self, subagent: Subagent) {
+        if let Some(worker) = self.worker_mut(subagent.id) {
+            worker.subagent.status = SubagentStatus::Running;
+            worker.asks.clear();
+            return;
+        }
+        #[derive(Deserialize)]
+        struct Given {
+            instruction: String,
+        }
+        let mut called = self
+            .main
+            .arriving
+            .iter()
+            .rev()
+            .filter_map(|part| match part {
+                Part::Called(call) if call.id == subagent.call => Some(&call.arguments),
+                _ => None,
+            });
+        let given = called.next().map(|it| serde_json::from_str::<Given>(it));
+        let mut lane = Lane::whole(Vec::new());
+        lane.arriving.extend(
+            given
+                .into_iter()
+                .flatten()
+                .map(|Given { instruction }| Part::Said {
+                    by: Author::Person,
+                    text: instruction,
+                    to: None,
+                }),
+        );
+        self.workers.push(Worker {
+            subagent,
+            lane,
+            asks: Vec::new(),
+        });
+    }
+
+    /// The main agent is told of it in the turn after the one under way, or in the next one when none is.
+    fn finish(&mut self, agent: SubagentId, status: SubagentStatus, item: Option<ItemId>) {
+        let Some(worker) = self.worker_mut(agent) else {
+            return;
+        };
+        worker.subagent.status = status.clone();
+        worker.subagent.item = item.or(worker.subagent.item);
+        worker.asks.clear();
+        let report = Part::Reported(Outcome {
+            subagent: agent,
+            target: Some(worker.subagent.target),
+            name: worker.subagent.name.clone(),
+            status,
+            item,
+            content: None,
+            error: None,
+        });
+        let only_reports = |part: &Part| matches!(part, Part::Reported(_));
+        if self.main.is_cut || self.main.arriving.iter().all(only_reports) {
+            self.add(None, report);
+        } else {
+            self.main.reports.push(report);
+        }
+    }
+
+    /// Ends the answer under way where it is, as a person does by stopping it. [`take`](Self::take) does the
+    /// same with [`Update::Ended`].
+    pub fn cut(&mut self) {
+        self.end(Ending::Cut(None));
+    }
+
+    fn end(&mut self, ending: Ending) {
+        let lanes = self.workers.iter().map(|it| &it.lane).chain([&self.main]);
+        let was_under_way = lanes.filter(|lane| !lane.arriving.is_empty()).count() > 0;
+        let mut taken = self.main.end();
+        for worker in &mut self.workers {
+            let came = !worker.lane.arriving.is_empty() || !worker.lane.turns.is_empty();
+            taken.extend(worker.lane.end());
+            // What a sub-agent's own turns hold is known for sure only by reading them.
+            worker.lane.is_whole &= !came;
+            worker.asks.clear();
+        }
+        self.redirected = None;
+        self.taken.clear();
+        self.returned.extend(taken.iter().cloned());
+        self.queued.splice(0..0, taken.into_iter().map(Ok));
+        if let Ending::Asks(calls) = ending {
+            self.pending = calls;
+        }
+        self.edition += u64::from(was_under_way);
+    }
+
+    /// Takes the session as it was read again, when no answer is under way here.
+    ///
+    /// The words of a cut-off turn stay, unless the service kept that turn after all. A message that went back
+    /// to the queue stays there too until the service shows it, since a read right after the cut can come
+    /// before the service has noticed.
+    pub fn renew(&mut self, read: Transcript) {
+        let known = self.main.last();
+        self.session = read.session;
+        let mut has_changed = self.main.renew(read.turns);
+        let mut workers = Vec::new();
+        self.unreadable.clear();
+        for subagent in read.subagents {
+            match subagent {
+                Ok(subagent) => {
+                    let place = self
+                        .workers
+                        .iter()
+                        .position(|it| it.subagent.id == subagent.id);
+                    let lane = place.map(|place| self.workers.remove(place).lane);
+                    workers.push(Worker {
+                        subagent,
+                        lane: lane.unwrap_or_default(),
+                        asks: Vec::new(),
+                    });
+                }
+                Err(unreadable) => self.unreadable.push(unreadable),
+            }
+        }
+        has_changed |= !self.workers.is_empty();
+        self.workers = workers;
+        let addressees: Vec<Waiting> = self.queued.drain(..).flatten().collect();
+        let queued = read.queued.into_iter().map(|entry| {
+            entry.map(|message| {
+                let known = addressees.iter().find(|it| it.message.id == message.id);
+                let to = known.and_then(|it| it.to);
+                Waiting { message, to }
+            })
+        });
+        let queued: Vec<Entry<Waiting, MessageId>> = queued.collect();
+        let main = &self.main;
+        self.returned.retain(|it| {
+            let mut waiting = queued.iter().flatten();
+            let waits = waiting.any(|other| other.message.id == it.message.id);
+            !waits && !main.says_after(known, &it.message.text)
+        });
+        self.queued = self
+            .returned
+            .iter()
+            .cloned()
+            .map(Ok)
+            .chain(queued)
+            .collect();
+        self.pending = read.pending;
+        self.edition += u64::from(has_changed);
+    }
+
+    /// Takes what a sub-agent did, as it was read.
+    pub fn fill(&mut self, read: SubagentTranscript) {
+        let Some(worker) = self.worker_mut(read.subagent.id) else {
+            return;
+        };
+        worker.subagent = read.subagent;
+        let known = worker.lane.last();
+        let has_changed = worker.lane.renew(read.turns);
+        let (agent, lane) = (worker.subagent.id, worker.lane.clone());
+        let is_taken =
+            |it: &Waiting| it.to == Some(agent) && lane.says_after(known, &it.message.text);
+        let queued = &mut self.queued;
+        self.returned.retain(|it| {
+            let is_taken = is_taken(it);
+            if is_taken {
+                let is_it = |other: &Waiting| other.message.id == it.message.id;
+                queued.retain(|other| !other.as_ref().is_ok_and(is_it));
+            }
+            !is_taken
+        });
+        self.edition += u64::from(has_changed);
+    }
+}

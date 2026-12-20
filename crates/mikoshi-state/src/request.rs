@@ -3,27 +3,84 @@
 use std::fmt;
 use std::num::NonZeroU64;
 
+use mikoshi_domain::chat::answer::Update;
+use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript};
 use mikoshi_domain::contexts::{Context, Name, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::events;
+use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
+use mikoshi_domain::rules::{Rule, RuleSet, Tool};
 use mikoshi_domain::search::{Matches, Search, Semantic};
 use native_sdk::error::Error as ServiceError;
 use native_sdk::page::{Page, PageRequest};
 
-use crate::command::Change;
+use crate::command::{Address, Change};
 use crate::tree::TreeId;
 
 /// A request that a state waits on, with the turn it was asked in. Each change that ends and each reload begins
 /// another turn for every read, so one sent before it, whose answer may be older, can't answer what is asked
-/// after it.
+/// after it. An event from the service does that for the reads it makes old, one by one, so that those it
+/// doesn't concern go on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wait {
     /// The turn.
     pub turn: u64,
     /// The request.
     pub request: Request,
+    /// How soon it is sent.
+    pub pace: Pace,
+}
+
+/// How soon a request is sent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Pace {
+    /// At once, since a person waits for it.
+    #[default]
+    Now,
+    /// After a short rest, since an event asks for it and more may follow.
+    Calm,
+}
+
+/// Something a state listens to, which gives many answers. Two with the same source are told apart by their
+/// turn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listen {
+    /// The turn it was asked for in.
+    pub turn: u64,
+    /// What it listens to.
+    pub source: Source,
+}
+
+/// What there is to listen to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Source {
+    /// What happens in the service.
+    Events,
+    /// The answer to a message. The session is made first for a [new](Address::New) one.
+    Message(Address, NewMessage),
+    /// The answer that goes on after a person's decisions.
+    Decisions(ContextId, SessionId, Vec<Decided>),
+}
+
+/// What a [`Source`] gives, one piece at a time.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Heard {
+    /// From [`Source::Events`].
+    Events(events::Heard),
+    /// The session for a message was made. What becomes of the message follows.
+    Made(Session),
+    /// The message has to wait, and that is all.
+    Queued(Queued),
+    /// The answer has started, and its updates follow.
+    Started,
+    /// The next update. [`Update::Ended`] is the last.
+    Update(Update),
+    /// The message or the decisions weren't sent, or may not have been.
+    Refused(Trouble),
+    /// The work for it ended early, so anything may have followed.
+    Lost,
 }
 
 /// Something to ask the service for, as plain data.
@@ -41,6 +98,14 @@ pub enum Request {
     Names(ItemId, Vec<ContextId>, Vec<ItemId>),
     /// A search.
     Search(Search),
+    /// A page of a context's chat sessions.
+    Sessions(ContextId, PageRequest),
+    /// A chat session with everything in it.
+    Session(ContextId, SessionId),
+    /// What a sub-agent of a session did.
+    Subagent(ContextId, SessionId, SubagentId),
+    /// The tool rules that hold in a context.
+    Rules(ContextId),
     /// A change. An undo says how the context has to be for it, which is how the change it takes back left it.
     Change(Change, Option<Context>),
 }
@@ -60,6 +125,14 @@ pub enum Answer {
     Names(Names),
     /// For [`Request::Search`].
     Search(Result<Found, Error>),
+    /// For [`Request::Sessions`].
+    Sessions(Result<Page<Entry<Session, SessionId>>, Error>),
+    /// For [`Request::Session`].
+    Session(Box<Result<Transcript, Error>>),
+    /// For [`Request::Subagent`].
+    Subagent(Box<Result<SubagentTranscript, Error>>),
+    /// For [`Request::Rules`].
+    Rules(Box<Result<Ruled, Error>>),
     /// For [`Request::Change`].
     Change(Result<Outcome, Trouble>),
 }
@@ -74,6 +147,10 @@ impl Request {
             Self::Item(_) => Answer::Item(Box::new(Err(error))),
             Self::Names(..) => Answer::Names(Names::default()),
             Self::Search(_) => Answer::Search(Err(error)),
+            Self::Sessions(..) => Answer::Sessions(Err(error)),
+            Self::Session(..) => Answer::Session(Box::new(Err(error))),
+            Self::Subagent(..) => Answer::Subagent(Box::new(Err(error))),
+            Self::Rules(_) => Answer::Rules(Box::new(Err(error))),
             Self::Change(..) => Answer::Change(Err(Trouble::Failed(error))),
         }
     }
@@ -128,6 +205,17 @@ pub struct Names {
     pub items: Vec<(ItemId, String)>,
 }
 
+/// The tool rules that hold in a context, with what it takes to show and to add them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ruled {
+    /// The rules.
+    pub rules: RuleSet,
+    /// The tools a rule can be about.
+    pub tools: Vec<Entry<Tool, String>>,
+    /// The way down to each context a rule is on or names. One that can't be read is left out.
+    pub paths: Vec<(ContextId, Path)>,
+}
+
 /// What a change did.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
@@ -146,6 +234,14 @@ pub enum Outcome {
     ItemDeleted,
     /// It started the ingest again, which is now in this state.
     Retried(IngestState),
+    /// It keeps the session, or lets it go.
+    SessionSaved(bool),
+    /// It saved the answer as this item.
+    AnswerSaved(Box<Item>),
+    /// It added this rule.
+    RuleAdded(Box<Rule>),
+    /// It removed the rule.
+    RuleRemoved,
 }
 
 /// What became of a change, to announce it or to print it.
@@ -168,6 +264,11 @@ impl fmt::Display for Report {
             Ok(Outcome::Deleted) => f.write_str("Deleted the context."),
             Ok(Outcome::ItemDeleted) => f.write_str("Deleted the item."),
             Ok(Outcome::Retried(state)) => write!(f, "The ingest is {}.", state.as_str()),
+            Ok(Outcome::SessionSaved(true)) => f.write_str("Saved the session."),
+            Ok(Outcome::SessionSaved(false)) => f.write_str("The session is no longer saved."),
+            Ok(Outcome::AnswerSaved(item)) => write!(f, "Saved {}.", item.name),
+            Ok(Outcome::RuleAdded(rule)) => write!(f, "Added a rule for {}.", rule.tool),
+            Ok(Outcome::RuleRemoved) => f.write_str("Removed the rule."),
             Err(trouble) => trouble.fmt(f),
         }
     }

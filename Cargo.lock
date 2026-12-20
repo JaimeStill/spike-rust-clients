@@ -539,6 +539,7 @@ dependencies = [
  "mikoshi-domain",
  "mikoshi-fixture",
  "native-sdk",
+ "serde",
  "serde_json",
 ]
 

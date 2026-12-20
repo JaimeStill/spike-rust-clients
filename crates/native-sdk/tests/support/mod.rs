@@ -1,4 +1,4 @@
-//! What the SDK's tests add to `mikoshi-fixture`'s service: event streams, and work polled by hand.
+//! What the SDK's tests add to `mikoshi-fixture`'s service: following it, and work polled by hand.
 
 #![allow(
     dead_code,
@@ -15,7 +15,8 @@ use std::thread;
 use std::time::Instant;
 
 pub use mikoshi_fixture::server::{
-    SOON, Script, Service, answer, json_and_stay, read, runtime, wait_for_close, write,
+    SOON, Script, Service, answer, end, json_and_stay, open_events, read, runtime, send,
+    wait_for_close, write,
 };
 use native_sdk::events::{Follow, Reconnect};
 use native_sdk::runtime::Runtime;
@@ -35,24 +36,6 @@ pub fn json(stream: &mut TcpStream, body: &str) {
 
 pub fn problem(stream: &mut TcpStream, status: &str, body: &str) {
     answer(stream, status, "application/problem+json", body);
-}
-
-/// Opens an event stream that goes on until [`end`], or breaks when the connection closes first.
-pub fn open_events(stream: &mut TcpStream) {
-    let head =
-        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n";
-    write(stream, head);
-}
-
-pub fn send(stream: &mut TcpStream, bytes: impl AsRef<[u8]>) {
-    let bytes = bytes.as_ref();
-    write(stream, format!("{:x}\r\n", bytes.len()));
-    write(stream, bytes);
-    write(stream, "\r\n");
-}
-
-pub fn end(stream: &mut TcpStream) {
-    write(stream, "0\r\n\r\n");
 }
 
 /// Waits until `happened` says so.

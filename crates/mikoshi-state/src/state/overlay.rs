@@ -2,7 +2,7 @@
 
 use super::State;
 use super::changes::Origin;
-use crate::command::{Command, Field, NoticeKey, Refusal, Task};
+use crate::command::{Command, Field, NoticeKey, Refusal, RuleEdit, Task};
 use crate::dialog::Dialog;
 use crate::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
 use crate::location::Location;
@@ -82,6 +82,7 @@ impl State {
                             | Task::RenameContext
                             | Task::MoveContext
                             | Task::DeleteContext
+                            | Task::EditRules
                     )
             ),
             Layer::Dialog => match command {
@@ -90,18 +91,25 @@ impl State {
                 | Command::ChooseKind(_)
                 | Command::ChooseParent(_)
                 | Command::EditFilter(_)
+                | Command::EditRule(_)
                 | Command::Expand(TreeId::Target, _)
                 | Command::Collapse(TreeId::Target, _)
                 | Command::ReadMore(TreeId::Target, _)
                 | Command::GoToRow(TreeId::Target, _) => true,
+                Command::Reload => matches!(self.dialog(), Some(Dialog::Rules { .. })),
                 Command::Open(_) | Command::Change(_) => self.is_dialogs(command),
                 _ => false,
             },
         }
     }
 
-    /// Whether `command` is the one the open dialog goes ahead with.
+    /// Whether `command` is the one the open dialog goes ahead with, or removes what it lists.
     pub(super) fn is_dialogs(&self, command: &Command) -> bool {
+        if let (Some(dialog), Command::Change(change)) = (self.dialog(), command)
+            && dialog.removes(change)
+        {
+            return true;
+        }
         let own = self.dialog().map(|dialog| dialog.command(&self.zone));
         matches!(own, Some(Ok(own)) if own == *command)
     }
@@ -190,8 +198,21 @@ impl State {
             Command::Write(field, _) => dialog.text(*field).is_some(),
             Command::ChooseKind(_) => matches!(dialog, Dialog::CreateContext { .. }),
             Command::ChooseParent(parent) => {
-                let tree = dialog.tree();
+                let tree = dialog.tree().filter(|_| dialog.tool().is_none());
                 tree.is_some_and(|tree| tree.contents(*parent).is_some())
+            }
+            Command::EditRule(RuleEdit::Tool(tool)) => match dialog {
+                Dialog::Rules { read, .. } => {
+                    let tools = read.shown().map(|ruled| &ruled.tools);
+                    let mut tools = tools.into_iter().flatten().flatten();
+                    tools.any(|known| known.name == *tool)
+                }
+                _ => false,
+            },
+            Command::EditRule(RuleEdit::Effect(_)) => matches!(dialog, Dialog::Rules { .. }),
+            Command::EditRule(RuleEdit::Target(target)) => {
+                let tree = dialog.tree().filter(|_| dialog.tool().is_some());
+                tree.is_some_and(|tree| tree.contents(*target).is_some())
             }
             Command::EditFilter(edit) => {
                 let filter = dialog.filter();
@@ -209,15 +230,19 @@ impl State {
     /// Opens `dialog` with the focus on its first control that edits or chooses, or else on its heading.
     pub(super) fn ask(&mut self, dialog: Dialog) {
         let focus = match &dialog {
-            Dialog::CreateContext { .. } | Dialog::RenameContext { .. } => InDialog::Name,
+            Dialog::CreateContext { .. }
+            | Dialog::RenameContext { .. }
+            | Dialog::SaveAnswer { .. } => InDialog::Name,
             Dialog::MoveContext { tree, .. } => InDialog::Row(tree.current()),
             Dialog::FilterSearch { filter, .. } if filter.drafts().is_empty() => {
                 InDialog::Filter(InFilter::Add)
             }
             Dialog::FilterSearch { .. } => InDialog::Filter(InFilter::Field(0)),
-            Dialog::Help | Dialog::DeleteContext { .. } | Dialog::DeleteItem { .. } => {
-                InDialog::Top
-            }
+            // The tools aren't read yet, so there is nothing to choose.
+            Dialog::Help
+            | Dialog::DeleteContext { .. }
+            | Dialog::DeleteItem { .. }
+            | Dialog::Rules { .. } => InDialog::Top,
         };
         self.overlay = Some(Overlay::Dialog(Box::new(dialog), None));
         self.ask_focus(Focus::Dialog(focus));
@@ -234,6 +259,8 @@ impl State {
                 Dialog::MoveContext { .. } => Focus::Pane(InPane::Begin(Task::MoveContext)),
                 Dialog::DeleteContext { .. } => Focus::Pane(InPane::Begin(Task::DeleteContext)),
                 Dialog::DeleteItem { .. } => Focus::View(InView::Delete),
+                Dialog::Rules { .. } => Focus::Pane(InPane::Begin(Task::EditRules)),
+                Dialog::SaveAnswer { seq, .. } => Focus::View(InView::SaveAnswer(seq)),
                 Dialog::FilterSearch { .. } => Focus::View(InView::Filters),
             },
             Some(Overlay::Notices) => Focus::Header(InHeader::Notices),

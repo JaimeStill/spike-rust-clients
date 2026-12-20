@@ -49,6 +49,15 @@ ids! {
     SessionId,
     /// The id of a person's decision on a tool call.
     DecisionId,
+    /// The id of a sub-agent, which is that of the session it works in. The service answers no session's
+    /// read for it.
+    SubagentId,
+    /// The id of a message that waits in a session's queue.
+    MessageId,
+    /// The id of a tool call that waits for a person's decision.
+    InteractionId,
+    /// A tool rule's id.
+    RuleId,
 }
 
 impl ContextId {
