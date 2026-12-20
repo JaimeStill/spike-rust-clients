@@ -69,6 +69,9 @@ Dependencies point downward, and only the last two rows know the framework. Name
 | `native-foundation`, `native-components` | Tokens, themes, keys; reusable widgets | web-foundation, web-components |
 | `mikoshi-app` | The composition root and each platform's shell | `web/src/main.ts`, `page.ts` |
 
+**The foundation's proof comes beside M2 and before M3:** the six checks in
+[0002](decisions/0002-foundation.md). M3 doesn't start until the first three pass.
+
 TLS uses the operating system's trust store, so a private CA works with no certificate here.
 
 ## M3. Parity, a vertical slice at a time

@@ -2,7 +2,10 @@
 
 Each has the default the work proceeds on. An answer moves to a decision record.
 
-None is open.
+| # | Question | Default | Asked |
+|---|----------|---------|-------|
+| A2 | Will any client need Arabic, Hebrew, or other right-to-left text? egui can't lay it out | No | 2026-12-19 |
+| A3 | Is there an Android phone to try a test app on, for typing, scrolling, and selecting? | No: the emulator only, and the record says so | 2026-12-19 |
 
 ## Answered
 
