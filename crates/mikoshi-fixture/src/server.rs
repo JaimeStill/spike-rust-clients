@@ -1,7 +1,7 @@
 //! A service on loopback that a test scripts, and that keeps what it was asked.
 //!
 //! [`Service::answering`] gives whole answers in order, [`Service::routed`] decides each from its request,
-//! and [`Service::scripted`] goes down to the bytes of each write. Every connection has a thread of its own,
+//! [`Service::handled`] gets its connection too, and [`Service::scripted`] goes down to the bytes of each write. Every connection has a thread of its own,
 //! so one that a test holds back doesn't hold back the others.
 
 use std::io::{Read, Write};
@@ -65,10 +65,16 @@ impl Service {
     /// Gives each request the status and body that `answer` makes for it. Requests are answered side by
     /// side, so an answer that blocks holds back its own request alone.
     pub fn routed(answer: impl Fn(&Received) -> (u16, String) + Send + Sync + 'static) -> Self {
-        Self::reading(move |_, request, stream| {
+        Self::handled(move |request, stream| {
             let (status, body) = answer(request);
             respond(stream, status, &body);
         })
+    }
+
+    /// Runs `answer` on each request and its connection, side by side. One that writes nothing leaves its
+    /// request without an answer.
+    pub fn handled(answer: impl Fn(&Received, &mut TcpStream) + Send + Sync + 'static) -> Self {
+        Self::reading(move |_, request, stream| answer(request, stream))
     }
 
     /// Runs one of `scripts` on each connection, in order, and the last one on every connection after it.
