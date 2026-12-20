@@ -1,6 +1,13 @@
-//! Which commands a runner may send again.
+//! Which commands a runner may send again, and what the answer to that says.
 
+#[cfg(test)]
+mod support;
+
+use mikoshi_domain::contexts::Contexts;
+use mikoshi_domain::error::Error;
+use mikoshi_domain::id::ContextId;
 use mikoshi_domain::operation::Operation;
+use support::{SHARE, Service, problem};
 
 #[test]
 fn only_a_create_and_a_retry_are_not_sent_again() {
@@ -17,5 +24,38 @@ fn only_a_create_and_a_retry_are_not_sent_again() {
     }
     for operation in [CreateContext, RetryIngest] {
         assert!(!operation.is_repeatable(), "{operation:?}");
+    }
+}
+
+#[test]
+fn only_a_delete_of_what_is_gone_was_done() {
+    use Operation::*;
+    let refused = |answer: (u16, String)| -> Error {
+        let service = Service::new([answer]);
+        let id: ContextId = SHARE.parse().unwrap();
+        service
+            .wait(Contexts::new(service.client()).delete(id, 0))
+            .unwrap_err()
+    };
+    let gone = refused(problem(404, "", ""));
+    for (operation, done) in [
+        (DeleteContext, true),
+        (DeleteItem, true),
+        (CreateContext, false),
+        (RenameContext, false),
+        (MoveContext, false),
+        (PlaceItem, false),
+        (WithdrawItem, false),
+        (RetryIngest, false),
+    ] {
+        assert_eq!(operation.was_done(&gone), done, "{operation:?}");
+    }
+    for answer in [
+        (404, "<h1>Not Found</h1>".to_owned()),
+        problem(409, "", r#","descendants":3"#),
+        problem(503, "", ""),
+    ] {
+        let error = refused(answer);
+        assert!(!DeleteContext.was_done(&error), "{error}");
     }
 }

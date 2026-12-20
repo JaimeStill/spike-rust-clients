@@ -240,6 +240,8 @@ fn what_is_gone_is_told_from_other_refusals() {
         problem(404, "", ""),
         problem(409, "a sibling context already has that name", ""),
         problem(503, "", ""),
+        (404, "<h1>Not Found</h1>".to_owned()),
+        (404, r#"{"status":404,"title":"Not Found"}"#.to_owned()),
     ]);
     let contexts = Contexts::new(service.client());
     let refused = || {
@@ -247,10 +249,17 @@ fn what_is_gone_is_told_from_other_refusals() {
             .wait(contexts.rename(context_id(SHARE), &name("b")))
             .unwrap_err()
     };
-    let told = [(); 3]
+    let told = [(); 5]
         .map(|()| refused())
         .map(|error| (error.is_gone(), error.is_transient()));
-    assert_eq!(told, [(true, false), (false, false), (false, true)]);
+    let expected = [
+        (true, false),
+        (false, false),
+        (false, true),
+        (false, false),
+        (false, false),
+    ];
+    assert_eq!(told, expected);
 }
 
 #[test]

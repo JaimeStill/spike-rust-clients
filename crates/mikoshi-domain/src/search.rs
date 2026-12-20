@@ -8,7 +8,7 @@ use native_sdk::client::Client;
 use serde::Deserialize;
 
 use crate::digest::Sha256;
-use crate::entry::{Entry, Listed, rows};
+use crate::entry::{Entry, Listed, Unreadable, rows};
 use crate::error::Error;
 use crate::filter::{Condition, Field, FieldKind, Op};
 use crate::id::{ContextId, ItemId};
@@ -291,20 +291,35 @@ pub struct Match {
     pub snippet: String,
 }
 
+/// An [`Answer`] as a list of results.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Matches {
+    /// One for each hit and each item it occurs in, in the hits' order.
+    pub found: Vec<Match>,
+    /// The hits that can't be read, which a view says are missing from the list.
+    pub unreadable: Vec<Unreadable<Sha256>>,
+}
+
 impl Answer {
-    /// The answer as a list of results: one for each hit and each item it occurs in, in the hits'
-    /// order. `names` is what [`Items::names`](crate::items::Items::names) gives for
-    /// [`items`](Self::items). A hit that can't be read has no results.
-    pub fn matches(&self, query: &Query, names: &[(ItemId, Result<String, Error>)]) -> Vec<Match> {
+    /// The answer as a list of results. `names` is what [`Items::names`](crate::items::Items::names)
+    /// gives for [`items`](Self::items).
+    pub fn matches(&self, query: &Query, names: &[(ItemId, Result<String, Error>)]) -> Matches {
         let names: HashMap<ItemId, &String> = names
             .iter()
             .filter_map(|(id, name)| Some((*id, name.as_ref().ok()?)))
             .collect();
-        let mut matches = Vec::new();
-        for hit in self.hits.iter().flatten() {
+        let (mut found, mut unreadable) = (Vec::new(), Vec::new());
+        for hit in &self.hits {
+            let hit = match hit {
+                Ok(hit) => hit,
+                Err(hit) => {
+                    unreadable.push(hit.clone());
+                    continue;
+                }
+            };
             let snippet = snippet(&hit.text, query.as_str());
             for item in distinct(hit.occurrences.iter()) {
-                matches.push(Match {
+                found.push(Match {
                     item,
                     name: names.get(&item).map(|&name| name.clone()),
                     text_sha256: hit.text_sha256,
@@ -312,7 +327,7 @@ impl Answer {
                 });
             }
         }
-        matches
+        Matches { found, unreadable }
     }
 
     /// The items found, each once, in the hits' order, such as to read their names.

@@ -90,7 +90,11 @@ async fn results(client: &Client, search: &Search) -> Result<(), Error> {
         println!("Lexical only: {reason}");
     }
     let names = Items::new(client.clone()).names(&answer.items()).await;
-    for found in answer.matches(&search.query, &names) {
+    let matches = answer.matches(&search.query, &names);
+    for unreadable in &matches.unreadable {
+        eprintln!("explore: {unreadable}");
+    }
+    for found in matches.found {
         match found.name {
             Some(name) => println!("{name}"),
             None => println!("{}", found.item),

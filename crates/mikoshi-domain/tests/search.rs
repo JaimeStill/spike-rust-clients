@@ -69,6 +69,7 @@ fn a_hit_is_one_match_for_each_item_it_occurs_in() {
     let names = [(other, Ok("b.pdf".to_owned())), (pdf, Err(gone))];
     let matches: Vec<_> = answer
         .matches(&search.query, &names)
+        .found
         .into_iter()
         .map(|found| (found.item, found.name, found.snippet))
         .collect();
@@ -254,7 +255,10 @@ fn a_hit_that_breaks_a_promise_costs_its_own_row() {
         matches!(&answer.hits[..], [Err(broken), Ok(_)] if broken.id == Some(digest)),
         "{answer:?}"
     );
-    assert_eq!(answer.matches(&Query::new("a").unwrap(), &[]).len(), 1);
+    let matches = answer.matches(&Query::new("a").unwrap(), &[]);
+    assert_eq!(matches.found.len(), 1);
+    assert_eq!(answer.hits[0], Err(matches.unreadable[0].clone()));
+    assert_eq!(matches.unreadable.len(), 1);
 }
 
 #[test]

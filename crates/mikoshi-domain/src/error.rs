@@ -45,9 +45,17 @@ impl Error {
 
     /// Whether the service refused because it doesn't have what the operation names: the context or the
     /// item itself, or the one it was to go in. A [retry](crate::items::Items::retry) is refused the
-    /// same way when the item has no ingest to retry.
+    /// same way when the item has no ingest to retry. So it doesn't say that a command was done:
+    /// [`Operation::was_done`] answers that.
+    ///
+    /// Only the service's own problem counts, which names its `instance`. A bare 404 from something in
+    /// front of the service doesn't. A base URL that names a path the service doesn't have still looks
+    /// the same.
+    ///
+    /// [`Operation::was_done`]: crate::operation::Operation::was_done
     pub fn is_gone(&self) -> bool {
-        matches!(self, Self::Service(ServiceError::Refused(problem)) if problem.status == 404)
+        matches!(self, Self::Service(ServiceError::Refused(problem))
+            if problem.status == 404 && problem.member::<String>("instance").is_some())
     }
 
     pub(crate) fn or_conditions(self, given: impl Fn(usize) -> Vec<usize>) -> Self {

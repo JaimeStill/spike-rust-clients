@@ -347,8 +347,8 @@ impl Contexts {
     /// With 0 it deletes a context that has none below it at once, so whoever needs a person's word for
     /// that asks before it.
     ///
-    /// It can't be undone. It is safe to send twice: the second is refused as
-    /// [gone](Error::is_gone).
+    /// It can't be undone. It is safe to send twice: the second is refused, and
+    /// [`Operation::was_done`](crate::operation::Operation::was_done) says that it was done.
     pub async fn delete(&self, id: ContextId, descendants: u64) -> Result<(), Error> {
         let (id, confirm) = (id.to_string(), descendants.to_string());
         let path = ["contexts", &id];

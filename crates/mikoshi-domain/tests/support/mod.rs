@@ -218,6 +218,7 @@ pub fn found(text: &str) -> Answer {
 pub fn snippet(text: &str, query: &str) -> String {
     found(text)
         .matches(&Query::new(query).unwrap(), &[])
+        .found
         .remove(0)
         .snippet
 }

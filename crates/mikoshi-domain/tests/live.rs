@@ -17,6 +17,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::{FieldKind, Filter};
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::{IngestState, Item, ItemType, Items};
+use mikoshi_domain::operation::Operation;
 use mikoshi_domain::search::{SEARCH_FIELDS, Searches};
 use native_sdk::client::Access;
 use native_sdk::page::{At, PageRequest};
@@ -105,7 +106,7 @@ fn every_query_reads_the_demo_tree() {
         println!("{} hits, {:?}", answer.hits.len(), answer.semantic);
         let names = items.names(&answer.items()).await;
         let query = search("harbor", &[]).query;
-        let matches = answer.matches(&query, &names);
+        let matches = answer.matches(&query, &names).found;
         assert!(!matches.is_empty() && matches.iter().all(|found| found.name.is_some()));
     });
 }
@@ -243,9 +244,10 @@ fn every_command_works_on_what_the_test_makes() {
         );
         contexts.delete(top.id(), 3).await.unwrap();
         let again = contexts.delete(top.id(), 3).await.unwrap_err();
-        assert!(again.is_gone(), "{again}");
+        assert!(Operation::DeleteContext.was_done(&again), "{again}");
         assert!(contexts.find(query.id()).await.unwrap_err().is_gone());
         items.delete(item).await.unwrap();
-        assert!(items.delete(item).await.unwrap_err().is_gone());
+        let again = items.delete(item).await.unwrap_err();
+        assert!(Operation::DeleteItem.was_done(&again), "{again}");
     });
 }
