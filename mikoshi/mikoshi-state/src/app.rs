@@ -12,7 +12,7 @@ use crate::focus::Focus;
 use crate::kit::bell::Bell;
 use crate::kit::jobs::{Ended, Jobs};
 use crate::kit::router::{Press, route};
-use crate::kit::streams::{Piece, Streams};
+use crate::kit::streams::{Piece, Streams, Taken};
 use crate::request::{Answer, Heard, Listen, Pace, Report, Wait};
 use crate::service::{Options, Service};
 use crate::state::{Start, State};
@@ -20,10 +20,9 @@ use crate::state::{Start, State};
 /// How much of one stream waits for a UI that is slow to take it.
 const ROOM: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 
-/// Gives `state` what `streams` have for it, `at_once` pieces at the most, and says whether that was all. The
-/// streams are to be [kept](Streams::keep) to what the state listens to after that and not before. One that
-/// ended while the state still listens has lost the rest, which the state hears here. Were it kept without that,
-/// it would start again, and send its message twice.
+/// Gives `state` what `streams` have for it, `at_once` pieces at the most, and says whether that was all. One that
+/// ended while the state still listens has lost the rest, which the state hears here. Its stream is held until the
+/// state has heard that, so no order of this and [`Streams::keep`] starts it again and sends its message twice.
 pub fn hear(
     state: &mut State,
     streams: &mut Streams<Listen, Heard>,
@@ -38,9 +37,13 @@ pub fn hear(
             return true;
         };
         match piece {
-            Piece::Item(heard) => state.hear(&listen, heard),
+            Taken::Item(heard) => state.hear(&listen, heard),
             // It changes nothing after a proper end, since nothing listens any more.
-            Piece::End(_) => state.hear(&listen, Heard::Lost),
+            Taken::End(_, tag) => {
+                state.hear(&listen, Heard::Lost);
+                // Only now that the state has heard it may the same stream be started again.
+                streams.acknowledge(tag);
+            }
         }
     }
     false

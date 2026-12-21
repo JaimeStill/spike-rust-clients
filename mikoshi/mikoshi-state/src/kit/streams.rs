@@ -5,6 +5,12 @@
 //! is full its work waits, so a slow reader costs no memory, and the service at the other end notices. How far
 //! work is goes in a [`Slot`] instead, where the latest takes the place of the one before.
 //!
+//! A stream's end is delivered once and then acknowledged, as [`Jobs`] does with an answer: a stream whose end
+//! [`Streams::next`] gave stays held, and is never started again, until its [`EndTag`] comes back to
+//! [`Streams::acknowledge`]. The state hears the end between the two, so no order of `keep`, `next`, and the
+//! hearing can start a write that isn't idempotent again, such as a message's send or an upload: the stream is
+//! either running, or ended and held, or done.
+//!
 //! [`Jobs`]: ../jobs/struct.Jobs.html
 
 use std::collections::VecDeque;
@@ -25,12 +31,16 @@ pub struct Streams<R, I> {
     room: NonZeroUsize,
     running: Vec<Stream<R, I>>,
     turn: usize,
+    tickets: u64,
 }
 
 struct Stream<R, I> {
+    ticket: u64,
     request: R,
     pipe: Pipe<I>,
     _work: Task,
+    /// Whether its end was delivered, and so it waits for its acknowledgement.
+    is_ended: bool,
 }
 
 /// What a stream gives.
@@ -41,6 +51,35 @@ pub enum Piece<I> {
     /// Its end, after its last piece. It comes once, and nothing after it.
     End(End),
 }
+
+/// What [`Streams::next`] takes from a stream.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Taken<I> {
+    /// One of its pieces, in order.
+    Item(I),
+    /// Its end, which holds the stream until the tag is [acknowledged](Streams::acknowledge).
+    End(End, EndTag),
+}
+
+impl<I> Taken<I> {
+    /// The piece, with the end's tag acknowledged by `acknowledge`.
+    pub fn into_piece(self, acknowledge: impl FnOnce(EndTag)) -> Piece<I> {
+        match self {
+            Self::Item(item) => Piece::Item(item),
+            Self::End(end, tag) => {
+                acknowledge(tag);
+                Piece::End(end)
+            }
+        }
+    }
+}
+
+/// Names one delivered end, to [acknowledge](Streams::acknowledge) it once it is heard. It can't be copied, so it is
+/// acknowledged once. Dropped unacknowledged, its stream stays held, and is never started again by these streams:
+/// for a write that isn't idempotent, never sent twice is the side to err on.
+#[derive(Debug, PartialEq, Eq)]
+#[must_use = "its stream stays held until it is acknowledged"]
+pub struct EndTag(u64);
 
 /// How a stream's work ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,12 +204,14 @@ impl<R: PartialEq, I: Send + 'static> Streams<R, I> {
             room,
             running: Vec::new(),
             turn: 0,
+            tickets: 0,
         }
     }
 
     /// Makes `wanted` the requests that run: cancels every other, with the pieces it gave that nobody took, and
-    /// starts with `work` those that don't run yet. It returns at once. One whose end was
-    /// [taken](Self::next) starts again if it is still wanted.
+    /// starts with `work` those that don't run yet. It returns at once. One whose end was [taken](Self::next) and
+    /// not yet [acknowledged](Self::acknowledge) is held: it isn't started again, wanted or not. Once acknowledged,
+    /// wanted again it is a new one.
     ///
     /// `work` puts its pieces in the sink it gets, and gives the sink back at its end, which is how that is
     /// told from a loss.
@@ -179,7 +220,7 @@ impl<R: PartialEq, I: Send + 'static> Streams<R, I> {
         F: Future<Output = Sink<I>> + Send + 'static,
     {
         self.running
-            .retain(|stream| wanted.contains(&stream.request));
+            .retain(|stream| stream.is_ended || wanted.contains(&stream.request));
         for request in wanted {
             if self.running.iter().any(|stream| stream.request == request) {
                 continue;
@@ -196,7 +237,10 @@ impl<R: PartialEq, I: Send + 'static> Streams<R, I> {
                 end: End::Lost,
             };
             let pieces = work(&request, sink);
+            self.tickets += 1;
             self.running.push(Stream {
+                ticket: self.tickets,
+                is_ended: false,
                 request,
                 pipe,
                 _work: self.runtime.spawn(async move {
@@ -212,14 +256,17 @@ impl<R: PartialEq, I: Send + 'static> Streams<R, I> {
     ///
     /// Take pieces until there are none, or call the `wake` again: it isn't called for one that comes after a
     /// piece nobody took.
-    pub fn next(&mut self, is_ready: impl Fn(&R, &Piece<I>) -> bool) -> Option<(R, Piece<I>)>
+    pub fn next(&mut self, is_ready: impl Fn(&R, &Piece<I>) -> bool) -> Option<(R, Taken<I>)>
     where
         R: Clone,
     {
         let count = self.running.len();
         for step in 0..count {
             let index = (self.turn + step) % count;
-            let stream = &self.running[index];
+            let stream = &mut self.running[index];
+            if stream.is_ended {
+                continue;
+            }
             let mut held = stream.pipe.held();
             if !held
                 .pieces
@@ -238,13 +285,22 @@ impl<R: PartialEq, I: Send + 'static> Streams<R, I> {
                 blocked.wake();
             }
             self.turn = index + 1;
-            let request = match piece {
-                Piece::Item(_) => stream.request.clone(),
-                Piece::End(_) => self.running.remove(index).request,
+            let taken = match piece {
+                Piece::Item(item) => Taken::Item(item),
+                Piece::End(end) => {
+                    stream.is_ended = true;
+                    Taken::End(end, EndTag(stream.ticket))
+                }
             };
-            return Some((request, piece));
+            return Some((stream.request.clone(), taken));
         }
         None
+    }
+
+    /// Says that the end `tag` names is heard, so its stream is done: wanted again, it is a new one.
+    pub fn acknowledge(&mut self, tag: EndTag) {
+        self.running
+            .retain(|stream| stream.ticket != tag.0 || !stream.is_ended);
     }
 }
 
