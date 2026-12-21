@@ -9,11 +9,11 @@
 //!
 //! | Subsystem | Needs | Starts by | Shuts down by |
 //! |---|---|---|---|
-//! | `instance` | | claiming the one copy, or handing over | letting go of the claim |
+//! | `instance` | | claiming the one copy, or handing over; what it tells the person is its value | letting go of the claim |
 //! | `client` | | making the network client | |
 //! | `runtime` | | starting the threads | cancelling what still runs |
 //! | `themes` | | reading the catalog of sets | |
-//! | `disk` | `instance`; reads `client` | opening the folders for the client's service | |
+//! | `disk` | reads `client` and `instance` | opening the folders for the client's service | |
 //! | `state` | reads `disk`, `runtime` | opening the state's app on them | writing the person's last choices |
 //! | `catalog` | `instance` | watching the sets' folders (a Reactor) | stopping |
 //!
@@ -23,6 +23,7 @@
 //! window's own waker exists only once the event loop runs, after every subsystem has started.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -44,6 +45,9 @@ use crate::reactors::{CatalogWatcher, Inbox, Order, orders};
 
 /// How long the person's last choices have to reach the disk once the window has closed.
 pub const KEEPING: Duration = Duration::from_secs(5);
+/// How long a launch waits for a running copy to come to the front, or to let go once it has closed: longer than
+/// that copy takes to keep the person's choices.
+const PATIENCE: Duration = Duration::from_secs(10);
 /// How often the sets' folders are looked at.
 const WATCHING: Duration = Duration::from_secs(1);
 
@@ -82,12 +86,17 @@ pub fn run(entry: Entry) -> Outcome {
             }
         })
     };
+    let is_open = Arc::new(AtomicBool::new(false));
+    // A launch handed over while the window is open brings it to the front; before it opens, or once it has
+    // closed, the launch waits instead, so that it neither vanishes nor runs beside this one.
     let raise = {
-        let waker = Arc::clone(&waker);
-        move || {
-            if let Some(waker) = waker.get() {
+        let (waker, is_open) = (Arc::clone(&waker), Arc::clone(&is_open));
+        move || match waker.get() {
+            Some(waker) if is_open.load(Ordering::Acquire) => {
                 waker.raise();
+                true
             }
+            _ => false,
         }
     };
     let (to, inbox) = orders(Arc::clone(&wake));
@@ -97,6 +106,7 @@ pub fn run(entry: Entry) -> Outcome {
     let themes = lifecycle.late("themes");
     let disk = lifecycle.late("disk");
     let state = lifecycle.late("state");
+    let told = lifecycle.late("instance");
     let watched = entry
         .sets
         .iter()
@@ -110,7 +120,7 @@ pub fn run(entry: Entry) -> Outcome {
             part,
         });
     };
-    let instance = Instance::new(entry.folders.state.join("instance"), raise);
+    let instance = Instance::new(entry.folders.state.clone(), raise, PATIENCE, told.clone());
     add("instance", &[], Part::both(instance));
     let network = Network {
         service: entry.service.clone(),
@@ -123,8 +133,13 @@ pub fn run(entry: Entry) -> Outcome {
         out: themes.clone(),
     };
     add("themes", &[], Part::start(sets));
-    let opened = Opened::new(entry.folders.clone(), client.for_("disk"), disk.clone());
-    add("disk", &["instance"], Part::start(opened));
+    let opened = Opened::new(
+        entry.folders.clone(),
+        client.for_("disk"),
+        Some(told.for_("disk")),
+        disk.clone(),
+    );
+    add("disk", &[], Part::start(opened));
     let keeper = Keeper::new(
         disk.for_("state"),
         runtime.for_("state"),
@@ -135,7 +150,8 @@ pub fn run(entry: Entry) -> Outcome {
     let watcher = CatalogWatcher::new(watched, WATCHING, to);
     add("catalog", &["instance"], Part::both(watcher));
     let (lent, sets) = (state.for_("window"), themes.for_("window"));
-    let window = || open(&lent, &state, &sets, entry.dark, &waker, inbox);
+    let front = Front { waker, is_open };
+    let window = || open(&lent, &state, &sets, entry.dark, &front, inbox);
     match lifecycle.run("window", window) {
         Ended::Ran(Ok(()), failures) if failures.is_empty() => Outcome::Closed,
         Ended::Ran(Ok(()), failures) => Outcome::Failed(said(&failures)),
@@ -217,15 +233,23 @@ impl Start for Sets {
 pub struct Opened {
     folders: Folders,
     client: Need<Client>,
+    told: Option<Need<Vec<String>>>,
     out: Late<(Disk, Left)>,
 }
 
 impl Opened {
-    /// The subsystem that opens `folders` for the service of `client`, and puts the disk in `out`.
-    pub fn new(folders: Folders, client: Need<Client>, out: Late<(Disk, Left)>) -> Self {
+    /// The subsystem that opens `folders` for the service of `client`, and puts the disk in `out`, with what
+    /// `told` has for the person among what it found.
+    pub fn new(
+        folders: Folders,
+        client: Need<Client>,
+        told: Option<Need<Vec<String>>>,
+        out: Late<(Disk, Left)>,
+    ) -> Self {
         Self {
             folders,
             client,
+            told,
             out,
         }
     }
@@ -234,7 +258,11 @@ impl Opened {
 impl Start for Opened {
     fn start(&mut self) -> Result<(), Failure> {
         let client = self.client.get();
-        self.out.put(Disk::open(&self.folders, client));
+        let (disk, mut left) = Disk::open(&self.folders, client);
+        if let Some(told) = &self.told {
+            left.news.extend(told.take());
+        }
+        self.out.put((disk, left));
         Ok(())
     }
 }
@@ -308,7 +336,7 @@ fn open(
     state: &Late<App>,
     themes: &Need<Themes>,
     dark: bool,
-    waker: &Arc<OnceLock<Waker>>,
+    front: &Front,
     inbox: Inbox,
 ) -> Result<(), String> {
     let app = lent.take();
@@ -318,15 +346,22 @@ fn open(
         size: (1280.0, 720.0),
         is_still: false,
     };
-    let kept = Arc::clone(waker);
+    let (kept, is_open) = (Arc::clone(&front.waker), Arc::clone(&front.is_open));
     let home = state.clone();
     let shell = native_egui::open(window, move |adapter, waker| {
         _ = kept.set(waker);
+        is_open.store(true, Ordering::Release);
         Shell::new(Screen::live(app, themes, dark, adapter), inbox, home)
-    })
-    .map_err(|it| it.to_string())?;
-    drop(shell);
+    });
+    front.is_open.store(false, Ordering::Release);
+    drop(shell.map_err(|it| it.to_string())?);
     Ok(())
+}
+
+/// The window as a later launch reaches it: its waker, once it has opened, and whether it is open now.
+struct Front {
+    waker: Arc<OnceLock<Waker>>,
+    is_open: Arc<AtomicBool>,
 }
 
 /// Waits for the person's choices to reach the disk, for `limit` at most, and says whether they did or were

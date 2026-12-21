@@ -1,40 +1,158 @@
 //! One copy of the app for each person: a second launch hands over to the one running, so that two copies never
 //! write one settings file. It is the only way two copies speak (0006).
 //!
-//! **Owns** a socket in the person's state folder while the app runs, and removes it at shutdown. A socket that a
-//! crashed copy left answers nobody, and is taken over. On a system without local sockets every launch runs.
+//! **Owns** the claim: a lock on `instance.lock` in the person's state folder, held for as long as the copy runs,
+//! through the standard library's file lock, so it holds on every system the library locks files on (tested on
+//! Linux). Beside it, where the system has local sockets (Unix), `instance.sock` carries the handover. Only the
+//! holder of the lock binds the socket, so a stale one is removed safely, and two launches at once can't both run.
+//!
+//! A launch that finds the lock held asks the running copy to come to the front, and has handed over only when it
+//! answers. A copy answers only while its window is open: one still starting, or closing and writing what the
+//! person chose, doesn't, and the launch waits for it to answer or to let go of the lock, up to its patience. A copy
+//! that never answers is told of, and the launch ends without running. Without a socket, it waits for the lock.
+//!
+//! A claim that can't be made at all (a folder that can't be written, a file system that doesn't lock) is input,
+//! not wiring: the copy runs without it, and the person is told.
 
+use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
-use crate::lifecycle::{Failure, Shutdown, Start};
+use crate::lifecycle::{Failure, Late, Shutdown, Start};
 
-/// What a second launch sends.
+/// What a second launch sends, and what the running copy answers once it has come to the front.
 const RAISE: &[u8] = b"raise\n";
+const RAISED: &[u8] = b"!";
+/// How often a waiting launch tries again.
+const AGAIN: Duration = Duration::from_millis(25);
 
 /// The claim on being the one copy, and what it does when another launch hands over.
 pub struct Instance {
-    path: PathBuf,
-    raise: Arc<dyn Fn() + Send + Sync>,
+    folder: PathBuf,
+    raise: Arc<dyn Fn() -> bool + Send + Sync>,
+    patience: Duration,
+    told: Late<Vec<String>>,
+    held: Option<Held>,
+}
+
+/// The lock, and the thread that takes handovers.
+struct Held {
+    _lock: File,
+    socket: PathBuf,
     listening: Option<(Arc<AtomicBool>, JoinHandle<()>)>,
 }
 
 impl Instance {
-    /// The claim on the socket at `path`. `raise` is called on another thread whenever a later launch hands over to
-    /// this one; it must not block.
-    pub fn new(path: impl Into<PathBuf>, raise: impl Fn() + Send + Sync + 'static) -> Self {
+    /// The claim in `folder`. `raise` is called on another thread whenever a later launch hands over, and says
+    /// whether there was a window to bring to the front; it must not block. A launch waits up to `patience` for a
+    /// running copy to answer or let go. What the person should be told of the claim goes in `told`.
+    pub fn new(
+        folder: impl Into<PathBuf>,
+        raise: impl Fn() -> bool + Send + Sync + 'static,
+        patience: Duration,
+        told: Late<Vec<String>>,
+    ) -> Self {
         Self {
-            path: path.into(),
+            folder: folder.into(),
             raise: Arc::new(raise),
-            listening: None,
+            patience,
+            told,
+            held: None,
         }
     }
 
-    /// Where the socket is.
-    pub fn path(&self) -> &Path {
-        &self.path
+    /// Where the lock and the socket are.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    fn lock(&self) -> std::io::Result<File> {
+        std::fs::create_dir_all(&self.folder)?;
+        OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.folder.join("instance.lock"))
+    }
+
+    fn unclaimed(&self, error: &dyn std::fmt::Display) -> Result<(), Failure> {
+        self.told.put(vec![format!(
+            "Mikoshi couldn't make sure it runs only once ({error}), so another copy opened now could overwrite your settings."
+        )]);
+        Ok(())
+    }
+}
+
+impl Start for Instance {
+    /// Becomes the one copy, hands over to a running one, which [`Failure::HandedOver`] says, or tells why it
+    /// can't do either.
+    fn start(&mut self) -> Result<(), Failure> {
+        let lock = match self.lock() {
+            Ok(lock) => lock,
+            Err(error) => return self.unclaimed(&error),
+        };
+        let socket = self.folder.join("instance.sock");
+        let deadline = Instant::now() + self.patience;
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) => {
+                    if local::hand_over(&socket) {
+                        return Err(Failure::HandedOver);
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(Failure::Failed(format!(
+                            "Mikoshi is already running, and didn't come to the front within {} s; close it, or end it if it no longer answers",
+                            self.patience.as_secs()
+                        )));
+                    }
+                    std::thread::sleep(AGAIN);
+                }
+                Err(TryLockError::Error(error)) => return self.unclaimed(&error),
+            }
+        }
+        let mut told = Vec::new();
+        let listening = match local::listen(&socket, Arc::clone(&self.raise)) {
+            Ok(listening) => listening,
+            Err(error) => {
+                told.push(format!(
+                    "Opening Mikoshi again won't bring this window to the front ({error})."
+                ));
+                None
+            }
+        };
+        self.told.put(told);
+        self.held = Some(Held {
+            _lock: lock,
+            socket,
+            listening,
+        });
+        Ok(())
+    }
+}
+
+impl Shutdown for Instance {
+    /// Stops taking handovers, removes the socket, and lets go of the lock, so that the next launch runs.
+    fn shutdown(&mut self) -> Result<(), Failure> {
+        let Some(held) = self.held.take() else {
+            return Ok(());
+        };
+        if let Some((is_over, thread)) = held.listening {
+            is_over.store(true, Ordering::Release);
+            local::wake(&held.socket);
+            _ = thread.join();
+            // The lock is still held, so the socket is this copy's own.
+            std::fs::remove_file(&held.socket).map_err(|error| {
+                Failure::Failed(format!(
+                    "can't let go of {}: {error}",
+                    held.socket.display()
+                ))
+            })?;
+        }
+        Ok(())
     }
 }
 
@@ -45,42 +163,50 @@ mod local {
     use std::path::Path;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread::JoinHandle;
     use std::time::Duration;
 
-    use super::RAISE;
+    use super::{RAISE, RAISED};
 
-    /// How long a running copy has to take a handover.
+    /// How long a running copy has to answer one handover.
     const PATIENCE: Duration = Duration::from_secs(2);
 
-    /// Hands this launch to a copy listening at `path`. `false` when none is.
+    /// Asks a copy listening at `path` to come to the front. `true` only when it answers that it has.
     pub fn hand_over(path: &Path) -> bool {
         let Ok(mut stream) = UnixStream::connect(path) else {
             return false;
         };
         _ = stream.set_write_timeout(Some(PATIENCE));
+        _ = stream.set_read_timeout(Some(PATIENCE));
+        let mut answer = [0; RAISED.len()];
         stream.write_all(RAISE).is_ok()
+            && stream.read_exact(&mut answer).is_ok()
+            && answer == RAISED
     }
 
-    /// Listens at `path`, taking over a socket that nobody answers.
-    pub fn listen(path: &Path) -> std::io::Result<UnixListener> {
-        if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)?;
+    /// Listens at `path`, which only the holder of the lock does, so one left there is stale.
+    pub fn listen(
+        path: &Path,
+        raise: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> std::io::Result<Option<(Arc<AtomicBool>, JoinHandle<()>)>> {
+        match std::fs::remove_file(path) {
+            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+            _ => {}
         }
-        match UnixListener::bind(path) {
-            Err(error) if error.kind() == ErrorKind::AddrInUse => {
-                // Nobody answered it a moment ago, so a crashed copy left it.
-                std::fs::remove_file(path)?;
-                UnixListener::bind(path)
-            }
-            bound => bound,
-        }
+        let listener = UnixListener::bind(path)?;
+        let is_over = Arc::new(AtomicBool::new(false));
+        let over = Arc::clone(&is_over);
+        let thread = std::thread::Builder::new()
+            .name("mikoshi-instance".to_owned())
+            .spawn(move || serve(&listener, &over, raise.as_ref()))?;
+        Ok(Some((is_over, thread)))
     }
 
-    /// Calls `raise` for each launch handed over, until `is_over`.
-    pub fn serve(
+    /// Answers each launch handed over while there is a window to raise, until `is_over`.
+    fn serve(
         listener: &UnixListener,
         is_over: &AtomicBool,
-        raise: &Arc<dyn Fn() + Send + Sync>,
+        raise: &(dyn Fn() -> bool + Send + Sync),
     ) {
         for stream in listener.incoming() {
             if is_over.load(Ordering::Acquire) {
@@ -88,9 +214,10 @@ mod local {
             }
             let Ok(mut stream) = stream else { continue };
             _ = stream.set_read_timeout(Some(PATIENCE));
+            _ = stream.set_write_timeout(Some(PATIENCE));
             let mut said = [0; RAISE.len()];
-            if stream.read_exact(&mut said).is_ok() && said == RAISE {
-                raise();
+            if stream.read_exact(&mut said).is_ok() && said == RAISE && raise() {
+                _ = stream.write_all(RAISED);
             }
         }
     }
@@ -101,55 +228,24 @@ mod local {
     }
 }
 
-#[cfg(unix)]
-impl Start for Instance {
-    /// Hands over to a running copy, which [`Failure::HandedOver`] says, or becomes the one copy.
-    fn start(&mut self) -> Result<(), Failure> {
-        if local::hand_over(&self.path) {
-            return Err(Failure::HandedOver);
-        }
-        let listener = local::listen(&self.path).map_err(|error| {
-            Failure::Failed(format!("can't claim {}: {error}", self.path.display()))
-        })?;
-        let is_over = Arc::new(AtomicBool::new(false));
-        let (over, raise) = (Arc::clone(&is_over), Arc::clone(&self.raise));
-        let thread = std::thread::Builder::new()
-            .name("mikoshi-instance".to_owned())
-            .spawn(move || local::serve(&listener, &over, &raise))
-            .map_err(|error| Failure::Failed(format!("can't listen for launches: {error}")))?;
-        self.listening = Some((is_over, thread));
-        Ok(())
-    }
-}
-
-#[cfg(unix)]
-impl Shutdown for Instance {
-    /// Stops listening, and removes the socket, so that the next launch runs.
-    fn shutdown(&mut self) -> Result<(), Failure> {
-        if let Some((is_over, thread)) = self.listening.take() {
-            is_over.store(true, Ordering::Release);
-            local::wake(&self.path);
-            _ = thread.join();
-            std::fs::remove_file(&self.path).map_err(|error| {
-                Failure::Failed(format!("can't let go of {}: {error}", self.path.display()))
-            })?;
-        }
-        Ok(())
-    }
-}
-
+/// No local sockets: a launch waits for the lock instead of handing over.
 #[cfg(not(unix))]
-impl Start for Instance {
-    /// Every launch runs here: there is no local socket to hand over through.
-    fn start(&mut self) -> Result<(), Failure> {
-        _ = (&self.raise, &self.listening);
-        Ok(())
-    }
-}
+mod local {
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use std::thread::JoinHandle;
 
-#[cfg(not(unix))]
-impl Shutdown for Instance {
-    fn shutdown(&mut self) -> Result<(), Failure> {
-        Ok(())
+    pub fn hand_over(_path: &Path) -> bool {
+        false
     }
+
+    pub fn listen(
+        _path: &Path,
+        _raise: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> std::io::Result<Option<(Arc<AtomicBool>, JoinHandle<()>)>> {
+        Ok(None)
+    }
+
+    pub fn wake(_path: &Path) {}
 }

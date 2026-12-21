@@ -1,70 +1,147 @@
-//! A second launch hands over to the one running, which comes to the front; once that one shuts down, the next
-//! launch runs, and so does one after a copy that crashed.
+//! Exactly one copy runs, whatever launches come and when: a later one hands over to the running copy only when
+//! that copy answers, waits for one that is starting or closing, and is told when it never answers.
 
-#![cfg(unix)]
-
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier};
+use std::time::Duration;
 
 use mikoshi_app::instance::Instance;
-use mikoshi_app::lifecycle::{Failure, Shutdown, Start};
+use mikoshi_app::lifecycle::{Failure, Late, Lifecycle, Shutdown, Start};
 
-/// A socket's path has to be short, so it is under the target's own folder, by a short name.
-fn place(name: &str) -> PathBuf {
+/// Far longer than a handover takes.
+const PATIENT: Duration = Duration::from_secs(10);
+
+/// A socket's path has to be short, so the folder is under the target's own, by a short name.
+fn folder(name: &str) -> PathBuf {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     _ = fs::remove_dir_all(&folder);
-    folder.join("i")
+    folder
 }
 
-/// Waits for `count` to reach `wanted`, for far longer than it takes.
-fn until(count: &AtomicUsize, wanted: usize) -> usize {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while count.load(Ordering::Acquire) < wanted && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
+fn told() -> Late<Vec<String>> {
+    Lifecycle::default().late("instance")
+}
+
+fn instance(
+    folder: &PathBuf,
+    raise: impl Fn() -> bool + Send + Sync + 'static,
+    patience: Duration,
+) -> (Instance, Late<Vec<String>>) {
+    let told = told();
+    (Instance::new(folder, raise, patience, told.clone()), told)
+}
+
+#[test]
+fn of_launches_at_once_exactly_one_runs_and_the_rest_hand_over_to_it() {
+    let folder = folder("once");
+    for round in 0..20 {
+        let raised = Arc::new(AtomicUsize::new(0));
+        let (at_once, all_started) = (Arc::new(Barrier::new(6)), Arc::new(Barrier::new(6)));
+        let launches: Vec<_> = (0..6)
+            .map(|_| {
+                let folder = folder.clone();
+                let (at_once, all_started) = (Arc::clone(&at_once), Arc::clone(&all_started));
+                let raised = Arc::clone(&raised);
+                std::thread::spawn(move || {
+                    let raise = move || {
+                        raised.fetch_add(1, Ordering::AcqRel);
+                        true
+                    };
+                    let (mut copy, _) = instance(&folder, raise, PATIENT);
+                    at_once.wait();
+                    let started = copy.start();
+                    // The one that runs keeps running until every other launch has ended.
+                    all_started.wait();
+                    (started, copy.shutdown())
+                })
+            })
+            .collect();
+        let mut started: Vec<_> = launches.into_iter().map(|it| it.join().unwrap()).collect();
+        started.sort_by_key(|(it, _)| it.is_err());
+        let ran = started.iter().filter(|(it, _)| it.is_ok()).count();
+        let handed = started
+            .iter()
+            .filter(|(it, _)| *it == Err(Failure::HandedOver))
+            .count();
+        assert_eq!((ran, handed), (1, 5), "round {round}: {started:?}");
+        assert_eq!(raised.load(Ordering::Acquire), 5);
+        assert_eq!(started[0].1, Ok(()));
     }
-    count.load(Ordering::Acquire)
 }
 
 #[test]
-fn a_second_launch_hands_over_and_the_first_comes_to_the_front() {
-    let path = place("hand");
-    let raised = Arc::new(AtomicUsize::new(0));
-    let seen = Arc::clone(&raised);
-    let mut first = Instance::new(&path, move || {
-        seen.fetch_add(1, Ordering::AcqRel);
+fn a_launch_waits_for_a_copy_that_is_closing_and_runs_once_it_lets_go() {
+    let folder = folder("closing");
+    // A copy whose window has closed: it no longer answers, and is writing what the person chose.
+    let (mut closing, _) = instance(&folder, || false, PATIENT);
+    assert_eq!(closing.start(), Ok(()));
+    let next = std::thread::spawn({
+        let folder = folder.clone();
+        move || {
+            let (mut next, _) = instance(&folder, || true, PATIENT);
+            (next.start(), next.shutdown())
+        }
     });
-    assert_eq!(first.start(), Ok(()));
-    let mut second = Instance::new(&path, || panic!("the second never runs"));
-    assert_eq!(second.start(), Err(Failure::HandedOver));
-    assert_eq!(until(&raised, 1), 1);
-    let mut third = Instance::new(&path, || panic!("the third never runs"));
-    assert_eq!(third.start(), Err(Failure::HandedOver));
-    assert_eq!(until(&raised, 2), 2);
+    // Let it try against the closing copy before that one lets go; it passes either way, as long as it runs.
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(closing.shutdown(), Ok(()));
+    assert_eq!(next.join().unwrap(), (Ok(()), Ok(())));
+}
 
-    assert_eq!(first.shutdown(), Ok(()));
-    assert!(!path.exists(), "the claim is let go of");
-    let mut next = Instance::new(&path, || {});
-    assert_eq!(
-        next.start(),
-        Ok(()),
-        "once the first is gone, the next runs"
+#[test]
+fn a_copy_that_never_answers_is_told_of_and_is_not_a_handover() {
+    let folder = folder("silent");
+    let is_open = Arc::new(AtomicBool::new(false));
+    let open = Arc::clone(&is_open);
+    let (mut running, _) = instance(&folder, move || open.load(Ordering::Acquire), PATIENT);
+    assert_eq!(running.start(), Ok(()));
+    let (mut later, _) = instance(&folder, || true, Duration::from_millis(300));
+    let Err(Failure::Failed(said)) = later.start() else {
+        panic!("a silent copy took the launch");
+    };
+    assert!(
+        said.contains("already running, and didn't come to the front"),
+        "{said}"
     );
+    // Once its window is open, it answers.
+    is_open.store(true, Ordering::Release);
+    let (mut later, _) = instance(&folder, || true, PATIENT);
+    assert_eq!(later.start(), Err(Failure::HandedOver));
+    assert_eq!(running.shutdown(), Ok(()));
+}
+
+#[test]
+fn a_socket_that_a_crashed_copy_left_is_taken_over() {
+    let folder = folder("crash");
+    fs::create_dir_all(&folder).unwrap();
+    // What a copy that crashed leaves: a socket nobody listens at, and a lock nobody holds.
+    drop(std::os::unix::net::UnixListener::bind(folder.join("instance.sock")).unwrap());
+    let (mut next, _) = instance(&folder, || true, PATIENT);
+    assert_eq!(next.start(), Ok(()));
+    let (mut second, _) = instance(&folder, || true, PATIENT);
+    assert_eq!(second.start(), Err(Failure::HandedOver));
     assert_eq!(next.shutdown(), Ok(()));
 }
 
 #[test]
-fn a_claim_that_a_crashed_copy_left_is_taken_over() {
-    let path = place("crash");
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    // What a copy that crashed leaves: a socket nobody listens at.
-    drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
-    assert!(path.exists());
-    let mut next = Instance::new(&path, || {});
-    assert_eq!(next.start(), Ok(()));
-    let mut second = Instance::new(&path, || {});
-    assert_eq!(second.start(), Err(Failure::HandedOver));
-    assert_eq!(next.shutdown(), Ok(()));
+fn a_claim_that_cannot_be_made_runs_without_it_and_tells_the_person() {
+    let folder = folder("unwritable");
+    // A file where the folder would be, so nothing can be made in it.
+    fs::create_dir_all(folder.parent().unwrap()).unwrap();
+    OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(&folder)
+        .unwrap();
+    let (mut copy, told) = instance(&folder, || true, PATIENT);
+    assert_eq!(copy.start(), Ok(()));
+    let told = told.take_if_there().unwrap();
+    assert!(
+        told[0].contains("couldn't make sure it runs only once"),
+        "{told:?}"
+    );
+    assert_eq!(copy.shutdown(), Ok(()));
 }

@@ -78,7 +78,7 @@ fn run(
         "runtime",
         Part::both(Threads::new(runtime.clone())),
     );
-    let opened = Opened::new(folders.clone(), client.for_("disk"), disk.clone());
+    let opened = Opened::new(folders.clone(), client.for_("disk"), None, disk.clone());
     add(&mut lifecycle, "disk", Part::start(opened));
     let wake = Arc::new(|| {});
     let keeper = Keeper::new(
