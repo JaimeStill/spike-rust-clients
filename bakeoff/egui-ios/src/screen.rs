@@ -77,16 +77,15 @@ impl App for Screen {
         let window = ui.window();
         let inside = self.context.content_rect();
         let (top, bottom) = (inside.min.y, inside.max.y.min(window.bottom));
-        let colors = &self.theme.colors;
-        ui.backend.fill(window, 0.0, colors.background);
+        ui.backend.fill(window, 0.0, self.theme.bg.base);
         let field = Rect::new(
             window.left + 8.0,
             top + 8.0,
             window.right - 8.0,
             top + 8.0 + FIELD,
         );
-        ui.backend.edge(field, 6.0, 1.0, colors.border);
-        let style = Style::new(self.theme.text, colors.text);
+        ui.backend.edge(field, 6.0, 1.0, self.theme.outline);
+        let style = Style::new(self.theme.text, self.theme.ink);
         ui.edit(
             &Id::Draft,
             Field {
@@ -94,7 +93,7 @@ impl App for Screen {
                 text: &mut self.draft.clone(),
                 rect: field,
                 style,
-                marks: (colors.selection, colors.text),
+                marks: (self.theme.primary.tint, self.theme.primary.ink),
                 lines: false,
             },
         );
@@ -138,7 +137,17 @@ pub fn run() -> eframe::Result {
             transcript.push(message, ANSWER);
             let screen = Screen {
                 transcript,
-                theme: Theme::new(dark),
+                theme: {
+                    let sets = native_components::tokens::Sets::shipped()
+                        .unwrap_or_else(|notice| panic!("the shipped default: {notice}"));
+                    let scheme = if dark {
+                        native_components::tokens::Scheme::Dark
+                    } else {
+                        native_components::tokens::Scheme::Light
+                    };
+                    let choice = native_components::tokens::Choice::default();
+                    Theme::new(&sets.resolve(&choice, scheme), Theme::TEXT, 1280.0)
+                },
                 draft: String::new(),
                 is_new: true,
                 context: ctx.clone(),

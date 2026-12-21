@@ -42,7 +42,17 @@ impl Reading {
         transcript.push(message, ANSWER);
         Self {
             transcript,
-            theme: Theme::new(dark),
+            theme: {
+                let sets = native_components::tokens::Sets::shipped()
+                    .unwrap_or_else(|notice| panic!("the shipped default: {notice}"));
+                let scheme = if dark {
+                    native_components::tokens::Scheme::Dark
+                } else {
+                    native_components::tokens::Scheme::Light
+                };
+                let choice = native_components::tokens::Choice::default();
+                Theme::new(&sets.resolve(&choice, scheme), Theme::TEXT, 1280.0)
+            },
             frames: 0,
             context: context.clone(),
         }
@@ -76,7 +86,7 @@ impl App for Reading {
         let window = ui.window();
         let top = self.context.content_rect().min.y;
         let rect = Rect::new(window.left, top, window.right, top + window.height());
-        ui.backend.fill(rect, 0.0, self.theme.colors.background);
+        ui.backend.fill(rect, 0.0, self.theme.bg.base);
         self.transcript.show(ui, &self.theme, rect);
     }
 }
