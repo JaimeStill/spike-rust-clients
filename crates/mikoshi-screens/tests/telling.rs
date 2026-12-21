@@ -1,6 +1,7 @@
 //! What the screen tells a person, and where an accessibility tool hears it: what happened, as a polite status
 //! that each Event makes anew; the notices, followed and dismissed in the window; and what holds, as a banner.
 
+use mikoshi_screens::screen::{Id, InNotice};
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::focus::Focus;
@@ -11,6 +12,7 @@ use native_components::Themes;
 use native_own::Window;
 use native_toolkit::accesskit::{Live, Node, Role};
 use native_toolkit::contract::{Driver, Heard, Watched};
+use native_toolkit::router::{Key, Modifiers};
 
 /// The state, answered by `answer` at once.
 struct Bare {
@@ -147,4 +149,133 @@ fn what_happened_is_told_politely_and_the_same_told_again_is_heard_again() {
         first, again,
         "told again in the same node, which a tool doesn't tell"
     );
+}
+
+/// A window with one notice of the look's, its list open.
+fn with_a_notice(width: f32) -> Window<Screen<Bare>> {
+    let mut window = open(Start::default(), silent, width);
+    let feed = window.app_mut().app.feed_mut();
+    feed.tell_of_look(Some(
+        "a.toml: not TOML; the default set stands in".to_owned(),
+    ));
+    assert_eq!(feed.run(Command::ToggleNotices), Ok(()));
+    window.frame();
+    window.rest();
+    window
+}
+
+/// The notices' region as a tool reads it: its name, and its children's roles and names.
+fn notices_heard(window: &Window<Screen<Bare>>) -> Option<(String, Vec<(Role, String)>)> {
+    window.told(|heard| {
+        let (_, region) = heard
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == Role::Region)?;
+        let children = region.children().iter().filter_map(|id| {
+            let node = heard.nodes.get(id)?;
+            Some((node.role(), node.label().unwrap_or_default().to_owned()))
+        });
+        Some((
+            region.label().unwrap_or_default().to_owned(),
+            children.collect(),
+        ))
+    })
+}
+
+fn place_of(window: &Window<Screen<Bare>>, id: &Id) -> Option<native_toolkit::Rect> {
+    let mut places = window.app().places();
+    places.find(|(it, _, _)| *it == id).map(|(_, rect, _)| rect)
+}
+
+const SAID: &str = "a.toml: not TOML; the default set stands in";
+
+#[test]
+fn a_notice_is_named_in_the_tree_with_its_link_and_its_dismiss_button() {
+    for width in [1280.0, 390.0] {
+        let window = with_a_notice(width);
+        let heard = notices_heard(&window);
+        let expected = (
+            "Notices".to_owned(),
+            vec![
+                (Role::Link, SAID.to_owned()),
+                (Role::Button, "Dismiss".to_owned()),
+            ],
+        );
+        assert_eq!(heard, Some(expected), "at {width}");
+        for part in [InNotice::Follow, InNotice::Dismiss] {
+            let place = place_of(&window, &Id::Notice(0, part));
+            let place = place.unwrap_or_else(|| panic!("{part:?} isn't drawn at {width}"));
+            assert!(
+                place.right <= width && place.left >= 0.0,
+                "{part:?} is cut at {width}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_notice_is_dismissed_by_keyboard_and_stays_dismissed() {
+    let mut window = open(Start::default(), silent, 1280.0);
+    window
+        .app_mut()
+        .app
+        .feed_mut()
+        .tell_of_look(Some(SAID.to_owned()));
+    window.frame();
+    // The bell's key opens the list on the notice's link, and Tab goes on to its button.
+    window.press(Key::Char('n'), Modifiers::NONE);
+    window.rest();
+    assert_eq!(window.app().focus(), Some(&Id::Notice(0, InNotice::Follow)));
+    window.tab(false);
+    window.frame();
+    assert_eq!(
+        window.app().focus(),
+        Some(&Id::Notice(0, InNotice::Dismiss))
+    );
+    window.press(Key::Enter, Modifiers::NONE);
+    window.rest();
+    assert!(window.app().app.state().notices().is_empty());
+    assert_eq!(
+        notices_heard(&window).map(|it| it.0).as_deref(),
+        Some("No notices")
+    );
+
+    // Told again of the same, it isn't news.
+    window
+        .app_mut()
+        .app
+        .feed_mut()
+        .tell_of_look(Some(SAID.to_owned()));
+    window.frame();
+    window.rest();
+    assert!(
+        window.app().app.state().notices().is_empty(),
+        "a dismissed notice came back"
+    );
+}
+
+#[test]
+fn a_notice_is_dismissed_by_pointer() {
+    let mut window = with_a_notice(390.0);
+    let place = place_of(&window, &Id::Notice(0, InNotice::Dismiss));
+    let place = place.unwrap_or_else(|| panic!("Dismiss isn't drawn"));
+    window.click(place.center());
+    window.rest();
+    assert!(window.app().app.state().notices().is_empty());
+}
+
+#[test]
+fn what_is_wrong_with_the_look_leads_to_the_settings() {
+    let mut window = with_a_notice(1280.0);
+    let place = place_of(&window, &Id::Notice(0, InNotice::Follow));
+    let place = place.unwrap_or_else(|| panic!("the link isn't drawn"));
+    window.click(place.center());
+    window.rest();
+    let dialog = window
+        .app()
+        .app
+        .state()
+        .dialog()
+        .map(|it| it.title().to_owned());
+    assert_eq!(dialog.as_deref(), Some("Settings"));
 }

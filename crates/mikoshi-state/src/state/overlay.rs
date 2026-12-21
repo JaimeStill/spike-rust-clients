@@ -4,7 +4,7 @@ use super::State;
 use super::changes::Origin;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, RuleEdit, Task};
 use crate::dialog::Dialog;
-use crate::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
+use crate::focus::{Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView};
 use crate::location::Location;
 use crate::request::Trouble;
 use crate::settings::Setting;
@@ -202,6 +202,11 @@ impl State {
             self.close();
         } else {
             self.overlay = Some(Overlay::Notices(self.focus.clone()));
+            // As a popover opened from its button: the focus goes to the first notice, and closing gives it back.
+            let first = self.notices.iter().next().map(|(key, _)| key.clone());
+            if let Some(key) = first {
+                self.ask_focus(Focus::Notices(InNotices::Follow(key)));
+            }
         }
     }
 

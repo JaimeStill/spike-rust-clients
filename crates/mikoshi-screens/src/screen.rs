@@ -8,7 +8,7 @@ use crate::Feed;
 use crate::follow::{self, Shown};
 use crate::tree::Contexts;
 use mikoshi_state::command::{Command as Asked, Field, Refusal, Task};
-use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView, Offer};
+use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView, Offer};
 use mikoshi_state::settings::{Offered, Scheme as Chosen, SetName, Settings};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
@@ -43,6 +43,8 @@ pub enum Id {
     View(InView),
     /// A control of the open dialog.
     Dialog(InDialog),
+    /// A control of a notice, by the notice's place in the list.
+    Notice(usize, InNotice),
     /// A region, or what says something.
     Region(Region),
     /// A link in the conversation.
@@ -52,6 +54,15 @@ pub enum Id {
     /// What happened last, told to an accessibility tool and drawn nowhere; each is another, so that the same
     /// told twice is heard twice.
     Said(u64),
+}
+
+/// A control of a notice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum InNotice {
+    /// The link to what it is about, which says it.
+    Follow,
+    /// The button that takes it away.
+    Dismiss,
 }
 
 /// What others are in, or that says something.
@@ -136,23 +147,38 @@ fn blank() -> Transcript<Id> {
     Transcript::new("conversation", names)
 }
 
-fn name(focus: &Focus) -> Option<Id> {
+fn name(state: &State, focus: &Focus) -> Option<Id> {
     Some(match focus {
         Focus::Header(control) => Id::Header(*control),
         Focus::Pane(control) => Id::Pane(*control),
         Focus::View(control) => Id::View(control.clone()),
         Focus::Dialog(control) => Id::Dialog(*control),
-        // There are none without a service that tells of something.
-        Focus::Notices(_) | Focus::Elsewhere => return None,
+        Focus::Notices(control) => {
+            let (InNotices::Follow(key) | InNotices::Dismiss(key)) = control;
+            let at = state.notices().iter().position(|(it, _)| it == key)?;
+            let part = match control {
+                InNotices::Follow(_) => InNotice::Follow,
+                InNotices::Dismiss(_) => InNotice::Dismiss,
+            };
+            Id::Notice(at, part)
+        }
+        Focus::Elsewhere => return None,
     })
 }
 
-fn focus(id: &Id) -> Focus {
+fn focus(state: &State, id: &Id) -> Focus {
     match id {
         Id::Header(control) => Focus::Header(*control),
         Id::Pane(control) => Focus::Pane(*control),
         Id::View(control) => Focus::View(control.clone()),
         Id::Dialog(control) => Focus::Dialog(*control),
+        Id::Notice(at, part) => match state.notices().iter().nth(*at) {
+            Some((key, _)) => Focus::Notices(match part {
+                InNotice::Follow => InNotices::Follow(key.clone()),
+                InNotice::Dismiss => InNotices::Dismiss(key.clone()),
+            }),
+            None => Focus::Elsewhere,
+        },
         Id::Region(_) | Id::Link(_) | Id::Grip(_) | Id::Said(_) => Focus::Elsewhere,
     }
 }
@@ -359,7 +385,14 @@ impl<F: Feed> Screen<F> {
             Region::View => (self.main_name().to_owned(), Access::Main),
             Region::Conversation => ("Conversation".to_owned(), Access::Log),
             Region::Standing => (self.standing(), Access::Label),
-            Region::Notices => (self.notices_said(), Access::Region),
+            Region::Notices => {
+                let name = if self.feed.state().notices().is_empty() {
+                    "No notices"
+                } else {
+                    "Notices"
+                };
+                (name.to_owned(), Access::Region)
+            }
             Region::Dialog => {
                 let title = self
                     .feed
@@ -409,22 +442,6 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// The notices, each in full, as the list says them, or that there are none.
-    fn notices_said(&self) -> String {
-        let told: Vec<&str> = self
-            .feed
-            .state()
-            .notices()
-            .iter()
-            .map(|(_, it)| it.text.as_str())
-            .collect();
-        if told.is_empty() {
-            "No notices".to_owned()
-        } else {
-            told.join("\n\n")
-        }
-    }
-
     /// Declares the conversation, and how it stands.
     fn talk<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
         self.transcript.declare(page, Command::Conversation);
@@ -447,7 +464,7 @@ impl<F: Feed> Screen<F> {
     /// The controls of a region that stand there now, in order, but for rows.
     fn ids(&self, is_it: impl Fn(&Id) -> bool) -> Vec<Id> {
         let order = self.feed.state().order().into_iter();
-        let ids = order.filter_map(|focus| name(&focus));
+        let ids = order.filter_map(|focus| name(self.feed.state(), &focus));
         ids.filter(|id| !matches!(id, Id::Pane(InPane::Row(_))) && is_it(id))
             .collect()
     }
@@ -470,6 +487,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         };
         let region = |id: &Id| match id {
             Id::Header(_) => Region::Header,
+            Id::Notice(..) => Region::Notices,
             Id::Pane(_) => Region::Pane,
             Id::View(_) => Region::View,
             _ => Region::Dialog,
@@ -477,7 +495,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         let mut open = None;
         let mut has_talk = self.has_conversation();
         for at in state.order() {
-            let Some(id) = name(&at) else {
+            let Some(id) = name(state, &at) else {
                 continue;
             };
             let around = region(&id);
@@ -489,7 +507,10 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
                     page.close();
                 }
                 cover(&mut page, &at);
-                if open == Some(Region::Header) && state.shows_notices() {
+                if open == Some(Region::Header)
+                    && state.shows_notices()
+                    && state.notices().is_empty()
+                {
                     page.add(Id::Region(Region::Notices), self.region(Region::Notices));
                 }
                 open = Some(around);
@@ -589,11 +610,12 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
     }
 
     fn take_focus(&mut self) -> Option<Id> {
-        self.feed.take_focus().as_ref().and_then(name)
+        let at = self.feed.take_focus()?;
+        name(self.feed.state(), &at)
     }
 
     fn focus_is(&mut self, id: &Id) {
-        self.feed.focus_is(focus(id));
+        self.feed.focus_is(focus(self.feed.state(), id));
         if field_of(id).is_some() {
             // Text is selected there now, and nowhere else.
             self.transcript.deselect();
@@ -787,29 +809,63 @@ impl<F: Feed> Screen<F> {
             .edge(talk, theme.radius.m, theme.width.thin, theme.rule);
     }
 
+    /// The list of notices, under the bell: each says what it is about as a link to it, with a button that takes
+    /// it away below.
     fn notices(&mut self, ui: &mut Ui<'_, Id>, window: Rect, top: f32) {
         let theme = self.theme;
         let wide = theme.em(PANE).min(window.width() - 24.0);
-        let edge = theme.space.s;
-        let told: Vec<String> = self
-            .feed
-            .state()
-            .notices()
-            .iter()
-            .map(|(_, it)| it.text.clone())
-            .collect();
-        let (text, color) = if told.is_empty() {
-            ("No notices".to_owned(), theme.muted)
-        } else {
-            (told.join("\n\n"), theme.ink)
-        };
-        let mut job = Job::new(&text, theme.words(color));
-        job.width = wide - 2.0 * edge;
-        let words = ui.backend.lay(job);
+        let (edge, gap) = (theme.space.s, theme.space.xs);
+        let inner = wide - 2.0 * edge;
         let corner = Point::new(window.right - wide - theme.space.xs, top + theme.space.xs3);
-        let sheet = Rect::sized(corner, wide, words.height + 2.0 * edge);
+        let count = self.feed.state().notices().len();
+        if count == 0 {
+            let mut job = Job::new("No notices", theme.words(theme.muted));
+            job.width = inner;
+            let words = ui.backend.lay(job);
+            let sheet = Rect::sized(corner, wide, words.height + 2.0 * edge);
+            self.sheet(ui, Region::Notices, sheet);
+            ui.backend.text(corner.moved(edge, edge), &words, None);
+            return;
+        }
+        // Laid out first, to know how high the sheet is.
+        let mut laid = Vec::new();
+        let mut height = edge;
+        for at in 0..count {
+            let follow = Id::Notice(at, InNotice::Follow);
+            let said = ui.control(&follow).map(|it| it.name).unwrap_or_default();
+            let style = Style {
+                under: true,
+                ..theme.words(theme.primary.ink)
+            };
+            let mut job = Job::new(&said, style);
+            job.width = inner;
+            let words = ui.backend.lay(job);
+            let dismiss = Id::Notice(at, InNotice::Dismiss);
+            let button = button_size(ui, &theme, &dismiss);
+            let top = height;
+            height += words.height + gap + button.1 + edge;
+            laid.push((top, words, button));
+        }
+        let sheet = Rect::sized(corner, wide, height);
         self.sheet(ui, Region::Notices, sheet);
-        ui.backend.text(corner.moved(edge, edge), &words, None);
+        let left = corner.x + edge;
+        for (at, (top, words, button)) in laid.into_iter().enumerate() {
+            if at > 0 {
+                let rule = corner.y + top - edge / 2.0;
+                let line = Rect::new(left, rule - theme.width.thin, left + inner, rule);
+                ui.backend.fill(line, 0.0, theme.rule);
+            }
+            let follow = Id::Notice(at, InNotice::Follow);
+            let place = Rect::sized(Point::new(left, corner.y + top), inner, words.height);
+            ui.place(&follow, place);
+            ui.backend.text(place.corner(), &words, None);
+            if ui.is_marked(&follow) {
+                native_components::ring(ui, &theme, place);
+            }
+            let dismiss = Id::Notice(at, InNotice::Dismiss);
+            let corner = Point::new(left + inner - button.0, place.bottom + gap);
+            self.put(ui, &dismiss, Rect::sized(corner, button.0, button.1));
+        }
     }
 
     /// Says at the bottom, over everything, why the last thing couldn't be done.
