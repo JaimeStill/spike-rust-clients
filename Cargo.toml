@@ -27,6 +27,8 @@ pulldown-cmark = { version = "0.13.6", default-features = false }
 rustix = { version = "1.1.6", features = ["time"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# Only its parser, which keeps each value's place in the file, for notices that name a line.
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse"] }
 unicode-segmentation = "1.14.0"
 winit = { version = "0.30.13", default-features = false }
 # SHA-256, from the library rustls already brings, with its license. It adds nothing to what is built.

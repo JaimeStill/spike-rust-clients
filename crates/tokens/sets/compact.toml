@@ -1,0 +1,7 @@
+# web-foundation 0.6.0's compact space profile: a smaller base and smaller corners.
+format = 1
+extends = "default"
+
+[space]
+base = [0.75, 0.875]
+radius = 0.25
