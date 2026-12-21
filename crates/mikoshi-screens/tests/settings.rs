@@ -16,8 +16,8 @@ use native_toolkit::contract::{Driver, Ink};
 use native_toolkit::router::{Key, Modifiers};
 use support::{Bare, folder, open, open_with, silent, themes, themes_in};
 
-/// The node a tool is told has the focus, and the group it is in, by name.
-fn heard_focus(window: &Window<Screen<Bare>>) -> (Node, Option<String>) {
+/// The node a tool is told has the focus, and the radio group it is in.
+fn heard_focus(window: &Window<Screen<Bare>>) -> (Node, Option<Node>) {
     window.told(|heard| {
         let focus = heard.focus.unwrap_or_else(|| panic!("no focus told"));
         let node = heard.nodes.get(&focus).cloned();
@@ -25,23 +25,31 @@ fn heard_focus(window: &Window<Screen<Bare>>) -> (Node, Option<String>) {
         let mut groups = heard.nodes.values();
         let group = groups.find(|it| it.children().contains(&focus));
         let group = group.filter(|it| it.role() == Role::RadioGroup);
-        (node, group.and_then(|it| it.label().map(str::to_owned)))
+        (node, group.cloned())
     })
 }
 
-/// The checked option a tool is told has the focus: its name, its group's, and its place in the group.
+/// The checked option a tool is told has the focus: its name, its group's, and its place in the group as a reader
+/// hears it, as AccessKit's adapters read it: the option's place counted from 0, with 1 added, and the size from
+/// the group.
 fn checked_focus(window: &Window<Screen<Bare>>) -> (String, String, usize, usize) {
     let (node, group) = heard_focus(window);
     assert_eq!(node.role(), Role::RadioButton, "{node:?}");
     assert_eq!(node.toggled(), Some(Toggled::True), "{node:?}");
-    let place = (node.position_in_set(), node.size_of_set());
+    let group = group.unwrap_or_else(|| panic!("{node:?} is in no radio group"));
+    let place = (node.position_in_set(), group.size_of_set());
     let (Some(at), Some(of)) = place else {
-        panic!("{node:?} doesn't say where it stands in its group");
+        panic!("{node:?} doesn't say where it stands in {group:?}");
     };
+    assert_eq!(
+        of,
+        group.children().len(),
+        "the size told is the group's options"
+    );
     (
         node.label().unwrap_or_default().to_owned(),
-        group.unwrap_or_else(|| panic!("{node:?} is in no radio group")),
-        at,
+        group.label().unwrap_or_default().to_owned(),
+        at + 1,
         of,
     )
 }
@@ -507,6 +515,30 @@ fn the_keyboard_alone_scrolls_the_warnings_to_their_last_line_at_the_largest_tex
     assert!(!is_at_end(&window));
     press(&mut window, Key::End);
     assert!(is_at_end(&window));
+    // The text, clipped to its ring's inside, keeps clear of it: more than the ring's stroke from its left.
+    let ring = window.screen().into_iter().find_map(|out| match out.what {
+        Ink::Edge(rect, width, _) if width >= 2.0 => Some((rect, width)),
+        _ => None,
+    });
+    let (ring, stroke) = ring.unwrap_or_else(|| panic!("the warnings have no ring"));
+    let starts = window
+        .screen()
+        .into_iter()
+        .filter_map(|out| match out.what {
+            Ink::Letters(letters) if out.clip.left >= ring.left && out.clip.right <= ring.right => {
+                letters.all.first().map(|it| it.1.x)
+            }
+            _ => None,
+        });
+    let starts: Vec<f32> = starts.collect();
+    assert!(!starts.is_empty());
+    for x in starts {
+        assert!(
+            x >= ring.left + stroke + 2.0,
+            "a line starts at {x}, against the ring at {}",
+            ring.left
+        );
+    }
     // Page Up goes back from it.
     press(&mut window, Key::PageUp);
     assert!(!is_at_end(&window));
@@ -527,4 +559,46 @@ fn a_palette_naming_nothing_to_extend_is_told_what_it_keeps_of_zen_not_of_defaul
         last.starts_with("It keeps ") && last.ends_with(" warnings of zen's, not listed."),
         "{listed}"
     );
+}
+
+#[test]
+fn a_palette_s_label_its_list_and_its_notice_count_the_same_warnings_and_a_missing_parent_is_said_plainly()
+ {
+    let folder = folder("orphan");
+    let orphan = PALE.replace("extends = \"zen\"", "extends = \"gone\"");
+    std::fs::write(folder.join("orphan.toml"), orphan).unwrap_or_else(|it| panic!("{it}"));
+    let mut start = Start::default();
+    start.left.settings = Settings::default().with(Setting::Palette(SetName::new("orphan")));
+    let mut window = open_with(start, silent, 1280.0, themes_in(folder));
+    press(&mut window, Key::Char('s'));
+    let listed = listed_warnings(&window, "orphan");
+    let lines: Vec<&str> = listed.lines().collect();
+    let first = lines.first().copied().unwrap_or_default();
+    let count: usize = first
+        .strip_prefix("orphan adds ")
+        .and_then(|it| it.split(' ').next())
+        .and_then(|it| it.parse().ok())
+        .unwrap_or_else(|| panic!("{listed}"));
+    let own = lines
+        .iter()
+        .filter(|it| it.starts_with("Light: ") || it.starts_with("Dark: "));
+    assert_eq!(own.count(), count, "{listed}");
+    assert_eq!(
+        lines[1], "It extends gone, which is missing, so zen stands in for it.",
+        "{listed}"
+    );
+    // The label counts the warnings the list does; the missing parent is a notice of its own.
+    let label = window.told(|heard| {
+        let mut nodes = heard.nodes.values();
+        let label = nodes.find_map(|it| it.label().filter(|label| label.starts_with("orphan (")));
+        label.map(str::to_owned)
+    });
+    assert_eq!(
+        label.as_deref(),
+        Some(format!("orphan (yours, {count} warnings, 1 notice)").as_str())
+    );
+    let notices = window.app().app.state().notices().iter();
+    let said: Vec<_> = notices.map(|(_, it)| it.text.clone()).collect();
+    let counted = format!("orphan adds {count} warnings, listed in Settings.");
+    assert!(said.iter().any(|it| it.contains(&counted)), "{said:#?}");
 }

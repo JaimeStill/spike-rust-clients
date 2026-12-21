@@ -808,8 +808,8 @@ fn options<I: PartialEq + Hash, C>(
         let mut node = Node::new(Access::RadioButton);
         node.set_label(name.as_str());
         node.set_toggled((*chosen == Some(index)).into());
-        node.set_position_in_set(index + 1);
-        node.set_size_of_set(options.len());
+        // Counted from 0, as AccessKit does: its adapters add the 1 ARIA counts from. The size is the group's.
+        node.set_position_in_set(index);
         if control.refused.is_some() {
             node.set_disabled();
         } else {

@@ -117,6 +117,10 @@ impl<C> Control<C> {
         if let Role::Check { checked, .. } = self.role {
             node.set_toggled(checked.into());
         }
+        // AccessKit reads a set's size from the set, its options' container, and not from each option.
+        if let Role::Choice { options, .. } = &self.role {
+            node.set_size_of_set(options.len());
+        }
         if role == Access::Dialog {
             node.set_modal();
         }
@@ -141,7 +145,8 @@ impl<C> Control<C> {
         }
         if let Some(branch) = self.branch {
             node.set_level(branch.level);
-            node.set_position_in_set(branch.position);
+            // AccessKit counts the place from 0 where ARIA counts it from 1, and its adapters add the 1.
+            node.set_position_in_set(branch.position.saturating_sub(1));
             node.set_size_of_set(branch.siblings);
             node.set_selected(branch.is_chosen);
             if let Some(is_open) = branch.is_open {

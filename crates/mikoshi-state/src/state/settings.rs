@@ -69,15 +69,13 @@ impl State {
         match told {
             Some(text) if is_new => {
                 let to = self.location();
-                if self.notices.set(
-                    key,
-                    Notice {
-                        text: text.clone(),
-                        to,
-                    },
-                ) {
-                    self.news.push(text);
-                }
+                let notice = Notice {
+                    text: text.clone(),
+                    to,
+                };
+                // A text that replaces another is news too: a reader is told what holds now.
+                let _ = self.notices.set(key, notice);
+                self.news.push(text);
             }
             Some(_) => {}
             None => self.notices.clear(&key),

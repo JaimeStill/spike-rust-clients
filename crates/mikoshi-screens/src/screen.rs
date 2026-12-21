@@ -1190,7 +1190,16 @@ impl<F: Feed> Screen<F> {
                 ui.backend.text(Point::new(left, top), subject, None);
             }
             for (id, place) in ids.iter().zip(&places) {
-                self.put(ui, id, place.moved(left, top));
+                let place = place.moved(left, top);
+                if *id == Id::Dialog(InDialog::Warnings) {
+                    // Lines scrolled part out of view end inside the ring, with the text's own margin from it.
+                    let inside = place.cut(&view.inset(reach, reach));
+                    ui.within(inside.inset(0.0, theme.space.xs), |ui| {
+                        self.put(ui, id, place)
+                    });
+                } else {
+                    self.put(ui, id, place);
+                }
             }
             if let Some(trouble) = &trouble {
                 let at = Point::new(left, top + trouble_at);
@@ -1235,9 +1244,11 @@ impl<F: Feed> Screen<F> {
             Role::Choice { .. } => (width, choice_height(ui, theme, id, width)),
             Role::Field { .. } | Role::Area { .. } => (width, field_height(theme, 1, true)),
             Role::Inert if *id == Id::Dialog(InDialog::Warnings) => {
+                // Set in from its ring, which goes round it.
+                let pad = theme.space.xs;
                 let mut job = Job::new(control.about.unwrap_or_default(), self.running());
-                job.width = width;
-                (width, ui.backend.lay(job).height.ceil())
+                job.width = (width - 2.0 * pad).max(1.0);
+                (width, ui.backend.lay(job).height.ceil() + 2.0 * pad)
             }
             Role::Inert => {
                 let words = ui.words(&control.name, self.heading());
@@ -1288,11 +1299,12 @@ impl<F: Feed> Screen<F> {
                 } else {
                     control.name
                 };
+                let pad = if is_said { theme.space.xs } else { 0.0 };
                 let mut job = Job::new(text, style);
-                job.width = rect.width().ceil();
+                job.width = (rect.width() - 2.0 * pad).max(1.0).ceil();
                 let words = ui.backend.lay(job);
                 ui.place(id, rect);
-                ui.backend.text(rect.corner(), &words, None);
+                ui.backend.text(rect.corner().moved(pad, pad), &words, None);
                 if ui.is_marked(id) && !is_said {
                     native_components::ring(ui, &theme, rect);
                 }
@@ -1409,10 +1421,7 @@ fn warnings(catalog: &Catalog, palette: &str) -> Option<String> {
     } else {
         &found.baseline
     };
-    let baseline = match &found.missing {
-        Some(missing) => format!("{laid_over}, standing in for {missing}, which is missing"),
-        None => laid_over.to_owned(),
-    };
+    let baseline = laid_over;
     let added = found.added.len();
     let mut lines = vec![match added {
         0 => format!("{palette} adds no warnings to those of {baseline}."),
@@ -1420,6 +1429,11 @@ fn warnings(catalog: &Catalog, palette: &str) -> Option<String> {
             "{palette} adds {added} warnings, where its colors fail the check. It is still used."
         ),
     }];
+    if let Some(missing) = &found.missing {
+        lines.push(format!(
+            "It extends {missing}, which is missing, so {baseline} stands in for it."
+        ));
+    }
     lines.extend(found.added.iter().map(line));
     // What it keeps of its baseline's it didn't cause: a count, so that the list is what a person can mend.
     let kept = found.inherited.len();
@@ -1461,10 +1475,17 @@ fn offered_sets(catalog: &Catalog) -> Offered {
         let is_refused = set.families == Families::NONE && !set.notices.is_empty();
         if is_refused {
             said.push("unreadable".to_owned());
-        } else if !set.notices.is_empty() || set.added > 0 {
-            // What it adds to the set it extends: what it keeps of that set's, it didn't cause.
-            let count = set.notices.len() + set.added;
-            said.push(format!("{count} warnings"));
+        } else {
+            // The warnings it adds to the set it extends, as its list and the look's notice count them: what it keeps
+            // of that set's it didn't cause. What was wrong with reading it is apart.
+            if set.added > 0 {
+                said.push(format!("{} warnings", set.added));
+            }
+            match set.notices.len() {
+                0 => {}
+                1 => said.push("1 notice".to_owned()),
+                count => said.push(format!("{count} notices")),
+            }
         }
         let label = if set.name == DEFAULT {
             "Default".to_owned()

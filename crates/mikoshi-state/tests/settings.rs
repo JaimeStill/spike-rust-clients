@@ -328,7 +328,7 @@ fn the_sets_offered_are_those_the_client_read_and_a_missing_choice_shows_as_miss
 }
 
 #[test]
-fn what_is_wrong_with_the_look_is_one_notice_told_once() {
+fn what_is_wrong_with_the_look_is_one_notice_told_once_for_each_text() {
     let mut state = World::new().open("/");
     let _ = state.take_news();
     let told = "neon: no such set; the default set stands in".to_owned();
@@ -352,6 +352,14 @@ fn what_is_wrong_with_the_look_is_one_notice_told_once() {
     let other = "neon.toml: not a file; passed over".to_owned();
     state.tell_of_look(Some(other.clone()));
     assert_eq!(look(&state), std::slice::from_ref(&other));
+    assert_eq!(state.take_news(), std::slice::from_ref(&other));
+    // A text that replaces one still shown is told, and the same again is not.
+    let third = "pale adds 36 warnings, listed in Settings.".to_owned();
+    state.tell_of_look(Some(third.clone()));
+    assert_eq!(look(&state), std::slice::from_ref(&third));
+    assert_eq!(state.take_news(), std::slice::from_ref(&third));
+    state.tell_of_look(Some(third.clone()));
+    assert_eq!(state.take_news(), [""; 0]);
     state.tell_of_look(None);
     assert_eq!(look(&state), [""; 0]);
 }
