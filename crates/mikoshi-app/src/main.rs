@@ -4,6 +4,9 @@
 //! `MIKOSHI_URL` names the service, by default this experiment's own at `http://127.0.0.1:18080/api`, a development
 //! address that a shipped program must not fall back on. The access travels with the address: write at this
 //! experiment's own alone, and read-only anywhere else.
+//! `XDG_ACTIVATION_TOKEN` is the launcher's token for this launch to take the focus with, which a second launch
+//! passes on to the running copy (freedesktop's startup notification); it is removed from the environment, as the
+//! specification asks, so that nothing this starts inherits it.
 //! `LOOK_THEME=dark` says the system's scheme is dark, as the look harness sets it.
 
 use std::path::PathBuf;
@@ -15,7 +18,23 @@ use native_sdk::folders::{Folders, system_data};
 
 const NAME: &str = "mikoshi";
 
+/// Takes the launcher's activation token out of the environment, as the specification asks. Called first, while no
+/// other thread runs.
+#[expect(
+    unsafe_code,
+    reason = "the entrypoint clears what only it may read, before any thread reads it"
+)]
+fn take_token() -> Option<String> {
+    let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
+    // SAFETY: no other thread runs yet.
+    unsafe {
+        std::env::remove_var("XDG_ACTIVATION_TOKEN");
+    }
+    token
+}
+
 fn main() -> ExitCode {
+    let token = take_token();
     let Some(folders) = Folders::of(NAME) else {
         eprintln!("mikoshi: this system doesn't say where a person's files are");
         return ExitCode::FAILURE;
@@ -35,6 +54,7 @@ fn main() -> ExitCode {
         folders,
         sets,
         stop,
+        token,
     };
     match root::run(entry) {
         Outcome::Closed | Outcome::HandedOver => ExitCode::SUCCESS,

@@ -7,8 +7,10 @@ use crate::Program;
 use eframe::egui::{Context, Id, ViewportBuilder};
 use eframe::{CreationContext, EframeWinitApplication, NativeOptions, UserEvent};
 use native_toolkit::App;
-use std::cell::{OnceCell, RefCell};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
@@ -27,7 +29,7 @@ pub struct Options<'a> {
 
 /// Reaches an open window from any thread: to have it draw again, or to bring it to the front.
 #[derive(Clone, Debug)]
-pub struct Waker(Context);
+pub struct Waker(Context, Arc<Mutex<Option<String>>>);
 
 impl Waker {
     /// Has the window draw another frame soon. It never blocks.
@@ -43,9 +45,29 @@ impl Waker {
     }
 
     /// Brings the window to the front, as when a second launch hands over to it.
-    pub fn raise(&self) {
+    ///
+    /// `token` is the launch's activation token (`XDG_ACTIVATION_TOKEN`), with which a Wayland compositor lets a
+    /// window take the focus. The event loop activates the window with it as soon as it wakes, without waiting for
+    /// a frame, which a window on another workspace or behind another doesn't get. Without one, Wayland can only be
+    /// asked for the person's attention, which a compositor shows as it chooses, such as marking the window urgent;
+    /// that request waits for a frame. A raise without a token leaves one still waiting where it is.
+    pub fn raise(&self, token: Option<String>) {
+        let has_token = token.is_some();
+        if let Some(token) = token
+            && let Ok(mut pending) = self.1.lock()
+        {
+            *pending = Some(token);
+        }
         self.0
             .send_viewport_cmd(eframe::egui::ViewportCommand::Focus);
+        if !has_token {
+            let attention = eframe::egui::UserAttentionType::Informational;
+            self.0
+                .send_viewport_cmd(eframe::egui::ViewportCommand::RequestUserAttention(
+                    attention,
+                ));
+        }
+        // The repaint it asks for wakes the event loop, which takes the token; see `Loop::user_event`.
         self.0.request_repaint();
     }
 }
@@ -74,12 +96,18 @@ pub fn open<A: App + 'static>(
     let kept = context.clone();
     let shown = Rc::new(RefCell::new(None));
     let left = shown.clone();
+    let token = Arc::new(Mutex::new(None));
+    let pending = Arc::clone(&token);
+    let handles = Rc::new(Cell::new(None));
+    let noted = Rc::clone(&handles);
     let inner = eframe::create_native(
         options.title,
         native,
         Box::new(move |creation| {
             kept.get_or_init(|| creation.egui_ctx.clone());
-            let app = build(&adapter(creation), Waker(creation.egui_ctx.clone()));
+            noted.set(raw_handles(creation));
+            let waker = Waker(creation.egui_ctx.clone(), pending);
+            let app = build(&adapter(creation), waker);
             let program = Program::new(&creation.egui_ctx, app, is_still);
             Ok(Box::new(Handing {
                 program: Some(program),
@@ -89,7 +117,12 @@ pub fn open<A: App + 'static>(
         &events,
     );
     // The loop drops eframe's program, and so hands the app on, by the time it ends.
-    let ran = events.run_app(&mut Loop { inner, context });
+    let ran = events.run_app(&mut Loop {
+        inner,
+        context,
+        token,
+        handles,
+    });
     let app = shown.borrow_mut().take();
     ran?;
     Ok(app)
@@ -117,6 +150,37 @@ impl<A: App> Drop for Handing<A> {
     }
 }
 
+/// The window's own handles, as the system has them, kept from its creation for as long as it is open.
+type Handles = (RawDisplayHandle, RawWindowHandle);
+
+fn raw_handles(creation: &CreationContext<'_>) -> Option<Handles> {
+    let display = creation.display_handle().ok()?.as_raw();
+    let window = creation.window_handle().ok()?.as_raw();
+    Some((display, window))
+}
+
+/// Activates the window with `token` where the system has xdg-activation, and asks for attention where that fails.
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+fn activate(context: &Context, handles: Handles, token: &str) {
+    if let Err(why) = crate::activation::activate(handles, token) {
+        eprintln!("can't bring the window to the front: {why}");
+        let attention = eframe::egui::UserAttentionType::Informational;
+        context.send_viewport_cmd(eframe::egui::ViewportCommand::RequestUserAttention(
+            attention,
+        ));
+    }
+}
+
+/// Elsewhere the focus asked for is the system's own way.
+#[cfg(not(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+)))]
+fn activate(_context: &Context, _handles: Handles, _token: &str) {}
+
 fn adapter(creation: &CreationContext<'_>) -> String {
     let state = creation.wgpu_render_state.as_ref();
     state.map_or_else(
@@ -141,6 +205,10 @@ fn counter() -> Id {
 struct Loop<'a> {
     inner: EframeWinitApplication<'a>,
     context: Rc<OnceCell<Context>>,
+    /// The activation token a [`Waker::raise`] left, taken at the loop's next wake.
+    token: Arc<Mutex<Option<String>>>,
+    /// The window's handles, from its creation until it is asked to close.
+    handles: Rc<Cell<Option<Handles>>>,
 }
 
 /// Notes it where a tool asks for the tree anew, for a loop that isn't [`open`]'s, such as a phone's.
@@ -156,6 +224,10 @@ impl ApplicationHandler<UserEvent> for Loop<'_> {
     fn user_event(&mut self, events: &ActiveEventLoop, event: UserEvent) {
         if let Some(context) = self.context.get() {
             note_request(context, &event);
+            let token = self.token.lock().ok().and_then(|mut it| it.take());
+            if let (Some(token), Some(handles)) = (token, self.handles.get()) {
+                activate(context, handles, &token);
+            }
         }
         self.inner.user_event(events, event);
     }
@@ -168,7 +240,13 @@ impl ApplicationHandler<UserEvent> for Loop<'_> {
         self.inner.resumed(events);
     }
 
+    // The window's handles are cleared on a close request: a later prompt that could cancel a close ("really
+    // close?") must keep them, or a raise after a cancelled close is silently dropped.
     fn window_event(&mut self, events: &ActiveEventLoop, window: WindowId, event: WindowEvent) {
+        // Its surface may go with the next event, so nothing activates it after this.
+        if matches!(event, WindowEvent::CloseRequested | WindowEvent::Destroyed) {
+            self.handles.set(None);
+        }
         self.inner.window_event(events, window, event);
     }
 
@@ -185,6 +263,7 @@ impl ApplicationHandler<UserEvent> for Loop<'_> {
     }
 
     fn exiting(&mut self, events: &ActiveEventLoop) {
+        self.handles.set(None);
         self.inner.exiting(events);
     }
 

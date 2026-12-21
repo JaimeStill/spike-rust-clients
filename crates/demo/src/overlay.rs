@@ -25,6 +25,7 @@ on_each_backend!(
     a_name_is_written_at_its_end_whatever_was_written_before,
     what_a_dialog_covers_is_told_of_as_it_was,
     the_key_that_goes_to_the_search_is_not_typed_there,
+    the_notices_are_named_by_what_they_say,
 );
 
 const CREATE: Id = Id::Pane(InPane::Begin(Task::CreateContext));
@@ -212,7 +213,7 @@ fn what_comes_under_a_pointer_that_rests_is_lit<D: Driver<Client>>() {
     window.key(Key::Enter, Modifiers::NONE, true);
     window.frame();
     window.rest();
-    let lit = window.app().app.theme.bg.hover;
+    let lit = window.app().app.theme().bg.hover;
     assert_eq!(fills(&window).last(), Some(&lit), "the pointer is on it");
 }
 
@@ -250,7 +251,14 @@ fn a_session_that_takes_no_message_shows<D: Driver<Client>>() {
             let home = mikoshi_state::command::Command::Open(Location::HOME);
             assert_eq!(client.fixture().run(home), Ok(()));
             let window = shown::<D>(client);
-            assert!(says(&window, "shows only sessions"));
+            // The context view says what it is by what it shows, and no demonstration's words.
+            assert!(!says(&window, "shows only sessions"));
+            let main = window
+                .app()
+                .page()
+                .find(&Id::Region(Region::View))
+                .map(|it| it.name);
+            assert_eq!(main.as_deref(), Some("Context"));
             assert!(place(&window, &Id::View(InView::Message)).is_none());
         }
     }
@@ -274,8 +282,16 @@ fn an_answer_that_grows_keeps_what_is_selected<D: Driver<Client>>() {
     let from = Point::new(at.left + 60.0, at.center().y);
     window.drag(from, from.moved(200.0, 60.0));
     window.rest();
-    let before = window.app().app.transcript.selected();
-    let messages = |window: &D| window.app().app.transcript.conversation().messages().len();
+    let before = window.app().app.transcript().selected();
+    let messages = |window: &D| {
+        window
+            .app()
+            .app
+            .transcript()
+            .conversation()
+            .messages()
+            .len()
+    };
     let count = messages(&window);
     assert!(before.is_some());
     for _ in 0..4 {
@@ -283,7 +299,7 @@ fn an_answer_that_grows_keeps_what_is_selected<D: Driver<Client>>() {
         window.frame();
     }
     window.rest();
-    assert_eq!(window.app().app.transcript.selected(), before);
+    assert_eq!(window.app().app.transcript().selected(), before);
     assert_eq!(
         messages(&window),
         count + 2,
@@ -396,4 +412,15 @@ fn the_key_that_goes_to_the_search_is_not_typed_there<D: Driver<Client>>() {
     assert_eq!(text(&window), "");
     press(&mut window, Key::Char('/'));
     assert_eq!(text(&window), "/", "the next one is for the field");
+}
+
+fn the_notices_are_named_by_what_they_say<D: Driver<Client>>() {
+    let mut client = Client::new(Options::default(), crate::client::shipped(), "none");
+    let said = "mine.toml:3: not TOML; the default set stands in";
+    client.fixture().tell_of_look(Some(said.to_owned()));
+    let toggle = mikoshi_state::command::Command::ToggleNotices;
+    assert_eq!(client.fixture().run(toggle), Ok(()));
+    let window = shown::<D>(client);
+    let notices = window.app().page().find(&Id::Region(Region::Notices));
+    assert_eq!(notices.map(|it| it.name).as_deref(), Some(said));
 }

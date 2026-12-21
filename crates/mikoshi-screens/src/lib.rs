@@ -1,0 +1,104 @@
+//! The Mikoshi client's own screens: what a person sees of the service, on the toolkit's contract and the
+//! components, over any [`Feed`] of `mikoshi-state`.
+//!
+//! It stands in layer 7 ([layers](../../../context/layers.md)) beside `native-components`: it names no backend and
+//! no app, so the desktop app, the demonstration, and later the phones compose the same screen. What is Mikoshi's
+//! own stays here and out of the components, which every client shares (C12).
+//!
+//! # What it owns, derives, and keeps (C14)
+//!
+//! It owns no fact. Everything a person can use comes from the state, through the feed: what there is and in which
+//! order, what each control says and sends, what covers what, and where the focus goes. It derives the theme of
+//! each frame from the settings and the sets, and keeps it, the conversation as laid out, and the last refusal
+//! until something else is asked for.
+//!
+//! # Its interface (C15)
+//!
+//! - **Queries:** [`Screen::theme`], [`Screen::transcript`], and what the toolkit asks of a frame
+//!   (`page`, `show`).
+//! - **Commands:** the screen's [`Command`](screen::Command)s, which the window runs as keys and clicks send them,
+//!   and [`Screen::ask`], which runs one of the state's.
+//! - **Events:** none of its own; the themes' Look Events are passed on to the state as they come.
+//! - **Reactors:** none; the app's Reactors send it Commands.
+//!
+//! # What it lets through of the crates beneath (N6)
+//!
+//! - `mikoshi-state`'s `State`, `App`, `Command`, `Refusal`, `Focus`, `Offer`, and `Offered`, in [`Feed`] and in
+//!   the screen's ids: the screen is the state's, so a replacement of the state changes the screen with it.
+//! - `native-components`' `Themes`, which [`Screen::new`] takes, and with the `testing` feature `Theme` and
+//!   `Transcript`: a replacement of the components changes what an app hands the screen.
+//! - `native-markdown`'s `Command`, in [`Command::Conversation`](screen::Command::Conversation), which the
+//!   conversation runs: scrolling is one.
+//! - `native-toolkit`'s contract, which [`Screen`] implements as its `App`, and its `Key` in
+//!   [`tree::Contexts::press`]: the backend-free layer every screen is drawn through.
+
+mod follow;
+pub mod screen;
+pub mod tree;
+
+pub use screen::Screen;
+
+use mikoshi_state::command::{Command, Refusal};
+use mikoshi_state::focus::Focus;
+use mikoshi_state::settings::Offered;
+use mikoshi_state::state::State;
+
+/// What a screen is filled from: the state, and whatever answers what it asks for. The desktop app's is the
+/// state's `App` on a service; the demonstration's, made-up answers given at once. The screen is the same over
+/// either, which is why this is a trait (C5): the two are real.
+///
+/// Known: seven of its methods forward one to one to `App`'s; only who answers a request differs, and that seam is
+/// the service's, in the state. Decide when items or search first add a method here (review of m3-screens, 6).
+pub trait Feed {
+    /// Everything the screen shows.
+    fn state(&self) -> &State;
+    /// Runs a person's command, or says why it can't be done.
+    fn run(&mut self, command: Command) -> Result<(), Refusal>;
+    /// Offers the sets the catalog has now.
+    fn offer_sets(&mut self, offered: Offered);
+    /// Tells of what is wrong with the look, or that nothing is now.
+    fn tell_of_look(&mut self, told: Option<String>);
+    /// Says whether the window is wide enough for the contexts beside the view.
+    fn set_wide(&mut self, is_wide: bool);
+    /// Says where the focus is now.
+    fn focus_is(&mut self, at: Focus);
+    /// Where the state wants the focus to go, once.
+    fn take_focus(&mut self) -> Option<Focus>;
+    /// Takes in what has been answered. Each frame asks, over every feed, so that the screen runs one way.
+    fn settle(&mut self);
+}
+
+impl Feed for mikoshi_state::app::App {
+    fn state(&self) -> &State {
+        Self::state(self)
+    }
+
+    fn run(&mut self, command: Command) -> Result<(), Refusal> {
+        Self::run(self, command)
+    }
+
+    fn offer_sets(&mut self, offered: Offered) {
+        Self::offer_sets(self, offered);
+    }
+
+    fn tell_of_look(&mut self, told: Option<String>) {
+        Self::tell_of_look(self, told);
+    }
+
+    fn set_wide(&mut self, is_wide: bool) {
+        Self::set_wide(self, is_wide);
+    }
+
+    fn focus_is(&mut self, at: Focus) {
+        Self::focus_is(self, at);
+    }
+
+    fn take_focus(&mut self) -> Option<Focus> {
+        Self::take_focus(self)
+    }
+
+    fn settle(&mut self) {
+        // What was done is said by what the screen shows; announcing it is the notices' to do.
+        _ = Self::settle(self);
+    }
+}

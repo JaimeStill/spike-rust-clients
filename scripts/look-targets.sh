@@ -82,3 +82,9 @@ target app-signal \
    [ ! -e /tmp/m/state/mikoshi/instance.sock ] || { echo "the claim was not let go of" >&2; exit 1; }
    grep -q "\"scheme\": \"dark\"" /tmp/m/config/mikoshi/settings.json || { echo "the choice was not written" >&2; exit 1; }
    exec target/debug/mikoshi-app'
+
+# A second launch brings the running window to the front (xdg-activation), in view and from another workspace,
+# and a launch without a token only asks for attention; the script says each outcome and fails on the first miss.
+target app-raise \
+  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked -p mikoshi-app -j 8' \
+  'exec sh scripts/look-raise.sh'

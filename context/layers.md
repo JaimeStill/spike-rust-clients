@@ -16,7 +16,8 @@ into the standard.
 | 4 | State | What the app holds and decides: the facts, commands (N7), settings by name | any UI crate | `mikoshi-state` |
 | 5 | Toolkit contract | Controls, focus, accessibility, what a backend must give | any backend, any app | `native-toolkit` |
 | 6 | Backends | Drawing and input on a framework | components, apps | `native-egui`, `native-own` (frozen) |
-| 7 | Components | Reusable pieces of screen, built on the contract alone, reading the theme's tokens | backends, apps | `native-components` |
+| 7 | Components | Reusable pieces of screen, built on the contract alone, reading the theme's tokens | domain, state, backends, apps | `native-components` |
+| 7½ | An app's screens | What a person sees of one app: its views composed of components, over its state, so each of the app's entrypoints (desktop, demonstration, phones) composes one screen | backends, apps | `mikoshi-screens`, over a `Feed` of its state |
 | 8 | Apps | Composition only: which state, which screens, which backend | (nothing above) | `native-demo`; `mikoshi-app` to come |
 
 ## How a crate graduates
@@ -49,8 +50,9 @@ Every edge points down. Two things to watch:
 
 - `native-components` depends on `native-markdown` and `native-tokens` (layer 1) and `native-toolkit` (layer 5),
   as it should, and re-exports all of `native-tokens`, unlisted (N6).
-- `native-demo` depends on nearly everything, as an app may; `mikoshi-app` is to stay that way, and the demo is
-  replaced by it.
+- `native-demo` depends on nearly everything, as an app may. Neither app depends on the other: since M3's third
+  concept the client's screen is `mikoshi-screens`' (layer 7½, an app's screens), which `mikoshi-app` composes over the state's `App`
+  and the demonstration over its made-up answers (review L8).
 
 Each layer's crates speak in Queries, Commands, Events, and Reactors (C15, [0006](decisions/0006-app-shape.md)); M5's
 review lists the four that cross each boundary. A program without a window, such as a sensor feed ([horizons](horizons.md)),

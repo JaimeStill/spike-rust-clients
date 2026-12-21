@@ -130,6 +130,9 @@ Each change, who made it, what prompted it, and what it did. A change that didn'
 | 2026-12-20 | One composition root; closed systems of Queries, Commands, Events, Reactors | Jaime, from the architecture | The app shell's design | [0006](decisions/0006-app-shape.md), C15 |
 | 2026-12-20 | Each host's own standards, open ones first | Jaime | The app shell's shutdown | [Hosts](hosts.md), N8 |
 | 2026-12-20 | Review copies get their own build folder | The lead | Its own brief: a shared `target/` let a planted fault into the worktree's binary | — |
+| 2026-12-21 | Before a brief goes, the lead checks it is one whole concept | The lead | Three oversized briefs; the third builder split it itself | — |
+| 2026-12-21 | A planted fault in a timing-dependent test runs three times | The builder | A live test that passed once with its fault in place | — |
+| 2026-12-21 | Idiom first (C16) | Jaime | A runner that sent a create twice, with idempotency keys never compared | C16; uploads compared with tus and Idempotency-Key in M3 |
 | 2026-12-20 | A page of horizons: concepts out of scope worth a follow-on, and a lookout for them | Jaime | Native systems work beyond a thin client | [Horizons](horizons.md) |
 
 ## In Jaime's words

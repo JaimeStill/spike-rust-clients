@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 mikoshi-domain.workspace = true
 mikoshi-fixture.workspace = true
+mikoshi-screens.workspace = true
 mikoshi-state.workspace = true
 native-components.workspace = true
 native-egui.workspace = true
@@ -24,6 +25,7 @@ serde_json.workspace = true
 rustix.workspace = true
 
 [dev-dependencies]
+mikoshi-screens = { workspace = true, features = ["testing"] }
 native-egui = { workspace = true, features = ["testing"] }
 native-own.workspace = true
 native-toolkit = { workspace = true, features = ["contract"] }

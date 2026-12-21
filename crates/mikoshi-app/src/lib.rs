@@ -32,10 +32,13 @@
 //!   the app) isn't answered yet: M4's.
 //! - **Failures a person never sees:** shutdown failures are dropped when the window also failed or a start was
 //!   refused, and every failure goes to standard error, which a desktop launch doesn't show (review L3).
-//! - **The screen comes from `native-demo`:** an app crate on another, with `Feed` choosing between made-up and live
-//!   answers in each method; dated to go when the demo is replaced, and not to be copied (review L8).
 //! - **The claim is tested on Linux alone:** the lock is the standard library's on every system, and the handover
 //!   needs local sockets, so elsewhere a second launch waits for the lock and then says Mikoshi is running (C10).
+//! - **The first launch drops its own activation token:** neither eframe nor winit takes it for the new window, so
+//!   a compositor that prevents focus stealing may open it unfocused; X11's `DESKTOP_STARTUP_ID` isn't read (review
+//!   of m3-screens, 9).
+//! - **A raise without a token on a hidden window** asks for attention through a frame, which a hidden window may
+//!   not get; only a raise with a token is sent from the event loop.
 //! - **Layers start one subsystem at a time,** in the order the needs give; starting a layer's subsystems at once,
 //!   as the Go coordinator does, waits for a start that is slow enough to matter.
 

@@ -27,19 +27,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use mikoshi_screens::screen::Command as ScreenCommand;
 use mikoshi_state::app::App;
 use mikoshi_state::disk::{Disk, Left};
 use mikoshi_state::state::Start as Opening;
 use native_components::Themes;
 use native_components::tokens::Source;
-use native_demo::client::{Client as Screen, Command as ScreenCommand};
+
+/// The client's own screen, over the state's app on the service.
+type Screen = mikoshi_screens::Screen<App>;
 use native_egui::Waker;
 use native_sdk::client::{Access, Client};
 use native_sdk::folders::Folders;
 use native_sdk::runtime::Runtime;
 use native_toolkit::{Backend, Input, Page, Ui};
 
-use crate::instance::Instance;
+use crate::instance::{Instance, Launch};
 use crate::lifecycle::{Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem};
 use crate::reactors::{CatalogWatcher, Inbox, Order, orders};
 
@@ -80,6 +83,9 @@ pub struct Entry {
     pub dark: bool,
     /// The host's request that the app stop, which the entrypoint traps.
     pub stop: Stop,
+    /// The token the launcher gave this launch to take the focus with (`XDG_ACTIVATION_TOKEN`), which a launch
+    /// that hands over passes on to the running copy.
+    pub token: Option<String>,
 }
 
 /// The host's way of asking the app to stop, such as a signal at log-out, which the entrypoint traps: it is
@@ -144,9 +150,9 @@ pub fn run(entry: Entry) -> Outcome {
     // closed, the launch waits instead, so that it neither vanishes nor runs beside this one.
     let raise = {
         let (waker, is_open) = (Arc::clone(&waker), Arc::clone(&is_open));
-        move || match waker.get() {
+        move |token| match waker.get() {
             Some(waker) if is_open.load(Ordering::Acquire) => {
-                waker.raise();
+                waker.raise(token);
                 true
             }
             _ => false,
@@ -173,7 +179,11 @@ pub fn run(entry: Entry) -> Outcome {
             part,
         });
     };
-    let instance = Instance::new(entry.folders.state.clone(), raise, PATIENCE, told.clone());
+    let launch = Launch {
+        folder: entry.folders.state.clone(),
+        token: entry.token.clone(),
+    };
+    let instance = Instance::new(launch, raise, PATIENCE, told.clone());
     add("instance", &[], Part::both(instance));
     let network = Network {
         service: entry.service.clone(),
@@ -412,11 +422,11 @@ fn open(
     };
     let (kept, is_open) = (Arc::clone(&front.waker), Arc::clone(&front.is_open));
     let (home, stop) = (state.clone(), front.stop.clone());
-    let shell = native_egui::open(window, move |adapter, waker| {
+    let shell = native_egui::open(window, move |_adapter, waker| {
         _ = kept.set(waker.clone());
         stop.opened(waker);
         is_open.store(true, Ordering::Release);
-        Shell::new(Screen::live(app, themes, dark, adapter), inbox, home)
+        Shell::new(Screen::new(app, themes, dark), inbox, home)
     });
     front.is_open.store(false, Ordering::Release);
     drop(shell.map_err(|it| it.to_string())?);
@@ -459,7 +469,7 @@ impl Shell {
 
 impl Drop for Shell {
     fn drop(&mut self) {
-        if let Some(app) = self.screen.take().and_then(Screen::into_app) {
+        if let Some(app) = self.screen.take().map(Screen::into_feed) {
             self.home.put(app);
         }
     }

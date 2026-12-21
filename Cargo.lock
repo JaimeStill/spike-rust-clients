@@ -2127,9 +2127,9 @@ version = "0.1.0"
 dependencies = [
  "mikoshi-domain",
  "mikoshi-fixture",
+ "mikoshi-screens",
  "mikoshi-state",
  "native-components",
- "native-demo",
  "native-egui",
  "native-sdk",
  "native-toolkit",
@@ -2154,6 +2154,20 @@ version = "0.1.0"
 dependencies = [
  "native-sdk",
  "serde_json",
+]
+
+[[package]]
+name = "mikoshi-screens"
+version = "0.1.0"
+dependencies = [
+ "mikoshi-domain",
+ "mikoshi-fixture",
+ "mikoshi-state",
+ "native-components",
+ "native-markdown",
+ "native-own",
+ "native-sdk",
+ "native-toolkit",
 ]
 
 [[package]]
@@ -2271,6 +2285,7 @@ version = "0.1.0"
 dependencies = [
  "mikoshi-domain",
  "mikoshi-fixture",
+ "mikoshi-screens",
  "mikoshi-state",
  "native-components",
  "native-egui",
@@ -2291,7 +2306,11 @@ dependencies = [
  "egui",
  "egui_kittest",
  "native-toolkit",
+ "raw-window-handle",
  "unicode-segmentation",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "winit",
 ]
 

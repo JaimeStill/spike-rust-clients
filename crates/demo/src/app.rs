@@ -1,7 +1,8 @@
 //! The window: a bar, the conversation, and a field for the next message.
 
 use crate::bench::{Bench, Measure};
-use crate::contexts::{Contexts, Service, Stock, name_of};
+use crate::contexts::{Service, Stock, name_of};
+use mikoshi_screens::tree::Contexts;
 use mikoshi_state::focus::{Focus, InPane, Offer};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::{Start, State};
