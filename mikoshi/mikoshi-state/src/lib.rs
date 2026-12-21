@@ -57,7 +57,11 @@
 //! ```
 //!
 //! The state holds its ask for the focus until the UI acknowledges a [`FocusMoved`](state::Event::FocusMoved) with
-//! [`Command::FocusTaken`](command::Command::FocusTaken); until then, the focus the UI tells counts for nothing. A
+//! [`Command::FocusTaken`](command::Command::FocusTaken); until then, the focus the UI tells counts for nothing.
+//! This is the interim. C14 asks for one owner of each operation, and keyboard focus is held in three layers here:
+//! the state, the toolkit, and the screen that buffers a `FocusMoved` until the toolkit pulls it. The toolkit will
+//! own focus, as the DOM does: the state will ask for it with an outbox effect, and the page will declare each
+//! modal's first control, each control's fallback, and the command it runs on focus. A
 //! system's own dialog, such as the one for files, isn't the state's: a [`PickWanted`](state::Event::PickWanted)
 //! says when one is wanted, and its answer comes back as a command that carries all of it.
 //!

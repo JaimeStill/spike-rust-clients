@@ -117,7 +117,8 @@ pub struct Side {
     pub state: State,
     service: Service,
     tree: Tree<Id>,
-    /// Where the state's outbox asked the focus to move, until the toolkit takes it.
+    /// Where the state's outbox asked the focus to move, until the toolkit takes it. A second copy of a focus
+    /// fact, and the interim: C14 asks one owner for keyboard focus, and the toolkit will own it, as the DOM does (`mikoshi-state`'s documentation).
     focus_to: Option<Focus>,
 }
 

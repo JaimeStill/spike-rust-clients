@@ -46,7 +46,7 @@ pub enum Command {
     /// The focus is here. The UI tells it each frame, before it hands on the keys.
     FocusIs(Focus),
     /// The UI has moved the focus where an [`Event::FocusMoved`](crate::state::Event::FocusMoved) asked, which
-    /// acknowledges it.
+    /// acknowledges it. Like [`Command::FocusIs`], it is the interim: C14 asks one owner for keyboard focus, and the toolkit will own it, as the DOM does (the crate's documentation).
     FocusTaken,
     /// Go to the search field.
     EditSearch,

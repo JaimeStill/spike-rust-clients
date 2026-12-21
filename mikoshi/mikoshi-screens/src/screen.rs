@@ -133,7 +133,7 @@ pub enum Command {
 pub struct Screen<F> {
     feed: F,
     /// Where the state's outbox asked the focus to move, until the toolkit takes it, which the state's ask
-    /// waits for.
+    /// waits for. A second copy of a focus fact, and the interim: C14 asks one owner for keyboard focus, and the toolkit will own it, as the DOM does (`mikoshi-state`'s documentation).
     focus_to: Option<Focus>,
     /// Whether the window was wide when the state was last told, which it is told only when that changes.
     is_wide: Option<bool>,
