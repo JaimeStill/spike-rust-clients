@@ -1,7 +1,7 @@
 # Catppuccin, as web-foundation 0.6.0's profile states it, from
 # catppuccin/palette (v1.8.0): palette.json, latte in light and mocha in dark; MIT, Catppuccin.
 #
-# [light] and [dark] are written by `scripts/tokens/palettes.py --emit`: each value's comment
+# [light] and [dark] are written by `native/native-tokens/tools/palettes.py --emit`: each value's comment
 # names its upstream swatch, or says what is ours.
 format = 1
 extends = "default"

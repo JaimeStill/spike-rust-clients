@@ -17,8 +17,8 @@ spacing values belong to [tokens](tokens.md); they get one line here when they h
   empty list, and then deleted through the client. Nothing else was written.
 - The PDF content area is blank in the headless shell, which has no PDF viewer. That is the shell, not a finding.
 
-Captures: `S/` is `.agent/shots/interface/`, each `NAME-{1280,390}-{light,dark}.png`. `F/` is
-`.agent/shots/interface/fixture/`, each `NAME--zen-regular-mono-{light,dark}.png`. Accessibility trees are `S/NAME.ax.txt`.
+Captures: `S/` is `.state/shots/interface/`, each `NAME-{1280,390}-{light,dark}.png`. `F/` is
+`.state/shots/interface/fixture/`, each `NAME--zen-regular-mono-{light,dark}.png`. Accessibility trees are `S/NAME.ax.txt`.
 
 The standards: the capstone's `STANDARDS.md` and `docs/client.md`, and web-elemental's principles under
 `~/architecture/architecture/standards/web-elemental/principles/`: stable-layout, app-keys, dialog-focus,

@@ -1,5 +1,5 @@
 //! Every shipped scheme, resolved and checked, compared exactly with what
-//! `scripts/tokens/palettes.py --emit` resolved from the same files: `golden/resolved.txt`.
+//! `native/native-tokens/tools/palettes.py --emit` resolved from the same files: `golden/resolved.txt`.
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use native_tokens::{

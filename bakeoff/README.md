@@ -6,7 +6,7 @@ prove the framework, not our architecture, and none of their code moves to the m
 
 Each lives in `bakeoff/<name>/` as a workspace of its own, with a committed `Cargo.lock` and a
 `deny.toml` that starts as a copy of the main one. `cargo deny --locked --all-features check` passes,
-and every difference from the main file is listed. It adds itself to `scripts/look-targets.sh`.
+and every difference from the main file is listed. It adds itself to `.agent/scripts/look-targets.sh`.
 
 Nothing in a sample is written for Linux alone: CI builds each one on Linux, macOS, and Windows. Its
 release profile is `opt-level = 3`, `lto = "thin"`, `codegen-units = 1`, `strip = true`, and

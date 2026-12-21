@@ -199,7 +199,7 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
 - **C14 written down, in M3's first slice:** each crate's documentation says what it owns, what it derives and from
   what, and what it keeps. The M2 report's map had to be pieced together from the code.
 - **The demonstration never reaches the network:** it answers from a made-up service through `State::settle_with`
-  (`crates/demo/src/client.rs`). The real path, through `Client`, `Runtime`, and `mikoshi_state::App`, runs only in
+  (`mikoshi/native-demo/src/client.rs`). The real path, through `Client`, `Runtime`, and `mikoshi_state::App`, runs only in
   `mikoshi-state`'s tests. M3's first slice drives the screen through it, against the experiment's own Mikoshi.
 - `scripts/lint-private.sh` takes a file that Git doesn't track, for reports.
 - **From the check by use of the app shell** (`.agent/review/shell-use.md`, for the client's own screens): a second launch
@@ -278,13 +278,13 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
 - **The web's chrome at parity, as one concept** (found on `m3-tree`, 2026-12-21): the header and the side pane's head
   as the web draws them, with glyph buttons (the components have none yet). The side pane's head now keeps the room for
   all five text actions, so choosing a context moves no row, at the cost of an empty band of about 37 px at the root
-  (`.agent/shots/app/select1280/sheet.png`); the web's head is the path in bold over one row of glyphs, Rename, Move and
+  (`.state/shots/app/select1280/sheet.png`); the web's head is the path in bold over one row of glyphs, Rename, Move and
   Delete hidden at the root (`web/src/page.ts`, `.side-head`). The drawer at 390 lacks the web's title row with its
-  close glyph and the path (`.agent/shots/app/drawer/beside-web.png`). The header has no height budget: at 390 with the
+  close glyph and the path (`.state/shots/app/drawer/beside-web.png`). The header has no height budget: at 390 with the
   largest text it takes about 300 px, so a window 300 px high shows no view and Tab reaches none of it (interface
   proposal 23 and scroll-regions' missing budget).
   - In dark, the drawer at 390 has no visible edge against the dimmed page
-    (`.agent/shots/tu6/sz-small-390/390-dark-b-drawer.png`).
+    (`.state/shots/tu6/sz-small-390/390-dark-b-drawer.png`).
   - The tree's chevrons are thinner and smaller than the web's; they go with the glyphs.
   - At 390 the view's path and tab row scroll away with the list, where the web keeps them fixed (S4, C1).
 - **Tests that hear the updates, not a snapshot** (T6 of `m3-tree`'s review): a driver that keeps one AccessKit consumer
@@ -298,7 +298,7 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   `STATE_EXPANDABLE`/`EXPANDED` nor `Node::level` to a `level` attribute; UI Automation and macOS read both. Upstream:
   AccessKit issue 824 (open), pull request 665 (adds Expandable). Today Orca hears each row's name, selected, and its
   place and set size (`posinset`/`setsize`, from the nested groups), and not its level or whether it is open
-  (`.agent/shots/app/tree1/1280-dark.tree.txt`). The nodes carry both, so the fix is the adapter's. Weigh a `[patch]` of
+  (`.state/shots/app/tree1/1280-dark.tree.txt`). The nodes carry both, so the fix is the adapter's. Weigh a `[patch]` of
   `accesskit_atspi_common` (about fifteen lines) against contributing to 665; the lead chose neither on `m3-tree`, since
   accessibility is scored and a fork is paid at every upgrade. A group's `setsize` is heard as its parent row's: the
   consumer reads every node's from its nearest sized ancestor, never its own (`accesskit_consumer` 0.39.3,

@@ -3,7 +3,7 @@
 The [bake-off's](../README.md) sample in egui and eframe 0.38.1, without `default_fonts`. It is
 throwaway, and records what egui gave, what it lacked, and what that cost.
 
-Captures are in `.agent/shots/egui/NAME/` after the command beside them. `look` below stands for
+Captures are in `.state/shots/egui/NAME/` after the command beside them. `look` below stands for
 `mise run look -- egui`, and the step files are in [steps](steps/), so that
 `look main --name keys --steps bakeoff/egui/steps/keys.txt` is a whole command.
 

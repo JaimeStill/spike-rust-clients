@@ -2,7 +2,7 @@
 # primer/github-vscode-theme (v6.3.5), src/colors.js's overrides to Light and Dark Default,
 # and primer/primitives (7.10.0), the values the theme's build resolves; MIT, GitHub Inc.
 #
-# [light] and [dark] are written by `scripts/tokens/palettes.py --emit`: each value's comment
+# [light] and [dark] are written by `native/native-tokens/tools/palettes.py --emit`: each value's comment
 # names its upstream swatch, or says what is ours.
 format = 1
 extends = "default"

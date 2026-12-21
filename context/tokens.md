@@ -6,12 +6,12 @@ person extends with files. It starts from web-foundation 0.6.0, the version the 
 
 The numbers come from two scripts, and are made again by them:
 
-- `python3 -I scripts/tokens/stock.py ~/architecture/web-foundation/src WEB/node_modules/@standards-lab/web-components/dist WEB/src`
+- `python3 -I .agent/scripts/tokens/stock.py ~/architecture/web-foundation/src WEB/node_modules/@standards-lab/web-components/dist WEB/src`
   (WEB is `.agent/repos/capstone-mikoshi/web`; web-components 0.11.0's built CSS, which the client installs)
-- `python3 -I scripts/tokens/palettes.py ~/architecture/web-foundation/src/profiles/color .agent/shots/tokens/palettes.png`
+- `python3 -I native/native-tokens/tools/palettes.py ~/architecture/web-foundation/src/profiles/color .state/shots/tokens/palettes.png`
 
 The second runs its known vectors and a planted fault first (`--selftest` runs only those). The swatch sheet, sources
-beside the shipped palettes, is `.agent/shots/tokens/palettes.png`, with one full-size crop per palette beside it.
+beside the shipped palettes, is `.state/shots/tokens/palettes.png`, with one full-size crop per palette beside it.
 
 ## 1. Stock
 
@@ -63,7 +63,7 @@ declared elsewhere: `--page-gutter` 6, `--font-mono` 4 (the web client's own, un
   `context-tree.ts`, and the loops `1.4s`, `1.6s`, `1.6s`. Lengths in px/rem/em 7/12/10, mostly 1px clips and layout
   measures (`24rem`, `40rem`, `56rem`), which are layout and stay out of tokens.
 
-**The native side today** (`crates/components/src/theme.rs`): twelve colors, light and dark, fixed in code, read 115
+**The native side today** (`native/native-components/src/theme.rs`): twelve colors, light and dark, fixed in code, read 115
 times (`text` 27, `background` 14, `accent` 14, `muted` 12, `border` 10, `selection` 7, `line` 7, `hover` 6, `raised`
 5, `danger` 5, `on_accent` 4, `link` 4). Every space and size is a literal through `theme.scaled(n)`, 16 different
 numbers in 21 places. `Look::paint` is `dark as u64`. No setting reaches it.
@@ -305,7 +305,7 @@ The backstop still warns where made or close hues sit near each other: Zen dark'
 tan and a khaki), Zen's cyan and blue at 0.042–0.06, and Everforest dark's red and orange ink at 0.046, the source's
 own.
 
-The sheet `.agent/shots/tokens/palettes.png` shows each scheme's source beside its steps, each with the least contrast
+The sheet `.state/shots/tokens/palettes.png` shows each scheme's source beside its steps, each with the least contrast
 where it is read, and the neutrals before and after; one crop per palette at full size is beside it
 (`palettes-zen.png`, `-everforest`, `-github`, `-catppuccin`).
 

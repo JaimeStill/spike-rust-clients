@@ -7,7 +7,12 @@ cites are in `~/architecture/architecture/`.
 
 ## Commands
 
-- `mise run check` runs every gate CI runs. It must pass before a commit reaches a pull request.
+- `mise run check` runs every gate CI runs, by the step scripts in `scripts/check/` that CI runs too. It must pass
+  before a commit reaches a pull request.
+- The code is two Cargo workspaces: `native/`, the platform, and `mikoshi/`, this client. Run `cargo` inside one.
+  A new crate starts from `mise run crate:new`.
+- The agent's own tasks (`look`, `look:test`, `plant`, `measure-demo`, and `check:<step>` for one step of the check)
+  are in `.agent/mise-tasks/`, loaded under `MISE_ENV=agent`, which `.claude/settings.json` sets.
 - `mise run stack:up`, `stack:load`, `stack:status`, `stack:down` run this experiment's own
   Mikoshi, at `http://127.0.0.1:18080`, from the clones in `.agent/repos/`.
 
@@ -81,7 +86,7 @@ them the purpose and not only the task, and wants to hear where it is wrong.
 - No `sudo`, no spending, no force-push, no history rewriting, no branch deletion by push.
 - Dependencies carry only the licenses `context/decisions/0003-licenses.md` allows, transitively:
   `deny.toml`.
-- Build output and scratch files stay under this repository (`target/`, `.agent/`), never in
+- Build output, tool state, and scratch files stay under this repository (`target/`, `.state/`, `.agent/`), never in
   `/tmp`, which is held in memory. Set `TMPDIR` to `.agent/tmp` for tools that write there.
 - Stop only processes this experiment started.
 - Commits and pull requests carry no attribution lines.

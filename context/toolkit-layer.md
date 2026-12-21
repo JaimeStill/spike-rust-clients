@@ -7,7 +7,7 @@ trial decides the reopened [0002](decisions/0002-foundation.md).
 
 ## What the code shows
 
-The transcript (`crates/components` on `m2-proof`, 2,536 lines) solved problems that belong to no transcript,
+The transcript (`native/native-components` on `m2-proof`, 2,536 lines) solved problems that belong to no transcript,
 inside itself:
 
 | Solved inside the transcript | Who needs it next |
@@ -122,7 +122,7 @@ decides what the window holds, so that no component solves this again.
 
 ## Parts with one user
 
-Counted on 2026-12-20, in `crates/components` and `crates/demo`, tests apart. 0002 lets a part stay with one user when it
+Counted on 2026-12-20, in `native/native-components` and `mikoshi/native-demo`, tests apart. 0002 lets a part stay with one user when it
 is listed here with a date. What isn't listed has two or more.
 
 | Part | Its one user | The second that is expected |

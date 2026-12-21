@@ -50,7 +50,7 @@ Then settings at parity and the web client's chrome, on the corrected ground.
 Found by step 1's review, for the step that touches each:
 
 - **Step 4:** `Streams` still hold one-shot writes (a session's create, a message's send, an upload) by call order alone,
-  in `App::hear` (`crates/mikoshi-state/src/kit/streams.rs`), as `Jobs` did before step 1. Unreachable while `hear`
+  in `App::hear` (`mikoshi/mikoshi-state/src/kit/streams.rs`), as `Jobs` did before step 1. Unreachable while `hear`
   applies each piece before any `keep`; reachable once the runner leaves the state crate.
 - **Step 5:** a state must not stop wanting a write in flight, or `Jobs` starts it again: a convention until writes
   carry idempotency keys.

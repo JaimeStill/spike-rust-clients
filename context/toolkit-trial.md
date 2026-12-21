@@ -44,7 +44,7 @@ moved out of `mikoshi-state` so that both can use it without the one needing the
 in the demo, which is the only place that knows both. `mikoshi-state` got `State::stops()`, one for each tree, and
 `Tree::version()`.
 
-| Row | Test in `crates/demo/src/parity.rs` |
+| Row | Test in `mikoshi/native-demo/src/parity.rs` |
 |---|---|
 | T1 | `t1_the_root_is_open_and_children_come_a_page_at_a_time` |
 | T2 | `t2_a_click_opens_closes_chooses_and_reads_on` |
@@ -248,7 +248,7 @@ view. Now it holds, also while what it shows is shorter than the view, and after
 
 **3. Large text covered the header at 320 and 420.** Its buttons now wrap. The contract tries the largest text at every
 width, 420 added, and refuses two texts painted over each other. Captures after nine presses of Larger:
-`.agent/shots/demo-built/header-large/`.
+`.state/shots/demo-built/header-large/`.
 
 **4. A key that left the focus where a click had put it showed no mark.** Enter, Space, and every key that moves
 now show it. Escape and shortcuts don't.
@@ -264,7 +264,7 @@ paints.
 
 ## Check 3: a whole screen
 
-`crates/demo/src/client.rs` shows the header, the context tree, the conversation, the message field, the drawer at 390,
+`mikoshi/native-demo/src/client.rs` shows the header, the context tree, the conversation, the message field, the drawer at 390,
 and a dialog that makes a context. All of it comes from `mikoshi-state`, on fixture data: the controls, their order,
 what each sends or why not, what covers what, and where the focus goes. `mise run look -- demo client`, and
 `client-dialog`, `-query`, `-drawer`, `-notices`, `-long`, `-empty`, `-loading`, `-failed`.
@@ -326,7 +326,7 @@ where the web shows icons with a key. The context's path over the view and over 
 messages at the right, and the hint in the message field are missing. The dialog has the web's words and order. A view
 that isn't a session shows its controls and says so. This screen is for the check, and M3 builds the real one.
 
-**Captures,** each looked at, at 1280 and 390, light and dark: `.agent/shots/demo-built/client*/`. With real input, a
+**Captures,** each looked at, at 1280 and 390, light and dark: `.state/shots/demo-built/client*/`. With real input, a
 context made while the pointer, the wheel, and a drag tried what is covered: `real-keys/`, and the drawer:
 `drawer-hover/`. A name that is taken: `client-refused/`. Looking found what no test did: typed text stood 4 points too high
 in egui's field, and rows of options stood too far apart. Both are mended.
@@ -334,7 +334,7 @@ in egui's field, and rows of options stood too far apart. Both are mended.
 **All 18 breaks are caught.** Five runs weren't a fair try at first: two didn't compile, and three were judged by tests
 that couldn't see them. One of those three needed a new test, another a new step in the contract.
 
-**Time,** after the screen was built (`scripts/measure-demo.sh 1`, on any core, with other work beside it, so compare
+**Time,** after the screen was built (`.agent/scripts/measure-demo.sh 1`, on any core, with other work beside it, so compare
 loosely): with a tool 3 of 6,893 frames over 4 ms, worst 5.09. Without, 0 of 6,889, worst 3.92. This measures the
 conversation, and not the whole screen.
 

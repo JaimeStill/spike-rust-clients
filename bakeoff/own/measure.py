@@ -98,7 +98,7 @@ def watch(before, result, stop):
 
 def measure(name, screen, variables, wait):
     """One run under the build lock."""
-    command = ["scripts/look.sh", "own-built", screen, "--name", name, "--width", "1280"]
+    command = [".agent/scripts/look.sh", "own-built", screen, "--name", name, "--width", "1280"]
     command += ["--theme", "light", "--timeout", "100", "--step", f"wait {wait}"]
     for key, value in variables.items():
         command += ["--env", f"{key}={value}"]
@@ -114,7 +114,7 @@ def measure(name, screen, variables, wait):
         watcher.join()
     if done.returncode or "end" not in result or "begin" not in result:
         sys.exit(f"measure: {name} failed: {result}\n{done.stdout}{done.stderr}")
-    text = (ROOT / f".agent/shots/own-built/{name}/1280-light.log").read_text()
+    text = (ROOT / f".state/shots/own-built/{name}/1280-light.log").read_text()
     own = re.search(r"^end .*frames (\d+), ([\d.]+) per second, work median ([\d.]+) ms, p95 ([\d.]+)", text, re.M)
     memory = dict(re.findall(r"^(at rest): Rss: (\d+) kB", text, re.M))
     return {

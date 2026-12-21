@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Takes every capture README.md names, into .agent/shots/gpui/. Run it from the repository's root.
+# Takes every capture README.md names, into .state/shots/gpui/. Run it from the repository's root.
 set -euo pipefail
 
 look() { mise run look -- gpui "$@"; }
@@ -155,7 +155,7 @@ STEPS
 wide main --name link <<'STEPS'
 click 900 619
 STEPS
-grep -x item:carrier .agent/shots/gpui/link/1280-light.log
+grep -x item:carrier .state/shots/gpui/link/1280-light.log
 
 wide main --name tooltip <<'STEPS'
 move 150 293
@@ -201,7 +201,7 @@ outcome() {
     for ((tab = 0; tab < $2; tab++)); do echo "key Tab"; done
     echo "key $1"
   } | look dialog --name "$name" --width 1280 --theme light --steps -
-  echo "$name: $(cat ".agent/shots/gpui/$name/1280-light.log")"
+  echo "$name: $(cat ".state/shots/gpui/$name/1280-light.log")"
 }
 outcome Return 0 Invoices
 outcome Return 0 ''

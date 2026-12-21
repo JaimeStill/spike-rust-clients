@@ -3,7 +3,7 @@
 # zenbones-theme/zenbones.nvim (v4.12.0): colors/zenwritten.vim; MIT, Michael Chris Lopez.
 # Its space is web-foundation's regular profile, and its type the mono profile.
 #
-# [light] and [dark] are written by `scripts/tokens/palettes.py --emit`: each value's comment
+# [light] and [dark] are written by `native/native-tokens/tools/palettes.py --emit`: each value's comment
 # names its upstream swatch, or says what is ours. Everything above them is written by hand.
 format = 1
 

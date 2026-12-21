@@ -2,9 +2,9 @@
 measure them.
 
 Usage:
-  python3 -I scripts/tokens/palettes.py PROFILES_DIR [SHEET.png]   author, resolve, check, draw
-  python3 -I scripts/tokens/palettes.py --selftest                 known vectors, and a planted fault
-  python3 -I scripts/tokens/palettes.py --emit PROFILES_DIR SETS_DIR GOLDEN
+  python3 -I native/native-tokens/tools/palettes.py PROFILES_DIR [SHEET.png]   author, resolve, check, draw
+  python3 -I native/native-tokens/tools/palettes.py --selftest                 known vectors, and a planted fault
+  python3 -I native/native-tokens/tools/palettes.py --emit PROFILES_DIR SETS_DIR GOLDEN
       write each palette's [light] and [dark] into SETS_DIR/<name>.toml (Zen's into default.toml),
       and GOLDEN, the table of the bands and of every resolved value and finding, which
       native-tokens' golden test compares exactly
@@ -554,7 +554,7 @@ def emit(folder, sets, golden):
     palettes = {p.stem: load(p) for p in sorted(folder.glob("*.css"))}
     refs = references(palettes)
     bands = refs[3]
-    table = ["# Made by scripts/tokens/palettes.py --emit; native-tokens' golden test compares it exactly.",
+    table = ["# Made by native/native-tokens/tools/palettes.py --emit; native-tokens' golden test compares it exactly.",
              "# band HUE FROM TO (degrees); then PALETTE SCHEME TOKEN HEX; then PALETTE SCHEME finding or note ...",
              "# and PALETTE SCHEME backstop ...: each as check() and backstop() give it; then the range",
              "# character() measures from the shipped solids, for a set that states none; and each large",

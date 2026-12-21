@@ -155,7 +155,7 @@ pub const TONES: [Step; 4] = [Step::Solid, Step::Ink, Step::InkLarge, Step::Stro
 
 /// Each hue's band of OKLCH hue angles, from and to in degrees, going up around the circle: the
 /// range of angles GitHub's, Catppuccin's, and Tailwind's palettes give the name, reaching
-/// halfway to each neighbor's. Red's wraps through 0. `scripts/tokens/palettes.py` measures them,
+/// halfway to each neighbor's. Red's wraps through 0. `native/native-tokens/tools/palettes.py` measures them,
 /// and the golden test compares these with its table.
 pub const BANDS: [[f64; 2]; 8] = [
     [356.1, 34.7],

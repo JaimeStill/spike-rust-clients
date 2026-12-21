@@ -14,7 +14,7 @@ the web component it matches.
 groups so a reader hears place and size (level and open state wait on AccessKit's AT-SPI adapter, issue 824); 5,000 rows
 open in 154 ms with a tool listening; the view scrolls at 390 and choosing a context moves nothing; the window and main
 region are named; a dialog or drawer is modal, nothing beneath reachable; the accent is each palette's cyan, stated by
-the client as the web's app layer does; `scripts/plant.sh` injects a fault in a copy and says whether a test saw it.
+the client as the web's app layer does; `.agent/scripts/plant.sh` injects a fault in a copy and says whether a test saw it.
 
 **Parity first** ([0007](decisions/0007-parity-first.md)): the first layout and its elements match the web client's,
 with the accessibility idioms underneath; interface.md's proposals wait for M5's variants.
@@ -66,13 +66,13 @@ to, by an id that isn't secret, once keys are stored (A4).
 - A new session is shown this file from the repository's main folder, so that folder has to stand at the newest record:
   `git checkout --detach origin/main` after each merge. Left on an M1 branch, it had told a session that M1 was under
   way.
-- The workspace holds `native-sdk`, `mikoshi-domain`, `mikoshi-state`, and `mikoshi-fixture`. The proof's branch
-  adds `native-markdown`, `native-components`, and a demonstration.
+- Two Cargo workspaces ([0008](decisions/0008-foundation-corrections.md)): `native/` holds the platform's crates,
+  `mikoshi/` the client's and the demonstration; both build into `target/`. `mise run check` runs both.
 - The experiment's own Mikoshi runs with `mise run stack:up`; `mise run stack:status` says whether
   it is up now. The stack's gateway keys come from the clone's own fnox setup, which this laptop can
   decrypt, and its `secrets.json` holds only the development stack's passwords.
-- `mise run look -- TARGET SCREEN` opens a target in a private session and captures it, with real
-  input, input methods, and the accessibility tree. `scripts/look.sh` documents it.
+- `mise run look -- TARGET SCREEN`, an agent's task (under `MISE_ENV=agent`, which `.claude/settings.json` sets), opens a target in a private session and captures it, with real
+  input, input methods, and the accessibility tree. `.agent/scripts/look.sh` documents it.
 - The foundation is our own client SDK, in layers, on egui. Five samples stay in `bakeoff/` as evidence for
   it: GPUI, egui, Iced, our own toolkit, and egui on Android.
 
@@ -94,7 +94,9 @@ to, by an id that isn't secret, once keys are stored (A4).
 
 ## Local pieces
 
-Git ignores `.agent/`. On a new machine, recreate it:
+Git ignores `.agent/` but for the agent's tasks, `.agent/mise-tasks/`, and their scripts, `.agent/scripts/`; and
+`.state/`, where tools write: the stack's log and process id in `.state/stack/`, look's captures in `.state/shots/`,
+plant's copy in `.state/plant/`. On a new machine, recreate the rest:
 
 - `.agent/repos/capstone-mikoshi` at `ce3a365`, the parity baseline, and beside it
   `.agent/repos/capstone-data-intelligence`, whose tooling loads the demo tree. `mise trust` and
@@ -102,5 +104,4 @@ Git ignores `.agent/`. On a new machine, recreate it:
 - `.agent/private-patterns.txt`, one regular expression per private name, which
   `scripts/lint-private.sh` refuses. `.agent/private-allowed.txt`
   lists lines that match by chance. A new worktree needs a copy of both.
-- `.agent/scratch/` for throwaway files, `.agent/tmp/` for `TMPDIR`, and `.agent/state/` for the
-  stack's log and process id.
+- `.agent/scratch/` for throwaway files, and `.agent/tmp/` for `TMPDIR`.

@@ -1,7 +1,7 @@
 # Everforest, as web-foundation 0.6.0's profile states it, from
 # sainnhe/everforest (v0.3.0): autoload/everforest.vim, medium in light and in dark; MIT, sainnhe.
 #
-# [light] and [dark] are written by `scripts/tokens/palettes.py --emit`: each value's comment
+# [light] and [dark] are written by `native/native-tokens/tools/palettes.py --emit`: each value's comment
 # names its upstream swatch, or says what is ours.
 format = 1
 extends = "default"

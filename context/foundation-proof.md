@@ -64,8 +64,8 @@ By a second agent, at `103f110`, with the toolkit between the components and egu
 ### The whole screen, after the stall was mended
 
 At `e6e744f`, on the same laptop and graphics, nothing else running, each run in the build lock. After 200 earlier answers.
-Commands: `scripts/measure-demo.sh 2 screen CORES` with CORES `0-11` (performance) and `12-19` (efficiency), and
-`scripts/measure-demo.sh 1 screen 20-21` (low power). The dialog and the drawer open and close eight times, with 91 frames
+Commands: `.agent/scripts/measure-demo.sh 2 screen CORES` with CORES `0-11` (performance) and `12-19` (efficiency), and
+`.agent/scripts/measure-demo.sh 1 screen 20-21` (low power). The dialog and the drawer open and close eight times, with 91 frames
 around each. Milliseconds, run 1 / run 2. "Over" counts the frames of both runs over 4 ms / over 8 ms. The last two columns
 are the thread that draws alone.
 
@@ -132,11 +132,11 @@ Low-power cores, once, for the record. Nothing is met there with a tool, and wit
 
 ## What was built
 
-- `crates/markdown` names no toolkit: the blocks of a message, read again only where they changed; a
+- `native/native-markdown` names no toolkit: the blocks of a message, read again only where they changed; a
   conversation of messages; a selection over it; and the commands a person can give (N7).
-- `crates/components`, on egui: theme, fonts, buttons, the window, and the transcript, which lays out, draws,
+- `native/native-components`, on egui: theme, fonts, buttons, the window, and the transcript, which lays out, draws,
   selects, copies, and tells accessibility tools.
-- `crates/demo`: one window to look at and measure. `mise run look -- demo answer`.
+- `mikoshi/native-demo`: one window to look at and measure. `mise run look -- demo answer`.
 
 ## Check 1: what is highlighted is what is copied
 
@@ -162,7 +162,7 @@ compares that with the clipboard, spaces and line breaks included.
 
 ## Check 2: at most 4 ms a frame
 
-`scripts/measure-demo.sh 2`, a release build, on Intel(R) Arc(tm) Graphics (MTL), Vulkan, Mesa 26.3.1. Each frame counts the processor time of the whole
+`.agent/scripts/measure-demo.sh 2`, a release build, on Intel(R) Arc(tm) Graphics (MTL), Vulkan, Mesa 26.3.1. Each frame counts the processor time of the whole
 process, all threads, from its start to the next one's. The 200 earlier answers differ from each other, so no
 layout is shared. Milliseconds; each of the two runs' median and 95th percentile, and the worst frame of both.
 The changes are eight rounds of width, text size, and theme while an answer arrives, 91 frames around each.
@@ -225,7 +225,7 @@ end, so a wrong estimate moves only the scroll bar. `tests/layout.rs` tests each
 
 As the code is since the toolkit layer, which replaced what an earlier table here described. Only faults in egui or
 eframe count: they do what their own interface says they don't, or keep back what a program needs. All are in
-`crates/toolkit-egui/src/`.
+`native/native-egui/src/`.
 
 | # | Fault | Where | What we do |
 |---|---|---|---|

@@ -22,7 +22,9 @@ It answers two questions:
 | [`context/journal.md`](context/journal.md) | The dated log, failures included |
 | [`context/questions.md`](context/questions.md) | Open questions for a person, each with its default |
 | [`STANDARDS.md`](STANDARDS.md) | The Rust rules the code follows, and the candidates it tests |
-| `crates/` | The code, one crate per layer |
+| `native/` | The platform: one Cargo workspace of the crates every native client is built from, one per layer |
+| `mikoshi/` | The Mikoshi client: a second workspace, on `native/`, which can't see it |
+| `templates/crate/` | What a new crate is born from: `mise run crate:new` |
 
 ## Working on it
 

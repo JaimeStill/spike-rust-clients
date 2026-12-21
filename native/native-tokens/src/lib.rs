@@ -13,7 +13,7 @@
 //!   are worked out ([`resolve`]), and the read-against table the check is generated from
 //!   ([`READ`], [`APART`], [`HUES_APART`]), with each hue's band ([`BANDS`], measured by the
 //!   script from reference palettes). Also the shipped set files, though not their values'
-//!   making: `scripts/tokens/palettes.py --emit` authors the palettes, making missing hues, and
+//!   making: `native/native-tokens/tools/palettes.py --emit` authors the palettes, making missing hues, and
 //!   writes them into the files, which then state the results. Each set file owns the values it
 //!   states.
 //! - **Derives** a [`Resolved`] from [`Sets`] and a [`Choice`]: the merged chain, `bg.hover`,

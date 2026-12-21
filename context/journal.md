@@ -179,7 +179,7 @@ Newest first. Failures and dead ends stay in.
   `a_chosen_palette_space_or_text_size_shows_in_the_next_frame`,
   `a_damaged_palette_of_a_person_s_is_told_of_and_the_default_stands_in`, each failed on a planted fault. Resolving
   takes up to 0.95 ms in release, so the resolved set is kept and only lengths are worked out per frame. Captures:
-  `.agent/shots/demo/tokens-{zen,everforest,github,catppuccin,harbor,missing}/`. What slowed it: about 60 call sites
+  `.state/shots/demo/tokens-{zen,everforest,github,catppuccin,harbor,missing}/`. What slowed it: about 60 call sites
   moved by hand-written replacement scripts, one of which doubled a support file; and a layout test that followed a
   line by its index broke when spacing moved.
 - **The palettes under Jaime's rule** (each hue reads as its name, every tone holds to its theme), in four short rounds

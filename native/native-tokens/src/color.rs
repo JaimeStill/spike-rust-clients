@@ -1,7 +1,7 @@
 //! Colors as a file states them, 8-bit sRGB, and the measures between them: WCAG 2's contrast
 //! ratio and the distance in OKLab.
 //!
-//! The arithmetic is `scripts/tokens/palettes.py`'s, operation for operation, so that the golden
+//! The arithmetic is `native/native-tokens/tools/palettes.py`'s, operation for operation, so that the golden
 //! test can compare its results exactly: the same constants, the same order of additions, `powf`
 //! where Python raises to a power, and rounding half to even where Python's `round` does. Every
 //! color a search makes is rounded to 8 bits before it is measured, so what is measured is what a

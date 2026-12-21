@@ -1,6 +1,6 @@
 """Take stock of web-foundation's tokens: who reads each, and what is mixed by hand.
 
-Usage: python3 -I scripts/tokens/stock.py FOUNDATION_SRC COMPONENTS_DIST WEB_SRC
+Usage: python3 -I .agent/scripts/tokens/stock.py FOUNDATION_SRC COMPONENTS_DIST WEB_SRC
 
 FOUNDATION_SRC is web-foundation 0.6.0's src/, COMPONENTS_DIST the web client's installed
 web-components 0.11.0 dist/, WEB_SRC the web client's src/. Prints Markdown tables.

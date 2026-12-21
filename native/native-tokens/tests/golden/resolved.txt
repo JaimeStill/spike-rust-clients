@@ -1,4 +1,4 @@
-# Made by scripts/tokens/palettes.py --emit; native-tokens' golden test compares it exactly.
+# Made by native/native-tokens/tools/palettes.py --emit; native-tokens' golden test compares it exactly.
 # band HUE FROM TO (degrees); then PALETTE SCHEME TOKEN HEX; then PALETTE SCHEME finding or note ...
 # and PALETTE SCHEME backstop ...: each as check() and backstop() give it; then the range
 # character() measures from the shipped solids, for a set that states none; and each large

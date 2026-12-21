@@ -4,7 +4,7 @@
 //! range, `bg.hover`, and each hue's tint, stroke, ink, and on. It never makes or mends a hue, and
 //! never mends a stated value that fails its contrast or leaves its band: [`check`](crate::check)
 //! reports that instead. Making and mending hues is authoring, done once by
-//! `scripts/tokens/palettes.py` to write the shipped files, which state its results.
+//! `native/native-tokens/tools/palettes.py` to write the shipped files, which state its results.
 
 use crate::color::{Color, from_lch, lch, mix, reach};
 use crate::names::{Hue, Neutral, Role, Scheme, Step, Token};
