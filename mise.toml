@@ -4,14 +4,14 @@
 task.run_auto_install = false
 
 [tools]
-rust = { version = "1.100.1", components = "clippy,rustfmt,rust-analyzer,rust-src", targets = "wasm32-unknown-unknown" }
+rust = { version = "1.100.1", components = "clippy,rustfmt,rust-analyzer,rust-src", targets = "wasm32-unknown-unknown,aarch64-apple-ios-sim" }
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.154"
 shellcheck = "0.12.0"
 actionlint = "1.7.12"
 
 [tasks.check]
-description = "Run every gate CI runs: private details, scripts, workflows, format, lint, tests, docs, dependencies"
+description = "Run every gate CI runs: private details, scripts, workflows, format, lint, tests, docs, dependencies, the iOS sample"
 run = [
   "scripts/lint-private.sh",
   "shellcheck scripts/*.sh scripts/hooks/*",
@@ -21,6 +21,9 @@ run = [
   "cargo fmt --all --check",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
   "cargo check -p native-tokens --target wasm32-unknown-unknown --locked",
+  # The phone sample that shares the toolkit's crates, so that a change to them that breaks it is seen here; Android
+  # needs its NDK, and stays in CI.
+  "cargo check --manifest-path bakeoff/egui-ios/Cargo.toml --target aarch64-apple-ios-sim --locked",
   "cargo nextest run --workspace --locked",
   "cargo doc --workspace --no-deps --locked",
   "cargo deny --locked check",
