@@ -366,8 +366,11 @@ impl Start for Keeper {
     fn start(&mut self) -> Result<(), Failure> {
         let (disk, left) = self.disk.take();
         let runtime = self.runtime.get();
+        // Told at launch, and every write refused before it is filled in, not only by the service's client.
+        let is_read_only = disk.client().access() == Access::ReadOnly;
         let opening = Opening {
             left,
+            is_read_only,
             ..Opening::default()
         };
         let wake = Arc::clone(&self.wake);

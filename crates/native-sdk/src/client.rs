@@ -119,6 +119,11 @@ impl Client {
         })
     }
 
+    /// What it may do at the service, as it was made.
+    pub fn access(&self) -> Access {
+        self.shared.access
+    }
+
     /// What names the service among others, for what a program keeps apart for each. It is the same for every
     /// way of writing its address, and it doesn't show that. Two addresses of one service are two.
     pub fn service(&self) -> String {

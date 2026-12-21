@@ -8,7 +8,7 @@ use crate::Feed;
 use crate::follow::{self, Shown};
 use crate::tree::Contexts;
 use mikoshi_state::command::{Command as Asked, Field, Refusal, Task};
-use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView, Offer};
+use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView, Offer};
 use mikoshi_state::settings::{Offered, Scheme as Chosen, SetName, Settings};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
@@ -29,6 +29,14 @@ const WIDE: f32 = 768.0;
 /// How wide the contexts are, and a dialog at most, in em: layout, not tokens.
 const PANE: f32 = 320.0 / 15.0;
 const DIALOG: f32 = 560.0 / 15.0;
+/// What a banner says while the service can't be reached. It stays the same while that holds, so that it is told
+/// once; why is its description.
+const UNREACHABLE: &str =
+    "Can't reach the service. The client tries again by itself; what shows may be out of date.";
+/// What a banner says while the client only reads.
+const READ_ONLY: &str = "Read only: this client looks at this service, and changes nothing there.";
+/// What reads again what failed.
+const TRY_AGAIN: &str = "Try again";
 /// What is said of something that the client will have, and this screen hasn't.
 const MISSING: &str = "This screen doesn't have that yet.";
 
@@ -43,12 +51,29 @@ pub enum Id {
     View(InView),
     /// A control of the open dialog.
     Dialog(InDialog),
+    /// A control of a notice, by the notice's place in the list.
+    Notice(usize, InNotice),
     /// A region, or what says something.
     Region(Region),
     /// A link in the conversation.
     Link(LinkKey),
     /// What selects by touch.
     Grip(Grip),
+    /// What happened last, told to an accessibility tool and drawn nowhere; each is another, so that the same
+    /// told twice is heard twice.
+    Said(u64),
+    /// Why the last thing asked for couldn't be done, drawn at the bottom; each refusal is another, for the same
+    /// reason.
+    Refused(u64),
+}
+
+/// A control of a notice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum InNotice {
+    /// The link to what it is about, which says it.
+    Follow,
+    /// The button that takes it away.
+    Dismiss,
 }
 
 /// What others are in, or that says something.
@@ -68,14 +93,16 @@ pub enum Region {
     Standing,
     /// The list of notices, when it is open.
     Notices,
+    /// That the service can't be reached now, atop the main view.
+    Unreachable,
+    /// That the client only reads at this service, atop the main view.
+    ReadOnly,
     /// The open dialog.
     Dialog,
     /// What the open dialog is about, and why it couldn't go ahead.
     Subject,
     /// Why the open dialog's last attempt failed.
     Trouble,
-    /// Why the last thing that was asked for couldn't be done.
-    Refusal,
 }
 
 /// What a person can do here.
@@ -106,7 +133,56 @@ pub struct Screen<F> {
     shown: Option<Shown>,
     body: Body,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for.
-    refusal: Option<String>,
+    refusal: Told,
+    /// What happened last that a person is to hear of.
+    said: Told,
+}
+
+/// The last of something told, and how many were told before it: each is another node, since a tool tells a
+/// live node when it comes or its name changes, and the same told again would change nothing.
+#[derive(Default)]
+struct Told {
+    last: Option<(u64, String)>,
+    /// Whether a frame's tree has held the last: a frame begins once the one before was told. Until then, more is
+    /// joined onto it, so that two told within one frame are both heard.
+    is_told: bool,
+}
+
+impl Told {
+    /// Tells `text` anew.
+    fn tell(&mut self, text: String) {
+        let count = self.last.as_ref().map_or(0, |(count, _)| count + 1);
+        self.last = Some((count, text));
+        self.is_told = false;
+    }
+
+    /// Tells `text` with what no frame's tree has held yet.
+    fn add(&mut self, text: &str) {
+        match &mut self.last {
+            Some((_, last)) if !self.is_told => {
+                last.push(' ');
+                last.push_str(text);
+            }
+            _ => self.tell(text.to_owned()),
+        }
+    }
+
+    /// Ends telling: nothing is said now.
+    fn clear(&mut self) {
+        self.last = None;
+    }
+
+    /// Notes that the frame before was told what is told now, as the next begins.
+    fn was_told(&mut self) {
+        self.is_told = true;
+    }
+
+    /// What is told now, by its id.
+    fn paged(&self) -> Option<(u64, &str)> {
+        self.last
+            .as_ref()
+            .map(|(count, text)| (*count, text.as_str()))
+    }
 }
 
 /// What of the open dialog scrolls, as one row.
@@ -131,24 +207,41 @@ fn blank() -> Transcript<Id> {
     Transcript::new("conversation", names)
 }
 
-fn name(focus: &Focus) -> Option<Id> {
+fn name(state: &State, focus: &Focus) -> Option<Id> {
     Some(match focus {
         Focus::Header(control) => Id::Header(*control),
         Focus::Pane(control) => Id::Pane(*control),
         Focus::View(control) => Id::View(control.clone()),
         Focus::Dialog(control) => Id::Dialog(*control),
-        // There are none without a service that tells of something.
-        Focus::Notices(_) | Focus::Elsewhere => return None,
+        Focus::Notices(control) => {
+            let (InNotices::Follow(key) | InNotices::Dismiss(key)) = control;
+            let at = state.notices().iter().position(|(it, _)| it == key)?;
+            let part = match control {
+                InNotices::Follow(_) => InNotice::Follow,
+                InNotices::Dismiss(_) => InNotice::Dismiss,
+            };
+            Id::Notice(at, part)
+        }
+        Focus::Elsewhere => return None,
     })
 }
 
-fn focus(id: &Id) -> Focus {
+fn focus(state: &State, id: &Id) -> Focus {
     match id {
         Id::Header(control) => Focus::Header(*control),
         Id::Pane(control) => Focus::Pane(*control),
         Id::View(control) => Focus::View(control.clone()),
         Id::Dialog(control) => Focus::Dialog(*control),
-        Id::Region(_) | Id::Link(_) | Id::Grip(_) => Focus::Elsewhere,
+        Id::Notice(at, part) => match state.notices().iter().nth(*at) {
+            Some((key, _)) => Focus::Notices(match part {
+                InNotice::Follow => InNotices::Follow(key.clone()),
+                InNotice::Dismiss => InNotices::Dismiss(key.clone()),
+            }),
+            None => Focus::Elsewhere,
+        },
+        Id::Region(_) | Id::Link(_) | Id::Grip(_) | Id::Said(_) | Id::Refused(_) => {
+            Focus::Elsewhere
+        }
     }
 }
 
@@ -243,7 +336,8 @@ impl<F: Feed> Screen<F> {
                 list: List::new(BODY, false),
                 height: 0.0,
             },
-            refusal: None,
+            refusal: Told::default(),
+            said: Told::default(),
         };
         client.settle();
         client
@@ -289,8 +383,10 @@ impl<F: Feed> Screen<F> {
             // A set a person added since shows in the list.
             self.read_sets();
         }
-        let refused = self.feed.run(command).err();
-        self.refusal = refused.map(|refusal| refusal.to_string());
+        match self.feed.run(command) {
+            Ok(()) => self.refusal.clear(),
+            Err(refusal) => self.refusal.tell(refusal.to_string()),
+        }
         self.settle();
     }
 
@@ -305,13 +401,39 @@ impl<F: Feed> Screen<F> {
     }
 
     fn settle(&mut self) {
-        self.feed.settle();
+        let told = self.feed.settle();
+        if !told.is_empty() {
+            self.said.add(&told.join(" "));
+        }
         self.follow();
+    }
+
+    /// What happened last that a person is to hear of, for tests.
+    #[cfg(feature = "testing")]
+    pub fn said(&self) -> Option<&str> {
+        self.said.last.as_ref().map(|(_, said)| said.as_str())
     }
 
     /// One of the state's controls as the toolkit has it.
     fn control(&self, at: &Focus) -> Option<Control<Command>> {
         let own = self.feed.state().control(at)?;
+        // Each Dismiss says which notice it takes away.
+        let about = match at {
+            Focus::Notices(InNotices::Dismiss(key)) => self
+                .feed
+                .state()
+                .notices()
+                .get(key)
+                .map(|it| it.text.clone()),
+            _ => None,
+        };
+        // A button's label is one line: a reason given with Try again is said beside it, and is its description.
+        let (label, about) = match own.label.split_once(": ") {
+            Some((again, why)) if again == TRY_AGAIN => {
+                (TRY_AGAIN.to_owned(), Some(why.to_owned()))
+            }
+            _ => (own.label, about),
+        };
         let refused = if is_missing(at) {
             Some(MISSING.to_owned())
         } else {
@@ -323,7 +445,8 @@ impl<F: Feed> Screen<F> {
             refused,
             stop,
             access: is_heading.then_some(Access::Heading),
-            ..Control::new(own.label, own.role.map(offered))
+            about,
+            ..Control::new(label, own.role.map(offered))
         })
     }
 
@@ -343,7 +466,14 @@ impl<F: Feed> Screen<F> {
             Region::View => (self.main_name().to_owned(), Access::Main),
             Region::Conversation => ("Conversation".to_owned(), Access::Log),
             Region::Standing => (self.standing(), Access::Label),
-            Region::Notices => (self.notices_said(), Access::Region),
+            Region::Notices => {
+                let name = if self.feed.state().notices().is_empty() {
+                    "No notices"
+                } else {
+                    "Notices"
+                };
+                (name.to_owned(), Access::Region)
+            }
             Region::Dialog => {
                 let title = self
                     .feed
@@ -357,7 +487,14 @@ impl<F: Feed> Screen<F> {
                 self.feed.state().trouble().unwrap_or_default(),
                 Access::Alert,
             ),
-            Region::Refusal => (self.refusal.clone().unwrap_or_default(), Access::Alert),
+            Region::Unreachable => {
+                let why = self.feed.state().unreachable().map(ToString::to_string);
+                return Control {
+                    about: why.map(|why| format!("Why: {why}")),
+                    ..Control::inert(UNREACHABLE, Access::Alert)
+                };
+            }
+            Region::ReadOnly => (READ_ONLY.to_owned(), Access::Status),
         };
         Control::inert(label, access)
     }
@@ -393,22 +530,6 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// The notices, each in full, as the list says them, or that there are none.
-    fn notices_said(&self) -> String {
-        let told: Vec<&str> = self
-            .feed
-            .state()
-            .notices()
-            .iter()
-            .map(|(_, it)| it.text.as_str())
-            .collect();
-        if told.is_empty() {
-            "No notices".to_owned()
-        } else {
-            told.join("\n\n")
-        }
-    }
-
     /// Declares the conversation, and how it stands.
     fn talk<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
         self.transcript.declare(page, Command::Conversation);
@@ -431,7 +552,7 @@ impl<F: Feed> Screen<F> {
     /// The controls of a region that stand there now, in order, but for rows.
     fn ids(&self, is_it: impl Fn(&Id) -> bool) -> Vec<Id> {
         let order = self.feed.state().order().into_iter();
-        let ids = order.filter_map(|focus| name(&focus));
+        let ids = order.filter_map(|focus| name(self.feed.state(), &focus));
         ids.filter(|id| !matches!(id, Id::Pane(InPane::Row(_))) && is_it(id))
             .collect()
     }
@@ -442,6 +563,8 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
     type Command = Command;
 
     fn begin(&mut self, input: &Input, _backend: &mut dyn Backend) {
+        // The frame before told its tree; what comes from here on is this frame's.
+        self.said.was_told();
         self.feed.set_wide(input.size.0 >= WIDE);
         self.settle();
     }
@@ -454,6 +577,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         };
         let region = |id: &Id| match id {
             Id::Header(_) => Region::Header,
+            Id::Notice(..) => Region::Notices,
             Id::Pane(_) => Region::Pane,
             Id::View(_) => Region::View,
             _ => Region::Dialog,
@@ -461,7 +585,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         let mut open = None;
         let mut has_talk = self.has_conversation();
         for at in state.order() {
-            let Some(id) = name(&at) else {
+            let Some(id) = name(state, &at) else {
                 continue;
             };
             let around = region(&id);
@@ -473,13 +597,26 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
                     page.close();
                 }
                 cover(&mut page, &at);
-                if open == Some(Region::Header) && state.shows_notices() {
+                if open == Some(Region::Header)
+                    && state.shows_notices()
+                    && state.notices().is_empty()
+                {
                     page.add(Id::Region(Region::Notices), self.region(Region::Notices));
                 }
                 open = Some(around);
                 page.open(Id::Region(around), self.region(around), Vec::new());
                 if around == Region::Dialog {
                     page.scrolls(BODY);
+                }
+                if around == Region::View {
+                    for (banner, holds) in [
+                        (Region::Unreachable, state.unreachable().is_some()),
+                        (Region::ReadOnly, state.is_read_only()),
+                    ] {
+                        if holds {
+                            page.add(Id::Region(banner), self.region(banner));
+                        }
+                    }
                 }
                 if around == Region::View && !self.has_conversation() && !self.standing().is_empty()
                 {
@@ -527,8 +664,11 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         page.cover(None);
         page.hear(quit, Command::Quit);
         page.write = Some(|id, text| Some(asked(Asked::Write(field_of(id)?, text))));
-        if self.refusal.is_some() {
-            page.add(Id::Region(Region::Refusal), self.region(Region::Refusal));
+        if let Some((count, why)) = self.refusal.paged() {
+            page.add(Id::Refused(count), Control::inert(why, Access::Alert));
+        }
+        if let Some((count, said)) = self.said.paged() {
+            page.add(Id::Said(count), Control::inert(said, Access::Status));
         }
         let place = state.place(state.focus());
         page.leave = place.leave.map(offered);
@@ -552,7 +692,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             Command::Mikoshi(offer) => match *offer {
                 // One that can't be done is shown as such, and some keys have nowhere to show it.
                 Ok(command) => self.ask(command),
-                Err(refusal) => self.refusal = Some(refusal.to_string()),
+                Err(refusal) => self.refusal.tell(refusal.to_string()),
             },
             Command::Conversation(command) => {
                 let left = self.transcript.run(command, backend);
@@ -567,11 +707,12 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
     }
 
     fn take_focus(&mut self) -> Option<Id> {
-        self.feed.take_focus().as_ref().and_then(name)
+        let at = self.feed.take_focus()?;
+        name(self.feed.state(), &at)
     }
 
     fn focus_is(&mut self, id: &Id) {
-        self.feed.focus_is(focus(id));
+        self.feed.focus_is(focus(self.feed.state(), id));
         if field_of(id).is_some() {
             // Text is selected there now, and nowhere else.
             self.transcript.deselect();
@@ -697,10 +838,20 @@ impl<F: Feed> Screen<F> {
 
     fn view(&mut self, ui: &mut Ui<'_, Id>, view: Rect) {
         let theme = self.theme;
-        let inside = view.inset(12.0, 10.0);
+        let mut inside = view.inset(12.0, 10.0);
+        inside.top = self.banners(ui, inside);
         let has_conversation = self.has_conversation();
         let tools = self.ids(|id| matches!(id, Id::View(_)) && !(has_conversation && is_below(id)));
-        let top = self.put_all(ui, &tools, inside) + 10.0;
+        let mut top = self.put_all(ui, &tools, inside) + 10.0;
+        // Why the view's Try again is there, under the tools, as wide as the view.
+        let again = ui.control(&Id::View(InView::Reload));
+        if let Some(why) = again.and_then(|it| it.about) {
+            let mut job = Job::new(&why, theme.words(theme.danger.ink));
+            job.width = inside.width();
+            let words = ui.backend.lay(job);
+            ui.backend.text(Point::new(inside.left, top), &words, None);
+            top += words.height + 10.0;
+        }
         let standing = ui.control(&Id::Region(Region::Standing));
         let standing = standing.map(|it| it.name).unwrap_or_default();
         if !has_conversation {
@@ -765,34 +916,120 @@ impl<F: Feed> Screen<F> {
             .edge(talk, theme.radius.m, theme.width.thin, theme.rule);
     }
 
+    /// Shows what holds atop the main view, each across it, and returns the bottom of the last.
+    fn banners(&self, ui: &mut Ui<'_, Id>, inside: Rect) -> f32 {
+        let theme = self.theme;
+        let (edge, gap) = (theme.space.xs, theme.space.xs2);
+        let mut top = inside.top;
+        for (banner, scale) in [
+            (Region::Unreachable, theme.warning),
+            (Region::ReadOnly, theme.accent),
+        ] {
+            let id = Id::Region(banner);
+            let Some(control) = ui.control(&id) else {
+                continue;
+            };
+            let inner = inside.width() - 2.0 * edge - theme.width.thick;
+            let mut job = Job::new(&control.name, theme.words(theme.ink));
+            job.width = inner;
+            let words = ui.backend.lay(job);
+            let about = control.about.map(|about| {
+                let mut job = Job::new(&about, theme.notes());
+                job.width = inner;
+                ui.backend.lay(job)
+            });
+            let below = about.as_ref().map_or(0.0, |it| it.height + theme.space.xs3);
+            let rect = Rect::new(
+                inside.left,
+                top,
+                inside.right,
+                top + words.height + below + 2.0 * edge,
+            );
+            ui.place(&id, rect);
+            ui.backend.fill(rect, theme.radius.s, scale.tint);
+            let mark = Rect {
+                right: rect.left + theme.width.thick,
+                ..rect
+            };
+            ui.backend.fill(mark, 0.0, scale.stroke);
+            let left = mark.right + edge;
+            ui.backend
+                .text(Point::new(left, rect.top + edge), &words, None);
+            if let Some(about) = &about {
+                let at = Point::new(left, rect.top + edge + words.height + theme.space.xs3);
+                ui.backend.text(at, about, None);
+            }
+            top = rect.bottom + gap;
+        }
+        top
+    }
+
+    /// The list of notices, under the bell: each says what it is about as a link to it, with a button that takes
+    /// it away below.
     fn notices(&mut self, ui: &mut Ui<'_, Id>, window: Rect, top: f32) {
         let theme = self.theme;
         let wide = theme.em(PANE).min(window.width() - 24.0);
-        let edge = theme.space.s;
-        let told: Vec<String> = self
-            .feed
-            .state()
-            .notices()
-            .iter()
-            .map(|(_, it)| it.text.clone())
-            .collect();
-        let (text, color) = if told.is_empty() {
-            ("No notices".to_owned(), theme.muted)
-        } else {
-            (told.join("\n\n"), theme.ink)
-        };
-        let mut job = Job::new(&text, theme.words(color));
-        job.width = wide - 2.0 * edge;
-        let words = ui.backend.lay(job);
+        let (edge, gap) = (theme.space.s, theme.space.xs);
+        let inner = wide - 2.0 * edge;
         let corner = Point::new(window.right - wide - theme.space.xs, top + theme.space.xs3);
-        let sheet = Rect::sized(corner, wide, words.height + 2.0 * edge);
-        self.sheet(ui, Region::Notices, sheet);
-        ui.backend.text(corner.moved(edge, edge), &words, None);
+        let count = self.feed.state().notices().len();
+        if count == 0 {
+            let mut job = Job::new("No notices", theme.words(theme.muted));
+            job.width = inner;
+            let words = ui.backend.lay(job);
+            let sheet = Rect::sized(corner, wide, words.height + 2.0 * edge);
+            self.sheet(ui, &Id::Region(Region::Notices), sheet);
+            ui.backend.text(corner.moved(edge, edge), &words, None);
+            return;
+        }
+        // Laid out first, to know how high the sheet is.
+        let mut laid = Vec::new();
+        let mut height = edge;
+        for at in 0..count {
+            let follow = Id::Notice(at, InNotice::Follow);
+            let said = ui.control(&follow).map(|it| it.name).unwrap_or_default();
+            let style = Style {
+                under: true,
+                ..theme.words(theme.primary.ink)
+            };
+            let mut job = Job::new(&said, style);
+            job.width = inner;
+            let words = ui.backend.lay(job);
+            let dismiss = Id::Notice(at, InNotice::Dismiss);
+            let button = button_size(ui, &theme, &dismiss);
+            let top = height;
+            height += words.height + gap + button.1 + edge;
+            laid.push((top, words, button));
+        }
+        let sheet = Rect::sized(corner, wide, height);
+        self.sheet(ui, &Id::Region(Region::Notices), sheet);
+        let left = corner.x + edge;
+        for (at, (top, words, button)) in laid.into_iter().enumerate() {
+            if at > 0 {
+                let rule = corner.y + top - edge / 2.0;
+                let line = Rect::new(left, rule - theme.width.thin, left + inner, rule);
+                ui.backend.fill(line, 0.0, theme.rule);
+            }
+            let follow = Id::Notice(at, InNotice::Follow);
+            let place = Rect::sized(Point::new(left, corner.y + top), inner, words.height);
+            ui.place(&follow, place);
+            ui.backend.text(place.corner(), &words, None);
+            if ui.is_marked(&follow) {
+                native_components::ring(ui, &theme, place);
+            }
+            let dismiss = Id::Notice(at, InNotice::Dismiss);
+            let corner = Point::new(left + inner - button.0, place.bottom + gap);
+            self.put(ui, &dismiss, Rect::sized(corner, button.0, button.1));
+        }
     }
 
     /// Says at the bottom, over everything, why the last thing couldn't be done.
     fn refusal(&self, ui: &mut Ui<'_, Id>, window: Rect) {
-        let Some(why) = ui.control(&Id::Region(Region::Refusal)) else {
+        let Some((count, _)) = &self.refusal.last else {
+            return;
+        };
+        let id = Id::Refused(*count);
+        let Some(why) = ui.control(&id) else {
             return;
         };
         let theme = self.theme;
@@ -803,13 +1040,13 @@ impl<F: Feed> Screen<F> {
         let (wide, high) = (words.width + 2.0 * edge, words.height + 2.0 * edge);
         let corner = Point::new(window.center().x - wide / 2.0, window.bottom - high - 12.0);
         let sheet = Rect::sized(corner, wide, high);
-        self.sheet(ui, Region::Refusal, sheet);
+        self.sheet(ui, &id, sheet);
         ui.backend.text(corner.moved(edge, edge), &words, None);
     }
 
     /// The ground of something that lies over the rest. A press on it is a press on nothing.
-    fn sheet(&self, ui: &mut Ui<'_, Id>, region: Region, rect: Rect) {
-        ui.place(&Id::Region(region), rect);
+    fn sheet(&self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
+        ui.place(id, rect);
         let theme = &self.theme;
         ui.backend.fill(rect, theme.radius.m, theme.bg.raised);
         ui.backend
@@ -870,7 +1107,7 @@ impl<F: Feed> Screen<F> {
         let corner = Point::new(corner.x.round(), corner.y.round());
         let sheet = Rect::sized(corner, width, around + shown);
         ui.backend.fill(window, 0.0, theme.bg.scrim);
-        self.sheet(ui, Region::Dialog, sheet);
+        self.sheet(ui, &Id::Region(Region::Dialog), sheet);
         let inside = sheet.inset(edge, edge);
 
         let title = Rect {

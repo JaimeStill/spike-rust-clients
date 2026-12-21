@@ -4,7 +4,7 @@ use super::State;
 use super::changes::Origin;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, RuleEdit, Task};
 use crate::dialog::Dialog;
-use crate::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
+use crate::focus::{Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView};
 use crate::location::Location;
 use crate::request::Trouble;
 use crate::settings::Setting;
@@ -199,10 +199,42 @@ impl State {
 
     pub(super) fn toggle_notices(&mut self) {
         if self.shows_notices() {
+            let bell = Focus::Header(InHeader::Notices);
+            let is_on_bell = self.focus == bell;
             self.close();
+            // Closed by its own button, the focus stays there; Escape goes back to where it was.
+            if is_on_bell {
+                self.ask_focus(bell);
+            }
         } else {
             self.overlay = Some(Overlay::Notices(self.focus.clone()));
+            // As a popover opened from its button: the focus goes to the first notice, and closing gives it back.
+            let first = self.notices.iter().next().map(|(key, _)| key.clone());
+            if let Some(key) = first {
+                self.ask_focus(Focus::Notices(InNotices::Follow(key)));
+            }
         }
+    }
+
+    /// Takes a notice away. Focus on it goes to the next notice, else the one before, else the bell, as in a
+    /// list whose item is deleted; the list stays open.
+    pub(super) fn dismiss(&mut self, key: &NoticeKey) {
+        let at = self.notices.iter().position(|(held, _)| held == key);
+        let is_on_it = matches!(&self.focus,
+            Focus::Notices(InNotices::Follow(on) | InNotices::Dismiss(on)) if on == key);
+        self.notices.clear(key);
+        if !is_on_it || !self.shows_notices() {
+            return;
+        }
+        let near = at.and_then(|at| {
+            let next = self.notices.iter().nth(at);
+            next.or_else(|| self.notices.iter().nth(at.checked_sub(1)?))
+        });
+        let focus = match near {
+            Some((near, _)) => Focus::Notices(InNotices::Follow(near.clone())),
+            None => Focus::Header(InHeader::Notices),
+        };
+        self.ask_focus(focus);
     }
 
     pub(super) fn check_dismiss(&self, key: &NoticeKey) -> Result<(), Refusal> {
@@ -305,7 +337,8 @@ impl State {
             },
             Some(Overlay::Notices(before)) => match (&self.focus, before) {
                 (Focus::Notices(_), Focus::Elsewhere) => Focus::Header(InHeader::Notices),
-                (Focus::Notices(_), before) => before.clone(),
+                // The bell, where the last notice's dismissal left it, is the list's too.
+                (Focus::Notices(_) | Focus::Header(InHeader::Notices), before) => before.clone(),
                 (here, _) => here.clone(),
             },
             None => {

@@ -110,6 +110,70 @@ pub enum Command {
     Undo,
 }
 
+impl Command {
+    /// Whether it changes what the service holds, or is begun or written only to: what a client that only reads
+    /// refuses, so that a person isn't let fill in what can't be sent. Every command answers, so a new one
+    /// decides.
+    pub fn writes(&self) -> bool {
+        match self {
+            Self::Change(_)
+            | Self::Undo
+            | Self::Say(..)
+            | Self::Stop(_)
+            | Self::Choose(..)
+            | Self::Decide(..)
+            | Self::Pick(Pick::Files(_))
+            | Self::Upload(..)
+            | Self::GoOn(_)
+            | Self::ChooseKind(_)
+            | Self::ChooseParent(_)
+            | Self::ChooseTarget(_)
+            | Self::EditRule(_)
+            | Self::Write(Field::Message | Field::Note(_) | Field::Name, _)
+            | Self::Begin(
+                Task::CreateContext
+                | Task::RenameContext
+                | Task::MoveContext
+                | Task::DeleteContext
+                | Task::DeleteItem
+                | Task::SaveAnswer(_)
+                | Task::Answers,
+            ) => true,
+            Self::Open(_)
+            | Self::Back
+            | Self::Forward
+            | Self::Reload
+            | Self::ToggleContexts
+            | Self::ToggleNotices
+            | Self::Dismiss(_)
+            | Self::ShowHelp
+            | Self::ShowSettings
+            | Self::Set(_)
+            | Self::EditSearch
+            | Self::LeaveSearch
+            | Self::Expand(..)
+            | Self::Collapse(..)
+            | Self::ReadMore(..)
+            | Self::GoToRow(..)
+            | Self::ShowPage(_)
+            | Self::ShowPageSize(_)
+            | Self::Begin(Task::FilterSearch | Task::EditRules | Task::Upload | Task::Citations)
+            | Self::Close
+            | Self::Write(Field::Search | Field::Condition(_), _)
+            | Self::EditFilter(_)
+            | Self::ReadOlder
+            | Self::Pick(Pick::Place(_))
+            | Self::Pause(_)
+            | Self::Cancel(_)
+            | Self::Clear(_)
+            | Self::Fetch
+            | Self::ToggleStages
+            | Self::Save(..)
+            | Self::StopSaving(_) => false,
+        }
+    }
+}
+
 /// What the system's own dialog is to ask a person for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pick {
@@ -328,6 +392,8 @@ pub enum Refusal {
     Unreadable,
     /// The item is on its way to the disk already.
     Saving,
+    /// The client may only read at this service: it isn't one it may change.
+    ReadOnly,
 }
 
 impl fmt::Display for Refusal {
@@ -349,6 +415,7 @@ impl fmt::Display for Refusal {
             }
             Self::Unreadable => "The context couldn't be read, so no file is uploaded into it.",
             Self::Saving => "It is being saved already.",
+            Self::ReadOnly => "This client only reads at this service, and changes nothing there.",
             Self::Ended => "The sub-agent has ended. Write to the main agent.",
         })
     }

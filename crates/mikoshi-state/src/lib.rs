@@ -55,6 +55,18 @@
 //!   label, its command, and the reason it can't be used now.
 //! - **A capture** builds any state with [`State::settle_with`](state::State::settle_with), which answers
 //!   what the state waits for from a function. Every state made that way is one a person could reach.
+//!
+//! Known, for later (review of m3-telling):
+//!
+//! - L6: `Begin(Task::Upload)` reads, so a client that only reads opens the upload dialog with every control in
+//!   it refused; decide it with the screen's uploads.
+//! - In a client that only reads, `Cancel` of an upload left from before is offered, and would send a delete
+//!   that is refused if the upload reached the service; classify it by what it has there.
+//! - Mid-session, the banner comes only once the listening is lost, after its reconnect attempts, about 15 s;
+//!   the feed could tell of its first failed attempt (review of m3-telling, round 2).
+//! - L8: `Live::Ended`, the listening broken down for good, tells nothing; it is not the service out of reach.
+//! - Going on with uploads when the listening is back is skipped in a client that only reads; no test reaches it,
+//!   since such a client never starts one to fail.
 
 pub mod app;
 pub mod chat;

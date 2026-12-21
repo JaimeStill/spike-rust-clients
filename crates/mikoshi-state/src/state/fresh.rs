@@ -168,9 +168,16 @@ impl State {
     pub(super) fn hear_event(&mut self, heard: Heard) {
         let topics = match heard {
             Heard::Connected { missed } => {
+                let was_lost = matches!(self.live, Live::Lost(_));
                 self.live = Live::Connected;
                 self.connection_is_back();
-                if missed { self.all() } else { Vec::new() }
+                // After an outage what shows is read again, as after a missed event: the reads that failed meanwhile
+                // are among it, and the rest cost one read each, once.
+                if missed || was_lost {
+                    self.all()
+                } else {
+                    Vec::new()
+                }
             }
             Heard::Lost(error) => {
                 self.live = Live::Lost(error);

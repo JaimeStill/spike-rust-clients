@@ -171,14 +171,20 @@ impl State {
         }
         let name = |it: &Upload| it.name.clone();
         let going = self.uploads.iter().filter(|it| it.stage == Stage::Waiting);
-        match &going.map(name).collect::<Vec<_>>()[..] {
-            [] => {}
-            [one] => self.news.push(format!("Going on with {one}.")),
-            several => {
-                let told = format!("Going on with {} uploads.", several.len());
-                self.news.push(told);
-            }
-        }
+        // A client that only reads leaves them waiting as they were noted, for one that may write.
+        let told = match (&going.map(name).collect::<Vec<_>>()[..], self.is_read_only) {
+            ([], _) => None,
+            ([one], false) => Some(format!("Going on with {one}.")),
+            (several, false) => Some(format!("Going on with {} uploads.", several.len())),
+            ([one], true) => Some(format!(
+                "{one} waits to be uploaded by a client that may change this service."
+            )),
+            (several, true) => Some(format!(
+                "{} uploads wait for a client that may change this service.",
+                several.len()
+            )),
+        };
+        self.news.extend(told);
     }
 
     fn check_stage(&self, id: UploadId, is_so: impl Fn(&Upload) -> bool) -> Result<(), Refusal> {
@@ -246,6 +252,9 @@ impl State {
 
     /// Has those that wait their turn begin, when there is room.
     pub(super) fn start_uploads(&mut self) {
+        if self.is_read_only {
+            return;
+        }
         loop {
             let going = self.uploads.iter().filter(|it| it.stage == Stage::Going);
             let mut waiting = self.uploads.iter().filter(|it| it.stage == Stage::Waiting);
@@ -336,6 +345,9 @@ impl State {
 
     /// Goes on with those that only the lost connection had stopped.
     pub(super) fn connection_is_back(&mut self) {
+        if self.is_read_only {
+            return;
+        }
         let passed =
             |it: &&Upload| matches!(&it.stage, Stage::Failed(error) if error.is_transient());
         let passed = self.uploads.iter().filter(passed).map(|it| it.id);

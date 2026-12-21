@@ -466,6 +466,11 @@ impl State {
         let (InNotices::Follow(key) | InNotices::Dismiss(key)) = control;
         let notice = self.notices().get(key)?;
         Some(match control {
+            // What is wrong with the look is told in the settings, where its sets are chosen.
+            InNotices::Follow(NoticeKey::Look) => Control {
+                label: notice.text.clone(),
+                role: Role::Link(self.offer(Command::ShowSettings)),
+            },
             InNotices::Follow(_) => self.link(&notice.text, notice.to.clone()),
             InNotices::Dismiss(_) => self.button("Dismiss", Command::Dismiss(key.clone())),
         })

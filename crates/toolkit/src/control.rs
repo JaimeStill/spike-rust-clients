@@ -1,7 +1,7 @@
 //! The controls there are, declared once: the order of Tab, what a key or a click sends, and what an
 //! accessibility tool reads all come from here, and none of it from what is drawn.
 
-use accesskit::{Action, Node, NodeId, Role as Access};
+use accesskit::{Action, Live, Node, NodeId, Role as Access};
 use native_router::{Press, Role, Shortcut};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
@@ -21,6 +21,20 @@ pub struct Control<C> {
     pub access: Option<Access>,
     /// Its place, where it's a row of a tree.
     pub branch: Option<Branch>,
+    /// What more a tool reads of it, after its name and after why it can't be used: a live region's detail,
+    /// which may change without its being told again.
+    pub about: Option<String>,
+}
+
+/// How a tool tells a node of this role when it comes or its name changes, by ARIA's implicit live regions: a
+/// status when a person is free, an alert at once. A tool tells one when it comes and when its name changes, so a
+/// lasting one is told once. The one place that decides it, for every node that is either.
+pub fn politeness(role: Access) -> Option<Live> {
+    match role {
+        Access::Status => Some(Live::Polite),
+        Access::Alert => Some(Live::Assertive),
+        _ => None,
+    }
 }
 
 /// What can take the focus to a control.
@@ -59,6 +73,7 @@ impl<C> Control<C> {
             stop: Stop::Tab,
             access: None,
             branch: None,
+            about: None,
         }
     }
 
@@ -105,12 +120,22 @@ impl<C> Control<C> {
         if role == Access::Dialog {
             node.set_modal();
         }
+        if let Some(live) = politeness(role) {
+            node.set_live(live);
+        }
         if self.stop != Stop::Never {
             node.add_action(Action::Focus);
         }
-        if let Some(reason) = &self.refused {
+        let about = match (&self.refused, &self.about) {
+            (Some(reason), Some(about)) => Some(format!("{reason} {about}")),
+            (Some(said), None) | (None, Some(said)) => Some(said.clone()),
+            (None, None) => None,
+        };
+        if let Some(about) = about {
+            node.set_description(about);
+        }
+        if self.refused.is_some() {
             node.set_disabled();
-            node.set_description(reason.as_str());
         } else if self.role.click().is_some() {
             node.add_action(Action::Click);
         }
@@ -143,6 +168,7 @@ impl<C: Clone> Control<C> {
             stop: self.stop,
             access: self.access,
             branch: self.branch,
+            about: self.about.clone(),
         }
     }
 }

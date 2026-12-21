@@ -69,6 +69,8 @@ pub struct Start {
     pub left: Left,
     /// Whether it listens to what others change. Without, what shows is as old as its last read.
     pub is_live: bool,
+    /// Whether it may only read at the service, which refuses every command that [writes](Command::writes).
+    pub is_read_only: bool,
 }
 
 impl Default for Start {
@@ -80,6 +82,7 @@ impl Default for Start {
             is_wide: true,
             left: Left::default(),
             is_live: true,
+            is_read_only: false,
         }
     }
 }
@@ -121,6 +124,7 @@ pub struct State {
     new_troubles: Vec<(ContextId, Trouble)>,
     news: Vec<String>,
     is_live: bool,
+    is_read_only: bool,
     live: Live,
     pins: Vec<Pin>,
 }
@@ -177,6 +181,7 @@ impl State {
             new_troubles: Vec::new(),
             news,
             is_live: start.is_live,
+            is_read_only: start.is_read_only,
             live: Live::default(),
             pins: Vec::new(),
         };
@@ -231,6 +236,23 @@ impl State {
     /// The text in the search field.
     pub fn query(&self) -> &str {
         &self.query
+    }
+
+    /// Whether the client may only read at the service: a condition that holds from its start to its end.
+    pub fn is_read_only(&self) -> bool {
+        self.is_read_only
+    }
+
+    /// Why the service can't be reached now, when it can't: the listening has lost it, or it has never connected
+    /// and the way down failed for want of an answer, which a launch at a closed port says at once. It holds until
+    /// the listening is back, which it tries by itself, and then what shows is read again. A read that fails while
+    /// the listening holds, such as a 503, is that read's own trouble, shown with why and Try again.
+    pub fn unreachable(&self) -> Option<&Error> {
+        match &self.live {
+            Live::Lost(error) => Some(error),
+            Live::Waiting => self.path.error().filter(|error| error.is_transient()),
+            Live::Connected | Live::Ended => None,
+        }
     }
 
     /// The notices.
@@ -314,6 +336,9 @@ impl State {
 
     /// The same, as if nothing were open over what it acts on, which is what a control offers.
     pub(crate) fn check_uncovered(&self, command: &Command) -> Result<(), Refusal> {
+        if self.is_read_only && command.writes() {
+            return Err(Refusal::ReadOnly);
+        }
         match command {
             Command::Open(_)
             | Command::Reload
@@ -394,7 +419,7 @@ impl State {
             Command::ShowPageSize(size) => self.show_page_size(size),
             Command::ToggleContexts => self.toggle_contexts(),
             Command::ToggleNotices => self.toggle_notices(),
-            Command::Dismiss(key) => self.notices.clear(&key),
+            Command::Dismiss(key) => self.dismiss(&key),
             Command::ShowHelp => self.ask(Dialog::Help),
             Command::ShowSettings => self.ask(Dialog::Settings),
             Command::Set(choice) => self.set(choice),
