@@ -421,6 +421,9 @@ fn the_notices_are_named_by_what_they_say<D: Driver<Client>>() {
     let toggle = mikoshi_state::command::Command::ToggleNotices;
     assert_eq!(client.fixture().run(toggle), Ok(()));
     let window = shown::<D>(client);
-    let notices = window.app().page().find(&Id::Region(Region::Notices));
-    assert_eq!(notices.map(|it| it.name).as_deref(), Some(said));
+    let page = window.app().page();
+    let notices = page.find(&Id::Region(Region::Notices));
+    assert_eq!(notices.map(|it| it.name).as_deref(), Some("Notices"));
+    let link = page.find(&Id::Notice(0, mikoshi_screens::screen::InNotice::Follow));
+    assert_eq!(link.map(|it| it.name).as_deref(), Some(said));
 }
