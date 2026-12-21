@@ -236,6 +236,14 @@ value is mended rather than warned about; then:
   orange 47.0°, yellow 77.3°, green 144.2°, cyan 197.1°, blue 259.4°, purple 298.7°, magenta 343.1°; lightness against
   the palette's mean hue: red −0.041, orange +0.010, yellow +0.055, green +0.004, cyan +0.017, blue −0.051, purple
   −0.030, magenta +0.034.
+- **Jaime's rule (2026-12-20), which replaces A10:** each hue reads as its name, and every tone holds to the standard of
+  its theme. Yellow is yellow and orange is orange: each name has a band of hue angles, taken from well-made
+  palettes, and distinctness comes from the bands, with the OKLab distance only as a backstop. Each theme has a
+  character, the range of lightness and chroma its own hues and neutrals live in (Zen soft and muted, Catppuccin pastel,
+  GitHub crisp), and every made or mended hue, and every worked-out step of it, stays inside that range: a contrast
+  search moves lightness within the theme's range and not out of it. A source hue is mended only where it falls outside
+  its name's band. Two checks join the others: a hue in its band, and a tone in its theme's range. Where contrast and
+  character can't both hold, the check says so, and that palette goes to Jaime rather than being forced.
 - **The lead's default, after seeing the cost below (2026-12-20, question A10):** a hue the source states is never
   turned. At 0.07, turning moved 34 hues, by up to 21°, and Catppuccin dark's red and Everforest dark's red read as
   pink: a palette loses what makes it itself, and Jaime asked for hues that are missing or identical to be mended, not
