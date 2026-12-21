@@ -21,6 +21,7 @@ use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::uploads::Stage;
 use native_sdk::error::Error as ServiceError;
+use support::Frame;
 use support::chat::{happened, hear, the_events};
 use support::files::{Place, named, placed, sending, share, upload, uploads};
 use support::service::id;
@@ -78,7 +79,7 @@ fn three_go_at_once_and_the_next_begins_when_one_ends() {
         "d: Starting…",
     ];
     assert_eq!(stands(&state), expected);
-    assert_eq!(state.take_news(), ["Uploaded b."]);
+    assert_eq!(state.told(), ["Uploaded b."]);
     // One that goes on later waits for room, and takes nobody's.
     let id_of = |state: &State, name| named(state, name).id();
     let pause = Command::Pause(id_of(&state, "a"));
@@ -97,11 +98,14 @@ fn an_upload_holds_back_neither_a_change_nor_a_dialog_and_outlives_both() {
     let mut state = world.open(&at(SHARE));
     run(&mut state, [Command::Begin(Task::Upload)]);
     uploads(&mut state);
+    let told = ["there is already in this context.", "failed wasn't uploaded: gone."];
+    assert_eq!(state.told(), told);
     let sent = upload(&state, "sent").unwrap();
     run(&mut state, [Command::Close]);
     assert_eq!(state.focus(), &Focus::Header(InHeader::Upload));
     let rename = Change::RenameContext(context(SHARE), support::name("shared"));
-    let told = world.run(&mut state, Command::Change(rename));
+    world.run(&mut state, Command::Change(rename));
+    let told = state.told();
     assert_eq!(told, ["Renamed share to shared."]);
     world.run(&mut state, Command::Open(Location::HOME));
     assert_eq!(upload(&state, "sent"), Some(sent));
@@ -123,8 +127,8 @@ fn the_dialog_opens_on_the_selected_context_or_on_the_root() {
         let pick = Command::Pick(Pick::Files(target));
         assert_eq!(confirm.role.click(), Some(&Ok(pick.clone())));
         run(&mut state, [pick]);
-        assert_eq!(state.take_pick(), Some(Pick::Files(target)));
-        assert_eq!(state.take_pick(), None);
+        assert_eq!(state.pick_wanted(), Some(Pick::Files(target)));
+        assert_eq!(state.pick_wanted(), None);
     }
     let mut unread = State::new(Start {
         location: Location::read(&at(PSYOPS)),
@@ -164,7 +168,7 @@ fn a_failure_with_the_dialog_closed_is_a_notice_until_it_goes_on() {
     let key = NoticeKey::Upload(id);
     let notice = state.notices().get(&key).unwrap().clone();
     assert_eq!(notice.to, Location::Context(context(SHARE)));
-    assert_eq!(state.take_news(), [notice.text]);
+    assert_eq!(state.told(), [notice.text]);
     run(
         &mut state,
         [Command::Begin(Task::Upload), Command::GoOn(id)],
@@ -294,7 +298,7 @@ fn how_far_it_is_is_noted_once_for_each_change_and_one_write_at_a_time() {
     assert_ne!(first.request, second.request);
     state.answer(second, Answer::Note(Err(silence())));
     assert_eq!(noted(&state), [], "a disk that fails isn't tried for ever");
-    assert_eq!(state.take_news().len(), 1);
+    assert_eq!(state.told().len(), 1);
     hear(&mut state, &listen, [sending(2, arrived())]);
     assert_eq!(noted(&state), [], "progress isn't noted");
     hear(&mut state, &listen, [placed(item(7), false)]);
@@ -408,7 +412,7 @@ fn an_upload_goes_on_in_the_next_client_from_where_it_was() {
     drop(hold);
     place.service.arrived();
     let mut app = place.reopen();
-    assert_eq!(app.take_news(), ["Going on with a.txt."]);
+    assert_eq!(app.told(), ["Going on with a.txt."]);
     app.finish(SOON);
     assert_eq!(stands(app.state()), ["a.txt: Uploaded"]);
     let lines = place.service.arrived().into_iter().map(|it| it.line);
@@ -471,7 +475,7 @@ fn an_upload_waits_for_the_service_it_was_meant_for() {
     for _ in 0..3 {
         let mut app = place.open_at("/", &other.service.client());
         assert_eq!(app.state().uploads(), []);
-        assert_eq!(app.take_news(), [""; 0]);
+        assert_eq!(app.told(), [""; 0]);
         app.finish(SOON);
     }
     let arrived = other.service.arrived().into_iter().map(|it| it.line);
@@ -515,7 +519,7 @@ fn a_client_opens_beside_one_that_is_stuck() {
     assert!(!gates.is_empty());
     let mut app = place.open("/");
     drop(gates);
-    let news = app.take_news();
+    let news = app.told();
     assert_eq!(news.len(), 1, "{news:?}");
     assert!(news[0].starts_with("Uploads won't go on after a restart"));
     let path = place.file("a.txt", b"0123456789ab");

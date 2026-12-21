@@ -21,7 +21,7 @@ mod places;
 mod posts;
 mod rules;
 mod search;
-mod settings;
+mod settings_held;
 mod uploads;
 
 use mikoshi_domain::contexts::Path;
@@ -39,7 +39,7 @@ use crate::kit::load::Load;
 use crate::kit::notices::Notices;
 use crate::location::Location;
 use crate::request::{Answer, Heard, Listen, Report, Request, Source, Trouble, Wait};
-use crate::settings::{Offered, Settings};
+use crate::settings;
 use crate::tree::{Tree, TreeId};
 use crate::uploads::Upload;
 use crate::view::View;
@@ -48,7 +48,6 @@ use drafts::Draft;
 use fresh::Pin;
 use overlay::{Overlay, Pane};
 use posts::Post;
-use settings::Unsaved;
 use uploads::Notes;
 
 pub(crate) use answers::beginning;
@@ -87,6 +86,41 @@ impl Default for Start {
     }
 }
 
+/// What happened, which the state hands the frame loop by its outbox, [`State::events`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// What became of a change.
+    Reported(Report),
+    /// What a person is to be told, such as that a session waits for a decision, or an upload ended.
+    Told(String),
+    /// The shell is to ask the person for this with the system's own dialog. Its answer comes back as a command
+    /// that carries all of it.
+    PickWanted(Pick),
+    /// The UI is to move the focus here.
+    FocusMoved(Focus),
+}
+
+impl std::fmt::Display for Event {
+    /// What a person is told of it; nothing for what only the UI acts on.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Reported(report) => report.fmt(f),
+            Self::Told(text) => f.write_str(text),
+            Self::PickWanted(_) | Self::FocusMoved(_) => Ok(()),
+        }
+    }
+}
+
+impl Event {
+    /// What a person is to hear of it, if anything.
+    pub fn told(&self) -> Option<String> {
+        match self {
+            Self::Reported(_) | Self::Told(_) => Some(self.to_string()),
+            Self::PickWanted(_) | Self::FocusMoved(_) => None,
+        }
+    }
+}
+
 /// Everything the client shows. Only commands and answers change it, so every state is one a person could
 /// reach, and no two parts of it disagree.
 #[derive(Debug, Clone, PartialEq)]
@@ -98,17 +132,12 @@ pub struct State {
     view: View,
     tree: Tree,
     pane: Pane,
-    settings: Settings,
-    offered: Offered,
-    /// What [`State::tell_of_look`] was last told, so that a dismissed notice stays so.
-    look_told: Option<String>,
-    unsaved: Unsaved,
+    settings: settings::Model,
     uploads: Vec<Upload>,
     next_upload: u64,
     notes: Notes,
     told_of_notes: bool,
     saves: Vec<Save>,
-    pick: Option<Pick>,
     query: String,
     overlay: Option<Overlay>,
     notices: Notices<NoticeKey, Location>,
@@ -122,7 +151,8 @@ pub struct State {
     posts: Vec<Post>,
     drafts: Vec<(Draft, String)>,
     new_troubles: Vec<(ContextId, Trouble)>,
-    news: Vec<String>,
+    /// What happened since the frame loop last asked, for [`State::events`].
+    outbox: Vec<Event>,
     is_live: bool,
     is_read_only: bool,
     live: Live,
@@ -156,16 +186,12 @@ impl State {
             } else {
                 Pane::Drawer { is_open: false }
             },
-            settings,
-            offered: Offered::default(),
-            look_told: None,
-            unsaved: Unsaved::default(),
+            settings: settings::Model::new(settings),
             uploads: Vec::new(),
             next_upload: 0,
             notes: Notes::default(),
             told_of_notes: false,
             saves: Vec::new(),
-            pick: None,
             query: String::new(),
             overlay: None,
             notices: Notices::default(),
@@ -179,7 +205,7 @@ impl State {
             posts: Vec::new(),
             drafts: Vec::new(),
             new_troubles: Vec::new(),
-            news,
+            outbox: news.into_iter().map(Event::Told).collect(),
             is_live: start.is_live,
             is_read_only: start.is_read_only,
             live: Live::default(),
@@ -265,7 +291,8 @@ impl State {
     /// and hands what comes back to [`answer`](Self::answer).
     pub fn waits_for(&self) -> Vec<Wait> {
         let reads = self.reads().into_iter().map(|request| self.wait(request));
-        let writes = self.settings_write().into_iter().chain(self.note_writes());
+        let settings = self.settings.effects().map(|wait| wait.map(Request::Settings));
+        let writes = settings.into_iter().chain(self.note_writes());
         let sends = self.sends().into_iter().chain(writes);
         sends.chain(reads).collect()
     }
@@ -299,9 +326,20 @@ impl State {
         posts.chain(files).collect()
     }
 
-    /// What the shell is to ask the person for with the system's own dialog, once for each time it is wanted.
-    pub fn take_pick(&mut self) -> Option<Pick> {
-        self.pick.take()
+    /// What happened since this was last asked, oldest first, each once: the frame loop's outbox. Where the UI is
+    /// to move the focus comes last, once for each time the state asks; until it is taken, the UI's
+    /// [`Command::FocusIs`] counts for nothing.
+    pub fn events(&mut self) -> Vec<Event> {
+        let mut events = std::mem::take(&mut self.outbox);
+        if std::mem::take(&mut self.asks_focus) {
+            events.push(Event::FocusMoved(self.focus.clone()));
+        }
+        events
+    }
+
+    /// Tells a person `text`, by the outbox.
+    fn tell(&mut self, text: String) {
+        self.outbox.push(Event::Told(text));
     }
 
     fn next_turn(&mut self) -> u64 {
@@ -342,10 +380,12 @@ impl State {
             | Command::ToggleNotices
             | Command::ShowHelp
             | Command::ShowSettings
-            | Command::Set(_)
+            | Command::SetWide(_)
+            | Command::FocusIs(_)
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
+            Command::Settings(command) => self.settings.check(command),
             Command::Back => self.check_back(),
             Command::Forward => self.check_forward(),
             Command::ShowPage(number) => self.check_page(*number),
@@ -418,7 +458,9 @@ impl State {
             Command::Dismiss(key) => self.dismiss(&key),
             Command::ShowHelp => self.ask(Dialog::Help),
             Command::ShowSettings => self.ask(Dialog::Settings),
-            Command::Set(choice) => self.set(choice),
+            Command::Settings(command) => self.apply_settings(command),
+            Command::SetWide(is_wide) => self.fit_width(is_wide),
+            Command::FocusIs(focus) => self.see_focus(focus),
             Command::Close => self.close(),
             Command::EditSearch => {
                 self.overlay = None;
@@ -455,7 +497,7 @@ impl State {
             Command::Stop(session) => self.stop(session),
             Command::Choose(session, call, choice) => self.choose(session, call, choice),
             Command::Decide(session, decisions) => self.decide(session, decisions),
-            Command::Pick(pick) => self.pick = Some(pick),
+            Command::Pick(pick) => self.outbox.push(Event::PickWanted(pick)),
             Command::Upload(context, files) => self.upload_files(context, files),
             Command::Pause(id) => self.pause_upload(id),
             Command::GoOn(id) => self.go_on(id),
@@ -475,18 +517,19 @@ impl State {
 /// What comes back.
 impl State {
     /// Takes the answer to one of the [`waits_for`](Self::waits_for). One that nothing waits for any more
-    /// changes nothing. What became of a change comes back as a report.
-    pub fn answer(&mut self, wait: &Wait, answer: Answer) -> Option<Report> {
+    /// changes nothing. What became of a change is an [`Event::Reported`].
+    pub fn answer(&mut self, wait: &Wait, answer: Answer) {
         if !self.waits_for().contains(wait) {
-            return None;
+            return;
         }
         let again = self.unpin(wait);
-        let report = self.take(&wait.request, answer);
+        if let Some(report) = self.take(&wait.request, answer) {
+            self.outbox.push(Event::Reported(report));
+        }
         if let Some(topic) = again {
             self.touch(&[topic]);
         }
         self.settled();
-        report
     }
 
     /// Whether what `listen` gives next has its turn. What hasn't is kept, with what follows it, until more has
@@ -516,7 +559,6 @@ impl State {
         self.drop_pins();
         self.start_uploads();
         self.keep_notes();
-        self.save_settings();
         self.keep_focus();
     }
 
@@ -541,7 +583,10 @@ impl State {
             }
             (Request::Cited(items), Answer::Names(names)) => self.take_cited(items, names),
             (Request::Note(id, _), Answer::Note(written)) => self.note_written(*id, written),
-            (Request::Settings(_), Answer::Settings(written)) => self.settings_written(written),
+            (Request::Settings(request), Answer::Settings(written)) => {
+                self.settings.answer(request, written);
+                self.take_settings_events();
+            }
             (Request::Rules(_), Answer::Rules(ruled)) => self.take_rules(*ruled),
             (Request::Change(..), Answer::Change(result)) => return self.take_result(result),
             _ => {}
@@ -551,19 +596,18 @@ impl State {
 
     /// Answers what the state waits for with what `answer` makes of each request, and what it then waits for,
     /// until nothing is left or `answer` gives nothing more. What it leaves stays under way, so a test or a
-    /// capture can show that too.
-    pub fn settle_with(&mut self, answer: impl Fn(&Request) -> Option<Answer>) -> Vec<Report> {
-        let mut reports = Vec::new();
+    /// capture can show that too. What happened meanwhile is in [`events`](Self::events).
+    pub fn settle_with(&mut self, answer: impl Fn(&Request) -> Option<Answer>) {
         loop {
             let waits = self.waits_for().into_iter();
             let answers = waits.filter_map(|wait| Some((answer(&wait.request)?, wait)));
             let answers: Vec<(Answer, Wait)> = answers.collect();
             let before = self.waits_for();
             for (answer, wait) in answers {
-                reports.extend(self.answer(&wait, answer));
+                self.answer(&wait, answer);
             }
             if self.waits_for() == before {
-                return reports;
+                return;
             }
         }
     }

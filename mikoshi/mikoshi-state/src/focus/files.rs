@@ -8,7 +8,7 @@ use crate::dialog::Dialog;
 use crate::kit::load::Load;
 use crate::kit::router::Role;
 use crate::location::Location;
-use crate::settings::{CodeLines, Scheme, SetName, Setting, TextSize};
+use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
 use crate::state::{State, beginning};
 use crate::uploads::{Stage, UploadId};
 use crate::view::ItemView;
@@ -97,7 +97,7 @@ impl State {
                     label: label.to_owned(),
                     role: Role::Check {
                         checked: chosen.has_shortcuts,
-                        toggle: self.offer(Command::Set(Setting::Shortcuts(!chosen.has_shortcuts))),
+                        toggle: self.offer(Command::Settings(settings::Command::Set(Setting::Shortcuts(!chosen.has_shortcuts)))),
                     },
                 }
             }
@@ -131,7 +131,7 @@ impl State {
             options.push((label, chosen.clone()));
         }
         let option = |(label, name): &(String, SetName)| {
-            let command = Command::Set(choose(name.clone()));
+            let command = Command::Settings(settings::Command::Set(choose(name.clone())));
             (label.clone(), self.offer(command))
         };
         Control {
@@ -152,7 +152,7 @@ impl State {
     ) -> Control {
         let options: Vec<(&str, T)> = options.collect();
         let option = |(label, it): &(&str, T)| {
-            let command = Command::Set(choose(*it));
+            let command = Command::Settings(settings::Command::Set(choose(*it)));
             ((*label).to_owned(), self.offer(command))
         };
         Control {

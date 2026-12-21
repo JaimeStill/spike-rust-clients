@@ -13,7 +13,8 @@ use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule};
 
 use crate::location::Location;
-use crate::settings::Setting;
+use crate::focus::Focus;
+use crate::settings;
 use crate::tree::{RowKey, TreeId};
 use crate::uploads::UploadId;
 
@@ -38,8 +39,12 @@ pub enum Command {
     ShowHelp,
     /// Show what can be chosen about the client itself.
     ShowSettings,
-    /// Have it so, now and the next time.
-    Set(Setting),
+    /// One of the settings': a choice, or what the catalog tells of the sets.
+    Settings(settings::Command),
+    /// The window has room for the side pane beside the view, or hasn't. The UI tells it when that changes.
+    SetWide(bool),
+    /// The focus is here. The UI tells it each frame, before it hands on the keys.
+    FocusIs(Focus),
     /// Go to the search field.
     EditSearch,
     /// Leave the search field, keeping its text.
@@ -148,7 +153,9 @@ impl Command {
             | Self::Dismiss(_)
             | Self::ShowHelp
             | Self::ShowSettings
-            | Self::Set(_)
+            | Self::Settings(_)
+            | Self::SetWide(_)
+            | Self::FocusIs(_)
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)

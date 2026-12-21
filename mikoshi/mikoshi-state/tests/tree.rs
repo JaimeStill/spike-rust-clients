@@ -12,6 +12,7 @@ use mikoshi_state::request::{Answer, Request};
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{RowKey, Shows, TreeId};
 use native_sdk::page::{Page, PageRequest};
+use support::Frame;
 use support::{
     PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, ZULU, context, drawn, make, name, refusal,
 };
@@ -152,10 +153,8 @@ fn a_change_moves_its_context_in_place_and_keeps_what_is_open_below_it() {
     world.run(&mut state, Command::ReadMore(SIDE, ROOT));
     world.run(&mut state, Command::Expand(SIDE, context(PSYOPS)));
     let rename = Change::RenameContext(context(SHARE), name("ums"));
-    assert_eq!(
-        world.run(&mut state, Command::Change(rename)),
-        ["Renamed share to ums."]
-    );
+    world.run(&mut state, Command::Change(rename));
+    assert_eq!(state.told(), ["Renamed share to ums."]);
     assert_eq!(
         drawn(&state),
         [
@@ -225,10 +224,10 @@ fn the_focus_goes_from_the_more_row_to_the_first_it_read_and_never_stays_on_what
     state.focus_is(more);
     world.run(&mut state, Command::ReadMore(SIDE, ROOT));
     let views = Focus::Pane(InPane::Row(RowKey::Context(context(VIEWS))));
-    assert_eq!(state.take_focus(), Some(views.clone()));
+    assert_eq!(state.focus_moved(), Some(views.clone()));
     assert_eq!(state.run(Command::Collapse(SIDE, ROOT)), Ok(()));
     let root = Focus::Pane(InPane::Row(RowKey::Context(ROOT)));
-    assert_eq!(state.take_focus(), Some(root));
+    assert_eq!(state.focus_moved(), Some(root));
     assert_eq!(state.run(Command::Expand(SIDE, ROOT)), Ok(()));
     let current = state.tree(SIDE).unwrap().current();
     assert_eq!(Focus::row(SIDE, current), views);

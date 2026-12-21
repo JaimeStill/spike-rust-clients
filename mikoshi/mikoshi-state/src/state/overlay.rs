@@ -7,7 +7,7 @@ use crate::dialog::Dialog;
 use crate::focus::{Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView};
 use crate::location::Location;
 use crate::request::Trouble;
-use crate::settings::Setting;
+use crate::settings::{self, Setting};
 use crate::tree::TreeId;
 
 /// How the side pane stands.
@@ -68,8 +68,16 @@ impl State {
 
     /// Whether what `command` acts on is in the highest layer.
     pub(super) fn reaches(&self, command: &Command) -> bool {
-        // The system's own dialog was open over everything here, and what it answers with says all of it.
-        if matches!(command, Command::Upload(..) | Command::Save(..)) {
+        // The system's own dialog was open over everything here, and what it answers with says all of it. What the
+        // UI and the catalog tell is no person's doing, and nothing covers it.
+        if matches!(
+            command,
+            Command::Upload(..)
+                | Command::Save(..)
+                | Command::SetWide(_)
+                | Command::FocusIs(_)
+                | Command::Settings(settings::Command::Offer(_) | settings::Command::TellOfLook(_))
+        ) {
             return true;
         }
         match self.top() {
@@ -104,7 +112,9 @@ impl State {
                 | Command::ReadMore(TreeId::Target, _)
                 | Command::GoToRow(TreeId::Target, _) => true,
                 Command::Reload => matches!(self.dialog(), Some(Dialog::Rules { .. })),
-                Command::Set(_) => matches!(self.dialog(), Some(Dialog::Settings)),
+                Command::Settings(settings::Command::Set(_)) => {
+                    matches!(self.dialog(), Some(Dialog::Settings))
+                }
                 Command::Pause(_) | Command::GoOn(_) | Command::Cancel(_) | Command::Clear(_) => {
                     matches!(self.dialog(), Some(Dialog::Upload { .. }))
                 }
@@ -141,7 +151,7 @@ impl State {
     /// Whether the side pane shows, beside the view or as the open drawer.
     pub fn shows_contexts(&self) -> bool {
         match self.pane {
-            Pane::Docked => self.settings.shows_contexts,
+            Pane::Docked => self.settings().shows_contexts,
             Pane::Drawer { is_open } => is_open,
         }
     }
@@ -173,7 +183,7 @@ impl State {
     }
 
     /// Says whether the window has room for the side pane beside the view.
-    pub fn set_wide(&mut self, is_wide: bool) {
+    pub(super) fn fit_width(&mut self, is_wide: bool) {
         match (is_wide, self.pane) {
             (true, Pane::Drawer { .. }) => self.pane = Pane::Docked,
             (false, Pane::Docked) => self.pane = Pane::Drawer { is_open: false },
@@ -185,8 +195,8 @@ impl State {
     pub(super) fn toggle_contexts(&mut self) {
         match self.pane {
             Pane::Docked => {
-                let shows = !self.settings.shows_contexts;
-                self.set(Setting::Contexts(shows));
+                let shows = !self.settings().shows_contexts;
+                self.apply_settings(settings::Command::Set(Setting::Contexts(shows)));
             }
             Pane::Drawer { is_open: true } => self.close(),
             Pane::Drawer { is_open: false } => {

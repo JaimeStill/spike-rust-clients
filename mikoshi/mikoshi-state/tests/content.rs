@@ -21,6 +21,7 @@ use mikoshi_state::request::{Heard, Source};
 use mikoshi_state::state::{Live, State};
 use mikoshi_state::view::{ItemView, View};
 use native_sdk::content::Kind;
+use support::{Frame, told_of};
 use support::chat::{happened, hear, the_events};
 use support::files::{Place, content, ingest, save, stages, step};
 use support::states::{at, of_item, run};
@@ -94,11 +95,11 @@ fn the_stages_open_while_the_ingest_goes_on_and_a_person_says_otherwise() {
     assert_eq!(told[4].standing, Standing::Failed);
     assert_eq!(told[4].reason.as_deref(), Some("no model"));
 
-    let told = world.run(
+    world.run(
         &mut state,
         Command::Change(Change::RetryIngest(item(FAILED))),
     );
-    assert_eq!(told, ["The ingest is pending."]);
+    assert_eq!(state.told(), ["The ingest is pending."]);
     hear(
         &mut state,
         &listen,
@@ -183,14 +184,12 @@ fn an_item_shows_and_is_saved_whole_or_not_at_all() {
     let item = Box::new(view.detail().shown().unwrap().item.clone());
     let to = place.folder.join("chosen.txt");
     assert_eq!(app.run(Command::Save(item.clone(), to.clone())), Ok(()));
-    app.finish(SOON);
-    assert_eq!(app.take_news(), ["Saved chosen.txt."]);
+    assert_eq!(told_of(app.finish(SOON)), ["Saved chosen.txt."]);
     assert_eq!(fs::read(&to).unwrap(), b"a ghost");
 
     let nowhere = place.folder.join("no").join("such").join("folder.txt");
     assert_eq!(app.run(Command::Save(item, nowhere)), Ok(()));
-    app.finish(SOON);
-    let [told] = &app.take_news()[..] else {
+    let [told] = &told_of(app.finish(SOON))[..] else {
         panic!("it is told once");
     };
     assert!(told.contains("evil.txt wasn't saved"), "{told}");

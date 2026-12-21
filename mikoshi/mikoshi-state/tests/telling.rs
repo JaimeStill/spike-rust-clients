@@ -17,9 +17,11 @@ use mikoshi_state::command::{
 use mikoshi_state::disk::{Left, Noted};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request};
-use mikoshi_state::settings::{SetName, Setting};
+use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::settings::{self, Offered, SetName, Setting};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
+use support::Frame;
 use support::chat::{calls, here, parse, quiet, say, the_events};
 use support::{FAILED, TOUR, VIEWS, World, context, detail, item, name, refusal, silence};
 
@@ -69,7 +71,20 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::ShowHelp, false),
         (Command::ShowSettings, false),
         (
-            Command::Set(Setting::Palette(SetName::new("github"))),
+            Command::Settings(settings::Command::Set(Setting::Palette(SetName::new("github")))),
+            false,
+        ),
+        (
+            Command::Settings(settings::Command::Offer(Offered::default())),
+            false,
+        ),
+        (
+            Command::Settings(settings::Command::TellOfLook(None)),
+            false,
+        ),
+        (Command::SetWide(true), false),
+        (
+            Command::FocusIs(Focus::View(InView::Top)),
             false,
         ),
         (Command::EditSearch, false),
@@ -146,7 +161,9 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::Dismiss(_)
             | Command::ShowHelp
             | Command::ShowSettings
-            | Command::Set(_)
+            | Command::Settings(_)
+            | Command::SetWide(_)
+            | Command::FocusIs(_)
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Expand(..)
@@ -222,8 +239,12 @@ fn a_client_that_may_write_offers_the_same_writes() {
 #[test]
 fn a_client_that_only_reads_starts_no_upload_it_was_left_and_says_what_waits() {
     let world = World::new();
-    let mut state = read_only(&world, left_an_upload());
-    let news = state.take_news();
+    let (mut state, news) = world.open_telling(Start {
+        location: Location::HOME,
+        is_read_only: true,
+        left: left_an_upload(),
+        ..Start::default()
+    });
     assert_eq!(
         news,
         ["a.pdf waits to be uploaded by a client that may change this service."]
@@ -248,12 +269,12 @@ fn a_client_that_only_reads_starts_no_upload_it_was_left_and_says_what_waits() {
 #[test]
 fn a_client_that_may_write_goes_on_with_an_upload_it_was_left() {
     let world = World::new();
-    let mut state = world.open_as(Start {
+    let (_, told) = world.open_telling(Start {
         location: Location::HOME,
         left: left_an_upload(),
         ..Start::default()
     });
-    assert_eq!(state.take_news(), ["Going on with a.pdf."]);
+    assert_eq!(told, ["Going on with a.pdf."]);
 }
 
 /// A state that listens, with everything read.
@@ -361,7 +382,7 @@ fn after_a_dismissal_the_focus_goes_to_the_next_notice_else_the_one_before_else_
     assert_eq!(state.run(Command::ToggleNotices), Ok(()));
     let follow = |key: &NoticeKey| Focus::Notices(InNotices::Follow(key.clone()));
     assert_eq!(
-        state.take_focus(),
+        state.focus_moved(),
         Some(follow(&keys[0])),
         "the list opens on its first"
     );
@@ -369,7 +390,7 @@ fn after_a_dismissal_the_focus_goes_to_the_next_notice_else_the_one_before_else_
     let dismiss = |state: &mut State, key: &NoticeKey| {
         state.focus_is(Focus::Notices(InNotices::Dismiss(key.clone())));
         assert_eq!(state.run(Command::Dismiss(key.clone())), Ok(()));
-        state.take_focus()
+        state.focus_moved()
     };
     // The middle one: the next.
     assert_eq!(dismiss(&mut state, &keys[1]), Some(follow(&keys[2])));

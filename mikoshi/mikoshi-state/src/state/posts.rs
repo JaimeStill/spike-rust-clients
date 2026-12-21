@@ -349,7 +349,7 @@ impl State {
         }
         match post.address {
             Address::New(context) => {
-                self.news.push(trouble.to_string());
+                self.tell(trouble.to_string());
                 self.new_troubles.retain(|(of, _)| *of != context);
                 self.new_troubles.push((context, trouble));
             }

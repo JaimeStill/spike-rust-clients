@@ -27,7 +27,7 @@ use crate::kit::streams::Sink;
 use crate::request::{
     Answer, Covered, Found, Heard, Names, Outcome, Request, Ruled, Source, Trouble, is_unanswered,
 };
-use crate::settings::{Setting, Settings};
+use crate::settings::{self, Setting, Settings};
 use crate::uploads::UploadId;
 
 const READS_AT_ONCE: NonZeroUsize = NonZeroUsize::new(8).unwrap();
@@ -164,7 +164,7 @@ impl Service {
                 self.noted.tell(id, noted.map(|noted| noted.order.reached));
                 Answer::Note(written.map_err(Error::from))
             }
-            Request::Settings(choices) => {
+            Request::Settings(settings::Request::Write(choices)) => {
                 let Some(settings) = &self.disk.settings else {
                     return Answer::Settings(Ok(None));
                 };

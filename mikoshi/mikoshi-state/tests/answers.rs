@@ -11,6 +11,7 @@ use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Names, Request};
 use mikoshi_state::state::State;
+use support::Frame;
 use support::chat::{
     chat_path, committed, ended, hear, here, plain, posts, quiet, say, text, took,
 };
@@ -87,7 +88,8 @@ fn the_answers_are_listed_and_one_is_saved_from_there() {
     assert_eq!(labels(&state), ["Save answer 2: A ghost."]);
     run(&mut state, [Command::Begin(Task::SaveAnswer(2))]);
     let save = state.dialog().unwrap().command(state.zone()).unwrap();
-    let told = world.run(&mut state, save);
+    world.run(&mut state, save);
+    let told = state.told();
     let name = support::detail(item(ANALYSIS)).item.name;
     assert_eq!(told, [format!("Saved {name}.")]);
 }

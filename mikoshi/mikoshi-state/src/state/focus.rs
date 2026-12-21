@@ -11,9 +11,8 @@ impl State {
     }
 
     /// Says where the focus is. It counts for nothing while the state has asked for it elsewhere and the UI
-    /// hasn't [taken](Self::take_focus) that yet. From something that is gone or covered, the state asks for it
-    /// back.
-    pub fn focus_is(&mut self, focus: Focus) {
+    /// hasn't [taken](Self::events) that yet. From something that is gone or covered, the state asks for it back.
+    pub(super) fn see_focus(&mut self, focus: Focus) {
         if !self.asks_focus {
             match focus {
                 Focus::Pane(InPane::Row(key)) => self.tree.go_to(key),
@@ -25,11 +24,6 @@ impl State {
             self.focus = focus;
             self.keep_focus();
         }
-    }
-
-    /// Where the UI has to move the focus, once for each time the state asks.
-    pub fn take_focus(&mut self) -> Option<Focus> {
-        std::mem::take(&mut self.asks_focus).then(|| self.focus.clone())
     }
 
     /// Moves the focus from what is gone or covered to what is nearest, so that it is always on something that

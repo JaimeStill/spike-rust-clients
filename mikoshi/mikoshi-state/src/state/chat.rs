@@ -72,11 +72,6 @@ impl State {
         found.map(|(_, trouble)| trouble)
     }
 
-    /// What was told since this was last asked, to be announced, such as that a session waits for a decision.
-    pub fn take_news(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.news)
-    }
-
     pub(super) fn chat_mut(&mut self, session: SessionId) -> Option<&mut Chat> {
         self.chats.iter_mut().find(|chat| chat.id == session)
     }
@@ -286,7 +281,7 @@ impl State {
         };
         let told = text.clone();
         if self.notices.set(key, Notice { text, to }) {
-            self.news.push(told);
+            self.tell(told);
         }
     }
 
@@ -302,7 +297,7 @@ impl State {
             session,
             agent: None,
         };
-        self.news.push(text.clone());
+        self.tell(text.clone());
         if !self.shows(session) {
             let notice = Notice { text, to };
             self.notices.set(NoticeKey::Broke(session), notice);

@@ -1,4 +1,4 @@
-//! What a person chose about how the client looks and answers, which outlives it.
+//! The choices themselves, as values, and the file they are kept in.
 //!
 //! The palette, the space, and the type each name a set of tokens: an open set, which a person
 //! extends by adding files, so a setting holds a name and not a member of an enum. A name whose

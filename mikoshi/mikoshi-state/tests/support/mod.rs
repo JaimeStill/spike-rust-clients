@@ -22,17 +22,99 @@ use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
 use mikoshi_domain::search::{Conditions, Match, Matches, Query, SEARCH_FIELDS, Search, Semantic};
 use mikoshi_fixture::answers::{self, DIGEST};
-use mikoshi_state::command::{Change, Command};
+use mikoshi_state::app::App;
+use mikoshi_state::command::{Change, Command, Pick, Refusal};
+use mikoshi_state::focus::Focus;
+use mikoshi_state::settings::{self, Offered};
 use mikoshi_state::location::{Location, Terms};
 use mikoshi_state::request::{
-    Answer, Covered, Found, Names, Outcome, Report, Request, Ruled, Trouble, Wait,
+    Answer, Covered, Found, Names, Outcome, Request, Ruled, Trouble, Wait,
 };
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::{Rest, Row, Shows, TreeId};
 use native_sdk::error::Error as ServiceError;
 use native_sdk::page::{At, Page, PageRequest};
 
 use chat::Chats;
+
+/// What a frame loop does with a state or its runner: it reads the outbox, and tells what the UI and the catalog
+/// know, as commands. Each reading empties the whole outbox, and keeps only its own kind.
+pub trait Frame {
+    /// The outbox.
+    fn outbox(&mut self) -> Vec<Event>;
+    /// Runs a command.
+    fn send(&mut self, command: Command) -> Result<(), Refusal>;
+
+    /// What a person is told, reports included, oldest first.
+    fn told(&mut self) -> Vec<String> {
+        self.outbox().iter().filter_map(Event::told).collect()
+    }
+
+    /// Where the UI is to move the focus, if anywhere.
+    fn focus_moved(&mut self) -> Option<Focus> {
+        let moved = self.outbox().into_iter().filter_map(|event| match event {
+            Event::FocusMoved(focus) => Some(focus),
+            _ => None,
+        });
+        moved.last()
+    }
+
+    /// What the shell is to ask for with the system's own dialog, if anything.
+    fn pick_wanted(&mut self) -> Option<Pick> {
+        let wanted = self.outbox().into_iter().filter_map(|event| match event {
+            Event::PickWanted(pick) => Some(pick),
+            _ => None,
+        });
+        wanted.last()
+    }
+
+    /// The UI says where the focus is.
+    fn focus_is(&mut self, focus: Focus) {
+        assert_eq!(self.send(Command::FocusIs(focus)), Ok(()));
+    }
+
+    /// The UI says whether the window is wide.
+    fn set_wide(&mut self, is_wide: bool) {
+        assert_eq!(self.send(Command::SetWide(is_wide)), Ok(()));
+    }
+
+    /// The catalog tells what is wrong with the look.
+    fn tell_of_look(&mut self, told: Option<String>) {
+        let command = Command::Settings(settings::Command::TellOfLook(told));
+        assert_eq!(self.send(command), Ok(()));
+    }
+
+    /// The catalog offers its sets.
+    fn offer_sets(&mut self, offered: Offered) {
+        let command = Command::Settings(settings::Command::Offer(offered));
+        assert_eq!(self.send(command), Ok(()));
+    }
+}
+
+/// What of `events` a person is told, oldest first.
+pub fn told_of(events: Vec<Event>) -> Vec<String> {
+    events.iter().filter_map(Event::told).collect()
+}
+
+impl Frame for State {
+    fn outbox(&mut self) -> Vec<Event> {
+        self.events()
+    }
+
+    fn send(&mut self, command: Command) -> Result<(), Refusal> {
+        self.run(command)
+    }
+}
+
+impl Frame for App {
+    fn outbox(&mut self) -> Vec<Event> {
+        self.events()
+    }
+
+    fn send(&mut self, command: Command) -> Result<(), Refusal> {
+        self.run(command)
+    }
+}
 
 pub const ROOT: ContextId = ContextId::ROOT;
 /// How many children a page holds, so that some lists go on.
@@ -304,29 +386,34 @@ impl World {
         })
     }
 
+    /// A state opened at `start`, with every read answered, and its outbox read, as a frame does.
     pub fn open_as(&self, start: Start) -> State {
+        self.open_telling(start).0
+    }
+
+    /// The same, with what the opening told.
+    pub fn open_telling(&self, start: Start) -> (State, Vec<String>) {
         let mut state = State::new(start);
         self.settle(&mut state);
-        state.take_focus();
-        state
+        let told = state.told();
+        (state, told)
     }
 
     /// Answers what `wait` asks.
-    pub fn give(&self, state: &mut State, wait: &Wait) -> Option<Report> {
-        state.answer(wait, self.answer(&wait.request).unwrap())
+    pub fn give(&self, state: &mut State, wait: &Wait) {
+        state.answer(wait, self.answer(&wait.request).unwrap());
     }
 
-    /// Answers everything the state waits for.
-    pub fn settle(&self, state: &mut State) -> Vec<String> {
-        let reports = state.settle_with(|request| self.answer(request));
+    /// Answers everything the state waits for. What it told is in its outbox.
+    pub fn settle(&self, state: &mut State) {
+        state.settle_with(|request| self.answer(request));
         assert_eq!(state.waits_for(), []);
-        reports.iter().map(ToString::to_string).collect()
     }
 
     /// Runs `command`, and answers everything it leads to.
-    pub fn run(&self, state: &mut State, command: Command) -> Vec<String> {
+    pub fn run(&self, state: &mut State, command: Command) {
         assert_eq!(state.run(command), Ok(()));
-        self.settle(state)
+        self.settle(state);
     }
 }
 

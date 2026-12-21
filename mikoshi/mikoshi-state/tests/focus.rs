@@ -19,10 +19,11 @@ use mikoshi_state::kit::load::Load;
 use mikoshi_state::kit::router::{Key, Modifiers, Press, Role, route};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
-use mikoshi_state::settings::{SetName, Setting, Settings};
+use mikoshi_state::settings::{self, SetName, Setting, Settings};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, Tree, TreeId};
 use mikoshi_state::uploads::{Stage, UploadId};
+use support::Frame;
 use support::chat::{
     chat_path, committed, damaged, ended, happened, here, quiet, text, took, waiting, waits,
 };
@@ -129,7 +130,7 @@ fn may_send(command: &Command, focus: &Focus) -> bool {
         Command::Upload(..) | Command::Save(..) => false,
         Command::Pause(id) | Command::GoOn(id) => *focus == Focus::Dialog(InDialog::Pause(*id)),
         Command::Cancel(id) | Command::Clear(id) => *focus == Focus::Dialog(InDialog::Cancel(*id)),
-        Command::Set(_) => {
+        Command::Settings(settings::Command::Set(_)) => {
             use InDialog::{CodeLines, Palette, Scheme, Shortcuts, Space, TextSize};
             let mut controls = [Palette, Scheme, Space, TextSize, CodeLines, Shortcuts].into_iter();
             controls.any(|control| *focus == Focus::Dialog(control))
@@ -207,7 +208,7 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
 fn what_a_dialog_is_not_for_is_out_of_reach_under_it() {
     let states = states();
     let find = |kind| &states.iter().find(|(known, _)| *known == kind).unwrap().1;
-    let dark = Command::Set(Setting::Palette(SetName::new("github")));
+    let dark = Command::Settings(settings::Command::Set(Setting::Palette(SetName::new("github"))));
     assert_eq!(find("help").check(&dark), Err(Refusal::Covered));
     assert_eq!(find("settings").check(&dark), Ok(()));
     let id = find("uploads").uploads()[2].id();
@@ -246,7 +247,7 @@ fn what_is_covered_offers_nothing_and_never_keeps_the_focus() {
                 }
             }
             let mut state = state.clone();
-            state.take_focus();
+            state.focus_moved();
             state.focus_is(focus.clone());
             assert_eq!(state.focus() == &focus, !is_covered, "{kind}: {focus:?}");
             assert!(
@@ -427,7 +428,7 @@ fn the_arrows_go_through_a_tree_as_a_tree_view_does() {
         assert_eq!(given, expected, "{from:?} {pressed:?}");
     }
     run(&mut state, [Command::GoToRow(TreeId::Side, key(TOUR))]);
-    assert_eq!(state.take_focus(), Some(row(key(TOUR))));
+    assert_eq!(state.focus_moved(), Some(row(key(TOUR))));
     assert_eq!(
         state.selected(),
         context(PSYOPS),
@@ -479,8 +480,8 @@ fn offers(state: &State) -> Vec<Command> {
             ["a", "b", "c", "d", "e"].map(Into::into).into(),
         ),
         Command::Save(Box::new(detail(item(PLAIN)).item), "a".into()),
-        Command::Set(Setting::Palette(SetName::new("github"))),
-        Command::Set(Setting::Palette(SetName::new("catppuccin"))),
+        Command::Settings(settings::Command::Set(Setting::Palette(SetName::new("github")))),
+        Command::Settings(settings::Command::Set(Setting::Palette(SetName::new("catppuccin")))),
         Command::Begin(Task::Upload),
         Command::Open(Location::read(&support::states::of_item(PLAIN))),
     ];
@@ -640,7 +641,7 @@ fn write(disk: &mut Vec<(UploadId, Noted)>, kept: &mut Settings, request: &Reque
             disk.retain(|(known, _)| known != id);
             disk.extend(noted.iter().map(|noted| (*id, (**noted).clone())));
         }
-        Request::Settings(choices) => {
+        Request::Settings(settings::Request::Write(choices)) => {
             *kept = choices
                 .iter()
                 .fold(kept.clone(), |all, choice| all.with(choice.clone()));
@@ -711,7 +712,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                 }
                 3 => state.set_wide(dice.roll(2) == 0),
                 4 => {
-                    state.take_focus();
+                    state.focus_moved();
                     let controls = state.controls();
                     state.focus_is(controls[dice.roll(controls.len())].clone());
                 }

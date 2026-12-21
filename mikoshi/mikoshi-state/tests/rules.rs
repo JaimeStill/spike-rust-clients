@@ -12,6 +12,7 @@ use mikoshi_state::kit::router::Role;
 use mikoshi_state::request::Request;
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{RowKey, TreeId};
+use support::Frame;
 use support::chat::{happened, the_events};
 use support::states::{at, run};
 use support::{PSYOPS, ROOT, SHARE, TOUR, World, context, refusal};
@@ -59,10 +60,8 @@ fn rules_are_added_one_after_another_in_one_dialog() {
         },
     ));
     assert_eq!(confirm(&state), Ok(expected.clone()));
-    assert_eq!(
-        world.run(&mut state, expected),
-        ["Added a rule for search."]
-    );
+    world.run(&mut state, expected);
+    assert_eq!(state.told(), ["Added a rule for search."]);
     assert_eq!(own(&state), ["ask extract", "deny search"]);
     assert_eq!(confirm(&state), missing("Choose a tool."));
     assert_eq!(state.focus(), &Focus::Dialog(InDialog::Tool));
@@ -100,8 +99,10 @@ fn a_rule_is_removed_by_the_context_it_is_on() {
         _ => world.answer(request),
     });
     assert_eq!(state.trouble().unwrap(), "no");
+    assert_eq!(state.told(), ["no"]);
     assert_eq!(own(&state), ["ask extract"]);
-    assert_eq!(world.run(&mut state, offer), ["Removed the rule."]);
+    world.run(&mut state, offer);
+    assert_eq!(state.told(), ["Removed the rule."]);
     assert_eq!(own(&state), [""; 0]);
     assert!(state.dialog().is_some() && state.trouble().is_none());
 }
