@@ -4,6 +4,11 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **Jaime accepted all seven decisions of the foundation review** ([0008](decisions/0008-foundation-corrections.md)).
+  The review took two architect reviewers about 13 minutes of work together (about 150k and 200k tokens), read-only,
+  each on half the layers and every principle page; both returned "change" and agreed on what matters most without
+  seeing each other's work. Both refused to write their report files, as their profile forbids, so the lead saved them;
+  the change worth making: a brief names the delivery channel the agent's profile allows.
 - **The sixth concept: the page as a person meets it.** About 4.5 hours from brief to merge, the longest yet; the
   builder about 830k tokens over four rounds, the reviewer about 260k over two, the verifier about 180k. The brief held
   three points and was right-sized, but its third point (a dialog drawn alone at 390) diverged from the web client and

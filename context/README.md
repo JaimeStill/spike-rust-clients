@@ -3,16 +3,12 @@
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20, with its
 [report](reports.md).
 
-**Next action:** a review of the whole foundation before more is built on it (Jaime, 2026-12-21), read-only, by two
-agents on separate halves of the layers, each given the code and the principles, not the lead's conclusions. Three axes:
-how each layer would be designed from the ground up knowing what is known now; the code's own layout (crate boundaries,
-one shape for every closed system's surface, module naming, a template a new crate is born from, error-proneness at the
-joints, shared test support); and alignment with every page of `~/architecture/architecture/principles`, read in full,
-agent separation and context architecture first (agent tasks into `.agent/mise-tasks` under `MISE_ENV=agent`, one home
-per detail, plain established terms over coined ones). The lead writes one design document with the gaps ranked by cost
-of delay and the corrections in order; Jaime decides before any code moves. Then settings at parity and the web's chrome
-at parity (glyph buttons from a `native-icons` crate, the twin of the web's Octicons, drawn as vector paths converted at
-build time), each brief naming the web component it matches.
+**Next action:** correct the foundation, as [0008](decisions/0008-foundation-corrections.md) orders (Jaime accepted
+all seven decisions, 2026-12-21). Step 1, now: a one-shot write stays unacknowledged until the state has applied its
+answer, and the settings file owns its format number. Then layout (two workspaces, agent separation, established names),
+drawing (font family, weight, vector paths), state (closed parts, one outbox), and platform (core and HTTP, one
+accessibility vocabulary, typed composition). Then settings at parity and the web's chrome at parity, each brief naming
+the web component it matches.
 
 **The sixth concept is merged:** the page as a person meets it. The context tree is a WAI-ARIA tree view, rows in nested
 groups so a reader hears place and size (level and open state wait on AccessKit's AT-SPI adapter, issue 824); 5,000 rows
