@@ -6,6 +6,7 @@ use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use native_sdk::page::{At, PageRequest};
 
+use super::fresh::Topic;
 use super::{Live, State};
 use crate::command::Refusal;
 use crate::dialog::Dialog;
@@ -123,7 +124,12 @@ impl State {
     }
 
     pub(super) fn take_path(&mut self, path: Result<Path, Error>) {
+        // While the listening holds, nothing else would ask again, so a failure that may pass is tried again calmly.
+        let is_passing = path.as_ref().is_err_and(Error::is_transient);
         self.path.settle(path);
+        if is_passing && self.live == Live::Connected {
+            self.touch(&[Topic::Path]);
+        }
         if let Load::Ready(path) = &self.path {
             self.tree.reveal(path);
         }

@@ -1,14 +1,13 @@
 //! What the screen tells a person, and where an accessibility tool hears it: what happened, as a polite status
 //! that each Event makes anew; the notices, followed and dismissed in the window; and what holds, as a banner.
 
-use mikoshi_screens::screen::{Id, InNotice, Region};
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use mikoshi_domain::error::Error;
+use mikoshi_domain::events::Heard as Told;
+use mikoshi_screens::screen::{Id, InNotice, Region};
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::focus::Focus;
-use mikoshi_state::request::{Answer, Request};
+use mikoshi_state::request::{Answer, Heard as Listened, Request, Source};
 use mikoshi_state::settings::Offered;
 use mikoshi_state::state::{Start, State};
 use native_components::Themes;
@@ -233,6 +232,12 @@ fn a_notice_is_dismissed_by_keyboard_and_stays_dismissed() {
         .feed_mut()
         .tell_of_look(Some(SAID.to_owned()));
     window.frame();
+    window.rest();
+    let before = window
+        .app()
+        .focus()
+        .cloned()
+        .unwrap_or_else(|| panic!("no focus"));
     // The bell's key opens the list on the notice's link, and Tab goes on to its button.
     window.press(Key::Char('n'), Modifiers::NONE);
     window.rest();
@@ -250,6 +255,13 @@ fn a_notice_is_dismissed_by_keyboard_and_stays_dismissed() {
         notices_heard(&window).map(|it| it.0).as_deref(),
         Some("No notices")
     );
+    // With none left, the focus is on the bell, and Escape goes back to where it was before the list opened.
+    let bell = Id::Header(mikoshi_state::focus::InHeader::Notices);
+    assert_eq!(window.app().focus(), Some(&bell));
+    window.press(Key::Escape, Modifiers::NONE);
+    window.rest();
+    assert!(!window.app().app.state().shows_notices());
+    assert_eq!(window.app().focus(), Some(&before));
 
     // Told again of the same, it isn't news.
     window
@@ -291,15 +303,16 @@ fn what_is_wrong_with_the_look_leads_to_the_settings() {
     assert_eq!(dialog.as_deref(), Some("Settings"));
 }
 
-/// How many reads have failed, so that each says another detail.
-static TRIES: AtomicUsize = AtomicUsize::new(0);
-
-/// Every read fails for want of an answer, as when nothing listens at the service's address, each with another
-/// detail.
-fn out_of_reach(request: &Request) -> Option<Answer> {
-    let tries = TRIES.fetch_add(1, Ordering::Relaxed);
-    let error = ServiceError::Network(format!("connection refused, try {tries}"));
-    Some(request.failed(Error::Service(error)))
+/// The listening loses the service, for want of an answer that says `detail`.
+fn lose(window: &mut Window<Screen<Bare>>, detail: &str) {
+    let state = &mut window.app_mut().app.feed_mut().state;
+    let mut listens = state.listens().into_iter();
+    let events = listens.find(|it| it.source == Source::Events);
+    let events = events.unwrap_or_else(|| panic!("nothing listens"));
+    let error = Error::Service(ServiceError::Network(detail.to_owned()));
+    state.hear(&events, Listened::Events(Told::Lost(error)));
+    window.frame();
+    window.rest();
 }
 
 /// The nodes of a role with their name, politeness, and description.
@@ -324,7 +337,9 @@ fn told_of(
 #[test]
 fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
     for width in [1280.0, 390.0] {
-        let mut window = open(Start::default(), out_of_reach, width);
+        let mut window = open(Start::default(), silent, width);
+        assert_eq!(told_of(&window, Role::Alert), [], "at {width}");
+        lose(&mut window, "connection refused");
         let alerts = told_of(&window, Role::Alert);
         let [(said, live, about)] = &alerts[..] else {
             panic!("at {width}, alerts: {alerts:?}");
@@ -352,9 +367,7 @@ fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
             })
         };
         let before = ids(&window);
-        assert_eq!(window.app_mut().app.feed_mut().run(Command::Reload), Ok(()));
-        window.frame();
-        window.rest();
+        lose(&mut window, "timed out");
         let after = ids(&window);
         let (told, about): (Vec<_>, Vec<_>) = after.into_iter().unzip();
         let (told_before, about_before): (Vec<_>, Vec<_>) = before.into_iter().unzip();
@@ -400,4 +413,78 @@ fn a_client_that_only_reads_says_so_at_launch_and_its_writes_say_why() {
     });
     let why = Refusal::ReadOnly.to_string();
     assert_eq!(create, Some((true, Some(why))));
+}
+
+#[test]
+fn each_dismiss_says_which_notice_it_takes_away() {
+    let mut window = with_a_notice(1280.0);
+    window.rest();
+    let dismiss = window.told(|heard| {
+        let buttons = heard.nodes.values().filter(|it| it.role() == Role::Button);
+        let mut found = buttons.filter(|it| it.label() == Some("Dismiss"));
+        found
+            .next()
+            .and_then(|it| it.description().map(str::to_owned))
+    });
+    assert_eq!(dismiss.as_deref(), Some(SAID));
+}
+
+#[test]
+fn two_things_told_within_one_frame_are_both_heard() {
+    let mut window = open(Start::default(), silent, 1280.0);
+    let screen = &mut window.app_mut().app;
+    screen.feed_mut().tell_of_look(Some("first".to_owned()));
+    screen.ask(Command::Reload);
+    screen.feed_mut().tell_of_look(None);
+    screen.feed_mut().tell_of_look(Some("second".to_owned()));
+    screen.ask(Command::Reload);
+    window.frame();
+    window.rest();
+    let said: Vec<_> = told_of(&window, Role::Status)
+        .into_iter()
+        .map(|it| it.0)
+        .collect();
+    assert_eq!(said, ["first second"]);
+}
+
+#[test]
+fn the_same_refusal_twice_is_heard_twice() {
+    let start = Start {
+        is_read_only: true,
+        ..Start::default()
+    };
+    let mut window = open(start, silent, 1280.0);
+    let refusals = |window: &Window<Screen<Bare>>| {
+        window.told(|heard| {
+            let alerts = heard
+                .nodes
+                .iter()
+                .filter(|(_, it)| it.role() == Role::Alert);
+            let alerts = alerts.map(|(id, it)| (*id, it.label().map(str::to_owned), it.live()));
+            alerts.collect::<Vec<_>>()
+        })
+    };
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        window
+            .app_mut()
+            .app
+            .ask(Command::Begin(mikoshi_state::command::Task::CreateContext));
+        window.frame();
+        window.rest();
+        let why = Refusal::ReadOnly.to_string();
+        let told = refusals(&window);
+        let [(id, said, live)] = &told[..] else {
+            panic!("{told:?}");
+        };
+        assert_eq!(
+            (said.as_deref(), *live),
+            (Some(why.as_str()), Some(Live::Assertive))
+        );
+        seen.push(*id);
+    }
+    assert_ne!(
+        seen[0], seen[1],
+        "told again in the same node, which a tool doesn't tell"
+    );
 }

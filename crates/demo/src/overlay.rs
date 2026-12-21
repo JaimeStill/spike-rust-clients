@@ -220,12 +220,15 @@ fn what_comes_under_a_pointer_that_rests_is_lit<D: Driver<Client>>() {
 fn what_cant_be_done_says_why_until_something_can<D: Driver<Client>>() {
     let mut window = open::<D>((390.0, 720.0), Open::Nothing);
     tab_to(&mut window, &Id::Header(InHeader::Contexts));
-    let alert = Id::Region(Region::Refusal);
-    assert!(place(&window, &alert).is_none());
+    let alert = |window: &D| {
+        let mut places = window.app().places();
+        places.any(|(id, _, _)| matches!(id, Id::Refused(_)))
+    };
+    assert!(!alert(&window));
     // Uploads come later, and no button for them shows here.
     press(&mut window, Key::Char('u'));
     assert!(says(&window, "doesn't have that yet"));
-    assert!(place(&window, &alert).is_some());
+    assert!(alert(&window));
     press(&mut window, Key::Char('n'));
     assert!(
         !says(&window, "doesn't have that yet"),

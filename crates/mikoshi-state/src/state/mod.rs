@@ -243,13 +243,13 @@ impl State {
         self.is_read_only
     }
 
-    /// Why the service can't be reached now, when it can't: the listening has lost it, or the way down to the
-    /// selected context couldn't be read for want of an answer. It holds until the service answers again, which
-    /// the client finds out by itself.
+    /// Why the service can't be reached now, when it can't: the listening has lost it. It holds until the
+    /// listening is back, which it tries by itself, and then what shows is read again. A read that fails while
+    /// the listening holds, such as a 503, is that read's own trouble, and is tried again by itself.
     pub fn unreachable(&self) -> Option<&Error> {
         match &self.live {
             Live::Lost(error) => Some(error),
-            _ => self.path.error().filter(|error| error.is_transient()),
+            _ => None,
         }
     }
 
@@ -417,7 +417,7 @@ impl State {
             Command::ShowPageSize(size) => self.show_page_size(size),
             Command::ToggleContexts => self.toggle_contexts(),
             Command::ToggleNotices => self.toggle_notices(),
-            Command::Dismiss(key) => self.notices.clear(&key),
+            Command::Dismiss(key) => self.dismiss(&key),
             Command::ShowHelp => self.ask(Dialog::Help),
             Command::ShowSettings => self.ask(Dialog::Settings),
             Command::Set(choice) => self.set(choice),

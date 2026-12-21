@@ -27,15 +27,25 @@
 //! the web client's own choice of no toasts (interface proposal 5):
 //!
 //! - **What happened** is an Event of the state's, which [`Feed::settle`] hands on: a change done, an upload
-//!   ended. It is told to an accessibility tool by a polite status that nothing draws, and what of it lasts is a
-//!   notice, counted on the bell and listed under it, where each is followed or dismissed.
-//! - **What holds** is a Query of the state's, asked each frame: the service can't be reached, or this client may
-//!   only read. It stands as a banner at the top of the main pane, at every width, so that a narrow window shows
+//!   ended. It is told to an accessibility tool by a polite status that nothing draws, each in a node of its own,
+//!   and what is told before a page holds it is joined onto it, so two in one frame are both heard. What of it
+//!   lasts is a notice, counted on the bell and listed under it, where each is followed or dismissed.
+//! - **What holds** is a Query of the state's, asked each frame: the listening has lost the service, or this
+//!   client may only read. It stands as a banner at the top of the main pane, at every width, so that a narrow window shows
 //!   it with its drawer closed, until it no longer holds. A service out of reach is an alert, told at once; read
 //!   only is a status, told when a person is free. Each is told when it comes, and its name doesn't change while
 //!   it holds, so it is told once; the detail is its description.
 //! - **Why a control can't be used** is its own refusal, told as its description and drawn disabled; and the last
-//!   refusal of something asked for is an alert at the bottom, until something else is asked for.
+//!   refusal of something asked for is an alert at the bottom, until something else is asked for, a node of its
+//!   own each time, so the same refusal twice is heard twice.
+//!
+//! Known, for later (review of m3-telling):
+//!
+//! - L5: [`Feed::settle`] is composed three times (here, the demo, a test's feed): reports, then the state's news.
+//!   A feed that forgets the news loses every Event silently; the state could hand both out in one call.
+//! - L7: the last thing told stays in the tree, so a tool that attaches later is told it again as it comes.
+//! - A notice's controls are named by its place in the list (`Id::Notice`), so after a dismissal the next takes
+//!   the node of the one before; it holds because each name is read against the state anew (L9).
 //!
 //! # What it lets through of the crates beneath (N6)
 //!

@@ -60,6 +60,9 @@ pub enum Id {
     /// What happened last, told to an accessibility tool and drawn nowhere; each is another, so that the same
     /// told twice is heard twice.
     Said(u64),
+    /// Why the last thing asked for couldn't be done, drawn at the bottom; each refusal is another, for the same
+    /// reason.
+    Refused(u64),
 }
 
 /// A control of a notice.
@@ -98,8 +101,6 @@ pub enum Region {
     Subject,
     /// Why the open dialog's last attempt failed.
     Trouble,
-    /// Why the last thing that was asked for couldn't be done.
-    Refusal,
 }
 
 /// What a person can do here.
@@ -130,9 +131,52 @@ pub struct Screen<F> {
     shown: Option<Shown>,
     body: Body,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for.
-    refusal: Option<String>,
-    /// What happened last that a person is to hear of, and how many were told before it.
-    said: Option<(u64, String)>,
+    refusal: Told,
+    /// What happened last that a person is to hear of.
+    said: Told,
+}
+
+/// The last of something told, and how many were told before it: each is another node, since a tool tells a
+/// live node when it comes or its name changes, and the same told again would change nothing.
+#[derive(Default)]
+struct Told {
+    last: Option<(u64, String)>,
+    /// Whether a page has held the last, which the tree is told from. Until then, more is joined onto it, so
+    /// that two told within one frame are both heard.
+    is_paged: std::cell::Cell<bool>,
+}
+
+impl Told {
+    /// Tells `text` anew.
+    fn tell(&mut self, text: String) {
+        let count = self.last.as_ref().map_or(0, |(count, _)| count + 1);
+        self.last = Some((count, text));
+        self.is_paged.set(false);
+    }
+
+    /// Tells `text` with what no page has held yet.
+    fn add(&mut self, text: &str) {
+        match &mut self.last {
+            Some((_, last)) if !self.is_paged.get() => {
+                last.push(' ');
+                last.push_str(text);
+            }
+            _ => self.tell(text.to_owned()),
+        }
+    }
+
+    /// Ends telling: nothing is said now.
+    fn clear(&mut self) {
+        self.last = None;
+    }
+
+    /// What is told now, by its id, as a page holds it.
+    fn paged(&self) -> Option<(u64, &str)> {
+        self.is_paged.set(true);
+        self.last
+            .as_ref()
+            .map(|(count, text)| (*count, text.as_str()))
+    }
 }
 
 /// What of the open dialog scrolls, as one row.
@@ -189,7 +233,9 @@ fn focus(state: &State, id: &Id) -> Focus {
             }),
             None => Focus::Elsewhere,
         },
-        Id::Region(_) | Id::Link(_) | Id::Grip(_) | Id::Said(_) => Focus::Elsewhere,
+        Id::Region(_) | Id::Link(_) | Id::Grip(_) | Id::Said(_) | Id::Refused(_) => {
+            Focus::Elsewhere
+        }
     }
 }
 
@@ -284,8 +330,8 @@ impl<F: Feed> Screen<F> {
                 list: List::new(BODY, false),
                 height: 0.0,
             },
-            refusal: None,
-            said: None,
+            refusal: Told::default(),
+            said: Told::default(),
         };
         client.settle();
         client
@@ -331,8 +377,10 @@ impl<F: Feed> Screen<F> {
             // A set a person added since shows in the list.
             self.read_sets();
         }
-        let refused = self.feed.run(command).err();
-        self.refusal = refused.map(|refusal| refusal.to_string());
+        match self.feed.run(command) {
+            Ok(()) => self.refusal.clear(),
+            Err(refusal) => self.refusal.tell(refusal.to_string()),
+        }
         self.settle();
     }
 
@@ -349,8 +397,7 @@ impl<F: Feed> Screen<F> {
     fn settle(&mut self) {
         let told = self.feed.settle();
         if !told.is_empty() {
-            let count = self.said.as_ref().map_or(0, |(count, _)| count + 1);
-            self.said = Some((count, told.join(" ")));
+            self.said.add(&told.join(" "));
         }
         self.follow();
     }
@@ -358,12 +405,22 @@ impl<F: Feed> Screen<F> {
     /// What happened last that a person is to hear of, for tests.
     #[cfg(feature = "testing")]
     pub fn said(&self) -> Option<&str> {
-        self.said.as_ref().map(|(_, said)| said.as_str())
+        self.said.last.as_ref().map(|(_, said)| said.as_str())
     }
 
     /// One of the state's controls as the toolkit has it.
     fn control(&self, at: &Focus) -> Option<Control<Command>> {
         let own = self.feed.state().control(at)?;
+        // Each Dismiss says which notice it takes away.
+        let about = match at {
+            Focus::Notices(InNotices::Dismiss(key)) => self
+                .feed
+                .state()
+                .notices()
+                .get(key)
+                .map(|it| it.text.clone()),
+            _ => None,
+        };
         let refused = if is_missing(at) {
             Some(MISSING.to_owned())
         } else {
@@ -375,6 +432,7 @@ impl<F: Feed> Screen<F> {
             refused,
             stop,
             access: is_heading.then_some(Access::Heading),
+            about,
             ..Control::new(own.label, own.role.map(offered))
         })
     }
@@ -416,7 +474,6 @@ impl<F: Feed> Screen<F> {
                 self.feed.state().trouble().unwrap_or_default(),
                 Access::Alert,
             ),
-            Region::Refusal => (self.refusal.clone().unwrap_or_default(), Access::Alert),
             Region::Unreachable => {
                 let why = self.feed.state().unreachable().map(ToString::to_string);
                 return Control {
@@ -592,14 +649,11 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         page.cover(None);
         page.hear(quit, Command::Quit);
         page.write = Some(|id, text| Some(asked(Asked::Write(field_of(id)?, text))));
-        if self.refusal.is_some() {
-            page.add(Id::Region(Region::Refusal), self.region(Region::Refusal));
+        if let Some((count, why)) = self.refusal.paged() {
+            page.add(Id::Refused(count), Control::inert(why, Access::Alert));
         }
-        if let Some((count, said)) = &self.said {
-            page.add(
-                Id::Said(*count),
-                Control::inert(said.clone(), Access::Status),
-            );
+        if let Some((count, said)) = self.said.paged() {
+            page.add(Id::Said(count), Control::inert(said, Access::Status));
         }
         let place = state.place(state.focus());
         page.leave = place.leave.map(offered);
@@ -623,7 +677,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             Command::Mikoshi(offer) => match *offer {
                 // One that can't be done is shown as such, and some keys have nowhere to show it.
                 Ok(command) => self.ask(command),
-                Err(refusal) => self.refusal = Some(refusal.to_string()),
+                Err(refusal) => self.refusal.tell(refusal.to_string()),
             },
             Command::Conversation(command) => {
                 let left = self.transcript.run(command, backend);
@@ -900,7 +954,7 @@ impl<F: Feed> Screen<F> {
             job.width = inner;
             let words = ui.backend.lay(job);
             let sheet = Rect::sized(corner, wide, words.height + 2.0 * edge);
-            self.sheet(ui, Region::Notices, sheet);
+            self.sheet(ui, &Id::Region(Region::Notices), sheet);
             ui.backend.text(corner.moved(edge, edge), &words, None);
             return;
         }
@@ -924,7 +978,7 @@ impl<F: Feed> Screen<F> {
             laid.push((top, words, button));
         }
         let sheet = Rect::sized(corner, wide, height);
-        self.sheet(ui, Region::Notices, sheet);
+        self.sheet(ui, &Id::Region(Region::Notices), sheet);
         let left = corner.x + edge;
         for (at, (top, words, button)) in laid.into_iter().enumerate() {
             if at > 0 {
@@ -947,7 +1001,11 @@ impl<F: Feed> Screen<F> {
 
     /// Says at the bottom, over everything, why the last thing couldn't be done.
     fn refusal(&self, ui: &mut Ui<'_, Id>, window: Rect) {
-        let Some(why) = ui.control(&Id::Region(Region::Refusal)) else {
+        let Some((count, _)) = &self.refusal.last else {
+            return;
+        };
+        let id = Id::Refused(*count);
+        let Some(why) = ui.control(&id) else {
             return;
         };
         let theme = self.theme;
@@ -958,13 +1016,13 @@ impl<F: Feed> Screen<F> {
         let (wide, high) = (words.width + 2.0 * edge, words.height + 2.0 * edge);
         let corner = Point::new(window.center().x - wide / 2.0, window.bottom - high - 12.0);
         let sheet = Rect::sized(corner, wide, high);
-        self.sheet(ui, Region::Refusal, sheet);
+        self.sheet(ui, &id, sheet);
         ui.backend.text(corner.moved(edge, edge), &words, None);
     }
 
     /// The ground of something that lies over the rest. A press on it is a press on nothing.
-    fn sheet(&self, ui: &mut Ui<'_, Id>, region: Region, rect: Rect) {
-        ui.place(&Id::Region(region), rect);
+    fn sheet(&self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
+        ui.place(id, rect);
         let theme = &self.theme;
         ui.backend.fill(rect, theme.radius.m, theme.bg.raised);
         ui.backend
@@ -1025,7 +1083,7 @@ impl<F: Feed> Screen<F> {
         let corner = Point::new(corner.x.round(), corner.y.round());
         let sheet = Rect::sized(corner, width, around + shown);
         ui.backend.fill(window, 0.0, theme.bg.scrim);
-        self.sheet(ui, Region::Dialog, sheet);
+        self.sheet(ui, &Id::Region(Region::Dialog), sheet);
         let inside = sheet.inset(edge, edge);
 
         let title = Rect {

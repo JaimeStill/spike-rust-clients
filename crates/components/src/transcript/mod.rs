@@ -416,6 +416,9 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 let speaker = messages[message].speaker;
                 if speaker == Speaker::Refusal {
                     node.set_role(Access::Alert);
+                    if let Some(live) = native_toolkit::politeness(Access::Alert) {
+                        node.set_live(live);
+                    }
                 }
                 (node, inset(theme, speaker))
             });
