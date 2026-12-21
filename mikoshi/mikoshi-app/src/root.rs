@@ -36,7 +36,7 @@ use native_catalog::Themes;
 
 /// The client's own screen, over the state's app on the service.
 type Screen = mikoshi_screens::Screen<App>;
-use native_catalog::{Feed, Fonts};
+use native_catalog::Resolving;
 use native_egui::Waker;
 use native_sdk::client::{Access, Client};
 use native_sdk::folders::Folders;
@@ -427,7 +427,7 @@ fn open(
 ) -> Result<(), String> {
     let app = lent.take();
     let themes = themes.take();
-    let fonts = feed(&themes, fonts);
+    let fonts = Resolving::start("mikoshi", fonts.to_vec(), themes.stacks());
     if front.stop.is_asked() {
         // Asked to stop while starting: the app goes back to its keeper, which writes what it holds.
         state.put(app);
@@ -450,17 +450,6 @@ fn open(
     front.is_open.store(false, Ordering::Release);
     drop(shell.map_err(|it| it.to_string())?);
     Ok(())
-}
-
-/// The faces for every family stack the sets state, each resolved along its stack as the desktop and the system's
-/// fonts allow, and stated on the standard error, once.
-pub fn feed(themes: &Themes, folders: &[PathBuf]) -> Feed {
-    let mut fonts = Fonts::read(folders, native_catalog::desktop());
-    let feed = fonts.feed(themes.stacks());
-    for stack in &feed.stacks {
-        eprintln!("mikoshi: fonts: {stack}");
-    }
-    feed
 }
 
 /// The window as a later launch reaches it: its waker, once it has opened, and whether it is open now.

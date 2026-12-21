@@ -135,19 +135,15 @@ fn window(is_still: bool, themes: &Themes) -> native_egui::Options<'static> {
     }
 }
 
-/// The faces for every family stack the sets state, each resolved along its stack, and stated on the standard error.
-fn fonts(themes: &Themes) -> native_catalog::Feed {
+/// The faces for every family stack the sets state, each resolved along its stack on a thread of its own, and
+/// stated on the standard error.
+fn fonts(themes: &Themes) -> native_catalog::Resolving {
     let mut folders: Vec<_> = native_sdk::folders::system_data("mikoshi")
         .into_iter()
         .map(|it| it.join("fonts"))
         .collect();
     folders.extend(native_sdk::folders::Folders::of("mikoshi").map(|it| it.data.join("fonts")));
-    let mut fonts = native_catalog::Fonts::read(&folders, native_catalog::desktop());
-    let feed = fonts.feed(themes.stacks());
-    for stack in &feed.stacks {
-        eprintln!("native-demo: fonts: {stack}");
-    }
-    feed
+    native_catalog::Resolving::start("native-demo", folders, themes.stacks())
 }
 
 fn show(themes: Themes) -> Result<(), String> {

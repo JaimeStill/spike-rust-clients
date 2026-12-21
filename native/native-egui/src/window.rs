@@ -6,7 +6,7 @@
 use crate::Program;
 use eframe::egui::{Context, Id, ViewportBuilder};
 use eframe::{CreationContext, EframeWinitApplication, NativeOptions, UserEvent};
-use native_catalog::Feed;
+use native_catalog::Resolving;
 use native_toolkit::App;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 use std::cell::{Cell, OnceCell, RefCell};
@@ -18,7 +18,7 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::WindowId;
 
 /// How a window starts.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Options<'a> {
     /// Its title.
     pub title: &'a str,
@@ -26,8 +26,9 @@ pub struct Options<'a> {
     pub size: (f32, f32),
     /// Whether the caret stays lit, so that a picture of the window comes to rest.
     pub is_still: bool,
-    /// The faces text is drawn in, each stack of the token sets resolved by the catalog.
-    pub fonts: Feed,
+    /// The faces text is drawn in, each stack of the token sets resolved by the catalog, taken when the first frame
+    /// is made: resolving goes on while the window and its graphics start.
+    pub fonts: Resolving,
 }
 
 /// Reaches an open window from any thread: to have it draw again, or to bring it to the front.
@@ -112,7 +113,7 @@ pub fn open<A: App + 'static>(
             noted.set(raw_handles(creation));
             let waker = Waker(creation.egui_ctx.clone(), pending);
             let app = build(&adapter(creation), waker);
-            let program = Program::new(&creation.egui_ctx, app, is_still, &fonts);
+            let program = Program::new(&creation.egui_ctx, app, is_still, &fonts.feed());
             Ok(Box::new(Handing {
                 program: Some(program),
                 to: left,

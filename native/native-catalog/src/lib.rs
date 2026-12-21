@@ -40,9 +40,11 @@
 mod catalog;
 mod desktop;
 mod fonts;
+mod resolving;
 mod themes;
 
 pub use catalog::{Catalog, Listed, MAX_FILES, Source, Warnings};
+pub use resolving::Resolving;
 pub use themes::{Event, Themes, Wanted};
 
 pub use desktop::{MONOSPACE_VARIABLE, PORTAL_TIME, desktop, family};
