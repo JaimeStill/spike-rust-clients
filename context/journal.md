@@ -11,8 +11,11 @@ Newest first. Failures and dead ends stay in.
   again. The trace of a failing run (`.agent/scratch/race-evidence-n7.log`, uncommitted): `put 0 Arrived` ended, upload
   1's answer was taken first, `put 0 Arrived` began a second time, then `remove 0` ran and ended, then the second put
   ended: the note was back. At the next start that person would have seen "Going on with a.txt." for a file that was
-  already in its context. A settings write could be written twice the same way, an older over a newer, and a command
-  sent twice if its request left before the cancel.
+  already in its context. The review measured the rest on the unfixed code (`.agent/review/race.md`): **a command the
+  runner must never repeat was sent twice**, a non-repeatable create going out as two POSTs in 12 of 300 rounds under
+  load, against N7; a settings write began twice in 88 of 100 rounds alone; and the two writes were unordered, so with
+  a planted 30 ms delay the disk ended on the older choice in 30 of 30 rounds (never seen unforced). After the mend,
+  none of the three in 300 rounds each. The worst fault the experiment has found in what sends a person's work.
   - Reproduced: 22 busy loops beside `cargo nextest run -p mikoshi-state` in a loop, failing once in 7 runs. The test
     alone failed 0 of 150 under the same load, and 0 of 60 with each note write slowed by up to 40 ms: it needs two
     answers to end between two frames. Running copies of the test at once is no way to load it: they share
@@ -21,7 +24,9 @@ Newest first. Failures and dead ends stay in.
   - Test: `mikoshi-state::app answers_that_end_together_start_no_work_again`. It counts the wakes, one for each piece
     of work however it ends, against the work the state asked for, with all of it ended before a frame takes any.
     Before the mend it failed (8 wakes for 6 pieces of work). It can pass falsely only if the runtime drops a
-    cancelled future later than a whole round of reads takes.
+    cancelled future later than a whole round of reads takes; the review found none in 799 runs on the unfixed code.
+  - Reviewed and accepted. Later: a query of `Jobs::tickets` makes the test an equality, and with it one committed case
+    pins a write sent once at the runner.
 
 - **The first concept under Jaime's iterative process: settings drive the theme.** Measures, for the report Jaime asked
   for after a few: about 3.5 hours from brief to merge; the builder about 470k tokens over four rounds, the reviewer

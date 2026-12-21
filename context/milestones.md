@@ -212,6 +212,8 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
 - ~~**An upload test fails once under a full check's load**~~ Mended on `m3-uploads-race`: the app started work again
   whose answer had come but wasn't yet taken in ([journal](journal.md)).
 - `look` refuses to overwrite a finished run's captures without a flag.
+- **After the restarted-work fault** (`.agent/review/race.md`): a query of `Jobs::tickets`, so the test counts starts
+  exactly, and a committed case of a write in the same frame's answers, sent once.
 - A contract rule: a click on a control that then goes away doesn't move a list. `keep_focus` now scrolls only after a
   key; nothing but `touch.rs` guards it.
 - **A control may declare that it settles** (Jaime, 2026-12-20): for a time after it appears or changes what it
