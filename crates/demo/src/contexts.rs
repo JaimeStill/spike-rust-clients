@@ -253,4 +253,3 @@ fn number(id: ContextId) -> u64 {
     let last = id.rsplit('-').next().unwrap_or_default();
     last.parse().unwrap_or(0)
 }
-

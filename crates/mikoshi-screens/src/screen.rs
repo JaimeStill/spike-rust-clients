@@ -22,9 +22,7 @@ use native_components::{
 use native_markdown::{self as markdown, Scroll};
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Press, Role, Shortcut};
-use native_toolkit::{
-    Backend, Control, Input, Job, List, Page, Point, Rect, Stop, Style, Ui,
-};
+use native_toolkit::{Backend, Control, Input, Job, List, Page, Point, Rect, Stop, Style, Ui};
 
 /// How wide a window is at least that has room for the contexts beside the conversation.
 const WIDE: f32 = 768.0;
@@ -487,7 +485,8 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
                 if around == Region::Dialog {
                     page.scrolls(BODY);
                 }
-                if around == Region::View && !self.has_conversation() && !self.standing().is_empty() {
+                if around == Region::View && !self.has_conversation() && !self.standing().is_empty()
+                {
                     page.add(Id::Region(Region::Standing), self.region(Region::Standing));
                 }
             }

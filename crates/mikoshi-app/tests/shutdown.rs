@@ -10,12 +10,12 @@ use mikoshi_app::lifecycle::{Ended, Failure, Late, Lifecycle, Part, Start, Subsy
 use mikoshi_app::reactors::orders;
 use mikoshi_app::root::{Keeper, Opened, Shell, Threads};
 use mikoshi_fixture::server::Service as Server;
+use mikoshi_screens::Screen;
 use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
 use mikoshi_state::disk::Disk;
 use mikoshi_state::settings::{Scheme, SetName, Setting};
 use native_components::Themes;
-use mikoshi_screens::Screen;
 use native_sdk::client::Client;
 use native_sdk::folders::Folders;
 
@@ -96,11 +96,7 @@ fn run(
         assert_eq!(app.run(Command::Set(Setting::Scheme(Scheme::Dark))), Ok(()));
         let themes = Themes::read(Vec::new()).unwrap_or_else(|it| panic!("the shipped sets: {it}"));
         let (_, inbox) = orders(wake);
-        let shell = Shell::new(
-            Screen::new(app, themes, false),
-            inbox,
-            state.clone(),
-        );
+        let shell = Shell::new(Screen::new(app, themes, false), inbox, state.clone());
         match ends {
             Ends::Closes => Ok(()),
             Ends::Fails => Err("the event loop failed".to_owned()),

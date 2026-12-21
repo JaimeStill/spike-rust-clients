@@ -3,7 +3,10 @@
 //! egui's own widgets aren't used, but for the field. What a key means, where the focus is, and what an
 //! accessibility tool reads are the toolkit's, so this takes them from egui before it acts on them.
 
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
 mod activation;
 mod bridge;
 mod fonts;

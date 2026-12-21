@@ -253,7 +253,11 @@ fn a_session_that_takes_no_message_shows<D: Driver<Client>>() {
             let window = shown::<D>(client);
             // The context view says what it is by what it shows, and no demonstration's words.
             assert!(!says(&window, "shows only sessions"));
-            let main = window.app().page().find(&Id::Region(Region::View)).map(|it| it.name);
+            let main = window
+                .app()
+                .page()
+                .find(&Id::Region(Region::View))
+                .map(|it| it.name);
             assert_eq!(main.as_deref(), Some("Context"));
             assert!(place(&window, &Id::View(InView::Message)).is_none());
         }
@@ -279,7 +283,15 @@ fn an_answer_that_grows_keeps_what_is_selected<D: Driver<Client>>() {
     window.drag(from, from.moved(200.0, 60.0));
     window.rest();
     let before = window.app().app.transcript().selected();
-    let messages = |window: &D| window.app().app.transcript().conversation().messages().len();
+    let messages = |window: &D| {
+        window
+            .app()
+            .app
+            .transcript()
+            .conversation()
+            .messages()
+            .len()
+    };
     let count = messages(&window);
     assert!(before.is_some());
     for _ in 0..4 {

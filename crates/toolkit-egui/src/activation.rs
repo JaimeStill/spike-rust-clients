@@ -31,7 +31,10 @@ pub fn activate(frame: &Frame, token: &str) -> Result<bool, Why> {
     };
     // SAFETY: the pointer is winit's live `wl_display`, which outlives this frame, and a backend made from a foreign
     // display never closes it.
-    #[expect(unsafe_code, reason = "the platform shell's one way onto winit's Wayland connection")]
+    #[expect(
+        unsafe_code,
+        reason = "the platform shell's one way onto winit's Wayland connection"
+    )]
     let backend = unsafe { Backend::from_foreign_display(display.display.as_ptr().cast()) };
     let connection = Connection::from_backend(backend);
     let (globals, queue) =
@@ -40,8 +43,12 @@ pub fn activate(frame: &Frame, token: &str) -> Result<bool, Why> {
         .bind(&queue.handle(), 1..=1, ())
         .map_err(|it| format!("the compositor has no xdg-activation ({it})"))?;
     // SAFETY: the pointer is the window's live `wl_surface`, on the same connection, and lent for this frame.
-    #[expect(unsafe_code, reason = "the platform shell's one way onto winit's Wayland surface")]
-    let surface = unsafe { ObjectId::from_ptr(WlSurface::interface(), window.surface.as_ptr().cast()) };
+    #[expect(
+        unsafe_code,
+        reason = "the platform shell's one way onto winit's Wayland surface"
+    )]
+    let surface =
+        unsafe { ObjectId::from_ptr(WlSurface::interface(), window.surface.as_ptr().cast()) };
     let surface = surface.map_err(|it| it.to_string())?;
     let surface = WlSurface::from_id(&connection, surface).map_err(|it| it.to_string())?;
     activation.activate(token.to_owned(), &surface);

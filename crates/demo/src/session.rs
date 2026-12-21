@@ -82,4 +82,3 @@ pub fn refused(status: u16, detail: &str) -> Error {
         Err(error) => ServiceError::Network(error.to_string()),
     })
 }
-

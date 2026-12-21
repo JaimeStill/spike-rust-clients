@@ -58,7 +58,9 @@ impl Waker {
         if !has_token {
             let attention = eframe::egui::UserAttentionType::Informational;
             self.0
-                .send_viewport_cmd(eframe::egui::ViewportCommand::RequestUserAttention(attention));
+                .send_viewport_cmd(eframe::egui::ViewportCommand::RequestUserAttention(
+                    attention,
+                ));
         }
         self.0.request_repaint();
     }
@@ -142,20 +144,28 @@ impl<A: App> Drop for Handing<A> {
 }
 
 /// Activates the window with `token` where the system has xdg-activation, and asks for attention where that fails.
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
 fn activate(context: &Context, frame: &eframe::Frame, token: &str) {
     match crate::activation::activate(frame, token) {
         Ok(_) => {}
         Err(why) => {
             eprintln!("can't bring the window to the front: {why}");
             let attention = eframe::egui::UserAttentionType::Informational;
-            context.send_viewport_cmd(eframe::egui::ViewportCommand::RequestUserAttention(attention));
+            context.send_viewport_cmd(eframe::egui::ViewportCommand::RequestUserAttention(
+                attention,
+            ));
         }
     }
 }
 
 /// Elsewhere the focus asked for is the system's own way.
-#[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))))]
+#[cfg(not(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+)))]
 fn activate(_context: &Context, _frame: &eframe::Frame, _token: &str) {}
 
 fn adapter(creation: &CreationContext<'_>) -> String {
