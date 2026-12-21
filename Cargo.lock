@@ -2127,9 +2127,9 @@ version = "0.1.0"
 dependencies = [
  "mikoshi-domain",
  "mikoshi-fixture",
+ "mikoshi-screens",
  "mikoshi-state",
  "native-components",
- "native-demo",
  "native-egui",
  "native-sdk",
  "native-toolkit",
@@ -2154,6 +2154,17 @@ version = "0.1.0"
 dependencies = [
  "native-sdk",
  "serde_json",
+]
+
+[[package]]
+name = "mikoshi-screens"
+version = "0.1.0"
+dependencies = [
+ "mikoshi-domain",
+ "mikoshi-state",
+ "native-components",
+ "native-markdown",
+ "native-toolkit",
 ]
 
 [[package]]
@@ -2271,6 +2282,7 @@ version = "0.1.0"
 dependencies = [
  "mikoshi-domain",
  "mikoshi-fixture",
+ "mikoshi-screens",
  "mikoshi-state",
  "native-components",
  "native-egui",

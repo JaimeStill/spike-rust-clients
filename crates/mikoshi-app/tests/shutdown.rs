@@ -15,7 +15,7 @@ use mikoshi_state::command::Command;
 use mikoshi_state::disk::Disk;
 use mikoshi_state::settings::{Scheme, SetName, Setting};
 use native_components::Themes;
-use native_demo::client::Client as Screen;
+use mikoshi_screens::Screen;
 use native_sdk::client::Client;
 use native_sdk::folders::Folders;
 
@@ -97,7 +97,7 @@ fn run(
         let themes = Themes::read(Vec::new()).unwrap_or_else(|it| panic!("the shipped sets: {it}"));
         let (_, inbox) = orders(wake);
         let shell = Shell::new(
-            Screen::live(app, themes, false, "test"),
+            Screen::new(app, themes, false),
             inbox,
             state.clone(),
         );

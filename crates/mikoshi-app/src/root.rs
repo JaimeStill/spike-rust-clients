@@ -32,7 +32,10 @@ use mikoshi_state::disk::{Disk, Left};
 use mikoshi_state::state::Start as Opening;
 use native_components::Themes;
 use native_components::tokens::Source;
-use native_demo::client::{Client as Screen, Command as ScreenCommand};
+use mikoshi_screens::screen::Command as ScreenCommand;
+
+/// The client's own screen, over the state's app on the service.
+type Screen = mikoshi_screens::Screen<App>;
 use native_egui::Waker;
 use native_sdk::client::{Access, Client};
 use native_sdk::folders::Folders;
@@ -412,11 +415,11 @@ fn open(
     };
     let (kept, is_open) = (Arc::clone(&front.waker), Arc::clone(&front.is_open));
     let (home, stop) = (state.clone(), front.stop.clone());
-    let shell = native_egui::open(window, move |adapter, waker| {
+    let shell = native_egui::open(window, move |_adapter, waker| {
         _ = kept.set(waker.clone());
         stop.opened(waker);
         is_open.store(true, Ordering::Release);
-        Shell::new(Screen::live(app, themes, dark, adapter), inbox, home)
+        Shell::new(Screen::new(app, themes, dark), inbox, home)
     });
     front.is_open.store(false, Ordering::Release);
     drop(shell.map_err(|it| it.to_string())?);
@@ -459,7 +462,7 @@ impl Shell {
 
 impl Drop for Shell {
     fn drop(&mut self) {
-        if let Some(app) = self.screen.take().and_then(Screen::into_app) {
+        if let Some(app) = self.screen.take().map(Screen::into_feed) {
             self.home.put(app);
         }
     }

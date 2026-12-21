@@ -1,0 +1,19 @@
+# See STANDARDS.md
+[package]
+name = "mikoshi-screens"
+version = "0.1.0"
+description = "The Mikoshi client's own screens, on the toolkit's contract and the components, over any feed of its state"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mikoshi-domain.workspace = true
+mikoshi-state.workspace = true
+native-components.workspace = true
+native-markdown.workspace = true
+native-toolkit.workspace = true
+
+[lints]
+workspace = true

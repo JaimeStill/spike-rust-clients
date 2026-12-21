@@ -212,7 +212,7 @@ fn what_comes_under_a_pointer_that_rests_is_lit<D: Driver<Client>>() {
     window.key(Key::Enter, Modifiers::NONE, true);
     window.frame();
     window.rest();
-    let lit = window.app().app.theme.bg.hover;
+    let lit = window.app().app.theme().bg.hover;
     assert_eq!(fills(&window).last(), Some(&lit), "the pointer is on it");
 }
 
@@ -274,8 +274,8 @@ fn an_answer_that_grows_keeps_what_is_selected<D: Driver<Client>>() {
     let from = Point::new(at.left + 60.0, at.center().y);
     window.drag(from, from.moved(200.0, 60.0));
     window.rest();
-    let before = window.app().app.transcript.selected();
-    let messages = |window: &D| window.app().app.transcript.conversation().messages().len();
+    let before = window.app().app.transcript().selected();
+    let messages = |window: &D| window.app().app.transcript().conversation().messages().len();
     let count = messages(&window);
     assert!(before.is_some());
     for _ in 0..4 {
@@ -283,7 +283,7 @@ fn an_answer_that_grows_keeps_what_is_selected<D: Driver<Client>>() {
         window.frame();
     }
     window.rest();
-    assert_eq!(window.app().app.transcript.selected(), before);
+    assert_eq!(window.app().app.transcript().selected(), before);
     assert_eq!(
         messages(&window),
         count + 2,

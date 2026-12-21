@@ -32,8 +32,6 @@
 //!   the app) isn't answered yet: M4's.
 //! - **Failures a person never sees:** shutdown failures are dropped when the window also failed or a start was
 //!   refused, and every failure goes to standard error, which a desktop launch doesn't show (review L3).
-//! - **The screen comes from `native-demo`:** an app crate on another, with `Feed` choosing between made-up and live
-//!   answers in each method; dated to go when the demo is replaced, and not to be copied (review L8).
 //! - **The claim is tested on Linux alone:** the lock is the standard library's on every system, and the handover
 //!   needs local sockets, so elsewhere a second launch waits for the lock and then says Mikoshi is running (C10).
 //! - **Layers start one subsystem at a time,** in the order the needs give; starting a layer's subsystems at once,
