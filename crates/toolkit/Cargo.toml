@@ -10,10 +10,11 @@ publish.workspace = true
 
 [features]
 # The tests that every component runs, for use in tests alone.
-contract = []
+contract = ["dep:accesskit_consumer"]
 
 [dependencies]
 accesskit.workspace = true
+accesskit_consumer = { workspace = true, optional = true }
 native-router.workspace = true
 
 [lints]

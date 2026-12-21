@@ -275,6 +275,14 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
 - Runs that time nothing don't wait behind the build lock.
 - Space toggles a check box once its save has finished, by hand in a window.
 - `scripts/` gets a task that makes a copy for breaking code, with the build cache cloned, for every reviewer.
+- **For M5's review: a tree row's level and open state don't reach Orca** (found on `m3-tree`, 2026-12-21). AccessKit's
+  AT-SPI adapter (`accesskit_atspi_common` 0.21.2, under `accesskit_unix` 0.24.2) maps neither `Node::is_expanded` to
+  `STATE_EXPANDABLE`/`EXPANDED` nor `Node::level` to a `level` attribute; UI Automation and macOS read both. Upstream:
+  AccessKit issue 824 (open), pull request 665 (adds Expandable). Today Orca hears each row's name, selected, and its
+  place and set size (`posinset`/`setsize`, from the nested groups), and not its level or whether it is open
+  (`.agent/shots/app/tree1/1280-dark.tree.txt`). The nodes carry both, so the fix is the adapter's. Weigh a `[patch]` of
+  `accesskit_atspi_common` (about fifteen lines) against contributing to 665; the lead chose neither on `m3-tree`, since
+  accessibility is scored and a fork is paid at every upgrade.
 
 **Keeping state current without reading too much** (Jaime, 2026-12-20). `mikoshi-state/src/state/fresh.rs` decides it for
 the whole client: an event is a hint, what it concerns is read again if it shows, and bursts become one read. The slice

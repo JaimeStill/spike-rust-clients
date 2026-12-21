@@ -669,6 +669,15 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 Told::List(list, many) => {
                     if lists.contains(list) {
                         around.push(content_id(list));
+                        // The rows at a tree's top are a set too, whose size a tool reads from the tree.
+                        let top =
+                            (many.nests() && many.count() > 0).then(|| many.control(0).branch);
+                        if let Some((_, node, ..)) = open.last_mut()
+                            && node.role() == Access::Tree
+                            && let Some(Some(first)) = top
+                        {
+                            node.set_size_of_set(first.siblings);
+                        }
                     } else if self
                         .focus
                         .as_ref()

@@ -23,6 +23,8 @@ native-router = { path = "crates/router" }
 native-toolkit = { path = "crates/toolkit" }
 native-tokens = { path = "crates/tokens" }
 accesskit = "0.25.2"
+# How AccessKit's own adapters read a tree, for tests that hear what a screen reader hears. The adapters bring it.
+accesskit_consumer = "0.39.3"
 mikoshi-screens = { path = "crates/mikoshi-screens" }
 mikoshi-state = { path = "crates/mikoshi-state" }
 pulldown-cmark = { version = "0.13.6", default-features = false }

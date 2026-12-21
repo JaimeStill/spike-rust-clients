@@ -6,7 +6,7 @@
 use crate::list::Row;
 use crate::{List, Many, Rect, Ui, node_id};
 use accesskit::{Affine, Node, NodeId, Rect as Bounds, Role};
-use std::hash::Hash;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -56,6 +56,8 @@ pub(crate) struct Teller {
     draw: u64,
     /// The first row that has come or gone since.
     pub changed: Option<usize>,
+    /// What a tree's rows were when they were last told, as a hash of their versions and places.
+    tree: Option<u64>,
 }
 
 /// How many nodes stand in one, and where it starts and ends.
@@ -255,6 +257,10 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
 impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
     /// Tells of a list whose every row is a control.
     pub(crate) fn tell_controls<C>(&mut self, ui: &mut Ui<'_, K>, many: &dyn Many<K, C>) {
+        if many.nests() {
+            self.tell_tree(ui, many);
+            return;
+        }
         let groups = Groups {
             starts: &[0],
             node: &|_| Node::new(Role::GenericContainer),
@@ -267,6 +273,113 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
             let node = index.map(|index| many.control(index).node());
             (node.unwrap_or_default(), 0.0)
         });
+    }
+}
+
+/// A row whose children are being told, and the group they are told in.
+struct Parent {
+    id: NodeId,
+    node: Node,
+    top: f64,
+    children: Vec<NodeId>,
+    /// How many there are in the set, as the first of them says.
+    size: Option<usize>,
+}
+
+impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
+    /// Tells of the rows of a tree by WAI-ARIA's tree view: each row's children in a group inside it, which says how
+    /// many they are, since AccessKit's adapters read the size of a set from its container and not from its
+    /// members. The whole tree is told again whenever a row or a place changes, so that no row is ever told
+    /// without the group it is in: the rows of a tree are those of its open branches, which a person opened.
+    fn tell_tree<C>(&mut self, ui: &mut Ui<'_, K>, many: &dyn Many<K, C>) {
+        let (frame, listener) = ui.listener();
+        let Some(is_new) = listener else {
+            return;
+        };
+        let is_known = !is_new && self.teller.last.is_some_and(|last| last + 1 == frame);
+        self.teller.last = Some(frame);
+        let width = self.width().unwrap_or(0.0);
+        let left = self.view.left;
+        let origin = f64::from(self.on_screen(0.0));
+        let mut hasher = DefaultHasher::new();
+        (
+            many.version(),
+            width.to_bits(),
+            left.to_bits(),
+            origin.to_bits(),
+        )
+            .hash(&mut hasher);
+        for row in &self.rows {
+            (row.top.to_bits(), row.height.to_bits()).hash(&mut hasher);
+        }
+        let now = hasher.finish();
+        if is_known && self.teller.tree == Some(now) {
+            ui.tell(self.name, Vec::new());
+            return;
+        }
+        self.teller.tree = Some(now);
+        let mut nodes = Vec::new();
+        let mut top = Vec::new();
+        let mut open: Vec<Parent> = Vec::new();
+        let name = self.name;
+        let finish = |parent: Parent, nodes: &mut Vec<(NodeId, Node)>| {
+            let Parent {
+                id,
+                mut node,
+                top,
+                children,
+                size,
+            } = parent;
+            if !children.is_empty() {
+                let group = node_id(&(name, "children", id.0));
+                let mut inside = Node::new(Role::Group);
+                // The group stands where the list does, so that its rows are placed as all the others are.
+                inside.set_transform(Affine::translate((0.0, -top)));
+                inside.set_children(children);
+                if let Some(size) = size {
+                    inside.set_size_of_set(size);
+                }
+                node.push_child(group);
+                nodes.push((group, inside));
+            }
+            nodes.push((id, node));
+        };
+        for (index, row) in self.rows.iter().enumerate() {
+            let control = many.control(index);
+            let branch = control.branch.unwrap_or_default();
+            while open.len() >= branch.level.max(1) {
+                if let Some(parent) = open.pop() {
+                    finish(parent, &mut nodes);
+                }
+            }
+            let id = node_id(&row.key);
+            match open.last_mut() {
+                Some(parent) => {
+                    parent.children.push(id);
+                    parent.size = parent.size.or(Some(branch.siblings));
+                }
+                None => top.push(id),
+            }
+            let mut node = control.node();
+            node.set_transform(Affine::translate((0.0, row.top)));
+            let size = (f64::from(width), f64::from(row.height));
+            node.set_bounds(Bounds::from_origin_size((0.0, 0.0), size));
+            open.push(Parent {
+                id,
+                node,
+                top: row.top,
+                children: Vec::new(),
+                size: None,
+            });
+        }
+        while let Some(parent) = open.pop() {
+            finish(parent, &mut nodes);
+        }
+        let mut content = Node::new(Role::GenericContainer);
+        content.set_transform(Affine::translate((f64::from(left), origin)));
+        content.set_children(top);
+        nodes.push((content_id(self.name), content));
+        ui.tell(self.name, nodes);
     }
 }
 

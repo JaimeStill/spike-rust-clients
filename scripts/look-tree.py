@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prints the accessibility tree of every program on this session's bus: role, name, and states.
+"""Prints the accessibility tree of every program on this session's bus: role, name, states, the place attributes, and the description.
 
 A program that exposes none is reported as "no accessibility tree", which is not an error.
 """
@@ -18,6 +18,13 @@ PATIENCE = 5.0
 def describe(node: Atspi.Accessible) -> str:
     states = sorted(s.value_nick for s in node.get_state_set().get_states())
     text = f'{node.get_role_name()} "{node.get_name() or ""}" [{" ".join(states)}]'
+    # The attributes a reader says a place by, as AT-SPI gives them: posinset, setsize, level.
+    attributes = node.get_attributes() or {}
+    said = [f"{key}={attributes[key]}" for key in ("level", "posinset", "setsize") if key in attributes]
+    if said:
+        text += " " + " ".join(said)
+    if node.get_description():
+        text += f" description={node.get_description()!r}"
     if node.is_text():
         content = Atspi.Text.get_text(node, 0, Atspi.Text.get_character_count(node))
         if content and content != node.get_name():

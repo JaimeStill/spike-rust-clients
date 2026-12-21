@@ -5,9 +5,11 @@
 
 mod covered;
 mod form;
+mod reader;
 mod screen;
 
 pub use form::{Act, Form, keep_backend};
+pub use reader::Reading;
 pub use screen::{Ink, Letters, Out};
 
 use crate::control::Told;
