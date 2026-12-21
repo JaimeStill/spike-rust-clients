@@ -64,7 +64,17 @@ fn android_main(app: AndroidApp) {
             app,
             Box::new(move |ctx| {
                 let reading = transcript::Reading::new(ctx, dark);
-                Box::new(native_egui::Program::new(ctx, reading, false))
+                // The shipped default's stacks, resolved among the system's faces.
+                let tokens = native_components::tokens::Sets::shipped();
+                let choice = native_components::tokens::Choice::default();
+                let light = native_components::tokens::Scheme::Light;
+                let letters = tokens.map(|sets| sets.resolve(&choice, light).letters);
+                let stacks = letters
+                    .map(|it| vec![it.ui, it.body, it.code])
+                    .unwrap_or_default();
+                let desktop = native_catalog::Desktop::default();
+                let fonts = native_catalog::Fonts::read(&[], desktop).feed(stacks);
+                Box::new(native_egui::Program::new(ctx, reading, false, &fonts))
             }),
         )
     } else if with_shell {

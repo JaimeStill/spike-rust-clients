@@ -75,6 +75,7 @@ impl Families {
     }
 
     /// The family of the face egui draws a family's letters in, and that face's weight.
+    #[cfg(feature = "testing")]
     pub(crate) fn face(&self, family: &FontFamily) -> Option<&(String, u16)> {
         match family {
             FontFamily::Name(name) => self.faces.get(name.as_ref()),

@@ -152,7 +152,22 @@ pub fn run() -> eframe::Result {
                 is_new: true,
                 context: ctx.clone(),
             };
-            Ok(Box::new(native_egui::Program::new(ctx, screen, false)))
+            // The shipped default's stacks, resolved among the system's faces.
+            let letters = native_components::tokens::Sets::shipped().map(|sets| {
+                sets.resolve(
+                    &native_components::tokens::Choice::default(),
+                    native_components::tokens::Scheme::Light,
+                )
+                .letters
+            });
+            let stacks = letters
+                .map(|it| vec![it.ui, it.body, it.code])
+                .unwrap_or_default();
+            let fonts =
+                native_catalog::Fonts::read(&[], native_catalog::Desktop::default()).feed(stacks);
+            Ok(Box::new(native_egui::Program::new(
+                ctx, screen, false, &fonts,
+            )))
         }),
     )
 }
