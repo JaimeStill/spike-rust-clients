@@ -5,10 +5,11 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** step 3 of the foundation corrections ([0008](../docs/decisions/0008-foundation-corrections.md)),
-drawing: font family, weight, and vector paths through the drawing contract. Steps 4 (state) and 5 (platform) follow.
-No new screen is built until step 4 is done. Then settings at parity and the web client's chrome, each brief naming
-the web component it matches ([0007](../docs/decisions/0007-parity-first.md)).
+**Next action:** step 4 of the foundation corrections ([0008](../docs/decisions/0008-foundation-corrections.md)),
+state: the app's state as one store of closed modules, settings first, each with its own commands, requests and an
+outbox (`fn events(&mut self) -> Vec<Event>`); parity tests onto the real screens; the demo's own window retired. Step 5
+(platform) follows. No new screen is built until step 4 is done. Then settings at parity and the web client's chrome,
+each brief naming the web component it matches ([0007](../docs/decisions/0007-parity-first.md)).
 
 **Blockers:** none.
 

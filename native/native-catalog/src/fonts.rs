@@ -37,6 +37,10 @@ pub const MAX_FACE_BYTES: usize = 32 << 20;
 /// passed over, and that is said.
 pub const MAX_FOLDER_FILES: usize = 256;
 
+/// The most bytes of font files read from one folder, all its files together, so that a folder of large faces can't
+/// fill memory: the files after it are passed over, and said so.
+pub const MAX_FOLDER_BYTES: usize = 128 << 20;
+
 /// The most entries looked at in a walk of font folders: a person's or the app's own folder, read whole, or the
 /// system's, looked through for a family's files by their names. Once reached, the walk stops, and that is said.
 pub const MAX_LOOKED_AT: usize = 20_000;
@@ -308,7 +312,8 @@ fn along(
 /// can't stall the reading, and only one of at most [`MAX_FACE_BYTES`], measured before it is opened.
 fn read_face(path: &Path) -> Result<Vec<u8>, String> {
     use std::io::Read as _;
-    let shown = path.display();
+    // A file is named by its own name alone, never its path, which would carry the person's home into a log.
+    let shown = shown(path);
     let too_large =
         || format!("{shown}: passed over, since it is larger than {MAX_FACE_BYTES} bytes");
     let meta = std::fs::metadata(path).map_err(|it| format!("{shown}: passed over: {it}"))?;
@@ -332,6 +337,12 @@ fn read_face(path: &Path) -> Result<Vec<u8>, String> {
         ));
     }
     Ok(data)
+}
+
+/// A file or folder's own name, for a note.
+fn shown(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(|| "a font folder".to_owned(), |it| it.to_string_lossy().into_owned())
 }
 
 fn is_font_file(path: &Path) -> bool {
@@ -361,7 +372,7 @@ fn read_folder(
             if looked > looking {
                 notes.push(format!(
                     "{}: only the first {looking} entries are looked at",
-                    folder.display()
+                    shown(folder)
                 ));
                 break 'walk;
             }
@@ -378,15 +389,25 @@ fn read_folder(
     if paths.len() > most {
         notes.push(format!(
             "{}: only the first {most} of its {} font files are read",
-            folder.display(),
+            shown(folder),
             paths.len()
         ));
         paths.truncate(most);
     }
     let mut all = Vec::new();
+    let mut read = 0;
     for path in paths {
         match read_face(&path) {
-            Ok(data) => all.push(data),
+            Ok(data) if read + data.len() > MAX_FOLDER_BYTES => {
+                notes.push(format!(
+                    "{}: passed over, since the folder's fonts would come to more than {MAX_FOLDER_BYTES} bytes",
+                    shown(&path)
+                ));
+            }
+            Ok(data) => {
+                read += data.len();
+                all.push(data);
+            }
             Err(note) => notes.push(note),
         }
     }

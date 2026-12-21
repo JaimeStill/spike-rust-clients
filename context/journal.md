@@ -4,6 +4,22 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **Step 3 of the foundation corrections: drawing.** `Style` carries a font family (a CSS generic or a stack) and a
+  numeric weight in place of `code` and `strong`; `Backend` fills and strokes vector paths (egui through lyon, the
+  frozen `native-own` by scanlines), held by contract tests on both. A new layer-2 crate, `native-catalog`, holds the
+  bundled OFL faces, resolves each stack as CSS does (the desktop's monospace through the XDG portal, then the font
+  folders), states each result, and took the sets' catalog and `Themes` from the tokens and the components; `Themes`
+  answers with `Resolved` and an outbox. The client draws its interface in the web client's mono
+  (`.state/shots/drawing/`). Fonts resolve on a thread from launch; first frame measured at about 205 ms on main and
+  branch alike, portal or none (`.agent/scratch/first-frame.sh`). Rework: item 4 stopped on a layering problem the
+  builder named (`Themes` returned a layer-7 `Theme`); decided that it returns `Resolved`. Review round one reproduced
+  two stalls that would keep the app from opening: a pipe in a person's fonts folder, and a session bus that accepts and
+  never answers; both now end by deadline, with the shipped faces stated. The stricter contract checks then found the
+  stroke width and monospace-versus-sans unchecked. The lead added a limit on a folder's total font bytes and named
+  files without their path, since a note carried the person's home into capture logs. A text size and a stroke width
+  each went unseen by every test until a fault was injected. About 5.5 hours, the longest step; builder about 550k
+  tokens over three rounds, reviewer about 190k over two. The one change worth making: a five-minute probe of what the
+  reference draws (headless Chrome rendering the stack) before designing font resolution; it cost half an hour.
 - **Step 2 of the foundation corrections: the layout.** Two Cargo workspaces, `native/` for the platform and `mikoshi/`
   for the client, each directory named as its package, every version in its workspace's table. A metadata check and a
   grep refuse any platform path, include or link into `mikoshi/`; each workspace's `deny.toml` bans every first-party
