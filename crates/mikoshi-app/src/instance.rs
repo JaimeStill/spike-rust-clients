@@ -232,6 +232,8 @@ mod local {
             _ => {}
         }
         let listener = UnixListener::bind(path)?;
+        // The person's own: no other user's process may hand over, or write what reaches the window.
+        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
         let is_over = Arc::new(AtomicBool::new(false));
         let over = Arc::clone(&is_over);
         let thread = std::thread::Builder::new()

@@ -249,3 +249,15 @@ fn a_handover_that_drips_is_cut_and_a_real_launch_still_hands_over() {
     assert_eq!(running.shutdown(), Ok(()));
     dripping.join().unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn only_the_person_may_write_the_socket() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = folder("mode");
+    let (mut running, _) = instance(&folder, || true, PATIENT);
+    assert_eq!(running.start(), Ok(()));
+    let mode = fs::metadata(folder.join("instance.sock")).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert_eq!(running.shutdown(), Ok(()));
+}
