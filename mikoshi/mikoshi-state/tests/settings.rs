@@ -390,3 +390,45 @@ fn a_choice_saved_before_any_sets_are_offered_is_kept_in_this_format() {
     // So a later start doesn't take it for an earlier version's word.
     assert_eq!(place.open("/").state().settings().space, name("regular"));
 }
+
+#[test]
+fn the_settings_module_writes_one_choice_at_a_time_and_tells_what_it_could_not_keep() {
+    let mut model = settings::Model::new(Settings::default());
+    assert!(model.check(&settings::Command::Set(DARK)).is_ok());
+    assert_eq!(model.effects(), None);
+    model.apply(settings::Command::Set(DARK));
+    assert_eq!(model.settings().scheme, Scheme::Dark, "it holds at once");
+    let first = model.effects().unwrap();
+    assert_eq!(first.request, settings::Request::Write(vec![DARK]));
+    model.apply(settings::Command::Set(forest()));
+    assert_eq!(model.effects(), Some(first.clone()), "one write at a time");
+    model.answer(&first.request, Err(silence()));
+    assert!(matches!(&model.events()[..], [settings::Event::NotKept(_)]));
+    let second = model.effects().unwrap();
+    assert_eq!(second.request, settings::Request::Write(vec![DARK, forest()]));
+    assert_ne!(second.turn, first.turn, "a new write is another wait");
+    model.answer(&second.request, Ok(None));
+    assert_eq!((model.effects(), model.trouble()), (None, None));
+    assert!(!model.is_keeping());
+    model.answer(&second.request, Ok(None));
+    assert_eq!(model.events(), [], "an answer to no write changes nothing");
+}
+
+#[test]
+fn the_look_is_told_once_for_each_text_by_the_settings_module() {
+    let mut model = settings::Model::new(Settings::default());
+    let tell = |model: &mut settings::Model, told: Option<&str>| {
+        model.apply(settings::Command::TellOfLook(told.map(str::to_owned)));
+        model.events()
+    };
+    let wrong = |text: &str| settings::Event::LookWrong(text.to_owned());
+    assert_eq!(tell(&mut model, Some("a")), [wrong("a")]);
+    assert_eq!(tell(&mut model, Some("a")), []);
+    assert_eq!(tell(&mut model, Some("b")), [wrong("b")]);
+    assert_eq!(tell(&mut model, None), [settings::Event::LookRight]);
+    assert_eq!(tell(&mut model, Some("b")), [wrong("b")]);
+    let offered = offered(&["mine"]);
+    model.apply(settings::Command::Offer(offered.clone()));
+    assert_eq!(model.events(), []);
+    assert_eq!(model.offered(), &offered);
+}

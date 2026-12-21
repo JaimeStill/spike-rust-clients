@@ -17,9 +17,9 @@ use mikoshi_state::command::{
 use mikoshi_state::disk::{Left, Noted};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request};
-use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::focus::{Focus, InHeader, InView};
 use mikoshi_state::settings::{self, Offered, SetName, Setting};
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use support::Frame;
 use support::chat::{calls, here, parse, quiet, say, the_events};
@@ -402,4 +402,63 @@ fn after_a_dismissal_the_focus_goes_to_the_next_notice_else_the_one_before_else_
     assert!(state.shows_notices());
     assert_eq!(state.run(Command::Close), Ok(()));
     assert_eq!(state.focus(), &before);
+}
+
+#[test]
+fn what_the_window_and_the_catalog_tell_reaches_through_any_dialog_and_writes_nothing() {
+    let world = World::new();
+    let mut state = world.open("/");
+    world.run(&mut state, Command::ShowHelp);
+    assert!(state.dialog().is_some());
+    let told = [
+        Command::SetWide(false),
+        Command::FocusIs(Focus::View(InView::Top)),
+        Command::Settings(settings::Command::Offer(Offered::default())),
+        Command::Settings(settings::Command::TellOfLook(Some("a.toml: not TOML".into()))),
+    ];
+    for command in told {
+        assert!(!command.writes(), "{command:?}");
+        assert_eq!(state.run(command.clone()), Ok(()), "{command:?}");
+    }
+    assert!(state.dialog().is_some(), "nothing it told closed the dialog");
+    assert!(state.has_drawer(), "the window is narrow now");
+    let set = Command::Settings(settings::Command::Set(Setting::Shortcuts(false)));
+    assert_eq!(state.run(set), Err(Refusal::Covered), "a person's choice is covered");
+}
+
+#[test]
+fn every_event_leaves_by_the_outbox_once_in_order_with_the_focus_last() {
+    let world = World::new();
+    let mut state = world.open("/");
+    assert_eq!(state.events(), [], "the opening's were taken");
+    let look = Command::Settings(settings::Command::TellOfLook(Some("a.toml: not TOML".into())));
+    assert_eq!(state.run(look), Ok(()));
+    world.run(&mut state, Command::Begin(Task::Upload));
+    let target = state.marked(TreeId::Target).unwrap();
+    assert_eq!(state.run(Command::Pick(Pick::Files(target))), Ok(()));
+    let events = state.events();
+    let [
+        Event::Told(told),
+        Event::PickWanted(Pick::Files(picked)),
+        Event::FocusMoved(_),
+    ] = &events[..]
+    else {
+        panic!("{events:?}");
+    };
+    assert_eq!((told.as_str(), *picked), ("a.toml: not TOML", target));
+    assert_eq!(state.events(), [], "each is handed out once");
+}
+
+#[test]
+fn the_focus_the_ui_tells_counts_for_nothing_until_the_state_s_own_ask_is_taken() {
+    let world = World::new();
+    let mut state = world.open("/");
+    assert_eq!(state.run(Command::EditSearch), Ok(()));
+    let asked = Focus::Header(InHeader::Search);
+    let elsewhere = Focus::View(InView::Top);
+    assert_eq!(state.run(Command::FocusIs(elsewhere.clone())), Ok(()));
+    assert_eq!(state.focus(), &asked);
+    assert_eq!(state.events(), [Event::FocusMoved(asked)]);
+    assert_eq!(state.run(Command::FocusIs(elsewhere.clone())), Ok(()));
+    assert_eq!(state.focus(), &elsewhere);
 }
