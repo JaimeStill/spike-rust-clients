@@ -26,7 +26,7 @@ from pathlib import Path
 
 HUES = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"]
 SURFACES = ["bg", "raised", "control", "hover"]
-STEPS = ["tint", "stroke", "solid", "ink", "on"]
+STEPS = ["tint", "stroke", "solid", "ink", "ink.large", "on"]
 SOURCE = {"bg": "bg", "raised": "bg-1", "control": "bg-2", "rule": "border", "outline": "border-2",
           "ink": "fg", "muted": "fg-2", "faint": "fg-3"}  # our names, web-foundation's
 
@@ -37,6 +37,7 @@ READ = [
     ("faint", ["bg", "raised", "control"], 3.0),
     ("outline", ["bg", "raised"], 3.0),
     ("H.ink", ["bg", "raised", "control", "hover", "H.tint"], 4.5),
+    ("H.ink.large", ["bg", "raised", "H.tint"], 3.0),  # headings and labels, never on a control
     ("H.stroke", ["bg", "raised"], 3.0),
     ("H.on", ["H.solid"], 4.5),
 ]
@@ -46,7 +47,7 @@ APART = [
     ("H.tint", ["bg", "raised"], 0.04),
 ]
 HUE_APART, HUE_STEPS_APART = 0.07, ["solid", "ink", "stroke"]  # a backstop warning only
-TONES = ["solid", "ink", "stroke"]  # the steps that must keep their name's band and their theme's range
+TONES = ["solid", "ink", "ink.large", "stroke"]  # the steps that must keep their name's band and their theme's range
 RANGE_L, RANGE_C = 0.03, 0.015  # how far past its own hues' lightness and chroma a theme's range reaches
 # Tailwind CSS 3's 500 steps (MIT), a third well-made reference beside GitHub and Catppuccin.
 TAILWIND = {"red": "#ef4444", "orange": "#f97316", "yellow": "#eab308", "green": "#22c55e",
@@ -166,6 +167,7 @@ def resolve(stated, seeds, dark):
     if "range" not in t:
         t["range"] = character({h: get(f"{h}.solid") for h in HUES})
     (l0, l1), _ = t["range"]
+    own = {}
     for k in ("bg", "raised", "control", "rule"):
         t[k] = get(k)
     if "hover" not in t:  # the control, moved away from bg until it is seen apart from all three
@@ -180,6 +182,7 @@ def resolve(stated, seeds, dark):
         t["ink"] = reach(get("ink"), surfaces, 4.5, away)
     for H in HUES:
         solid = t.get(f"{H}.solid") or seeds[f"{H}.solid"]
+        own[H] = solid  # the hue as the set gives it, before its solid is fitted to its on
         if f"{H}.solid" not in t:
             # Its text is bg, and the solid moves until bg reads on it at 4.5; unless ink already
             # reads on the solid as stated (a light yellow under dark ink).
@@ -206,6 +209,11 @@ def resolve(stated, seeds, dark):
         t.setdefault(f"{H}.on", t["ink"] if contrast(t["ink"], solid) >= 4.5 > contrast(t["bg"], solid) else t["bg"])
         if f"{H}.ink" not in t:
             t[f"{H}.ink"] = reach(solid, surfaces + [t[f"{H}.tint"]], 4.5, away)
+        if f"{H}.ink.large" not in t:  # large or bold text: ink where ink keeps the theme's
+            # lightness, else the hue as the set gives it, moved only until it holds 3.0
+            ink_l = lch(t[f"{H}.ink"])[0]
+            t[f"{H}.ink.large"] = t[f"{H}.ink"] if l0 <= ink_l <= l1 else \
+                reach(own[H], [t["bg"], t["raised"], t[f"{H}.tint"]], 3.0, away)
         if f"{H}.stroke" not in t:  # the softest color between ink and bg that still bounds, and
             L, C, h = lch(t[f"{H}.ink"])  # goes no further toward bg than the theme's lightness
             stroke = t[f"{H}.ink"]
@@ -342,7 +350,8 @@ def author(source, dark, refs):
     for h in HUES:
         if t[f"{h}.solid"] != source[h]:
             ours.setdefault(h, "contrast")
-    keep = ["range", "bg", "raised", "control", "rule", "ink", "muted", "faint", "outline"] + [f"{h}.solid" for h in HUES]
+    keep = ["range", "bg", "raised", "control", "rule", "ink", "muted", "faint", "outline"] + [f"{h}.solid" for h in HUES] \
+        + [f"{h}.ink.large" for h in HUES]  # its start, the source's hue, is not in the file
     return {k: t[k] for k in keep}, t, ours
 
 
@@ -426,7 +435,7 @@ def sheet(results, out):
         "/usr/share/fonts/liberation/LiberationSans-" + ("Bold" if bold else "Regular") + ".ttf", size)
     f13, f14, f16b, f22b = font(13), font(14), font(16, True), font(22, True)
     names = ["zen", "everforest", "github", "catppuccin"]
-    W, H, pad, sw, gap = 900, 520, 16, 60, 34
+    W, H, pad, sw, gap = 990, 520, 16, 60, 34
     img = Image.new("RGB", (pad + 2 * (W + pad), 60 + len(names) * (H + pad)), (250, 250, 250))
     d = ImageDraw.Draw(img)
     d.text((pad, 18), "web-foundation 0.6.0 palettes, source beside mended. * a hue made or turned by us. "
@@ -459,6 +468,9 @@ def sheet(results, out):
                     elif s == "ink":
                         d.text((x + 2, y + 5), "Ink", font=f16b, fill=P(t[f"{h}.ink"]))
                         v = min(contrast(t[f"{h}.ink"], t[a]) for a in SURFACES + [f"{h}.tint"])
+                    elif s == "ink.large":
+                        d.text((x + 2, y + 2), "Big", font=font(20, True), fill=P(t[f"{h}.ink.large"]))
+                        v = min(contrast(t[f"{h}.ink.large"], t[a]) for a in ("bg", "raised", f"{h}.tint"))
                     elif s == "on":
                         d.rectangle([x, y, x + sw, y + 28], fill=P(t[f"{h}.solid"]))
                         d.text((x + 10, y + 6), "On", font=f16b, fill=P(t[f"{h}.on"]))

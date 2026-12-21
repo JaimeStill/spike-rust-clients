@@ -99,14 +99,15 @@ from this table (`READ` and `APART` in the script) and tests every pair in it.
 | `muted` | `--fg-2` | second text, placeholders, list markers, struck text, a button's hint | bg, raised, control, hover, every tint | 4.5 |
 | `faint` | `--fg-3` | disabled text only | bg, raised, control | 3.0 (ours: WCAG exempts it) |
 
-**Hue scales.** Eight hues (red, orange, yellow, green, cyan, blue, purple, magenta), each five steps:
+**Hue scales.** Eight hues (red, orange, yellow, green, cyan, blue, purple, magenta), each six steps:
 
 | step | use | read against | needs |
 |---|---|---|--:|
 | `H.tint` | a faint fill behind text: selection, search marks, tags, a tinted row | seen apart from bg and raised | 0.04 OKLab (0.07 from bg first) |
 | `H.stroke` | the hue's lines and small marks: a border, status dots, icons, a progress bar | bg, raised | 3.0 |
 | `H.solid` | a large fill that carries text: a filled button, a badge | – (its `on` is read on it) | – |
-| `H.ink` | the hue as text: links, errors, labels | bg, raised, control, hover, its own tint | 4.5 |
+| `H.ink` | the hue as running text: links, errors, anything read at body size | bg, raised, control, hover, its own tint | 4.5 |
+| `H.ink.large` | the hue as large or bold text: headings, labels (Jaime's middle way) | bg, raised, its own tint (never a control) | 3.0 |
 | `H.on` | ink on `H.solid`: `bg`, or `ink` when that already reads on the stated solid | H.solid | 4.5 |
 
 A solid that sits near `bg` (a light yellow under dark ink) is drawn with its `stroke` around it, so its shape holds
@@ -225,11 +226,14 @@ of 0.002, holding hue and chroma; chroma is reduced by bisection only where the 
 6. Each `H.ink`: the solid, moved until it holds 4.5 on every surface and its own tint. `H.stroke`: the softest color
    between `H.ink` and `bg` that still holds 3.0 on bg and raised, and goes no further toward `bg` than the edge of
    the theme's lightness range. `H.on`: `ink` if it reads on the solid and `bg` doesn't, else `bg`.
+7. Each `H.ink.large`: `H.ink` where that is inside the theme's lightness range (every dark scheme, GitHub light).
+   Elsewhere, the hue as the set gives it, before its solid was fitted to `on`, moved only until it holds 3.0 on bg,
+   raised, and its tint. A shipped file states it, since that start isn't in the file.
 
 **The theme's range** is a stated value, `range = { lightness = [l0, l1], chroma = [c0, c1] }`: the lightness and
 chroma of the source's own distinct hues, reaching 0.03 and 0.015 past them. A set that doesn't state one gets it
 measured from its solids. This is the one change to `resolve()` that Jaime's rule needs: the range as an input, and
-the stroke's search bounded by it. The Rust port's golden table must take it.
+the stroke's search bounded by it. Step 7 is the second.
 
 **Authoring** (ours, `author()`), by **Jaime's rule (2026-12-20):** each hue reads as its name, and every tone holds
 to the standard of its theme. The source's colors seed `resolve()` instead of being stated, so a failing source value
@@ -274,20 +278,22 @@ the band check on solid, ink, and stroke; `#0050ff` in Catppuccin dark fails its
 |---|---|---|
 | Zen light | yellow, purple made; outline, muted, faint | green, cyan, blue ink at 0.443–0.449, the floor 0.450 (marginal) |
 | Zen dark | yellow, purple made; outline, muted, faint | none |
-| Everforest light | purple made; cyan, blue mended; every solid darkened; outline, ink, muted, faint | every solid and ink: 0.49–0.57 against the theme's 0.60–0.78; cyan's chroma 0.095 against 0.097 |
+| Everforest light | purple made; cyan, blue mended; every solid darkened; outline, ink, muted, faint | every solid (0.53–0.57) and ink (0.49–0.52) against the theme's 0.60–0.78; yellow, green, cyan, blue large ink at 0.58–0.60 (near); cyan ink and stroke chroma 0.095 against 0.097 |
 | Everforest dark | purple made; cyan, blue mended; outline, muted, faint | none |
 | GitHub light | outline, muted | none |
 | GitHub dark | outline, muted, faint | cyan stroke chroma 0.100 against 0.101 (marginal) |
-| Catppuccin light | six solids darkened; outline, ink, muted, faint | every ink: 0.39–0.43 against the theme's 0.52–0.76; cyan's chroma 0.067 against 0.083 |
+| Catppuccin light | six solids darkened; outline, ink, muted, faint | every ink: 0.39–0.43 against the theme's 0.52–0.76; cyan ink and stroke chroma 0.067 against 0.083 |
 | Catppuccin dark | outline, muted, faint | none |
 
-**For Jaime:** in Everforest light and Catppuccin light, no hue the theme states is dark enough to be read as text at
-4.5 on its own background. Text in a hue has to be darker than anything in the theme, and the light yellows read as
-ochre or brown once they are (as GitHub light's own yellow does). The choices: keep contrast and accept darker
-hue text there (as shipped now); or keep character, and let those two themes color only marks and fills while text
-stays neutral. The backstop still warns where made or close hues sit near each other: Zen dark's orange and yellow
-ink at 0.045 (a tan and a khaki), Zen's cyan and blue at 0.042–0.06, and Everforest dark's red and orange ink at
-0.046, the source's own.
+**The middle way (Jaime, A13):** large text holds 3.0 inside the theme's range, and running text holds 4.5, darkened
+as needed. The failing named checks don't drop: 36, the 32 before and 4 from the new token. The 32 were never large
+text; they are running ink and solids, and stay by design. What `H.ink.large` gives is headings and labels in
+character: Catppuccin light's in range in all eight hues, Everforest light's in four, the other four 0.004–0.022 short
+(those are the 4). What is left: running ink (19 lightness, 2 chroma), which Jaime accepted; Everforest
+light's eight solids (0.53–0.57), darkened so `bg` reads on them at 4.5, which the middle way doesn't cover (a filled
+button's label is running text); and three marginal chroma failures. The backstop still warns where made or close
+hues sit near each other: Zen dark's orange and yellow ink at 0.045 (a tan and a khaki), Zen's cyan and blue at
+0.042–0.06, and Everforest dark's red and orange ink at 0.046, the source's own.
 
 The sheet `.agent/shots/tokens/palettes.png` shows each scheme's source beside its steps, each with the least contrast
 where it is read, and the neutrals before and after; one crop per palette at full size is beside it
