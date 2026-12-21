@@ -24,6 +24,10 @@ Answered by Jaime on 2026-12-20, each moving the work as it says:
   are a labelled menu with their keys; a light palette may darken its bright hues, inside its theme's character.
 - **A10 is replaced by Jaime's rule for palettes:** each hue reads as its name, and every tone holds to the theme's
   character. See [tokens](tokens.md) §4.
+- **Light palettes whose hues can't be read as text in character** (Everforest and Catppuccin light): the middle way.
+  A hue's text at 3:1 inside the theme's range where it is large or bold (headings, labels), and at 4.5 where people
+  read running text and links, darkened as far as that needs. Jaime: "the palettes are already looking dramatically
+  better."
 - **B, an Apple developer account:** not now. The simulator is enough until M4.
 - **A11, the form of token files** (2026-12-20): what matters is the schema of the token system, not the file's syntax,
   so TOML is fine. What Jaime meant by CSS: the web client should set its CSS tokens at runtime from the same kind of
