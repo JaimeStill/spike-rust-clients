@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#MISE description="Make a crate from templates/crate: crate:new -- WORKSPACE NAME DESCRIPTION, where WORKSPACE is native or mikoshi and NAME starts with it"
+# See templates/crate/README.md
+set -euo pipefail
+[ $# -eq 3 ] || { echo "usage: mise run crate:new -- native|mikoshi NAME DESCRIPTION" >&2; exit 2; }
+workspace=$1 name=$2 description=$3
+case "$workspace" in native | mikoshi) ;; *) echo "crate:new: the workspace is native or mikoshi" >&2; exit 2 ;; esac
+case "$name" in "$workspace"-*) ;; *) echo "crate:new: a crate in $workspace/ is named $workspace-..." >&2; exit 2 ;; esac
+[ ! -e "$workspace/$name" ] || { echo "crate:new: $workspace/$name is there already" >&2; exit 2; }
+cp -R templates/crate "$workspace/$name"
+rm "$workspace/$name/README.md"
+python3 -I - "$workspace" "$name" "$description" <<'PY'
+import pathlib, sys
+workspace, name, description = sys.argv[1:]
+for path in pathlib.Path(workspace, name).rglob("*"):
+    if path.is_file():
+        path.write_text(path.read_text().replace("{{name}}", name).replace("{{description}}", description))
+table = pathlib.Path(workspace, "Cargo.toml")
+text = table.read_text()
+head = "[workspace.dependencies]\n"
+table.write_text(text.replace(head, f'{head}{name} = {{ path = "{name}" }}\n', 1))
+PY
+echo "crate:new: made $workspace/$name; fill in the sections of its src/lib.rs"
