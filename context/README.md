@@ -59,6 +59,7 @@ to, by an id that isn't secret, once keys are stored (A4).
 - [Reports](reports.md): each milestone's artifact, and how to make the next.
 - [Costs](costs.md): time, agents, and interventions, for the report.
 - [Layers](layers.md): the hierarchy every crate stands in, and what graduates where.
+- [Horizons](horizons.md): concepts out of this effort's scope, worth a follow-on.
 
 ## Local pieces
 
