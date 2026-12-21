@@ -8,13 +8,13 @@ mod form;
 mod screen;
 
 pub use form::{Act, Form, keep_backend};
-pub use screen::{Ink, Letters, Out};
+pub use screen::{Area, Ink, Letters, Out, is_painted};
 
 use crate::control::Told;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
-    App, Backend, Color, Control, Doing, Field, Input, Job, Laid, Line, Many, Page, Point, ROOT,
-    Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
+    App, Backend, Color, Control, Doing, Field, Input, Job, Laid, Line, Many, Page, Paint, Path,
+    Point, ROOT, Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
 };
 use accesskit::{Action, Node, NodeId};
 use native_router::{Key, Modifiers, Place, Press, Role, route};
@@ -1057,6 +1057,8 @@ pub enum Mark {
     Edge(Rect, f32, Color, Rect),
     /// A text.
     Text(Painted),
+    /// A vector path, how it was painted, and what was shown of the window then.
+    Path(Path, Paint, Rect),
 }
 
 /// A text that was painted.
@@ -1279,6 +1281,10 @@ impl Backend for Eyes<'_> {
     fn edge(&mut self, rect: Rect, round: f32, width: f32, color: Color) {
         self.marks.push(Mark::Edge(rect, width, color, self.clip));
         self.backend.edge(rect, round, width, color);
+    }
+    fn path(&mut self, path: &Path, paint: Paint) {
+        self.marks.push(Mark::Path(path.clone(), paint, self.clip));
+        self.backend.path(path, paint);
     }
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {
         let rect = Rect::sized(at, laid.width, laid.height);

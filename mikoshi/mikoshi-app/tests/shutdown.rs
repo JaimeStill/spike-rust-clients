@@ -15,7 +15,7 @@ use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
 use mikoshi_state::disk::Disk;
 use mikoshi_state::settings::{Scheme, SetName, Setting};
-use native_components::Themes;
+use native_catalog::Themes;
 use native_sdk::client::Client;
 use native_sdk::folders::Folders;
 

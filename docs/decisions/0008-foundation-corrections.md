@@ -39,6 +39,9 @@ Each step is one iteration, reviewed and acceptance-tested as before. No new scr
    `wrappers`) that refuse a crossing; STANDARDS.md citing every principle it follows.
 3. **Drawing:** font family, weight and vector paths through the drawing contract; fonts read from the token catalog; the
    catalog and theme state one platform part that fonts and icons share. Unblocks mono type and `native-icons`.
+   Done: `native-catalog`, layer 2, holds the sets, `Themes` (which answers a resolved set and hands out Events) and
+   the fonts. `native-tokens` is kept free of input and output by a clippy denylist in its `clippy.toml`, not by its
+   structure: WebAssembly's `std::fs` compiles as a stub, so its WebAssembly check doesn't prove it.
 4. **State:** decisions 2 and 3, settings first; parity tests onto the real screens; the demo's own window retired.
 5. **Platform:** decisions 4 and 5; the network crate split into core and HTTP, with idempotency keys and expected
    versions on every write; the backend's public types no longer naming egui.
@@ -47,7 +50,7 @@ Then settings at parity and the web client's chrome, on the corrected ground.
 
 ## Carried to later steps
 
-Found by step 1's review, for the step that touches each:
+Found by the reviews of steps 1 to 3, for the step or concept that touches each:
 
 - **Step 4:** `Streams` still hold one-shot writes (a session's create, a message's send, an upload) by call order alone,
   in `App::hear` (`mikoshi/mikoshi-state/src/kit/streams.rs`), as `Jobs` did before step 1. Unreachable while `hear`
@@ -60,14 +63,31 @@ Found by step 1's review, for the step that touches each:
 - **Step 5, the core split:** a save rewrites a person's settings file with keys sorted and re-indented, its mode
   0600 where it was 0644, and leaves `settings.lock` in their config folder. Each is to be decided and recorded, not
   left to the file writer.
+- **Step 5:** a banned crate still reaches a layer through an unbanned wrapper that re-exports it (`egui-winit`'s
+  `pub use egui`, `hyper-util`, `hyper-rustls`), and the toolkit's `pub use accesskit` hands AccessKit upward. The
+  apps (`mikoshi-app`, `native-demo`) have no ban, since cargo-deny refuses a banned crate with no parent.
+- **Step 4:** `native-demo` is an app crate with a platform name; rename or split it (the gallery apart from the client
+  on fixtures) when its window is retired. Its colour-literal check is a copy of the components' one.
+- **The chrome concept (`native-icons`):** `native-own` closes every outline and strokes with butt quads, so an open
+  chevron gets a closing line and a two-point line vanishes, where egui strokes open paths through lyon; egui's edge
+  smoothing draws a one-pixel line along each fill's outline, growing a fill by half a pixel, shrinking even-odd
+  holes and blending a translucent rim twice. No pixel capture of a path exists: capture one at icon size first.
+- **The settings-at-parity concept (Type):** the monospace contract check can't judge a line with no narrow and wide
+  letter of one style ("Chat"); a desktop font named with a style ("JetBrains Mono Bold 11") keeps the style word and
+  is passed over; an older portal without `ReadOne` yields nothing, unstated; a family with no bold face and no weight
+  axis draws bold as regular, unstated; giving up on the portal reads only as "not here". A wrong window width given to
+  `Theme::new` in `restyle` is seen by no test (older than step 3).
+- **Step 5, the contract:** a face with an ff ligature (Noto, Ubuntu) joins two letters into one shape, and the contract
+  then fails a backend that is right: selection and copying hold (one glyph per character in egui's layout, copying
+  from the source text), so the contract needs a rule that a letter with no shape of its own is drawn when the shape
+  before it covers its place. egui's `lines()` would lose every stop after a ligature if a shaper ever emitted one
+  glyph for it. Found when Linux CI drew `system-ui` in such a face; `native-own` now draws in the shipped faces alone.
+- **Step 5:** egui's font data is keyed by family, weight and index, so a system Inter at 400 collides with the shipped
+  one; the catalog reads italic faces egui never draws, and copies each face again. A silent session bus leaves the
+  portal's thread blocked for the life of the process. The tokens' I/O ban is a clippy list, not `no_std`.
 
 ## Evidence
 
 The design document is the artifact "Foundation review: decisions"; the two reviews, with file and line for every
 finding, are kept in `.agent/review/foundation-lower.md` and `foundation-upper.md`. Neither reviewer built anything:
 findings read from manifests alone (the `contract` feature's unification) are confirmed by the step that touches them.
-- **Step 5:** a banned crate still reaches a layer through an unbanned wrapper that re-exports it (`egui-winit`'s
-  `pub use egui`, `hyper-util`, `hyper-rustls`), and the toolkit's `pub use accesskit` hands AccessKit upward. The
-  apps (`mikoshi-app`, `native-demo`) have no ban, since cargo-deny refuses a banned crate with no parent.
-- **Step 4:** `native-demo` is an app crate with a platform name; rename or split it (the gallery apart from the client
-  on fixtures) when its window is retired. Its colour-literal check is a copy of the components' one.

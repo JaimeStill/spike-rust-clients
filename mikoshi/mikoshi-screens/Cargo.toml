@@ -15,6 +15,7 @@ testing = []
 [dependencies]
 mikoshi-domain.workspace = true
 mikoshi-state.workspace = true
+native-catalog.workspace = true
 native-components.workspace = true
 native-markdown.workspace = true
 native-toolkit.workspace = true

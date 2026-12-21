@@ -28,6 +28,7 @@ eframe = { version = "0.38.1", default-features = false, features = [
 ] }
 jni = "0.22.5"
 log = "0.4.35"
+native-catalog = { path = "../../native/native-catalog" }
 native-components = { path = "../../native/native-components" }
 native-egui = { path = "../../native/native-egui" }
 native-markdown = { path = "../../native/native-markdown" }

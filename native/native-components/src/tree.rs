@@ -117,18 +117,28 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
     fn lay(&self, backend: &mut dyn Backend, index: usize) -> (Rc<Laid>, f32) {
         let (theme, branch) = (self.theme, self.rows.branch(index));
         let Words { name, note, tone } = self.rows.words(index);
-        let mut style = theme.words(match tone {
+        let mut style = theme.reading(match tone {
             Tone::Thing => theme.ink,
             Tone::More => theme.primary.ink,
             Tone::Note => theme.muted,
             Tone::Trouble => theme.danger.ink,
         });
-        style.strong = branch.is_chosen;
+        if branch.is_chosen {
+            style.weight = theme.strong;
+        }
+        let line = style.line;
+        let family = style.family.clone();
         let mut job = Job::new(&*name, style);
         if !note.is_empty() {
             let quiet = theme.notes();
-            let line = style.line;
-            job.push(&format!("  {note}"), Style { line, ..quiet });
+            job.push(
+                &format!("  {note}"),
+                Style {
+                    line,
+                    family,
+                    ..quiet
+                },
+            );
         }
         let left = self.indent(&branch) + theme.em(MARKER);
         job.width = (self.width - left - theme.space.xs2).max(1.0);

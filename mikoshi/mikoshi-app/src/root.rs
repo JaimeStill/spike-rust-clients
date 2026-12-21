@@ -31,11 +31,12 @@ use mikoshi_screens::screen::Command as ScreenCommand;
 use mikoshi_state::app::App;
 use mikoshi_state::disk::{Disk, Left};
 use mikoshi_state::state::Start as Opening;
-use native_components::Themes;
-use native_components::tokens::Source;
+use native_catalog::Source;
+use native_catalog::Themes;
 
 /// The client's own screen, over the state's app on the service.
 type Screen = mikoshi_screens::Screen<App>;
+use native_catalog::Resolving;
 use native_egui::Waker;
 use native_sdk::client::{Access, Client};
 use native_sdk::folders::Folders;
@@ -79,6 +80,8 @@ pub struct Entry {
     pub access: Access,
     /// Where the system's sets and the person's are, lowest precedence first.
     pub sets: Vec<(Source, PathBuf)>,
+    /// Where the system's font files and the person's are, beside the system's own fonts.
+    pub fonts: Vec<PathBuf>,
     /// Whether the system's scheme is dark.
     pub dark: bool,
     /// The host's request that the app stop, which the entrypoint traps.
@@ -219,7 +222,17 @@ pub fn run(entry: Entry) -> Outcome {
         is_open,
         stop: entry.stop.clone(),
     };
-    let window = || open(&lent, &state, &sets, entry.dark, &front, inbox);
+    let window = || {
+        open(
+            &lent,
+            &state,
+            &sets,
+            &entry.fonts,
+            entry.dark,
+            &front,
+            inbox,
+        )
+    };
     match lifecycle.run("window", window) {
         Ended::Ran(Ok(()), failures) if failures.is_empty() => Outcome::Closed,
         Ended::Ran(Ok(()), failures) => Outcome::Failed(said(&failures)),
@@ -407,12 +420,14 @@ fn open(
     lent: &Need<App>,
     state: &Late<App>,
     themes: &Need<Themes>,
+    fonts: &[PathBuf],
     dark: bool,
     front: &Front,
     inbox: Inbox,
 ) -> Result<(), String> {
     let app = lent.take();
     let themes = themes.take();
+    let fonts = Resolving::start("mikoshi", fonts.to_vec(), themes.stacks());
     if front.stop.is_asked() {
         // Asked to stop while starting: the app goes back to its keeper, which writes what it holds.
         state.put(app);
@@ -422,6 +437,7 @@ fn open(
         title: mikoshi_screens::screen::TITLE,
         size: (1280.0, 720.0),
         is_still: false,
+        fonts,
     };
     let (kept, is_open) = (Arc::clone(&front.waker), Arc::clone(&front.is_open));
     let (home, stop) = (state.clone(), front.stop.clone());

@@ -1,8 +1,8 @@
 //! Text laid out by egui.
 
-use crate::fonts;
+use crate::fonts::Families;
 use eframe::egui::epaint::text::{LayoutJob, TextFormat, TextWrapping};
-use eframe::egui::{Color32, FontFamily, FontId, Galley, Stroke};
+use eframe::egui::{Color32, FontId, Galley, Stroke};
 use native_toolkit::{Color, Job, Laid, Line, Shaped, Style};
 use std::any::Any;
 use std::sync::Arc;
@@ -16,16 +16,11 @@ pub fn color(color: Color) -> Color32 {
     Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }
 
-pub fn font(style: &Style) -> FontId {
-    let family = if style.code {
-        FontFamily::Monospace
-    } else {
-        FontFamily::Proportional
-    };
-    FontId::new(style.size, family)
+pub fn font(style: &Style, families: &Families) -> FontId {
+    FontId::new(style.size, families.font(style).0)
 }
 
-fn format(style: &Style) -> TextFormat {
+fn format(style: &Style, families: &Families) -> TextFormat {
     let color = color(style.color);
     let line = |is_there| {
         if is_there {
@@ -34,19 +29,18 @@ fn format(style: &Style) -> TextFormat {
             Stroke::NONE
         }
     };
-    let mut format = TextFormat::simple(font(style), color);
-    if style.strong {
-        format.coords = fonts::strong();
-    }
+    let (family, coords) = families.font(style);
+    let mut format = TextFormat::simple(FontId::new(style.size, family), color);
+    format.coords = coords;
     format.line_height = Some(style.line);
-    format.italics = style.lean;
-    format.underline = line(style.under);
-    format.strikethrough = line(style.strike);
+    format.italics = style.italic;
+    format.underline = line(style.underline);
+    format.strikethrough = line(style.strikethrough);
     format
 }
 
 /// The job as egui takes it.
-pub fn job(job: &Job) -> LayoutJob {
+pub fn job(job: &Job, families: &Families) -> LayoutJob {
     let mut own = LayoutJob {
         wrap: TextWrapping {
             max_width: job.width,
@@ -55,7 +49,7 @@ pub fn job(job: &Job) -> LayoutJob {
         ..LayoutJob::default()
     };
     for (range, style) in &job.styles {
-        own.append(&job.text[range.clone()], 0.0, format(style));
+        own.append(&job.text[range.clone()], 0.0, format(style, families));
     }
     own
 }

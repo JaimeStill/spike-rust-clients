@@ -4,7 +4,7 @@
 //! **Owns** nothing a person chose, and no value: the sets own those, and the settings own the
 //! choice of them. **Derives** a [`Theme`] in one function, [`Theme::new`], from a resolved set
 //! ([`native_tokens::Resolved`], which the catalog makes from the settings and the system's
-//! scheme), the person's text size, and the window's width. The colors are copied as resolved;
+//! scheme), the person's text size, and the window's width. The colors and the family stacks are copied as resolved;
 //! spaces and sizes are worked out in pixels. **Keeps** nothing: a theme is cheap to make again
 //! from a kept `Resolved`, and the caller that keeps one says what makes it stale.
 //!
@@ -13,7 +13,7 @@
 //! is no token (§1): it is stated in em and read through [`Theme::em`].
 
 use native_tokens::{Hue, Neutral, Palette, Resolved, Role, Scheme, Step};
-use native_toolkit::{Color, Look, Style};
+use native_toolkit::{Color, Family, Look, Style, Weight};
 
 /// One hue's scale, or a role's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -118,6 +118,17 @@ pub struct Leading {
     pub heading: f32,
 }
 
+/// `font.*`: the families text is drawn in, each a stack as the set states it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Families {
+    /// `font.body`: reading, such as a message or a tree's rows.
+    pub body: Family,
+    /// `font.ui`: controls and headings, and every other text of the interface.
+    pub ui: Family,
+    /// `font.code`: code.
+    pub code: Family,
+}
+
 /// `duration.*`, in seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Durations {
@@ -133,7 +144,7 @@ pub struct Durations {
 
 /// How everything looks: every token, resolved. Made only by [`Theme::new`]; a copy changed by
 /// hand draws, but is no theme a person can choose.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
     /// Light text on dark surfaces.
     pub dark: bool,
@@ -177,8 +188,10 @@ pub struct Theme {
     pub focus_reach: f32,
     /// Line heights.
     pub leading: Leading,
+    /// `font.*`: the families.
+    pub font: Families,
     /// `weight.strong`: labels, headings, names.
-    pub strong: u16,
+    pub strong: Weight,
     /// Durations.
     pub duration: Durations,
     /// The spaces as the set states them, which lengths are worked out from again.
@@ -267,7 +280,12 @@ impl Theme {
                 ui: leading.ui as f32,
                 heading: leading.heading as f32,
             },
-            strong: resolved.letters.strong,
+            font: Families {
+                body: Family::stack(resolved.letters.body.iter().cloned()),
+                ui: Family::stack(resolved.letters.ui.iter().cloned()),
+                code: Family::stack(resolved.letters.code.iter().cloned()),
+            },
+            strong: Weight::new(resolved.letters.strong),
             duration: Durations {
                 quick: 0.12,
                 moving: 0.2,
@@ -282,14 +300,14 @@ impl Theme {
 
     /// The same theme with text of `text` pixels, every length worked out again.
     #[must_use]
-    pub fn with_text(self, text: f32) -> Self {
-        self.sized(text, self.window)
+    pub fn with_text(&self, text: f32) -> Self {
+        self.clone().sized(text, self.window)
     }
 
     /// The same theme in a window `width` pixels wide, every length worked out again.
     #[must_use]
-    pub fn with_width(self, width: f32) -> Self {
-        self.sized(self.text, width)
+    pub fn with_width(&self, width: f32) -> Self {
+        self.clone().sized(self.text, width)
     }
 
     /// The lengths, for text of `text` pixels in a window `width` wide.
@@ -349,14 +367,30 @@ impl Theme {
         ems * self.text
     }
 
-    /// Running text, at `size.m`.
+    /// The interface's text, at `size.m`, in `font.ui`: a control's name, a label, a list's row.
     pub fn words(&self, color: Color) -> Style {
-        Style::new(self.size.m, color)
+        Style::new(self.size.m, color).in_family(self.font.ui.clone())
     }
 
-    /// Text beside it that matters less: `size.s`, in `muted`.
+    /// Text to read, at `size.m`, in `font.body`: a message, a tree's rows.
+    pub fn reading(&self, color: Color) -> Style {
+        Style::new(self.size.m, color).in_family(self.font.body.clone())
+    }
+
+    /// Code, at `size.s`, in `font.code`.
+    pub fn code(&self, color: Color) -> Style {
+        Style::new(self.size.s.round(), color).in_family(self.font.code.clone())
+    }
+
+    /// A heading, at `size`, in `font.ui` and `weight.strong`.
+    pub fn heading(&self, size: f32, color: Color) -> Style {
+        let style = Style::new(size.round(), color).in_family(self.font.ui.clone());
+        style.weighing(self.strong)
+    }
+
+    /// Text beside it that matters less: `size.s`, in `muted`, in `font.ui`.
     pub fn notes(&self) -> Style {
-        Style::new(self.size.s.round(), self.muted)
+        Style::new(self.size.s.round(), self.muted).in_family(self.font.ui.clone())
     }
 
     /// How a list of the theme's looks.

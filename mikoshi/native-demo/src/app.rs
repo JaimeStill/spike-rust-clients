@@ -7,9 +7,10 @@ use mikoshi_state::focus::{Focus, InPane, Offer};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::RowKey;
+use native_catalog::{Themes, Wanted};
 use native_components::tokens::Scheme;
 use native_components::{
-    Grip, Kind, LinkKey, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size, flow,
+    Grip, Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size, flow,
 };
 use native_markdown::{self as markdown, Speaker};
 use native_toolkit::accesskit::Role as Access;
@@ -146,7 +147,7 @@ impl App {
             text: Theme::TEXT,
         };
         themes.choose(&look);
-        let theme = themes.theme(&look, 1280.0);
+        let theme = Theme::new(&themes.resolved(&look), look.text, 1280.0);
         let names = Names {
             whole: Id::Conversation,
             link: Id::Link,
@@ -308,11 +309,8 @@ impl App {
 
     /// Shows the header, and returns its bottom.
     fn header(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> f32 {
-        let theme = self.theme;
-        let title = Style {
-            strong: true,
-            ..Style::new(theme.size.l.round(), theme.ink)
-        };
+        let theme = self.theme.clone();
+        let title = theme.heading(theme.size.l, theme.ink);
         let title = ui.words("Mikoshi", title);
         let ids = [Id::Smaller, Id::Larger, Id::Dark];
         let mut sizes = vec![(title.width, title.height)];
@@ -334,7 +332,7 @@ impl App {
     }
 
     fn composer(&mut self, ui: &mut Ui<'_, Id>, rect: Rect) {
-        let theme = self.theme;
+        let theme = self.theme.clone();
         let label = Style {
             color: theme.ink,
             ..theme.notes()
@@ -471,8 +469,12 @@ impl native_toolkit::App for App {
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
         let whole = ui.window();
         self.themes.choose(&self.look);
-        self.theme = self.themes.theme(&self.look, whole.width());
-        let theme = self.theme;
+        self.theme = Theme::new(
+            &self.themes.resolved(&self.look),
+            self.look.text,
+            whole.width(),
+        );
+        let theme = self.theme.clone();
         ui.backend.fill(whole, 0.0, theme.bg.base);
         let inside = whole.inset(theme.space.xs, theme.space.xs2);
         let header = self.header(ui, inside) + theme.space.xs2;

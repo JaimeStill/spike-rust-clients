@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 mikoshi-screens.workspace = true
 mikoshi-state.workspace = true
+native-catalog.workspace = true
 native-components.workspace = true
 native-egui.workspace = true
 native-sdk.workspace = true

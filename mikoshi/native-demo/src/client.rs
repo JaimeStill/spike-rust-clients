@@ -15,8 +15,8 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Listen, Source};
 use mikoshi_state::settings::{Offered, Settings};
 use mikoshi_state::state::{Start, State};
-use native_components::Themes;
-use native_components::tokens::Source as Whose;
+use native_catalog::Source as Whose;
+use native_catalog::Themes;
 #[cfg(test)]
 use native_components::{Theme, Transcript};
 use native_markdown::Scroll;

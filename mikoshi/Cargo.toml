@@ -15,6 +15,7 @@ mikoshi-domain = { path = "mikoshi-domain" }
 mikoshi-fixture = { path = "mikoshi-fixture" }
 mikoshi-screens = { path = "mikoshi-screens" }
 mikoshi-state = { path = "mikoshi-state" }
+native-catalog = { path = "../native/native-catalog" }
 native-components = { path = "../native/native-components" }
 native-egui = { path = "../native/native-egui" }
 native-fixture = { path = "../native/native-fixture" }

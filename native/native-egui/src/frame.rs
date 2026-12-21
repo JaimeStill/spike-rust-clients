@@ -1,6 +1,7 @@
 //! One frame of egui, as the toolkit uses it.
 
 use crate::bridge::{self, theirs};
+use crate::fonts;
 use crate::shaped::{self, Text, color};
 use eframe::egui::accesskit::{Node, NodeId};
 use eframe::egui::containers::scroll_area::ScrollSource;
@@ -11,7 +12,7 @@ use eframe::egui::{
     Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind, TextEdit, Theme, Ui, UiBuilder,
     ViewportCommand, pos2,
 };
-use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Point, Rect, Shape};
+use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -37,10 +38,11 @@ fn area(rect: Rect) -> Box2 {
 
 impl Backend for Frame<'_> {
     fn lay(&mut self, job: Job) -> Rc<Laid> {
+        let families = fonts::families(self.ui.ctx());
         let galley = self
             .ui
             .ctx()
-            .fonts_mut(|fonts| fonts.layout_job(shaped::job(&job)));
+            .fonts_mut(|fonts| fonts.layout_job(shaped::job(&job, &families)));
         Rc::new(shaped::laid(job, galley))
     }
 
@@ -69,6 +71,10 @@ impl Backend for Frame<'_> {
         let stroke = Stroke::new(width, color(ink));
         self.painter
             .rect_stroke(area(rect), round, stroke, StrokeKind::Inside);
+    }
+
+    fn path(&mut self, path: &Path, paint: Paint) {
+        crate::path::paint(&self.painter, path, paint);
     }
 
     fn text(&mut self, at: Point, laid: &Laid, ink: Option<Color>) {
@@ -131,7 +137,7 @@ impl Backend for Frame<'_> {
             };
             edit = edit
                 .id(id)
-                .font(shaped::font(&field.style))
+                .font(shaped::font(&field.style, &fonts::families(ui.ctx())))
                 .text_color(ink)
                 .frame(Around::NONE.inner_margin(Margin::symmetric(5, 3)))
                 .interactive(!doing.is_under)

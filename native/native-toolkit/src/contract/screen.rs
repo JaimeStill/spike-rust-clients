@@ -2,8 +2,9 @@
 
 use super::{Mark, Painted, Seen, Watched};
 use crate::toolkit::Part;
-use crate::{App, Color, Point, Rect, Style};
+use crate::{App, Color, Family, Generic, Paint, Path, Point, Rect, Style};
 use native_router::Role;
+use std::collections::HashMap;
 use std::fmt::Debug;
 
 /// Something on the screen, as whatever draws it is told.
@@ -24,6 +25,28 @@ pub enum Ink {
     Edge(Rect, f32, Color),
     /// Letters.
     Letters(Letters),
+    /// A path, filled or stroked, as the triangles that cover it.
+    Path(Area),
+}
+
+/// What a path covers, as whatever draws it is told: triangles in one color.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Area {
+    /// The triangles.
+    pub triangles: Vec<[Point; 3]>,
+    /// Their color.
+    pub color: Color,
+}
+
+impl Area {
+    /// Whether a place is inside one of its triangles.
+    pub fn covers(&self, at: Point) -> bool {
+        let side = |a: Point, b: Point| (b.x - a.x) * (at.y - a.y) - (b.y - a.y) * (at.x - a.x);
+        self.triangles.iter().any(|&[a, b, c]| {
+            let sides = [side(a, b), side(b, c), side(c, a)];
+            sides.iter().all(|it| *it >= 0.0) || sides.iter().all(|it| *it <= 0.0)
+        })
+    }
 }
 
 /// Letters that look alike.
@@ -36,12 +59,12 @@ pub struct Letters {
     pub size: f32,
     /// Their color.
     pub color: Color,
-    /// Whether every one is as wide as the next.
-    pub code: bool,
-    /// Whether they are heavy.
-    pub strong: bool,
-    /// Whether they lean.
-    pub lean: bool,
+    /// The family of the face they were drawn in, as the font names itself.
+    pub family: String,
+    /// The weight they were drawn at, 100 to 900.
+    pub weight: u16,
+    /// Whether they are italic.
+    pub italic: bool,
 }
 
 /// How far off a letter or a box may be.
@@ -61,6 +84,7 @@ pub fn placed(marks: &[Mark], screen: &[Out]) -> Result<Vec<usize>, String> {
             Mark::Fill(rect, _) => is_there(rect),
             Mark::Edge(rect, _, _, clip) => is_there(&rect.cut(clip)),
             Mark::Text(_) => !left.is_empty(),
+            Mark::Path(path, _, clip) => path.bounds().is_some_and(|it| is_there(&it.cut(clip))),
         };
         if !is_seen {
             places.push(next);
@@ -84,6 +108,10 @@ pub fn placed(marks: &[Mark], screen: &[Out]) -> Result<Vec<usize>, String> {
                 }
                 left.is_empty()
             }
+            Mark::Path(path, paint, clip) => {
+                matches!(&out.what, Ink::Path(area)
+                    if is_same(&out.clip, clip) && is_painted(area, path, paint, clip))
+            }
         });
         let Some(found) = found else {
             return Err(match (mark, left.first()) {
@@ -94,6 +122,9 @@ pub fn placed(marks: &[Mark], screen: &[Out]) -> Result<Vec<usize>, String> {
                     letter.letter
                 ),
                 (Mark::Fill(rect, color), _) => format!("{color:?} at {rect:?} didn't come out"),
+                (Mark::Path(path, paint, _), _) => {
+                    format!("{paint:?} of a path in {:?} didn't come out", path.bounds())
+                }
                 _ => "an edge didn't come out".to_owned(),
             });
         };
@@ -113,20 +144,27 @@ struct Wanted {
     line: (f32, f32),
     size: f32,
     color: Color,
-    /// Whether it's code, strong, and lean.
-    looks: [bool; 3],
+    /// The families it may be drawn in, any of the stack's that a backend has, or any for a generic; its weight;
+    /// and whether it's italic.
+    family: Family,
+    weight: u16,
+    italic: bool,
+    /// Whether its style's letters on its line are laid evenly, where that can be told.
+    even: Option<bool>,
 }
 
 impl Wanted {
     fn is_in(&self, letters: &Letters) -> bool {
-        let looks = [letters.code, letters.strong, letters.lean];
         let is_here = |(letter, at): &(Option<char>, Point)| {
             // Some fonts have other shapes for signs, by what stands beside them.
             let is_it = letter.map_or(!self.letter.is_ascii_alphanumeric(), |it| it == self.letter);
             let is_near = (at.x - self.left).abs() < NEAR;
             is_it && is_near && at.y > self.line.0 && at.y < self.line.1
         };
-        looks == self.looks
+        is_of(&letters.family, &self.family)
+            && is_spaced_as(letters, &self.family, self.even)
+            && is_heavy(letters.weight) == is_heavy(self.weight)
+            && letters.italic == self.italic
             && (letters.size - self.size).abs() < 0.1
             && is_like(letters.color, self.color)
             && letters.all.iter().any(is_here)
@@ -143,6 +181,7 @@ fn wanted(text: &Painted) -> Vec<Wanted> {
             continue;
         }
         // The last stop is the line's end.
+        let even = evenness(text, &line.stops);
         let stops = line.stops.split_last().map_or(&[][..], |(_, stops)| stops);
         for (offset, x) in stops {
             let Some(letter) = text.text[*offset..].chars().next() else {
@@ -152,8 +191,13 @@ fn wanted(text: &Painted) -> Vec<Wanted> {
             let style = styles.find(|(range, _)| range.contains(offset));
             let is_plain = |style: &Style| {
                 // The font for code joins signs, such as two dashes, into one that stands in for both.
-                letter.is_ascii_alphanumeric() || letter.is_ascii_graphic() && !style.code
+                letter.is_ascii_alphanumeric()
+                    || letter.is_ascii_graphic() && !style.family.is_monospace()
             };
+            let at = text
+                .styles
+                .iter()
+                .position(|(range, _)| range.contains(offset));
             let Some((_, style)) = style.filter(|(_, style)| is_plain(style)) else {
                 continue;
             };
@@ -163,11 +207,148 @@ fn wanted(text: &Painted) -> Vec<Wanted> {
                 line: (top, bottom),
                 size: style.size,
                 color: text.color.unwrap_or(style.color),
-                looks: [style.code, style.strong, style.lean],
+                family: style.family.clone(),
+                weight: style.weight.get(),
+                italic: style.italic,
+                even: at.and_then(|it| even.get(&it).copied()),
             });
         }
     }
     all
+}
+
+/// How far from an outline a place has to be for a fill to say surely whether it is in or out: a backend smooths
+/// an edge over a pixel.
+const EDGE: f32 = 0.75;
+
+/// Whether an area is the first part of how a path is painted: its fill where it has one, covering every place the
+/// rule says is inside and none it says is outside, away from the edges; else its stroke, covering the outline. Only
+/// what the clip shows is asked about.
+pub fn is_painted(area: &Area, path: &Path, paint: &Paint, clip: &Rect) -> bool {
+    let outlines = path.outlines(0.05);
+    let edges = || {
+        let each = outlines
+            .iter()
+            .map(|it| it.iter().zip(it.iter().cycle().skip(1)));
+        each.flatten()
+    };
+    if let Some(color) = paint.fill {
+        let Some(bounds) = path.bounds() else {
+            return false;
+        };
+        let far =
+            |at: Point| clip.contains(at) && edges().all(|(a, b)| distance(at, *a, *b) > EDGE);
+        let steps = 12;
+        let at = |i: usize, j: usize| {
+            let (x, y) = (i as f32 / steps as f32, j as f32 / steps as f32);
+            let across = bounds.left + (bounds.right - bounds.left) * x;
+            Point::new(across, bounds.top + (bounds.bottom - bounds.top) * y)
+        };
+        let grid = (0..=steps).flat_map(|i| (0..=steps).map(move |j| (i, j)));
+        let mut places = grid.map(|(i, j)| at(i, j)).filter(|it| far(*it));
+        return is_like(area.color, color)
+            && places.all(|it| area.covers(it) == path.covers(it, paint.rule));
+    }
+    let Some(stroke) = paint.stroke else {
+        return false;
+    };
+    // Across the middle of each edge: covered within half the width, and not beyond it, where no other edge is near.
+    let half = stroke.width / 2.0;
+    let is_seen = |at: Point| clip.contains(at);
+    let is_alone = |at: Point| edges().all(|(a, b)| distance(at, *a, *b) > half + 1.0);
+    let across = edges().filter_map(|(a, b)| {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let long = (dx * dx + dy * dy).sqrt();
+        (long > 0.0).then(|| {
+            let middle = Point::new(f32::midpoint(a.x, b.x), f32::midpoint(a.y, b.y));
+            let off = |by: f32| Point::new(middle.x - dy / long * by, middle.y + dx / long * by);
+            let inside = (half - EDGE).max(0.0);
+            let outside = half + 2.0 * EDGE;
+            (
+                [middle, off(inside), off(-inside)],
+                [off(outside), off(-outside)],
+            )
+        })
+    });
+    let mut across = across.collect::<Vec<_>>().into_iter();
+    is_like(area.color, stroke.color)
+        && across.all(|(within, beyond)| {
+            within.iter().all(|it| !is_seen(*it) || area.covers(*it))
+                && beyond
+                    .iter()
+                    .all(|it| !is_seen(*it) || !is_alone(*it) || !area.covers(*it))
+        })
+}
+
+/// How far a place is from a line between two others.
+fn distance(at: Point, a: Point, b: Point) -> f32 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let long = dx * dx + dy * dy;
+    let t = if long > 0.0 {
+        (((at.x - a.x) * dx + (at.y - a.y) * dy) / long).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (x, y) = (a.x + t * dx - at.x, a.y + t * dy - at.y);
+    (x * x + y * y).sqrt()
+}
+
+/// Whether a face's family is one a style asks for: one its stack names, or any where the stack ends in a generic,
+/// since a backend falls back along the stack, and what a generic is drawn in is the system's to say.
+fn is_of(face: &str, family: &Family) -> bool {
+    match family {
+        Family::Generic(_) => true,
+        Family::Stack(names) => names
+            .iter()
+            .any(|it| it.eq_ignore_ascii_case(face) || Generic::from_css(it).is_some()),
+    }
+}
+
+/// Whether letters drawn in a face that a generic stood for are spaced as that generic is: evenly for a monospace
+/// one, else not. A face the stack names is the family asked for, whatever its spacing.
+fn is_spaced_as(letters: &Letters, family: &Family, is_even: Option<bool>) -> bool {
+    let is_named = family
+        .names()
+        .iter()
+        .any(|it| it.eq_ignore_ascii_case(&letters.family));
+    is_named || is_even.is_none_or(|it| it == family.is_monospace())
+}
+
+/// Whether each style's letters on a line are laid evenly, by how far a narrow letter and a wide one each reach to
+/// the next, spaces counted; `None` for a style with no such pair on the line.
+fn evenness(text: &Painted, stops: &[(usize, f32)]) -> HashMap<usize, bool> {
+    let mut seen: HashMap<usize, (Option<f32>, Option<f32>)> = HashMap::new();
+    for pair in stops.windows(2) {
+        let [(offset, x), (_, next)] = pair else {
+            continue;
+        };
+        let Some(letter) = text.text[*offset..].chars().next() else {
+            continue;
+        };
+        let Some(style) = text
+            .styles
+            .iter()
+            .position(|(range, _)| range.contains(offset))
+        else {
+            continue;
+        };
+        let (narrow, wide) = seen.entry(style).or_default();
+        if "il.,:;'|!".contains(letter) {
+            *narrow = Some(next - x);
+        } else if "mwMW".contains(letter) {
+            *wide = Some(next - x);
+        }
+    }
+    let even = |(narrow, wide): (Option<f32>, Option<f32>)| Some(narrow? + 1.0 >= wide?);
+    seen.into_iter()
+        .filter_map(|(style, it)| Some((style, even(it)?)))
+        .collect()
+}
+
+/// Whether a weight is drawn heavy: a face may only have a regular and a bold, so a weight is told apart only on
+/// which side of 600 it falls.
+const fn is_heavy(weight: u16) -> bool {
+    weight >= 600
 }
 
 fn is_there(rect: &Rect) -> bool {

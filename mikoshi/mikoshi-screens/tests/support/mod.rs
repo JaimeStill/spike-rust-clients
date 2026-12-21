@@ -13,7 +13,7 @@ use mikoshi_state::focus::Focus;
 use mikoshi_state::request::{Answer, Request};
 use mikoshi_state::settings::Offered;
 use mikoshi_state::state::{Start, State};
-use native_components::Themes;
+use native_catalog::Themes;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Watched};
 
@@ -127,6 +127,6 @@ pub fn folder(test: &str) -> std::path::PathBuf {
 
 /// The shipped sets and those in a person's folder.
 pub fn themes_in(folder: std::path::PathBuf) -> Themes {
-    use native_components::tokens::Source;
+    use native_catalog::Source;
     Themes::read(vec![(Source::Person, folder)]).unwrap_or_else(|it| panic!("the sets: {it}"))
 }

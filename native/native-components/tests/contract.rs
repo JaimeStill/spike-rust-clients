@@ -85,7 +85,7 @@ fn the_button_keeps_the_contract<D: Driver<Buttons>>() {
 
 fn a_button_says_what_was_declared_and_whether_it_can_be_used<D: Driver<Buttons>>() {
     let theme = usual(false);
-    let mut page = D::open((400.0, 100.0), Watched::new(Buttons(theme)));
+    let mut page = D::open((400.0, 100.0), Watched::new(Buttons(theme.clone())));
     page.frame();
     let marks = page.app().marks().iter();
     let texts = marks.filter_map(|mark| match mark {

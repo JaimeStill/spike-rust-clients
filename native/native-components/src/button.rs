@@ -1,8 +1,9 @@
 //! A button.
 
 use crate::Theme;
-use native_toolkit::{Laid, Point, Rect, Ui};
+use native_toolkit::{Job, Laid, Point, Rect, Ui};
 use std::hash::Hash;
+use std::rc::Rc;
 
 /// How much a button asks to be pressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,10 +22,33 @@ pub fn button_size<I: Clone + PartialEq + Hash>(
     theme: &Theme,
     id: &I,
 ) -> (f32, f32) {
+    button_size_within(ui, theme, id, f32::INFINITY)
+}
+
+/// How wide and high a control is as a button at most `most` wide, its name broken onto lines to fit.
+pub fn button_size_within<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+    most: f32,
+) -> (f32, f32) {
     let control = ui.control(id);
     let name = control.as_ref().map_or("", |control| &control.name);
-    let words = ui.words(name, theme.words(theme.ink));
+    let words = label(ui, theme, name, most);
     size(theme, &words)
+}
+
+/// A button's name, broken onto lines to keep the button at most `most` wide.
+fn label<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    name: &str,
+    most: f32,
+) -> Rc<Laid> {
+    let mut job = Job::new(name, theme.words(theme.ink));
+    // A little over, so that a name laid out at its own width isn't broken by rounding.
+    job.width = (most - 2.0 * theme.space.xs + 0.5).max(1.0);
+    ui.backend.lay(job)
 }
 
 /// How wide and high a button with this name is, shown or not, as for the room kept for one that may come.
@@ -54,10 +78,22 @@ pub fn button<I: Clone + PartialEq + Hash>(
     id: &I,
     place: impl FnOnce(f32, f32) -> Point,
 ) -> Rect {
+    button_within(ui, theme, kind, id, f32::INFINITY, place)
+}
+
+/// Shows a control of the page as a button at most `most` wide, its name broken onto lines to fit.
+pub fn button_within<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    kind: Kind,
+    id: &I,
+    most: f32,
+    place: impl FnOnce(f32, f32) -> Point,
+) -> Rect {
     // One that isn't on the page has no name and can't be used.
     let control = ui.control(id);
     let name = control.as_ref().map_or("", |control| &control.name);
-    let words = ui.words(name, theme.words(theme.ink));
+    let words = label(ui, theme, name, most);
     let (width, height) = size(theme, &words);
     let rect = Rect::sized(place(width, height), width, height);
     ui.place(id, rect);

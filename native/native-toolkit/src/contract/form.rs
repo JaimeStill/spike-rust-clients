@@ -1,7 +1,10 @@
 //! What a backend promises of its own, kept with a form of a field and a button.
 
 use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
-use crate::{App, Backend, Color, Control, Field, Job, Page, Point, Rect, Shape, Style, Ui};
+use crate::{
+    App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Page, Paint, Path, Point,
+    Rect, Shape, Style, Ui, Weight,
+};
 use native_router::{Key, Modifiers, Role};
 use std::time::{Duration, Instant};
 
@@ -28,11 +31,11 @@ const INK: Style = Style {
     size: 15.0,
     line: 22.0,
     color: Color::new(0, 0, 0),
-    code: false,
-    strong: false,
-    lean: false,
-    under: false,
-    strike: false,
+    family: Family::Generic(Generic::SansSerif),
+    weight: Weight::NORMAL,
+    italic: false,
+    underline: false,
+    strikethrough: false,
 };
 
 /// What a person can do in a [`Form`].
@@ -111,6 +114,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     a_field_shows_its_text::<D>();
     what_is_asked_for_comes_out::<D>();
     styles_come_out::<D>();
+    paths_come_out::<D>();
 }
 
 /// Opens the form with the focus on the field.
@@ -393,11 +397,22 @@ fn styles_come_out<D: Driver<Form>>() {
         let mut job = Job::new("Plain words, ", INK);
         for style in [
             Style {
-                strong: true,
+                weight: Weight::BOLD,
                 ..INK
             },
-            Style { lean: true, ..INK },
-            Style { code: true, ..INK },
+            Style {
+                italic: true,
+                ..INK
+            },
+            Style {
+                family: Family::Generic(Generic::Monospace),
+                ..INK
+            },
+            // A family the system lacks falls back along the stack.
+            Style {
+                family: Family::stack(["No Such Family", "monospace"]),
+                ..INK
+            },
             Style {
                 size: 24.0,
                 line: 34.0,
@@ -423,4 +438,93 @@ fn styles_come_out<D: Driver<Form>>() {
     });
     window.frame();
     super::look(&window, "with every style");
+    // A stack is drawn in the first family it names that the backend has: each has the shipped faces.
+    window.app_mut().app.say = Some(|backend| {
+        let style = Style {
+            family: Family::stack(["No Such Family", "Inter", "monospace"]),
+            ..INK
+        };
+        let laid = backend.lay(Job::new("Inter, and not monospace", style));
+        backend.text(Point::new(210.0, 10.0), &laid, None);
+    });
+    window.frame();
+    super::look(&window, "with a stack");
+    let screen = window.screen();
+    let families = screen.iter().filter_map(|out| match &out.what {
+        Ink::Letters(letters) if letters.all.iter().any(|(it, _)| *it == Some('I')) => {
+            Some(letters.family.clone())
+        }
+        _ => None,
+    });
+    let families: Vec<String> = families.collect();
+    assert!(
+        families.iter().any(|it| it == "Inter"),
+        "styles: a stack that names Inter is drawn in {families:?}"
+    );
+}
+
+/// A square with a square inside it, both wound the same way: a hole by the even-odd rule, filled by the non-zero
+/// one.
+fn squares(left: f32, top: f32) -> Path {
+    let p = |x: f32, y: f32| Point::new(left + x, top + y);
+    Path::new()
+        .move_to(p(0.0, 0.0))
+        .line_to(p(60.0, 0.0))
+        .line_to(p(60.0, 60.0))
+        .line_to(p(0.0, 60.0))
+        .close()
+        .move_to(p(15.0, 15.0))
+        .line_to(p(45.0, 15.0))
+        .line_to(p(45.0, 45.0))
+        .line_to(p(15.0, 45.0))
+        .close()
+}
+
+/// A circle of four cubic curves, as SVG draws one.
+fn circle(middle: Point, radius: f32) -> Path {
+    let k = radius * 0.552_284_8;
+    let (x, y) = (middle.x, middle.y);
+    let p = Point::new;
+    Path::new()
+        .move_to(p(x + radius, y))
+        .cubic_to(p(x + radius, y + k), p(x + k, y + radius), p(x, y + radius))
+        .cubic_to(p(x - k, y + radius), p(x - radius, y + k), p(x - radius, y))
+        .cubic_to(p(x - radius, y - k), p(x - k, y - radius), p(x, y - radius))
+        .cubic_to(p(x + k, y - radius), p(x + radius, y - k), p(x + radius, y))
+        .close()
+}
+
+/// A path is filled by the rule it names, its curves followed, and stroked along its outline, inside the clip: what
+/// comes out covers every place the rule says is inside and none it says is outside, away from the edges, which a
+/// backend smooths.
+fn paths_come_out<D: Driver<Form>>() {
+    let mut window = form::<D>(None);
+    window.app_mut().app.say = Some(|backend| {
+        let red = Color::new(170, 20, 20);
+        backend.path(&squares(110.0, 180.0), Paint::fill(red, FillRule::NonZero));
+        let green = Color::new(20, 120, 40);
+        backend.path(
+            &squares(180.0, 180.0),
+            Paint::fill(green, FillRule::EvenOdd),
+        );
+        let blue = Color::new(20, 40, 170);
+        backend.path(
+            &circle(Point::new(285.0, 210.0), 28.0),
+            Paint::fill(blue, FillRule::NonZero),
+        );
+        let triangle = Path::new()
+            .move_to(Point::new(330.0, 250.0))
+            .line_to(Point::new(390.0, 250.0))
+            .line_to(Point::new(360.0, 190.0))
+            .close();
+        backend.path(&triangle, Paint::stroke(3.0, INK.color));
+        // Half of a filled circle is clipped away.
+        backend.clip(Rect::new(0.0, 0.0, 400.0, 270.0));
+        backend.path(
+            &circle(Point::new(40.0, 270.0), 25.0),
+            Paint::fill(red, FillRule::EvenOdd),
+        );
+    });
+    window.frame();
+    super::look(&window, "with paths");
 }

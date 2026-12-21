@@ -1,10 +1,10 @@
 //! One frame: lays out, and records what is painted.
 
 use crate::field::Kept;
-use crate::text::{Fonts, Text, is_code};
+use crate::text::{Fonts, Text, is_italic};
 use native_toolkit::accesskit::{Node, NodeId};
 use native_toolkit::contract::{Ink, Letters, Out};
-use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Point, Rect, Shape};
+use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape};
 use parley::{Layout, PositionedLayoutItem};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -75,18 +75,21 @@ impl Frame<'_> {
                     (letter, at.moved(glyph.x, glyph.y))
                 });
                 let all = glyphs.collect();
+                let coords = run.run().normalized_coords();
+                let is_moved = coords.iter().any(|it| it.to_bits() > 0);
+                let (family, weight) = self.kit.fonts.name(run.run().font(), is_moved);
+                let weight = if run.run().synthesis().embolden() {
+                    weight.max(700)
+                } else {
+                    weight
+                };
                 self.paint(Ink::Letters(Letters {
                     all,
                     size: run.run().font_size(),
                     color,
-                    code: is_code(run.run().font()),
-                    // The fonts have one weight that isn't asked for, and all others are moved from it.
-                    strong: run
-                        .run()
-                        .normalized_coords()
-                        .iter()
-                        .any(|it| it.to_bits() != 0),
-                    lean: run.run().synthesis().skew().is_some(),
+                    family,
+                    weight,
+                    italic: run.run().synthesis().skew().is_some() || is_italic(run.run().font()),
                 }));
             }
         }
@@ -113,6 +116,12 @@ impl Backend for Frame<'_> {
 
     fn edge(&mut self, rect: Rect, _round: f32, width: f32, color: Color) {
         self.paint(Ink::Edge(rect, width, color));
+    }
+
+    fn path(&mut self, path: &Path, paint: Paint) {
+        for ink in crate::path::paint(path, paint) {
+            self.paint(ink);
+        }
     }
 
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {

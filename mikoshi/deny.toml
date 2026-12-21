@@ -25,7 +25,7 @@ allow = [
 unused-allowed-license = "allow"
 # Each crate that bundles a font, and no other.
 exceptions = [
-  { allow = ["OFL-1.1"], crate = "native-egui" },
+  { allow = ["OFL-1.1"], crate = "native-catalog" },
 ]
 
 [bans]
@@ -103,6 +103,7 @@ deny = [
   # native-tokens: layer 1.
   { crate = "native-tokens", wrappers = [
     "native-sdk",
+    "native-catalog",
     "native-fixture",
     "native-egui",
     "native-own",
@@ -146,6 +147,18 @@ deny = [
   # native-sdk: layer 2.
   { crate = "native-sdk", wrappers = [
     "native-fixture",
+    "native-egui",
+    "native-own",
+    "native-components",
+    "mikoshi-domain",
+    "mikoshi-fixture",
+    "mikoshi-state",
+    "mikoshi-screens",
+    "mikoshi-app",
+    "native-demo",
+  ] },
+  # native-catalog: layer 2.
+  { crate = "native-catalog", wrappers = [
     "native-egui",
     "native-own",
     "native-components",
