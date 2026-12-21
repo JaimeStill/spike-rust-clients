@@ -1,7 +1,6 @@
 //! The app on this experiment's own Mikoshi lists its contexts through the client, the runtime, and the state's
 //! app, as the window shows them.
 
-use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,11 +15,6 @@ use native_sdk::client::{Access, Client};
 
 /// Its address is fixed, so that no test can reach another.
 const OWN: &str = "http://127.0.0.1:18080/api";
-
-fn is_up() -> bool {
-    let address = SocketAddr::from(([127, 0, 0, 1], 18080));
-    TcpStream::connect_timeout(&address, Duration::from_secs(1)).is_ok()
-}
 
 #[test]
 fn the_app_lists_the_contexts_of_the_running_service() {
