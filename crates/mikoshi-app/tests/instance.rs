@@ -184,3 +184,39 @@ fn a_claim_that_cannot_be_made_runs_without_it_and_tells_the_person() {
     );
     assert_eq!(copy.shutdown(), Ok(()));
 }
+
+#[cfg(unix)]
+#[test]
+fn what_is_not_a_token_is_never_passed_on_and_the_raise_goes_without_it() {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+    let folder = folder("not-token");
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = Arc::clone(&heard);
+    let raise = move |token| {
+        kept.lock().unwrap().push(token);
+        true
+    };
+    let (mut running, _) = launch(&folder, None, raise, PATIENT);
+    assert_eq!(running.start(), Ok(()));
+    let long = format!("raise {}\n", "a".repeat(257));
+    let sent: [&[u8]; 6] = [
+        b"raise \0\n",
+        b"raise a b\n",
+        b"raise \x1b[2J\n",
+        b"raise \n",
+        b"raise \xff\xfe\n",
+        long.as_bytes(),
+    ];
+    for said in sent {
+        let mut stream = UnixStream::connect(folder.join("instance.sock")).unwrap();
+        stream.write_all(said).unwrap();
+        let mut answer = Vec::new();
+        _ = stream.read_to_end(&mut answer);
+        // The longest is cut before its new line, and so isn't a handover at all.
+        let expected: &[u8] = if said.len() > 200 { b"" } else { b"!" };
+        assert_eq!(answer, expected, "{said:?}");
+    }
+    assert_eq!(running.shutdown(), Ok(()));
+    assert_eq!(*heard.lock().unwrap(), [None, None, None, None, None]);
+}

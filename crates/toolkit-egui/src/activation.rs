@@ -26,6 +26,10 @@ pub type Why = String;
     reason = "the platform shell's one way onto winit's Wayland connection and surface"
 )]
 pub fn activate(frame: &Frame, token: &str) -> Result<bool, Why> {
+    // The protocol's code panics on a NUL; whatever handed this token over, it is refused here.
+    if token.is_empty() || token.contains('\0') {
+        return Err("that isn't an activation token".to_owned());
+    }
     let display = frame.display_handle().map_err(|it| it.to_string())?;
     let window = frame.window_handle().map_err(|it| it.to_string())?;
     let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(window)) =

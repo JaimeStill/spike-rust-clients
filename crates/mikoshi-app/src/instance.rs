@@ -31,9 +31,20 @@ use crate::lifecycle::{Failure, Late, Shutdown, Start};
 const RAISE: &[u8] = b"raise";
 #[cfg(unix)]
 const RAISED: &[u8] = b"!";
-/// The longest handover a copy reads, in bytes: a compositor's token is tens of bytes.
+/// The longest token passed on, in bytes: a compositor's is tens of bytes.
 #[cfg(unix)]
-const LONGEST: u64 = 1024;
+const LONGEST_TOKEN: usize = 256;
+/// The longest handover a copy reads, in bytes: the word, a space, a token, and the new line.
+#[cfg(unix)]
+const LONGEST: u64 = (RAISE.len() + 2 + LONGEST_TOKEN) as u64;
+
+/// Whether `bytes` are an activation token: printable ASCII, not empty, and no longer than [`LONGEST_TOKEN`].
+/// Both ends ask it, the sender of its launcher's token and the copy of what arrives, so that nothing else ever
+/// reaches the window (a NUL there ended the app).
+#[cfg(unix)]
+fn is_token(bytes: &[u8]) -> bool {
+    !bytes.is_empty() && bytes.len() <= LONGEST_TOKEN && bytes.iter().all(u8::is_ascii_graphic)
+}
 /// How often a waiting launch tries again.
 const AGAIN: Duration = Duration::from_millis(25);
 
@@ -186,7 +197,7 @@ mod local {
     use std::thread::JoinHandle;
     use std::time::Duration;
 
-    use super::{LONGEST, RAISE, RAISED};
+    use super::{LONGEST, RAISE, RAISED, is_token};
 
     /// How long a running copy has to answer one handover.
     const PATIENCE: Duration = Duration::from_secs(2);
@@ -200,8 +211,8 @@ mod local {
         _ = stream.set_read_timeout(Some(PATIENCE));
         let mut answer = [0; RAISED.len()];
         let mut said = RAISE.to_vec();
-        // A token is printable ASCII; one that isn't is passed over, as the launcher's mistake.
-        if let Some(token) = token.filter(|it| it.bytes().all(|byte| byte.is_ascii_graphic())) {
+        // One that isn't a token is passed over, as the launcher's mistake, and the raise goes without it.
+        if let Some(token) = token.filter(|it| is_token(it.as_bytes())) {
             said.push(b' ');
             said.extend_from_slice(token.as_bytes());
         }
@@ -250,9 +261,11 @@ mod local {
             let Some(rest) = said.strip_prefix(RAISE) else {
                 continue;
             };
+            // What isn't a token is never passed on: the raise goes without it.
             let token = match rest {
                 [] => None,
-                [b' ', token @ ..] => String::from_utf8(token.to_vec()).ok(),
+                [b' ', token @ ..] if is_token(token) => String::from_utf8(token.to_vec()).ok(),
+                [b' ', ..] => None,
                 _ => continue,
             };
             if raise(token) {
