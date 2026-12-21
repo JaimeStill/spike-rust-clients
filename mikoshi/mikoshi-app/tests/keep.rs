@@ -11,7 +11,7 @@ use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
 use mikoshi_state::disk::Disk;
 use mikoshi_state::service::Options;
-use mikoshi_state::settings::{Scheme, SetName, Setting};
+use mikoshi_state::settings::{self, Scheme, SetName, Setting};
 use mikoshi_state::state::Start;
 use native_sdk::folders::Folders;
 
@@ -44,15 +44,15 @@ fn the_last_choices_are_written_before_the_app_lets_go() {
     for _ in 0..20 {
         let mut app = open(&folders, &server);
         assert_eq!(
-            app.run(Command::Set(Setting::Scheme(Scheme::Light))),
+            app.run(Command::Settings(settings::Command::Set(Setting::Scheme(Scheme::Light)))),
             Ok(())
         );
         assert!(keep_settings(&mut app, Duration::from_secs(10)));
         drop(app);
         let mut app = open(&folders, &server);
         // Closed the moment after the choices, as a person closes the window.
-        assert_eq!(app.run(Command::Set(forest.clone())), Ok(()));
-        assert_eq!(app.run(Command::Set(Setting::Scheme(Scheme::Dark))), Ok(()));
+        assert_eq!(app.run(Command::Settings(settings::Command::Set(forest.clone()))), Ok(()));
+        assert_eq!(app.run(Command::Settings(settings::Command::Set(Setting::Scheme(Scheme::Dark)))), Ok(()));
         assert!(app.state().is_keeping_settings());
         assert!(keep_settings(&mut app, Duration::from_secs(10)));
         assert!(!app.state().is_keeping_settings());
@@ -71,7 +71,7 @@ fn a_disk_that_refuses_the_write_does_not_hold_up_the_shutdown() {
     fs::create_dir_all(folders.settings.parent().unwrap()).unwrap();
     fs::write(&folders.settings, b"").unwrap();
     let mut app = open(&folders, &server);
-    assert_eq!(app.run(Command::Set(Setting::Scheme(Scheme::Dark))), Ok(()));
+    assert_eq!(app.run(Command::Settings(settings::Command::Set(Setting::Scheme(Scheme::Dark)))), Ok(()));
     assert!(keep_settings(&mut app, Duration::from_secs(10)));
     assert!(
         app.state().settings_trouble().is_some(),

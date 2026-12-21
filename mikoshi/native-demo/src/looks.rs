@@ -7,7 +7,7 @@ use mikoshi_state::command::Command;
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::kit::router::Role as Does;
 use mikoshi_state::settings::Scheme as Chosen;
-use mikoshi_state::settings::{SetName, Setting, Settings, TextSize};
+use mikoshi_state::settings::{self, SetName, Setting, Settings, TextSize};
 use native_catalog::Themes;
 use native_catalog::{Catalog, Source};
 use native_components::tokens::{Choice, Hue, Neutral, Role, Scheme, Step, Token};
@@ -111,7 +111,7 @@ fn folder<D>(test: &str) -> PathBuf {
 
 fn choose<D: Driver<Client>>(window: &mut D, setting: Setting) {
     let state = window.app_mut().app.fixture();
-    assert_eq!(state.run(Command::Set(setting)), Ok(()));
+    assert_eq!(state.run(Command::Settings(settings::Command::Set(setting))), Ok(()));
     window.frame();
 }
 

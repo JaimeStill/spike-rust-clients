@@ -421,7 +421,9 @@ fn the_key_that_goes_to_the_search_is_not_typed_there<D: Driver<Client>>() {
 fn the_notices_are_named_by_what_they_say<D: Driver<Client>>() {
     let mut client = Client::new(Options::default(), crate::client::shipped(), "none");
     let said = "mine.toml:3: not TOML; the default set stands in";
-    client.fixture().tell_of_look(Some(said.to_owned()));
+    let told = mikoshi_state::settings::Command::TellOfLook(Some(said.to_owned()));
+    let told = mikoshi_state::command::Command::Settings(told);
+    assert_eq!(client.fixture().run(told), Ok(()));
     let toggle = mikoshi_state::command::Command::ToggleNotices;
     assert_eq!(client.fixture().run(toggle), Ok(()));
     let window = shown::<D>(client);

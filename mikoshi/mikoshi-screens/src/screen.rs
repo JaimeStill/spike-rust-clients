@@ -10,7 +10,7 @@ use crate::tree::Contexts;
 use mikoshi_state::command::{Command as Asked, Field, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView, Offer};
 use mikoshi_state::settings::{Offered, Scheme as Chosen, SetName, Settings};
-use mikoshi_state::state::State;
+use mikoshi_state::state::{Event as Happened, State};
 use mikoshi_state::view::View;
 use native_catalog::{Catalog, Event, Source as Whose, Themes, Wanted};
 use native_components::tokens::{
@@ -132,6 +132,8 @@ pub enum Command {
 /// them, over a [`Feed`] of the state.
 pub struct Screen<F> {
     feed: F,
+    /// Where the state asked for the focus, until the toolkit takes it.
+    focus_to: Option<Focus>,
     /// What the last frame was drawn with, made from the settings at its start.
     theme: Theme,
     themes: Themes,
@@ -330,6 +332,16 @@ fn asked(command: Asked) -> Command {
     offered(Ok(command))
 }
 
+/// The command that offers `offered`, which the catalog tells and no dialog covers.
+fn offer(offered: Offered) -> Asked {
+    Asked::Settings(mikoshi_state::settings::Command::Offer(offered))
+}
+
+/// The command that tells what is wrong with the look, which no dialog covers.
+fn tell_of_look(told: Option<String>) -> Asked {
+    Asked::Settings(mikoshi_state::settings::Command::TellOfLook(told))
+}
+
 impl<F: Feed> Screen<F> {
     /// The screen over `feed`, with the sets of `themes`; `dark` is the system's scheme.
     pub fn new(feed: F, themes: Themes, dark: bool) -> Self {
@@ -340,14 +352,15 @@ impl<F: Feed> Screen<F> {
     fn with(feed: F, themes: Themes, system: Scheme) -> Self {
         let (mut feed, mut themes) = (feed, themes);
         themes.state(ROLES);
-        feed.offer_sets(offered_sets(themes.catalog()));
+        let _ = feed.run(offer(offered_sets(themes.catalog())));
         let wanted_now = wanted(feed.state().settings(), system);
         themes.choose(&wanted_now);
         let theme = Theme::new(&themes.resolved(&wanted_now), wanted_now.text, 1280.0);
         for Event::Told(told) in themes.events() {
-            feed.tell_of_look(told);
+            let _ = feed.run(tell_of_look(told));
         }
         let mut client = Self {
+            focus_to: None,
             feed,
             theme,
             themes,
@@ -407,7 +420,7 @@ impl<F: Feed> Screen<F> {
     fn read_sets(&mut self) {
         self.themes.read_again();
         self.warnings = None;
-        self.feed.offer_sets(offered_sets(self.themes.catalog()));
+        let _ = self.feed.run(offer(offered_sets(self.themes.catalog())));
     }
 
     /// Runs `command` as a control asks for it, with what the client does around it.
@@ -434,7 +447,14 @@ impl<F: Feed> Screen<F> {
     }
 
     fn settle(&mut self) {
-        let told = self.feed.settle();
+        self.feed.settle();
+        let mut told = Vec::new();
+        for event in self.feed.events() {
+            match event {
+                Happened::FocusMoved(at) => self.focus_to = Some(at),
+                event => told.extend(event.told()),
+            }
+        }
         if !told.is_empty() {
             self.said.add(&told.join(" "));
         }
@@ -610,7 +630,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
     fn begin(&mut self, input: &Input, _backend: &mut dyn Backend) {
         // The frame before told its tree; what comes from here on is this frame's.
         self.said.was_told();
-        self.feed.set_wide(input.size.0 >= WIDE);
+        let _ = self.feed.run(Asked::SetWide(input.size.0 >= WIDE));
         self.settle();
     }
 
@@ -763,12 +783,15 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
     }
 
     fn take_focus(&mut self) -> Option<Id> {
-        let at = self.feed.take_focus()?;
+        let at = self.focus_to.take()?;
         name(self.feed.state(), &at)
     }
 
     fn focus_is(&mut self, id: &Id) {
-        self.feed.focus_is(focus(self.feed.state(), id));
+        // Where the state asked for the focus holds until the toolkit has taken it.
+        if self.focus_to.is_none() {
+            let _ = self.feed.run(Asked::FocusIs(focus(self.feed.state(), id)));
+        }
         if field_of(id).is_some() {
             // Text is selected there now, and nowhere else.
             self.transcript.deselect();
@@ -1611,7 +1634,7 @@ impl<F: Feed> Screen<F> {
         }
         // The window tells the state each Event the sets raised: by this choice, or by reading them again.
         for Event::Told(told) in self.themes.events() {
-            self.feed.tell_of_look(told);
+            let _ = self.feed.run(tell_of_look(told));
         }
     }
 }
