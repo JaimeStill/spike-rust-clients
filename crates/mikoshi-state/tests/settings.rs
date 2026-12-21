@@ -212,20 +212,34 @@ fn the_words_an_earlier_version_kept_for_the_default_sets_are_chosen_anew_under_
         (&name("mono"), &SetName::default_set(), &name("mono")),
         "a type set of a person's called mono is offered, so it stays"
     );
-    // Once it is gone, the type set is chosen anew too, and kept so.
+    // Once migrated, a set that is gone keeps its name.
     let mut again = place.open("/");
     again.offer_sets(offered(&[]));
     again.finish(SOON);
     let read = place.open("/").state().settings().clone();
     assert_eq!(
         (&read.palette, &read.space, &read.letters),
-        (
-            &name("mono"),
-            &SetName::default_set(),
-            &SetName::default_set()
-        )
+        (&name("mono"), &SetName::default_set(), &name("mono")),
     );
+    assert_eq!(read.format, Settings::FORMAT);
     assert_eq!(read.text_size, TextSize::Regular);
+}
+
+#[test]
+fn a_person_s_space_set_named_regular_is_kept_when_missing_once_settings_are_migrated() {
+    let place = Place::new("regular-kept", Store::new(4, |it| it));
+    let mut app = place.open("/");
+    app.offer_sets(offered(&[]));
+    assert_eq!(
+        app.run(Command::Set(Setting::Space(name("regular")))),
+        Ok(())
+    );
+    app.finish(SOON);
+    // At the next start, the person's regular.toml is damaged or away.
+    let mut again = place.open("/");
+    again.offer_sets(offered(&[]));
+    again.finish(SOON);
+    assert_eq!(place.open("/").state().settings().space, name("regular"));
 }
 
 /// The options of one of the settings dialog's choices, as a person reads them, and which is chosen.
@@ -294,7 +308,16 @@ fn what_is_wrong_with_the_look_is_one_notice_told_once() {
             .collect::<Vec<_>>()
     };
     assert_eq!(look(&state), std::slice::from_ref(&told));
-    assert_eq!(state.take_news(), [told]);
+    assert_eq!(state.take_news(), std::slice::from_ref(&told));
+    // Dismissed, it stays so when the same is told again, as when the settings open.
+    run(&mut state, [Command::Dismiss(NoticeKey::Look)]);
+    state.tell_of_look(Some(told.clone()));
+    assert_eq!(look(&state), [""; 0]);
+    assert_eq!(state.take_news(), [""; 0]);
+    // Something else wrong is told.
+    let other = "neon.toml: not a file; passed over".to_owned();
+    state.tell_of_look(Some(other.clone()));
+    assert_eq!(look(&state), std::slice::from_ref(&other));
     state.tell_of_look(None);
     assert_eq!(look(&state), [""; 0]);
 }

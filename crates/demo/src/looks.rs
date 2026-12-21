@@ -20,6 +20,7 @@ on_each_backend!(
     the_dark_scheme_and_a_role_s_hue_follow_the_palette,
     a_missing_set_is_told_of_on_the_screen,
     a_set_added_to_the_folder_is_offered_when_the_settings_open,
+    what_is_wrong_with_a_folder_is_told_on_the_screen,
 );
 
 const SIZE: (f32, f32) = (1280.0, 720.0);
@@ -241,4 +242,18 @@ fn a_set_added_to_the_folder_is_offered_when_the_settings_open<D: Driver<Client>
     );
     choose(&mut window, Setting::Palette(SetName::new("harbor")));
     assert_eq!(ground(&window), Some(Color::new(0xe8, 0xee, 0xf2)));
+}
+
+fn what_is_wrong_with_a_folder_is_told_on_the_screen<D: Driver<Client>>() {
+    let folder = folder::<D>("reserved");
+    let mine = "format = 1\n[light]\nbg = \"#ff0000\"\n";
+    std::fs::write(folder.join("default.toml"), mine).unwrap_or_else(|e| panic!("{e}"));
+    let themes = Themes::read(vec![(Source::Person, folder)]).unwrap_or_else(|n| panic!("{n}"));
+    let mut window: D = open(Settings::default(), themes);
+    let state = &mut window.app_mut().app.state;
+    assert_eq!(state.run(Command::ToggleNotices), Ok(()));
+    window.frame();
+    let (_, all) = letters(&window);
+    let all: String = all.split_whitespace().collect();
+    assert!(all.contains("default.toml:defaultisthebuilt-in"), "{all}");
 }

@@ -97,6 +97,8 @@ pub struct State {
     pane: Pane,
     settings: Settings,
     offered: Offered,
+    /// What [`State::tell_of_look`] was last told, so that a dismissed notice stays so.
+    look_told: Option<String>,
     unsaved: Unsaved,
     uploads: Vec<Upload>,
     next_upload: u64,
@@ -152,6 +154,7 @@ impl State {
             },
             settings,
             offered: Offered::default(),
+            look_told: None,
             unsaved: Unsaved::default(),
             uploads: Vec::new(),
             next_upload: 0,

@@ -66,7 +66,7 @@ impl Themes {
     }
 
     /// The theme for what is wanted, in a window `width` pixels wide. With it, when the sets it
-    /// comes from were resolved again for it, what the reader should be told of them, formatted
+    /// comes from were resolved again for it, what the reader should be told of them and of the folders they were read from, formatted
     /// once: `Some(None)` when nothing is wrong, `Some(Some(text))` for those missing or damaged,
     /// and `None` when nothing changed since, so that a notice a person dismissed stays so.
     pub fn theme(&mut self, wanted: &Wanted, width: f32) -> (Theme, Option<Option<String>>) {
@@ -91,10 +91,10 @@ impl Themes {
                 letters: &wanted.letters,
             };
             let resolved = catalog.resolve(&choice, wanted.scheme);
-            let text = (!resolved.notices.is_empty()).then(|| {
-                let lines: Vec<String> = resolved.notices.iter().map(ToString::to_string).collect();
-                lines.join("\n")
-            });
+            // What was wrong with the folders, such as a file named `default`, and with these sets.
+            let notices = catalog.notices().iter().chain(&resolved.notices);
+            let lines: Vec<String> = notices.map(ToString::to_string).collect();
+            let text = (!lines.is_empty()).then(|| lines.join("\n"));
             told = Some(text);
             (wanted.clone(), resolved)
         });

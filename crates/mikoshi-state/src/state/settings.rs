@@ -58,11 +58,14 @@ impl State {
 
     /// Says what is wrong with the sets the screen is drawn from, such as a chosen palette whose
     /// file is missing or damaged and the default that stands in for it; or, with `None`, that
-    /// nothing is. Telling the same again changes nothing.
+    /// nothing is. Telling the same again changes nothing, though it was dismissed since.
     pub fn tell_of_look(&mut self, told: Option<String>) {
         let key = NoticeKey::Look;
+        // What was told last, shown or dismissed: the same text again is not news.
+        let is_new = told != self.look_told;
+        self.look_told.clone_from(&told);
         match told {
-            Some(text) if self.notices.get(&key).is_none_or(|it| it.text != text) => {
+            Some(text) if is_new => {
                 let to = self.location();
                 if self.notices.set(
                     key,

@@ -146,6 +146,9 @@ pub struct Settings {
     pub has_shortcuts: bool,
     /// Whether the side pane shows where there is room for it.
     pub shows_contexts: bool,
+    /// The format they were kept in: 0 for those of a version before sets had names, which
+    /// [`Settings::migrated`] moves on once, to [`Settings::FORMAT`].
+    pub format: u32,
 }
 
 /// One choice.
@@ -167,6 +170,8 @@ pub enum Setting {
     Shortcuts(bool),
     /// For [`Settings::shows_contexts`].
     Contexts(bool),
+    /// For [`Settings::format`]: kept once they are migrated.
+    Format(u32),
 }
 
 impl Default for Settings {
@@ -187,6 +192,7 @@ impl Settings {
             code_lines: values.get("code_lines").unwrap_or_default(),
             has_shortcuts: values.get("shortcuts").unwrap_or(true),
             shows_contexts: values.get("contexts").unwrap_or(true),
+            format: values.get("format").unwrap_or(0),
         }
     }
 
@@ -201,16 +207,24 @@ impl Settings {
             Setting::CodeLines(it) => self.code_lines = it,
             Setting::Shortcuts(it) => self.has_shortcuts = it,
             Setting::Contexts(it) => self.shows_contexts = it,
+            Setting::Format(it) => self.format = it,
         }
         self
     }
 }
 
 impl Settings {
-    /// What an earlier version kept, as the sets it now names: its space `regular` and its type
-    /// `mono` are the set `default`, unless `offered` holds a set of that name, a person's own.
-    /// Each word under its own key alone, so a palette named `mono` stays chosen.
+    /// The format these are kept in now.
+    pub const FORMAT: u32 = 1;
+
+    /// What settings kept in an earlier format become, once, with the format they are then kept
+    /// in: a space `regular` and a type `mono` are the set `default`, unless `offered` holds a set
+    /// of that name, a person's own. Each word under its own key alone, so a palette named `mono`
+    /// stays chosen. Settings already in this format are kept as chosen, missing sets or not.
     pub fn migrated(&self, offered: &Offered) -> Vec<Setting> {
+        if self.format >= Self::FORMAT {
+            return Vec::new();
+        }
         let is_offered =
             |list: &[(SetName, String)], name: &SetName| list.iter().any(|(it, _)| it == name);
         let mut migrated = Vec::new();
@@ -222,6 +236,7 @@ impl Settings {
         if self.letters == letters && !is_offered(&offered.letters, &letters) {
             migrated.push(Setting::Letters(SetName::default_set()));
         }
+        migrated.push(Setting::Format(Self::FORMAT));
         migrated
     }
 }
@@ -242,6 +257,7 @@ impl Setting {
             Self::CodeLines(it) => values.with("code_lines", it),
             Self::Shortcuts(it) => values.with("shortcuts", it),
             Self::Contexts(it) => values.with("contexts", it),
+            Self::Format(it) => values.with("format", it),
         }
     }
 

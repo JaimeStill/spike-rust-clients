@@ -4,6 +4,18 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **The second review accepted the mend, with three more before merge:**
+  - Settings now keep a `format` (C13): an earlier version's words are migrated once, and after that a missing set keeps
+    its name (`a_person_s_space_set_named_regular_is_kept_when_missing_once_settings_are_migrated`).
+  - The catalog's own notices are told with the look's (`what_is_wrong_with_a_folder_is_told_on_the_screen`).
+  - The state remembers the last look text, so opening the settings doesn't tell a dismissed notice again
+    (`what_is_wrong_with_the_look_is_one_notice_told_once`).
+
+  Each test failed on a planted fault.
+
+  `mikoshi-state::uploads files_go_up_into_the_context_and_nothing_is_left_noted` failed once under the full check's
+  load: a note was left that the test expects gone. It passed five runs alone and the next full check. The flake
+  predates this branch.
 - **The review of `m3-tokens-rs` mended** (`.agent/review/tokens-theme.md`). Its six must-changes:
   - The earlier words are chosen anew under their own key only, and only when the catalog has no set of that name.
   - The look's notice is formatted once when the sets are resolved again, and told only then, so a dismissal holds.
