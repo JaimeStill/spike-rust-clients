@@ -5,9 +5,9 @@ name: ios
 on:
   push:
     branches: [m2-ios]
-    paths: ["bakeoff/egui-ios/**", "crates/toolkit-egui/Cargo.toml", ".github/workflows/ios.yml"]
+    paths: ["bakeoff/egui-ios/**", "native/native-egui/Cargo.toml", ".github/workflows/ios.yml"]
   pull_request:
-    paths: ["bakeoff/egui-ios/**", "crates/toolkit-egui/Cargo.toml", ".github/workflows/ios.yml"]
+    paths: ["bakeoff/egui-ios/**", "native/native-egui/Cargo.toml", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,19 @@
+# See STANDARDS.md
+[package]
+name = "native-own"
+version = "0.1.0"
+description = "Our own text and text fields beneath the toolkit, in a window without a screen"
+edition.workspace = true
+rust-version.workspace = true
+# It builds in the fonts of native-egui, which are under OFL-1.1, with their license beside them.
+license = "Apache-2.0 AND OFL-1.1"
+publish.workspace = true
+
+[dependencies]
+fontique.workspace = true
+native-toolkit = { workspace = true, features = ["contract"] }
+parley.workspace = true
+skrifa.workspace = true
+
+[lints]
+workspace = true
