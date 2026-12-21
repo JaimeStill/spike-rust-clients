@@ -25,11 +25,11 @@ use mikoshi_fixture::answers::{self, DIGEST};
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Change, Command, Pick, Refusal};
 use mikoshi_state::focus::Focus;
-use mikoshi_state::settings::{self, Offered};
 use mikoshi_state::location::{Location, Terms};
 use mikoshi_state::request::{
     Answer, Covered, Found, Names, Outcome, Request, Ruled, Trouble, Wait,
 };
+use mikoshi_state::settings::{self, Offered};
 use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::{Rest, Row, Shows, TreeId};
 use native_sdk::error::Error as ServiceError;

@@ -12,8 +12,8 @@ use mikoshi_domain::items::Item;
 use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule};
 
-use crate::location::Location;
 use crate::focus::Focus;
+use crate::location::Location;
 use crate::settings;
 use crate::tree::{RowKey, TreeId};
 use crate::uploads::UploadId;

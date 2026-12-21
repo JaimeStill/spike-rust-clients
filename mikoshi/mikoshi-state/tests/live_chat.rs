@@ -120,7 +120,9 @@ fn two_sessions_answer_at_once_while_a_context_is_renamed() {
     go(&mut app, Command::Change(rename));
     let mut reports = Vec::new();
     while app.state().sending().is_some() {
-        reports.extend(support::told_of(app.wait_until(SOON, |state| state.sending().is_none())));
+        reports.extend(support::told_of(
+            app.wait_until(SOON, |state| state.sending().is_none()),
+        ));
     }
     assert_eq!(reports.len(), 1);
     for (line, text) in [(&one, "goes "), (&two, "second"), (&one, "on")] {

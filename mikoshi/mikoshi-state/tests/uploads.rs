@@ -98,7 +98,10 @@ fn an_upload_holds_back_neither_a_change_nor_a_dialog_and_outlives_both() {
     let mut state = world.open(&at(SHARE));
     run(&mut state, [Command::Begin(Task::Upload)]);
     uploads(&mut state);
-    let told = ["there is already in this context.", "failed wasn't uploaded: gone."];
+    let told = [
+        "there is already in this context.",
+        "failed wasn't uploaded: gone.",
+    ];
     assert_eq!(state.told(), told);
     let sent = upload(&state, "sent").unwrap();
     run(&mut state, [Command::Close]);

@@ -15,9 +15,9 @@ use mikoshi_state::command::{
     Change, Choice, Command, Field, FilterEdit, Kind, NoticeKey, Pick, Refusal, RuleEdit, Task,
 };
 use mikoshi_state::disk::{Left, Noted};
+use mikoshi_state::focus::{Focus, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request};
-use mikoshi_state::focus::{Focus, InHeader, InView};
 use mikoshi_state::settings::{self, Offered, SetName, Setting};
 use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
@@ -71,7 +71,9 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::ShowHelp, false),
         (Command::ShowSettings, false),
         (
-            Command::Settings(settings::Command::Set(Setting::Palette(SetName::new("github")))),
+            Command::Settings(settings::Command::Set(Setting::Palette(SetName::new(
+                "github",
+            )))),
             false,
         ),
         (
@@ -83,10 +85,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             false,
         ),
         (Command::SetWide(true), false),
-        (
-            Command::FocusIs(Focus::View(InView::Top)),
-            false,
-        ),
+        (Command::FocusIs(Focus::View(InView::Top)), false),
         (Command::EditSearch, false),
         (Command::LeaveSearch, false),
         (Command::Expand(TreeId::Side, share), false),
@@ -414,16 +413,25 @@ fn what_the_window_and_the_catalog_tell_reaches_through_any_dialog_and_writes_no
         Command::SetWide(false),
         Command::FocusIs(Focus::View(InView::Top)),
         Command::Settings(settings::Command::Offer(Offered::default())),
-        Command::Settings(settings::Command::TellOfLook(Some("a.toml: not TOML".into()))),
+        Command::Settings(settings::Command::TellOfLook(Some(
+            "a.toml: not TOML".into(),
+        ))),
     ];
     for command in told {
         assert!(!command.writes(), "{command:?}");
         assert_eq!(state.run(command.clone()), Ok(()), "{command:?}");
     }
-    assert!(state.dialog().is_some(), "nothing it told closed the dialog");
+    assert!(
+        state.dialog().is_some(),
+        "nothing it told closed the dialog"
+    );
     assert!(state.has_drawer(), "the window is narrow now");
     let set = Command::Settings(settings::Command::Set(Setting::Shortcuts(false)));
-    assert_eq!(state.run(set), Err(Refusal::Covered), "a person's choice is covered");
+    assert_eq!(
+        state.run(set),
+        Err(Refusal::Covered),
+        "a person's choice is covered"
+    );
 }
 
 #[test]
@@ -431,7 +439,9 @@ fn every_event_leaves_by_the_outbox_once_in_order_with_the_focus_last() {
     let world = World::new();
     let mut state = world.open("/");
     assert_eq!(state.events(), [], "the opening's were taken");
-    let look = Command::Settings(settings::Command::TellOfLook(Some("a.toml: not TOML".into())));
+    let look = Command::Settings(settings::Command::TellOfLook(Some(
+        "a.toml: not TOML".into(),
+    )));
     assert_eq!(state.run(look), Ok(()));
     world.run(&mut state, Command::Begin(Task::Upload));
     let target = state.marked(TreeId::Target).unwrap();

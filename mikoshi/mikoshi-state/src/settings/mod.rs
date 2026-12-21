@@ -19,8 +19,8 @@
 
 mod choices;
 
-pub use choices::{CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize};
 pub(crate) use choices::kept_in;
+pub use choices::{CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize};
 
 use mikoshi_domain::error::Error;
 

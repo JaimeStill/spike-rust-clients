@@ -92,8 +92,16 @@ fn run(
     let window = || {
         let mut app = lent.take();
         let forest = Setting::Palette(SetName::new("everforest"));
-        assert_eq!(app.run(Command::Settings(settings::Command::Set(forest))), Ok(()));
-        assert_eq!(app.run(Command::Settings(settings::Command::Set(Setting::Scheme(Scheme::Dark)))), Ok(()));
+        assert_eq!(
+            app.run(Command::Settings(settings::Command::Set(forest))),
+            Ok(())
+        );
+        assert_eq!(
+            app.run(Command::Settings(settings::Command::Set(Setting::Scheme(
+                Scheme::Dark
+            )))),
+            Ok(())
+        );
         let themes = Themes::read(Vec::new()).unwrap_or_else(|it| panic!("the shipped sets: {it}"));
         let (_, inbox) = orders(wake);
         let shell = Shell::new(Screen::new(app, themes, false), inbox, state.clone());

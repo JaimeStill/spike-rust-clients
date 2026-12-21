@@ -111,7 +111,10 @@ fn folder<D>(test: &str) -> PathBuf {
 
 fn choose<D: Driver<Client>>(window: &mut D, setting: Setting) {
     let state = window.app_mut().app.fixture();
-    assert_eq!(state.run(Command::Settings(settings::Command::Set(setting))), Ok(()));
+    assert_eq!(
+        state.run(Command::Settings(settings::Command::Set(setting))),
+        Ok(())
+    );
     window.frame();
 }
 

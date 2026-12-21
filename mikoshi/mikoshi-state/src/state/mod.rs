@@ -293,7 +293,10 @@ impl State {
     /// and hands what comes back to [`answer`](Self::answer).
     pub fn waits_for(&self) -> Vec<Wait> {
         let reads = self.reads().into_iter().map(|request| self.wait(request));
-        let settings = self.settings.effects().map(|wait| wait.map(Request::Settings));
+        let settings = self
+            .settings
+            .effects()
+            .map(|wait| wait.map(Request::Settings));
         let writes = settings.into_iter().chain(self.note_writes());
         let sends = self.sends().into_iter().chain(writes);
         sends.chain(reads).collect()

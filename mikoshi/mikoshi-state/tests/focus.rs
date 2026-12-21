@@ -208,7 +208,9 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
 fn what_a_dialog_is_not_for_is_out_of_reach_under_it() {
     let states = states();
     let find = |kind| &states.iter().find(|(known, _)| *known == kind).unwrap().1;
-    let dark = Command::Settings(settings::Command::Set(Setting::Palette(SetName::new("github"))));
+    let dark = Command::Settings(settings::Command::Set(Setting::Palette(SetName::new(
+        "github",
+    ))));
     assert_eq!(find("help").check(&dark), Err(Refusal::Covered));
     assert_eq!(find("settings").check(&dark), Ok(()));
     let id = find("uploads").uploads()[2].id();
@@ -480,8 +482,12 @@ fn offers(state: &State) -> Vec<Command> {
             ["a", "b", "c", "d", "e"].map(Into::into).into(),
         ),
         Command::Save(Box::new(detail(item(PLAIN)).item), "a".into()),
-        Command::Settings(settings::Command::Set(Setting::Palette(SetName::new("github")))),
-        Command::Settings(settings::Command::Set(Setting::Palette(SetName::new("catppuccin")))),
+        Command::Settings(settings::Command::Set(Setting::Palette(SetName::new(
+            "github",
+        )))),
+        Command::Settings(settings::Command::Set(Setting::Palette(SetName::new(
+            "catppuccin",
+        )))),
         Command::Begin(Task::Upload),
         Command::Open(Location::read(&support::states::of_item(PLAIN))),
     ];

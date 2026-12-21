@@ -97,7 +97,9 @@ impl State {
                     label: label.to_owned(),
                     role: Role::Check {
                         checked: chosen.has_shortcuts,
-                        toggle: self.offer(Command::Settings(settings::Command::Set(Setting::Shortcuts(!chosen.has_shortcuts)))),
+                        toggle: self.offer(Command::Settings(settings::Command::Set(
+                            Setting::Shortcuts(!chosen.has_shortcuts),
+                        ))),
                     },
                 }
             }

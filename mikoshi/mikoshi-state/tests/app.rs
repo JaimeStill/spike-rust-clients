@@ -28,10 +28,10 @@ use mikoshi_state::service::Options;
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::view::View;
 use support::Frame;
-use support::{World, told_of};
 use support::chat::{chat_path, here, posts, quiet, say};
 use support::service::{create, id, lines, name, opened, pdf, service, shared, usual};
 use support::states::run;
+use support::{World, told_of};
 
 #[test]
 fn an_app_reads_what_its_place_needs() {

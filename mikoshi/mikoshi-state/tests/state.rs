@@ -18,11 +18,11 @@ use mikoshi_state::request::{Answer, Request, Trouble, Wait};
 use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::TreeId;
 use mikoshi_state::view::View;
-use support::{Frame, told_of};
 use support::{
     ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, ZULU, conditions,
     context, gone, item, make, name, refusal, silence, terms,
 };
+use support::{Frame, told_of};
 
 fn at(number: u32) -> Location {
     Location::Context(context(number))

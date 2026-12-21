@@ -13,7 +13,9 @@ use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
 use mikoshi_state::kit::router::{Key, Press, Role, route};
 use mikoshi_state::request::{Answer, Request, Wait};
-use mikoshi_state::settings::{self, CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize};
+use mikoshi_state::settings::{
+    self, CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize,
+};
 use mikoshi_state::state::State;
 use support::Frame;
 use support::files::Place;
@@ -27,7 +29,9 @@ fn set(choice: Setting) -> Command {
 fn writes(state: &State) -> Vec<(Vec<Setting>, Wait)> {
     let waits = state.waits_for().into_iter();
     let writes = waits.filter_map(|wait| match &wait.request {
-        Request::Settings(settings::Request::Write(choices)) => Some((choices.clone(), wait.clone())),
+        Request::Settings(settings::Request::Write(choices)) => {
+            Some((choices.clone(), wait.clone()))
+        }
         _ => None,
     });
     writes.collect()
@@ -87,7 +91,10 @@ fn a_write_that_fails_is_told_and_goes_with_the_next_choice() {
     assert_eq!(state.settings().scheme, Scheme::Dark);
     assert_eq!(state.settings_trouble(), Some(&silence()));
     assert_eq!(state.told().len(), 2);
-    run(&mut state, [Command::Settings(settings::Command::Set(LIGHT))]);
+    run(
+        &mut state,
+        [Command::Settings(settings::Command::Set(LIGHT))],
+    );
     assert_eq!(writes(&state)[0].0, [forest(), LIGHT]);
     written(&mut state, Ok(None));
     assert_eq!(state.settings_trouble(), None);
@@ -108,7 +115,10 @@ fn every_choice_is_kept_for_the_next_client() {
         Setting::TextSize(TextSize::Larger),
     ];
     for choice in choices.clone() {
-        assert_eq!(app.run(Command::Settings(settings::Command::Set(choice))), Ok(()));
+        assert_eq!(
+            app.run(Command::Settings(settings::Command::Set(choice))),
+            Ok(())
+        );
     }
     assert_eq!(app.run(Command::ToggleContexts), Ok(()));
     app.finish(SOON);
@@ -122,9 +132,15 @@ fn every_choice_is_kept_for_the_next_client() {
 
     // Two that run at once keep each other's.
     let (mut one, mut two) = (place.open("/"), place.open("/"));
-    assert_eq!(one.run(Command::Settings(settings::Command::Set(LIGHT))), Ok(()));
+    assert_eq!(
+        one.run(Command::Settings(settings::Command::Set(LIGHT))),
+        Ok(())
+    );
     let zen = Setting::Palette(name("zen"));
-    assert_eq!(two.run(Command::Settings(settings::Command::Set(zen))), Ok(()));
+    assert_eq!(
+        two.run(Command::Settings(settings::Command::Set(zen))),
+        Ok(())
+    );
     one.finish(SOON);
     two.finish(SOON);
     let last = place.open("/");
@@ -145,7 +161,10 @@ fn settings_that_are_damaged_or_newer_cost_only_what_cannot_be_read() {
     assert_eq!(left.settings, Settings::default().with(DARK).with(neon));
     assert_eq!(left.news, [""; 0]);
     let mut app = place.open("/");
-    assert_eq!(app.run(Command::Settings(settings::Command::Set(LIGHT))), Ok(()));
+    assert_eq!(
+        app.run(Command::Settings(settings::Command::Set(LIGHT))),
+        Ok(())
+    );
     app.finish(SOON);
     let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     assert_eq!(kept["newer"][0], 1);
@@ -225,7 +244,10 @@ fn the_words_an_earlier_version_kept_for_the_default_sets_are_chosen_anew_once_u
     // Once, since the next change writes them in this format with it.
     let mut app = place.open("/");
     let large = Setting::TextSize(TextSize::Large);
-    assert_eq!(app.run(Command::Settings(settings::Command::Set(large))), Ok(()));
+    assert_eq!(
+        app.run(Command::Settings(settings::Command::Set(large))),
+        Ok(())
+    );
     app.finish(SOON);
     let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     assert_eq!(kept["format"], Settings::FORMAT, "{kept}");
@@ -263,7 +285,9 @@ fn a_later_version_s_file_keeps_its_format_and_what_it_holds_when_a_choice_is_sa
     fs::write(&file, r#"{"format":3,"palette":"github","later":"x"}"#).unwrap();
     let mut app = place.open("/");
     assert_eq!(
-        app.run(Command::Settings(settings::Command::Set(Setting::TextSize(TextSize::Large)))),
+        app.run(Command::Settings(settings::Command::Set(
+            Setting::TextSize(TextSize::Large)
+        ))),
         Ok(())
     );
     app.finish(SOON);
@@ -279,7 +303,9 @@ fn a_person_s_space_set_named_regular_is_kept_when_missing_once_settings_are_mig
     let mut app = place.open("/");
     app.offer_sets(offered(&[]));
     assert_eq!(
-        app.run(Command::Settings(settings::Command::Set(Setting::Space(name("regular"))))),
+        app.run(Command::Settings(settings::Command::Set(Setting::Space(
+            name("regular")
+        )))),
         Ok(())
     );
     app.finish(SOON);
@@ -324,7 +350,12 @@ fn the_sets_offered_are_those_the_client_read_and_a_missing_choice_shows_as_miss
         .palettes
         .push((name(mine), format!("{mine} (yours)")));
     state.offer_sets(mine_too);
-    run(&mut state, [Command::Settings(settings::Command::Set(Setting::Palette(name(mine))))]);
+    run(
+        &mut state,
+        [Command::Settings(settings::Command::Set(Setting::Palette(
+            name(mine),
+        )))],
+    );
     let (labels, chosen) = options(&state, InDialog::Palette);
     assert_eq!(labels.len(), 5);
     assert_eq!(labels[chosen.unwrap()], format!("{mine} (yours)"));
@@ -383,7 +414,10 @@ fn a_choice_saved_before_any_sets_are_offered_is_kept_in_this_format() {
     let file = place.folders().settings.join("settings.json");
     let mut app = place.open("/");
     let regular = Setting::Space(name("regular"));
-    assert_eq!(app.run(Command::Settings(settings::Command::Set(regular))), Ok(()));
+    assert_eq!(
+        app.run(Command::Settings(settings::Command::Set(regular))),
+        Ok(())
+    );
     app.finish(SOON);
     let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     assert_eq!(kept["format"], Settings::FORMAT, "{kept}");
@@ -405,7 +439,10 @@ fn the_settings_module_writes_one_choice_at_a_time_and_tells_what_it_could_not_k
     model.answer(&first.request, Err(silence()));
     assert!(matches!(&model.events()[..], [settings::Event::NotKept(_)]));
     let second = model.effects().unwrap();
-    assert_eq!(second.request, settings::Request::Write(vec![DARK, forest()]));
+    assert_eq!(
+        second.request,
+        settings::Request::Write(vec![DARK, forest()])
+    );
     assert_ne!(second.turn, first.turn, "a new write is another wait");
     model.answer(&second.request, Ok(None));
     assert_eq!((model.effects(), model.trouble()), (None, None));

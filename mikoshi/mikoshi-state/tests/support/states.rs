@@ -135,7 +135,10 @@ fn files(world: &World) -> Vec<(&'static str, State)> {
     uploads(&mut busy);
     let mut closed = busy.clone();
     run(&mut closed, [Command::Close, Command::ToggleNotices]);
-    let mut quiet_keys = begin("/", Command::Settings(settings::Command::Set(Setting::Shortcuts(false))));
+    let mut quiet_keys = begin(
+        "/",
+        Command::Settings(settings::Command::Set(Setting::Shortcuts(false))),
+    );
     run(&mut quiet_keys, [Command::ShowSettings]);
     vec![
         ("upload", begin(&at(PSYOPS), upload.clone())),
