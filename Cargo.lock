@@ -2122,6 +2122,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mikoshi-app"
+version = "0.1.0"
+dependencies = [
+ "mikoshi-domain",
+ "mikoshi-fixture",
+ "mikoshi-state",
+ "native-components",
+ "native-demo",
+ "native-egui",
+ "native-sdk",
+ "native-toolkit",
+]
+
+[[package]]
 name = "mikoshi-domain"
 version = "0.1.0"
 dependencies = [
