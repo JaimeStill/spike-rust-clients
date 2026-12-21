@@ -4,6 +4,26 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **Step 1 of the foundation corrections: what protects a person's work.** `Jobs` delivers an answer with a
+  delivery tag and holds the request until the state has applied it and acknowledged the tag, as a message queue does,
+  so no order of the runner's calls sends a one-shot write twice:
+  `an_answer_taken_holds_its_request_until_it_is_acknowledged_in_every_order` runs all 4,096 orders of six steps
+  against a model. The settings file owns its format in its envelope (`native-sdk`'s `Format`, with the store's
+  migration); `Setting::Format` is gone, so no command can name it; a later or unreadable format and its keys are
+  written back unchanged. Twelve faults planted, all seen. Review round one found two must-fixes: a format present but
+  unreadable as a number was treated as absent, then migrated and lowered (as before the change), and the SDK's own
+  tests didn't hold that a migration comes before the change; round two accepted. Its findings for later steps are in
+  0008. The check by use ran the real app over five files (none, earlier, later, unreadable format, already stamped):
+  none written at start, every choice kept, the earlier file migrated once, later and unreadable formats and their keys
+  written back unchanged (`.agent/scratch/step1/`). It noticed that a save rewrites a person's file sorted and
+  re-indented, with mode 0600 where it was 0644, and leaves `settings.lock` beside it; carried in 0008. About 2 hours; builder about 160k tokens over two rounds, reviewer about 125k over two. The one change worth
+  making: name in a brief the exact request type at stake; "an upload's create" sent the reviewer down the wrong path,
+  since that write was a context's create and uploads go through `Streams`.
+- **Jaime accepted all seven decisions of the foundation review** ([0008](decisions/0008-foundation-corrections.md)).
+  The review took two architect reviewers about 13 minutes of work together (about 150k and 200k tokens), read-only,
+  each on half the layers and every principle page; both returned "change" and agreed on what matters most without
+  seeing each other's work. Both refused to write their report files, as their profile forbids, so the lead saved them;
+  the change worth making: a brief names the delivery channel the agent's profile allows.
 - **The sixth concept: the page as a person meets it.** About 4.5 hours from brief to merge, the longest yet; the
   builder about 830k tokens over four rounds, the reviewer about 260k over two, the verifier about 180k. The brief held
   three points and was right-sized, but its third point (a dialog drawn alone at 390) diverged from the web client and

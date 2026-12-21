@@ -4,6 +4,14 @@
 //! lock, so two windows that change different things both keep theirs, and a field that only a newer version
 //! knows stays. The file is replaced whole, so a crash leaves the one before. One that can't be read counts as
 //! empty, and is put aside under another name before anything is written in its place.
+//!
+//! The file owns its format number, as a schema version: it is kept under [`FORMAT_KEY`], which no value can be
+//! called, so no change can name it. Values read from a file in an earlier format, or with none, are migrated
+//! by the program's [`Format::migrate`] before anyone sees them, and the file is migrated the same way, before
+//! the change is put beside its values, and stamped with the program's format, when a change is written. A later
+//! version's format is never lowered, and its values are never migrated. Nor are those of a file whose format is
+//! there and isn't one this program can read, such as `2.0` or `"2"`: it may be a later version's, so it is
+//! written back as it was.
 
 use std::fs;
 use std::path::PathBuf;
@@ -21,11 +29,37 @@ use crate::runtime::blocking;
 const LIMIT: usize = 1 << 20;
 /// A change takes a few milliseconds, so a lock held for longer is one that something else is wrong with.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// The key the file keeps its format under, beside the values.
+pub const FORMAT_KEY: &str = "format";
 
 /// The file settings are in.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct SettingsFile {
     path: PathBuf,
+    format: Format,
+}
+
+/// The format a program keeps its settings in, and how it reads those of an earlier one.
+#[derive(Debug, Clone, Copy)]
+pub struct Format {
+    /// The format number this program writes.
+    pub number: u32,
+    /// What values kept in the format given, lower than `number`, mean in this one; `None` for a file that has
+    /// no format, which is also so for a file that is missing or damaged, whose values are then empty. It is
+    /// applied on each read, and to the file's values before a change is put beside them. It can add and replace
+    /// values, and can't remove one, since [`Values`] has no way to.
+    pub migrate: fn(Option<u32>, Values) -> Values,
+}
+
+/// The format a file says it is in.
+#[derive(Debug, Clone, PartialEq)]
+enum Stamp {
+    /// It says none.
+    Absent,
+    /// A format this program can read.
+    Number(u32),
+    /// One it can't, which is kept as it is.
+    Unreadable(Value),
 }
 
 /// What settings hold, by name.
@@ -42,8 +76,11 @@ impl Values {
     }
 
     /// These with `value` called `name`, in the place of one already there. One that JSON can't hold changes
-    /// nothing.
+    /// nothing, and neither does one called [`FORMAT_KEY`], which is the file's own.
     pub fn with(mut self, name: &str, value: impl Serialize) -> Self {
+        if name == FORMAT_KEY {
+            return self;
+        }
         if let Ok(value) = serde_json::to_value(value) {
             self.held.insert(name.to_owned(), value);
         }
@@ -57,24 +94,53 @@ impl Values {
 }
 
 impl SettingsFile {
-    /// Those in the file at `path`, which need not exist.
-    pub fn at(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
+    /// Those in the file at `path`, which need not exist, kept in `format`.
+    pub fn at(path: impl Into<PathBuf>, format: Format) -> Self {
+        Self {
+            path: path.into(),
+            format,
+        }
     }
 
-    /// Reads them, and waits for the disk. It is for opening, before there is a window to hold up.
+    /// Reads them, migrated to this program's format, and waits for the disk. It is for opening, before there is
+    /// a window to hold up.
     pub fn read_now(&self) -> Result<Values, Error> {
+        let (values, format) = self.read_kept()?;
+        Ok(self.migrated(values, &format))
+    }
+
+    /// The values as the file holds them, and its format.
+    fn read_kept(&self) -> Result<(Values, Stamp), Error> {
         let bytes = match read_whole(&self.path, LIMIT) {
-            Ok(None) => return Ok(Values::default()),
+            Ok(None) => return Ok((Values::default(), Stamp::Absent)),
             Ok(Some(bytes)) => bytes,
             Err(Error::TooLarge { .. }) => Vec::new(),
             Err(error) => return Err(error),
         };
-        let held = serde_json::from_slice(&bytes);
-        Ok(Values {
-            is_damaged: held.is_err(),
-            held: held.unwrap_or_default(),
-        })
+        let held: Result<Map<String, Value>, _> = serde_json::from_slice(&bytes);
+        let is_damaged = held.is_err();
+        let mut held = held.unwrap_or_default();
+        let format = match held.remove(FORMAT_KEY) {
+            None => Stamp::Absent,
+            Some(kept) => match kept.as_u64().and_then(|it| u32::try_from(it).ok()) {
+                Some(number) => Stamp::Number(number),
+                None => Stamp::Unreadable(kept),
+            },
+        };
+        Ok((Values { held, is_damaged }, format))
+    }
+
+    /// `values`, kept in `format`, as this program reads them.
+    fn migrated(&self, values: Values, format: &Stamp) -> Values {
+        let format = match format {
+            Stamp::Absent => None,
+            Stamp::Number(number) if *number < self.format.number => Some(*number),
+            Stamp::Number(_) | Stamp::Unreadable(_) => return values,
+        };
+        let is_damaged = values.is_damaged;
+        let mut migrated = (self.format.migrate)(format, values);
+        migrated.is_damaged = is_damaged;
+        migrated
     }
 
     /// Reads them.
@@ -101,16 +167,26 @@ impl SettingsFile {
         for left in beside.iter().filter(|it| is_partial(it, Some(&self.path))) {
             _ = fs::remove_file(left);
         }
-        let mut values = self.read_now()?;
+        let (values, format) = self.read_kept()?;
+        let mut values = self.migrated(values, &format);
         if values.is_damaged {
             let aside = self.path.with_extension("damaged");
             fs::rename(&self.path, &aside)
                 .map_err(|error| failed("put aside", &self.path, &error))?;
             values.is_damaged = false;
         }
+        // Migrated first, so that the change, made in this program's format, holds over what migrating gives.
         values.held.extend(changes.held);
+        // Raised to this program's, whose meaning the values now have, and never lowered below a later one's.
+        let format = match format {
+            Stamp::Absent => self.format.number.into(),
+            Stamp::Number(number) => number.max(self.format.number).into(),
+            Stamp::Unreadable(kept) => kept,
+        };
+        let mut kept = values.held.clone();
+        kept.insert(FORMAT_KEY.to_owned(), format);
         let detail = |error: serde_json::Error| Error::File(error.to_string());
-        let text = serde_json::to_vec_pretty(&values.held).map_err(detail)?;
+        let text = serde_json::to_vec_pretty(&kept).map_err(detail)?;
         write_whole(&self.path, &text)?;
         Ok(values)
     }

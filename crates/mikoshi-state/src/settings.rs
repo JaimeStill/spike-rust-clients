@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use native_sdk::settings::{SettingsFile, Values};
+use native_sdk::settings::{Format, SettingsFile, Values};
 use serde::{Deserialize, Serialize};
 
 /// Declares the options of one choice, by the word each is kept as and the words a person reads.
@@ -148,9 +148,6 @@ pub struct Settings {
     pub has_shortcuts: bool,
     /// Whether the side pane shows where there is room for it.
     pub shows_contexts: bool,
-    /// The format they were kept in: 0 for those of a version before sets had names, which
-    /// [`Settings::migrated`] moves on once, to [`Settings::FORMAT`].
-    pub format: u32,
 }
 
 /// One choice.
@@ -172,8 +169,6 @@ pub enum Setting {
     Shortcuts(bool),
     /// For [`Settings::shows_contexts`].
     Contexts(bool),
-    /// For [`Settings::format`]: kept once they are migrated.
-    Format(u32),
 }
 
 impl Default for Settings {
@@ -183,7 +178,8 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Those in `values`. One that is missing or can't be read is as it is for a person who never chose.
+    /// Those in `values`, which their file has migrated to [`Settings::FORMAT`]. One that is missing or can't be
+    /// read is as it is for a person who never chose.
     pub fn read(values: &Values) -> Self {
         Self {
             palette: palette(values),
@@ -194,9 +190,6 @@ impl Settings {
             code_lines: values.get("code_lines").unwrap_or_default(),
             has_shortcuts: values.get("shortcuts").unwrap_or(true),
             shows_contexts: values.get("contexts").unwrap_or(true),
-            format: values
-                .get("format")
-                .unwrap_or_else(|| earlier_format(values)),
         }
     }
 
@@ -211,46 +204,33 @@ impl Settings {
             Setting::CodeLines(it) => self.code_lines = it,
             Setting::Shortcuts(it) => self.has_shortcuts = it,
             Setting::Contexts(it) => self.shows_contexts = it,
-            Setting::Format(it) => self.format = it,
         }
         self
     }
 }
 
 impl Settings {
-    /// The format these are kept in now.
+    /// The format these are kept in now. Their file owns it: it is no choice, and no command names it.
     pub const FORMAT: u32 = 1;
-
-    /// What settings kept in an earlier format become, once, with the format they are then kept
-    /// in: a space `regular` and a type `mono`, words of the version before sets had names, are
-    /// the set `default`. Each word under its own key alone, so a palette named `mono` stays
-    /// chosen. Settings already in this format are kept as chosen, missing sets or not.
-    pub fn migrated(&self) -> Vec<Setting> {
-        if self.format >= Self::FORMAT {
-            return Vec::new();
-        }
-        let mut migrated = Vec::new();
-        if self.space == SetName::new("regular") {
-            migrated.push(Setting::Space(SetName::default_set()));
-        }
-        if self.letters == SetName::new("mono") {
-            migrated.push(Setting::Letters(SetName::default_set()));
-        }
-        migrated.push(Setting::Format(Self::FORMAT));
-        migrated
-    }
 }
 
-impl Settings {
-    /// What is written with `choices`: the format these are kept in now, where the file's is lower, so that a later
-    /// start doesn't migrate them again; never over a later version's, whose values it would have migrated again.
-    pub(crate) fn kept(&self, mut choices: Vec<Setting>) -> Vec<Setting> {
-        let has_format = choices.iter().any(|it| matches!(it, Setting::Format(_)));
-        if !has_format && self.format <= Self::FORMAT {
-            choices.push(Setting::Format(Self::FORMAT));
-        }
-        choices
+/// What settings kept in an earlier format mean in this one: a space `regular` and a type `mono`, words of the
+/// version before sets had names, are the set `default`. Each word under its own key alone, so a palette named `mono`
+/// stays chosen. The file applies it on each read, and writes what it gives with the next change, stamped with this
+/// format, so it is migrated once: a person's own set named `regular` chosen since stays chosen.
+fn migrate(format: Option<u32>, values: Values) -> Values {
+    let format = format.unwrap_or_else(|| earlier_format(&values));
+    // The one step there is so far, from 0 to 1; a later format adds its own after it.
+    if format >= 1 {
+        return values;
     }
+    let mut values = values;
+    for (key, word) in [("space", "regular"), ("letters", "mono")] {
+        if values.get::<String>(key).as_deref() == Some(word) {
+            values = values.with(key, SetName::default_set());
+        }
+    }
+    values
 }
 
 impl Setting {
@@ -269,12 +249,11 @@ impl Setting {
             Self::CodeLines(it) => values.with("code_lines", it),
             Self::Shortcuts(it) => values.with("shortcuts", it),
             Self::Contexts(it) => values.with("contexts", it),
-            Self::Format(it) => values.with("format", it),
         }
     }
 
     /// These choices as they are kept, and nothing of the others, which another window may have
-    /// made since. The format is among them only where it raises the file's ([`Settings::kept`]).
+    /// made since.
     pub(crate) fn values(choices: &[Self]) -> Values {
         let choices = choices.iter();
         choices.fold(Values::default(), |values, choice| {
@@ -306,5 +285,9 @@ fn earlier_format(values: &Values) -> u32 {
 
 /// The file they are in, in the folder for settings.
 pub(crate) fn kept_in(folder: &Path) -> SettingsFile {
-    SettingsFile::at(folder.join("settings.json"))
+    let format = Format {
+        number: Settings::FORMAT,
+        migrate,
+    };
+    SettingsFile::at(folder.join("settings.json"), format)
 }

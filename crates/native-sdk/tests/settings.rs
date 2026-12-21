@@ -9,15 +9,21 @@ use std::path::Path;
 
 use native_sdk::error::Error;
 use native_sdk::folders::{Folders, System};
-use native_sdk::settings::{SettingsFile, Values};
+use native_sdk::settings::{FORMAT_KEY, Format, SettingsFile, Values};
 use support::saving::names;
 use support::{folder, runtime};
+
+/// A format whose earlier files mean what they say.
+const UNCHANGED: Format = Format {
+    number: 1,
+    migrate: |_, values| values,
+};
 
 #[test]
 fn a_change_keeps_what_it_does_not_name() {
     let path = folder("settings-kept").join("deep/settings.json");
     let runtime = runtime();
-    let settings = SettingsFile::at(&path);
+    let settings = SettingsFile::at(&path, UNCHANGED);
     assert_eq!(settings.read_now(), Ok(Values::default()));
     let one = Values::default().with("palette", "zen").with("wide", true);
     runtime.block_on(settings.change(one)).unwrap();
@@ -42,7 +48,7 @@ fn many_windows_that_write_at_once_all_keep_their_own() {
         for window in 0..8 {
             let path = &path;
             scope.spawn(move || {
-                let (runtime, settings) = (runtime(), SettingsFile::at(path));
+                let (runtime, settings) = (runtime(), SettingsFile::at(path, UNCHANGED));
                 for round in 0..10 {
                     let name = format!("window {window}");
                     let change = Values::default().with(&name, round).with("last", window);
@@ -51,7 +57,7 @@ fn many_windows_that_write_at_once_all_keep_their_own() {
             });
         }
     });
-    let values = SettingsFile::at(&path).read_now().unwrap();
+    let values = SettingsFile::at(&path, UNCHANGED).read_now().unwrap();
     for window in 0..8 {
         assert_eq!(values.get(&format!("window {window}")), Some(9), "{window}");
     }
@@ -73,7 +79,7 @@ fn a_damaged_file_counts_as_empty_and_is_put_aside() {
         let folder = folder(&format!("settings-damaged-{index}"));
         let path = folder.join("settings.json");
         fs::write(&path, damaged).unwrap();
-        let settings = SettingsFile::at(&path);
+        let settings = SettingsFile::at(&path, UNCHANGED);
         let read = settings.read_now().unwrap();
         assert!(read.is_damaged(), "{index}");
         assert_eq!(read.get::<String>("palette"), None);
@@ -90,7 +96,7 @@ fn a_damaged_file_counts_as_empty_and_is_put_aside() {
 #[test]
 fn what_a_crash_left_half_written_goes_with_the_next_change() {
     let folder = folder("settings-left");
-    let settings = SettingsFile::at(folder.join("settings.json"));
+    let settings = SettingsFile::at(folder.join("settings.json"), UNCHANGED);
     let others = [
         ".other.json.1-1.part",
         ".settings.json.my notes.part",
@@ -114,7 +120,7 @@ fn what_a_crash_left_half_written_goes_with_the_next_change() {
 fn what_cannot_be_written_says_so() {
     let folder = folder("settings-refused");
     fs::write(folder.join("file"), "").unwrap();
-    let settings = SettingsFile::at(folder.join("file/settings.json"));
+    let settings = SettingsFile::at(folder.join("file/settings.json"), UNCHANGED);
     let changed = runtime().block_on(settings.change(Values::default().with("a", 1)));
     assert!(matches!(changed, Err(Error::File(_))), "{changed:?}");
 }
@@ -177,5 +183,132 @@ fn each_system_has_its_own_places() {
         let there = [("APPDATA", home), ("LOCALAPPDATA", home)];
         let is_drive = home == r"a:\b:\";
         assert_eq!(on(System::Windows, &there).is_some(), is_drive, "{home}");
+    }
+}
+
+/// Format 2, which notes the format it migrated from, and gives `overlap` a value.
+const SECOND: Format = Format {
+    number: 2,
+    migrate: |from, values| values.with("from", from).with("overlap", "migrated"),
+};
+
+#[cfg(test)]
+fn kept(path: &Path) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+#[test]
+fn the_file_owns_its_format_and_no_change_can_name_it() {
+    let path = folder("settings-format-owned").join("settings.json");
+    let settings = SettingsFile::at(&path, SECOND);
+    let change = Values::default()
+        .with(FORMAT_KEY, 99)
+        .with("palette", "zen");
+    let held = runtime().block_on(settings.change(change)).unwrap();
+    assert_eq!(kept(&path)[FORMAT_KEY], 2, "{}", kept(&path));
+    assert_eq!(held.get::<u32>(FORMAT_KEY), None, "it is no value");
+    assert_eq!(held.get("palette"), Some("zen".to_owned()));
+    // Nor is it read as one, or changed by a migration.
+    let naming = Format {
+        number: 3,
+        migrate: |_, values| values.with(FORMAT_KEY, 0),
+    };
+    let read = SettingsFile::at(&path, naming).read_now().unwrap();
+    assert_eq!(read.get::<u32>(FORMAT_KEY), None);
+    let changed = runtime().block_on(SettingsFile::at(&path, naming).change(Values::default()));
+    assert_eq!(changed.unwrap().get::<u32>(FORMAT_KEY), None);
+    assert_eq!(kept(&path)[FORMAT_KEY], 3, "{}", kept(&path));
+}
+
+#[test]
+fn an_earlier_file_is_migrated_on_each_read_and_written_migrated_once_and_a_later_one_never() {
+    // The rules, each seen to fail once:
+    // 1. A file with no format, or an earlier one, is read migrated, from that format.
+    // 2. Reading writes nothing.
+    // 3. A change writes the file migrated, with this format, so it isn't migrated again.
+    // 4. This format's file, or a later one's, isn't migrated, and a later format and its values are kept.
+    // 5. A format that is there and can't be read isn't migrated, and is written back as it was.
+    // 6. The file is migrated before the change is put beside it, so the change holds over what migrating gives.
+    use serde_json::Value;
+    let (none, json) = (Value::Null, |text: &str| {
+        serde_json::from_str::<Value>(text).unwrap()
+    });
+    for (index, (file, from, format)) in [
+        (None, Some(none.clone()), json("2")),
+        (Some(r#"{"a":1,"later":"x"}"#), Some(none), json("2")),
+        (
+            Some(r#"{"format":0,"a":1,"later":"x"}"#),
+            Some(0.into()),
+            json("2"),
+        ),
+        (
+            Some(r#"{"format":1,"a":1,"later":"x"}"#),
+            Some(1.into()),
+            json("2"),
+        ),
+        (Some(r#"{"format":2,"a":1,"later":"x"}"#), None, json("2")),
+        (Some(r#"{"format":3,"a":1,"later":"x"}"#), None, json("3")),
+        (
+            Some(r#"{"format":"1","a":1,"later":"x"}"#),
+            None,
+            json(r#""1""#),
+        ),
+        (
+            Some(r#"{"format":2.0,"a":1,"later":"x"}"#),
+            None,
+            json("2.0"),
+        ),
+        (
+            Some(r#"{"format":4294967296,"a":1,"later":"x"}"#),
+            None,
+            json("4294967296"),
+        ),
+        (Some(r#"{"format":-1,"a":1,"later":"x"}"#), None, json("-1")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let path = folder(&format!("settings-format-{index}")).join("settings.json");
+        if let Some(file) = file {
+            fs::write(&path, file).unwrap();
+        }
+        let settings = SettingsFile::at(&path, SECOND);
+        let read = settings.read_now().unwrap();
+        assert_eq!(read.get::<Value>("from"), from, "{index}");
+        let before = fs::read(&path).ok();
+        assert_eq!(
+            before.as_deref(),
+            file.map(str::as_bytes),
+            "{index}: reading writes nothing"
+        );
+
+        let change = Values::default().with("b", 2).with("overlap", "changed");
+        let held = runtime().block_on(settings.change(change)).unwrap();
+        assert_eq!(held.get::<Value>("from"), from, "{index}");
+        assert_eq!(held.get("overlap"), Some("changed".to_owned()), "{index}");
+        let after = kept(&path);
+        assert_eq!(after[FORMAT_KEY], format, "{index}: {after}");
+        assert_eq!(after["b"], 2, "{index}: {after}");
+        assert_eq!(after["overlap"], "changed", "{index}: {after}");
+        assert_eq!(after.get("from"), from.as_ref(), "{index}: {after}");
+        if file.is_some() {
+            assert_eq!(
+                (&after["a"], &after["later"]),
+                (&1.into(), &"x".into()),
+                "{index}: {after}"
+            );
+        }
+        // Read again, it is in this format, or a later one, and isn't migrated again.
+        let again = runtime().block_on(settings.change(Values::default().with("from", "mine")));
+        assert_eq!(
+            again.unwrap().get("from"),
+            Some("mine".to_owned()),
+            "{index}"
+        );
+        assert_eq!(
+            settings.read_now().unwrap().get("from"),
+            Some("mine".to_owned()),
+            "{index}"
+        );
     }
 }

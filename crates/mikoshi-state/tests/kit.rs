@@ -429,6 +429,109 @@ fn work_that_panics_ends_with_no_answer() {
     assert_eq!((ended.request, ended.answer), (1, None));
 }
 
+/// A step taken on one request whose work ends at once, in the test of every order below.
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    /// `keep` with the request wanted.
+    Want,
+    /// `keep` with nothing wanted.
+    Drop,
+    /// `ended`, which delivers its answer.
+    Take,
+    /// `acknowledge`, with the tag last taken.
+    Acknowledge,
+}
+
+/// Where the request stands, as the rules say.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Stands {
+    /// Started, with its answer on the way.
+    Running,
+    /// Its answer was taken, and not yet acknowledged.
+    Delivered,
+    /// Acknowledged or cancelled: wanted again, it is a new request.
+    Done,
+}
+
+#[test]
+fn an_answer_taken_holds_its_request_until_it_is_acknowledged_in_every_order() {
+    // The rules, each seen to fail once:
+    // 1. Work is started only for a request that is done: a delivered one is held, wanted or not.
+    // 2. An answer is delivered once, and a request that nobody wants before it is taken is cancelled.
+    // 3. Once acknowledged, a request wanted again is started again.
+    // Its limits: one request; its work always ends before the next step, so no answer is still on the way when it
+    // is taken; and no tag is dropped unacknowledged.
+    let runtime = Arc::new(runtime());
+    let steps = [Step::Want, Step::Drop, Step::Take, Step::Acknowledge];
+    let mut orders: Vec<Vec<Step>> = vec![Vec::new()];
+    for _ in 0..6 {
+        let longer = orders.iter().flat_map(|order| {
+            steps
+                .iter()
+                .map(move |step| [order.as_slice(), &[*step]].concat())
+        });
+        orders = longer.collect();
+    }
+    for order in orders {
+        let bell = Bell::default();
+        let rung = bell.clone();
+        let mut jobs: Jobs<u8, u8> = Jobs::new(Arc::clone(&runtime), move || rung.ring());
+        let started = Cell::new(0);
+        let work = |request: &u8| {
+            started.set(started.get() + 1);
+            let request = *request;
+            async move { request * 10 }
+        };
+        let mut stands = Stands::Done;
+        let mut tag = None;
+        for step in &order {
+            let before = started.get();
+            let should_start = matches!(step, Step::Want) && stands == Stands::Done;
+            match step {
+                Step::Want => {
+                    jobs.keep(vec![1], work);
+                    if stands == Stands::Done {
+                        stands = Stands::Running;
+                    }
+                }
+                Step::Drop => {
+                    jobs.keep(vec![], work);
+                    if stands == Stands::Running {
+                        stands = Stands::Done;
+                    }
+                }
+                Step::Take => {
+                    let taken = jobs.ended();
+                    if stands == Stands::Running {
+                        let taken = taken.unwrap_or_else(|| panic!("{order:?}: nothing delivered"));
+                        assert_eq!((taken.request, taken.answer), (1, Some(10)), "{order:?}");
+                        tag = Some(taken.tag);
+                        stands = Stands::Delivered;
+                    } else {
+                        assert_eq!(taken, None, "{order:?}: delivered twice");
+                    }
+                }
+                Step::Acknowledge => {
+                    if let Some(tag) = tag.take() {
+                        jobs.acknowledge(tag);
+                        stands = Stands::Done;
+                    }
+                }
+            }
+            let is_started = started.get() > before;
+            assert_eq!(is_started, should_start, "{order:?}: at {step:?}");
+            assert!(
+                started.get() <= before + 1,
+                "{order:?}: started twice at once"
+            );
+            if is_started {
+                // The work ends at once; its answer is on the way before the next step.
+                assert!(bell.wait(Instant::now() + SOON), "{order:?}: nothing ends");
+            }
+        }
+    }
+}
+
 const FEW: NonZeroUsize = NonZeroUsize::new(3).unwrap();
 
 fn streams(runtime: &Arc<Runtime>) -> (Streams<u8, u32>, Bell) {
