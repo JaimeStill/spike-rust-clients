@@ -77,6 +77,11 @@ Found by the reviews of steps 1 to 3, for the step or concept that touches each:
   is passed over; an older portal without `ReadOne` yields nothing, unstated; a family with no bold face and no weight
   axis draws bold as regular, unstated; giving up on the portal reads only as "not here". A wrong window width given to
   `Theme::new` in `restyle` is seen by no test (older than step 3).
+- **Step 5, the contract:** a face with an ff ligature (Noto, Ubuntu) joins two letters into one shape, and the contract
+  then fails a backend that is right: selection and copying hold (one glyph per character in egui's layout, copying
+  from the source text), so the contract needs a rule that a letter with no shape of its own is drawn when the shape
+  before it covers its place. egui's `lines()` would lose every stop after a ligature if a shaper ever emitted one
+  glyph for it. Found when Linux CI drew `system-ui` in such a face; `native-own` now draws in the shipped faces alone.
 - **Step 5:** egui's font data is keyed by family, weight and index, so a system Inter at 400 collides with the shipped
   one; the catalog reads italic faces egui never draws, and copies each face again. A silent session bus leaves the
   portal's thread blocked for the life of the process. The tokens' I/O ban is a clippy list, not `no_std`.
