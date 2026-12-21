@@ -1,0 +1,154 @@
+//! Through the coordinator, with the real keeper: what the person chose last reaches the disk however the window
+//! ends, whether it closes, fails, or panics; and a window that never gives the state back is a failure, not a quiet
+//! end.
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use mikoshi_app::lifecycle::{Ended, Failure, Late, Lifecycle, Part, Start, Subsystem};
+use mikoshi_app::reactors::orders;
+use mikoshi_app::root::{Keeper, Opened, Shell, Threads};
+use mikoshi_fixture::server::Service as Server;
+use mikoshi_state::app::App;
+use mikoshi_state::command::Command;
+use mikoshi_state::disk::Disk;
+use mikoshi_state::settings::{Scheme, SetName, Setting};
+use native_components::Themes;
+use native_demo::client::Client as Screen;
+use native_sdk::client::Client;
+use native_sdk::folders::Folders;
+
+/// How the window ends.
+#[derive(Clone, Copy, Debug)]
+enum Ends {
+    Closes,
+    Fails,
+    Panics,
+    /// It keeps the state, as a system that never drops the window's program would.
+    KeepsTheState,
+}
+
+/// The test's client, for the fixture's service.
+struct Network(Client, Late<Client>);
+
+impl Start for Network {
+    fn start(&mut self) -> Result<(), Failure> {
+        self.1.put(self.0.clone());
+        Ok(())
+    }
+}
+
+fn folders(name: &str) -> Folders {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    _ = fs::remove_dir_all(&folder);
+    Folders {
+        settings: folder.join("settings"),
+        state: folder.join("state"),
+        cache: folder.join("cache"),
+        data: folder.join("data"),
+    }
+}
+
+/// Runs the state's part of the root, and a window that chooses a palette and a dark scheme, then ends so.
+fn run(
+    folders: &Folders,
+    server: &Server,
+    ends: Ends,
+) -> std::thread::Result<Ended<Result<(), String>>> {
+    let mut lifecycle = Lifecycle::default();
+    let client = lifecycle.late("client");
+    let runtime = lifecycle.late("runtime");
+    let disk = lifecycle.late("disk");
+    let state = lifecycle.late::<App>("state");
+    let add = |lifecycle: &mut Lifecycle<'static>, name, part| {
+        lifecycle.add(Subsystem {
+            name,
+            needs: Vec::new(),
+            part,
+        });
+    };
+    add(
+        &mut lifecycle,
+        "client",
+        Part::start(Network(server.client(), client.clone())),
+    );
+    add(
+        &mut lifecycle,
+        "runtime",
+        Part::both(Threads::new(runtime.clone())),
+    );
+    let opened = Opened::new(folders.clone(), client.for_("disk"), disk.clone());
+    add(&mut lifecycle, "disk", Part::start(opened));
+    let wake = Arc::new(|| {});
+    let keeper = Keeper::new(
+        disk.for_("state"),
+        runtime.for_("state"),
+        wake.clone(),
+        state.clone(),
+    );
+    add(&mut lifecycle, "state", Part::both(keeper));
+    let lent = state.for_("window");
+    let window = || {
+        let mut app = lent.take();
+        let forest = Setting::Palette(SetName::new("everforest"));
+        assert_eq!(app.run(Command::Set(forest)), Ok(()));
+        assert_eq!(app.run(Command::Set(Setting::Scheme(Scheme::Dark))), Ok(()));
+        let themes = Themes::read(Vec::new()).unwrap();
+        let (_, inbox) = orders(wake);
+        let shell = Shell::new(
+            Screen::live(app, themes, false, "test"),
+            inbox,
+            state.clone(),
+        );
+        match ends {
+            Ends::Closes => Ok(()),
+            Ends::Fails => Err("the event loop failed".to_owned()),
+            Ends::Panics => panic!("a frame panicked"),
+            Ends::KeepsTheState => {
+                std::mem::forget(shell);
+                Ok(())
+            }
+        }
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        lifecycle.run("window", window)
+    }))
+}
+
+fn kept(folders: &Folders, server: &Server) -> (Scheme, SetName) {
+    let (_, left) = Disk::open(folders, server.client());
+    (left.settings.scheme, left.settings.palette)
+}
+
+#[test]
+fn the_last_choices_are_kept_however_the_window_ends() {
+    let server = Server::routed(|_| (404, String::new()));
+    let chosen = (Scheme::Dark, SetName::new("everforest"));
+    for round in 0..5 {
+        for ends in [Ends::Closes, Ends::Fails, Ends::Panics] {
+            let folders = folders(&format!("shutdown-{ends:?}"));
+            let ran = run(&folders, &server, ends);
+            match (ends, ran) {
+                (Ends::Closes, Ok(Ended::Ran(Ok(()), failures))) => assert_eq!(failures, []),
+                (Ends::Fails, Ok(Ended::Ran(Err(_), failures))) => assert_eq!(failures, []),
+                (Ends::Panics, Err(_)) => {}
+                (ends, ran) => panic!("{ends:?}: {:?}", ran.map(|it| format!("{it:?}"))),
+            }
+            assert_eq!(kept(&folders, &server), chosen, "round {round}, {ends:?}");
+        }
+    }
+}
+
+#[test]
+fn a_window_that_keeps_the_state_is_a_failure_and_not_a_quiet_end() {
+    let server = Server::routed(|_| (404, String::new()));
+    let folders = folders("shutdown-kept");
+    let Ok(Ended::Ran(Ok(()), failures)) = run(&folders, &server, Ends::KeepsTheState) else {
+        panic!("the edge returned");
+    };
+    let [("state", Failure::Failed(said))] = failures.as_slice() else {
+        panic!("{failures:?}");
+    };
+    assert!(said.contains("didn't give the state back"), "{said}");
+}

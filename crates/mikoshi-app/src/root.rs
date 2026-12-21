@@ -117,27 +117,20 @@ pub fn run(entry: Entry) -> Outcome {
         out: client.clone(),
     };
     add("client", &[], Part::start(network));
-    let threads = Threads {
-        out: runtime.clone(),
-    };
-    add("runtime", &[], Part::both(threads));
+    add("runtime", &[], Part::both(Threads::new(runtime.clone())));
     let sets = Sets {
         sets: entry.sets.clone(),
         out: themes.clone(),
     };
     add("themes", &[], Part::start(sets));
-    let opened = Opened {
-        folders: entry.folders.clone(),
-        client: client.for_("disk"),
-        out: disk.clone(),
-    };
+    let opened = Opened::new(entry.folders.clone(), client.for_("disk"), disk.clone());
     add("disk", &["instance"], Part::start(opened));
-    let keeper = Keeper {
-        disk: disk.for_("state"),
-        runtime: runtime.for_("state"),
+    let keeper = Keeper::new(
+        disk.for_("state"),
+        runtime.for_("state"),
         wake,
-        out: state.clone(),
-    };
+        state.clone(),
+    );
     add("state", &[], Part::both(keeper));
     let watcher = CatalogWatcher::new(watched, WATCHING, to);
     add("catalog", &["instance"], Part::both(watcher));
@@ -178,8 +171,15 @@ impl Start for Network {
 }
 
 /// The threads the client's futures run on.
-struct Threads {
+pub struct Threads {
     out: Late<Arc<Runtime>>,
+}
+
+impl Threads {
+    /// The subsystem that starts the threads, and puts them in `out`.
+    pub fn new(out: Late<Arc<Runtime>>) -> Self {
+        Self { out }
+    }
 }
 
 impl Start for Threads {
@@ -214,10 +214,21 @@ impl Start for Sets {
 }
 
 /// What the app keeps on this machine, opened for the client's service.
-struct Opened {
+pub struct Opened {
     folders: Folders,
     client: Need<Client>,
     out: Late<(Disk, Left)>,
+}
+
+impl Opened {
+    /// The subsystem that opens `folders` for the service of `client`, and puts the disk in `out`.
+    pub fn new(folders: Folders, client: Need<Client>, out: Late<(Disk, Left)>) -> Self {
+        Self {
+            folders,
+            client,
+            out,
+        }
+    }
 }
 
 impl Start for Opened {
@@ -228,12 +239,30 @@ impl Start for Opened {
     }
 }
 
-/// The state's app, on the disk and the runtime. Its shutdown writes what the person chose last.
-struct Keeper {
+/// The state's app, on the disk and the runtime. It lends the app to the window, which gives it back however it
+/// ends (see [`Shell`]); its shutdown writes what the person chose last.
+pub struct Keeper {
     disk: Need<(Disk, Left)>,
     runtime: Need<Arc<Runtime>>,
     wake: Arc<dyn Fn() + Send + Sync>,
     out: Late<App>,
+}
+
+impl Keeper {
+    /// The subsystem that opens the state's app on `disk` and `runtime`, woken by `wake`, and puts it in `out`.
+    pub fn new(
+        disk: Need<(Disk, Left)>,
+        runtime: Need<Arc<Runtime>>,
+        wake: Arc<dyn Fn() + Send + Sync>,
+        out: Late<App>,
+    ) -> Self {
+        Self {
+            disk,
+            runtime,
+            wake,
+            out,
+        }
+    }
 }
 
 impl Start for Keeper {
@@ -253,9 +282,14 @@ impl Start for Keeper {
 }
 
 impl Shutdown for Keeper {
+    /// Writes what the person chose last. An app the window never gave back is a failure, never a quiet end:
+    /// what was chosen in it may be lost.
     fn shutdown(&mut self) -> Result<(), Failure> {
         let Some(mut app) = self.out.take_if_there() else {
-            return Ok(());
+            return Err(Failure::Failed(
+                "the window didn't give the state back, so what you chose last may not be kept"
+                    .to_owned(),
+            ));
         };
         if keep_settings(&mut app, KEEPING) {
             Ok(())
@@ -267,7 +301,8 @@ impl Shutdown for Keeper {
     }
 }
 
-/// The edge: opens the window on the state's app and the themes, and gives the app back once it closes.
+/// The edge: opens the window on the state's app and the themes. The window's [`Shell`] gives the app back when
+/// it is dropped, however the window ends.
 fn open(
     lent: &Need<App>,
     state: &Late<App>,
@@ -284,17 +319,13 @@ fn open(
         is_still: false,
     };
     let kept = Arc::clone(waker);
+    let home = state.clone();
     let shell = native_egui::open(window, move |adapter, waker| {
         _ = kept.set(waker);
-        Shell {
-            screen: Screen::live(app, themes, dark, adapter),
-            inbox,
-        }
+        Shell::new(Screen::live(app, themes, dark, adapter), inbox, home)
     })
     .map_err(|it| it.to_string())?;
-    if let Some(app) = shell.and_then(|shell| shell.screen.into_app()) {
-        state.put(app);
-    }
+    drop(shell);
     Ok(())
 }
 
@@ -306,9 +337,31 @@ pub fn keep_settings(app: &mut App, limit: Duration) -> bool {
 }
 
 /// The screen, and the orders the Reactors send it, which it runs at the start of a frame, on its own thread.
-struct Shell {
-    screen: Screen,
+/// Dropped, however the window ends (closed, failed, or unwinding from a panic), it gives the state's app back
+/// to its keeper, so that the keeper's shutdown can write what the person chose.
+pub struct Shell {
+    screen: Option<Screen>,
     inbox: Inbox,
+    home: Late<App>,
+}
+
+impl Shell {
+    /// The window's program: `screen`, its orders from `inbox`, and `home`, where its app goes back.
+    pub fn new(screen: Screen, inbox: Inbox, home: Late<App>) -> Self {
+        Self {
+            screen: Some(screen),
+            inbox,
+            home,
+        }
+    }
+}
+
+impl Drop for Shell {
+    fn drop(&mut self) {
+        if let Some(app) = self.screen.take().and_then(Screen::into_app) {
+            self.home.put(app);
+        }
+    }
 }
 
 impl native_toolkit::App for Shell {
@@ -323,26 +376,34 @@ impl native_toolkit::App for Shell {
             };
             self.run(command, backend);
         }
-        self.screen.begin(input, backend);
+        if let Some(screen) = &mut self.screen {
+            screen.begin(input, backend);
+        }
     }
 
     fn page(&self) -> Page<'_, Self::Id, Self::Command> {
-        self.screen.page()
+        self.screen.as_ref().map(Screen::page).unwrap_or_default()
     }
 
     fn run(&mut self, command: Self::Command, backend: &mut dyn Backend) {
-        self.screen.run(command, backend);
+        if let Some(screen) = &mut self.screen {
+            screen.run(command, backend);
+        }
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Self::Id>) {
-        self.screen.show(ui);
+        if let Some(screen) = &mut self.screen {
+            screen.show(ui);
+        }
     }
 
     fn take_focus(&mut self) -> Option<Self::Id> {
-        self.screen.take_focus()
+        self.screen.as_mut().and_then(Screen::take_focus)
     }
 
     fn focus_is(&mut self, id: &Self::Id) {
-        self.screen.focus_is(id);
+        if let Some(screen) = &mut self.screen {
+            screen.focus_is(id);
+        }
     }
 }
