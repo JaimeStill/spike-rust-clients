@@ -17,7 +17,7 @@ use native_components::tokens::{
     Source as Whose,
 };
 use native_components::{
-    Grip, Kind, LinkKey, Look, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size,
+    Grip, Kind, LinkKey, Look, Names, Theme, Themes, Transcript, Tree, Wanted, button_size,
     button_size_within, button_within, check, check_size, choice, choice_height, chosen_place,
     field, field_height, flow, label_size,
 };
