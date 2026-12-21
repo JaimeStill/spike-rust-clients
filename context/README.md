@@ -3,12 +3,17 @@
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20, with its
 [report](reports.md).
 
-**Next action:** M3's fifth concept, settings and the tree's layout, in `mikoshi-screens`: the settings dialog (nothing
-cut at 390 or touching the edge at 1280, focus in view at the largest text, groups telling their value with focus on
-the checked choice, arrows wrapping, one zen) with a palette's contrast warnings listed in it, each pair with its tokens
-and ratio (from `Catalog::findings`); the tree and layout (the root's list scrolling at 390, nothing moving under the
-pointer, the path and current marks, rows with level and expanded state, a dialog hiding the page beneath, the window
-named, one error shown once, not in the banner, the tree, and the view). From [milestones](milestones.md)' M3 list.
+**Next action:** M3's sixth concept, the tree and the page's layout, in `mikoshi-screens`: the root's list scrolling
+at 390, nothing moving under the pointer, the path and current marks, rows with their level, expanded state, and place
+and size among their siblings (nested groups, so a reader hears the size), a dialog hiding the page beneath it, the
+window named, one error shown once (not in the banner, the tree, and the view at once). From [milestones](milestones.md)'
+M3 list.
+
+**The fifth concept is merged:** settings a person can use and trust. The groups are radio groups by the WAI-ARIA idiom
+(one Tab stop, focus and place told on the checked option, arrows wrapping); the dialog fits at every width and text size
+with its focus in view; a palette's contrast warnings are listed in Settings, counted as a linter counts against its
+baseline (what a set adds to the one it extends, or to the default), and reachable by keyboard; the settings file keeps a
+later version's format and keys, and reads `default` as zen.
 
 **The fourth concept is merged:** what the client tells a person. What happened is an Event, told as a polite status and
 kept as a notice; what holds (out of reach, read only) is a Query, shown as a banner; writes are refused in read-only

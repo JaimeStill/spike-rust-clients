@@ -22,7 +22,13 @@ use support::{World, silence};
 fn writes(state: &State) -> Vec<(Vec<Setting>, Wait)> {
     let waits = state.waits_for().into_iter();
     let writes = waits.filter_map(|wait| match &wait.request {
-        Request::Settings(choices) => Some((choices.clone(), wait.clone())),
+        // The format goes with each write, where it raises the file's; what is chosen is the rest.
+        Request::Settings(choices) => {
+            let chosen = choices
+                .iter()
+                .filter(|it| !matches!(it, Setting::Format(_)));
+            Some((chosen.cloned().collect(), wait.clone()))
+        }
         _ => None,
     });
     writes.collect()
@@ -189,9 +195,10 @@ fn offered(more: &[&str]) -> Offered {
         names.map(|it| (name(it), (*it).to_owned())).collect()
     };
     Offered {
-        palettes: each(&["catppuccin", "default", "everforest", "github", "zen"]),
+        palettes: each(&["catppuccin", "everforest", "github", "zen"]),
         spaces: each(&["compact", "default"]),
         letters: each(&["default", "sans"]),
+        warned: Vec::new(),
     }
 }
 
@@ -217,6 +224,42 @@ fn the_words_an_earlier_version_kept_for_the_default_sets_are_chosen_anew_once_u
     );
     assert_eq!(read.format, Settings::FORMAT);
     assert_eq!(read.text_size, TextSize::Regular);
+}
+
+#[test]
+fn the_palette_default_is_read_as_zen_whatever_the_format() {
+    // An earlier version offered the default's palette apart from zen, though they are one.
+    for earlier in [
+        r#"{"palette":"default"}"#,
+        r#"{"format":1,"palette":"default","letters":"mono"}"#,
+        r#"{"format":"1","palette":"default"}"#,
+        r#"{"format":3,"palette":"default"}"#,
+    ] {
+        let place = Place::new("default-palette", Store::new(4, |it| it));
+        let file = place.folders().settings.join("settings.json");
+        fs::create_dir_all(place.folders().settings).unwrap();
+        fs::write(&file, earlier).unwrap();
+        let read = place.open("/").state().settings().clone();
+        assert_eq!(read.palette, name("zen"), "{earlier}");
+    }
+}
+
+#[test]
+fn a_later_version_s_file_keeps_its_format_and_what_it_holds_when_a_choice_is_saved() {
+    let place = Place::new("later-format", Store::new(4, |it| it));
+    let file = place.folders().settings.join("settings.json");
+    fs::create_dir_all(place.folders().settings).unwrap();
+    fs::write(&file, r#"{"format":3,"palette":"github","later":"x"}"#).unwrap();
+    let mut app = place.open("/");
+    assert_eq!(
+        app.run(Command::Set(Setting::TextSize(TextSize::Large))),
+        Ok(())
+    );
+    app.finish(SOON);
+    let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(kept["format"], 3, "{kept}");
+    assert_eq!(kept["later"], "x", "{kept}");
+    assert_eq!(kept["text_size"], "large", "{kept}");
 }
 
 #[test]
@@ -262,11 +305,8 @@ fn the_sets_offered_are_those_the_client_read_and_a_missing_choice_shows_as_miss
     );
     state.offer_sets(offered(&[]));
     let (shipped, chosen) = options(&state, InDialog::Palette);
-    assert_eq!(
-        shipped,
-        ["catppuccin", "default", "everforest", "github", "zen"]
-    );
-    assert_eq!(chosen, Some(4), "zen is the default palette");
+    assert_eq!(shipped, ["catppuccin", "everforest", "github", "zen"]);
+    assert_eq!(chosen, Some(3), "zen is the default palette");
     let mine = "a-palette-with-a-name-far-longer-than-any-dialog-is-wide-and-then-some";
     let mut mine_too = offered(&[]);
     mine_too
@@ -275,7 +315,7 @@ fn the_sets_offered_are_those_the_client_read_and_a_missing_choice_shows_as_miss
     state.offer_sets(mine_too);
     run(&mut state, [Command::Set(Setting::Palette(name(mine)))]);
     let (labels, chosen) = options(&state, InDialog::Palette);
-    assert_eq!(labels.len(), 6);
+    assert_eq!(labels.len(), 5);
     assert_eq!(labels[chosen.unwrap()], format!("{mine} (yours)"));
     // Its file is gone: the name is kept, and shows as missing until the file returns.
     state.offer_sets(offered(&[]));
@@ -288,7 +328,7 @@ fn the_sets_offered_are_those_the_client_read_and_a_missing_choice_shows_as_miss
 }
 
 #[test]
-fn what_is_wrong_with_the_look_is_one_notice_told_once() {
+fn what_is_wrong_with_the_look_is_one_notice_told_once_for_each_text() {
     let mut state = World::new().open("/");
     let _ = state.take_news();
     let told = "neon: no such set; the default set stands in".to_owned();
@@ -312,6 +352,14 @@ fn what_is_wrong_with_the_look_is_one_notice_told_once() {
     let other = "neon.toml: not a file; passed over".to_owned();
     state.tell_of_look(Some(other.clone()));
     assert_eq!(look(&state), std::slice::from_ref(&other));
+    assert_eq!(state.take_news(), std::slice::from_ref(&other));
+    // A text that replaces one still shown is told, and the same again is not.
+    let third = "pale adds 36 warnings, listed in Settings.".to_owned();
+    state.tell_of_look(Some(third.clone()));
+    assert_eq!(look(&state), std::slice::from_ref(&third));
+    assert_eq!(state.take_news(), std::slice::from_ref(&third));
+    state.tell_of_look(Some(third.clone()));
+    assert_eq!(state.take_news(), [""; 0]);
     state.tell_of_look(None);
     assert_eq!(look(&state), [""; 0]);
 }

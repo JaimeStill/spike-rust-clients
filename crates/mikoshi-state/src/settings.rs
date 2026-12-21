@@ -114,6 +114,8 @@ pub struct Offered {
     pub spaces: Vec<(SetName, String)>,
     /// Those that state type.
     pub letters: Vec<(SetName, String)>,
+    /// The palettes that fail the check, whose warnings the settings list.
+    pub warned: Vec<SetName>,
 }
 
 options! {
@@ -184,7 +186,7 @@ impl Settings {
     /// Those in `values`. One that is missing or can't be read is as it is for a person who never chose.
     pub fn read(values: &Values) -> Self {
         Self {
-            palette: SetName::read(values, "palette", "zen"),
+            palette: palette(values),
             scheme: values.get("scheme").unwrap_or_default(),
             space: SetName::read(values, "space", "default"),
             letters: SetName::read(values, "letters", "default"),
@@ -239,6 +241,18 @@ impl Settings {
     }
 }
 
+impl Settings {
+    /// What is written with `choices`: the format these are kept in now, where the file's is lower, so that a later
+    /// start doesn't migrate them again; never over a later version's, whose values it would have migrated again.
+    pub(crate) fn kept(&self, mut choices: Vec<Setting>) -> Vec<Setting> {
+        let has_format = choices.iter().any(|it| matches!(it, Setting::Format(_)));
+        if !has_format && self.format <= Self::FORMAT {
+            choices.push(Setting::Format(Self::FORMAT));
+        }
+        choices
+    }
+}
+
 impl Setting {
     /// Whether `other` is a choice of the same thing.
     pub fn is_same_as(&self, other: &Self) -> bool {
@@ -260,14 +274,23 @@ impl Setting {
     }
 
     /// These choices as they are kept, and nothing of the others, which another window may have
-    /// made since; with the format they are kept in, whatever saves them, so that a later version
-    /// doesn't migrate them again.
+    /// made since. The format is among them only where it raises the file's ([`Settings::kept`]).
     pub(crate) fn values(choices: &[Self]) -> Values {
         let choices = choices.iter();
-        let values = choices.fold(Values::default(), |values, choice| {
+        choices.fold(Values::default(), |values, choice| {
             choice.clone().put(values)
-        });
-        Self::Format(Settings::FORMAT).put(values)
+        })
+    }
+}
+
+/// The palette kept: `zen` where none is, or where it is `default`, whatever the format. The default's palette is
+/// zen's, and `default` is reserved, so it can be no person's own; an earlier version offered it apart.
+fn palette(values: &Values) -> SetName {
+    let palette = SetName::read(values, "palette", "zen");
+    if palette == SetName::default_set() {
+        SetName::new("zen")
+    } else {
+        palette
     }
 }
 

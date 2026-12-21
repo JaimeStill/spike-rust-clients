@@ -4,6 +4,8 @@
 //!
 //! A finding is a warning. The loader still uses the palette, and says what fails.
 
+use std::fmt;
+
 use crate::color::lch;
 use crate::names::{Hue, Neutral, Step, Token};
 use crate::palette::Palette;
@@ -242,7 +244,103 @@ pub struct Finding {
     pub fault: Fault,
 }
 
+impl fmt::Display for Finding {
+    /// What fails, as a person reads it: the token, what it is measured against, and the measure beside the least
+    /// it needs, such as `muted on bg: contrast 3.1:1, needs 4.5:1`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let token = self.token;
+        match self.fault {
+            Fault::Contrast {
+                against,
+                measured,
+                needs,
+            } => write!(
+                f,
+                "{token} on {against}: contrast {measured:.2}:1, needs {needs}:1"
+            ),
+            Fault::Distance {
+                against,
+                measured,
+                needs,
+            }
+            | Fault::Near {
+                against,
+                measured,
+                needs,
+            } => write!(
+                f,
+                "{token} beside {against}: {measured:.3} apart, needs {needs}"
+            ),
+            Fault::Band { angle, band } => write!(
+                f,
+                "{token}: hue {angle:.0}\u{b0}, outside {:.0}\u{b0} to {:.0}\u{b0}",
+                band[0], band[1]
+            ),
+            Fault::Lightness { measured, range } => write!(
+                f,
+                "{token}: lightness {measured:.3}, outside {:.3} to {:.3}",
+                range[0], range[1]
+            ),
+            Fault::Chroma { measured, range } => write!(
+                f,
+                "{token}: chroma {measured:.3}, outside {:.3} to {:.3}",
+                range[0], range[1]
+            ),
+        }
+    }
+}
+
 impl Finding {
+    /// Whether `other` is the same failure, whatever it measures: the same token, failing the same rule against
+    /// the same token, as a linter matches a warning to its baseline's by place.
+    pub fn is_same_as(&self, other: &Self) -> bool {
+        let against = |fault: &Fault| match *fault {
+            Fault::Contrast { against, .. }
+            | Fault::Distance { against, .. }
+            | Fault::Near { against, .. } => Some(against),
+            Fault::Band { .. } | Fault::Lightness { .. } | Fault::Chroma { .. } => None,
+        };
+        self.token == other.token
+            && std::mem::discriminant(&self.fault) == std::mem::discriminant(&other.fault)
+            && against(&self.fault) == against(&other.fault)
+    }
+
+    /// How far short of what it needs it falls: below the least it needs, or outside its band or range, in the
+    /// measure's own unit.
+    pub fn shortfall(&self) -> f64 {
+        let outside =
+            |value: f64, range: [f64; 2]| (range[0] - value).max(value - range[1]).max(0.0);
+        match self.fault {
+            Fault::Contrast {
+                measured, needs, ..
+            }
+            | Fault::Distance {
+                measured, needs, ..
+            }
+            | Fault::Near {
+                measured, needs, ..
+            } => needs - measured,
+            Fault::Band { angle, band } => {
+                let from = |edge: f64| {
+                    let apart = (angle - edge).rem_euclid(360.0);
+                    apart.min(360.0 - apart)
+                };
+                from(band[0]).min(from(band[1]))
+            }
+            Fault::Lightness { measured, range } | Fault::Chroma { measured, range } => {
+                outside(measured, range)
+            }
+        }
+    }
+
+    /// Whether it is a failure a baseline has, `kept`, and no worse than there: a set keeps a warning only where it
+    /// didn't make it, nor make it worse.
+    pub fn is_kept_from(&self, kept: &Self) -> bool {
+        // What two resolves of one value measure differs by rounding alone.
+        const ROUNDING: f64 = 1e-9;
+        self.is_same_as(kept) && self.shortfall() <= kept.shortfall() + ROUNDING
+    }
+
     /// Whether it is a note by rule rather than a failure: a hue's running text outside its
     /// theme's range, where contrast wins (Jaime's rule, `context/tokens.md` §4).
     pub const fn is_note(&self) -> bool {

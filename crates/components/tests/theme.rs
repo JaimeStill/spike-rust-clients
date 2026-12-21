@@ -199,6 +199,7 @@ fn a_file_added_to_the_folder_shows_once_it_is_read_again() {
     assert!(themes.catalog().get("mine").is_none());
     // The read raises the Event, before anything asks for the theme.
     themes.read_again();
+    // Github's dark scheme fails the check in three places, which mine keeps and doesn't add to: nothing to tell.
     assert_eq!(
         themes.events(),
         [Look(None)],

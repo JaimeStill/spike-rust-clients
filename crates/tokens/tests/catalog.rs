@@ -81,6 +81,96 @@ fn a_person_s_palette_that_fails_the_check_is_listed_with_its_warnings_and_used(
 }
 
 #[test]
+fn a_palette_s_warnings_are_those_it_adds_to_the_set_it_extends_as_a_linter_s_against_its_baseline()
+{
+    let person = folder("baseline");
+    // Zen's own hues fail the backstop, and a set that only extends it adds nothing.
+    fs::write(person.join("same.toml"), "format = 1\nextends = \"zen\"\n").unwrap();
+    // Pale text on zen's ground: what fails for it is its own; zen's backstop stays zen's.
+    let pale = "format = 1\nextends = \"zen\"\n[light]\nink = \"#9a9a9a\"\n";
+    fs::write(person.join("pale.toml"), pale).unwrap();
+    // The same pale text naming nothing to extend is laid over the default, zen's palette, its baseline.
+    let alone = "format = 1\nroles = { primary = \"blue\" }\n[light]\nink = \"#9a9a9a\"\n";
+    fs::write(person.join("alone.toml"), alone).unwrap();
+    let catalog = Catalog::read(&[(Source::Person, person)]).unwrap();
+    let zen: usize = [Scheme::Light, Scheme::Dark]
+        .map(|scheme| catalog.findings(DEFAULT_PALETTE, scheme).len())
+        .iter()
+        .sum();
+    assert!(zen > 0, "zen fails its backstop");
+
+    let same = catalog.warnings("same");
+    assert_eq!(same.baseline, "zen");
+    assert_eq!((same.added.len(), same.inherited.len()), (0, zen));
+    assert_eq!(
+        catalog.get("same").map(|it| (it.added, it.findings)),
+        Some((0, zen))
+    );
+
+    let pale = catalog.warnings("pale");
+    assert!(!pale.added.is_empty(), "{pale:?}");
+    assert_eq!(pale.inherited.len(), zen, "zen's are kept, and only zen's");
+    let ink = pale.added.iter().map(|(_, it)| it.token.to_string());
+    assert!(
+        ink.clone().all(|it| it == "ink"),
+        "{:?}",
+        ink.collect::<Vec<_>>()
+    );
+    assert!(
+        pale.added
+            .iter()
+            .all(|(scheme, _)| *scheme == Scheme::Light)
+    );
+
+    let alone = catalog.warnings("alone");
+    assert_eq!(alone.baseline, "default");
+    assert_eq!(alone.missing, None, "the default it is laid over is there");
+    assert_eq!(alone.inherited.len(), zen, "{alone:?}");
+    assert_eq!(alone.added.len(), pale.added.len());
+}
+
+#[test]
+fn a_warning_a_set_makes_worse_than_its_baseline_s_is_its_own() {
+    let person = folder("worse");
+    // Zen's light cyan ink sits 0.044 from its blue ink, a backstop warning; this puts it on blue's.
+    let catalog = Catalog::read(&[]).unwrap();
+    let blue = catalog.resolve(&Choice::default(), Scheme::Light).palette;
+    let blue = blue.get(native_tokens::Token::Hue(
+        native_tokens::Hue::Blue,
+        native_tokens::Step::Ink,
+    ));
+    let worse = format!(
+        "format = 1\nextends = \"zen\"\n[light]\ncyan = {{ ink = \"{}\" }}\n",
+        blue
+    );
+    fs::write(person.join("worse.toml"), worse).unwrap();
+    let catalog = Catalog::read(&[(Source::Person, person)]).unwrap();
+    let found = catalog.warnings("worse");
+    let cyan_ink = |list: &[(Scheme, native_tokens::Finding)]| {
+        list.iter()
+            .filter(|(scheme, it)| *scheme == Scheme::Light && it.token.to_string() == "cyan.ink")
+            .filter(|(_, it)| matches!(it.fault, native_tokens::Fault::Near { .. }))
+            .count()
+    };
+    assert_eq!(cyan_ink(&found.added), 1, "{found:#?}");
+    assert_eq!(cyan_ink(&found.inherited), 0, "{found:#?}");
+}
+
+#[test]
+fn a_set_that_extends_a_missing_one_names_it_as_missing_and_not_as_its_baseline() {
+    let person = folder("gone");
+    fs::write(
+        person.join("orphan.toml"),
+        "format = 1\nextends = \"gone\"\n",
+    )
+    .unwrap();
+    let catalog = Catalog::read(&[(Source::Person, person)]).unwrap();
+    let found = catalog.warnings("orphan");
+    assert_eq!(found.baseline, "default");
+    assert_eq!(found.missing.as_deref(), Some("gone"));
+}
+
+#[test]
 fn a_folder_reads_at_most_its_limit_of_files_and_says_so() {
     let person = folder("many");
     for i in 0..=MAX_FILES {
@@ -247,4 +337,37 @@ fn a_file_that_can_t_be_opened_is_told_of_as_such() {
         "{:?}",
         listed.notices
     );
+}
+
+#[test]
+fn a_failure_is_the_same_by_its_token_its_rule_and_what_it_is_against_whatever_it_measures() {
+    use native_tokens::{Fault, Finding, Neutral, Token};
+    let on = |against, measured| Finding {
+        token: Token::Neutral(Neutral::Muted),
+        fault: Fault::Contrast {
+            against: Token::Neutral(against),
+            measured,
+            needs: 4.5,
+        },
+    };
+    assert!(on(Neutral::Bg, 3.0).is_same_as(&on(Neutral::Bg, 2.0)));
+    assert!(!on(Neutral::Bg, 3.0).is_same_as(&on(Neutral::Raised, 3.0)));
+    let apart = Finding {
+        fault: Fault::Distance {
+            against: Token::Neutral(Neutral::Bg),
+            measured: 3.0,
+            needs: 4.5,
+        },
+        ..on(Neutral::Bg, 3.0)
+    };
+    assert!(!on(Neutral::Bg, 3.0).is_same_as(&apart));
+    let other = Finding {
+        token: Token::Neutral(Neutral::Faint),
+        ..on(Neutral::Bg, 3.0)
+    };
+    assert!(!on(Neutral::Bg, 3.0).is_same_as(&other), "another token's");
+    // Kept only where it is no worse than the baseline's.
+    assert!(on(Neutral::Bg, 3.0).is_kept_from(&on(Neutral::Bg, 3.0)));
+    assert!(on(Neutral::Bg, 3.5).is_kept_from(&on(Neutral::Bg, 3.0)));
+    assert!(!on(Neutral::Bg, 2.0).is_kept_from(&on(Neutral::Bg, 3.0)));
 }

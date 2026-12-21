@@ -1,95 +1,22 @@
 //! What the screen tells a person, and where an accessibility tool hears it: what happened, as a polite status
 //! that each Event makes anew; the notices, followed and dismissed in the window; and what holds, as a banner.
 
+mod support;
+
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_screens::screen::{Id, InNotice, Region};
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
-use mikoshi_state::focus::Focus;
-use mikoshi_state::request::{Answer, Heard as Listened, Request, Source};
-use mikoshi_state::settings::Offered;
-use mikoshi_state::state::{Start, State};
-use native_components::Themes;
+use mikoshi_state::request::{Heard as Listened, Request, Source};
+use mikoshi_state::state::Start;
 use native_own::Window;
 use native_sdk::error::Error as ServiceError;
 use native_toolkit::App as _;
 use native_toolkit::accesskit::{Live, Node, Role};
-use native_toolkit::contract::{Driver, Heard, Watched};
+use native_toolkit::contract::{Driver, Heard};
 use native_toolkit::router::{Key, Modifiers};
-
-/// The state, answered by `answer` at once.
-struct Bare {
-    state: State,
-    answer: fn(&Request) -> Option<Answer>,
-    /// Whether each command run tells something too.
-    is_chatty: bool,
-}
-
-impl Feed for Bare {
-    fn state(&self) -> &State {
-        &self.state
-    }
-
-    fn run(&mut self, command: Command) -> Result<(), Refusal> {
-        if self.is_chatty {
-            // A command that tells something as it runs.
-            self.state.tell_of_look(None);
-            self.state.tell_of_look(Some("second".to_owned()));
-        }
-        self.state.run(command)
-    }
-
-    fn offer_sets(&mut self, offered: Offered) {
-        self.state.offer_sets(offered);
-    }
-
-    fn tell_of_look(&mut self, told: Option<String>) {
-        self.state.tell_of_look(told);
-    }
-
-    fn set_wide(&mut self, is_wide: bool) {
-        self.state.set_wide(is_wide);
-    }
-
-    fn focus_is(&mut self, at: Focus) {
-        self.state.focus_is(at);
-    }
-
-    fn take_focus(&mut self) -> Option<Focus> {
-        self.state.take_focus()
-    }
-
-    fn settle(&mut self) -> Vec<String> {
-        let reports = self.state.settle_with(self.answer);
-        let reports = reports.into_iter().map(|it| it.to_string());
-        reports.chain(self.state.take_news()).collect()
-    }
-}
-
-/// Nothing is answered: every read waits.
-fn silent(_: &Request) -> Option<Answer> {
-    None
-}
-
-fn themes() -> Themes {
-    Themes::read(Vec::new()).unwrap_or_else(|it| panic!("the shipped sets: {it}"))
-}
-
-fn open(start: Start, answer: fn(&Request) -> Option<Answer>, width: f32) -> Window<Screen<Bare>> {
-    let feed = Bare {
-        state: State::new(start),
-        answer,
-        is_chatty: false,
-    };
-    let mut window = Window::open(
-        (width, 720.0),
-        Watched::new(Screen::new(feed, themes(), false)),
-    );
-    window.frame();
-    window.rest();
-    window
-}
+use support::{Bare, open, silent};
 
 /// The nodes an accessibility tool knows, of a role, now in the tree.
 fn of_role(heard: &Heard, role: Role) -> Vec<Node> {

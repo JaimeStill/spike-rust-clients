@@ -13,11 +13,11 @@ use mikoshi_state::settings::{Offered, Scheme as Chosen, SetName, Settings};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::tokens::{
-    Catalog, DEFAULT, DEFAULT_PALETTE, Families, Scheme, Source as Whose,
+    Catalog, DEFAULT, DEFAULT_PALETTE, Families, Finding, Scheme, Source as Whose,
 };
 use native_components::{
     Grip, Kind, LinkKey, Look, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size,
-    check, check_size, choice, choice_height, field, field_height, flow,
+    check, check_size, choice, choice_height, chosen_place, field, field_height, flow,
 };
 use native_markdown as markdown;
 use native_toolkit::accesskit::Role as Access;
@@ -116,6 +116,9 @@ pub enum Command {
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
     ReadSets,
+    /// Moves the open dialog's body, as the keys of a region that scrolls do: the warnings' arrows, Page keys, Home
+    /// and End. Home goes to the warnings' first line.
+    Scroll(markdown::Scroll),
 }
 
 /// The whole client screen: the header, the contexts, a conversation, the message to send, and what opens over
@@ -136,6 +139,9 @@ pub struct Screen<F> {
     refusal: Told,
     /// What happened last that a person is to hear of.
     said: Told,
+    /// Where the palette of this name fails the check, as the settings list it. Kept, since the check resolves the
+    /// palette in each scheme, about 2 ms; out of date when the palette chosen or the sets read change.
+    warnings: Option<(String, Option<String>)>,
 }
 
 /// The last of something told, and how many were told before it: each is another node, since a tool tells a
@@ -189,6 +195,11 @@ impl Told {
 struct Body {
     list: List<u8, ()>,
     height: f32,
+    /// Where the warnings begin, from the body's top, for Home.
+    warnings: f32,
+    /// Where what had the focus was in the last frame, from the body's top: what moves, by a choice or by the text
+    /// growing, or what is in a body that changed its height, is brought into view as the focus going to it is.
+    focus: Option<(f32, f32)>,
 }
 
 const BODY: &str = "dialog";
@@ -335,9 +346,12 @@ impl<F: Feed> Screen<F> {
             body: Body {
                 list: List::new(BODY, false),
                 height: 0.0,
+                warnings: 0.0,
+                focus: None,
             },
             refusal: Told::default(),
             said: Told::default(),
+            warnings: None,
         };
         client.settle();
         client
@@ -374,6 +388,7 @@ impl<F: Feed> Screen<F> {
     /// Reads the sets again, as when a file is added to a folder of them, and offers what is there now.
     fn read_sets(&mut self) {
         self.themes.read_again();
+        self.warnings = None;
         self.feed.offer_sets(offered_sets(self.themes.catalog()));
     }
 
@@ -425,6 +440,8 @@ impl<F: Feed> Screen<F> {
                 .notices()
                 .get(key)
                 .map(|it| it.text.clone()),
+            // The warnings are read as what the stop is about, and drawn as running text.
+            Focus::Dialog(InDialog::Warnings) => Some(self.warned()?.to_owned()),
             _ => None,
         };
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
@@ -536,6 +553,16 @@ impl<F: Feed> Screen<F> {
         page.add(Id::Region(Region::Standing), self.region(Region::Standing));
     }
 
+    /// Where the chosen palette fails the check, while the settings are open and the warnings are worked out.
+    fn warned(&self) -> Option<&str> {
+        let palette = self.feed.state().settings().palette.as_str();
+        let is_open = self.feed.state().dialog() == Some(&mikoshi_state::dialog::Dialog::Settings);
+        match &self.warnings {
+            Some((name, text)) if is_open && name == palette => text.as_deref(),
+            _ => None,
+        }
+    }
+
     fn subject(&self) -> Option<String> {
         use mikoshi_state::dialog::Dialog;
         match self.feed.state().dialog()? {
@@ -636,6 +663,12 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             }
             if let Some(control) = self.control(&at) {
                 let is_title = id == Id::Dialog(InDialog::Top);
+                if id == Id::Dialog(InDialog::Warnings) {
+                    // A region that scrolls, as the idiom has it: a stop whose arrows, Page keys, Home and End move it.
+                    page.open(id, control, scroll_keys());
+                    page.close();
+                    continue;
+                }
                 page.add(id, control);
                 if is_title {
                     for (said, there) in [
@@ -702,6 +735,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             }
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
+            Command::Scroll(scroll) => self.body.scroll(scroll),
         }
         backend.wake();
     }
@@ -1129,8 +1163,26 @@ impl<F: Feed> Screen<F> {
             width,
             shown,
         );
-        let focus = ids.iter().position(|id| ui.focus() == Some(id));
-        let focus = focus.map(|index| (places[index].top, places[index].bottom + 2.0 * reach));
+        // What has the focus: a choice's chosen option, or the whole control.
+        let focus = ids
+            .iter()
+            .position(|id| ui.focus() == Some(id))
+            .map(|index| {
+                let place = places[index];
+                let part = chosen_place(ui, &theme, &ids[index], place.width());
+                let part = part.map_or(place, |it| it.moved(place.left, place.top));
+                // A part taller than the view, as a long list of warnings, shows from its top, with the margin a reveal keeps.
+                (
+                    part.top,
+                    (part.bottom + 2.0 * reach).min(part.top + shown / 2.0),
+                )
+            });
+        let warnings = ids
+            .iter()
+            .position(|id| *id == Id::Dialog(InDialog::Warnings));
+        if let Some(index) = warnings {
+            self.body.warnings = places[index].top;
+        }
         let top = self.body.settle(ui, &theme, view, height, focus) + reach;
         let left = inside.left;
         ui.within(view, |ui| {
@@ -1138,11 +1190,26 @@ impl<F: Feed> Screen<F> {
                 ui.backend.text(Point::new(left, top), subject, None);
             }
             for (id, place) in ids.iter().zip(&places) {
-                self.put(ui, id, place.moved(left, top));
+                let place = place.moved(left, top);
+                if *id == Id::Dialog(InDialog::Warnings) {
+                    // Lines scrolled part out of view end inside the ring, with the text's own margin from it.
+                    let inside = place.cut(&view.inset(reach, reach));
+                    ui.within(inside.inset(0.0, theme.space.xs), |ui| {
+                        self.put(ui, id, place)
+                    });
+                } else {
+                    self.put(ui, id, place);
+                }
             }
             if let Some(trouble) = &trouble {
                 let at = Point::new(left, top + trouble_at);
                 ui.backend.text(at, trouble, None);
+            }
+            // The warnings scroll under their ring, which stays on the part in view.
+            if let Some(index) = warnings.filter(|it| ui.is_marked(&ids[*it])) {
+                let place = places[index].moved(left, top);
+                let shown = place.cut(&view.inset(reach, reach));
+                native_components::ring(ui, &theme, shown);
             }
         });
         let (_, track) = List::<u8, ()>::divide(view);
@@ -1170,15 +1237,30 @@ impl<F: Feed> Screen<F> {
             return (0.0, 0.0);
         };
         match control.role {
-            Role::Check { .. } => check_size(ui, theme, id),
+            Role::Check { .. } => {
+                let width = if width > 0.0 { width } else { f32::INFINITY };
+                check_size(ui, theme, id, width)
+            }
             Role::Choice { .. } => (width, choice_height(ui, theme, id, width)),
             Role::Field { .. } | Role::Area { .. } => (width, field_height(theme, 1, true)),
+            Role::Inert if *id == Id::Dialog(InDialog::Warnings) => {
+                // Set in from its ring, which goes round it.
+                let pad = theme.space.xs;
+                let mut job = Job::new(control.about.unwrap_or_default(), self.running());
+                job.width = (width - 2.0 * pad).max(1.0);
+                (width, ui.backend.lay(job).height.ceil() + 2.0 * pad)
+            }
             Role::Inert => {
                 let words = ui.words(&control.name, self.heading());
                 (words.width.ceil(), words.height)
             }
             _ => button_size(ui, theme, id),
         }
+    }
+
+    /// What a dialog says in running text, such as the warnings of a palette.
+    fn running(&self) -> Style {
+        Style::new(self.theme.size.s.round(), self.theme.ink)
     }
 
     fn heading(&self) -> Style {
@@ -1206,13 +1288,24 @@ impl<F: Feed> Screen<F> {
             Role::Choice { .. } => choice(ui, &theme, id, rect),
             Role::Field { .. } | Role::Area { .. } => self.edit(ui, id, rect),
             Role::Inert | Role::Row { .. } => {
-                let style = self.heading();
-                let mut job = Job::new(control.name, style);
-                job.width = rect.width().ceil();
+                let is_said = *id == Id::Dialog(InDialog::Warnings);
+                let style = if is_said {
+                    self.running()
+                } else {
+                    self.heading()
+                };
+                let text = if is_said {
+                    control.about.unwrap_or_default()
+                } else {
+                    control.name
+                };
+                let pad = if is_said { theme.space.xs } else { 0.0 };
+                let mut job = Job::new(text, style);
+                job.width = (rect.width() - 2.0 * pad).max(1.0).ceil();
                 let words = ui.backend.lay(job);
                 ui.place(id, rect);
-                ui.backend.text(rect.corner(), &words, None);
-                if ui.is_marked(id) {
+                ui.backend.text(rect.corner().moved(pad, pad), &words, None);
+                if ui.is_marked(id) && !is_said {
                     native_components::ring(ui, &theme, rect);
                 }
             }
@@ -1239,7 +1332,35 @@ impl<F: Feed> Screen<F> {
     }
 }
 
+/// The keys of a region that scrolls, and what each does.
+fn scroll_keys() -> Vec<(Press, Command)> {
+    use markdown::Scroll;
+    [
+        (Key::Up, Scroll::Up),
+        (Key::Down, Scroll::Down),
+        (Key::PageUp, Scroll::PageUp),
+        (Key::PageDown, Scroll::PageDown),
+        (Key::Home, Scroll::Start),
+        (Key::End, Scroll::End),
+    ]
+    .map(|(key, scroll)| (Press::from(key), Command::Scroll(scroll)))
+    .to_vec()
+}
+
 impl Body {
+    /// Moves the body as a key of the warnings asks.
+    fn scroll(&mut self, scroll: markdown::Scroll) {
+        use markdown::Scroll;
+        match scroll {
+            Scroll::Up => self.list.scroll_lines(-1.0),
+            Scroll::Down => self.list.scroll_lines(1.0),
+            Scroll::PageUp => self.list.scroll_pages(-1.0),
+            Scroll::PageDown => self.list.scroll_pages(1.0),
+            Scroll::Start => self.list.scroll_to(f64::from(self.warnings)),
+            Scroll::End => self.list.scroll_to(f64::MAX),
+        }
+    }
+
     /// Fits the body to its view, with a control that the focus has just gone to in it. Returns where its top is.
     fn settle(
         &mut self,
@@ -1249,7 +1370,8 @@ impl Body {
         height: f32,
         focus: Option<(f32, f32)>,
     ) -> f32 {
-        if self.height.to_bits() != height.to_bits() {
+        let has_grown = self.height.to_bits() != height.to_bits();
+        if has_grown {
             self.height = height;
             let old = self.list.rows().len();
             self.list.replace(0..old, vec![(0, height, (0.0, 0.0))]);
@@ -1258,12 +1380,69 @@ impl Body {
         let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;
         self.list.settle(ui.budget(), view, &look, &mut lay);
         self.list.scroll(ui, view);
-        if let Some(part) = focus.filter(|_| ui.has_gone()) {
+        let has_moved = focus.map(bits) != self.focus.map(bits);
+        self.focus = focus;
+        if let Some(part) = focus.filter(|_| ui.has_gone() || has_moved || has_grown) {
             self.list.reveal(ui.budget(), 0, &mut lay, |()| Some(part));
         }
         self.list.settle(ui.budget(), view, &look, &mut lay);
         self.list.top(0)
     }
+}
+
+/// A place's edges as bits, to tell whether it moved.
+fn bits((top, bottom): (f32, f32)) -> (u32, u32) {
+    (top.to_bits(), bottom.to_bits())
+}
+
+/// Where a palette, a person's or the system's, fails the check, in each scheme, as the settings list it: first what
+/// it adds to the set it extends, then what it keeps of that set's, under their own heading; `None` where it fails
+/// nowhere, or the palette is shipped, whose sets are tested instead.
+fn warnings(catalog: &Catalog, palette: &str) -> Option<String> {
+    if catalog.get(palette)?.findings == 0 {
+        return None;
+    }
+    let found = catalog.warnings(palette);
+    let line = |(scheme, finding): &(Scheme, Finding)| {
+        let scheme = match scheme {
+            Scheme::Light => "Light",
+            Scheme::Dark => "Dark",
+        };
+        let note = if finding.is_note() {
+            " (a note: contrast wins)"
+        } else {
+            ""
+        };
+        format!("{scheme}: {finding}{note}.")
+    };
+    // The default's palette is zen's, which a person knows by that name.
+    let laid_over = if found.baseline == DEFAULT {
+        DEFAULT_PALETTE
+    } else {
+        &found.baseline
+    };
+    let baseline = laid_over;
+    let added = found.added.len();
+    let mut lines = vec![match added {
+        0 => format!("{palette} adds no warnings to those of {baseline}."),
+        _ => format!(
+            "{palette} adds {added} warnings, where its colors fail the check. It is still used."
+        ),
+    }];
+    if let Some(missing) = &found.missing {
+        lines.push(format!(
+            "It extends {missing}, which is missing, so {baseline} stands in for it."
+        ));
+    }
+    lines.extend(found.added.iter().map(line));
+    // What it keeps of its baseline's it didn't cause: a count, so that the list is what a person can mend.
+    let kept = found.inherited.len();
+    if kept > 0 {
+        lines.push(format!(
+            "It keeps {kept} warnings of {baseline}'s, not listed."
+        ));
+    }
+    Some(lines.join("\n"))
 }
 
 /// What the settings want the screen to look like, with the system's scheme where they follow it.
@@ -1285,11 +1464,7 @@ fn wanted(settings: &Settings, system: Scheme) -> Wanted {
 /// shipped, whose it is and what is wrong with it. A set that can't be read is offered as a
 /// palette, so that choosing it says why.
 fn offered_sets(catalog: &Catalog) -> Offered {
-    let mut offered = Offered {
-        palettes: Vec::new(),
-        spaces: Vec::new(),
-        letters: Vec::new(),
-    };
+    let mut offered = Offered::default();
     for set in catalog.list() {
         let mut said = Vec::new();
         match set.source {
@@ -1300,9 +1475,17 @@ fn offered_sets(catalog: &Catalog) -> Offered {
         let is_refused = set.families == Families::NONE && !set.notices.is_empty();
         if is_refused {
             said.push("unreadable".to_owned());
-        } else if !set.notices.is_empty() || set.findings > 0 {
-            let count = set.notices.len() + set.findings;
-            said.push(format!("{count} warnings"));
+        } else {
+            // The warnings it adds to the set it extends, as its list and the look's notice count them: what it keeps
+            // of that set's it didn't cause. What was wrong with reading it is apart.
+            if set.added > 0 {
+                said.push(format!("{} warnings", set.added));
+            }
+            match set.notices.len() {
+                0 => {}
+                1 => said.push("1 notice".to_owned()),
+                count => said.push(format!("{count} notices")),
+            }
         }
         let label = if set.name == DEFAULT {
             "Default".to_owned()
@@ -1312,14 +1495,18 @@ fn offered_sets(catalog: &Catalog) -> Offered {
             format!("{} ({})", set.name, said.join(", "))
         };
         let entry = (SetName::new(set.name.clone()), label);
-        if set.families.palette || is_refused {
-            // The default's palette is one of the shipped, which a person knows by its name.
-            let palette = if set.name == DEFAULT {
-                format!("Default ({})", title(DEFAULT_PALETTE))
+        // The default's palette is the shipped one a person knows by its name, which is offered in its place, once.
+        let is_default_palette = set.name == DEFAULT_PALETTE && set.source == Whose::Shipped;
+        if (set.families.palette || is_refused) && set.name != DEFAULT {
+            if is_default_palette {
+                let label = format!("{DEFAULT_PALETTE} (default)");
+                offered.palettes.insert(0, (entry.0.clone(), label));
             } else {
-                entry.1.clone()
-            };
-            offered.palettes.push((entry.0.clone(), palette));
+                offered.palettes.push(entry.clone());
+            }
+        }
+        if set.families.palette && set.findings > 0 {
+            offered.warned.push(entry.0.clone());
         }
         if set.families.space {
             offered.spaces.push(entry.clone());
@@ -1331,20 +1518,21 @@ fn offered_sets(catalog: &Catalog) -> Offered {
     offered
 }
 
-/// A set's name as a title: its first letter capital.
-fn title(name: &str) -> String {
-    let mut letters = name.chars();
-    letters.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(letters).collect()
-    })
-}
-
 impl<F: Feed> Screen<F> {
     /// Makes the theme this frame is drawn with from the settings, and tells the state what the sets raised.
     fn restyle(&mut self, width: f32) {
         let wanted = wanted(self.feed.state().settings(), self.system);
         self.themes.choose(&wanted);
         self.theme = self.themes.theme(&wanted, width);
+        let is_open = self.feed.state().dialog() == Some(&mikoshi_state::dialog::Dialog::Settings);
+        let is_known = self
+            .warnings
+            .as_ref()
+            .is_some_and(|(name, _)| *name == wanted.palette);
+        if is_open && !is_known {
+            let text = warnings(self.themes.catalog(), &wanted.palette);
+            self.warnings = Some((wanted.palette.clone(), text));
+        }
         // The window tells the state each Event the sets raised: by this choice, or by reading them again.
         for Look(told) in self.themes.events() {
             self.feed.tell_of_look(told);
