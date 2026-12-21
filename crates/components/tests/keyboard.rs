@@ -3,8 +3,9 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 mod reading;
+use reading::usual;
 
-use native_components::{Kind, Theme, button};
+use native_components::{Kind, button};
 use native_markdown::Speaker;
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::router::{Key, Modifiers, Role};
@@ -68,15 +69,15 @@ impl App for Form {
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
-        let theme = Theme::new(false);
+        let theme = usual(false);
         let at = |_, _| Point::new(20.0, 20.0);
         button(ui, &theme, Kind::Plain, &Id::Send, at);
         let field = Field {
             name: "Draft",
             text: &mut self.draft.clone(),
             rect: Rect::new(20.0, 80.0, 300.0, 140.0),
-            style: theme.words(theme.colors.text),
-            marks: (theme.colors.selection, theme.colors.accent),
+            style: theme.words(theme.ink),
+            marks: (theme.primary.tint, theme.primary.ink),
             lines: true,
         };
         ui.edit(&Id::Draft, field);

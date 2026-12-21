@@ -21,8 +21,8 @@ pub enum Grip {
     Copy,
 }
 
-/// How wide a handle is drawn, and how wide a finger can miss it by.
-const HANDLE: (f32, f32) = (22.0, 48.0);
+/// How wide a handle is drawn, and how wide a finger can miss it by, in em: layout, not a token.
+const HANDLE: (f32, f32) = (22.0 / 15.0, 48.0 / 15.0);
 
 /// Declares them. `copy` is what the menu's Copy does.
 pub fn declare_grips<'a, I: Clone + PartialEq + Hash + 'a, C: Clone + 'a>(
@@ -54,7 +54,7 @@ pub fn show_grips<I: Clone + PartialEq + Hash>(
     clip: Rect,
     ends: [Option<(Point, f32)>; 2],
 ) {
-    let (drawn, reach) = (theme.scaled(HANDLE.0), theme.scaled(HANDLE.1));
+    let (drawn, reach) = (theme.em(HANDLE.0), theme.em(HANDLE.1));
     let mut top = None;
     for (grip, end) in [(Grip::Start, ends[0]), (Grip::End, ends[1])] {
         let Some((at, height)) = end.filter(|(at, _)| clip.contains(*at)) else {
@@ -65,17 +65,17 @@ pub fn show_grips<I: Clone + PartialEq + Hash>(
         let handle = Rect::sized(below.moved(-drawn / 2.0, 0.0), drawn, drawn);
         let touched = Rect::sized(below.moved(-reach / 2.0, 0.0), reach, reach);
         ui.place_handle(&name(grip), touched.cut(&clip));
-        ui.backend.fill(handle, drawn / 2.0, theme.colors.accent);
+        ui.backend.fill(handle, drawn / 2.0, theme.primary.solid);
         ui.backend.fill(
             Rect::new(at.x - 1.0, at.y, at.x + 1.0, below.y),
             0.0,
-            theme.colors.accent,
+            theme.primary.solid,
         );
     }
     let Some(top) = top else {
         return;
     };
-    let gap = theme.scaled(8.0);
+    let gap = theme.space.xs2;
     button(
         ui,
         theme,

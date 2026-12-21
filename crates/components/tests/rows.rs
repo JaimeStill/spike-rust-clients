@@ -1,8 +1,9 @@
 //! Rows that come from a service, and go when they are pressed.
 
 mod reading;
+use reading::usual;
 
-use native_components::{Kind, Theme, button};
+use native_components::{Kind, button};
 use native_toolkit::contract::{Driver, Watched};
 use native_toolkit::{App, Backend, Control, Page, Point, Ui, node_id};
 
@@ -34,7 +35,7 @@ impl App for Rows {
         let mut top = 20.0;
         for row in &self.0 {
             let at = |_, _| Point::new(20.0, top);
-            button(ui, &Theme::new(false), Kind::Plain, row, at);
+            button(ui, &usual(false), Kind::Plain, row, at);
             top += 50.0;
         }
     }

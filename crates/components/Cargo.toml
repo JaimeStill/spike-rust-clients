@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 native-markdown.workspace = true
 native-toolkit.workspace = true
+native-tokens.workspace = true
 
 [dev-dependencies]
 egui.workspace = true

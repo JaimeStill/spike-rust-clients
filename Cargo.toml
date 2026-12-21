@@ -21,6 +21,7 @@ native-egui = { path = "crates/toolkit-egui" }
 native-own = { path = "crates/toolkit-own" }
 native-router = { path = "crates/router" }
 native-toolkit = { path = "crates/toolkit" }
+native-tokens = { path = "crates/tokens" }
 accesskit = "0.25.2"
 mikoshi-state = { path = "crates/mikoshi-state" }
 pulldown-cmark = { version = "0.13.6", default-features = false }

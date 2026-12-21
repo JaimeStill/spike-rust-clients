@@ -2246,6 +2246,7 @@ dependencies = [
  "native-egui",
  "native-markdown",
  "native-own",
+ "native-tokens",
  "native-toolkit",
 ]
 

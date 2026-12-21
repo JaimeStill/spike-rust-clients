@@ -93,7 +93,7 @@ impl App for Window {
 pub fn open<D: Driver<Window>>(size: (f32, f32), transcript: Transcript) -> D {
     let window = Window {
         transcript,
-        theme: Theme::new(false),
+        theme: usual(false),
         opened: Vec::new(),
         asked: Vec::new(),
     };
@@ -180,7 +180,7 @@ pub fn painted(reading: &impl Driver<Window>) -> Painted {
         fills: Vec::new(),
         left: f32::MAX,
     };
-    let color = shown(reading).theme.colors.selection;
+    let color = shown(reading).theme.primary.tint;
     for (order, out) in reading.screen().iter().enumerate() {
         // A lower one is the line under a link.
         if let Ink::Fill(rect, fill) = &out.what
@@ -393,4 +393,22 @@ impl Random {
     pub fn within(&mut self, from: f32, to: f32) -> f32 {
         from + (to - from) * self.below(10_000) as f32 / 10_000.0
     }
+}
+
+thread_local! {
+    /// The shipped default set's theme in each scheme, at the usual text size in a wide window:
+    /// resolving takes some milliseconds unoptimized, so each is made once a thread.
+    static USUAL: [Theme; 2] = {
+        let sets = native_components::tokens::Sets::shipped()
+            .unwrap_or_else(|notice| panic!("the shipped default: {notice}"));
+        [native_components::tokens::Scheme::Light, native_components::tokens::Scheme::Dark].map(|scheme| {
+            let choice = native_components::tokens::Choice::default();
+            Theme::new(&sets.resolve(&choice, scheme), Theme::TEXT, 1280.0)
+        })
+    };
+}
+
+/// The light theme of the shipped default set, or the dark one, as most tests draw with.
+pub fn usual(dark: bool) -> Theme {
+    USUAL.with(|both| both[usize::from(dark)])
 }

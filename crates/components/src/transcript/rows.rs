@@ -3,14 +3,14 @@
 use crate::Theme;
 use native_markdown::{Block, Conversation, Kind, Speaker};
 
-/// Between what the person wrote and the edges of its box.
-pub const PADDING: f32 = 12.0;
-/// Between a quote and the top and bottom of its box.
-pub const QUOTED: f32 = 8.0;
-/// Between two messages.
-const APART: f32 = 24.0;
-/// Above the first block and below the last.
-const EDGE: f32 = 12.0;
+/// Between what the person wrote and the edges of its box: `space.xs`, at a list's scale of 1.
+const PADDING: f32 = 0.75 * Theme::SPACE;
+/// Between a quote and the top and bottom of its box: `space.2xs`.
+const QUOTED: f32 = 0.5 * Theme::SPACE;
+/// Between two messages: `space.m`.
+const APART: f32 = 1.5 * Theme::SPACE;
+/// Above the first block and below the last: `space.xs`.
+const EDGE: f32 = 0.75 * Theme::SPACE;
 
 /// How high a block may be in text of a size, until it's measured.
 pub fn estimate(block: &Block, width: f32, text: f32) -> f32 {
@@ -30,7 +30,7 @@ pub fn estimate(block: &Block, width: f32, text: f32) -> f32 {
 /// How far a message sets its blocks in.
 pub fn inset(theme: &Theme, speaker: Speaker) -> f32 {
     if speaker == Speaker::Person {
-        theme.scaled(PADDING)
+        theme.space.xs
     } else {
         0.0
     }

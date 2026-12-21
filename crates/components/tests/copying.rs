@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 mod reading;
+use reading::usual;
 
-use native_components::Theme;
 use native_markdown::{Command, Speaker};
 use native_toolkit::Point;
 use native_toolkit::contract::Driver;
@@ -129,10 +129,16 @@ fn drags<D: Driver<Window>>(size: (f32, f32), seed: u64) {
             match random.below(20) {
                 0 => {
                     let dark = !shown(&reading).theme.dark;
-                    change(&mut reading).theme = Theme::new(dark);
+                    change(&mut reading).theme = usual(dark);
                 }
-                1 => change(&mut reading).theme.text = 13.0 + random.below(6) as f32,
-                _ => change(&mut reading).theme.text = 15.0,
+                1 => {
+                    let theme = shown(&reading).theme;
+                    change(&mut reading).theme = theme.with_text(13.0 + random.below(6) as f32);
+                },
+                _ => {
+                    let theme = shown(&reading).theme;
+                    change(&mut reading).theme = theme.with_text(15.0);
+                },
             }
             let what = drag(&mut random, &mut reading, &mut arriving, size);
             let text = copied(&mut reading);

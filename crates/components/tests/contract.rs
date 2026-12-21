@@ -1,6 +1,7 @@
 //! The toolkit's rules, kept by the button and the transcript.
 
 mod reading;
+use reading::usual;
 
 use native_components::{Kind, Theme, button};
 use native_markdown::Speaker;
@@ -9,11 +10,12 @@ use native_toolkit::{App, Backend, Control, Page, Point, Ui};
 use reading::{ANSWER, Window, transcript};
 
 fn worn(look: Look) -> Theme {
-    let mut theme = Theme::new(look.dark);
+    let theme = usual(look.dark);
     if look.large {
-        theme.text = Theme::LARGEST;
+        theme.with_text(Theme::LARGEST)
+    } else {
+        theme
     }
-    theme
 }
 
 /// Three buttons, the last of which can't be used.
@@ -45,7 +47,7 @@ impl App for Buttons {
 
     fn show(&mut self, ui: &mut Ui<'_, u8>) {
         let window = ui.window();
-        ui.backend.fill(window, 0.0, self.0.colors.background);
+        ui.backend.fill(window, 0.0, self.0.bg.base);
         let mut top = 12.0;
         for id in 0..3 {
             let kind = if id == 1 { Kind::Primary } else { Kind::Plain };
@@ -82,7 +84,7 @@ fn the_button_keeps_the_contract<D: Driver<Buttons>>() {
 }
 
 fn a_button_says_what_was_declared_and_whether_it_can_be_used<D: Driver<Buttons>>() {
-    let theme = Theme::new(false);
+    let theme = usual(false);
     let mut page = D::open((400.0, 100.0), Watched::new(Buttons(theme)));
     page.frame();
     let marks = page.app().marks().iter();
@@ -90,11 +92,10 @@ fn a_button_says_what_was_declared_and_whether_it_can_be_used<D: Driver<Buttons>
         Mark::Text(text) => Some((text.text.as_str(), text.color)),
         _ => None,
     });
-    let colors = theme.colors;
     let expected = [
-        ("Cancel", Some(colors.text)),
-        ("Save", Some(colors.on_accent)),
-        ("Delete", Some(colors.muted)),
+        ("Cancel", Some(theme.ink)),
+        ("Save", Some(theme.primary.on)),
+        ("Delete", Some(theme.muted)),
     ];
     assert_eq!(texts.collect::<Vec<_>>(), expected);
 }
