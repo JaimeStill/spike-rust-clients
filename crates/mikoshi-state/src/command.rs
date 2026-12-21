@@ -291,6 +291,8 @@ pub enum NoticeKey {
     Upload(UploadId),
     /// An item whose content couldn't be saved to the disk.
     Save(ItemId),
+    /// The sets the screen is drawn from: one chosen that is missing or damaged.
+    Look,
 }
 
 /// Why a command can't be run now. It shows as a sentence a person can read.

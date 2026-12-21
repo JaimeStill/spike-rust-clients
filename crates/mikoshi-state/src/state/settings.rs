@@ -4,7 +4,9 @@ use mikoshi_domain::error::Error;
 
 use super::State;
 use crate::request::{Pace, Request, Wait};
-use crate::settings::{Setting, Settings};
+use crate::command::NoticeKey;
+use crate::kit::notices::Notice;
+use crate::settings::{Offered, Setting, Settings};
 
 /// The choices that aren't on disk.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -38,8 +40,36 @@ impl State {
         self.unsaved.trouble.as_ref()
     }
 
+    /// The sets a person can choose from, as the client last read them.
+    pub fn offered(&self) -> &Offered {
+        &self.offered
+    }
+
+    /// Takes the sets a person can choose from, as the client reads them from its catalog: when it
+    /// starts, and again when the settings open, so that a file added since shows.
+    pub fn offer_sets(&mut self, offered: Offered) {
+        self.offered = offered;
+    }
+
+    /// Says what is wrong with the sets the screen is drawn from, such as a chosen palette whose
+    /// file is missing or damaged and the default that stands in for it; or, with `None`, that
+    /// nothing is. Telling the same again changes nothing.
+    pub fn tell_of_look(&mut self, told: Option<String>) {
+        let key = NoticeKey::Look;
+        match told {
+            Some(text) if self.notices.get(&key).is_none_or(|it| it.text != text) => {
+                let to = self.location();
+                if self.notices.set(key, Notice { text: text.clone(), to }) {
+                    self.news.push(text);
+                }
+            }
+            Some(_) => {}
+            None => self.notices.clear(&key),
+        }
+    }
+
     pub(super) fn set(&mut self, choice: Setting) {
-        self.settings = self.settings.with(choice);
+        self.settings = self.settings.clone().with(choice.clone());
         self.unsaved.add(choice);
         self.unsaved.rests = false;
     }
@@ -73,7 +103,7 @@ impl State {
                 if let Some(read) = read {
                     let pane = Setting::Contexts(self.settings.shows_contexts);
                     let since = self.unsaved.choices.iter().chain([&pane]);
-                    self.settings = since.fold(read, |all, choice| all.with(*choice));
+                    self.settings = since.fold(read, |all, choice| all.with(choice.clone()));
                 }
             }
             Err(error) => {

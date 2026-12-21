@@ -197,6 +197,8 @@ pub enum InDialog {
     Space,
     /// The kind of letters.
     Letters,
+    /// How large running text is.
+    TextSize,
     /// What becomes of long lines of code.
     CodeLines,
     /// Whether a character alone is a shortcut.
