@@ -3,12 +3,16 @@
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20, with its
 [report](reports.md).
 
-**Next action:** M3's fourth concept, the screens' fixes, in `mikoshi-screens`' `screen.rs`: notices dismissable in the
-window; an unreachable service told in the main pane and announced; read-only told at launch, its writes disabled with
-the reason; the settings dialog (nothing cut, focus in view at the largest text, groups telling their value, arrows
-wrapping, a palette's contrast warnings shown, one zen); the tree and layout (the root's list scrolling at 390, nothing
-moving under the pointer, the path and current marks, rows with level and expanded state, a dialog hiding the page
-beneath, the window named). From [milestones](milestones.md)' two "From the check by use" items. One fresh agent.
+**Next action:** M3's fifth concept, settings and the tree's layout, in `mikoshi-screens`: the settings dialog (nothing
+cut at 390 or touching the edge at 1280, focus in view at the largest text, groups telling their value with focus on
+the checked choice, arrows wrapping, one zen) with a palette's contrast warnings listed in it, each pair with its tokens
+and ratio (from `Catalog::findings`); the tree and layout (the root's list scrolling at 390, nothing moving under the
+pointer, the path and current marks, rows with level and expanded state, a dialog hiding the page beneath, the window
+named, one error shown once, not in the banner, the tree, and the view). From [milestones](milestones.md)' M3 list.
+
+**The fourth concept is merged:** what the client tells a person. What happened is an Event, told as a polite status and
+kept as a notice; what holds (out of reach, read only) is a Query, shown as a banner; writes are refused in read-only
+with their reason, and nothing a client that only reads was left is started. The shape is in `mikoshi-screens`' docs.
 
 **The third concept is merged:** the client's own screen. `mikoshi-screens` (layer 7½, [layers](layers.md)) holds it,
 fed through `Feed` by the real app and by the demo alike; `mikoshi-app` no longer depends on the demo. A second launch

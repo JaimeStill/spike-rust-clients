@@ -213,6 +213,12 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   empty (`[plain] FAIL Gboard keys h, i`). Found and mended in the harness before M4 leans on it.
 - **After a merge of main, the full check runs before the push:** PR 24 failed on every platform when the upload fix's
   new test met the shell's new `App::new`.
+- **From the check by use of telling** (`.agent/review/telling-use.md`): the read-only status told to a screen reader at
+  launch, not only present in the first tree (F7); a reason a person can read, not the transport's string (F1); the
+  banner not pushing the page down when it comes (F2); in read-only, Upload says the read-only reason (F3, with
+  uploads); a click outside the notices list closes it (F4); a notice ends with a full stop, so joined ones read (F6);
+  the service out of reach told within a few seconds mid-session, and the feed telling of its first failed attempt (the
+  SDK's five reconnects take 15 s; EventSource's idiom tells at the first).
 - **After the screens' review** (`.agent/review/screens.md`): `activate` refusing a NUL has no test (it needs a Wayland
   window); a raise without a token still goes through a frame; egui's repaint callback may not wake the loop for a raise
   while another repaint waits (from reading only); X11's startup id, and the first launch using its own token.

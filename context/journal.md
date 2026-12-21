@@ -4,6 +4,18 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **The fourth concept: what the client tells a person.** Measures: about 2.5 hours from brief to merge; the builder
+  about 390k tokens over three rounds, the reviewer about 310k over two, the verifier about 150k. The brief held four
+  points; the builder did three and moved the fourth (a palette's warnings) to the settings concept, rightly. Rework:
+  round one found five must-changes, among them a banner that could stand for good while the service answered, and an
+  upload left from before started in read-only (the SDK refused it; nothing was written). Round two found that two of
+  the mends were wrong in the order the toolkit really runs, that a new retry hid a failing page behind endless reading,
+  and that a launch on a closed port said nothing for 15 s; all three mended with the reviewer's own tests. The reviewer
+  corrected its own round-one claim: one fault it said it planted never applied (a mise shim), and it now diffs each
+  plant. The check by use passed all four items, and found that a screen reader isn't told read-only at launch (it is in
+  the first tree, so no event is sent) and that the reason shown is the transport's own string. The one change worth
+  making: a capture before the commit, since a cut-off button at 390 was seen only after every test passed.
+
 - **The third concept: the client's own screen, and the raise on Wayland.** Measures: about 1.5 hours from brief to
   merge; the builder about 300k tokens over two rounds, the reviewer about 145k over two, which also ran the raise by
   use. The brief held five concepts; the builder said so at once, did the two that decided (the crate, then the riskiest,
