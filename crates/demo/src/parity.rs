@@ -31,8 +31,9 @@ impl<D: Driver<App>> Tree<D> {
             distinct: false,
             hold: None,
             measure: None,
+            palette: "zen".to_owned(),
         };
-        let app = Watched::new(App::new(options, "none"));
+        let app = Watched::new(App::new(options, crate::client::shipped(), "none"));
         let mut tree = Self(D::open((1000.0, 700.0), app));
         for _ in 0..5 {
             // Send, Smaller, Larger, Dark, and the tree.

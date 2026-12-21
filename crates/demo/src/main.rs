@@ -1,6 +1,7 @@
 //! Shows the components on fixture data, for `mise run look`.
 //!
-//! `LOOK_SCREEN` names the screen and `LOOK_THEME` the theme. `BENCH_COPIES` puts that many copies of
+//! `LOOK_SCREEN` names the screen and `LOOK_THEME` the scheme, `DEMO_PALETTE` the palette set, `DEMO_TEXT` the
+//! text size on the whole screen, and `DEMO_THEMES` the folder of a person's sets. `BENCH_COPIES` puts that many copies of
 //! the answer before the one shown, which `BENCH_SPLIT=1` makes messages of their own, and
 //! `BENCH_DISTINCT=1` tells from each other by a number in each block, so that no two are laid out alike.
 //! `DEMO_HOLD` stops a live answer at that many characters, until something is dragged, or a key
@@ -39,6 +40,8 @@ mod contexts;
 #[cfg(test)]
 mod contract;
 #[cfg(test)]
+mod looks;
+#[cfg(test)]
 mod overlay;
 #[cfg(test)]
 mod parity;
@@ -48,20 +51,21 @@ use app::{App, Options, Screen};
 use bench::Measure;
 use client::Open;
 use contexts::Stock;
-use native_components::Theme;
+use mikoshi_state::settings::{SetName, Setting, TextSize};
+use native_components::Themes;
 use session::Talk;
 use std::env;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let outcome = match client() {
-        Ok(Some((options, window))) => {
-            native_egui::open(window, move |adapter| client::Client::new(options, adapter))
-                .map_err(|fault| fault.to_string())
-        }
-        Ok(None) => show(),
+    let outcome = themes().and_then(|themes| match client() {
+        Ok(Some((options, window))) => native_egui::open(window, move |adapter| {
+            client::Client::new(options, themes, adapter)
+        })
+        .map_err(|fault| fault.to_string()),
+        Ok(None) => show(themes),
         Err(fault) => Err(fault),
-    };
+    });
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(fault) => {
@@ -80,10 +84,19 @@ fn client() -> Result<Option<(client::Options, native_egui::Options<'static>)>, 
         return Ok(None);
     };
     let mut options = client::Options {
-        theme: Theme::new(is_dark()?),
+        dark: is_dark()?,
         measure: measure()?,
         ..client::Options::default()
     };
+    if let Ok(palette) = env::var("DEMO_PALETTE") {
+        let palette = Setting::Palette(SetName::new(palette));
+        options.settings = options.settings.with(palette);
+    }
+    if let Ok(size) = env::var("DEMO_TEXT") {
+        let size = TextSize::ALL.iter().find(|it| it.label().eq_ignore_ascii_case(&size));
+        let size = size.ok_or_else(|| format!("no text size '{size:?}'"))?;
+        options.settings = options.settings.with(Setting::TextSize(*size));
+    }
     if let Some(rows) = number("DEMO_ROWS")? {
         options.stock = Stock::Many(rows as u64);
     }
@@ -113,11 +126,16 @@ fn window(is_still: bool) -> native_egui::Options<'static> {
     }
 }
 
-fn show() -> Result<(), String> {
+fn show(themes: Themes) -> Result<(), String> {
     let options = options()?;
     let window = window(options.still);
-    native_egui::open(window, |adapter| App::new(options, adapter))
+    native_egui::open(window, |adapter| App::new(options, themes, adapter))
         .map_err(|fault| fault.to_string())
+}
+
+/// The sets shipped, the system's, and the person's.
+fn themes() -> Result<Themes, String> {
+    Themes::read(client::folders()).map_err(|notice| notice.to_string())
 }
 
 fn options() -> Result<Options, String> {
@@ -143,6 +161,7 @@ fn options() -> Result<Options, String> {
             Some(name) => return Err(format!("no screen '{name}'")),
         },
         dark: is_dark()?,
+        palette: env::var("DEMO_PALETTE").unwrap_or_else(|_| "zen".to_owned()),
         copies: number("BENCH_COPIES")?.unwrap_or(0),
         split: env::var("BENCH_SPLIT").as_deref() == Ok("1"),
         distinct: env::var("BENCH_DISTINCT").as_deref() == Ok("1"),

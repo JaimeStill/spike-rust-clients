@@ -3,6 +3,7 @@
 use crate::app::{App, Options, Screen};
 use crate::client::{self, Client, Open};
 use crate::contexts::Stock;
+use mikoshi_state::settings::{Setting, Settings, TextSize};
 use native_components::Theme;
 use native_toolkit::contract::{Driver, Look, Report, keep, keep_at};
 
@@ -29,10 +30,11 @@ fn app(stock: Stock, look: Look) -> App {
         distinct: false,
         hold: None,
         measure: None,
+        palette: "zen".to_owned(),
     };
-    let mut app = App::new(options, "none");
+    let mut app = App::new(options, crate::client::shipped(), "none");
     if look.large {
-        app.theme.text = Theme::LARGEST;
+        app.look.text = Theme::LARGEST;
     }
     app
 }
@@ -68,17 +70,20 @@ const PHONE: f32 = 390.0;
 
 fn screen<D: Driver<Client>>(width: f32, open: Open) -> Report {
     let report = keep_at::<D, _>(width, |look| {
-        let mut theme = Theme::new(look.dark);
-        if look.large {
-            theme.text = Theme::LARGEST;
-        }
+        let size = if look.large {
+            TextSize::Largest
+        } else {
+            TextSize::Regular
+        };
         Client::new(
             client::Options {
                 open,
-                theme,
+                dark: look.dark,
+                settings: Settings::default().with(Setting::TextSize(size)),
                 is_wide: width >= WIDE,
                 ..client::Options::default()
             },
+            client::shipped(),
             "none",
         )
     });
