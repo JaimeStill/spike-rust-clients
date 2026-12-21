@@ -18,13 +18,13 @@ use native_sdk::folders::{Folders, system_data};
 
 const NAME: &str = "mikoshi";
 
+#[expect(
+    unsafe_code,
+    reason = "the entrypoint clears what only it may read, before any thread reads it"
+)]
 fn main() -> ExitCode {
     let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
     // SAFETY: no other thread runs yet.
-    #[expect(
-        unsafe_code,
-        reason = "the entrypoint clears what only it may read, before any thread reads it"
-    )]
     unsafe {
         std::env::remove_var("XDG_ACTIVATION_TOKEN");
     }
