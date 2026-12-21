@@ -24,7 +24,9 @@ use std::time::{Duration, Instant};
 use crate::lifecycle::{Failure, Late, Shutdown, Start};
 
 /// What a second launch sends, and what the running copy answers once it has come to the front.
+#[cfg(unix)]
 const RAISE: &[u8] = b"raise\n";
+#[cfg(unix)]
 const RAISED: &[u8] = b"!";
 /// How often a waiting launch tries again.
 const AGAIN: Duration = Duration::from_millis(25);
