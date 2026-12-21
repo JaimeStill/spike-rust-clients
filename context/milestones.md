@@ -251,6 +251,11 @@ build runs in CI from M1, so a blocker surfaces early.
 
 ## M5. The whole, reviewed
 
+**The crate factory** (Jaime, 2026-12-20). Infrastructure born in the toolkit or an app graduates as a fully conceived
+crate, and the crates fit clean, hierarchical boundaries ([layers](layers.md)). The review graduates what is ready, by
+the criteria there, settles each layer's boundary, and checks that every edge points down. M6 writes the layers and
+the graduation into the standard.
+
 The finished client is reviewed as one thing, and its code is laid out the way the standard should teach (Jaime,
 2026-12-20). Reviews before this one see a slice at a time, and what a slice repeats or works around shows only
 across all of them.

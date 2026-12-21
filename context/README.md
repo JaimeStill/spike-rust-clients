@@ -53,6 +53,7 @@ to, by an id that isn't secret, once keys are stored (A4).
 - [Questions](questions.md): what waits on Jaime, each with its default.
 - [Reports](reports.md): each milestone's artifact, and how to make the next.
 - [Costs](costs.md): time, agents, and interventions, for the report.
+- [Layers](layers.md): the hierarchy every crate stands in, and what graduates where.
 
 ## Local pieces
 

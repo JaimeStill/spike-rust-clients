@@ -5,7 +5,6 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 | # | Question | Default | Asked |
 |---|----------|---------|-------|
 
-| A13 | Everforest light's filled buttons can't be both readable and in character: its text color is a mid grey, so no label holds 4.5 on a solid inside the theme's range. Darker labels than the theme has, solids deeper than the theme, or no filled colored buttons in that theme? ([tokens](tokens.md), §4) | Solids deeper than the theme, as body text already is by the middle way; a variant for M5 | 2026-12-20 |
 
 ## Answered
 
@@ -30,6 +29,8 @@ Answered by Jaime on 2026-12-20, each moving the work as it says:
   A hue's text at 3:1 inside the theme's range where it is large or bold (headings, labels), and at 4.5 where people
   read running text and links, darkened as far as that needs. Jaime: "the palettes are already looking dramatically
   better."
+- **A13, Everforest light's filled buttons:** solids deeper than the theme, so that their labels read, as body text
+  already is by the middle way.
 - **B, an Apple developer account:** not now. The simulator is enough until M4.
 - **A11, the form of token files** (2026-12-20): what matters is the schema of the token system, not the file's syntax,
   so TOML is fine. What Jaime meant by CSS: the web client should set its CSS tokens at runtime from the same kind of
