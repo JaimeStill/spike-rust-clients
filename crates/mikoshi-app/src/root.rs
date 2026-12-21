@@ -78,6 +78,43 @@ pub struct Entry {
     pub sets: Vec<(Source, PathBuf)>,
     /// Whether the system's scheme is dark.
     pub dark: bool,
+    /// The host's request that the app stop, which the entrypoint traps.
+    pub stop: Stop,
+}
+
+/// The host's way of asking the app to stop, such as a signal at log-out, which the entrypoint traps: it is
+/// answered as the person closing the window, so that everything shuts down through the coordinator and what the
+/// person chose is written.
+#[derive(Clone, Debug, Default)]
+pub struct Stop(Arc<Asked>);
+
+#[derive(Debug, Default)]
+struct Asked {
+    is_asked: AtomicBool,
+    window: OnceLock<Waker>,
+}
+
+impl Stop {
+    /// Asks the app to stop: the window closes, or doesn't open. It never blocks, so a signal's thread may call it.
+    pub fn ask(&self) {
+        self.0.is_asked.store(true, Ordering::Release);
+        if let Some(window) = self.0.window.get() {
+            window.close();
+        }
+    }
+
+    /// Whether it was asked to.
+    pub fn is_asked(&self) -> bool {
+        self.0.is_asked.load(Ordering::Acquire)
+    }
+
+    /// Notes the window once it opens, and closes it at once if the request came first.
+    fn opened(&self, waker: Waker) {
+        let waker = self.0.window.get_or_init(|| waker);
+        if self.is_asked() {
+            waker.close();
+        }
+    }
 }
 
 /// How a run ended, for the entrypoint's exit code.
@@ -167,7 +204,11 @@ pub fn run(entry: Entry) -> Outcome {
     let watcher = CatalogWatcher::new(watched, WATCHING, to);
     add("catalog", &["instance"], Part::both(watcher));
     let (lent, sets) = (state.for_("window"), themes.for_("window"));
-    let front = Front { waker, is_open };
+    let front = Front {
+        waker,
+        is_open,
+        stop: entry.stop.clone(),
+    };
     let window = || open(&lent, &state, &sets, entry.dark, &front, inbox);
     match lifecycle.run("window", window) {
         Ended::Ran(Ok(()), failures) if failures.is_empty() => Outcome::Closed,
@@ -359,15 +400,21 @@ fn open(
 ) -> Result<(), String> {
     let app = lent.take();
     let themes = themes.take();
+    if front.stop.is_asked() {
+        // Asked to stop while starting: the app goes back to its keeper, which writes what it holds.
+        state.put(app);
+        return Ok(());
+    }
     let window = native_egui::Options {
         title: "Mikoshi",
         size: (1280.0, 720.0),
         is_still: false,
     };
     let (kept, is_open) = (Arc::clone(&front.waker), Arc::clone(&front.is_open));
-    let home = state.clone();
+    let (home, stop) = (state.clone(), front.stop.clone());
     let shell = native_egui::open(window, move |adapter, waker| {
-        _ = kept.set(waker);
+        _ = kept.set(waker.clone());
+        stop.opened(waker);
         is_open.store(true, Ordering::Release);
         Shell::new(Screen::live(app, themes, dark, adapter), inbox, home)
     });
@@ -380,6 +427,7 @@ fn open(
 struct Front {
     waker: Arc<OnceLock<Waker>>,
     is_open: Arc<AtomicBool>,
+    stop: Stop,
 }
 
 /// Waits for the person's choices to reach the disk, for `limit` at most, and says whether they did or were

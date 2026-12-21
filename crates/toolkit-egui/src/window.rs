@@ -35,6 +35,13 @@ impl Waker {
         self.0.request_repaint();
     }
 
+    /// Closes the window, as the person closing it would: for the system's request that the program stop.
+    pub fn close(&self) {
+        self.0
+            .send_viewport_cmd(eframe::egui::ViewportCommand::Close);
+        self.0.request_repaint();
+    }
+
     /// Brings the window to the front, as when a second launch hands over to it.
     pub fn raise(&self) {
         self.0

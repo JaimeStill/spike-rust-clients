@@ -27,8 +27,9 @@
 
 //! # Known gaps, for the slice that touches each
 //!
-//! - **Signals:** the entrypoint traps neither SIGTERM nor SIGINT, so a log-out or Ctrl-C skips the shutdown; what
-//!   is lost is at most the one settings write under way, since the state writes behind each choice.
+//! - **Windows' end of session** (`WM_QUERYENDSESSION`, `WM_ENDSESSION`) isn't answered yet: M4's.
+//! - **The phones' lifecycle** (Android's `onStop`, iOS's `sceneDidEnterBackground`, both before the system may end
+//!   the app) isn't answered yet: M4's.
 //! - **Failures a person never sees:** shutdown failures are dropped when the window also failed or a start was
 //!   refused, and every failure goes to standard error, which a desktop launch doesn't show (review L3).
 //! - **The screen comes from `native-demo`:** an app crate on another, with `Feed` choosing between made-up and live

@@ -25,6 +25,8 @@ fn main() -> ExitCode {
         .map(|it| (Source::System, it.join("themes")))
         .collect();
     sets.push((Source::Person, folders.data.join("themes")));
+    let stop = root::Stop::default();
+    trap(&stop);
     let service = std::env::var("MIKOSHI_URL").unwrap_or_else(|_| OWN.to_owned());
     let entry = Entry {
         access: access_to(&service),
@@ -32,6 +34,7 @@ fn main() -> ExitCode {
         dark: std::env::var("LOOK_THEME").as_deref() == Ok("dark"),
         folders,
         sets,
+        stop,
     };
     match root::run(entry) {
         Outcome::Closed | Outcome::HandedOver => ExitCode::SUCCESS,
@@ -41,3 +44,34 @@ fn main() -> ExitCode {
         }
     }
 }
+
+/// Answers the host's requests to stop, as closing the window: SIGTERM, SIGINT, and SIGHUP, which a log-out sends.
+/// Where they can't be trapped, they end the process as they would have, and the state's writing behind each choice
+/// is what keeps it.
+#[cfg(unix)]
+fn trap(stop: &root::Stop) {
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+    use signal_hook::iterator::Signals;
+    let mut signals = match Signals::new([SIGTERM, SIGINT, SIGHUP]) {
+        Ok(signals) => signals,
+        Err(error) => {
+            eprintln!("mikoshi: a request to stop will end it at once: {error}");
+            return;
+        }
+    };
+    let stop = stop.clone();
+    let spawned = std::thread::Builder::new()
+        .name("mikoshi-signals".to_owned())
+        .spawn(move || {
+            for _ in signals.forever() {
+                stop.ask();
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("mikoshi: a request to stop will end it at once: {error}");
+    }
+}
+
+/// Windows' end of session is M4's.
+#[cfg(not(unix))]
+fn trap(_stop: &root::Stop) {}
