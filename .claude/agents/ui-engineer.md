@@ -18,3 +18,5 @@ Return what you built, the captures' paths, and any difference from the web clie
 
 Idiom first (C16, Jaime): before designing an operation, or when one keeps failing, find the idiomatic strategy for
 it (an open standard or the established way) and build out from it; say what any innovation adds to the idiom, and why.
+
+- Before adding state, a guard or a rule, find the one mechanism that owns that operation and ask it (C14). If none owns it, or two layers already do, say so in your report instead of adding a third.
