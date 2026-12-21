@@ -602,3 +602,21 @@ fn a_palette_s_label_its_list_and_its_notice_count_the_same_warnings_and_a_missi
     let counted = format!("orphan adds {count} warnings, listed in Settings.");
     assert!(said.iter().any(|it| it.contains(&counted)), "{said:#?}");
 }
+
+#[test]
+fn the_text_size_chosen_is_the_size_the_screen_s_text_is_drawn_at() {
+    for &size in TextSize::ALL {
+        let window = sized(1280.0, size);
+        let mut sizes: Vec<f32> = Vec::new();
+        for out in window.screen() {
+            if let Ink::Letters(letters) = out.what {
+                sizes.push(letters.size);
+            }
+        }
+        assert!(
+            sizes.contains(&size.pixels()),
+            "{size:?} at {} px, drawn at {sizes:?}",
+            size.pixels()
+        );
+    }
+}
