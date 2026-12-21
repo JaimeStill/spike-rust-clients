@@ -1,10 +1,9 @@
 # The factory
 
 The experiment's second finding, beside the client and the standard: a way of working, a software factory of agents led
-by one session and steered by one person, that builds a platform from the bottom up. Jaime, 2026-12-20: "a clear
-evolution in terms of effectiveness, velocity, and enjoyment of the process", which "could be scaled out to other
-efforts that would benefit from this sort of bottom up agentic modernization of technological strategy applied to
-solving real world problems." The final report gives it a part of its own; this page gathers what that part needs, as it
+by one session and steered by one person, that builds a platform from the bottom up. Jaime saw it, on 2026-12-20, as an
+evolution in effectiveness, velocity, and enjoyment, and as a way that could be scaled out to other efforts: bottom-up,
+agentic modernization of technological strategy, applied to real problems. The final report gives it a part of its own; this page gathers what that part needs, as it
 happens, so that nothing depends on memory.
 
 ## What the report must show
@@ -42,12 +41,8 @@ Each change, who made it, what prompted it, and what it did. A change that didn'
 
 ## In Jaime's words
 
-Dated, for the report's part on what it was like; quoted there only with Jaime's consent.
-
-- 2026-12-19: "Beautiful to see. This progress in a day is out of control!"
-- 2026-12-20: "This is definitely an example of the sweet spot in agentic intelligence application."
-- 2026-12-20: "The best part is that I don't need to understand Rust."
-- 2026-12-20: "This is shaping up to be a clear evolution in terms of effectiveness, velocity, and enjoyment of the process."
+Kept outside the repository, in `.agent/reports/quotes.md`, since the repository is public; quoted in the report only
+with Jaime's consent.
 
 ## What another effort would need
 
