@@ -46,6 +46,58 @@ How each covers another, from this effort:
 - The lead caught what the person couldn't spend time on: hue rules measured against GitHub, Catppuccin, and Tailwind;
   every finding of every review, sorted into now and later.
 
+## What each layer requires
+
+The table above says what each layer does. The report goes deeper: what each layer must bring for the factory to work,
+and at what depth. The person isn't asking for "do this and make no mistakes"; the factory moves the expertise it needs
+from the person up to another level, and doesn't remove it. A first reading, to be tested.
+
+### The person
+
+What Jaime brought, sorted by the kind of knowledge each intervention needed (from [costs](costs.md)' interventions and
+the questions answered), and the depth each needed:
+
+| Kind of knowledge | Depth needed | Examples from this effort | What the lead would have done without it |
+|---|---|---|---|
+| **The problem's purpose** | Owning it | The platform is the foundation for many native apps, not one client; the full client is the evidence; Android matters | Picked a framework for one app; recorded the client as not the goal |
+| **Architecture, independent of language** | Deep, from years of practice, much of it written down beforehand | One owner for each fact (C14); commands shared by keys and clicks (N7); the composition root; closed systems of Queries, Commands, Events, Reactors; downward layers; the crate factory | Wired the app by hand; let an Event hide in a Query; grown infrastructure inside the toolkit with no map |
+| **Product and interaction judgment** | Experienced, from use | A click acts on what is under it, a double click is the person's discipline; debounce between Send and Stop; accessibility scored, not gated, for this audience | Made the toolkit guess at intent; failed a framework on a gate the audience doesn't need |
+| **Taste** | A practiced eye | Palettes true to their themes, yellow being yellow; the middle way for light palettes | Kept the reds turning pink, or a palette whose yellow and orange were one |
+| **Process and leadership** | Deep, from years of leading work | Iterations that realize a whole concept (Kaizen); "you are to your subagents what I am to you"; agents question their brief | Rounds too small to judge, or too large to report on |
+| **Risk, cost, and boundaries** | Knowing the organization | Licenses; local inference free unless it overflows; secrets by the fnox convention; what stays private | Refused to spend at all, or spent where it shouldn't |
+| **The technology's vocabulary** | Conversational: enough to ask a good question | "IPC/RPC perhaps (I vaguely know what these are)"; "What about iOS?"; "What are the issues with Iced?" | Nothing: the lead supplied the detail, and the person decided from principle (a thin client needs no daemons) |
+| **The language and its libraries** | None | "I don't need to understand Rust" | — |
+
+What it suggests, to be tested: the person needs depth in purpose, architecture, judgment, taste, and leadership, and
+only enough of the technology to ask; the deeper the written architecture, the more of the person's knowledge reaches
+the agents without the person in the room. The person works at two timescales: live steering, and principles written
+long before, which agents cite by name.
+
+### The lead
+
+What it must bring: translating a principle into a design in this language; holding the whole while agents hold parts;
+saying plainly what it doesn't know and asking at the right moment; scoping briefs so each returns something judgeable;
+honest records, failures included. Where it fell short here, each a finding: it guessed at intent when it should have
+asked; it reported too briefly to be checked; it sized rounds badly until told.
+
+### The agents
+
+What each must be given: a purpose, not only a task; the paths to read; what ends the work; leave to question the brief.
+What it brings: a fresh reading and narrow depth. What it can't bring: the reason the work exists, unless the brief
+carries it.
+
+### The machine
+
+What it requires of the others: gates designed by someone who knows what can go wrong, and faults planted to prove
+each gate sees it. It brings nothing it wasn't asked for.
+
+### How the report tests this
+
+Each of Jaime's messages is classed by the kind of knowledge it used and its depth, and by what the lead was doing
+before it; the time each took Jaime is set beside what it changed. The same for the lead's own corrections of its agents.
+The answer the report owes another effort: what kind of person, with what knowledge, can lead a factory like this, and
+what they must have written down first.
+
 ## How the process changed
 
 Each change, who made it, what prompted it, and what it did. A change that didn't help is kept, marked so.
