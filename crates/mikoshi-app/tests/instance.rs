@@ -220,3 +220,32 @@ fn what_is_not_a_token_is_never_passed_on_and_the_raise_goes_without_it() {
     assert_eq!(running.shutdown(), Ok(()));
     assert_eq!(*heard.lock().unwrap(), [None, None, None, None, None]);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_handover_that_drips_is_cut_and_a_real_launch_still_hands_over() {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+    use std::time::Instant;
+    let folder = folder("drip");
+    let (mut running, _) = instance(&folder, || true, PATIENT);
+    assert_eq!(running.start(), Ok(()));
+    let socket = folder.join("instance.sock");
+    // A byte every half second, inside any one read's limit, for longer than any launch waits.
+    let dripping = std::thread::spawn(move || {
+        let mut stream = UnixStream::connect(socket).unwrap();
+        for byte in b"raise ".iter().chain(&[b'a'; 200]) {
+            if stream.write_all(&[*byte]).is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    let began = Instant::now();
+    // Ten times the whole message's limit.
+    let (mut later, _) = instance(&folder, || true, Duration::from_secs(20));
+    assert_eq!(later.start(), Err(Failure::HandedOver), "after {:?}", began.elapsed());
+    assert_eq!(running.shutdown(), Ok(()));
+    dripping.join().unwrap();
+}

@@ -189,17 +189,17 @@ impl Shutdown for Instance {
 
 #[cfg(unix)]
 mod local {
-    use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+    use std::io::{ErrorKind, Read, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::Path;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread::JoinHandle;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use super::{LONGEST, RAISE, RAISED, is_token};
 
-    /// How long a running copy has to answer one handover.
+    /// How long a running copy has to answer one handover, and a launch to say it, whole.
     const PATIENCE: Duration = Duration::from_secs(2);
 
     /// Asks a copy listening at `path` to come to the front, with `token`. `true` only when it answers that it has.
@@ -251,13 +251,10 @@ mod local {
                 return;
             }
             let Ok(mut stream) = stream else { continue };
-            _ = stream.set_read_timeout(Some(PATIENCE));
             _ = stream.set_write_timeout(Some(PATIENCE));
-            let mut said = Vec::new();
-            let read = BufReader::new((&mut stream).take(LONGEST)).read_until(b'\n', &mut said);
-            if read.is_err() || said.pop() != Some(b'\n') {
+            let Some(said) = read_handover(&mut stream) else {
                 continue;
-            }
+            };
             let Some(rest) = said.strip_prefix(RAISE) else {
                 continue;
             };
@@ -270,6 +267,30 @@ mod local {
             };
             if raise(token) {
                 _ = stream.write_all(RAISED);
+            }
+        }
+    }
+
+    /// Reads one handover up to its new line, which it leaves out: [`LONGEST`] bytes at most, and within
+    /// [`PATIENCE`] for the whole message, since this thread serves every launch and a sender that drips a byte at a
+    /// time would hold it. `None` for one that is cut, or ends, before its new line.
+    fn read_handover(stream: &mut UnixStream) -> Option<Vec<u8>> {
+        let deadline = Instant::now() + PATIENCE;
+        let mut said = Vec::new();
+        let mut part = [0; 64];
+        loop {
+            let left = deadline.checked_duration_since(Instant::now());
+            stream.set_read_timeout(Some(left.filter(|it| !it.is_zero())?)).ok()?;
+            // Never more than the limit leaves, so a long message is cut where the limit is.
+            let room = (LONGEST as usize - said.len()).min(part.len());
+            let read = stream.read(&mut part[..room]).ok().filter(|read| *read > 0)?;
+            said.extend_from_slice(&part[..read]);
+            if let Some(end) = said.iter().position(|byte| *byte == b'\n') {
+                said.truncate(end);
+                return Some(said);
+            }
+            if said.len() as u64 >= LONGEST {
+                return None;
             }
         }
     }
