@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::uploads::{Doing, Now, Reached};
-use mikoshi_state::disk::Disk;
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Command, Task};
+use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::{Focus, InDialog, InHeader};
 use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::service::Options;

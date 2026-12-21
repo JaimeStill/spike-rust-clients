@@ -41,11 +41,17 @@ const MISSING: &str = "This screen doesn't have that yet.";
 /// What there is to use, and the regions it's in.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Id {
+    /// A control of the header.
     Header(InHeader),
+    /// A control of the side pane.
     Pane(InPane),
+    /// A control of the main view.
     View(InView),
+    /// A control of the open dialog.
     Dialog(InDialog),
+    /// A region, or what says something.
     Region(Region),
+    /// A link in the conversation.
     Link(LinkKey),
     /// What selects by touch.
     Grip(Grip),
@@ -54,17 +60,25 @@ pub enum Id {
 /// What others are in, or that says something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Region {
+    /// The header, across the top.
     Header,
+    /// The side pane, docked or as a drawer.
     Pane,
+    /// The tree of contexts in the side pane.
     Contexts,
+    /// The main view.
     View,
+    /// The messages of the session shown.
     Conversation,
     /// How the session stands, or why there is nothing to see.
     Standing,
+    /// The list of notices, when it is open.
     Notices,
+    /// The open dialog.
     Dialog,
     /// What the open dialog is about, and why it couldn't go ahead.
     Subject,
+    /// Why the open dialog's last attempt failed.
     Trouble,
     /// Why the last thing that was asked for couldn't be done.
     Refusal,
@@ -77,18 +91,23 @@ pub enum Command {
     Mikoshi(Box<Offer>),
     /// Something in the conversation.
     Conversation(markdown::Command),
+    /// Closes the window.
     Quit,
 }
 
 /// What is open when it starts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Open {
+pub(crate) enum Open {
+    /// Nothing.
     #[default]
     Nothing,
+    /// The side pane, as a drawer.
     Drawer,
+    /// The dialog that makes a context.
     Dialog,
     /// The dialog, for a context that a filter fills.
     Query,
+    /// The list of notices.
     Notices,
 }
 
@@ -109,7 +128,7 @@ impl Default for Options {
 
 /// What it starts with.
 #[derive(Clone, Debug)]
-pub struct Options {
+pub(crate) struct Options {
     pub stock: Stock,
     pub talk: Talk,
     pub open: Open,
@@ -121,16 +140,96 @@ pub struct Options {
     pub measure: Option<Measure>,
 }
 
+/// What the screen is filled from: made-up answers, given at once, or a service, through the app that owns the
+/// state. The screen is the same over either.
+#[expect(clippy::large_enum_variant, reason = "a window has one, made once")]
+pub enum Feed {
+    /// The made-up service, which answers what the state waits for at once.
+    Fixture {
+        /// Everything the screen shows.
+        state: State,
+        /// What answers it.
+        service: Service,
+    },
+    /// A service, which answers in its own time and wakes the window when it has.
+    Live(mikoshi_state::app::App),
+}
+
+impl Feed {
+    fn state(&self) -> &State {
+        match self {
+            Self::Fixture { state, .. } => state,
+            Self::Live(app) => app.state(),
+        }
+    }
+
+    fn run(&mut self, command: Asked) -> Result<(), Refusal> {
+        match self {
+            Self::Fixture { state, .. } => state.run(command),
+            Self::Live(app) => app.run(command),
+        }
+    }
+
+    fn offer_sets(&mut self, offered: Offered) {
+        match self {
+            Self::Fixture { state, .. } => state.offer_sets(offered),
+            Self::Live(app) => app.offer_sets(offered),
+        }
+    }
+
+    fn tell_of_look(&mut self, told: Option<String>) {
+        match self {
+            Self::Fixture { state, .. } => state.tell_of_look(told),
+            Self::Live(app) => app.tell_of_look(told),
+        }
+    }
+
+    fn set_wide(&mut self, is_wide: bool) {
+        match self {
+            Self::Fixture { state, .. } => state.set_wide(is_wide),
+            Self::Live(app) => app.set_wide(is_wide),
+        }
+    }
+
+    fn focus_is(&mut self, at: Focus) {
+        match self {
+            Self::Fixture { state, .. } => state.focus_is(at),
+            Self::Live(app) => app.focus_is(at),
+        }
+    }
+
+    fn take_focus(&mut self) -> Option<Focus> {
+        match self {
+            Self::Fixture { state, .. } => state.take_focus(),
+            Self::Live(app) => app.take_focus(),
+        }
+    }
+
+    /// Takes in what has been answered.
+    fn settle(&mut self) {
+        match self {
+            Self::Fixture { state, service } => {
+                state.settle_with(|request| service.answer(request));
+            }
+            Self::Live(app) => {
+                // What was done is said by what the screen shows; announcing it is the next concept's.
+                _ = app.settle();
+            }
+        }
+    }
+}
+
+/// The whole client screen: the header, the contexts, a conversation, the message to send, and what opens over
+/// them, over a [`Feed`].
 pub struct Client {
-    pub state: State,
+    feed: Feed,
     /// What the last frame was drawn with, made from the settings at its start.
-    pub theme: Theme,
+    pub(crate) theme: Theme,
     themes: Themes,
     /// The system's scheme, which the setting `System` follows.
     system: Scheme,
-    service: Service,
     tree: Tree<Id>,
-    pub transcript: Transcript<Id>,
+    pub(crate) transcript: Transcript<Id>,
     /// What the transcript shows.
     shown: Option<session::Shown>,
     body: Body,
@@ -248,7 +347,7 @@ fn asked(command: Asked) -> Command {
 }
 
 impl Client {
-    pub fn new(options: Options, mut themes: Themes, adapter: &str) -> Self {
+    pub(crate) fn new(options: Options, themes: Themes, adapter: &str) -> Self {
         let mut start = Start {
             location: session::location().unwrap_or(Location::HOME),
             is_wide: options.is_wide,
@@ -260,30 +359,11 @@ impl Client {
         } else {
             Scheme::Light
         };
-        let mut state = State::new(start);
-        state.offer_sets(offered_sets(themes.catalog()));
-        let (theme, told) = themes.theme(&wanted(state.settings(), system), 1280.0);
-        if let Some(told) = told {
-            state.tell_of_look(told);
-        }
-        let mut client = Self {
-            state,
-            theme,
-            themes,
-            system,
+        let feed = Feed::Fixture {
+            state: State::new(start),
             service: Service::talking(options.stock, options.talk),
-            tree: Tree::new("contexts"),
-            transcript: blank(),
-            shown: None,
-            body: Body {
-                list: List::new(BODY, false),
-                height: 0.0,
-            },
-            refusal: None,
-            answer: Vec::new().into_iter(),
-            bench: options.measure.map(|measure| Bench::new(measure, adapter)),
         };
-        client.settle();
+        let mut client = Self::with(feed, themes, system, adapter, options.measure);
         let opening: &[Asked] = match options.open {
             Open::Nothing => &[],
             Open::Drawer => &[Asked::ToggleContexts],
@@ -300,56 +380,125 @@ impl Client {
         client
     }
 
+    /// The screen on a service, through `app`, which owns the state. `dark` is the system's scheme.
+    pub fn live(app: mikoshi_state::app::App, themes: Themes, dark: bool, adapter: &str) -> Self {
+        let system = if dark { Scheme::Dark } else { Scheme::Light };
+        Self::with(Feed::Live(app), themes, system, adapter, None)
+    }
+
+    fn with(
+        feed: Feed,
+        themes: Themes,
+        system: Scheme,
+        adapter: &str,
+        measure: Option<Measure>,
+    ) -> Self {
+        let (mut feed, mut themes) = (feed, themes);
+        feed.offer_sets(offered_sets(themes.catalog()));
+        let (theme, told) = themes.theme(&wanted(feed.state().settings(), system), 1280.0);
+        if let Some(told) = told {
+            feed.tell_of_look(told);
+        }
+        let mut client = Self {
+            feed,
+            theme,
+            themes,
+            system,
+            tree: Tree::new("contexts"),
+            transcript: blank(),
+            shown: None,
+            body: Body {
+                list: List::new(BODY, false),
+                height: 0.0,
+            },
+            refusal: None,
+            answer: Vec::new().into_iter(),
+            bench: measure.map(|measure| Bench::new(measure, adapter)),
+        };
+        client.settle();
+        client
+    }
+
+    /// Everything the screen shows.
+    pub fn state(&self) -> &State {
+        self.feed.state()
+    }
+
+    /// The made-up state itself, for tests that set it as they need.
+    #[cfg(test)]
+    pub(crate) fn fixture(&mut self) -> &mut State {
+        match &mut self.feed {
+            Feed::Fixture { state, .. } => state,
+            Feed::Live(_) => panic!("only a made-up screen is set by hand"),
+        }
+    }
+
+    /// Gives back the app that owns the state, for its owner to shut down: `None` for a made-up one.
+    pub fn into_app(self) -> Option<mikoshi_state::app::App> {
+        match self.feed {
+            Feed::Live(app) => Some(app),
+            Feed::Fixture { .. } => None,
+        }
+    }
+
+    /// Reads the sets again, as when a file is added to a folder of them, and offers what is there now.
+    pub fn read_sets(&mut self) {
+        self.themes.read_again();
+        self.feed.offer_sets(offered_sets(self.themes.catalog()));
+    }
+
     /// Runs `command` as a control asks for it, with what the client does around it.
     pub(crate) fn ask(&mut self, command: Asked) {
         if command == Asked::ShowSettings {
             // A set a person added since shows in the list.
-            self.themes.read_again();
-            self.state.offer_sets(offered_sets(self.themes.catalog()));
+            self.read_sets();
         }
-        let refused = self.state.run(command).err();
+        let refused = self.feed.run(command).err();
         self.refusal = refused.map(|refusal| refusal.to_string());
         self.settle();
     }
 
     /// Opens the dialog that makes a context, or closes it, for a bench. Returns whether it did.
-    pub fn open_dialog(&mut self, opens: bool) -> bool {
+    pub(crate) fn open_dialog(&mut self, opens: bool) -> bool {
         self.ask(if opens {
             Asked::Begin(Task::CreateContext)
         } else {
             Asked::Close
         });
-        self.state.dialog().is_some() == opens
+        self.feed.state().dialog().is_some() == opens
     }
 
     /// The same of the drawer.
-    pub fn open_drawer(&mut self, opens: bool) -> bool {
-        if self.state.has_drawer() && self.state.shows_contexts() != opens {
+    pub(crate) fn open_drawer(&mut self, opens: bool) -> bool {
+        if self.feed.state().has_drawer() && self.feed.state().shows_contexts() != opens {
             self.ask(Asked::ToggleContexts);
         }
-        self.state.has_drawer() && self.state.shows_contexts() == opens
+        self.feed.state().has_drawer() && self.feed.state().shows_contexts() == opens
     }
 
     /// Scrolls the conversation, for a bench.
-    pub fn scroll(&mut self, way: Scroll, backend: &mut dyn Backend) {
+    pub(crate) fn scroll(&mut self, way: Scroll, backend: &mut dyn Backend) {
         self.transcript.run(markdown::Command::Scroll(way), backend);
     }
 
     /// Sends a message, and then takes a little of its answer each time, for a bench. Returns whether there is
     /// more to come.
-    pub fn answer_on(&mut self) -> bool {
+    pub(crate) fn answer_on(&mut self) -> bool {
+        let Feed::Fixture { .. } = self.feed else {
+            return false;
+        };
         let is_post = |it: &Listen| matches!(it.source, Source::Message(..));
-        let post = self.state.listens().into_iter().find(is_post);
+        let post = self.feed.state().listens().into_iter().find(is_post);
         let Some(post) = post else {
             self.ask(Asked::Write(Field::Message, QUESTION.to_owned()));
-            let send = self.state.control(&Focus::View(InView::Send));
+            let send = self.feed.state().control(&Focus::View(InView::Send));
             let send = send.and_then(|it| it.role.click().cloned());
             if let Some(Ok(send)) = send {
                 self.ask(send);
             }
-            let post = self.state.listens().into_iter().find(is_post);
+            let post = self.feed.state().listens().into_iter().find(is_post);
             if let Some(post) = &post {
-                self.state.hear(post, Heard::Started);
+                self.hear(post, Heard::Started);
                 if let Ok(message) = "00000000-0000-0000-0000-000000000061".parse() {
                     let text = QUESTION.to_owned();
                     let took = Update::Took {
@@ -357,7 +506,7 @@ impl Client {
                         message,
                         text,
                     };
-                    self.state.hear(post, Heard::Update(took));
+                    self.hear(post, Heard::Update(took));
                 }
             }
             let letters = [ANSWER.trim_end(); 5].join("\n\n");
@@ -367,38 +516,54 @@ impl Client {
         let delta: String = self.answer.by_ref().take(PIECE).collect();
         let is_over = delta.is_empty();
         let heard = Heard::Update(Update::Text { agent: None, delta });
-        self.state.hear(&post, heard);
-        session::follow(&self.state, &mut self.shown, &mut self.transcript, blank);
+        self.hear(&post, heard);
+        session::follow(
+            self.feed.state(),
+            &mut self.shown,
+            &mut self.transcript,
+            blank,
+        );
         !is_over
     }
 
     /// How many rows the tree has, for a bench.
-    pub fn rows_in_tree(&self) -> usize {
-        rows(&self.state).map_or(0, |rows| rows.count())
+    pub(crate) fn rows_in_tree(&self) -> usize {
+        rows(self.feed.state()).map_or(0, |rows| rows.count())
     }
 
     /// Does what a key means on the tree's row with the focus, for a bench.
-    pub fn press_in_tree(&mut self, key: Key, backend: &mut dyn Backend) {
-        if let Some(command) = rows(&self.state).and_then(|rows| rows.press(key)) {
+    pub(crate) fn press_in_tree(&mut self, key: Key, backend: &mut dyn Backend) {
+        if let Some(command) = rows(self.feed.state()).and_then(|rows| rows.press(key)) {
             native_toolkit::App::run(self, command, backend);
         }
     }
 
+    /// Gives the made-up state what a bench hears. A service's app hears its own.
+    fn hear(&mut self, listen: &Listen, heard: Heard) {
+        if let Feed::Fixture { state, .. } = &mut self.feed {
+            state.hear(listen, heard);
+        }
+    }
+
     fn settle(&mut self) {
-        let service = &self.service;
-        self.state.settle_with(|request| service.answer(request));
-        session::follow(&self.state, &mut self.shown, &mut self.transcript, blank);
+        self.feed.settle();
+        session::follow(
+            self.feed.state(),
+            &mut self.shown,
+            &mut self.transcript,
+            blank,
+        );
     }
 
     /// One of the state's controls as the toolkit has it.
     fn control(&self, at: &Focus) -> Option<Control<Command>> {
-        let own = self.state.control(at)?;
+        let own = self.feed.state().control(at)?;
         let refused = if is_missing(at) {
             Some(MISSING.to_owned())
         } else {
             refusal(&own.role).map(ToString::to_string)
         };
-        let is_heading = self.state.is_heading(at);
+        let is_heading = self.feed.state().is_heading(at);
         let stop = if is_heading { Stop::Program } else { Stop::Tab };
         Some(Control {
             refused,
@@ -413,7 +578,7 @@ impl Client {
             Region::Header => ("Header".to_owned(), Access::Header),
             Region::Pane => {
                 // As a drawer it covers the rest, as a dialog does.
-                let access = if self.state.has_drawer() {
+                let access = if self.feed.state().has_drawer() {
                     Access::Dialog
                 } else {
                     Access::Navigation
@@ -426,11 +591,18 @@ impl Client {
             Region::Standing => (self.standing(), Access::Label),
             Region::Notices => ("No notices".to_owned(), Access::Region),
             Region::Dialog => {
-                let title = self.state.dialog().map_or("", |dialog| dialog.title());
+                let title = self
+                    .feed
+                    .state()
+                    .dialog()
+                    .map_or("", |dialog| dialog.title());
                 (title.to_owned(), Access::Dialog)
             }
             Region::Subject => (self.subject().unwrap_or_default(), Access::Label),
-            Region::Trouble => (self.state.trouble().unwrap_or_default(), Access::Alert),
+            Region::Trouble => (
+                self.feed.state().trouble().unwrap_or_default(),
+                Access::Alert,
+            ),
             Region::Refusal => (self.refusal.clone().unwrap_or_default(), Access::Alert),
         };
         Control::inert(label, access)
@@ -438,10 +610,10 @@ impl Client {
 
     /// What is said where the conversation would be, or below it.
     fn standing(&self) -> String {
-        match self.state.view() {
-            View::Session(view) => match self.state.shown_chat().map(|chat| chat.thread()) {
+        match self.feed.state().view() {
+            View::Session(view) => match self.feed.state().shown_chat().map(|chat| chat.thread()) {
                 Some(thread) if thread.shown().is_some() => {
-                    self.state.standing(view.session).to_string()
+                    self.feed.state().standing(view.session).to_string()
                 }
                 Some(thread) => match thread.error() {
                     Some(error) => error.to_string(),
@@ -461,20 +633,20 @@ impl Client {
 
     fn subject(&self) -> Option<String> {
         use mikoshi_state::dialog::Dialog;
-        match self.state.dialog()? {
+        match self.feed.state().dialog()? {
             Dialog::CreateContext { parent, .. } => Some(format!("Under {parent}")),
             _ => None,
         }
     }
 
     fn has_conversation(&self) -> bool {
-        let chat = self.state.shown_chat();
+        let chat = self.feed.state().shown_chat();
         chat.is_some_and(|chat| chat.thread().shown().is_some())
     }
 
     /// The controls of a region that stand there now, in order, but for rows.
     fn ids(&self, is_it: impl Fn(&Id) -> bool) -> Vec<Id> {
-        let order = self.state.order().into_iter();
+        let order = self.feed.state().order().into_iter();
         let ids = order.filter_map(|focus| name(&focus));
         ids.filter(|id| !matches!(id, Id::Pane(InPane::Row(_))) && is_it(id))
             .collect()
@@ -486,7 +658,10 @@ impl native_toolkit::App for Client {
     type Command = Command;
 
     fn begin(&mut self, input: &Input, backend: &mut dyn Backend) {
-        self.state.set_wide(input.size.0 >= WIDE);
+        self.feed.set_wide(input.size.0 >= WIDE);
+        if let Feed::Live(_) = self.feed {
+            self.settle();
+        }
         if let Some(mut bench) = self.bench.take() {
             bench.frame(self, input, backend);
             self.bench = Some(bench);
@@ -494,7 +669,7 @@ impl native_toolkit::App for Client {
     }
 
     fn page(&self) -> Page<'_, Id, Command> {
-        let state = &self.state;
+        let state = self.feed.state();
         let mut page = Page::default();
         let cover = |page: &mut Page<'_, Id, Command>, at: &Focus| {
             page.cover(state.covers(at).then(|| Refusal::Covered.to_string()));
@@ -612,11 +787,11 @@ impl native_toolkit::App for Client {
     }
 
     fn take_focus(&mut self) -> Option<Id> {
-        self.state.take_focus().as_ref().and_then(name)
+        self.feed.take_focus().as_ref().and_then(name)
     }
 
     fn focus_is(&mut self, id: &Id) {
-        self.state.focus_is(focus(id));
+        self.feed.focus_is(focus(id));
         if field_of(id).is_some() {
             // Text is selected there now, and nowhere else.
             self.transcript.deselect();
@@ -633,7 +808,7 @@ impl native_toolkit::App for Client {
             top: header,
             ..window
         };
-        let is_docked = self.state.shows_contexts() && !self.state.has_drawer();
+        let is_docked = self.feed.state().shows_contexts() && !self.feed.state().has_drawer();
         if is_docked {
             let wide = theme.em(PANE).min(window.width() * 0.45).round();
             view.left += wide;
@@ -647,10 +822,10 @@ impl native_toolkit::App for Client {
             ui.backend.fill(line, 0.0, theme.rule);
         }
         self.view(ui, view);
-        if self.state.shows_notices() {
+        if self.feed.state().shows_notices() {
             self.notices(ui, window, header);
         }
-        if self.state.has_drawer() && self.state.shows_contexts() {
+        if self.feed.state().has_drawer() && self.feed.state().shows_contexts() {
             let wide = theme.em(PANE).min(window.width() - 48.0).round();
             let pane = Rect {
                 right: wide,
@@ -660,7 +835,7 @@ impl native_toolkit::App for Client {
             ui.backend.fill(pane, 0.0, theme.bg.base);
             self.pane(ui, pane);
         }
-        if self.state.dialog().is_some() {
+        if self.feed.state().dialog().is_some() {
             self.dialog(ui, window);
         }
         self.refusal(ui, window);
@@ -735,7 +910,7 @@ impl Client {
             right: pane.right - 1.0,
             ..pane
         };
-        if let Some(contexts) = self::rows(&self.state) {
+        if let Some(contexts) = self::rows(self.feed.state()) {
             self.tree.show(ui, &theme, rows, &contexts);
         }
     }
@@ -812,7 +987,8 @@ impl Client {
         let wide = theme.em(PANE).min(window.width() - 24.0);
         let edge = theme.space.s;
         let told: Vec<String> = self
-            .state
+            .feed
+            .state()
             .notices()
             .iter()
             .map(|(_, it)| it.text.clone())
@@ -1028,12 +1204,13 @@ impl Client {
         let Some(which) = field_of(id) else {
             return;
         };
-        let hint = (which == Field::Search).then(|| self.state.search_prompt());
+        let hint = (which == Field::Search).then(|| self.feed.state().search_prompt());
         let text = match which {
-            Field::Search => self.state.query(),
-            Field::Message => self.state.draft(),
+            Field::Search => self.feed.state().query(),
+            Field::Message => self.feed.state().draft(),
             _ => self
-                .state
+                .feed
+                .state()
                 .dialog()
                 .and_then(|dialog| dialog.text(which))
                 .unwrap_or(""),
@@ -1144,7 +1321,7 @@ fn title(name: &str) -> String {
 
 /// Where a person's sets and the system's are read from, from the lowest precedence up.
 /// `DEMO_THEMES` names the person's folder in place of the data folder, for captures and tests.
-pub fn folders() -> Vec<(Whose, std::path::PathBuf)> {
+pub(crate) fn folders() -> Vec<(Whose, std::path::PathBuf)> {
     let mut folders: Vec<_> = native_sdk::folders::system_data("mikoshi")
         .into_iter()
         .map(|it| (Whose::System, it.join("themes")))
@@ -1160,17 +1337,17 @@ impl Client {
     /// Makes the theme this frame is drawn with from the settings, and says what is wrong with
     /// the sets it comes from.
     fn restyle(&mut self, width: f32) {
-        let wanted = wanted(self.state.settings(), self.system);
+        let wanted = wanted(self.feed.state().settings(), self.system);
         let (theme, told) = self.themes.theme(&wanted, width);
         self.theme = theme;
         if let Some(told) = told {
-            self.state.tell_of_look(told);
+            self.feed.tell_of_look(told);
         }
     }
 }
 
 /// The shipped sets alone, for tests.
 #[cfg(test)]
-pub fn shipped() -> Themes {
+pub(crate) fn shipped() -> Themes {
     Themes::read(Vec::new()).unwrap_or_else(|notice| panic!("the shipped default: {notice}"))
 }

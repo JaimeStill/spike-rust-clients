@@ -10,9 +10,9 @@ use mikoshi_fixture::answers::{
     self, PDF, ROOT, SHARE, TOUR, hit, occurrence, page, problem, root,
 };
 use mikoshi_fixture::server::{Received, SOON, Service, respond, runtime};
-use mikoshi_state::disk::Disk;
 use mikoshi_state::app::App;
 use mikoshi_state::command::Change;
+use mikoshi_state::disk::Disk;
 use mikoshi_state::location::Location;
 use mikoshi_state::service::Options;
 use mikoshi_state::state::Start;

@@ -120,6 +120,11 @@ impl App {
         self.keep();
     }
 
+    /// Says what is wrong with the sets the screen is drawn from, as [`State::tell_of_look`] does.
+    pub fn tell_of_look(&mut self, told: Option<String>) {
+        self.state.tell_of_look(told);
+    }
+
     /// Runs `command`, or says why not.
     pub fn run(&mut self, command: Command) -> Result<(), Refusal> {
         let ran = self.state.run(command);

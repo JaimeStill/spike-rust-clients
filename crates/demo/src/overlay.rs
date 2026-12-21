@@ -100,12 +100,12 @@ fn a_context_is_made_by_keys_and_by_clicks<D: Driver<Client>>() {
         } else {
             click(&mut window, &Id::Dialog(InDialog::Confirm));
         }
-        assert!(window.app().app.state.dialog().is_none(), "it's done");
+        assert!(window.app().app.state().dialog().is_none(), "it's done");
         assert_eq!(window.app().focus(), Some(&CREATE), "where it was opened");
         assert!(says(&window, "Harbors"), "it's in the tree");
         window
     });
-    let path = |window: &D| format!("{:?}", window.app().app.state.path());
+    let path = |window: &D| format!("{:?}", window.app().app.state().path());
     assert_eq!(path(&by_keys), path(&by_clicks));
 }
 
@@ -117,7 +117,7 @@ fn a_name_that_is_taken_is_said_so<D: Driver<Client>>() {
     assert!(says(&window, "already there"));
     assert_eq!(window.app().focus(), Some(&NAME));
     press(&mut window, Key::Escape);
-    assert!(window.app().app.state.dialog().is_none());
+    assert!(window.app().app.state().dialog().is_none());
 }
 
 fn a_dialog_higher_than_the_window_scrolls_and_keeps_the_focus_in_view<D: Driver<Client>>() {
@@ -135,7 +135,7 @@ fn a_dialog_higher_than_the_window_scrolls_and_keeps_the_focus_in_view<D: Driver
     window.rest();
     let after = place(&window, &NAME).map(|rect| rect.top);
     assert!(after < before, "{before:?}, and then {after:?}");
-    for _ in 0..window.app().app.state.stops().len() {
+    for _ in 0..window.app().app.state().stops().len() {
         window.tab(false);
         window.frame();
         window.rest();
@@ -248,7 +248,7 @@ fn a_session_that_takes_no_message_shows<D: Driver<Client>>() {
         client = Client::new(options.clone(), crate::client::shipped(), "none");
         if elsewhere {
             let home = mikoshi_state::command::Command::Open(Location::HOME);
-            assert_eq!(client.state.run(home), Ok(()));
+            assert_eq!(client.fixture().run(home), Ok(()));
             let window = shown::<D>(client);
             assert!(says(&window, "shows only sessions"));
             assert!(place(&window, &Id::View(InView::Message)).is_none());
@@ -344,12 +344,12 @@ fn a_name_is_written_at_its_end_whatever_was_written_before<D: Driver<Client>>()
     press(&mut window, Key::Home);
     press(&mut window, Key::Escape);
     let rename = mikoshi_state::command::Command::Begin(Task::RenameContext);
-    assert_eq!(window.app_mut().app.state.run(rename), Ok(()));
+    assert_eq!(window.app_mut().app.fixture().run(rename), Ok(()));
     window.frame();
     window.rest();
     assert_eq!(window.app().focus(), Some(&NAME));
     let name = |window: &D| {
-        let dialog = window.app().app.state.dialog();
+        let dialog = window.app().app.state().dialog();
         dialog.and_then(|dialog| dialog.text(Field::Name).map(str::to_owned))
     };
     let before = name(&window);
@@ -392,7 +392,7 @@ fn the_key_that_goes_to_the_search_is_not_typed_there<D: Driver<Client>>() {
     press(&mut window, Key::Char('/'));
     let search = Id::Header(InHeader::Search);
     assert_eq!(window.app().focus(), Some(&search));
-    let text = |window: &D| window.app().app.state.query().to_owned();
+    let text = |window: &D| window.app().app.state().query().to_owned();
     assert_eq!(text(&window), "");
     press(&mut window, Key::Char('/'));
     assert_eq!(text(&window), "/", "the next one is for the field");
