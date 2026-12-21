@@ -168,6 +168,7 @@ roles = { accent = "purple" }
 [light]
 red = "#9c2f45"                        # a hue's solid; tint, stroke, ink, and on are worked out
 blue = { solid = "#286486", ink = "#1d4f6b" }   # or any of its steps
+green = { solid = "#3a7a3a", "ink.large" = "#356f35" }  # a step with a dot is a quoted key
 muted = "#555555"
 
 [dark]
@@ -232,7 +233,8 @@ of 0.002, holding hue and chroma; chroma is reduced by bisection only where the 
 
 **The theme's range** is a stated value, `range = { lightness = [l0, l1], chroma = [c0, c1] }`: the lightness and
 chroma of the source's own distinct hues, reaching 0.03 and 0.015 past them. A set that doesn't state one gets it
-measured from its solids. This is the one change to `resolve()` that Jaime's rule needs: the range as an input, and
+measured from its solids. A set that restates any hue's solid and states no range has it measured from the solids it
+resolves with, not taken from the set it extends, whose range was made for other solids (lead, 2026-12-20). This is the one change to `resolve()` that Jaime's rule needs: the range as an input, and
 the stroke's search bounded by it. Step 7 is the second.
 
 **Authoring** (ours, `author()`), by **Jaime's rule (2026-12-20):** each hue reads as its name, and every tone holds

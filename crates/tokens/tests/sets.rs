@@ -79,10 +79,13 @@ fn every_shipped_palette_reads_at_every_pair_and_keeps_every_tone_in_its_band() 
 
 #[test]
 fn a_person_s_hue_outside_its_name_s_band_or_the_theme_s_range_is_named() {
-    // In Zen's light range: a yellow that is really a green, and a pale, greyed blue.
+    // In Zen's light range, which it states, since a set that restates a solid and no range
+    // has one measured from its own solids: a yellow that is really a green, and a pale, greyed blue.
     let sets = with(
         "off",
-        "format = 1\nextends = \"zen\"\n[light]\nyellow = \"#3a7a3a\"\nblue = \"#b0b8c8\"\n",
+        "format = 1\nextends = \"zen\"\n[light]\n\
+         range = { lightness = [0.4497, 0.6153], chroma = [0.0619, 0.1676] }\n\
+         yellow = \"#3a7a3a\"\nblue = \"#b0b8c8\"\n",
     );
     let r = palette(&sets, "off", Scheme::Light);
     let faults = |hue: Hue| -> Vec<Fault> {
@@ -138,6 +141,27 @@ fn a_range_is_kept_as_stated_and_measured_from_the_solids_only_where_none_is() {
     let solids = bare.hues.map(|h| h.solid);
     let resolved = native_tokens::resolve(&bare, Scheme::Dark, Roles::default());
     assert_eq!(resolved.range(), Character::measured(&solids));
+}
+
+#[test]
+fn a_set_that_restates_a_solid_and_no_range_has_its_range_measured_from_its_solids() {
+    let sets = with(
+        "warm",
+        "format = 1\nextends = \"github\"\n[dark]\nred = \"#ff2040\"\n",
+    );
+    let r = palette(&sets, "warm", Scheme::Dark);
+    // Red is first of Hue::ALL.
+    let mut solids = stated_of(&palette(&sets, "github", Scheme::Dark).palette)
+        .hues
+        .map(|h| h.solid);
+    solids[0] = hex("#ff2040");
+    assert_eq!(r.palette.range(), Character::measured(&solids));
+    // A set that restates no solid keeps the range of the set it extends.
+    let roles = with("roles", "format = 1\nextends = \"github\"\nroles = { accent = \"purple\" }\n");
+    assert_eq!(
+        palette(&roles, "roles", Scheme::Dark).palette.range(),
+        palette(&roles, "github", Scheme::Dark).palette.range()
+    );
 }
 
 #[test]

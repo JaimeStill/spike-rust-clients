@@ -354,8 +354,13 @@ fn apply(stated: &mut Stated, layer: &Layer) {
     if let Some(c) = neutrals[Neutral::Hover.index()] {
         stated.hover = Some(c);
     }
-    if let Some(range) = layer.range {
-        stated.range = Some(range);
+    let restates_a_solid = layer.hues.iter().any(|h| h[Step::Solid.index()].is_some());
+    match layer.range {
+        Some(range) => stated.range = Some(range),
+        // A range the parent measured from its own solids says nothing of these: resolve
+        // measures one from the solids this set resolves with.
+        None if restates_a_solid => stated.range = None,
+        None => {}
     }
     for hue in Hue::ALL {
         let steps = &layer.hues[hue.index()];
