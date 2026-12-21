@@ -196,7 +196,8 @@ fn offered(more: &[&str]) -> Offered {
 }
 
 #[test]
-fn the_words_an_earlier_version_kept_for_the_default_sets_are_chosen_anew_under_their_own_keys() {
+fn the_words_an_earlier_version_kept_for_the_default_sets_are_chosen_anew_once_under_their_own_keys()
+ {
     let place = Place::new("earlier-words", Store::new(4, |it| it));
     let file = place.folders().settings.join("settings.json");
     fs::create_dir_all(place.folders().settings).unwrap();
@@ -204,22 +205,15 @@ fn the_words_an_earlier_version_kept_for_the_default_sets_are_chosen_anew_under_
     let earlier = r#"{"palette":"mono","space":"regular","letters":"mono"}"#;
     fs::write(&file, earlier).unwrap();
     let mut app = place.open("/");
-    app.offer_sets(offered(&["mono"]));
     app.finish(SOON);
-    let read = app.state().settings();
-    assert_eq!(
-        (&read.palette, &read.space, &read.letters),
-        (&name("mono"), &SetName::default_set(), &name("mono")),
-        "a type set of a person's called mono is offered, so it stays"
-    );
-    // Once migrated, a set that is gone keeps its name.
-    let mut again = place.open("/");
-    again.offer_sets(offered(&[]));
-    again.finish(SOON);
     let read = place.open("/").state().settings().clone();
     assert_eq!(
         (&read.palette, &read.space, &read.letters),
-        (&name("mono"), &SetName::default_set(), &name("mono")),
+        (
+            &name("mono"),
+            &SetName::default_set(),
+            &SetName::default_set()
+        ),
     );
     assert_eq!(read.format, Settings::FORMAT);
     assert_eq!(read.text_size, TextSize::Regular);
@@ -320,4 +314,20 @@ fn what_is_wrong_with_the_look_is_one_notice_told_once() {
     assert_eq!(look(&state), std::slice::from_ref(&other));
     state.tell_of_look(None);
     assert_eq!(look(&state), [""; 0]);
+}
+
+#[test]
+fn a_choice_saved_before_any_sets_are_offered_is_kept_in_this_format() {
+    // A person's first start, with no settings file: a set of their own named regular is chosen
+    // and saved before the client offers any sets.
+    let place = Place::new("format-kept", Store::new(4, |it| it));
+    let file = place.folders().settings.join("settings.json");
+    let mut app = place.open("/");
+    let regular = Setting::Space(name("regular"));
+    assert_eq!(app.run(Command::Set(regular)), Ok(()));
+    app.finish(SOON);
+    let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(kept["format"], Settings::FORMAT, "{kept}");
+    // So a later start doesn't take it for an earlier version's word.
+    assert_eq!(place.open("/").state().settings().space, name("regular"));
 }

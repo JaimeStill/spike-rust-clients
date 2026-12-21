@@ -47,12 +47,7 @@ impl State {
 
     /// Takes the sets a person can choose from, as the client reads them from its catalog: when it
     /// starts, and again when the settings open, so that a file added since shows.
-    /// What an earlier version kept as a set is chosen anew now, when the catalog shows no set
-    /// of that name.
     pub fn offer_sets(&mut self, offered: Offered) {
-        for setting in self.settings.migrated(&offered) {
-            self.set(setting);
-        }
         self.offered = offered;
     }
 

@@ -24,12 +24,12 @@ difference with its reason.
 
 | # | Feature | Status | Evidence |
 |---|---------|--------|----------|
-| P1 | Color: four palettes | To do | |
-| P2 | Scheme: light, dark, system | To do | |
-| P3 | Space: regular, compact | To do | |
-| P4 | Type: mono, sans | To do | |
+| P1 | Color: four palettes | Pass | By keyboard (Left in the Palette group) and pointer, at 1280 and 390, light and dark, each of catppuccin, everforest, github, zen, and "Default (Zen)" repaints the screen in the next settled frame; a person's set dropped in while running is listed "(yours, N warnings)" and works: `.agent/shots/demo-built/tu-kb2/*-p[1-4]-*.png`, `tu-m1280/`, `tu-m390/`, `tu-drop/`, `tu-choose/`, from `mise run look -- demo-built client --name NAME --env DEMO_THEMES=… --steps .agent/scratch/tokens-use/{kb2,m1280,m390,drop,choose}.steps` (verifier, 2026-12-20). "zen" and "Default (Zen)" are two rows that look the same. |
+| P2 | Scheme: light, dark, system | To do | Light and Dark override the system scheme at once, by pointer, at both widths: `tu-m1280/1280-dark-e-scheme-light.png`, `tu-m390/390-light-f-scheme-dark.png`. System was seen only at launch (LOOK_THEME); a change of the system scheme while running is untested. |
+| P3 | Space: regular, compact | Pass | compact and Default by keyboard and pointer, at both widths and schemes, apply in the next frame: `tu-kb/1280-light-h-space-left.png`, `tu-m390/390-dark-g-compact.png`, trees beside them (verifier, 2026-12-20). The web's "regular" is shown as "Default". |
+| P4 | Type: mono, sans | To do | Not offered until the fonts slice (journal, settings joined to the theme); confirmed absent from the dialog's tree: `tu-open/1280-light.tree.txt`. |
 | P5 | Code lines: wrap or scroll | To do | |
-| P6 | Preview beside the rows; a choice applies and is stored at once | To do | |
+| P6 | Preview beside the rows; a choice applies and is stored at once | To do | Fails: no preview beside the rows; applies at once (P1, P3); not stored by any window, since `native-demo` opens no `Disk`; kept only in `mikoshi-state` tests (`every_choice_is_kept_for_the_next_client`). |
 | P7 | Keyboard settings | To do | |
 | P8 | Help lists the keys | To do | |
 
@@ -163,10 +163,10 @@ difference with its reason.
 
 | # | Feature | Status | Evidence |
 |---|---------|--------|----------|
-| X1 | 390px and desktop widths, with nothing reaching past the pane | To do | |
+| X1 | 390px and desktop widths, with nothing reaching past the pane | To do | Fails in Settings: the shortcuts check box's label runs past the dialog at 390 ("…combinations with C", `tu-open/390-dark.png`, `tu-kb2/390-*-r-largest-scrolled.png`) and touches its border at 1280 (`tu-kb2/1280-light-p1-github.png`). |
 | X2 | Light and dark in every palette | To do | |
-| X3 | Keyboard reaches every control, with visible focus | To do | |
-| X4 | Accessibility tree names every control, with live announcements; doesn't block completion ([0004](decisions/0004-accessibility-scored.md)) | To do | |
+| X3 | Keyboard reaches every control, with visible focus | To do | Fails: the notices panel's Follow and Dismiss are neither drawn nor in the Tab order (`tu-dismiss/1280-light-a-tab1.tree.txt`); at 390 Largest, the focused "Largest" radio sits half under the dialog's scroll edge (`tu-kb/390-light-i-text-largest.png`). |
+| X4 | Accessibility tree names every control, with live announcements; doesn't block completion ([0004](decisions/0004-accessibility-scored.md)) | To do | Settings: each choice is a named radio with its checked state (`tu-open/1280-light.tree.txt`), but each group is a "panel" and focus rests on the panel, not on the checked radio. Notices: the open panel is a landmark named "No notices" with no children while a notice shows (`tu-bad-damaged/1280-light-b-notices.tree.txt`). |
 | X5 | Long names, empty, loading, and error states | To do | |
 | X6 | The demo walk, end to end, against the local Mikoshi | To do | |
 | X7 | A read-only pass over a Mikoshi behind a private certificate authority, with evidence for each system, since each checks certificates its own way | To do | |

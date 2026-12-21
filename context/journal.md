@@ -4,6 +4,16 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **F6 from the check by use** (`.agent/review/tokens-use.md`):
+  - Every save writes `format`, whatever saves it.
+  - The migration now runs once, when the state is made. It no longer depends on which sets are offered: format 0
+    predates named sets, so its `regular` and `mono` are always the old words.
+  - Settings without a format read as format 0 only if they hold a space or type, so a first start has nothing to
+    migrate.
+  - Test: `a_choice_saved_before_any_sets_are_offered_is_kept_in_this_format`, which failed on a planted fault. A
+    first plant, against an old file, didn't fail, because the start's migration writes the format too. That is why
+    the test starts with no file.
+  - The rest of that file goes to the app shell's concept.
 - **The second review accepted the mend, with three more before merge:**
   - Settings now keep a `format` (C13): an earlier version's words are migrated once, and after that a missing set keeps
     its name (`a_person_s_space_set_named_regular_is_kept_when_missing_once_settings_are_migrated`).
