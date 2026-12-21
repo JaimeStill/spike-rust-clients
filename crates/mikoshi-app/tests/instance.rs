@@ -18,6 +18,7 @@ use mikoshi_app::lifecycle::{Failure, Late, Lifecycle, Shutdown, Start};
 const PATIENT: Duration = Duration::from_secs(10);
 
 /// A socket's path has to be short, so the folder is under the target's own, by a short name.
+/// Names are short: a Unix socket's path has a limit of about 107 bytes, and the target folder's own path takes most.
 fn folder(name: &str) -> PathBuf {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     _ = fs::remove_dir_all(&folder);
@@ -53,7 +54,7 @@ fn launch(
 #[cfg(unix)]
 #[test]
 fn a_launch_that_hands_over_passes_its_activation_token_to_the_running_copy() {
-    let folder = folder("token");
+    let folder = folder("i0");
     let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
     let kept = Arc::clone(&heard);
     let raise = move |token| {
@@ -74,7 +75,7 @@ fn a_launch_that_hands_over_passes_its_activation_token_to_the_running_copy() {
 
 #[test]
 fn of_launches_at_once_exactly_one_runs_and_the_rest_hand_over_to_it() {
-    let folder = folder("once");
+    let folder = folder("i1");
     for round in 0..20 {
         let raised = Arc::new(AtomicUsize::new(0));
         let (at_once, all_started) = (Arc::new(Barrier::new(6)), Arc::new(Barrier::new(6)));
@@ -112,7 +113,7 @@ fn of_launches_at_once_exactly_one_runs_and_the_rest_hand_over_to_it() {
 
 #[test]
 fn a_launch_waits_for_a_copy_that_is_closing_and_runs_once_it_lets_go() {
-    let folder = folder("closing");
+    let folder = folder("i2");
     // A copy whose window has closed: it no longer answers, and is writing what the person chose.
     let (mut closing, _) = instance(&folder, || false, PATIENT);
     assert_eq!(closing.start(), Ok(()));
@@ -131,7 +132,7 @@ fn a_launch_waits_for_a_copy_that_is_closing_and_runs_once_it_lets_go() {
 
 #[test]
 fn a_copy_that_never_answers_is_told_of_and_is_not_a_handover() {
-    let folder = folder("silent");
+    let folder = folder("i3");
     let is_open = Arc::new(AtomicBool::new(false));
     let open = Arc::clone(&is_open);
     let (mut running, _) = instance(&folder, move || open.load(Ordering::Acquire), PATIENT);
@@ -153,7 +154,7 @@ fn a_copy_that_never_answers_is_told_of_and_is_not_a_handover() {
 
 #[test]
 fn a_socket_that_a_crashed_copy_left_is_taken_over() {
-    let folder = folder("crash");
+    let folder = folder("i4");
     fs::create_dir_all(&folder).unwrap();
     // What a copy that crashed leaves: a socket nobody listens at, and a lock nobody holds.
     drop(std::os::unix::net::UnixListener::bind(folder.join("instance.sock")).unwrap());
@@ -166,7 +167,7 @@ fn a_socket_that_a_crashed_copy_left_is_taken_over() {
 
 #[test]
 fn a_claim_that_cannot_be_made_runs_without_it_and_tells_the_person() {
-    let folder = folder("unwritable");
+    let folder = folder("i5");
     // A file where the folder would be, so nothing can be made in it.
     fs::create_dir_all(folder.parent().unwrap()).unwrap();
     OpenOptions::new()
@@ -190,7 +191,7 @@ fn a_claim_that_cannot_be_made_runs_without_it_and_tells_the_person() {
 fn what_is_not_a_token_is_never_passed_on_and_the_raise_goes_without_it() {
     use std::io::{Read, Write};
     use std::os::unix::net::UnixStream;
-    let folder = folder("not-token");
+    let folder = folder("i6");
     let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
     let kept = Arc::clone(&heard);
     let raise = move |token| {
@@ -227,7 +228,7 @@ fn a_handover_that_drips_is_cut_and_a_real_launch_still_hands_over() {
     use std::io::Write;
     use std::os::unix::net::UnixStream;
     use std::time::Instant;
-    let folder = folder("drip");
+    let folder = folder("i7");
     let (mut running, _) = instance(&folder, || true, PATIENT);
     assert_eq!(running.start(), Ok(()));
     let socket = folder.join("instance.sock");
@@ -259,7 +260,7 @@ fn a_handover_that_drips_is_cut_and_a_real_launch_still_hands_over() {
 #[test]
 fn only_the_person_may_write_the_socket() {
     use std::os::unix::fs::PermissionsExt;
-    let folder = folder("mode");
+    let folder = folder("i8");
     let (mut running, _) = instance(&folder, || true, PATIENT);
     assert_eq!(running.start(), Ok(()));
     let mode = fs::metadata(folder.join("instance.sock"))

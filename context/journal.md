@@ -2,7 +2,19 @@
 
 Newest first. Failures and dead ends stay in.
 
-## 2026-12-20
+## 2026-12-21
+
+- **The third concept: the client's own screen, and the raise on Wayland.** Measures: about 1.5 hours from brief to
+  merge; the builder about 300k tokens over two rounds, the reviewer about 145k over two, which also ran the raise by
+  use. The brief held five concepts; the builder said so at once, did the two that decided (the crate, then the riskiest,
+  xdg-activation), and proposed the split, which stands: the screens' fixes are the next concept. The review found five
+  must-changes, two of them a person would meet: a local process could end the app with a NUL in a token, and a window
+  on another workspace, the case a raise exists for, wasn't raised while the launch reported success. Also: the app's
+  own frame path had no test (a planted fault that stopped every answer from showing passed them all), and the layer
+  map's words forbade the new crate. All mended, each with a planted fault; the raise held by use from another
+  workspace. The experiment's first `unsafe` (the Wayland connection winit holds) was found sound. The one change worth
+  making: before a brief is sent, the lead checks it against "one whole concept" (three sizing misses now), and a
+  timing-dependent test's planted fault runs three times, not once (the builder's first live test passed with it once).
 
 - **The second concept: the real app shell.** Measures: about 2 hours from brief to merge (21:50 to about 23:50); the
   builder about 350k tokens over three rounds, the reviewer about 250k over two, the verifier about 150k. Rework: the

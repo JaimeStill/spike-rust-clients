@@ -240,6 +240,8 @@ impl ApplicationHandler<UserEvent> for Loop<'_> {
         self.inner.resumed(events);
     }
 
+    // The window's handles are cleared on a close request: a later prompt that could cancel a close ("really
+    // close?") must keep them, or a raise after a cancelled close is silently dropped.
     fn window_event(&mut self, events: &ActiveEventLoop, window: WindowId, event: WindowEvent) {
         // Its surface may go with the next event, so nothing activates it after this.
         if matches!(event, WindowEvent::CloseRequested | WindowEvent::Destroyed) {

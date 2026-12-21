@@ -213,6 +213,9 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   empty (`[plain] FAIL Gboard keys h, i`). Found and mended in the harness before M4 leans on it.
 - **After a merge of main, the full check runs before the push:** PR 24 failed on every platform when the upload fix's
   new test met the shell's new `App::new`.
+- **After the screens' review** (`.agent/review/screens.md`): `activate` refusing a NUL has no test (it needs a Wayland
+  window); a raise without a token still goes through a frame; egui's repaint callback may not wake the loop for a raise
+  while another repaint waits (from reading only); X11's startup id, and the first launch using its own token.
 - **A Windows lint in the local check:** PR 24 failed twice on Windows alone (constants and a test used only on Unix);
   `cargo clippy --target x86_64-pc-windows-gnu` in `mise run check` would have caught both, if the C dependencies allow it.
 - **The shell review's residue** (`.agent/review/shell.md`, round 2): a second signal ends a copy hung in a frame, and
