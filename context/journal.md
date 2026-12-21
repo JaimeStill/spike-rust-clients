@@ -4,6 +4,10 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **Jaime, on the review of step 4's first half** (a request to move focus guarded in the state, the screen and the
+  demo): every operation has one mechanism that is its source of truth, owns all the state it needs, and brokers it to
+  its consumers; more than one layer concerned with an operation shows its owner is missing. Added to C14. Focus is held
+  today in the state, the toolkit and the screens; the builder proposes its one owner before building.
 - **Step 3 of the foundation corrections: drawing.** `Style` carries a font family (a CSS generic or a stack) and a
   numeric weight in place of `code` and `strong`; `Backend` fills and strokes vector paths (egui through lyon, the
   frozen `native-own` by scanlines), held by contract tests on both. A new layer-2 crate, `native-catalog`, holds the
