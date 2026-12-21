@@ -63,12 +63,26 @@ or could change what is done next.
 - **Match the depth to the stakes.** What sends, deletes, or stores a person's work is checked exhaustively. A screen
   that will be replaced isn't.
 
+- **A brief opens with a probe:** the riskiest assumption tried in about 15 minutes and reported before building on it.
+- **A builder checks its own work** against the kinds of fault reviews keep finding, before it hands back: a test that
+  claims more than it holds; safety that rests on the order of calls; a read, a walk, or a wait without a limit that is
+  stated when reached; a test that depends on the machine (its fonts, its paths, its clock); an operation with more than
+  one owner (C14); a record left stale.
+- **CI runs alongside review:** a draft pull request opens with the first push, and GitHub's auto-merge merges it once
+  the required checks pass and the review and acceptance test accept.
+- **Carried items are GitHub issues,** one each, labelled with the slice that will mend it and closed by its pull
+  request; the records link them and don't restate them.
+- **Two slices at once** when they touch different crates, each in its own worktree; builds still queue on the lock.
+
 **Improve this as the work goes on** (Jaime, 2026-12-20). The lead is to its agents what Jaime is to the lead: it gives
 them the purpose and not only the task, and wants to hear where it is wrong.
 
 - **An agent questions its brief.** It says at once when an item isn't worth its cost, when another order is better, or
   when a rule gets in the way, and proposes what to do instead. It goes on with the rest meanwhile.
 - **Each report ends with what slowed the work,** in a line or two, and what would have prevented it.
+- **The lead keeps the pace** (Jaime, 2026-12-21): it evaluates performance and efficiency continuously and makes
+  small, incremental adjustments to the way of working as needed, for a smooth and consistent pace, recording each in
+  the factory.
 - **After each slice the lead looks back,** in the journal: time, tokens, rework, and waste, and the one change worth
   making. A change that helps becomes a rule here or in an agent's profile. A rule that didn't help is taken out, so
   that this list stays short.

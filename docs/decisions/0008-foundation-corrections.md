@@ -54,52 +54,14 @@ applies this frame or ignores; the page declares each modal's first control, a c
 covered, and the command a control sends on receiving focus (a tree's row selects as focus lands); each press carries
 the focused id. The state then keeps no focus of its own. Its own iteration, between step 4's two halves, with
 acceptance tests for Tab order, a dialog's first control and return, a control that goes or is covered, and a screen
-reader moving focus. Other operations known to lack one owner, each mended by the slice that touches it: what a
-dialog makes inert (the page's cover, `Toolkit.covered`, a flag in `Toolkit.controls`, `Ui::is_covered`); telling the
-accessibility tree (five functions named `tell`, two types `Told`); a list joined to its page by a string in three
-places. Until then the state holds its ask until the screen acknowledges it (`FocusTaken`), and the screen
-and the demo buffer what they were handed: the interim. For that iteration, from step 4a's review: an ask raised
-inside `Screen::focus_is` waits a frame; a reader of the outbox that never sends `FocusTaken` has every `FocusIs`
-ignored, and `App::finish` and `wait_until` don't say so; the demo's acknowledgement is untested; the screen's
-`is_wide` caches a fact the state holds; the test helper `told()` acknowledges a focus move silently.
+reader moving focus. Other operations known to lack one owner are issues labelled `one-owner`. Until then the state holds its ask until the screen acknowledges it (`FocusTaken`), and the screen
+and the demo buffer what they were handed: the interim. What that iteration carries is issue 35.
 
 ## Carried to later steps
 
-Found by the reviews of steps 1 to 3, for the step or concept that touches each:
-
-- **Step 4:** `Streams` still hold one-shot writes (a session's create, a message's send, an upload) by call order alone,
-  in `App::hear` (`mikoshi/mikoshi-state/src/kit/streams.rs`), as `Jobs` did before step 1. Unreachable while `hear`
-  applies each piece before any `keep`; reachable once the runner leaves the state crate.
-- **Step 5:** a state must not stop wanting a write in flight, or `Jobs` starts it again: a convention until writes
-  carry idempotency keys.
-- **Step 5, the core split** (carried from step 2, which moved crates and records but no settings code): the settings file reserves the key `format` for every program on `native-sdk`, and a setting of that name
-  is dropped silently; a `debug_assert` or a key no setting would use. The migration test's name no longer says that an
-  unreadable format is kept.
-- **Step 5, the core split:** a save rewrites a person's settings file with keys sorted and re-indented, its mode
-  0600 where it was 0644, and leaves `settings.lock` in their config folder. Each is to be decided and recorded, not
-  left to the file writer.
-- **Step 5:** a banned crate still reaches a layer through an unbanned wrapper that re-exports it (`egui-winit`'s
-  `pub use egui`, `hyper-util`, `hyper-rustls`), and the toolkit's `pub use accesskit` hands AccessKit upward. The
-  apps (`mikoshi-app`, `native-demo`) have no ban, since cargo-deny refuses a banned crate with no parent.
-- **Step 4:** `native-demo` is an app crate with a platform name; rename or split it (the gallery apart from the client
-  on fixtures) when its window is retired. Its colour-literal check is a copy of the components' one.
-- **The chrome concept (`native-icons`):** `native-own` closes every outline and strokes with butt quads, so an open
-  chevron gets a closing line and a two-point line vanishes, where egui strokes open paths through lyon; egui's edge
-  smoothing draws a one-pixel line along each fill's outline, growing a fill by half a pixel, shrinking even-odd
-  holes and blending a translucent rim twice. No pixel capture of a path exists: capture one at icon size first.
-- **The settings-at-parity concept (Type):** the monospace contract check can't judge a line with no narrow and wide
-  letter of one style ("Chat"); a desktop font named with a style ("JetBrains Mono Bold 11") keeps the style word and
-  is passed over; an older portal without `ReadOne` yields nothing, unstated; a family with no bold face and no weight
-  axis draws bold as regular, unstated; giving up on the portal reads only as "not here". A wrong window width given to
-  `Theme::new` in `restyle` is seen by no test (older than step 3).
-- **Step 5, the contract:** a face with an ff ligature (Noto, Ubuntu) joins two letters into one shape, and the contract
-  then fails a backend that is right: selection and copying hold (one glyph per character in egui's layout, copying
-  from the source text), so the contract needs a rule that a letter with no shape of its own is drawn when the shape
-  before it covers its place. egui's `lines()` would lose every stop after a ligature if a shaper ever emitted one
-  glyph for it. Found when Linux CI drew `system-ui` in such a face; `native-own` now draws in the shipped faces alone.
-- **Step 5:** egui's font data is keyed by family, weight and index, so a system Inter at 400 collides with the shipped
-  one; the catalog reads italic faces egui never draws, and copies each face again. A silent session bus leaves the
-  portal's thread blocked for the life of the process. The tokens' I/O ban is a clippy list, not `no_std`.
+Found by the reviews, each a GitHub issue labelled with the step or concept that mends it: `focus`, `step-4b`,
+`step-5`, `chrome`, `settings-parity`, and `one-owner` for an operation without one owner (C14). The issues are the one
+home; this record no longer lists them.
 
 ## Evidence
 
