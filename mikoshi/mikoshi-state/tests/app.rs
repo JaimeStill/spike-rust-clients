@@ -406,6 +406,26 @@ async fn dies(mut sink: Sink<Heard>, first: Option<Heard>) -> Sink<Heard> {
 }
 
 #[test]
+fn a_message_whose_stream_ends_leaves_nothing_held_once_it_is_heard() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    let write = Command::Write(Field::Message, "go".into());
+    run(&mut state, [write, say(here(quiet()), "go")]);
+    let bell = Bell::default();
+    let rung = bell.clone();
+    let some = NonZeroUsize::MIN.saturating_add(9);
+    let mut streams = Streams::new(Arc::new(runtime()), some, move || rung.ring());
+    streams.keep(posts(&state), |_, sink| async move { sink });
+    assert_ne!(format!("{streams:?}"), "[]", "the message is sent");
+    while !posts(&state).is_empty() {
+        assert!(bell.wait(Instant::now() + SOON), "the end never comes");
+        assert!(hear(&mut state, &mut streams, some));
+    }
+    streams.keep(posts(&state), |_, sink| async move { sink });
+    assert_eq!(format!("{streams:?}"), "[]", "an end heard is acknowledged");
+}
+
+#[test]
 fn a_message_whose_work_panics_is_never_sent_again() {
     for first in [None, Some(Heard::Started)] {
         let world = World::new();
