@@ -6,8 +6,11 @@
 //!
 //! An answer is delivered once and then acknowledged, as a message queue does with a delivery and its ack: work
 //! whose answer [`Jobs::ended`] gave stays held, and is never started again, until its [`DeliveryTag`] comes back
-//! to [`Jobs::acknowledge`]. The state applies the answer between the two, so no order of `keep` and the answer
-//! can send a write that isn't idempotent twice: the request is either running, or delivered and held, or done.
+//! to [`Jobs::acknowledge`]. The state applies the answer between the two, so once its work has ended, no order of
+//! `keep` and the answer can send a write that isn't idempotent twice: the request is either running, or delivered
+//! and held, or done. Before then, a request that `keep` is told nobody wants is cancelled, and wanted again it is
+//! started again: so a state must not stop wanting a write in flight. That rule is still kept by convention, until
+//! writes carry idempotency keys.
 
 use std::fmt;
 use std::sync::Arc;
@@ -113,7 +116,8 @@ impl<R: PartialEq + Clone, A: Send + 'static> Jobs<R, A> {
 
     /// Says that the answer `tag` names is applied, so its request is done: wanted again, it is a new one.
     pub fn acknowledge(&mut self, tag: DeliveryTag) {
-        self.running.retain(|job| job.ticket != tag.0);
+        self.running
+            .retain(|job| job.ticket != tag.0 || !job.is_delivered);
     }
 
     fn claim(&mut self, ticket: u64, answer: Option<A>) -> Option<Ended<R, A>> {

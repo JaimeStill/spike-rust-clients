@@ -7,9 +7,11 @@
 //!
 //! The file owns its format number, as a schema version: it is kept under [`FORMAT_KEY`], which no value can be
 //! called, so no change can name it. Values read from a file in an earlier format, or with none, are migrated
-//! by the program's [`Format::migrate`] before anyone sees them, and the file is migrated the same way, and
-//! stamped with the program's format, when a change is written. A later version's format is never lowered, and
-//! its values are never migrated.
+//! by the program's [`Format::migrate`] before anyone sees them, and the file is migrated the same way, before
+//! the change is put beside its values, and stamped with the program's format, when a change is written. A later
+//! version's format is never lowered, and its values are never migrated. Nor are those of a file whose format is
+//! there and isn't one this program can read, such as `2.0` or `"2"`: it may be a later version's, so it is
+//! written back as it was.
 
 use std::fs;
 use std::path::PathBuf;
@@ -43,9 +45,21 @@ pub struct Format {
     /// The format number this program writes.
     pub number: u32,
     /// What values kept in the format given, lower than `number`, mean in this one; `None` for a file that has
-    /// no format number, or one that isn't a number. It is applied on each read, and to the file's values before
-    /// a change is put beside them.
+    /// no format, which is also so for a file that is missing or damaged, whose values are then empty. It is
+    /// applied on each read, and to the file's values before a change is put beside them. It can add and replace
+    /// values, and can't remove one, since [`Values`] has no way to.
     pub migrate: fn(Option<u32>, Values) -> Values,
+}
+
+/// The format a file says it is in.
+#[derive(Debug, Clone, PartialEq)]
+enum Stamp {
+    /// It says none.
+    Absent,
+    /// A format this program can read.
+    Number(u32),
+    /// One it can't, which is kept as it is.
+    Unreadable(Value),
 }
 
 /// What settings hold, by name.
@@ -92,13 +106,13 @@ impl SettingsFile {
     /// a window to hold up.
     pub fn read_now(&self) -> Result<Values, Error> {
         let (values, format) = self.read_kept()?;
-        Ok(self.migrated(values, format))
+        Ok(self.migrated(values, &format))
     }
 
-    /// The values as the file holds them, and its format number.
-    fn read_kept(&self) -> Result<(Values, Option<u32>), Error> {
+    /// The values as the file holds them, and its format.
+    fn read_kept(&self) -> Result<(Values, Stamp), Error> {
         let bytes = match read_whole(&self.path, LIMIT) {
-            Ok(None) => return Ok((Values::default(), None)),
+            Ok(None) => return Ok((Values::default(), Stamp::Absent)),
             Ok(Some(bytes)) => bytes,
             Err(Error::TooLarge { .. }) => Vec::new(),
             Err(error) => return Err(error),
@@ -106,16 +120,23 @@ impl SettingsFile {
         let held: Result<Map<String, Value>, _> = serde_json::from_slice(&bytes);
         let is_damaged = held.is_err();
         let mut held = held.unwrap_or_default();
-        let format = held.remove(FORMAT_KEY).and_then(|it| it.as_u64());
-        let format = format.and_then(|it| u32::try_from(it).ok());
+        let format = match held.remove(FORMAT_KEY) {
+            None => Stamp::Absent,
+            Some(kept) => match kept.as_u64().and_then(|it| u32::try_from(it).ok()) {
+                Some(number) => Stamp::Number(number),
+                None => Stamp::Unreadable(kept),
+            },
+        };
         Ok((Values { held, is_damaged }, format))
     }
 
     /// `values`, kept in `format`, as this program reads them.
-    fn migrated(&self, values: Values, format: Option<u32>) -> Values {
-        if format.is_some_and(|it| it >= self.format.number) {
-            return values;
-        }
+    fn migrated(&self, values: Values, format: &Stamp) -> Values {
+        let format = match format {
+            Stamp::Absent => None,
+            Stamp::Number(number) if *number < self.format.number => Some(*number),
+            Stamp::Number(_) | Stamp::Unreadable(_) => return values,
+        };
         let is_damaged = values.is_damaged;
         let mut migrated = (self.format.migrate)(format, values);
         migrated.is_damaged = is_damaged;
@@ -147,18 +168,23 @@ impl SettingsFile {
             _ = fs::remove_file(left);
         }
         let (values, format) = self.read_kept()?;
-        let mut values = self.migrated(values, format);
+        let mut values = self.migrated(values, &format);
         if values.is_damaged {
             let aside = self.path.with_extension("damaged");
             fs::rename(&self.path, &aside)
                 .map_err(|error| failed("put aside", &self.path, &error))?;
             values.is_damaged = false;
         }
+        // Migrated first, so that the change, made in this program's format, holds over what migrating gives.
         values.held.extend(changes.held);
         // Raised to this program's, whose meaning the values now have, and never lowered below a later one's.
-        let format = format.map_or(self.format.number, |it| it.max(self.format.number));
+        let format = match format {
+            Stamp::Absent => self.format.number.into(),
+            Stamp::Number(number) => number.max(self.format.number).into(),
+            Stamp::Unreadable(kept) => kept,
+        };
         let mut kept = values.held.clone();
-        kept.insert(FORMAT_KEY.to_owned(), format.into());
+        kept.insert(FORMAT_KEY.to_owned(), format);
         let detail = |error: serde_json::Error| Error::File(error.to_string());
         let text = serde_json::to_vec_pretty(&kept).map_err(detail)?;
         write_whole(&self.path, &text)?;

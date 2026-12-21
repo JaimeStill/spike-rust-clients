@@ -459,6 +459,8 @@ fn an_answer_taken_holds_its_request_until_it_is_acknowledged_in_every_order() {
     // 1. Work is started only for a request that is done: a delivered one is held, wanted or not.
     // 2. An answer is delivered once, and a request that nobody wants before it is taken is cancelled.
     // 3. Once acknowledged, a request wanted again is started again.
+    // Its limits: one request; its work always ends before the next step, so no answer is still on the way when it
+    // is taken; and no tag is dropped unacknowledged.
     let runtime = Arc::new(runtime());
     let steps = [Step::Want, Step::Drop, Step::Take, Step::Acknowledge];
     let mut orders: Vec<Vec<Step>> = vec![Vec::new()];

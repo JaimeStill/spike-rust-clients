@@ -186,10 +186,10 @@ fn each_system_has_its_own_places() {
     }
 }
 
-/// Format 2, which notes the format it migrated from.
+/// Format 2, which notes the format it migrated from, and gives `overlap` a value.
 const SECOND: Format = Format {
     number: 2,
-    migrate: |from, values| values.with("from", from),
+    migrate: |from, values| values.with("from", from).with("overlap", "migrated"),
 };
 
 #[cfg(test)]
@@ -223,19 +223,47 @@ fn the_file_owns_its_format_and_no_change_can_name_it() {
 #[test]
 fn an_earlier_file_is_migrated_on_each_read_and_written_migrated_once_and_a_later_one_never() {
     // The rules, each seen to fail once:
-    // 1. A file with no format, one that isn't a number, or an earlier one is read migrated, from that format.
+    // 1. A file with no format, or an earlier one, is read migrated, from that format.
     // 2. Reading writes nothing.
     // 3. A change writes the file migrated, with this format, so it isn't migrated again.
     // 4. This format's file, or a later one's, isn't migrated, and a later format and its values are kept.
-    let none = serde_json::Value::Null;
+    // 5. A format that is there and can't be read isn't migrated, and is written back as it was.
+    // 6. The file is migrated before the change is put beside it, so the change holds over what migrating gives.
+    use serde_json::Value;
+    let (none, json) = (Value::Null, |text: &str| {
+        serde_json::from_str::<Value>(text).unwrap()
+    });
     for (index, (file, from, format)) in [
-        (None, Some(none.clone()), 2),
-        (Some(r#"{"a":1}"#), Some(none.clone()), 2),
-        (Some(r#"{"format":"1","a":1}"#), Some(none), 2),
-        (Some(r#"{"format":0,"a":1}"#), Some(0.into()), 2),
-        (Some(r#"{"format":1,"a":1}"#), Some(1.into()), 2),
-        (Some(r#"{"format":2,"a":1}"#), None, 2),
-        (Some(r#"{"format":3,"a":1,"later":"x"}"#), None, 3),
+        (None, Some(none.clone()), json("2")),
+        (Some(r#"{"a":1,"later":"x"}"#), Some(none), json("2")),
+        (
+            Some(r#"{"format":0,"a":1,"later":"x"}"#),
+            Some(0.into()),
+            json("2"),
+        ),
+        (
+            Some(r#"{"format":1,"a":1,"later":"x"}"#),
+            Some(1.into()),
+            json("2"),
+        ),
+        (Some(r#"{"format":2,"a":1,"later":"x"}"#), None, json("2")),
+        (Some(r#"{"format":3,"a":1,"later":"x"}"#), None, json("3")),
+        (
+            Some(r#"{"format":"1","a":1,"later":"x"}"#),
+            None,
+            json(r#""1""#),
+        ),
+        (
+            Some(r#"{"format":2.0,"a":1,"later":"x"}"#),
+            None,
+            json("2.0"),
+        ),
+        (
+            Some(r#"{"format":4294967296,"a":1,"later":"x"}"#),
+            None,
+            json("4294967296"),
+        ),
+        (Some(r#"{"format":-1,"a":1,"later":"x"}"#), None, json("-1")),
     ]
     .into_iter()
     .enumerate()
@@ -246,7 +274,7 @@ fn an_earlier_file_is_migrated_on_each_read_and_written_migrated_once_and_a_late
         }
         let settings = SettingsFile::at(&path, SECOND);
         let read = settings.read_now().unwrap();
-        assert_eq!(read.get::<serde_json::Value>("from"), from, "{index}");
+        assert_eq!(read.get::<Value>("from"), from, "{index}");
         let before = fs::read(&path).ok();
         assert_eq!(
             before.as_deref(),
@@ -254,18 +282,21 @@ fn an_earlier_file_is_migrated_on_each_read_and_written_migrated_once_and_a_late
             "{index}: reading writes nothing"
         );
 
-        let held = runtime().block_on(settings.change(Values::default().with("b", 2)));
-        let held = held.unwrap();
-        assert_eq!(held.get::<serde_json::Value>("from"), from, "{index}");
+        let change = Values::default().with("b", 2).with("overlap", "changed");
+        let held = runtime().block_on(settings.change(change)).unwrap();
+        assert_eq!(held.get::<Value>("from"), from, "{index}");
+        assert_eq!(held.get("overlap"), Some("changed".to_owned()), "{index}");
         let after = kept(&path);
         assert_eq!(after[FORMAT_KEY], format, "{index}: {after}");
         assert_eq!(after["b"], 2, "{index}: {after}");
+        assert_eq!(after["overlap"], "changed", "{index}: {after}");
         assert_eq!(after.get("from"), from.as_ref(), "{index}: {after}");
         if file.is_some() {
-            assert_eq!(after["a"], 1, "{index}: {after}");
-        }
-        if format == 3 {
-            assert_eq!(after["later"], "x", "{index}: {after}");
+            assert_eq!(
+                (&after["a"], &after["later"]),
+                (&1.into(), &"x".into()),
+                "{index}: {after}"
+            );
         }
         // Read again, it is in this format, or a later one, and isn't migrated again.
         let again = runtime().block_on(settings.change(Values::default().with("from", "mine")));
