@@ -7,10 +7,10 @@ M3's second concept, and judged in M5's review.
 
 The native platform is a window onto the web services; the server is the system. So the client runs no daemon, no
 message bus, and no IPC, except that a second launch hands over to the running app, so that two copies never write one
-settings file. Uploads that outlive the window resume from the server at the next start. The one assumption, a reachable server, holds
-at home and not forward, where links come and go: [horizons](../horizons.md) keeps that step, and the client keeps it
-possible by keeping its Commands plain data that say whether they can be sent twice, and its interfaces free of
-transport. Deeper native systems work,
+settings file. Uploads that outlive the window resume from the server at the next start. A server is reachable in most cases, forward too,
+where a nearby service or relay answers when the link home doesn't; so the client speaks open standards, takes the
+service's address from configuration, and never assumes which service it is ([horizons](../horizons.md)). Its lowest
+layers stay flexible: that is where innovation across the organization stands. Deeper native systems work,
 such as sensor streams feeding the server, is out of scope and kept in [horizons](../horizons.md).
 
 ## One composition root, run by a lifecycle coordinator
