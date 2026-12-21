@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::uploads::{Doing, Now, Reached};
+use mikoshi_state::disk::Disk;
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Command, Task};
 use mikoshi_state::focus::{Focus, InDialog, InHeader};
@@ -152,7 +153,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let runtime = Arc::new(Runtime::new()?);
     let (start, options) = (Start::default(), Options::default());
-    let mut app = App::new(&client, runtime, start, options, || {});
+    let mut app = App::new(Disk::none(client), runtime, start, options, || {});
     let begun = Instant::now();
     _ = app.run(pick());
     println!("a whole client picks them: {:?}", begun.elapsed());

@@ -10,6 +10,7 @@ use mikoshi_fixture::answers::{
     self, PDF, ROOT, SHARE, TOUR, hit, occurrence, page, problem, root,
 };
 use mikoshi_fixture::server::{Received, SOON, Service, respond, runtime};
+use mikoshi_state::disk::Disk;
 use mikoshi_state::app::App;
 use mikoshi_state::command::Change;
 use mikoshi_state::location::Location;
@@ -87,7 +88,7 @@ pub fn opened(service: &Service, path: &str) -> App {
         ..Options::default()
     };
     let mut app = App::new(
-        &service.client(),
+        Disk::none(service.client()),
         Arc::new(runtime()),
         start,
         options,

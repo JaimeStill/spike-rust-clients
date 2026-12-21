@@ -9,6 +9,7 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_fixture::server::runtime;
 use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
+use mikoshi_state::disk::Disk;
 use mikoshi_state::service::Options;
 use mikoshi_state::state::Start;
 use native_sdk::cache::Cache;
@@ -25,10 +26,10 @@ pub fn client(access: Access) -> Client {
 pub fn app(access: Access) -> App {
     let runtime = Arc::new(runtime());
     let folder = concat!(env!("CARGO_TARGET_TMPDIR"), "/live-content");
-    let mut options = Options::default();
-    options.disk.cache = Some(Cache::new(folder, 1 << 28));
+    let mut disk = Disk::none(client(access));
+    disk.cache = Some(Cache::new(folder, 1 << 28));
     let start = Start::default();
-    let mut app = App::new(&client(access), runtime, start, options, || {});
+    let mut app = App::new(disk, runtime, start, Options::default(), || {});
     finish(&mut app);
     app
 }

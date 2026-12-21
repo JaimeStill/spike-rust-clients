@@ -15,6 +15,7 @@ use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_fixture::answers::{SHARE, TOUR, problem};
 use mikoshi_fixture::chat::{SESSION, numbered};
 use mikoshi_fixture::server::{SOON, Service, respond, runtime, wait_for_close};
+use mikoshi_state::disk::Disk;
 use mikoshi_state::app::{App, hear};
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog, InPane};
@@ -276,7 +277,7 @@ fn an_answer_wakes_the_ui_from_another_thread() {
     let wake = move || _ = woken.send(std::thread::current().id());
     let runtime = Arc::new(runtime());
     let start = Start::default();
-    let mut app = App::new(&service.client(), runtime, start, Options::default(), wake);
+    let mut app = App::new(Disk::none(service.client()), runtime, start, Options::default(), wake);
     while !app.state().waits_for().is_empty() {
         let thread = wakes.recv_timeout(SOON).unwrap();
         assert_ne!(thread, std::thread::current().id());
@@ -295,7 +296,7 @@ fn a_dropped_app_hangs_up() {
     });
     let runtime = Arc::new(runtime());
     let start = Start::default();
-    let app = App::new(&service.client(), runtime, start, Options::default(), || {});
+    let app = App::new(Disk::none(service.client()), runtime, start, Options::default(), || {});
     service.line();
     drop(app);
     assert_eq!(hangs_up.recv_timeout(SOON), Ok(()));

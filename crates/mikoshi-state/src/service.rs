@@ -13,7 +13,6 @@ use mikoshi_domain::items::Items;
 use mikoshi_domain::rules::Rules;
 use mikoshi_domain::search::Searches;
 use mikoshi_domain::uploads::{Reached, Uploads};
-use native_sdk::client::Client;
 use native_sdk::error::Error as ServiceError;
 use native_sdk::events::Reconnect;
 use native_sdk::gather::gather;
@@ -48,8 +47,6 @@ pub struct Options {
     pub at_once: NonZeroUsize,
     /// How files are sent.
     pub upload: upload::Options,
-    /// What the client keeps on this machine, which is nothing unless it is opened.
-    pub disk: Disk,
 }
 
 const AT_ONCE: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
@@ -63,7 +60,6 @@ impl Default for Options {
             reconnect: Reconnect::default(),
             at_once: AT_ONCE,
             upload: upload::Options::default(),
-            disk: Disk::default(),
         }
     }
 }
@@ -86,8 +82,9 @@ pub struct Service {
 }
 
 impl Service {
-    /// The service `client` reaches.
-    pub fn new(client: &Client, options: Options) -> Self {
+    /// The service that `disk` was opened for, which keeps there what it keeps.
+    pub fn new(disk: Disk, options: Options) -> Self {
+        let client = disk.client().clone();
         Self {
             contexts: Contexts::new(client.clone()),
             items: Items::new(client.clone()),
@@ -96,7 +93,7 @@ impl Service {
             rules: Rules::new(client.clone()),
             events: Events::new(client.clone()),
             uploads: Uploads::new(client.clone(), options.upload),
-            disk: options.disk,
+            disk,
             noted: Known::default(),
             reconnect: options.reconnect,
             pauses: options.pauses.into(),

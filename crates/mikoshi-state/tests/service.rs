@@ -11,6 +11,7 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_fixture::answers::{SHARE, TOUR};
 use mikoshi_fixture::server::{Service as Server, runtime};
 use mikoshi_state::command::Change;
+use mikoshi_state::disk::Disk;
 use mikoshi_state::request::{Answer, Outcome, Request, Trouble};
 use mikoshi_state::service::{Options, Service};
 use native_sdk::page::PageRequest;
@@ -19,7 +20,7 @@ use support::service::{id, lines, moving, name, usual};
 fn service(server: &Server) -> Service {
     let pauses = vec![Duration::from_millis(1); 2];
     Service::new(
-        &server.client(),
+        Disk::none(server.client()),
         Options {
             pauses,
             ..Options::default()

@@ -29,7 +29,9 @@
 //! ```ignore
 //! let context = creation.egui_ctx.clone();
 //! let wake = move || context.request_repaint();
-//! let mut app = App::new(&client, runtime, Start::default(), Options::default(), wake);
+//! let (disk, left) = Disk::open(&folders, client);
+//! let start = Start { left, ..Start::default() };
+//! let mut app = App::new(disk, runtime, start, Options::default(), wake);
 //!
 //! // Each frame, and each wake, drawn or not, so that uploads go on while the window is hidden:
 //! for report in app.settle() { announce(report.to_string()); }
