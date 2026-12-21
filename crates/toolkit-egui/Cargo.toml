@@ -18,6 +18,8 @@ accesskit_winit.workspace = true
 eframe.workspace = true
 egui_kittest = { workspace = true, optional = true }
 native-toolkit.workspace = true
+# The window's own handles, kept for activating it from the event loop; in the tree through eframe.
+raw-window-handle = "0.6.2"
 unicode-segmentation.workspace = true
 winit.workspace = true
 
@@ -28,7 +30,6 @@ eframe = { workspace = true, features = ["clipboard", "system_fonts", "wayland",
 
 # xdg-activation, on winit's own Wayland connection: see `activation.rs`. Each is in the tree through winit already.
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
-raw-window-handle = "0.6.2"
 wayland-backend = { version = "0.3.17", features = ["client_system"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }

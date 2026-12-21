@@ -83,27 +83,8 @@ target app-signal \
    grep -q "\"scheme\": \"dark\"" /tmp/m/config/mikoshi/settings.json || { echo "the choice was not written" >&2; exit 1; }
    exec target/debug/mikoshi-app'
 
-# A second launch brings the running window to the front (xdg-activation): the first opens, wev takes the focus,
-# then a launch without a token, and one by sway's exec, which gives it one. The log says which window has the
-# focus, and which are urgent, after each.
+# A second launch brings the running window to the front (xdg-activation), in view and from another workspace,
+# and a launch without a token only asks for attention; the script says each outcome and fails on the first miss.
 target app-raise \
   'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked -p mikoshi-app -j 8' \
-  'export XDG_CONFIG_HOME=/tmp/m/config XDG_STATE_HOME=/tmp/m/state XDG_CACHE_HOME=/tmp/m/cache XDG_DATA_HOME=/tmp/m/data
-   focused() { swaymsg -t get_tree | jq -r "[.. | objects | select(.pid? and .focused)][0].app_id // \"none\""; }
-   urgent() { swaymsg -t get_tree | jq -r "[.. | objects | select(.pid? and .urgent) | .app_id] | join(\",\")"; }
-   target/debug/mikoshi-app & first=$!
-   sleep 8; wev >/dev/null & sleep 2; echo "before: focused $(focused), urgent [$(urgent)]"
-   env -u XDG_ACTIVATION_TOKEN target/debug/mikoshi-app; echo "no token: exit $?"; sleep 2
-   echo "after a launch with no token: focused $(focused), urgent [$(urgent)]"
-   swaymsg "focus tiling" >/dev/null; swaymsg "[app_id=\"wev\"] focus" >/dev/null; sleep 1
-   echo "wev again: focused $(focused)"
-   swaymsg exec "sh .agent/scratch/raise/second.sh $PWD" >/dev/null; sleep 3; cat /tmp/m/token.txt
-   echo "after a launch by exec, sway urgent on activation (its default): focused $(focused), urgent [$(urgent)]"
-   swaymsg "focus_on_window_activation focus" >/dev/null; swaymsg "[app_id=\"wev\"] focus" >/dev/null; sleep 1
-   echo "wev again: focused $(focused)"
-   swaymsg exec "sh .agent/scratch/raise/second.sh $PWD" >/dev/null; sleep 3; cat /tmp/m/token.txt
-   echo "after a launch by exec, sway focusing on activation: focused $(focused), urgent [$(urgent)]"
-   swaymsg "[app_id=\"wev\"] focus" >/dev/null; sleep 1
-   env -u XDG_ACTIVATION_TOKEN target/debug/mikoshi-app; sleep 2
-   echo "after a launch with no token, sway focusing: focused $(focused), urgent [$(urgent)]"
-   wait "$first"'
+  'exec sh scripts/look-raise.sh'

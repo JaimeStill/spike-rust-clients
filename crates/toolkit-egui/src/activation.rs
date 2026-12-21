@@ -4,11 +4,10 @@
 //! token to the running copy, and the copy activates its own surface with it here.
 //!
 //! winit 0.30 activates only with tokens it asked for itself, and its `focus_window` does nothing on Wayland, so
-//! this speaks the protocol on winit's own connection, by the raw handles eframe lends a frame. That is the one
+//! this speaks the protocol on winit's own connection, by the raw handles eframe gives the window's creation, from the event loop, so that a window that isn't drawn (on another workspace, behind another) is raised too. That is the one
 //! `unsafe` of this crate, beside its reason; it goes once winit can activate with a token it is handed.
 
-use eframe::Frame;
-use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
+use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use wayland_backend::client::{Backend, ObjectId};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
@@ -19,25 +18,26 @@ use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::{self, Xd
 /// What went wrong, said plainly; a window that can't be raised is no failure of the app.
 pub type Why = String;
 
-/// Activates the window of `frame` with `token`, where it is on Wayland. `Ok(false)` where it isn't, so that the
-/// caller falls back on the system's own way.
+/// Activates the window of `handles` with `token`, where it is on Wayland, and says whether it did: not where it
+/// isn't on Wayland, where the focus already asked for is the system's own way. The handles must be the open
+/// window's, on this, the event loop's, thread.
 #[expect(
     unsafe_code,
     reason = "the platform shell's one way onto winit's Wayland connection and surface"
 )]
-pub fn activate(frame: &Frame, token: &str) -> Result<bool, Why> {
+pub fn activate(
+    (display, window): (RawDisplayHandle, RawWindowHandle),
+    token: &str,
+) -> Result<bool, Why> {
     // The protocol's code panics on a NUL; whatever handed this token over, it is refused here.
     if token.is_empty() || token.contains('\0') {
         return Err("that isn't an activation token".to_owned());
     }
-    let display = frame.display_handle().map_err(|it| it.to_string())?;
-    let window = frame.window_handle().map_err(|it| it.to_string())?;
-    let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(window)) =
-        (display.as_raw(), window.as_raw())
+    let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(window)) = (display, window)
     else {
         return Ok(false);
     };
-    // SAFETY: the pointer is winit's live `wl_display`, which outlives this frame, and a backend made from a foreign
+    // SAFETY: the pointer is winit's live `wl_display`, which outlives the window, and a backend made from a foreign
     // display never closes it.
     let backend = unsafe { Backend::from_foreign_display(display.display.as_ptr().cast()) };
     let connection = Connection::from_backend(backend);
@@ -46,7 +46,7 @@ pub fn activate(frame: &Frame, token: &str) -> Result<bool, Why> {
     let activation: XdgActivationV1 = globals
         .bind(&queue.handle(), 1..=1, ())
         .map_err(|it| format!("the compositor has no xdg-activation ({it})"))?;
-    // SAFETY: the pointer is the window's live `wl_surface`, on the same connection, and lent for this frame.
+    // SAFETY: the pointer is the window's live `wl_surface`, on the same connection: the loop lets go of it when the window is asked to close.
     let surface =
         unsafe { ObjectId::from_ptr(WlSurface::interface(), window.surface.as_ptr().cast()) };
     let surface = surface.map_err(|it| it.to_string())?;
