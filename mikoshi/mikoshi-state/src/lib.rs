@@ -41,19 +41,23 @@
 //! app.settle();
 //! for event in app.events() {
 //!     match event {
-//!         Event::FocusMoved(focus) => page.request_focus(focus),
+//!         Event::FocusMoved(focus) => {
+//!             page.request_focus(focus);
+//!             app.run(Command::FocusTaken);
+//!         }
 //!         Event::PickWanted(pick) => ask_the_system(pick),
 //!         told => announce(told.to_string()),
 //!     }
 //! }
 //! // What the window knows comes in as commands, which no dialog covers.
-//! app.run(Command::SetWide(width >= WIDE));
+//! if width_changed { app.run(Command::SetWide(width >= WIDE)); }
 //! app.run(Command::FocusIs(page.focus()));
 //! for press in page.presses(ui) { app.press(&press); }
 //! if let Some(control) = app.state().control(&focus) { /* draw it; when clicked: */ app.click(&focus); }
 //! ```
 //!
-//! Until the UI has taken a [`FocusMoved`](state::Event::FocusMoved), the focus it tells counts for nothing. A
+//! The state holds its ask for the focus until the UI acknowledges a [`FocusMoved`](state::Event::FocusMoved) with
+//! [`Command::FocusTaken`](command::Command::FocusTaken); until then, the focus the UI tells counts for nothing. A
 //! system's own dialog, such as the one for files, isn't the state's: a [`PickWanted`](state::Event::PickWanted)
 //! says when one is wanted, and its answer comes back as a command that carries all of it.
 //!

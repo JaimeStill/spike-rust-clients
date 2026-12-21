@@ -76,6 +76,7 @@ impl State {
                 | Command::Save(..)
                 | Command::SetWide(_)
                 | Command::FocusIs(_)
+                | Command::FocusTaken
                 | Command::Settings(settings::Command::Offer(_) | settings::Command::TellOfLook(_))
         ) {
             return true;

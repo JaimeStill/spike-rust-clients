@@ -23,6 +23,7 @@ use mikoshi_state::request::{Pace, Request};
 use mikoshi_state::service::Options;
 use mikoshi_state::state::{Live, State};
 use support::chat::said;
+use support::finished;
 use support::service::{id, name};
 use support::stream::{Desk, Reply, Say, go, known, path, say};
 
@@ -63,7 +64,7 @@ fn an_answer_whose_connection_breaks_goes_on_from_what_the_service_kept() {
             desk.keeps(SESSION, |held| held.turns.push(kept));
         }
         line.does(Say::Break);
-        app.finish(SOON);
+        finished(&mut app, SOON);
         let end = if keeps { "one two three" } else { "one two" };
         let said = said(app.state(), known(SESSION), None);
 
@@ -90,7 +91,7 @@ fn stopping_hangs_up_and_so_does_dropping_the_client() {
             assert!(line.is_hung_up());
             let kept = turn(2, &[asked("go"), answered("one")]);
             desk.keeps(SESSION, |held| held.turns.push(kept));
-            app.finish(SOON);
+            finished(&mut app, SOON);
             says(&mut app, SESSION, "Who is it?|go|one");
         } else {
             drop(app);
@@ -137,7 +138,7 @@ fn two_sessions_answer_at_once_while_a_context_is_renamed() {
         line.say("done", "{}");
         line.does(Say::End);
     }
-    app.finish(SOON);
+    finished(&mut app, SOON);
     assert_eq!(app.state().standing(known(OTHER)), Standing::Quiet);
 }
 
@@ -155,7 +156,7 @@ fn a_message_that_got_no_answer_is_looked_for_and_never_sent_again() {
         go(&mut app, Command::Write(Field::Message, "go".to_owned()));
         go(&mut app, say(SESSION, "go"));
         assert_eq!(app.state().draft(), "");
-        app.finish(SOON);
+        finished(&mut app, SOON);
         assert_eq!(desk.messages(), [GO]);
         assert_eq!(app.state().draft(), if arrived { "" } else { "go" });
         let trouble = app.state().shown_chat().unwrap().trouble();
@@ -243,7 +244,7 @@ fn a_burst_of_events_is_few_reads() {
     let mut app = desk.open(&path(SESSION), true);
     let feed = desk.feed();
     until(&mut app, |state| *state.live() == Live::Connected);
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let before = desk.reads.load(Ordering::SeqCst);
     let kept = turn(2, &[asked("theirs"), answered("last")]);
     for number in 0..1000 {
@@ -256,7 +257,7 @@ fn a_burst_of_events_is_few_reads() {
         }
     }
     says(&mut app, SESSION, "theirs|last");
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let reads = desk.reads.load(Ordering::SeqCst) - before;
     assert!((1..=20).contains(&reads), "{reads} reads");
 }
@@ -293,14 +294,14 @@ fn events_go_on_after_a_break_and_after_a_gap_everything_is_read_again() {
     assert_eq!(feed.request.header("last-event-id"), None);
     feed.at("c1", turn_happened("e1", SESSION));
     until(&mut app, |state| *state.live() == Live::Connected);
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let reads = || desk.reads.load(Ordering::SeqCst);
     let wait_for = |app: &mut App, more: usize| {
         let deadline = Instant::now() + SOON;
         while reads() < more && Instant::now() < deadline {
             app.wait_until(Duration::from_millis(20), |_| false);
         }
-        app.finish(SOON);
+        finished(app, SOON);
         assert_eq!(reads(), more, "{:?}", app.state().live());
     };
     let before = {

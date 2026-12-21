@@ -117,7 +117,7 @@ pub struct Side {
     pub state: State,
     service: Service,
     tree: Tree<Id>,
-    /// Where the state asked for the focus, until the toolkit takes it.
+    /// Where the state's outbox asked the focus to move, until the toolkit takes it.
     focus_to: Option<Focus>,
 }
 
@@ -446,7 +446,12 @@ impl native_toolkit::App for App {
 
     fn take_focus(&mut self) -> Option<Id> {
         let side = self.side.as_mut();
-        let asked = side.and_then(|side| side.focus_to.take());
+        let asked = side.and_then(|side| {
+            let asked = side.focus_to.take()?;
+            // The window moves there now, which acknowledges the state's ask.
+            let _ = side.state.run(mikoshi_state::command::Command::FocusTaken);
+            Some(asked)
+        });
         let row = asked.and_then(|focus| match focus {
             Focus::Pane(InPane::Row(key)) => Some(Id::Row(key)),
             // What the rest of the client would show isn't here.
@@ -456,9 +461,7 @@ impl native_toolkit::App for App {
     }
 
     fn focus_is(&mut self, id: &Id) {
-        if let Some(side) = &mut self.side
-            && side.focus_to.is_none()
-        {
+        if let Some(side) = &mut self.side {
             let at = match id {
                 Id::Row(key) => Focus::Pane(InPane::Row(*key)),
                 _ => Focus::Elsewhere,

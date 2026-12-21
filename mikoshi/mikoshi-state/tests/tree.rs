@@ -224,10 +224,10 @@ fn the_focus_goes_from_the_more_row_to_the_first_it_read_and_never_stays_on_what
     state.focus_is(more);
     world.run(&mut state, Command::ReadMore(SIDE, ROOT));
     let views = Focus::Pane(InPane::Row(RowKey::Context(context(VIEWS))));
-    assert_eq!(state.focus_moved(), Some(views.clone()));
+    assert_eq!(state.take().focus, Some(views.clone()));
     assert_eq!(state.run(Command::Collapse(SIDE, ROOT)), Ok(()));
     let root = Focus::Pane(InPane::Row(RowKey::Context(ROOT)));
-    assert_eq!(state.focus_moved(), Some(root));
+    assert_eq!(state.take().focus, Some(root));
     assert_eq!(state.run(Command::Expand(SIDE, ROOT)), Ok(()));
     let current = state.tree(SIDE).unwrap().current();
     assert_eq!(Focus::row(SIDE, current), views);

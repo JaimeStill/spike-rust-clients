@@ -35,9 +35,9 @@ pub fn app(access: Access) -> App {
 }
 
 pub fn finish(app: &mut App) -> Vec<String> {
-    let reports = app.finish(LONG);
+    let taken = super::finished(app, LONG);
     assert!(app.state().waits_for().is_empty());
-    super::told_of(reports)
+    taken.told
 }
 
 pub fn run(app: &mut App, command: Command) -> Vec<String> {

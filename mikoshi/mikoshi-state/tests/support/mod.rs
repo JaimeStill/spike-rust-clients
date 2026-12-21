@@ -37,35 +37,51 @@ use native_sdk::page::{At, Page, PageRequest};
 
 use chat::Chats;
 
+/// Everything one reading of the outbox gave, by kind, and the events themselves.
+#[derive(Debug, Default)]
+pub struct Taken {
+    /// What a person is told, reports included, oldest first.
+    pub told: Vec<String>,
+    /// Where the UI is to move the focus.
+    pub focus: Option<Focus>,
+    /// What the shell is to ask for with the system's own dialog.
+    pub pick: Option<Pick>,
+    /// All of them, in order.
+    pub events: Vec<Event>,
+}
+
 /// What a frame loop does with a state or its runner: it reads the outbox, and tells what the UI and the catalog
-/// know, as commands. Each reading empties the whole outbox, and keeps only its own kind.
+/// know, as commands. Each reading empties the whole outbox, and keeps all of it.
 pub trait Frame {
     /// The outbox.
     fn outbox(&mut self) -> Vec<Event>;
     /// Runs a command.
     fn send(&mut self, command: Command) -> Result<(), Refusal>;
 
-    /// What a person is told, reports included, oldest first.
+    /// Everything in the outbox, as a UI takes it: a focus move is acknowledged, as the UI moves there.
+    fn take(&mut self) -> Taken {
+        let events = self.outbox();
+        let mut taken = Taken::default();
+        for event in &events {
+            match event {
+                Event::Reported(_) | Event::Told(_) => taken.told.extend(event.told()),
+                Event::PickWanted(pick) => taken.pick = Some(pick.clone()),
+                Event::FocusMoved(focus) => taken.focus = Some(focus.clone()),
+            }
+        }
+        if taken.focus.is_some() {
+            assert_eq!(self.send(Command::FocusTaken), Ok(()));
+        }
+        taken.events = events;
+        taken
+    }
+
+    /// What a person is told, reports included, oldest first, with a focus move taken as a UI takes it. It fails
+    /// where the outbox holds a pick too, which a test reads with [`take`](Self::take), so that it isn't lost.
     fn told(&mut self) -> Vec<String> {
-        self.outbox().iter().filter_map(Event::told).collect()
-    }
-
-    /// Where the UI is to move the focus, if anywhere.
-    fn focus_moved(&mut self) -> Option<Focus> {
-        let mut moved = self.outbox().into_iter().filter_map(|event| match event {
-            Event::FocusMoved(focus) => Some(focus),
-            _ => None,
-        });
-        moved.next_back()
-    }
-
-    /// What the shell is to ask for with the system's own dialog, if anything.
-    fn pick_wanted(&mut self) -> Option<Pick> {
-        let mut wanted = self.outbox().into_iter().filter_map(|event| match event {
-            Event::PickWanted(pick) => Some(pick),
-            _ => None,
-        });
-        wanted.next_back()
+        let taken = self.take();
+        assert_eq!(taken.pick, None, "{:?}", taken.events);
+        taken.told
     }
 
     /// The UI says where the focus is.
@@ -89,6 +105,28 @@ pub trait Frame {
         let command = Command::Settings(settings::Command::Offer(offered));
         assert_eq!(self.send(command), Ok(()));
     }
+}
+
+/// Waits as [`App::finish`] does, for `limit` at most, and takes what it gave as a UI does, acknowledging a focus
+/// move.
+pub fn finished(app: &mut App, limit: std::time::Duration) -> Taken {
+    let events = app.finish(limit);
+    let mut taken = Taken {
+        told: told_of(events.clone()),
+        ..Taken::default()
+    };
+    for event in &events {
+        match event {
+            Event::FocusMoved(focus) => taken.focus = Some(focus.clone()),
+            Event::PickWanted(pick) => taken.pick = Some(pick.clone()),
+            Event::Reported(_) | Event::Told(_) => {}
+        }
+    }
+    if taken.focus.is_some() {
+        assert_eq!(app.run(Command::FocusTaken), Ok(()));
+    }
+    taken.events = events;
+    taken
 }
 
 /// What of `events` a person is told, oldest first.
@@ -395,7 +433,7 @@ impl World {
     pub fn open_telling(&self, start: Start) -> (State, Vec<String>) {
         let mut state = State::new(start);
         self.settle(&mut state);
-        let told = state.told();
+        let told = state.take().told;
         (state, told)
     }
 

@@ -88,6 +88,17 @@ impl Default for Start {
     }
 }
 
+/// Where the state's own ask for the focus stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// There is none.
+    None,
+    /// Raised, and not yet in the outbox.
+    Raised,
+    /// Handed out by the outbox, and not yet acknowledged.
+    Handed,
+}
+
 /// What happened, which the state hands the frame loop by its outbox, [`State::events`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -148,7 +159,7 @@ pub struct State {
     turns: u64,
     asked_in: u64,
     focus: Focus,
-    asks_focus: bool,
+    asks_focus: Ask,
     chats: Vec<Chat>,
     posts: Vec<Post>,
     drafts: Vec<(Draft, String)>,
@@ -202,7 +213,7 @@ impl State {
             turns: 0,
             asked_in: 0,
             focus: Focus::View(InView::Top),
-            asks_focus: false,
+            asks_focus: Ask::None,
             chats: Vec::new(),
             posts: Vec::new(),
             drafts: Vec::new(),
@@ -332,11 +343,12 @@ impl State {
     }
 
     /// What happened since this was last asked, oldest first, each once: the frame loop's outbox. Where the UI is
-    /// to move the focus comes last, once for each time the state asks; until it is taken, the UI's
-    /// [`Command::FocusIs`] counts for nothing.
+    /// to move the focus comes last, once for each time the state asks. The ask is held until the UI acknowledges
+    /// it with [`Command::FocusTaken`]: until then, the [`Command::FocusIs`] it sends counts for nothing.
     pub fn events(&mut self) -> Vec<Event> {
         let mut events = std::mem::take(&mut self.outbox);
-        if std::mem::take(&mut self.asks_focus) {
+        if self.asks_focus == Ask::Raised {
+            self.asks_focus = Ask::Handed;
             events.push(Event::FocusMoved(self.focus.clone()));
         }
         events
@@ -387,6 +399,7 @@ impl State {
             | Command::ShowSettings
             | Command::SetWide(_)
             | Command::FocusIs(_)
+            | Command::FocusTaken
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
@@ -466,6 +479,7 @@ impl State {
             Command::Settings(command) => self.apply_settings(command),
             Command::SetWide(is_wide) => self.fit_width(is_wide),
             Command::FocusIs(focus) => self.see_focus(focus),
+            Command::FocusTaken => self.focus_taken(),
             Command::Close => self.close(),
             Command::EditSearch => {
                 self.overlay = None;
@@ -528,7 +542,7 @@ impl State {
             return;
         }
         let again = self.unpin(wait);
-        if let Some(report) = self.take(&wait.request, answer) {
+        if let Some(report) = self.take(wait, answer) {
             self.outbox.push(Event::Reported(Box::new(report)));
         }
         if let Some(topic) = again {
@@ -567,8 +581,8 @@ impl State {
         self.keep_focus();
     }
 
-    fn take(&mut self, request: &Request, answer: Answer) -> Option<Report> {
-        match (request, answer) {
+    fn take(&mut self, wait: &Wait, answer: Answer) -> Option<Report> {
+        match (&wait.request, answer) {
             (Request::Path(_), Answer::Path(path)) => self.take_path(path),
             (Request::Children(tree, parent, page), Answer::Children(children)) => {
                 self.take_children(*tree, *parent, page, children);
@@ -589,7 +603,8 @@ impl State {
             (Request::Cited(items), Answer::Names(names)) => self.take_cited(items, names),
             (Request::Note(id, _), Answer::Note(written)) => self.note_written(*id, written),
             (Request::Settings(request), Answer::Settings(written)) => {
-                self.settings.answer(request, written);
+                self.settings
+                    .answer(&wait.clone().map(|_| request.clone()), written);
                 self.take_settings_events();
             }
             (Request::Rules(_), Answer::Rules(ruled)) => self.take_rules(*ruled),

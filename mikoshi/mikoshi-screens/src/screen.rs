@@ -132,8 +132,11 @@ pub enum Command {
 /// them, over a [`Feed`] of the state.
 pub struct Screen<F> {
     feed: F,
-    /// Where the state asked for the focus, until the toolkit takes it.
+    /// Where the state's outbox asked the focus to move, until the toolkit takes it, which the state's ask
+    /// waits for.
     focus_to: Option<Focus>,
+    /// Whether the window was wide when the state was last told, which it is told only when that changes.
+    is_wide: Option<bool>,
     /// What the last frame was drawn with, made from the settings at its start.
     theme: Theme,
     themes: Themes,
@@ -361,6 +364,7 @@ impl<F: Feed> Screen<F> {
         }
         let mut client = Self {
             focus_to: None,
+            is_wide: None,
             feed,
             theme,
             themes,
@@ -452,7 +456,9 @@ impl<F: Feed> Screen<F> {
         for event in self.feed.events() {
             match event {
                 Happened::FocusMoved(at) => self.focus_to = Some(at),
-                event => told.extend(event.told()),
+                Happened::Reported(_) | Happened::Told(_) => told.extend(event.told()),
+                // Not yet wired: the screen asks no system dialog for files yet.
+                Happened::PickWanted(_) => {}
             }
         }
         if !told.is_empty() {
@@ -630,7 +636,11 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
     fn begin(&mut self, input: &Input, _backend: &mut dyn Backend) {
         // The frame before told its tree; what comes from here on is this frame's.
         self.said.was_told();
-        let _ = self.feed.run(Asked::SetWide(input.size.0 >= WIDE));
+        let is_wide = input.size.0 >= WIDE;
+        if self.is_wide != Some(is_wide) {
+            self.is_wide = Some(is_wide);
+            let _ = self.feed.run(Asked::SetWide(is_wide));
+        }
         self.settle();
     }
 
@@ -784,14 +794,13 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
 
     fn take_focus(&mut self) -> Option<Id> {
         let at = self.focus_to.take()?;
+        // The toolkit moves there now, which acknowledges the state's ask.
+        let _ = self.feed.run(Asked::FocusTaken);
         name(self.feed.state(), &at)
     }
 
     fn focus_is(&mut self, id: &Id) {
-        // Where the state asked for the focus holds until the toolkit has taken it.
-        if self.focus_to.is_none() {
-            let _ = self.feed.run(Asked::FocusIs(focus(self.feed.state(), id)));
-        }
+        let _ = self.feed.run(Asked::FocusIs(focus(self.feed.state(), id)));
         if field_of(id).is_some() {
             // Text is selected there now, and nowhere else.
             self.transcript.deselect();

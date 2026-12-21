@@ -205,7 +205,7 @@ impl Desk {
 
     pub fn open(&self, path: &str, is_live: bool) -> App {
         let mut app = self.open_calm(path, is_live, Duration::from_millis(50));
-        app.finish(SOON);
+        super::finished(&mut app, SOON);
         app
     }
 

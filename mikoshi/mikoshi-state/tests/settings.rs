@@ -19,6 +19,7 @@ use mikoshi_state::settings::{
 use mikoshi_state::state::State;
 use support::Frame;
 use support::files::Place;
+use support::finished;
 use support::states::run;
 use support::{World, silence};
 
@@ -104,7 +105,7 @@ fn a_write_that_fails_is_told_and_goes_with_the_next_choice() {
 fn every_choice_is_kept_for_the_next_client() {
     let place = Place::new("chosen", Store::new(4, |it| it));
     let mut app = place.open("/");
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let choices = [
         forest(),
         DARK,
@@ -121,7 +122,7 @@ fn every_choice_is_kept_for_the_next_client() {
         );
     }
     assert_eq!(app.run(Command::ToggleContexts), Ok(()));
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let chosen = app.state().settings().clone();
     assert!(!chosen.shows_contexts && !app.state().shows_contexts());
     let all = choices
@@ -141,8 +142,8 @@ fn every_choice_is_kept_for_the_next_client() {
         two.run(Command::Settings(settings::Command::Set(zen))),
         Ok(())
     );
-    one.finish(SOON);
-    two.finish(SOON);
+    finished(&mut one, SOON);
+    finished(&mut two, SOON);
     let last = place.open("/");
     let last = last.state().settings();
     assert_eq!((last.scheme, &last.palette), (Scheme::Light, &name("zen")));
@@ -165,7 +166,7 @@ fn settings_that_are_damaged_or_newer_cost_only_what_cannot_be_read() {
         app.run(Command::Settings(settings::Command::Set(LIGHT))),
         Ok(())
     );
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     assert_eq!(kept["newer"][0], 1);
     assert_eq!(
@@ -230,7 +231,7 @@ fn the_words_an_earlier_version_kept_for_the_default_sets_are_chosen_anew_once_u
     let earlier = r#"{"palette":"mono","space":"regular","letters":"mono"}"#;
     fs::write(&file, earlier).unwrap();
     let mut app = place.open("/");
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let read = place.open("/").state().settings().clone();
     assert_eq!(
         (&read.palette, &read.space, &read.letters),
@@ -248,7 +249,7 @@ fn the_words_an_earlier_version_kept_for_the_default_sets_are_chosen_anew_once_u
         app.run(Command::Settings(settings::Command::Set(large))),
         Ok(())
     );
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     assert_eq!(kept["format"], Settings::FORMAT, "{kept}");
     let words = (&kept["palette"], &kept["space"], &kept["letters"]);
@@ -290,7 +291,7 @@ fn a_later_version_s_file_keeps_its_format_and_what_it_holds_when_a_choice_is_sa
         ))),
         Ok(())
     );
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     assert_eq!(kept["format"], 3, "{kept}");
     assert_eq!(kept["later"], "x", "{kept}");
@@ -308,11 +309,11 @@ fn a_person_s_space_set_named_regular_is_kept_when_missing_once_settings_are_mig
         )))),
         Ok(())
     );
-    app.finish(SOON);
+    finished(&mut app, SOON);
     // At the next start, the person's regular.toml is damaged or away.
     let mut again = place.open("/");
     again.offer_sets(offered(&[]));
-    again.finish(SOON);
+    finished(&mut again, SOON);
     assert_eq!(place.open("/").state().settings().space, name("regular"));
 }
 
@@ -418,7 +419,7 @@ fn a_choice_saved_before_any_sets_are_offered_is_kept_in_this_format() {
         app.run(Command::Settings(settings::Command::Set(regular))),
         Ok(())
     );
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     assert_eq!(kept["format"], Settings::FORMAT, "{kept}");
     // So a later start doesn't take it for an earlier version's word.
@@ -436,7 +437,7 @@ fn the_settings_module_writes_one_choice_at_a_time_and_tells_what_it_could_not_k
     assert_eq!(first.request, settings::Request::Write(vec![DARK]));
     model.apply(settings::Command::Set(forest()));
     assert_eq!(model.effects(), Some(first.clone()), "one write at a time");
-    model.answer(&first.request, Err(silence()));
+    model.answer(&first, Err(silence()));
     assert!(matches!(&model.events()[..], [settings::Event::NotKept(_)]));
     let second = model.effects().unwrap();
     assert_eq!(
@@ -444,10 +445,19 @@ fn the_settings_module_writes_one_choice_at_a_time_and_tells_what_it_could_not_k
         settings::Request::Write(vec![DARK, forest()])
     );
     assert_ne!(second.turn, first.turn, "a new write is another wait");
-    model.answer(&second.request, Ok(None));
+    let theirs = Settings::default().with(LIGHT);
+    model.answer(&first, Ok(Some(theirs)));
+    assert_eq!(
+        model.effects(),
+        Some(second.clone()),
+        "a late answer ends nothing"
+    );
+    assert_eq!(model.settings().scheme, Scheme::Dark, "and changes nothing");
+    assert_eq!(model.events(), []);
+    model.answer(&second, Ok(None));
     assert_eq!((model.effects(), model.trouble()), (None, None));
     assert!(!model.is_keeping());
-    model.answer(&second.request, Ok(None));
+    model.answer(&second, Ok(None));
     assert_eq!(model.events(), [], "an answer to no write changes nothing");
 }
 

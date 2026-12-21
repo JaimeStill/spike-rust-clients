@@ -1,6 +1,6 @@
 //! Where the focus is, which the UI reports and the state moves.
 
-use super::State;
+use super::{Ask, State};
 use crate::focus::{Focus, InDialog, InPane, InView};
 use crate::tree::TreeId;
 
@@ -11,9 +11,9 @@ impl State {
     }
 
     /// Says where the focus is. It counts for nothing while the state has asked for it elsewhere and the UI
-    /// hasn't [taken](Self::events) that yet. From something that is gone or covered, the state asks for it back.
+    /// hasn't acknowledged that with `Command::FocusTaken` yet. From something that is gone or covered, the state asks for it back.
     pub(super) fn see_focus(&mut self, focus: Focus) {
-        if !self.asks_focus {
+        if self.asks_focus == Ask::None {
             match focus {
                 Focus::Pane(InPane::Row(key)) => self.tree.go_to(key),
                 Focus::Dialog(InDialog::Row(key)) => {
@@ -23,6 +23,13 @@ impl State {
             }
             self.focus = focus;
             self.keep_focus();
+        }
+    }
+
+    /// The UI has moved the focus where the outbox asked. An ask raised since, not yet handed out, still holds.
+    pub(super) fn focus_taken(&mut self) {
+        if self.asks_focus == Ask::Handed {
+            self.asks_focus = Ask::None;
         }
     }
 
@@ -61,6 +68,6 @@ impl State {
 
     pub(super) fn ask_focus(&mut self, focus: Focus) {
         self.focus = focus;
-        self.asks_focus = true;
+        self.asks_focus = Ask::Raised;
     }
 }

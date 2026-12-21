@@ -31,7 +31,7 @@ use support::Frame;
 use support::chat::{chat_path, here, posts, quiet, say};
 use support::service::{create, id, lines, name, opened, pdf, service, shared, usual};
 use support::states::run;
-use support::{World, told_of};
+use support::{World, finished};
 
 #[test]
 fn an_app_reads_what_its_place_needs() {
@@ -47,7 +47,7 @@ fn an_app_reads_what_its_place_needs() {
     );
     assert_eq!(app.state().search_prompt(), "Search share");
     assert_eq!(app.run(Command::Reload), Ok(()));
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let sent = service.arrived();
     let placed = sent
         .iter()
@@ -56,7 +56,7 @@ fn an_app_reads_what_its_place_needs() {
 
     let search = format!("/contexts/{SHARE}/search?q=ghost");
     assert_eq!(app.run(Command::Open(Location::read(&search))), Ok(()));
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let View::Search(view) = app.state().view() else {
         panic!("{:?}", app.state().view());
     };
@@ -145,7 +145,7 @@ fn a_read_that_a_newer_one_replaces_is_cancelled() {
     assert!(hangs_up.try_recv().is_err());
     assert_eq!(app.run(search("fast")), Ok(()));
     assert_eq!(hangs_up.recv_timeout(SOON), Ok(()));
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let View::Search(view) = app.state().view() else {
         panic!("{:?}", app.state().view());
     };
@@ -193,7 +193,7 @@ fn a_change_is_sent_again_only_where_its_operation_says_that_is_safe() {
         let service = service(|request| (!request.line.starts_with("GET")).then_some(None));
         let mut app = opened(&service, "/");
         assert_eq!(app.run(Command::Change(change.clone())), Ok(()));
-        let reports = told_of(app.finish(SOON));
+        let reports = finished(&mut app, SOON).told;
         assert_eq!(lines(&service).len(), sends, "{change:?}");
         assert!(
             reports[0].to_string().starts_with("No answer came"),
@@ -214,7 +214,7 @@ fn a_refused_change_is_sent_once() {
     let mut app = opened(&service, "/");
     let rename = Change::RenameContext(id(TOUR), name("b"));
     assert_eq!(app.run(Command::Change(rename)), Ok(()));
-    assert_eq!(told_of(app.finish(SOON))[0], "busy");
+    assert_eq!(finished(&mut app, SOON).told[0], "busy");
     assert_eq!(lines(&service).len(), 1);
 }
 
@@ -239,7 +239,7 @@ fn a_delete_that_is_gone_was_done_only_when_an_earlier_send_got_no_answer() {
             descendants: 0,
         };
         assert_eq!(app.run(Command::Change(delete)), Ok(()));
-        assert_eq!(told_of(app.finish(SOON))[0], expected);
+        assert_eq!(finished(&mut app, SOON).told[0], expected);
         assert_eq!(lines(&service).len(), lost + 1);
     }
 }
@@ -268,12 +268,12 @@ fn delete_share(mut act: impl FnMut(&mut App, Focus)) -> Vec<String> {
     act(&mut app, Focus::Pane(InPane::Begin(Task::DeleteContext)));
     assert!(app.state().dialog().is_some());
     act(&mut app, Focus::Dialog(InDialog::Confirm));
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let confirm = app.state().control(&Focus::Dialog(InDialog::Confirm));
     let label = confirm.map(|control| control.label);
     assert_eq!(label.as_deref(), Some("Delete it and its 1 descendant"));
     act(&mut app, Focus::Dialog(InDialog::Confirm));
-    app.finish(SOON);
+    finished(&mut app, SOON);
     assert_eq!(app.state().location(), Location::HOME);
     lines(&service)
 }
@@ -284,7 +284,7 @@ fn a_key_and_a_click_send_the_same_requests() {
         assert_eq!(app.click(&focus), Some(Ok(())));
     });
     let pressed = delete_share(|app, focus| {
-        app.focus_moved();
+        app.take().focus;
         app.focus_is(focus);
         assert_eq!(app.press(&Press::from(Key::Enter)), Some(Ok(())));
     });
@@ -298,7 +298,7 @@ fn a_held_or_second_enter_creates_once() {
     let service = service(|_| None);
     let mut app = opened(&service, &format!("/contexts/{SHARE}"));
     assert_eq!(app.run(Command::Begin(Task::CreateContext)), Ok(()));
-    assert_eq!(app.focus_moved(), Some(Focus::Dialog(InDialog::Name)));
+    assert_eq!(app.take().focus, Some(Focus::Dialog(InDialog::Name)));
     assert_eq!(app.run(Command::Write(Field::Name, "tour".into())), Ok(()));
     let enter = Press::from(Key::Enter);
     let held = Press {
@@ -308,7 +308,7 @@ fn a_held_or_second_enter_creates_once() {
     assert_eq!(app.press(&enter), Some(Ok(())));
     assert_eq!(app.press(&held), None);
     assert_eq!(app.press(&enter), Some(Err(Refusal::Busy)));
-    assert_eq!(told_of(app.finish(SOON))[0], "Created tour.");
+    assert_eq!(finished(&mut app, SOON).told[0], "Created tour.");
     assert_eq!(lines(&service), ["POST /api/contexts"]);
     assert_eq!(app.state().location(), Location::Context(id(TOUR)));
 }
@@ -319,9 +319,9 @@ fn an_undo_sends_what_the_context_was_just_before() {
     let mut app = opened(&service, "/");
     let rename = Change::RenameContext(id(TOUR), name("b"));
     assert_eq!(app.run(Command::Change(rename)), Ok(()));
-    assert_eq!(told_of(app.finish(SOON))[0], "Renamed tour to b.");
+    assert_eq!(finished(&mut app, SOON).told[0], "Renamed tour to b.");
     assert_eq!(app.run(Command::Undo), Ok(()));
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let sent = service.arrived().into_iter();
     let sent = sent.filter(|request| request.line.starts_with("PUT"));
     let bodies: Vec<String> = sent.map(|request| request.body).collect();
@@ -382,10 +382,10 @@ fn an_undo_leaves_what_someone_else_has_changed_since() {
     let mut app = opened(&service, "/");
     let rename = Change::RenameContext(id(TOUR), name("mine"));
     assert_eq!(app.run(Command::Change(rename)), Ok(()));
-    app.finish(SOON);
+    finished(&mut app, SOON);
     assert_eq!(lines(&service).len(), 1);
     assert_eq!(app.run(Command::Undo), Ok(()));
-    assert_eq!(told_of(app.finish(SOON))[0], LEFT);
+    assert_eq!(finished(&mut app, SOON).told[0], LEFT);
     assert_eq!(lines(&service), [""; 0]);
     assert_eq!(app.run(Command::Undo), Err(Refusal::NothingToUndo));
 }
@@ -396,7 +396,7 @@ fn a_rename_is_not_sent_again_over_what_someone_else_has_changed_since() {
     let mut app = opened(&service, "/");
     let rename = Change::RenameContext(id(TOUR), name("mine"));
     assert_eq!(app.run(Command::Change(rename)), Ok(()));
-    assert_eq!(told_of(app.finish(SOON))[0], LEFT);
+    assert_eq!(finished(&mut app, SOON).told[0], LEFT);
     assert_eq!(lines(&service).len(), 1);
 }
 

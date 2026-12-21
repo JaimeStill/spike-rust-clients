@@ -170,11 +170,15 @@ impl Model {
         })
     }
 
-    /// Takes the answer to a write: all there is by now, or `None` when nothing is kept. It takes over what another
-    /// window chose since, but for whether its side pane shows; whatever was chosen here since the write began
-    /// holds. An answer to no write under way changes nothing.
-    pub fn answer(&mut self, request: &Request, written: Result<Option<Settings>, Error>) {
-        let Request::Write(_) = request;
+    /// Takes the answer to the write `wait` names: all there is by now, or `None` when nothing is kept. It takes
+    /// over what another window chose since, but for whether its side pane shows; whatever was chosen here since the
+    /// write began holds. An answer to any other write, such as one that came late, changes nothing.
+    pub fn answer(&mut self, wait: &Wait<Request>, written: Result<Option<Settings>, Error>) {
+        let Request::Write(_) = &wait.request;
+        let is_under_way = matches!(&self.unsaved.writing, Some((turn, _)) if *turn == wait.turn);
+        if !is_under_way {
+            return;
+        }
         let Some((_, choices)) = self.unsaved.writing.take() else {
             return;
         };

@@ -249,7 +249,7 @@ fn what_is_covered_offers_nothing_and_never_keeps_the_focus() {
                 }
             }
             let mut state = state.clone();
-            state.focus_moved();
+            state.take().focus;
             state.focus_is(focus.clone());
             assert_eq!(state.focus() == &focus, !is_covered, "{kind}: {focus:?}");
             assert!(
@@ -430,7 +430,7 @@ fn the_arrows_go_through_a_tree_as_a_tree_view_does() {
         assert_eq!(given, expected, "{from:?} {pressed:?}");
     }
     run(&mut state, [Command::GoToRow(TreeId::Side, key(TOUR))]);
-    assert_eq!(state.focus_moved(), Some(row(key(TOUR))));
+    assert_eq!(state.take().focus, Some(row(key(TOUR))));
     assert_eq!(
         state.selected(),
         context(PSYOPS),
@@ -718,7 +718,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                 }
                 3 => state.set_wide(dice.roll(2) == 0),
                 4 => {
-                    state.focus_moved();
+                    state.take().focus;
                     let controls = state.controls();
                     state.focus_is(controls[dice.roll(controls.len())].clone());
                 }

@@ -45,6 +45,9 @@ pub enum Command {
     SetWide(bool),
     /// The focus is here. The UI tells it each frame, before it hands on the keys.
     FocusIs(Focus),
+    /// The UI has moved the focus where an [`Event::FocusMoved`](crate::state::Event::FocusMoved) asked, which
+    /// acknowledges it.
+    FocusTaken,
     /// Go to the search field.
     EditSearch,
     /// Leave the search field, keeping its text.
@@ -156,6 +159,7 @@ impl Command {
             | Self::Settings(_)
             | Self::SetWide(_)
             | Self::FocusIs(_)
+            | Self::FocusTaken
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)
