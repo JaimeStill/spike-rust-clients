@@ -16,9 +16,35 @@ Each with its source, so that each claim in the report is evidence and not recol
 | **Velocity:** how fast, and did it get faster? | Wall time per milestone and per concept; time from brief to merge | [costs](costs.md), the journal's look-backs |
 | **Cost:** what did it spend? | Tokens per agent and per concept; agents run; machine time | [costs](costs.md), each look-back |
 | **Quality of the process:** how much was redone? | Rework rounds per concept, and what each found that the one before missed | The journal's look-backs |
+| **The layers of intelligence:** what each is for, what it speeds up, where it is weak, and what covers it | Each fault and intervention, attributed to the layer that made it and the layer that caught it | Below, [costs](costs.md), the reviews |
 | **The person's part:** what did Jaime do, and what only Jaime could? | Interventions, each sorted: direction (a goal, a principle), correction (the lead was wrong), or permission | [costs](costs.md)' interventions |
 | **Enjoyment:** what was it like to work this way? | Jaime's own words, dated, quoted with consent at the report | Below |
 | **What carries over:** what is general, and what was this effort's? | The process's changes, each with what prompted it and whether it helped | Below |
+
+## The layers of intelligence
+
+The factory has four layers, and the report says for each what it is responsible for, what it accelerates, where it is
+weak, and which layer covers that weakness. A first reading from the record, each with an example; the report tests it
+against every intervention and every review.
+
+| Layer | Responsible for | Accelerates | Weak at | Covered by |
+|---|---|---|---|---|
+| **The person** (Jaime) | Purpose, direction, and principles; taste; what is worth doing; permissions and boundaries | Ending a wrong path in a sentence: what the platform is for, that a click acts on what is under it, the palettes' spirit | Time and attention; reading every line; knowing the language (and needing to) | The lead, which turns a direction into work and records; the records, which keep what was said |
+| **The lead session** | Turning direction into concepts and briefs; deciding what agents propose; integrating; keeping the records; the process itself | Breadth: many agents, many crates, many decisions a day; finding the next whole concept | Its own memory, which compaction cuts; judging its own work; drifting from the purpose (it made the toolkit guess at intent, and rounds too small) | The person, for direction and correction; the reviewers, for its briefs' results; the records, for memory |
+| **Specialist agents** (builders, reviewers, verifiers, scouts) | One outcome each, in a fresh context: building, reviewing against the standard, checking by use, researching | Depth and parallel work: a crate, a review, a check in an hour; a fresh reading that isn't anchored on the lead's | Seeing beyond the brief; knowing when to stop; a builder judging its own work | Each other (a builder never approves its work); the lead, which scopes and redirects; the machine, which can't be argued with |
+| **The machine** (compiler, tests, lints, CI, captures) | What can be proven mechanically: types, behaviour under test, licenses, private names, every platform's build | Certainty at no attention: 632 tests, five platforms, every push | Only what it was told to check; tests that pass while the window can't do it | Reviewers, who plant faults so a test proves what it claims; the check by use, which found what no test could |
+
+How each covers another, from this effort:
+
+- The machine caught what agents missed: CI's Android build found that a pull request broke both phone samples.
+- An agent caught what the machine missed: the check by use found that no window kept a person's settings, while every
+  test passed.
+- A reviewer caught what a builder missed: six must-changes in the first concept, among them a notice that came back
+  after it was dismissed.
+- The person caught what the lead missed: the toolkit refusing a person's fast clicks, rounds too small to judge, the CSS
+  question being about runtime and not syntax.
+- The lead caught what the person couldn't spend time on: hue rules measured against GitHub, Catppuccin, and Tailwind;
+  every finding of every review, sorted into now and later.
 
 ## How the process changed
 
