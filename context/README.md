@@ -3,12 +3,22 @@
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20, with its
 [report](reports.md).
 
-**Next action:** M3's sixth concept, the tree and the page's layout, in `mikoshi-screens`: the root's list scrolling
-at 390, nothing moving under the pointer, the path and current marks, rows with their level, expanded state, and place
-and size among their siblings (nested groups, so a reader hears the size), a dialog hiding the page beneath it, the
-window named, one error shown once (not in the banner, the tree, and the view at once). From [milestones](milestones.md)'
-M3 list. Then **settings at parity** with the web client ([0007](decisions/0007-parity-first.md)): one value between
-arrows, the web client's keys, the Type setting, mono by default.
+**Next action:** a review of the whole foundation before more is built on it (Jaime, 2026-12-21), read-only, by two
+agents on separate halves of the layers, each given the code and the principles, not the lead's conclusions. Three axes:
+how each layer would be designed from the ground up knowing what is known now; the code's own layout (crate boundaries,
+one shape for every closed system's surface, module naming, a template a new crate is born from, error-proneness at the
+joints, shared test support); and alignment with every page of `~/architecture/architecture/principles`, read in full,
+agent separation and context architecture first (agent tasks into `.agent/mise-tasks` under `MISE_ENV=agent`, one home
+per detail, plain established terms over coined ones). The lead writes one design document with the gaps ranked by cost
+of delay and the corrections in order; Jaime decides before any code moves. Then settings at parity and the web's chrome
+at parity (glyph buttons from a `native-icons` crate, the twin of the web's Octicons, drawn as vector paths converted at
+build time), each brief naming the web component it matches.
+
+**The sixth concept is merged:** the page as a person meets it. The context tree is a WAI-ARIA tree view, rows in nested
+groups so a reader hears place and size (level and open state wait on AccessKit's AT-SPI adapter, issue 824); 5,000 rows
+open in 154 ms with a tool listening; the view scrolls at 390 and choosing a context moves nothing; the window and main
+region are named; a dialog or drawer is modal, nothing beneath reachable; the accent is each palette's cyan, stated by
+the client as the web's app layer does; `scripts/plant.sh` injects a fault in a copy and says whether a test saw it.
 
 **Parity first** ([0007](decisions/0007-parity-first.md)): the first layout and its elements match the web client's,
 with the accessibility idioms underneath; interface.md's proposals wait for M5's variants.

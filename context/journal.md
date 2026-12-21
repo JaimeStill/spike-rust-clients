@@ -4,6 +4,21 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **The sixth concept: the page as a person meets it.** About 4.5 hours from brief to merge, the longest yet; the
+  builder about 830k tokens over four rounds, the reviewer about 260k over two, the verifier about 180k. The brief held
+  three points and was right-sized, but its third point (a dialog drawn alone at 390) diverged from the web client and
+  was reversed under 0007. Rework: round one found the tree retold whole on nearly every frame (3,000 rows took 37 s to
+  open with a tool listening), a contract rule that had lost its bite, and a fault-planting script that could leave a
+  fault behind; all mended, 5,000 rows now open in 154 ms. Round two accepted, after killing the script mid-run. The
+  hands-on test found the accent magenta where the web's is cyan, inherited by every later use of the accent. AccessKit's
+  AT-SPI adapter maps neither level nor open state, and reads a group's size from its parent row; decided: no patch, for
+  M5. The one change worth making: a test about what is told counts the nodes sent, not the final tree.
+- **Jaime, mid-morning:** a review of the whole foundation before building more, across design, the code's layout, and
+  every principle in `~/architecture/architecture/principles`; STANDARDS.md had cited one page of nineteen. Agent
+  separation and context architecture were the two named: agent tasks out of a person's view, one home for each detail,
+  and plain established terms where the records had coined their own. Icons: the web client's Octicons drawn natively,
+  not Nerd Fonts. A progress brief for a colleague, "Agent R&D: Two Days In", rewritten three times toward the first
+  article's plain style.
 - **Jaime, on seeing the settings captures:** get the initial layout and elements to parity with the web client;
   the palette shown as the current option between arrows, cycled by arrows and keys; and the web client's default mono
   type is missing. Decided as [0007](decisions/0007-parity-first.md). Found on looking: `default.toml` names the
