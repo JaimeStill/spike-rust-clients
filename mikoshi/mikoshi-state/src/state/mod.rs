@@ -92,7 +92,7 @@ impl Default for Start {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     /// What became of a change.
-    Reported(Report),
+    Reported(Box<Report>),
     /// What a person is to be told, such as that a session waits for a decision, or an upload ended.
     Told(String),
     /// The shell is to ask the person for this with the system's own dialog. Its answer comes back as a command
@@ -529,7 +529,7 @@ impl State {
         }
         let again = self.unpin(wait);
         if let Some(report) = self.take(&wait.request, answer) {
-            self.outbox.push(Event::Reported(report));
+            self.outbox.push(Event::Reported(Box::new(report)));
         }
         if let Some(topic) = again {
             self.touch(&[topic]);

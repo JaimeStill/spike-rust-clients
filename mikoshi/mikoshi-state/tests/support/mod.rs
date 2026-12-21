@@ -52,20 +52,20 @@ pub trait Frame {
 
     /// Where the UI is to move the focus, if anywhere.
     fn focus_moved(&mut self) -> Option<Focus> {
-        let moved = self.outbox().into_iter().filter_map(|event| match event {
+        let mut moved = self.outbox().into_iter().filter_map(|event| match event {
             Event::FocusMoved(focus) => Some(focus),
             _ => None,
         });
-        moved.last()
+        moved.next_back()
     }
 
     /// What the shell is to ask for with the system's own dialog, if anything.
     fn pick_wanted(&mut self) -> Option<Pick> {
-        let wanted = self.outbox().into_iter().filter_map(|event| match event {
+        let mut wanted = self.outbox().into_iter().filter_map(|event| match event {
             Event::PickWanted(pick) => Some(pick),
             _ => None,
         });
-        wanted.last()
+        wanted.next_back()
     }
 
     /// The UI says where the focus is.
