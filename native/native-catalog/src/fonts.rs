@@ -341,8 +341,10 @@ fn read_face(path: &Path) -> Result<Vec<u8>, String> {
 
 /// A file or folder's own name, for a note.
 fn shown(path: &Path) -> String {
-    path.file_name()
-        .map_or_else(|| "a font folder".to_owned(), |it| it.to_string_lossy().into_owned())
+    path.file_name().map_or_else(
+        || "a font folder".to_owned(),
+        |it| it.to_string_lossy().into_owned(),
+    )
 }
 
 fn is_font_file(path: &Path) -> bool {

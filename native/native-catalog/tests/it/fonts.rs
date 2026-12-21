@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use native_catalog::{Desktop, Fonts, MAX_FACE_BYTES, MAX_FACES, MAX_FOLDER_BYTES, MAX_FOLDER_FILES, MAX_LOOKED_AT};
+use native_catalog::{
+    Desktop, Fonts, MAX_FACE_BYTES, MAX_FACES, MAX_FOLDER_BYTES, MAX_FOLDER_FILES, MAX_LOOKED_AT,
+};
 
 fn stack(names: &[&str]) -> Vec<String> {
     names.iter().map(|it| (*it).to_owned()).collect()
@@ -215,7 +217,8 @@ fn a_folder_s_walk_stops_at_its_limit_of_entries_and_says_so() {
 }
 
 #[test]
-fn a_folder_s_fonts_are_read_to_at_most_its_limit_of_bytes_and_each_note_names_a_file_and_not_its_path() {
+fn a_folder_s_fonts_are_read_to_at_most_its_limit_of_bytes_and_each_note_names_a_file_and_not_its_path()
+ {
     let folder = folder("heavy");
     let each = MAX_FACE_BYTES - 1;
     let fit = MAX_FOLDER_BYTES / each;
@@ -223,14 +226,18 @@ fn a_folder_s_fonts_are_read_to_at_most_its_limit_of_bytes_and_each_note_names_a
         let file = fs::File::create(folder.join(format!("{number:02}.ttf")))
             .unwrap_or_else(|it| panic!("{it}"));
         // Sparse: it takes no room on the disk.
-        file.set_len(each as u64).unwrap_or_else(|it| panic!("{it}"));
+        file.set_len(each as u64)
+            .unwrap_or_else(|it| panic!("{it}"));
     }
     // And one too large to be read at all, so that a note of each kind is looked at for a path.
     let large = fs::File::create(folder.join("large.ttf")).unwrap_or_else(|it| panic!("{it}"));
-    large.set_len(MAX_FACE_BYTES as u64 + 1).unwrap_or_else(|it| panic!("{it}"));
+    large
+        .set_len(MAX_FACE_BYTES as u64 + 1)
+        .unwrap_or_else(|it| panic!("{it}"));
     let shown = folder.display().to_string();
     let notes = notes_of(folder);
-    let last = format!("{fit:02}.ttf: passed over, since the folder's fonts would come to more than");
+    let last =
+        format!("{fit:02}.ttf: passed over, since the folder's fonts would come to more than");
     assert!(notes.iter().any(|it| it.contains(&last)), "{notes:?}");
     assert!(notes.iter().any(|it| it.contains("large.ttf")), "{notes:?}");
     assert!(notes.iter().all(|it| !it.contains(&shown)), "{notes:?}");

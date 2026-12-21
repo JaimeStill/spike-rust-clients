@@ -52,6 +52,6 @@ pub use themes::{Event, Themes, Wanted};
 
 pub use desktop::{MONOSPACE_VARIABLE, PORTAL_TIME, desktop, family};
 pub use fonts::{
-    Desktop, Face, Fallback, Feed, Fonts, MAX_FACE_BYTES, MAX_FACES, MAX_FOLDER_BYTES, MAX_FOLDER_FILES,
-    MAX_LOOKED_AT,
+    Desktop, Face, Fallback, Feed, Fonts, MAX_FACE_BYTES, MAX_FACES, MAX_FOLDER_BYTES,
+    MAX_FOLDER_FILES, MAX_LOOKED_AT,
 };
