@@ -99,14 +99,15 @@ from this table (`READ` and `APART` in the script) and tests every pair in it.
 | `muted` | `--fg-2` | second text, placeholders, list markers, struck text, a button's hint | bg, raised, control, hover, every tint | 4.5 |
 | `faint` | `--fg-3` | disabled text only | bg, raised, control | 3.0 (ours: WCAG exempts it) |
 
-**Hue scales.** Eight hues (red, orange, yellow, green, cyan, blue, purple, magenta), each five steps:
+**Hue scales.** Eight hues (red, orange, yellow, green, cyan, blue, purple, magenta), each six steps:
 
 | step | use | read against | needs |
 |---|---|---|--:|
 | `H.tint` | a faint fill behind text: selection, search marks, tags, a tinted row | seen apart from bg and raised | 0.04 OKLab (0.07 from bg first) |
 | `H.stroke` | the hue's lines and small marks: a border, status dots, icons, a progress bar | bg, raised | 3.0 |
 | `H.solid` | a large fill that carries text: a filled button, a badge | – (its `on` is read on it) | – |
-| `H.ink` | the hue as text: links, errors, labels | bg, raised, control, hover, its own tint | 4.5 |
+| `H.ink` | the hue as running text: links, errors, anything read at body size | bg, raised, control, hover, its own tint | 4.5 |
+| `H.ink.large` | the hue as large or bold text: headings, labels (Jaime's middle way) | bg, raised, its own tint (never a control) | 3.0 |
 | `H.on` | ink on `H.solid`: `bg`, or `ink` when that already reads on the stated solid | H.solid | 4.5 |
 
 A solid that sits near `bg` (a light yellow under dark ink) is drawn with its `stroke` around it, so its shape holds
@@ -194,7 +195,7 @@ works out only what a set leaves unstated (`bg.hover`, each tint, ink, stroke, a
 the set it extends), fitting each to the table in §2, and then runs the check. A failing pair is a warning that names
 the set, the two tokens, and the ratio; the set is still used. Making a missing hue and turning near hues apart are
 **authoring**: ours, done once by the script to write the shipped files, which then state the results, each marked
-`# ours: made`, `turned`, or `contrast` beside the source's swatch name.
+`# ours: made`, `mended`, or `contrast` beside the source's swatch name.
 
 **One loader, three sources.** The shipped sets are TOML files compiled in (`include_str!`), read by the same parser
 as any other. The catalog lists, in order of precedence: the person's data folder (`<data dir>/mikoshi/themes/*.toml`),
@@ -217,60 +218,90 @@ of 0.002, holding hue and chroma; chroma is reduced by bisection only where the 
 
 1. `bg.hover`: `bg.control` moved away from `bg` until it stands 0.035 from `bg.control`, `bg`, and `bg.raised`.
 2. `ink`: moved away from the surfaces until it holds 4.5 on bg, raised, control, and hover.
-3. Each `H.solid`: its `on` is `bg`, and the solid moves away from `bg` until `bg` reads on it at 4.5, unless `ink`
-   already reads on the stated solid.
+3. Each `H.solid`: its label `H.on` is `bg` or `ink`, whichever lets the solid hold 4.5 under it while its lightness
+   stays in the theme's range, moving least (lead's decision). If neither can, `bg`, and the check names the solid.
 4. Each `H.tint`, **before any ink is fitted to it**: `bg` mixed toward the solid in OKLab until it stands 0.07 from
    `bg` and 0.04 from `bg.raised`, so a selection shows on a panel too.
 5. `ink` again and `muted`: moved until they hold 4.5 on every surface and every tint. `faint` and `outline` to theirs.
 6. Each `H.ink`: the solid, moved until it holds 4.5 on every surface and its own tint. `H.stroke`: the softest color
-   between `H.ink` and `bg` that still holds 3.0 on bg and raised. `H.on`: `ink` if it reads on the solid and `bg`
-   doesn't, else `bg`.
+   between `H.ink` and `bg` that still holds 3.0 on bg and raised, and goes no further toward `bg` than the edge of
+   the theme's lightness range. `H.on` for a stated solid: `bg` if it holds 4.5 on it, else `ink`.
+7. Each `H.ink.large`: `H.ink` where that is inside the theme's lightness range (every dark scheme, GitHub light).
+   Elsewhere, the hue as the set gives it, before its solid was fitted to `on`, moved only until it holds 3.0 on bg,
+   raised, and its tint. A shipped file states it, since that start isn't in the file.
 
-**Authoring** (ours, `author()`): the source's colors seed `resolve()` instead of being stated, so a failing source
-value is mended rather than warned about; then:
+**The theme's range** is a stated value, `range = { lightness = [l0, l1], chroma = [c0, c1] }`: the lightness and
+chroma of the source's own distinct hues, reaching 0.03 and 0.015 past them. A set that doesn't state one gets it
+measured from its solids. This is the one change to `resolve()` that Jaime's rule needs: the range as an input, and
+the stroke's search bounded by it. Step 7 is the second.
 
-- **A missing hue** is two hue names on exactly the same color (equal hex, no tolerance). The color stays with the
-  name whose place on the hue circle is nearer; the other is made from it, at its own place, with the same chroma and
-  its lightness offset by how much lighter or darker that hue sits than its partner in the reference palettes, at least
-  0.06. Places and offsets are measured in GitHub and Catppuccin, both schemes, whose eight hues all differ: red 18.6°,
-  orange 47.0°, yellow 77.3°, green 144.2°, cyan 197.1°, blue 259.4°, purple 298.7°, magenta 343.1°; lightness against
-  the palette's mean hue: red −0.041, orange +0.010, yellow +0.055, green +0.004, cyan +0.017, blue −0.051, purple
-  −0.030, magenta +0.034.
-- **The lead's default, after seeing the cost below (2026-12-20, question A10):** a hue the source states is never
-  turned. At 0.07, turning moved 34 hues, by up to 21°, and Catppuccin dark's red and Everforest dark's red read as
-  pink: a palette loses what makes it itself, and Jaime asked for hues that are missing or identical to be mended, not
-  for well-made ones to move. So turning applies to hues we make; a source's own pairs nearer than 0.07 are reported
-  in the check as warnings, and its solids may still move in lightness for contrast. The rule as built below stays in
-  the script for Jaime to compare.
-- **Hues kept apart, as the script builds it:** every pair of hues at least **0.07** OKLab apart on
-  `solid`, `ink`, and `stroke`, in both schemes. While the nearest pair is nearer, both are turned 3° apart and gain 2%
-  chroma (chroma lost to the turn's gamut clip would otherwise pull them together again), and the scheme is resolved
-  anew.
+**Authoring** (ours, `author()`), by **Jaime's rule (2026-12-20):** each hue reads as its name, and every tone holds
+to the standard of its theme. The source's colors seed `resolve()` instead of being stated, so a failing source value
+is mended rather than warned about. Well-made hues are never turned.
 
-**Checking.** `check()` is generated from §2's tables: every listed pair, every hue, every tint, plus the hue
-distances. The script also runs known vectors before anything else: white on black 21.0, `#767676` on white 4.54,
-pure red on white 4.00, pure blue on black 2.44, OKLab of sRGB red (0.628, 0.225, 0.126), and 8-bit round trips. A
-planted fault, red's and green's luminance weights swapped, fails them; the greys alone didn't see it.
+- **Name bands.** Each name's *heart* is the range of OKLCH angles that well-made palettes give it: GitHub and
+  Catppuccin, both schemes, and Tailwind CSS 3's 500 steps (MIT). Its *band* reaches from its heart halfway to each
+  neighbor's, so the eight bands cover the circle and a hue reads as the name whose band holds it.
 
-**The four, authored** (`.agent/tmp-palettes.md` holds the full tables when the script is run with its output there):
+  | name | heart (°) | band (°) |
+  |---|---|---|
+  | red | 2.8–27.0 | 356.1–34.7 |
+  | orange | 42.4–52.6 | 34.7–60.2 |
+  | yellow | 67.8–86.5 | 60.2–113.5 |
+  | green | 140.4–149.6 | 113.5–166.2 |
+  | cyan | 182.7–215.2 | 166.2–236.4 |
+  | blue | 257.5–262.1 | 236.4–278.5 |
+  | purple | 295.0–304.8 | 278.5–313.5 |
+  | magenta | 322.1–349.5 | 313.5–356.1 |
 
-| scheme | source as stated fails | ours | closest hues, source → shipped |
-|---|--:|---|---|
-| Zen light | 16 | yellow, purple made; orange, cyan, blue, magenta turned; outline, muted, faint | 0.000 → 0.071 |
-| Zen dark | 24 | yellow, purple made; six turned; outline, muted, faint | 0.000 → 0.072 |
-| Everforest light | 40 | purple made; orange, yellow, green turned; four solids darkened; outline, ink, muted, faint | 0.000 → 0.075 |
-| Everforest dark | 34 | purple made; seven turned; outline, muted, faint | 0.000 → 0.070 |
-| GitHub light | 11 | outline, muted | 0.078 → 0.078 |
-| GitHub dark | 15 | red, orange, yellow turned; outline, muted, faint | 0.082 → 0.072 |
-| Catppuccin light | 28 | red, orange, yellow turned; four solids darkened; outline, ink, muted, faint | 0.097 → 0.076 |
-| Catppuccin dark | 16 | all eight turned; outline, muted, faint | 0.070 → 0.070 |
+- **Mended only outside its band:** a source hue outside its name's band moves 5° inside the band's nearer edge,
+  keeping its lightness and chroma within the theme's range. A hue that shares one exact color with another (equal
+  hex) and loses it to the name whose band holds it is **made**: at its name's place (the mean angle of its
+  references: red 18.6°, orange 47.0°, yellow 77.3°, green 144.2°, cyan 197.1°, blue 259.4°, purple 298.7°, magenta
+  343.1°), the same chroma, and its lightness offset as the references offset the two hues, at least 0.06, then held
+  in the theme's range. What moves: Zen's yellow and purple (made), Everforest's purple (made), and Everforest's cyan
+  (152–164°, mended to 171°) and blue (236.3° light, 185.5° dark, mended to 241°). Nothing else.
+- **Character:** every made or mended hue starts inside the theme's range, and `check()` holds every `solid`, `ink`,
+  and `stroke` to it, and every tint's chroma to its top.
 
-Every check passes on the 8-bit shipped values in all eight, and resolving them again changes none. **What 0.07
-costs:** 34 hues turned, the largest by 21° (Everforest dark magenta), and Catppuccin dark's red by 15° toward pink.
-Strokes all sit at 3.0 on bg, so they share lightness and differ only in hue and chroma: they are the nearest step in
-five schemes. At 0.06 on the same three steps, 24 hues turn, at most 12°; 0.07 on solid and ink alone still turns 29,
-at most 21°. Zen light's made yellow, which the review found reading as a second brown at 0.063, is now an ochre
-apart from the orange.
+**Checking.** `check()` is generated from §2's tables: every listed pair, every hue, every tint. It adds two checks
+from Jaime's rule: each tone's angle in its name's band, and each tone's lightness and chroma in the theme's range.
+The 0.07 OKLab distance between hues is a warning only (`backstop()`), never mended. Known vectors run first: white on
+black 21.0, `#767676` on white 4.54, pure red on white 4.00, pure blue on black 2.44, OKLab of sRGB red (0.628, 0.225,
+0.126), and 8-bit round trips; red's and green's luminance weights swapped fails them. A yellow turned to 50° fails
+the band check on solid, ink, and stroke; `#0050ff` in Catppuccin dark fails its range.
+
+**The four, authored** (full tables: run the script with its output to `.agent/tmp-palettes.md`). In all eight, the
+8-bit shipped values hold every contrast and distance in §2's tables, and resolving them again changes none.
+
+| scheme | ours | out of character, where contrast wins |
+|---|---|---|
+| Zen light | yellow, purple made; outline, muted, faint | green, cyan, blue ink at 0.443–0.449, the floor 0.450 (marginal) |
+| Zen dark | yellow, purple made; outline, muted, faint | none |
+| Everforest light | purple made; cyan, blue mended; every solid darkened; outline, ink, muted, faint | every solid (0.53–0.57) and ink (0.49–0.52) against the theme's 0.60–0.78; yellow, green, cyan, blue large ink at 0.58–0.60 (near); cyan ink and stroke chroma 0.095 against 0.097 |
+| Everforest dark | purple made; cyan, blue mended; outline, muted, faint | none |
+| GitHub light | outline, muted | none |
+| GitHub dark | outline, muted, faint | cyan stroke chroma 0.100 against 0.101 (marginal) |
+| Catppuccin light | six solids darkened; outline, ink, muted, faint | every ink: 0.39–0.43 against the theme's 0.52–0.76; cyan ink and stroke chroma 0.067 against 0.083 |
+| Catppuccin dark | outline, muted, faint | none |
+
+**The middle way (Jaime, A13), and what the check calls a failure (lead):** running hue text (`H.ink`) darkened out
+of a light theme's range is Jaime's rule, so `check()` lists it as *out of character by rule*, a note per scheme, not a
+failure (21 notes: Zen light 3, Everforest light 9, Catppuccin light 9). Failures are only
+what no rule accounts for: **15**, all in three schemes.
+
+- **Everforest light's eight solids** (lightness 0.53–0.57 against the theme's 0.60–0.78). Neither label can hold 4.5
+  in the range: under `bg` (#fdf6e3) a solid must be at most about 0.55, and under its ink (#56646c, lightness 0.49)
+  at least about 0.90. The theme's own ink is too light to label a mid-tone fill. Jaime's to decide: a darker label
+  than the theme has, solids outside the theme, or no filled hue controls in this theme.
+- **Large hue text just short of the range**, Everforest light's yellow, green, cyan, and blue (0.582–0.599 against
+  0.604): 4.
+- **Cyan strokes' chroma** a hair under the range: Everforest light 0.095 (0.097), GitHub dark 0.100 (0.101),
+  Catppuccin light 0.067 (0.083): 3.
+
+The backstop still warns where made or close hues sit near each other: Zen dark's orange and yellow ink at 0.045 (a
+tan and a khaki), Zen's cyan and blue at 0.042–0.06, and Everforest dark's red and orange ink at 0.046, the source's
+own.
 
 The sheet `.agent/shots/tokens/palettes.png` shows each scheme's source beside its steps, each with the least contrast
 where it is read, and the neutrals before and after; one crop per palette at full size is beside it
@@ -315,5 +346,5 @@ web-foundation 0.6.0's, and the name map from web tokens to ours that the web ne
 different hues stand only 0.004 to 0.013 apart, so a tag isn't told by its tint alone.
 
 Questions for Jaime, each with a default taken: drop the CSS trial (default: drop it, TOML); hues kept apart
-(A10: 0.07, turning only hues we make); whether light palettes may darken their bright hues for
-`solid` (default: yes, the bright source stays in `stroke` and `tint`).
+(settled by Jaime's rule: name bands, with 0.07 as a warning); in Everforest light and Catppuccin light, where hue text
+can't hold both 4.5 and the theme's range (default: contrast wins, and the check lists it, §4).

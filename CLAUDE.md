@@ -40,6 +40,9 @@ or could change what is done next.
 
 - **One outcome for each brief,** with at most five items and what ends it. List what is left out. A new task gets a new
   agent, unless what the old one remembers is worth more than its long history costs.
+- **Each iteration realizes a whole concept** (Jaime, 2026-12-20, the iterative development process, after Kaizen). Small
+  and verifiable, but not so small that there is too little to judge: enough to verify a concept fully realized, and to
+  see what it changes for the rest of the work and for the project as a whole.
 - **What decides goes first.** Measure or try the riskiest thing before polishing anything around it.
 - **An agent reports within about an hour,** finished or not, so that the lead can redirect it.
 - **Mend now only** what blocks the milestone, loses or leaks a person's work, or would be copied into later code. The

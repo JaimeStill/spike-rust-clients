@@ -4,18 +4,33 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 
 | # | Question | Default | Asked |
 |---|----------|---------|-------|
-| A2 | Will any client need Arabic, Hebrew, or other right-to-left text? egui can't lay it out | No | 2026-12-19 |
-| A3 | Is there an Android phone to try a test app on, for typing, scrolling, and selecting? | No: the emulator only, and the record says so | 2026-12-19 |
-| A4 | Where is the gateway key kept between runs? | The system's own store for secrets, one entry for each gateway address: the Secret Service on Linux, Keychain on macOS and iOS, Credential Manager on Windows, and a key of the Android Keystore that encrypts a file there. Where there is none, such as a Linux session without a Secret Service, the person types it at each start, and no file holds it. Nothing stores a key yet | 2026-12-20 |
-| A6 | On a narrow screen, one header row (the title as a glyph, actions in a menu, search a button that opens a field), so a view gets about 80% of the height and not 55%? ([interface](interface.md), 23) | Yes, and the web's two rows are a variant for M5 | 2026-12-20 |
-| A7 | Should search show how strong each match is, or drop weak ones? The service may not send a score, which would make it a capstone change ([interface](interface.md), 24) | Say "first 20" when the list is capped; show strength only if the service sends it, and propose the score to the capstone with what we measure | 2026-12-20 |
-| A8 | Do sessions get names, from their first message or written by the model? ([interface](interface.md), 25) | The first message, cut to a line; a name written by the model costs a model turn, so it waits until Jaime says real model turns are free on the local stack | 2026-12-20 |
-| A9 | Do a context's actions move into a labelled menu, in place of five glyphs? ([interface](interface.md), 26) | Yes, with each action's key shown beside it; the glyph row is a variant for M5 | 2026-12-20 |
-| A10 | How far apart must a palette's hues be, and may a source's own hues be turned to get there? At 0.07 OKLab, turning moves 34 hues by up to 21°, and two reds read as pink ([tokens](tokens.md), §4) | 0.07 for hues we make, offset in lightness too; a source's own hues are never turned, and pairs nearer than 0.07 are warned of | 2026-12-20 |
-| A12 | May a light palette darken its bright hues for the solid step, so text on it reads? | Yes: the bright source color stays in the stroke and tint steps | 2026-12-20 |
+
+| A13 | Everforest light's filled buttons can't be both readable and in character: its text color is a mid grey, so no label holds 4.5 on a solid inside the theme's range. Darker labels than the theme has, solids deeper than the theme, or no filled colored buttons in that theme? ([tokens](tokens.md), §4) | Solids deeper than the theme, as body text already is by the middle way; a variant for M5 | 2026-12-20 |
 
 ## Answered
 
+Answered by Jaime on 2026-12-20, each moving the work as it says:
+
+- **Real AI answers and uploads on the local stack are free,** through the AI workstations (`~/architecture/ai-hosting`),
+  as long as the queue doesn't overflow to Azure. The gateway falls back to Azure AI Foundry for the agent, vision, and
+  audio rows while a row is out. So the client's tests send one request at a time, never in a loop or a benchmark, and
+  a run stops when a reply shows it came through the overflow route.
+- **A2, right-to-left text:** not needed. If it ever is, it's toolkit work: shaping and laying out such text in the
+  backend, beneath our components.
+- **A3:** no Android phone. The emulator only, and the record says what it can't show.
+- **A4, the gateway key:** at development time, the fnox convention of `~/architecture`'s development secrets: this
+  repository's own `fnox.toml`, encrypted to named recipients, handed by mise only to the tasks that need it. Where the
+  running app keeps a person's key is the system's secret store, as before, since a person's machine has no fnox.
+- **A6 to A9 and A12:** the defaults stand. A narrow screen has one header row; search says "first 20" when capped and
+  shows strength only if the service sends a score; sessions are named from their first message; a context's actions
+  are a labelled menu with their keys; a light palette may darken its bright hues, inside its theme's character.
+- **A10 is replaced by Jaime's rule for palettes:** each hue reads as its name, and every tone holds to the theme's
+  character. See [tokens](tokens.md) §4.
+- **Light palettes whose hues can't be read as text in character** (Everforest and Catppuccin light): the middle way.
+  A hue's text at 3:1 inside the theme's range where it is large or bold (headings, labels), and at 4.5 where people
+  read running text and links, darkened as far as that needs. Jaime: "the palettes are already looking dramatically
+  better."
+- **B, an Apple developer account:** not now. The simulator is enough until M4.
 - **A11, the form of token files** (2026-12-20): what matters is the schema of the token system, not the file's syntax,
   so TOML is fine. What Jaime meant by CSS: the web client should set its CSS tokens at runtime from the same kind of
   set, as the native client does, with no rebuild. So the schema is the contract, a set is applied at runtime on both
