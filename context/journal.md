@@ -4,6 +4,21 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **Step 4, first half: the state's shape.** Settings is a closed module (`mikoshi-state/src/settings/`: private
+  fields, its own commands, requests and events, `check`, `apply`, `effects`, `answer` checked against its own turn,
+  and an outbox); the other six features keep their shared `impl State` for now, since each reaches into the others'
+  fields. Events leave by one outbox, `events()`, in place of four drains; the seven mutators are commands. Streams hold
+  a one-shot write until it is acknowledged (`an_end_taken_holds_its_stream_until_it_is_acknowledged_in_every_order`,
+  4,096 orders). Review round one found a focus request guarded in three layers and the settings module taking any
+  answer as its own; the first led to Jaime's one-owner rule and the decision that the toolkit owns focus, next. Faults
+  injected for each new test; the demo side pane's focus acknowledgement goes unseen by its 71 tests (the window
+  retires in step 4's second half). About 3.5 hours; builder about 310k tokens over two rounds, reviewer about 140k
+  over two. The one change worth making: tell a second-round reviewer which first-round items were fixed in code and
+  which were deferred.
+- **Jaime, on the review of step 4's first half** (a request to move focus guarded in the state, the screen and the
+  demo): every operation has one mechanism that is its source of truth, owns all the state it needs, and brokers it to
+  its consumers; more than one layer concerned with an operation shows its owner is missing. Added to C14. Focus is held
+  today in the state, the toolkit and the screens; the builder proposes its one owner before building.
 - **Step 3 of the foundation corrections: drawing.** `Style` carries a font family (a CSS generic or a stack) and a
   numeric weight in place of `code` and `strong`; `Backend` fills and strokes vector paths (egui through lyon, the
   frozen `native-own` by scanlines), held by contract tests on both. A new layer-2 crate, `native-catalog`, holds the

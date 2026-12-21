@@ -9,10 +9,9 @@ pub mod reader;
 
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
-use mikoshi_state::focus::Focus;
 use mikoshi_state::request::{Answer, Request};
-use mikoshi_state::settings::Offered;
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::settings;
+use mikoshi_state::state::{Event, Start, State};
 use native_catalog::Themes;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Watched};
@@ -31,38 +30,34 @@ impl Feed for Bare {
     }
 
     fn run(&mut self, command: Command) -> Result<(), Refusal> {
-        if self.is_chatty {
-            // A command that tells something as it runs.
-            self.state.tell_of_look(None);
-            self.state.tell_of_look(Some("second".to_owned()));
+        let is_the_windows = matches!(
+            command,
+            Command::FocusIs(_) | Command::SetWide(_) | Command::Settings(_)
+        );
+        if self.is_chatty && !is_the_windows {
+            // A person's command that tells something as it runs.
+            for told in [None, Some("second".to_owned())] {
+                let look = Command::Settings(settings::Command::TellOfLook(told));
+                self.state.run(look)?;
+            }
         }
         self.state.run(command)
     }
 
-    fn offer_sets(&mut self, offered: Offered) {
-        self.state.offer_sets(offered);
+    fn settle(&mut self) {
+        self.state.settle_with(self.answer);
     }
 
-    fn tell_of_look(&mut self, told: Option<String>) {
-        self.state.tell_of_look(told);
+    fn events(&mut self) -> Vec<Event> {
+        self.state.events()
     }
+}
 
-    fn set_wide(&mut self, is_wide: bool) {
-        self.state.set_wide(is_wide);
-    }
-
-    fn focus_is(&mut self, at: Focus) {
-        self.state.focus_is(at);
-    }
-
-    fn take_focus(&mut self) -> Option<Focus> {
-        self.state.take_focus()
-    }
-
-    fn settle(&mut self) -> Vec<String> {
-        let reports = self.state.settle_with(self.answer);
-        let reports = reports.into_iter().map(|it| it.to_string());
-        reports.chain(self.state.take_news()).collect()
+impl Bare {
+    /// Tells the state what is wrong with the look, as the catalog does.
+    pub fn tell_of_look(&mut self, told: Option<String>) {
+        let look = Command::Settings(settings::Command::TellOfLook(told));
+        assert_eq!(self.state.run(look), Ok(()));
     }
 }
 

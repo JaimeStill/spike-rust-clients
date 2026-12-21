@@ -263,7 +263,7 @@ impl State {
             Heard::Saved => {
                 let save = self.saves.remove(index);
                 let name = save.to.file_name().unwrap_or_default().to_string_lossy();
-                self.news.push(format!("Saved {name}."));
+                self.tell(format!("Saved {name}."));
             }
             Heard::Failed(error) => self.save_failed(index, &error),
             Heard::Lost => {
@@ -281,7 +281,7 @@ impl State {
             context: save.context,
             item: save.item.id,
         };
-        self.news.push(text.clone());
+        self.tell(text.clone());
         self.notices
             .set(NoticeKey::Save(save.item.id), Notice { text, to });
     }

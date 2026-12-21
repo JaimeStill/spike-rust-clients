@@ -15,13 +15,14 @@ use mikoshi_state::focus::{Focus, InDialog, InHeader, InPane, InView};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request, Trouble, Wait};
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::TreeId;
 use mikoshi_state::view::View;
 use support::{
     ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, ZULU, conditions,
     context, gone, item, make, name, refusal, silence, terms,
 };
+use support::{Frame, told_of};
 
 fn at(number: u32) -> Location {
     Location::Context(context(number))
@@ -269,7 +270,7 @@ fn a_context_is_made_from_its_dialog_and_opens() {
     let world = World::new();
     let mut state = world.open(&at(SHARE).to_string());
     assert_eq!(state.run(Command::Begin(Task::CreateContext)), Ok(()));
-    assert_eq!(state.take_focus(), Some(Focus::Dialog(InDialog::Name)));
+    assert_eq!(state.take().focus, Some(Focus::Dialog(InDialog::Name)));
     let confirm = Focus::Dialog(InDialog::Confirm);
     let offer = |state: &State| state.place(&confirm).role.click().cloned().unwrap();
     assert!(matches!(offer(&state), Err(Refusal::Unfinished(_))));
@@ -280,7 +281,8 @@ fn a_context_is_made_from_its_dialog_and_opens() {
     assert_eq!(offer(&state), Err(Refusal::Busy));
     let held = Command::Write(Field::Name, "beta".into());
     assert_eq!(state.run(held), Err(Refusal::Busy));
-    assert_eq!(world.settle(&mut state), ["Created alpha."]);
+    world.settle(&mut state);
+    assert_eq!(state.told(), ["Created alpha."]);
     assert_eq!(state.dialog(), None);
     assert_eq!(state.search_prompt(), "Search share/alpha");
     world.run(&mut state, Command::Back);
@@ -291,14 +293,16 @@ fn a_context_is_made_from_its_dialog_and_opens() {
 fn the_same_commands_need_no_dialog() {
     let world = World::new();
     let mut state = world.open("/");
-    assert_eq!(world.run(&mut state, create(TOUR, "new")), ["Created new."]);
+    world.run(&mut state, create(TOUR, "new"));
+    assert_eq!(state.told(), ["Created new."]);
     assert_eq!(state.search_prompt(), "Search tour/new");
     let to = Move {
         parent: context(ZULU),
         name: None,
     };
     let moving = Command::Change(Change::MoveContext(context(PSYOPS), to));
-    assert_eq!(world.run(&mut state, moving), ["Moved psyops."]);
+    world.run(&mut state, moving);
+    assert_eq!(state.told(), ["Moved psyops."]);
     let below = world.path(context(TAPES)).unwrap();
     let names: Vec<&str> = below.names().map(|name| name.as_str()).collect();
     assert_eq!(names, ["zulu", "psyops", "tapes"]);
@@ -329,7 +333,8 @@ fn a_refusal_shows_in_its_dialog_which_stays_open_with_what_was_filled_in() {
     let rename = state.dialog().unwrap().command(state.zone()).unwrap();
     assert_eq!(state.run(rename.clone()), Ok(()));
     let taken = refusal(409, "the name is taken");
-    let reports = state.settle_with(|request| Some(request.failed(taken.clone())));
+    state.settle_with(|request| Some(request.failed(taken.clone())));
+    let reports = state.told();
     assert_eq!(reports[0].to_string(), "the name is taken");
     assert_eq!(state.trouble().as_deref(), Some("the name is taken"));
     assert_eq!(state.dialog().unwrap().text(Field::Name), Some("tour"));
@@ -349,7 +354,7 @@ fn a_delete_asks_with_the_count_and_is_sent_again_with_it() {
     let world = World::new();
     let mut state = world.open(&at(SHARE).to_string());
     assert_eq!(state.run(Command::Begin(Task::DeleteContext)), Ok(()));
-    assert_eq!(state.take_focus(), Some(Focus::Dialog(InDialog::Top)));
+    assert_eq!(state.take().focus, Some(Focus::Dialog(InDialog::Top)));
     let confirm = |state: &State| {
         let control = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
         (
@@ -365,7 +370,7 @@ fn a_delete_asks_with_the_count_and_is_sent_again_with_it() {
     state.focus_is(Focus::Dialog(InDialog::Confirm));
     world.run(&mut state, first);
     let top = Some(Focus::Dialog(InDialog::Top));
-    assert_eq!(state.take_focus(), top, "a second Enter confirms nothing");
+    assert_eq!(state.take().focus, top, "a second Enter confirms nothing");
     let (label, second) = confirm(&state);
     assert_eq!(label, "Delete it and its 2 descendants");
     assert_eq!(
@@ -381,9 +386,11 @@ fn a_delete_asks_with_the_count_and_is_sent_again_with_it() {
     );
     world.contexts.borrow_mut().push(late);
     world.run(&mut state, second);
+    assert_eq!(state.told(), ["the context has 3 descendants"]);
     assert_eq!(confirm(&state).0, "Delete it and its 3 descendants");
     let (_, third) = confirm(&state);
-    assert_eq!(world.run(&mut state, third), ["Deleted the context."]);
+    world.run(&mut state, third);
+    assert_eq!(state.told(), ["Deleted the context."]);
     assert_eq!((state.location(), state.dialog()), (Location::HOME, None));
     assert_eq!(state.focus(), &Focus::View(InView::Top));
 }
@@ -420,7 +427,8 @@ fn an_item_is_deleted_and_its_place_taken_by_its_context() {
     };
     assert_eq!((name.as_str(), *placements), ("item 3", 1));
     let delete = state.dialog().unwrap().command(state.zone()).unwrap();
-    assert_eq!(world.run(&mut state, delete), ["Deleted the item."]);
+    world.run(&mut state, delete);
+    assert_eq!(state.told(), ["Deleted the item."]);
     assert_eq!(state.location(), at(PSYOPS));
     assert_eq!(state.run(Command::Forward), Err(Refusal::NowhereToGo));
 }
@@ -440,16 +448,18 @@ fn only_an_ingest_that_ended_unfinished_is_retried() {
     let control = failed.control(&Focus::View(InView::Retry)).unwrap();
     assert_eq!(control.role.click(), Some(&Ok(retry(FAILED))));
     failed.focus_is(Focus::View(InView::Retry));
-    assert_eq!(
-        world.run(&mut failed, retry(FAILED)),
-        ["The ingest is pending."]
-    );
+    world.run(&mut failed, retry(FAILED));
+    let events = failed.events();
+    assert_eq!(told_of(events.clone()), ["The ingest is pending."]);
     let View::Item(view) = failed.view() else {
         panic!("{:?}", failed.view());
     };
     let ingest = &view.detail().shown().unwrap().item.ingest;
     assert_eq!(ingest, &IngestState::Pending);
-    assert_eq!(failed.take_focus(), Some(Focus::View(InView::Top)));
+    assert_eq!(
+        events.last(),
+        Some(&Event::FocusMoved(Focus::View(InView::Top)))
+    );
 }
 
 #[test]
@@ -508,8 +518,9 @@ fn a_closed_dialog_still_learns_of_its_change_and_moves_nobody() {
     let mut state = world.open(&at(SHARE).to_string());
     send(&mut state);
     let opener = Focus::Pane(InPane::Begin(Task::CreateContext));
-    assert_eq!(state.take_focus(), Some(opener));
+    assert_eq!(state.take().focus, Some(opener));
     state.settle_with(|request| Some(request.failed(gone())));
+    assert_eq!(state.told(), ["gone"]);
     let Command::Change(change) = create(SHARE, "alpha") else {
         unreachable!();
     };
@@ -517,7 +528,8 @@ fn a_closed_dialog_still_learns_of_its_change_and_moves_nobody() {
     let notice = state.notices().get(&key).unwrap();
     assert_eq!((notice.text.as_str(), &notice.to), ("gone", &at(SHARE)));
     send(&mut state);
-    assert_eq!(world.settle(&mut state), ["Created alpha."]);
+    world.settle(&mut state);
+    assert_eq!(state.told(), ["Created alpha."]);
     assert_eq!(state.location(), at(SHARE));
     assert!(state.notices().is_empty(), "what worked clears its notice");
 }
@@ -545,10 +557,8 @@ fn a_delete_with_no_dialog_opens_one_that_asks() {
     let mut state = world.open("/");
     let deep = delete(SHARE, 0);
     let error = Error::Unconfirmed { descendants: 2 };
-    assert_eq!(
-        world.run(&mut state, Command::Change(deep.clone())),
-        [error.to_string()]
-    );
+    world.run(&mut state, Command::Change(deep.clone()));
+    assert_eq!(state.told(), [error.to_string()]);
     let Some(Dialog::DeleteContext {
         context: asked,
         descendants,
@@ -572,12 +582,12 @@ fn the_side_pane_is_beside_the_view_or_a_drawer_over_it() {
     assert!(state.shows_contexts() && !state.has_drawer());
     state.focus_is(Focus::Pane(InPane::Begin(Task::CreateContext)));
     assert_eq!(state.run(Command::ToggleContexts), Ok(()));
-    assert_eq!(state.take_focus(), Some(Focus::View(InView::Top)));
+    assert_eq!(state.take().focus, Some(Focus::View(InView::Top)));
     state.set_wide(false);
     assert!(!state.shows_contexts());
     assert_eq!(state.run(Command::ToggleContexts), Ok(()));
     let row = Focus::Pane(InPane::Row(mikoshi_state::tree::RowKey::Context(ROOT)));
-    assert_eq!(state.take_focus(), Some(row));
+    assert_eq!(state.take().focus, Some(row));
     world.run(&mut state, Command::Open(at(TOUR)));
     assert!(!state.shows_contexts(), "going somewhere closes the drawer");
     state.set_wide(true);
@@ -638,8 +648,8 @@ fn the_focus_the_state_asked_for_outlasts_an_old_report() {
     state.focus_is(was.clone());
     let asked = Focus::Header(InHeader::Search);
     assert_eq!(state.focus(), &asked);
-    assert_eq!(state.take_focus(), Some(asked));
-    assert_eq!(state.take_focus(), None);
+    assert_eq!(state.take().focus, Some(asked));
+    assert_eq!(state.take().focus, None);
     state.focus_is(was.clone());
     assert_eq!(state.focus(), &was);
 }
@@ -651,7 +661,8 @@ fn an_answer_for_another_change_is_not_this_ones() {
     assert_eq!(state.run(create(TOUR, "a")), Ok(()));
     let mut other = state.waits_for().remove(0);
     other.request = Request::Change(delete(TOUR, 0), None);
-    assert_eq!(state.answer(&other, other.request.failed(gone())), None);
+    state.answer(&other, other.request.failed(gone()));
+    assert_eq!(state.told(), [""; 0]);
     assert!(state.sending().is_some());
 }
 
@@ -747,12 +758,14 @@ fn a_change_whose_work_died_may_have_been_done_and_can_still_be_taken_back() {
     let mut state = world.open("/");
     let rename = Change::RenameContext(context(TOUR), name("new"));
     world.run(&mut state, Command::Change(rename));
+    assert_eq!(state.told(), ["Renamed tour to new."]);
     assert_eq!(state.run(Command::Undo), Ok(()));
     let died = |request: &Request| match request {
         Request::Change(..) => Some(request.died()),
         _ => world.answer(request),
     };
-    let reports = state.settle_with(died);
+    state.settle_with(died);
+    let reports = state.told();
     let told = "The work for it ended early, so it may have been done.";
     assert_eq!(reports[0].to_string(), told);
     let notices: Vec<&str> = state.notices().iter().map(|(_, it)| &*it.text).collect();

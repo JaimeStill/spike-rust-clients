@@ -13,8 +13,8 @@ use mikoshi_state::command::{Command as Asked, Field, Refusal, Task};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Listen, Source};
-use mikoshi_state::settings::{Offered, Settings};
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::settings::Settings;
+use mikoshi_state::state::{Event as Happened, Start, State};
 use native_catalog::Source as Whose;
 use native_catalog::Themes;
 #[cfg(test)]
@@ -85,31 +85,13 @@ impl Feed for Fixture {
         self.state.run(command)
     }
 
-    fn offer_sets(&mut self, offered: Offered) {
-        self.state.offer_sets(offered);
-    }
-
-    fn tell_of_look(&mut self, told: Option<String>) {
-        self.state.tell_of_look(told);
-    }
-
-    fn set_wide(&mut self, is_wide: bool) {
-        self.state.set_wide(is_wide);
-    }
-
-    fn focus_is(&mut self, at: Focus) {
-        self.state.focus_is(at);
-    }
-
-    fn take_focus(&mut self) -> Option<Focus> {
-        self.state.take_focus()
-    }
-
-    fn settle(&mut self) -> Vec<String> {
+    fn settle(&mut self) {
         let service = &self.service;
-        let reports = self.state.settle_with(|request| service.answer(request));
-        let reports = reports.into_iter().map(|it| it.to_string());
-        reports.chain(self.state.take_news()).collect()
+        self.state.settle_with(|request| service.answer(request));
+    }
+
+    fn events(&mut self) -> Vec<Happened> {
+        self.state.events()
     }
 }
 

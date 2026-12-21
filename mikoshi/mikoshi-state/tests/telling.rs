@@ -15,11 +15,13 @@ use mikoshi_state::command::{
     Change, Choice, Command, Field, FilterEdit, Kind, NoticeKey, Pick, Refusal, RuleEdit, Task,
 };
 use mikoshi_state::disk::{Left, Noted};
+use mikoshi_state::focus::{Focus, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request};
-use mikoshi_state::settings::{SetName, Setting};
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::settings::{self, Offered, SetName, Setting};
+use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
+use support::Frame;
 use support::chat::{calls, here, parse, quiet, say, the_events};
 use support::{FAILED, TOUR, VIEWS, World, context, detail, item, name, refusal, silence};
 
@@ -69,9 +71,22 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::ShowHelp, false),
         (Command::ShowSettings, false),
         (
-            Command::Set(Setting::Palette(SetName::new("github"))),
+            Command::Settings(settings::Command::Set(Setting::Palette(SetName::new(
+                "github",
+            )))),
             false,
         ),
+        (
+            Command::Settings(settings::Command::Offer(Offered::default())),
+            false,
+        ),
+        (
+            Command::Settings(settings::Command::TellOfLook(None)),
+            false,
+        ),
+        (Command::SetWide(true), false),
+        (Command::FocusTaken, false),
+        (Command::FocusIs(Focus::View(InView::Top)), false),
         (Command::EditSearch, false),
         (Command::LeaveSearch, false),
         (Command::Expand(TreeId::Side, share), false),
@@ -146,7 +161,10 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::Dismiss(_)
             | Command::ShowHelp
             | Command::ShowSettings
-            | Command::Set(_)
+            | Command::Settings(_)
+            | Command::SetWide(_)
+            | Command::FocusIs(_)
+            | Command::FocusTaken
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Expand(..)
@@ -222,8 +240,12 @@ fn a_client_that_may_write_offers_the_same_writes() {
 #[test]
 fn a_client_that_only_reads_starts_no_upload_it_was_left_and_says_what_waits() {
     let world = World::new();
-    let mut state = read_only(&world, left_an_upload());
-    let news = state.take_news();
+    let (mut state, news) = world.open_telling(Start {
+        location: Location::HOME,
+        is_read_only: true,
+        left: left_an_upload(),
+        ..Start::default()
+    });
     assert_eq!(
         news,
         ["a.pdf waits to be uploaded by a client that may change this service."]
@@ -248,12 +270,12 @@ fn a_client_that_only_reads_starts_no_upload_it_was_left_and_says_what_waits() {
 #[test]
 fn a_client_that_may_write_goes_on_with_an_upload_it_was_left() {
     let world = World::new();
-    let mut state = world.open_as(Start {
+    let (_, told) = world.open_telling(Start {
         location: Location::HOME,
         left: left_an_upload(),
         ..Start::default()
     });
-    assert_eq!(state.take_news(), ["Going on with a.pdf."]);
+    assert_eq!(told, ["Going on with a.pdf."]);
 }
 
 /// A state that listens, with everything read.
@@ -361,7 +383,7 @@ fn after_a_dismissal_the_focus_goes_to_the_next_notice_else_the_one_before_else_
     assert_eq!(state.run(Command::ToggleNotices), Ok(()));
     let follow = |key: &NoticeKey| Focus::Notices(InNotices::Follow(key.clone()));
     assert_eq!(
-        state.take_focus(),
+        state.take().focus,
         Some(follow(&keys[0])),
         "the list opens on its first"
     );
@@ -369,7 +391,7 @@ fn after_a_dismissal_the_focus_goes_to_the_next_notice_else_the_one_before_else_
     let dismiss = |state: &mut State, key: &NoticeKey| {
         state.focus_is(Focus::Notices(InNotices::Dismiss(key.clone())));
         assert_eq!(state.run(Command::Dismiss(key.clone())), Ok(()));
-        state.take_focus()
+        state.take().focus
     };
     // The middle one: the next.
     assert_eq!(dismiss(&mut state, &keys[1]), Some(follow(&keys[2])));
@@ -381,4 +403,99 @@ fn after_a_dismissal_the_focus_goes_to_the_next_notice_else_the_one_before_else_
     assert!(state.shows_notices());
     assert_eq!(state.run(Command::Close), Ok(()));
     assert_eq!(state.focus(), &before);
+}
+
+#[test]
+fn what_the_window_and_the_catalog_tell_reaches_through_any_dialog_and_writes_nothing() {
+    let world = World::new();
+    let mut state = world.open("/");
+    world.run(&mut state, Command::ShowHelp);
+    assert!(state.dialog().is_some());
+    let told = [
+        Command::SetWide(false),
+        Command::FocusIs(Focus::View(InView::Top)),
+        Command::FocusTaken,
+        Command::Settings(settings::Command::Offer(Offered::default())),
+        Command::Settings(settings::Command::TellOfLook(Some(
+            "a.toml: not TOML".into(),
+        ))),
+    ];
+    for command in told {
+        assert!(!command.writes(), "{command:?}");
+        assert_eq!(state.run(command.clone()), Ok(()), "{command:?}");
+    }
+    assert!(
+        state.dialog().is_some(),
+        "nothing it told closed the dialog"
+    );
+    assert!(state.has_drawer(), "the window is narrow now");
+    let set = Command::Settings(settings::Command::Set(Setting::Shortcuts(false)));
+    assert_eq!(
+        state.run(set),
+        Err(Refusal::Covered),
+        "a person's choice is covered"
+    );
+}
+
+#[test]
+fn every_event_leaves_by_the_outbox_once_in_order_with_the_focus_last() {
+    let world = World::new();
+    let mut state = world.open("/");
+    assert_eq!(state.events(), [], "the opening's were taken");
+    let look = Command::Settings(settings::Command::TellOfLook(Some(
+        "a.toml: not TOML".into(),
+    )));
+    assert_eq!(state.run(look), Ok(()));
+    world.run(&mut state, Command::Begin(Task::Upload));
+    let target = state.marked(TreeId::Target).unwrap();
+    assert_eq!(state.run(Command::Pick(Pick::Files(target))), Ok(()));
+    let events = state.events();
+    let [
+        Event::Told(told),
+        Event::PickWanted(Pick::Files(picked)),
+        Event::FocusMoved(_),
+    ] = &events[..]
+    else {
+        panic!("{events:?}");
+    };
+    assert_eq!((told.as_str(), *picked), ("a.toml: not TOML", target));
+    assert_eq!(state.events(), [], "each is handed out once");
+}
+
+#[test]
+fn the_focus_the_ui_tells_counts_for_nothing_until_it_acknowledges_the_state_s_ask() {
+    let world = World::new();
+    let mut state = world.open("/");
+    assert_eq!(state.run(Command::EditSearch), Ok(()));
+    let asked = Focus::Header(InHeader::Search);
+    let elsewhere = Focus::View(InView::Top);
+    assert_eq!(state.run(Command::FocusIs(elsewhere.clone())), Ok(()));
+    assert_eq!(state.focus(), &asked);
+    assert_eq!(state.events(), [Event::FocusMoved(asked.clone())]);
+    assert_eq!(state.events(), [], "it is handed out once");
+    // Handed out, and not yet acknowledged: the UI may still tell where it was.
+    assert_eq!(state.run(Command::FocusIs(elsewhere.clone())), Ok(()));
+    assert_eq!(state.focus(), &asked);
+    assert_eq!(state.run(Command::FocusTaken), Ok(()));
+    assert_eq!(state.run(Command::FocusIs(elsewhere.clone())), Ok(()));
+    assert_eq!(state.focus(), &elsewhere);
+}
+
+#[test]
+fn an_ask_raised_after_one_was_handed_out_outlives_the_first_one_s_acknowledgement() {
+    let world = World::new();
+    let mut state = world.open("/");
+    assert_eq!(state.run(Command::EditSearch), Ok(()));
+    let [Event::FocusMoved(_)] = &state.events()[..] else {
+        panic!("no ask");
+    };
+    assert_eq!(state.run(Command::LeaveSearch), Ok(()));
+    assert_eq!(state.run(Command::FocusTaken), Ok(()));
+    let top = Focus::View(InView::Top);
+    assert_eq!(
+        state.run(Command::FocusIs(Focus::Header(InHeader::Search))),
+        Ok(())
+    );
+    assert_eq!(state.focus(), &top, "the second ask still holds");
+    assert_eq!(state.events(), [Event::FocusMoved(top)]);
 }

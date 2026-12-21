@@ -26,7 +26,7 @@
 //! It follows the web's idiom for status messages (ARIA live regions, WCAG 2.2's 4.1.3) and its banners, and
 //! the web client's own choice of no toasts (interface proposal 5):
 //!
-//! - **What happened** is an Event of the state's, which [`Feed::settle`] hands on: a change done, an upload
+//! - **What happened** is an Event of the state's, which [`Feed::events`] hands on: a change done, an upload
 //!   ended. It is told to an accessibility tool by a polite status that nothing draws, each in a node of its own,
 //!   and what is told before a page holds it is joined onto it, so two in one frame are both heard. What of it
 //!   lasts is a notice, counted on the bell and listed under it, where each is followed or dismissed.
@@ -43,15 +43,13 @@
 //!
 //! Known, for later (review of m3-telling):
 //!
-//! - L5: [`Feed::settle`] is composed three times (here, the demo, a test's feed): reports, then the state's news.
-//!   A feed that forgets the news loses every Event silently; the state could hand both out in one call.
 //! - L7: the last thing told stays in the tree, so a tool that attaches later is told it again as it comes.
 //! - A notice's controls are named by its place in the list (`Id::Notice`), so after a dismissal the next takes
 //!   the node of the one before; it holds because each name is read against the state anew (L9).
 //!
 //! # What it lets through of the crates beneath (N6)
 //!
-//! - `mikoshi-state`'s `State`, `App`, `Command`, `Refusal`, `Focus`, `Offer`, and `Offered`, in [`Feed`] and in
+//! - `mikoshi-state`'s `State`, `Event`, `App`, `Command`, `Refusal`, `Focus`, and `Offer`, in [`Feed`] and in
 //!   the screen's ids: the screen is the state's, so a replacement of the state changes the screen with it.
 //! - `native-catalog`'s `Themes`, which [`Screen::new`] takes, and with the `testing` feature `Theme` and
 //!   `Transcript`: a replacement of the components changes what an app hands the screen.
@@ -67,35 +65,20 @@ pub mod tree;
 pub use screen::Screen;
 
 use mikoshi_state::command::{Command, Refusal};
-use mikoshi_state::focus::Focus;
-use mikoshi_state::settings::Offered;
-use mikoshi_state::state::State;
+use mikoshi_state::state::{Event, State};
 
 /// What a screen is filled from: the state, and whatever answers what it asks for. The desktop app's is the
 /// state's `App` on a service; the demonstration's, made-up answers given at once. The screen is the same over
 /// either, which is why this is a trait (C5): the two are real.
-///
-/// Known: seven of its methods forward one to one to `App`'s; only who answers a request differs, and that seam is
-/// the service's, in the state. Decide when items or search first add a method here (review of m3-screens, 6).
 pub trait Feed {
     /// Everything the screen shows.
     fn state(&self) -> &State;
-    /// Runs a person's command, or says why it can't be done.
+    /// Runs a command: a person's, or what the window and the catalog tell. Or says why it can't be done.
     fn run(&mut self, command: Command) -> Result<(), Refusal>;
-    /// Offers the sets the catalog has now.
-    fn offer_sets(&mut self, offered: Offered);
-    /// Tells of what is wrong with the look, or that nothing is now.
-    fn tell_of_look(&mut self, told: Option<String>);
-    /// Says whether the window is wide enough for the contexts beside the view.
-    fn set_wide(&mut self, is_wide: bool);
-    /// Says where the focus is now.
-    fn focus_is(&mut self, at: Focus);
-    /// Where the state wants the focus to go, once.
-    fn take_focus(&mut self) -> Option<Focus>;
-    /// Takes in what has been answered, and returns what happened that a person is to hear of: the state's Events,
-    /// such as a change done or an upload ended, oldest first. Each frame asks, over every feed, so that the screen
-    /// runs one way.
-    fn settle(&mut self) -> Vec<String>;
+    /// Takes in what has been answered.
+    fn settle(&mut self);
+    /// What happened since this was last asked, oldest first, each once: the state's outbox.
+    fn events(&mut self) -> Vec<Event>;
 }
 
 impl Feed for mikoshi_state::app::App {
@@ -107,28 +90,11 @@ impl Feed for mikoshi_state::app::App {
         Self::run(self, command)
     }
 
-    fn offer_sets(&mut self, offered: Offered) {
-        Self::offer_sets(self, offered);
+    fn settle(&mut self) {
+        Self::settle(self);
     }
 
-    fn tell_of_look(&mut self, told: Option<String>) {
-        Self::tell_of_look(self, told);
-    }
-
-    fn set_wide(&mut self, is_wide: bool) {
-        Self::set_wide(self, is_wide);
-    }
-
-    fn focus_is(&mut self, at: Focus) {
-        Self::focus_is(self, at);
-    }
-
-    fn take_focus(&mut self) -> Option<Focus> {
-        Self::take_focus(self)
-    }
-
-    fn settle(&mut self) -> Vec<String> {
-        let reports = Self::settle(self).into_iter().map(|it| it.to_string());
-        reports.chain(self.take_news()).collect()
+    fn events(&mut self) -> Vec<Event> {
+        Self::events(self)
     }
 }

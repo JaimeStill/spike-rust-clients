@@ -15,8 +15,9 @@ use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::router::{Key, Modifiers, Press, route};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Request, Source, Trouble, Wait};
-use mikoshi_state::state::State;
+use mikoshi_state::state::{Start, State};
 use mikoshi_state::view::View;
+use support::Frame;
 use support::chat::{
     agent, calls, chat_path, committed, ended, happened, hear, here, message, parse, paused, plain,
     posts, quiet, said, say, text, the_events, took, waiting, waits,
@@ -76,7 +77,8 @@ fn an_answer_streams_beside_a_rename_and_another_session() {
         &mut state,
         [Command::Open(Location::read(&chat_path(plain())))],
     );
-    assert_eq!(world.settle(&mut state), ["Renamed tour to theirs."]);
+    world.settle(&mut state);
+    assert_eq!(state.told(), ["Renamed tour to theirs."]);
     run(&mut state, [say(here(plain()), "also")]);
     let second = posts(&state).remove(1);
     hear(&mut state, &second, [Heard::Started, took(62, "also")]);
@@ -324,14 +326,14 @@ fn an_answer_that_breaks_off_is_told_where_the_person_is() {
         };
         hear(&mut state, &post, [end]);
         let expected = "The answer stopped before it ended, in \u{201c}Who was there?\u{201d}.";
-        assert_eq!(state.take_news(), [expected]);
+        assert_eq!(state.told(), [expected]);
         let notice = state.notices().get(&NoticeKey::Broke(quiet())).unwrap();
         assert_eq!(notice.text, expected);
         assert_eq!(notice.to.to_string(), chat_path(quiet()));
         let to = notice.to.clone();
         world.run(&mut state, Command::Open(to));
         assert!(state.notices().is_empty());
-        assert_eq!(state.take_news(), [""; 0]);
+        assert_eq!(state.told(), [""; 0]);
     }
 }
 
@@ -608,16 +610,20 @@ fn calls_that_another_client_decided_stop_asking_and_take_their_choices_along() 
 #[test]
 fn a_session_that_waits_for_decisions_is_told_of_once() {
     let world = World::new();
-    let mut state = world.open(&chat_path(waiting()));
+    let start = Start {
+        location: Location::read(&chat_path(waiting())),
+        ..Start::default()
+    };
+    let (mut state, told) = world.open_telling(start);
     let said = "2 calls wait for decisions: start_subagent (main agent), list (Survey), in \
                 \u{201c}Hello?\u{201d}";
-    assert_eq!(state.take_news(), [said]);
+    assert_eq!(told, [said]);
     let key = NoticeKey::Waits(waiting());
     assert_eq!(state.notices().get(&key).unwrap().text, said);
     let path = state.notices().get(&key).unwrap().to.to_string();
     assert_eq!(path, chat_path(waiting()));
     world.run(&mut state, Command::Reload);
-    assert_eq!(state.take_news(), [""; 0]);
+    assert_eq!(state.told(), [""; 0]);
     world.run(&mut state, Command::Dismiss(key.clone()));
     world.run(&mut state, Command::Reload);
     assert!(state.notices().is_empty(), "it was taken away");
@@ -712,7 +718,8 @@ fn an_answer_is_saved_once_the_service_says_so() {
         panic!("{save:?}");
     };
     assert_eq!((name.as_deref(), *seq), (Some("ghosts.md"), 2));
-    assert_eq!(world.run(&mut state, save), ["Saved item 2."]);
+    world.run(&mut state, save);
+    assert_eq!(state.told(), ["Saved item 2."]);
     assert!(state.dialog().is_none());
     assert!(state.shown_chat().unwrap().saved_as(2).is_some());
     let opener = Focus::View(InView::SaveAnswer(2));
@@ -720,7 +727,8 @@ fn an_answer_is_saved_once_the_service_says_so() {
 
     let keep = Focus::View(InView::Keep);
     let toggle = state.place(&keep).role.click().cloned().unwrap().unwrap();
-    assert_eq!(world.run(&mut state, toggle), ["Saved the session."]);
+    world.run(&mut state, toggle);
+    assert_eq!(state.told(), ["Saved the session."]);
     let thread = state.shown_chat().unwrap().thread().shown().unwrap();
     assert!(thread.session().is_saved);
 }

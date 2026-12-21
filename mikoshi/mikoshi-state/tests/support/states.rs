@@ -7,7 +7,7 @@ use mikoshi_domain::filter::Op;
 use mikoshi_state::command::{Change, Choice, Command, Field, FilterEdit, Kind, RuleEdit, Task};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Trouble};
-use mikoshi_state::settings::Setting;
+use mikoshi_state::settings::{self, Setting};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::TreeId;
 use native_sdk::content::Kind as Shown;
@@ -135,7 +135,10 @@ fn files(world: &World) -> Vec<(&'static str, State)> {
     uploads(&mut busy);
     let mut closed = busy.clone();
     run(&mut closed, [Command::Close, Command::ToggleNotices]);
-    let mut quiet_keys = begin("/", Command::Set(Setting::Shortcuts(false)));
+    let mut quiet_keys = begin(
+        "/",
+        Command::Settings(settings::Command::Set(Setting::Shortcuts(false))),
+    );
     run(&mut quiet_keys, [Command::ShowSettings]);
     vec![
         ("upload", begin(&at(PSYOPS), upload.clone())),

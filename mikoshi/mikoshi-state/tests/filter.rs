@@ -12,6 +12,7 @@ use mikoshi_state::focus::{Focus, InDialog, InFilter};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Pace, Request, Wait};
 use mikoshi_state::state::{Start, State};
+use support::Frame;
 use support::{SHARE, World, conditions, context, terms};
 
 fn edit(state: &mut State, edit: FilterEdit) {
@@ -35,7 +36,7 @@ fn filters_are_edited_from_the_search_and_applied_as_a_new_place() {
     let before = state.location();
     begin(&mut state, Task::FilterSearch);
     let first = Focus::Dialog(InDialog::Filter(InFilter::Field(0)));
-    assert_eq!(state.take_focus(), Some(first));
+    assert_eq!(state.take().focus, Some(first));
     edit(&mut state, FilterEdit::Add);
     edit(&mut state, FilterEdit::Field(1, "duration".into()));
     edit(&mut state, FilterEdit::Op(1, Op::Ge));
@@ -68,10 +69,10 @@ fn what_is_unfinished_is_marked_and_cannot_be_applied() {
     let mut state = world.open(&format!("/contexts/{}/search", context(SHARE)));
     begin(&mut state, Task::FilterSearch);
     let add = Focus::Dialog(InDialog::Filter(InFilter::Add));
-    assert_eq!(state.take_focus(), Some(add));
+    assert_eq!(state.take().focus, Some(add));
     for _ in 0..3 {
         edit(&mut state, FilterEdit::Add);
-        assert!(state.take_focus().is_some());
+        assert!(state.take().focus.is_some());
     }
     edit(&mut state, FilterEdit::Field(1, "kind".into()));
     edit(&mut state, FilterEdit::Field(2, "created_at".into()));
@@ -202,8 +203,8 @@ fn the_conditions_the_service_refused_are_marked_until_they_change() {
     assert_eq!(state.run(create), Ok(()));
     let held = Command::Write(Field::Condition(1), "x".into());
     assert_eq!(state.run(held), Err(Refusal::Busy));
-    let reports = state.settle_with(refuse);
-    assert_eq!(reports.len(), 1);
+    state.settle_with(refuse);
+    assert_eq!(state.told().len(), 1);
     assert_eq!(marks(&state), [false, true]);
     assert_eq!(state.trouble().as_deref(), Some("no such kind"));
     edit(&mut state, FilterEdit::Remove(0));
@@ -228,5 +229,6 @@ fn the_conditions_the_service_refused_are_marked_until_they_change() {
         pace: Pace::Now,
     };
     let answer = late.request.failed(support::silence());
-    assert_eq!(state.answer(&late, answer), None);
+    state.answer(&late, answer);
+    assert_eq!(state.told(), [""; 0]);
 }

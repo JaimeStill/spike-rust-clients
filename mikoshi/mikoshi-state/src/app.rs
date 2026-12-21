@@ -6,24 +6,23 @@ use std::time::{Duration, Instant};
 
 use native_sdk::runtime::{Runtime, Task, pause};
 
-use crate::command::{Command, Pick, Refusal};
+use crate::command::{Command, Refusal};
 use crate::disk::Disk;
 use crate::focus::Focus;
 use crate::kit::bell::Bell;
 use crate::kit::jobs::{Ended, Jobs};
 use crate::kit::router::{Press, route};
-use crate::kit::streams::{Piece, Streams};
-use crate::request::{Answer, Heard, Listen, Pace, Report, Wait};
+use crate::kit::streams::{Piece, Streams, Taken};
+use crate::request::{Answer, Heard, Listen, Pace, Wait};
 use crate::service::{Options, Service};
-use crate::state::{Start, State};
+use crate::state::{Event, Start, State};
 
 /// How much of one stream waits for a UI that is slow to take it.
 const ROOM: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 
-/// Gives `state` what `streams` have for it, `at_once` pieces at the most, and says whether that was all. The
-/// streams are to be [kept](Streams::keep) to what the state listens to after that and not before. One that
-/// ended while the state still listens has lost the rest, which the state hears here. Were it kept without that,
-/// it would start again, and send its message twice.
+/// Gives `state` what `streams` have for it, `at_once` pieces at the most, and says whether that was all. One that
+/// ended while the state still listens has lost the rest, which the state hears here. Its stream is held until the
+/// state has heard that, so no order of this and [`Streams::keep`] starts it again and sends its message twice.
 pub fn hear(
     state: &mut State,
     streams: &mut Streams<Listen, Heard>,
@@ -38,9 +37,13 @@ pub fn hear(
             return true;
         };
         match piece {
-            Piece::Item(heard) => state.hear(&listen, heard),
+            Taken::Item(heard) => state.hear(&listen, heard),
             // It changes nothing after a proper end, since nothing listens any more.
-            Piece::End(_) => state.hear(&listen, Heard::Lost),
+            Taken::End(_, tag) => {
+                state.hear(&listen, Heard::Lost);
+                // Only now that the state has heard it may the same stream be started again.
+                streams.acknowledge(tag);
+            }
         }
     }
     false
@@ -113,18 +116,6 @@ impl App {
         &self.state
     }
 
-    /// Takes the sets a person can choose from, as [`State::offer_sets`] does, and keeps what
-    /// that chooses anew.
-    pub fn offer_sets(&mut self, offered: crate::settings::Offered) {
-        self.state.offer_sets(offered);
-        self.keep();
-    }
-
-    /// Says what is wrong with the sets the screen is drawn from, as [`State::tell_of_look`] does.
-    pub fn tell_of_look(&mut self, told: Option<String>) {
-        self.state.tell_of_look(told);
-    }
-
     /// Runs `command`, or says why not.
     pub fn run(&mut self, command: Command) -> Result<(), Refusal> {
         let ran = self.state.run(command);
@@ -153,54 +144,33 @@ impl App {
         Some(offer.and_then(|command| self.run(command)))
     }
 
-    /// Says where the focus is, which a UI does each frame before it hands on the keys.
-    pub fn focus_is(&mut self, focus: Focus) {
-        self.state.focus_is(focus);
-    }
-
-    /// Where the UI has to move the focus, if it has to.
-    pub fn take_focus(&mut self) -> Option<Focus> {
-        self.state.take_focus()
-    }
-
-    /// What to announce besides the reports.
-    pub fn take_news(&mut self) -> Vec<String> {
-        self.state.take_news()
-    }
-
-    /// What the shell is to ask the person for with the system's own dialog, if anything.
-    pub fn take_pick(&mut self) -> Option<Pick> {
-        self.state.take_pick()
-    }
-
-    /// Says whether the window has room for the side pane beside the view.
-    pub fn set_wide(&mut self, is_wide: bool) {
-        self.state.set_wide(is_wide);
+    /// What happened since this was last asked, oldest first, each once: the outbox, as [`State::events`].
+    pub fn events(&mut self) -> Vec<Event> {
+        self.state.events()
     }
 
     /// Takes in every answer that has come and what the streams have given, and returns at once. A UI calls it
     /// at the start of each frame, and when it is woken while it draws none, such as with its window hidden: an
     /// upload waits here for what is noted of it. When more came than fits a frame, it wakes the UI for another.
-    pub fn settle(&mut self) -> Vec<Report> {
-        let mut reports = Vec::new();
+    /// What that changed is in [`events`](Self::events).
+    pub fn settle(&mut self) {
         // An answer can start more work, which may end before the last of these is taken in, and is for the next
         // frame: it wakes the UI for that.
         let ended: Vec<_> = std::iter::from_fn(|| self.jobs.ended()).collect();
         for ended in ended {
-            reports.extend(self.take(ended));
+            self.take(ended);
         }
         let is_all = hear(&mut self.state, &mut self.streams, self.at_once);
         self.keep();
         if !is_all {
             (self.wake.0)();
         }
-        reports
     }
 
     /// Waits until nothing is under way any more, or for `limit` at most: no read, no change, no answer, and no
-    /// upload. It blocks, so it is for tests and command lines. Listening to events goes on and isn't waited
-    /// for.
-    pub fn finish(&mut self, limit: Duration) -> Vec<Report> {
+    /// upload, and returns what happened meanwhile, from the outbox. It blocks, so it is for tests and command
+    /// lines, whose frame loop it is. Listening to the service's events goes on and isn't waited for.
+    pub fn finish(&mut self, limit: Duration) -> Vec<Event> {
         self.wait_until(limit, |state| {
             let listens = state.listens();
             let is_still = listens.iter().all(|it| it.source.is_endless());
@@ -208,29 +178,30 @@ impl App {
         })
     }
 
-    /// Waits until `is_so`, or for `limit` at most. It blocks, so it is for tests and command lines.
-    pub fn wait_until(&mut self, limit: Duration, is_so: impl Fn(&State) -> bool) -> Vec<Report> {
+    /// Waits until `is_so`, or for `limit` at most, and returns what happened meanwhile, from the outbox. It
+    /// blocks, so it is for tests and command lines.
+    pub fn wait_until(&mut self, limit: Duration, is_so: impl Fn(&State) -> bool) -> Vec<Event> {
         let deadline = Instant::now() + limit;
-        let mut reports = Vec::new();
+        let mut events = Vec::new();
         loop {
-            reports.extend(self.settle());
+            self.settle();
+            events.extend(self.events());
             if is_so(&self.state) || !self.bell.wait(deadline) {
-                return reports;
+                return events;
             }
         }
     }
 
-    fn take(&mut self, ended: Ended<Wait, Answer>) -> Option<Report> {
+    fn take(&mut self, ended: Ended<Wait, Answer>) {
         let Ended {
             request,
             answer,
             tag,
         } = ended;
         let answer = answer.unwrap_or_else(|| request.request.died());
-        let report = self.state.answer(&request, answer);
+        self.state.answer(&request, answer);
         // Only now that the state has applied it may the same request be started again.
         self.jobs.acknowledge(tag);
-        report
     }
 
     fn keep(&mut self) {

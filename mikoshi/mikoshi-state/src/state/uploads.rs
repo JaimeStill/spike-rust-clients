@@ -184,7 +184,7 @@ impl State {
                 several.len()
             )),
         };
-        self.news.extend(told);
+        told.into_iter().for_each(|told| self.tell(told));
     }
 
     fn check_stage(&self, id: UploadId, is_so: impl Fn(&Upload) -> bool) -> Result<(), Refusal> {
@@ -298,7 +298,7 @@ impl State {
             Heard::Placed(Placed { item, was_there }) => {
                 upload.stage = Stage::Done { item, was_there };
                 let (name, context) = (upload.name.clone(), upload.order.context);
-                self.news.push(if was_there {
+                self.tell(if was_there {
                     format!("{name} is already in this context.")
                 } else {
                     format!("Uploaded {name}.")
@@ -309,7 +309,7 @@ impl State {
             }
             Heard::Cancelled(Cancelled::Stopped) => {
                 let told = format!("Cancelled {}.", upload.name);
-                self.news.push(told);
+                self.tell(told);
                 self.remove_upload(id);
             }
             Heard::Cancelled(Cancelled::Arrived(item)) => self.left(id, item),
@@ -326,7 +326,7 @@ impl State {
         if let Some(upload) = self.upload_mut(id) {
             upload.stage = Stage::Left(item);
             let told = format!("{}: {upload}.", upload.name);
-            self.news.push(told);
+            self.tell(told);
         }
     }
 
@@ -337,7 +337,7 @@ impl State {
         upload.stage = Stage::Failed(error.clone());
         let text = format!("{} wasn't uploaded: {error}.", upload.name);
         let to = upload.place();
-        self.news.push(text.clone());
+        self.tell(text.clone());
         if !matches!(self.dialog(), Some(Dialog::Upload { .. })) {
             self.notices.set(NoticeKey::Upload(id), Notice { text, to });
         }
@@ -414,7 +414,7 @@ impl State {
             && !std::mem::replace(&mut self.told_of_notes, true)
         {
             let told = format!("Uploads won't go on after a restart: {error}.");
-            self.news.push(told);
+            self.tell(told);
         }
     }
 }

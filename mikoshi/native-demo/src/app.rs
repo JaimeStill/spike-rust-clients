@@ -5,7 +5,7 @@ use crate::contexts::{Service, Stock, name_of};
 use mikoshi_screens::tree::Contexts;
 use mikoshi_state::focus::{Focus, InPane, Offer};
 use mikoshi_state::location::Location;
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::state::{Event as Happened, Start, State};
 use mikoshi_state::tree::RowKey;
 use native_catalog::{Themes, Wanted};
 use native_components::tokens::Scheme;
@@ -117,6 +117,9 @@ pub struct Side {
     pub state: State,
     service: Service,
     tree: Tree<Id>,
+    /// Where the state's outbox asked the focus to move, until the toolkit takes it. A second copy of a focus
+    /// fact, and the interim: C14 asks one owner for keyboard focus, and the toolkit will own it, as the DOM does (`mikoshi-state`'s documentation).
+    focus_to: Option<Focus>,
 }
 
 pub struct App {
@@ -444,7 +447,12 @@ impl native_toolkit::App for App {
 
     fn take_focus(&mut self) -> Option<Id> {
         let side = self.side.as_mut();
-        let asked = side.and_then(|side| side.state.take_focus());
+        let asked = side.and_then(|side| {
+            let asked = side.focus_to.take()?;
+            // The window moves there now, which acknowledges the state's ask.
+            let _ = side.state.run(mikoshi_state::command::Command::FocusTaken);
+            Some(asked)
+        });
         let row = asked.and_then(|focus| match focus {
             Focus::Pane(InPane::Row(key)) => Some(Id::Row(key)),
             // What the rest of the client would show isn't here.
@@ -455,10 +463,11 @@ impl native_toolkit::App for App {
 
     fn focus_is(&mut self, id: &Id) {
         if let Some(side) = &mut self.side {
-            side.state.focus_is(match id {
+            let at = match id {
                 Id::Row(key) => Focus::Pane(InPane::Row(*key)),
                 _ => Focus::Elsewhere,
-            });
+            };
+            let _ = side.state.run(mikoshi_state::command::Command::FocusIs(at));
         }
         if *id == Id::Message {
             // Text is selected there now, and nowhere else.
@@ -563,6 +572,7 @@ impl Side {
             state: State::new(start),
             service: Service::new(stock),
             tree: Tree::new("contexts"),
+            focus_to: None,
         };
         side.settle();
         side
@@ -571,6 +581,12 @@ impl Side {
     fn settle(&mut self) {
         let service = &self.service;
         self.state.settle_with(|request| service.answer(request));
+        // Only the focus is the window's: it tells nothing.
+        for event in self.state.events() {
+            if let Happened::FocusMoved(at) = event {
+                self.focus_to = Some(at);
+            }
+        }
     }
 
     fn run(&mut self, offer: Offer) {

@@ -94,7 +94,7 @@ pub fn opened(service: &Service, path: &str) -> App {
         options,
         || {},
     );
-    assert_eq!(app.finish(SOON), []);
+    assert_eq!(super::finished(&mut app, SOON).told, [""; 0]);
     assert!(app.state().waits_for().is_empty());
     service.arrived();
     app

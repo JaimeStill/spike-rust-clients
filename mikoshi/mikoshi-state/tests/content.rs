@@ -25,6 +25,7 @@ use support::chat::{happened, hear, the_events};
 use support::files::{Place, content, ingest, save, stages, step};
 use support::states::{at, of_item, run};
 use support::{ANALYSIS, FAILED, PLAIN, PSYOPS, World, detail, item, silence};
+use support::{Frame, finished};
 
 fn shown(state: &State) -> &ItemView {
     let View::Item(view) = state.view() else {
@@ -94,11 +95,11 @@ fn the_stages_open_while_the_ingest_goes_on_and_a_person_says_otherwise() {
     assert_eq!(told[4].standing, Standing::Failed);
     assert_eq!(told[4].reason.as_deref(), Some("no model"));
 
-    let told = world.run(
+    world.run(
         &mut state,
         Command::Change(Change::RetryIngest(item(FAILED))),
     );
-    assert_eq!(told, ["The ingest is pending."]);
+    assert_eq!(state.told(), ["The ingest is pending."]);
     hear(
         &mut state,
         &listen,
@@ -172,7 +173,7 @@ fn an_item_shows_and_is_saved_whole_or_not_at_all() {
     let held = store.add("../../evil.txt", "text/plain", b"a ghost", &[SHARED]);
     let place = Place::new("shown", store);
     let mut app = place.open(&format!("/contexts/{SHARED}/items/{}", held.id));
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let View::Item(view) = app.state().view() else {
         panic!("{:?}", app.state().view());
     };
@@ -183,14 +184,12 @@ fn an_item_shows_and_is_saved_whole_or_not_at_all() {
     let item = Box::new(view.detail().shown().unwrap().item.clone());
     let to = place.folder.join("chosen.txt");
     assert_eq!(app.run(Command::Save(item.clone(), to.clone())), Ok(()));
-    app.finish(SOON);
-    assert_eq!(app.take_news(), ["Saved chosen.txt."]);
+    assert_eq!(finished(&mut app, SOON).told, ["Saved chosen.txt."]);
     assert_eq!(fs::read(&to).unwrap(), b"a ghost");
 
     let nowhere = place.folder.join("no").join("such").join("folder.txt");
     assert_eq!(app.run(Command::Save(item, nowhere)), Ok(()));
-    app.finish(SOON);
-    let [told] = &app.take_news()[..] else {
+    let [told] = &finished(&mut app, SOON).told[..] else {
         panic!("it is told once");
     };
     assert!(told.contains("evil.txt wasn't saved"), "{told}");
@@ -215,11 +214,11 @@ fn what_a_crash_left_of_a_save_goes_when_a_client_opens() {
     }
     assert!(!left.exists() && mine.exists());
 
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let item = Box::new(shown(app.state()).detail().shown().unwrap().item.clone());
     let away = place.folder.join("unplugged").join("tape.txt");
     assert_eq!(app.run(Command::Save(item, away)), Ok(()));
-    app.finish(SOON);
+    finished(&mut app, SOON);
     let [note] = &place.notes()[..] else {
         panic!("what can't be looked for stays noted: {:?}", place.notes());
     };

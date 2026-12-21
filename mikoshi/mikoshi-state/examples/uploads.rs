@@ -108,7 +108,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "  taking in that one was noted",
                 || state.clone(),
                 |state| {
-                    black_box(state.answer(&wait, Answer::Note(Ok(()))));
+                    state.answer(&wait, Answer::Note(Ok(())));
+                    black_box(&state);
                 },
             );
         }

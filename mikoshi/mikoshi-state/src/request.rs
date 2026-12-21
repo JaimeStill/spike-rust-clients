@@ -22,7 +22,7 @@ use native_sdk::page::{Page, PageRequest};
 
 use crate::command::{Address, Change};
 use crate::disk::Noted;
-use crate::settings::{Setting, Settings};
+use crate::settings::Settings;
 use crate::tree::TreeId;
 use crate::uploads::UploadId;
 
@@ -31,13 +31,24 @@ use crate::uploads::UploadId;
 /// after it. An event from the service does that for the reads it makes old, one by one, so that those it
 /// doesn't concern go on.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Wait {
+pub struct Wait<R = Request> {
     /// The turn.
     pub turn: u64,
     /// The request.
-    pub request: Request,
+    pub request: R,
     /// How soon it is sent.
     pub pace: Pace,
+}
+
+impl<R> Wait<R> {
+    /// The same wait, for a module's request as the state's.
+    pub fn map<S>(self, request: impl FnOnce(R) -> S) -> Wait<S> {
+        Wait {
+            turn: self.turn,
+            request: request(self.request),
+            pace: self.pace,
+        }
+    }
 }
 
 /// How soon a request is sent.
@@ -152,7 +163,7 @@ pub enum Request {
     /// Note on this machine how far an upload is, or, with nothing to note, drop what is noted.
     Note(UploadId, Option<Box<Noted>>),
     /// Keep these choices on this machine.
-    Settings(Vec<Setting>),
+    Settings(crate::settings::Request),
     /// A change. An undo says how the context has to be for it, which is how the change it takes back left it.
     Change(Change, Option<Context>),
 }

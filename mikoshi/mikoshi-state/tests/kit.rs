@@ -18,7 +18,7 @@ use mikoshi_state::kit::load::Load;
 use mikoshi_state::kit::notices::{Notice, Notices};
 use mikoshi_state::kit::resend::resend;
 use mikoshi_state::kit::router::{Key, Modifiers, Place, Press, Role, Shortcut, route};
-use mikoshi_state::kit::streams::{End, Piece, Sink, Streams};
+use mikoshi_state::kit::streams::{End, Piece, Sink, Streams, Taken};
 use native_sdk::error::Error as ServiceError;
 use native_sdk::page::{At, Page, PageRequest};
 use native_sdk::runtime::{Runtime, pause};
@@ -43,11 +43,11 @@ const KEYS: [Key; 15] = [
 
 type Word = &'static str;
 
-/// The next piece, waiting for it.
+/// The next piece, waiting for it, with an end acknowledged at once.
 fn piece(streams: &mut Streams<u8, u32>, bell: &Bell) -> (u8, Piece<u32>) {
     loop {
-        if let Some(piece) = streams.next(|_, _| true) {
-            return piece;
+        if let Some((request, taken)) = streams.next(|_, _| true) {
+            return (request, taken.into_piece(|tag| streams.acknowledge(tag)));
         }
         assert!(bell.wait(Instant::now() + SOON), "nothing comes");
     }
@@ -453,15 +453,8 @@ enum Stands {
     Done,
 }
 
-#[test]
-fn an_answer_taken_holds_its_request_until_it_is_acknowledged_in_every_order() {
-    // The rules, each seen to fail once:
-    // 1. Work is started only for a request that is done: a delivered one is held, wanted or not.
-    // 2. An answer is delivered once, and a request that nobody wants before it is taken is cancelled.
-    // 3. Once acknowledged, a request wanted again is started again.
-    // Its limits: one request; its work always ends before the next step, so no answer is still on the way when it
-    // is taken; and no tag is dropped unacknowledged.
-    let runtime = Arc::new(runtime());
+/// Every order of six steps.
+fn orders() -> Vec<Vec<Step>> {
     let steps = [Step::Want, Step::Drop, Step::Take, Step::Acknowledge];
     let mut orders: Vec<Vec<Step>> = vec![Vec::new()];
     for _ in 0..6 {
@@ -472,7 +465,19 @@ fn an_answer_taken_holds_its_request_until_it_is_acknowledged_in_every_order() {
         });
         orders = longer.collect();
     }
-    for order in orders {
+    orders
+}
+
+#[test]
+fn an_answer_taken_holds_its_request_until_it_is_acknowledged_in_every_order() {
+    // The rules, each seen to fail once:
+    // 1. Work is started only for a request that is done: a delivered one is held, wanted or not.
+    // 2. An answer is delivered once, and a request that nobody wants before it is taken is cancelled.
+    // 3. Once acknowledged, a request wanted again is started again.
+    // Its limits: one request; its work always ends before the next step, so no answer is still on the way when it
+    // is taken; and no tag is dropped unacknowledged.
+    let runtime = Arc::new(runtime());
+    for order in orders() {
         let bell = Bell::default();
         let rung = bell.clone();
         let mut jobs: Jobs<u8, u8> = Jobs::new(Arc::clone(&runtime), move || rung.ring());
@@ -526,6 +531,74 @@ fn an_answer_taken_holds_its_request_until_it_is_acknowledged_in_every_order() {
             );
             if is_started {
                 // The work ends at once; its answer is on the way before the next step.
+                assert!(bell.wait(Instant::now() + SOON), "{order:?}: nothing ends");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_end_taken_holds_its_stream_until_it_is_acknowledged_in_every_order() {
+    // The rules, each seen to fail once, as for jobs, with a stream's end in the place of an answer:
+    // 1. A stream is started only for a request that is done: one whose end was delivered is held, wanted or not.
+    // 2. An end is delivered once, and a stream that nobody wants before it is taken is cancelled.
+    // 3. Once acknowledged, a request wanted again is started again.
+    // Its limits: one request; its work gives no piece and ends before the next step; no tag is dropped
+    // unacknowledged.
+    let runtime = Arc::new(runtime());
+    for order in orders() {
+        let (mut streams, bell) = streams(&runtime);
+        let started = Cell::new(0);
+        let work = |_: &u8, sink: Sink<u32>| {
+            started.set(started.get() + 1);
+            async move { sink }
+        };
+        let mut stands = Stands::Done;
+        let mut tag = None;
+        for step in &order {
+            let before = started.get();
+            let should_start = matches!(step, Step::Want) && stands == Stands::Done;
+            match step {
+                Step::Want => {
+                    streams.keep(vec![1], work);
+                    if stands == Stands::Done {
+                        stands = Stands::Running;
+                    }
+                }
+                Step::Drop => {
+                    streams.keep(vec![], work);
+                    if stands == Stands::Running {
+                        stands = Stands::Done;
+                    }
+                }
+                Step::Take => {
+                    let taken = streams.next(|_, _| true);
+                    if stands == Stands::Running {
+                        let taken = taken.unwrap_or_else(|| panic!("{order:?}: no end delivered"));
+                        let (1, Taken::End(End::Finished, taken)) = taken else {
+                            panic!("{order:?}: {taken:?}");
+                        };
+                        tag = Some(taken);
+                        stands = Stands::Delivered;
+                    } else {
+                        assert_eq!(taken, None, "{order:?}: delivered twice");
+                    }
+                }
+                Step::Acknowledge => {
+                    if let Some(tag) = tag.take() {
+                        streams.acknowledge(tag);
+                        stands = Stands::Done;
+                    }
+                }
+            }
+            let is_started = started.get() > before;
+            assert_eq!(is_started, should_start, "{order:?}: at {step:?}");
+            assert!(
+                started.get() <= before + 1,
+                "{order:?}: started twice at once"
+            );
+            if is_started {
+                // The work ends at once; its end is there before the next step.
                 assert!(bell.wait(Instant::now() + SOON), "{order:?}: nothing ends");
             }
         }
@@ -619,12 +692,27 @@ fn what_is_shown_gives_way_to_the_next_and_holds_nothing_back() {
     for expected in [999, 5000, 6999] {
         assert_eq!(piece(&mut streams, &bell), (1, Piece::Item(expected)));
     }
-    assert_eq!(piece(&mut streams, &bell), (1, Piece::End(End::Finished)));
+    let taken = loop {
+        if let Some(taken) = streams.next(|_, _| true) {
+            break taken;
+        }
+        assert!(bell.wait(Instant::now() + SOON), "no end");
+    };
+    let (1, Taken::End(End::Finished, tag)) = taken else {
+        panic!("{taken:?}");
+    };
     slot.show(1);
     assert_eq!(
         streams.next(|_, _| true),
         None,
-        "nothing comes after the end"
+        "nothing comes after the end, while it is held"
+    );
+    streams.acknowledge(tag);
+    slot.show(2);
+    assert_eq!(
+        streams.next(|_, _| true),
+        None,
+        "nor once it is acknowledged"
     );
 }
 
