@@ -10,7 +10,7 @@ use mikoshi_screens::Screen;
 use mikoshi_screens::screen::Id;
 use mikoshi_state::focus::InPane;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Request};
+use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::state::Start;
 use mikoshi_state::tree::RowKey;
 use native_own::Window;
@@ -107,6 +107,17 @@ fn answer(request: &Request) -> Option<Answer> {
             let contexts: Vec<Context> = way.into_iter().rev().map(context).collect();
             Some(Answer::Path(Ok(Path::try_from(contexts).ok()?)))
         }
+        Request::Covered(..) => Some(Answer::Covered(Ok(Covered {
+            page: Page {
+                items: Vec::new(),
+                size: 20,
+                more: false,
+                next: None,
+                page: Some(1),
+                total: Some(0),
+            },
+            below: Vec::new(),
+        }))),
         _ => None,
     }
 }
@@ -264,4 +275,70 @@ fn a_click_on_a_rows_marker_sends_what_its_arrow_does() {
     window.rest();
     assert_eq!(heard(&window, PSYOPS).expanded, Some(true));
     assert_eq!(place(&window, TAPES), (4, (1, 1), Some(false)));
+}
+
+/// Where each control is placed now.
+fn placed(window: &Window<Screen<Bare>>, id: &Id) -> Option<native_toolkit::Rect> {
+    let places = window.app().places();
+    places
+        .filter(|(own, ..)| *own == id)
+        .map(|(_, rect, _)| rect)
+        .next()
+}
+
+#[test]
+fn choosing_a_context_moves_no_row_of_the_tree() {
+    let mut window = on_psyops();
+    let before: Vec<_> = [0, SHARE, PSYOPS, TOUR, VIEWS]
+        .map(|it| placed(&window, &row(it)))
+        .into();
+    assert!(before.iter().all(Option::is_some), "{before:?}");
+    // From psyops to the root, whose actions are fewer, and back.
+    focus_on(&mut window, 0);
+    press(&mut window, Key::Enter);
+    let after: Vec<_> = [0, SHARE, PSYOPS, TOUR, VIEWS]
+        .map(|it| placed(&window, &row(it)))
+        .into();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn the_views_controls_scroll_into_view_at_390_at_the_largest_text() {
+    use mikoshi_state::settings::{Setting, Settings, TextSize};
+    let mut start = Start {
+        location: Location::Context(id(PSYOPS)),
+        is_wide: false,
+        ..Start::default()
+    };
+    let largest = TextSize::ALL.last().copied();
+    let largest = largest.unwrap_or_else(|| panic!("no text sizes"));
+    start.left.settings = Settings::default().with(Setting::TextSize(largest));
+    let mut window = open(start, answer, 390.0);
+    let height = 450.0;
+    window.resize((390.0, height));
+    window.frame();
+    window.rest();
+    let mut seen = Vec::new();
+    for _ in 0..30 {
+        window.tab(false);
+        window.frame();
+        window.rest();
+        let Some(focus) = window.app().focus().cloned() else {
+            continue;
+        };
+        if matches!(focus, Id::View(_)) {
+            let at = placed(&window, &focus);
+            let at = at.unwrap_or_else(|| panic!("{focus:?} has the focus and isn't placed"));
+            // A place is clipped to what shows, so one out of view is a line or less.
+            assert!(
+                at.top >= 0.0 && at.bottom <= height && at.bottom - at.top >= 24.0,
+                "{focus:?} has the focus out of view, at {at:?}"
+            );
+            seen.push(focus);
+        }
+    }
+    assert!(
+        seen.len() > 1,
+        "Tab reached too little of the view: {seen:?}"
+    );
 }
