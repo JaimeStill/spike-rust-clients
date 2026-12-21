@@ -25,6 +25,19 @@
 //! shutdown waits for the last write. A Reactor there would take a tested path that stores a person's work apart
 //! for no gain.
 
+//! # Known gaps, for the slice that touches each
+//!
+//! - **Signals:** the entrypoint traps neither SIGTERM nor SIGINT, so a log-out or Ctrl-C skips the shutdown; what
+//!   is lost is at most the one settings write under way, since the state writes behind each choice.
+//! - **Failures a person never sees:** shutdown failures are dropped when the window also failed or a start was
+//!   refused, and every failure goes to standard error, which a desktop launch doesn't show (review L3).
+//! - **The screen comes from `native-demo`:** an app crate on another, with `Feed` choosing between made-up and live
+//!   answers in each method; dated to go when the demo is replaced, and not to be copied (review L8).
+//! - **The claim is tested on Linux alone:** the lock is the standard library's on every system, and the handover
+//!   needs local sockets, so elsewhere a second launch waits for the lock and then says Mikoshi is running (C10).
+//! - **Layers start one subsystem at a time,** in the order the needs give; starting a layer's subsystems at once,
+//!   as the Go coordinator does, waits for a start that is slow enough to matter.
+
 pub mod instance;
 pub mod lifecycle;
 pub mod reactors;
