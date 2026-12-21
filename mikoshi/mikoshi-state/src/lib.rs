@@ -3,9 +3,13 @@
 //! # The pieces
 //!
 //! - A [`Command`](command::Command) is plain data that says what a person wants.
-//! - [`State`](state::State) is everything the client shows. It runs a command, or says why it can't with a
-//!   [`Refusal`](command::Refusal), and takes the [`Answer`](request::Answer)s to the
-//!   [`Request`](request::Request)s it waits for. It sends nothing itself.
+//! - [`State`](state::State) is everything the client shows: one store of modules, each with its own data. It runs
+//!   a command, or says why it can't with a [`Refusal`](command::Refusal), and takes the
+//!   [`Answer`](request::Answer)s to the [`Request`](request::Request)s it waits for. It sends nothing itself.
+//!   What happened leaves by its outbox, [`State::events`](state::State::events), and by nothing else.
+//! - [`settings`] is the first closed module: its own data, which nothing outside it writes, its own `Command`,
+//!   `Request`, and `Event`, and `check`, `apply`, `effects`, `answer`, and `events`. The shell, `State`, owns
+//!   focus, dialogs, the turns, and notices, and delegates to it. The others are still files of `State`.
 //! - What gives many answers is a [`Listen`](request::Listen): the service's events, and the answer to a chat
 //!   message. The state [hears](state::State::hear) each piece, which no open dialog keeps out. An event only
 //!   says what changed, and the state reads that again.
@@ -34,21 +38,29 @@
 //! let mut app = App::new(disk, runtime, start, Options::default(), wake);
 //!
 //! // Each frame, and each wake, drawn or not, so that uploads go on while the window is hidden:
-//! for report in app.settle() { announce(report.to_string()); }
-//! for news in app.take_news() { announce(news); }
-//! app.focus_is(page.focus());
+//! app.settle();
+//! for event in app.events() {
+//!     match event {
+//!         Event::FocusMoved(focus) => page.request_focus(focus),
+//!         Event::PickWanted(pick) => ask_the_system(pick),
+//!         told => announce(told.to_string()),
+//!     }
+//! }
+//! // What the window knows comes in as commands, which no dialog covers.
+//! app.run(Command::SetWide(width >= WIDE));
+//! app.run(Command::FocusIs(page.focus()));
 //! for press in page.presses(ui) { app.press(&press); }
 //! if let Some(control) = app.state().control(&focus) { /* draw it; when clicked: */ app.click(&focus); }
-//! if let Some(focus) = app.take_focus() { page.request_focus(focus); }
 //! ```
 //!
-//! A system's own dialog, such as the one for files, isn't the state's. [`App::take_pick`](app::App::take_pick) says when one is
-//! wanted, and its answer comes back as a command that carries all of it.
+//! Until the UI has taken a [`FocusMoved`](state::Event::FocusMoved), the focus it tells counts for nothing. A
+//! system's own dialog, such as the one for files, isn't the state's: a [`PickWanted`](state::Event::PickWanted)
+//! says when one is wanted, and its answer comes back as a command that carries all of it.
 //!
 //! # Without one
 //!
 //! - **A test or a command line** gives [`App::run`](app::App::run) commands, and waits with
-//!   [`App::finish`](app::App::finish), whose reports say what was done. A command line still needs a way to
+//!   [`App::finish`](app::App::finish), which returns the outbox's events: what was done. A command line still needs a way to
 //!   write each command as text. [`Location::read`](location::Location::read) is that for going places.
 //!   One that needs no state asks the [`Service`](service::Service).
 //! - **A command palette** lists the controls of [`State::controls`](state::State::controls), each with its

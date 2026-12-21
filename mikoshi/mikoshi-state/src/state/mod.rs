@@ -1,9 +1,11 @@
 //! Everything the client shows, and what each command does to it.
 //!
-//! This module holds the state and says which part each command, change, and answer belongs to. Each feature
-//! has a module of its own, with whether its commands can be run, what they do, and what its answers change:
-//! `places`, `contexts`, `items`, `content`, `search`, `rules`, `uploads`, `settings`, and for chat `chat`,
-//! `posts`, `drafts`, and `answers`. The rest is what they share: `overlay` is
+//! This module is the shell of one store (the Elm Architecture): it holds the state and says which part each
+//! command, change, and answer belongs to. Settings are a closed module, [`crate::settings`], whose data only its
+//! own commands and answers change; `settings_held` delegates to it and turns its events into notices and the
+//! outbox. Each other feature is still a file of `State`, sharing its privacy, with whether its commands can be run,
+//! what they do, and what its answers change: `places`, `contexts`, `items`, `content`, `search`, `rules`,
+//! `uploads`, and for chat `chat`, `posts`, `drafts`, and `answers`. The rest is what they share: `overlay` is
 //! what is open on top and what that covers, `changes` sends a change and takes it back, `fresh` reads again
 //! what an event made old, and `focus` keeps the focus on something a person can use.
 

@@ -475,3 +475,17 @@ fn a_view_that_failed_says_why_beside_a_try_again_that_fits_at_every_width() {
         );
     }
 }
+
+#[test]
+fn where_the_state_asks_for_the_focus_holds_until_the_toolkit_takes_it() {
+    use mikoshi_state::focus::{Focus, InHeader, InView};
+    let mut window = open(Start::default(), silent, 1280.0);
+    let screen = &mut window.app_mut().app;
+    screen.ask(Command::EditSearch);
+    // The toolkit tells where its focus was before it takes the state's ask, as after an edit.
+    screen.focus_is(&Id::View(InView::Top));
+    assert_eq!(screen.state().focus(), &Focus::Header(InHeader::Search));
+    assert_eq!(screen.take_focus(), Some(Id::Header(InHeader::Search)));
+    screen.focus_is(&Id::View(InView::Top));
+    assert_eq!(screen.state().focus(), &Focus::View(InView::Top));
+}
