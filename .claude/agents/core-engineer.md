@@ -14,3 +14,6 @@ You build one bounded task in the crates that know no UI framework, on the branc
 - Run `mise run check` before you finish, and commit your work.
 
 Return what you built, the evidence, and what you left undone or doubt.
+
+Idiom first (C16, Jaime): before designing an operation, or when one keeps failing, find the idiomatic strategy for
+it (an open standard or the established way) and build out from it; say what any innovation adds to the idiom, and why.

@@ -212,6 +212,10 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
 - ~~**An upload test fails once under a full check's load**~~ Mended on `m3-uploads-race`: the app started work again
   whose answer had come but wasn't yet taken in ([journal](journal.md)).
 - `look` refuses to overwrite a finished run's captures without a flag.
+- **Uploads and writes against their idioms** (C16, Jaime, 2026-12-21): compare `mikoshi-state`'s uploads and the
+  service's upload API with the resumable-upload idiom (tus, HTTP ranges), and its non-repeatable writes with
+  idempotency keys (the IETF `Idempotency-Key` header): what each would have prevented, what the service would need, and
+  whether to propose it to the service (in the clone under `.agent/repos/`).
 - **After the restarted-work fault** (`.agent/review/race.md`): a query of `Jobs::tickets`, so the test counts starts
   exactly, and a committed case of a write in the same frame's answers, sent once.
 - A contract rule: a click on a control that then goes away doesn't move a list. `keep_focus` now scrolls only after a
