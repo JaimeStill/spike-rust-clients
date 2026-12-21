@@ -1735,7 +1735,11 @@ dependencies = [
  "accesskit_winit",
  "eframe",
  "native-toolkit",
+ "raw-window-handle",
  "unicode-segmentation",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "winit",
 ]
 
