@@ -218,14 +218,14 @@ of 0.002, holding hue and chroma; chroma is reduced by bisection only where the 
 
 1. `bg.hover`: `bg.control` moved away from `bg` until it stands 0.035 from `bg.control`, `bg`, and `bg.raised`.
 2. `ink`: moved away from the surfaces until it holds 4.5 on bg, raised, control, and hover.
-3. Each `H.solid`: its `on` is `bg`, and the solid moves away from `bg` until `bg` reads on it at 4.5, unless `ink`
-   already reads on the stated solid.
+3. Each `H.solid`: its label `H.on` is `bg` or `ink`, whichever lets the solid hold 4.5 under it while its lightness
+   stays in the theme's range, moving least (lead's decision). If neither can, `bg`, and the check names the solid.
 4. Each `H.tint`, **before any ink is fitted to it**: `bg` mixed toward the solid in OKLab until it stands 0.07 from
    `bg` and 0.04 from `bg.raised`, so a selection shows on a panel too.
 5. `ink` again and `muted`: moved until they hold 4.5 on every surface and every tint. `faint` and `outline` to theirs.
 6. Each `H.ink`: the solid, moved until it holds 4.5 on every surface and its own tint. `H.stroke`: the softest color
    between `H.ink` and `bg` that still holds 3.0 on bg and raised, and goes no further toward `bg` than the edge of
-   the theme's lightness range. `H.on`: `ink` if it reads on the solid and `bg` doesn't, else `bg`.
+   the theme's lightness range. `H.on` for a stated solid: `bg` if it holds 4.5 on it, else `ink`.
 7. Each `H.ink.large`: `H.ink` where that is inside the theme's lightness range (every dark scheme, GitHub light).
    Elsewhere, the hue as the set gives it, before its solid was fitted to `on`, moved only until it holds 3.0 on bg,
    raised, and its tint. A shipped file states it, since that start isn't in the file.
@@ -285,15 +285,23 @@ the band check on solid, ink, and stroke; `#0050ff` in Catppuccin dark fails its
 | Catppuccin light | six solids darkened; outline, ink, muted, faint | every ink: 0.39–0.43 against the theme's 0.52–0.76; cyan ink and stroke chroma 0.067 against 0.083 |
 | Catppuccin dark | outline, muted, faint | none |
 
-**The middle way (Jaime, A13):** large text holds 3.0 inside the theme's range, and running text holds 4.5, darkened
-as needed. The failing named checks don't drop: 36, the 32 before and 4 from the new token. The 32 were never large
-text; they are running ink and solids, and stay by design. What `H.ink.large` gives is headings and labels in
-character: Catppuccin light's in range in all eight hues, Everforest light's in four, the other four 0.004–0.022 short
-(those are the 4). What is left: running ink (19 lightness, 2 chroma), which Jaime accepted; Everforest
-light's eight solids (0.53–0.57), darkened so `bg` reads on them at 4.5, which the middle way doesn't cover (a filled
-button's label is running text); and three marginal chroma failures. The backstop still warns where made or close
-hues sit near each other: Zen dark's orange and yellow ink at 0.045 (a tan and a khaki), Zen's cyan and blue at
-0.042–0.06, and Everforest dark's red and orange ink at 0.046, the source's own.
+**The middle way (Jaime, A13), and what the check calls a failure (lead):** running hue text (`H.ink`) darkened out
+of a light theme's range is Jaime's rule, so `check()` lists it as *out of character by rule*, a note per scheme, not a
+failure (21 notes: Zen light 3, Everforest light 9, Catppuccin light 9). Failures are only
+what no rule accounts for: **15**, all in three schemes.
+
+- **Everforest light's eight solids** (lightness 0.53–0.57 against the theme's 0.60–0.78). Neither label can hold 4.5
+  in the range: under `bg` (#fdf6e3) a solid must be at most about 0.55, and under its ink (#56646c, lightness 0.49)
+  at least about 0.90. The theme's own ink is too light to label a mid-tone fill. Jaime's to decide: a darker label
+  than the theme has, solids outside the theme, or no filled hue controls in this theme.
+- **Large hue text just short of the range**, Everforest light's yellow, green, cyan, and blue (0.582–0.599 against
+  0.604): 4.
+- **Cyan strokes' chroma** a hair under the range: Everforest light 0.095 (0.097), GitHub dark 0.100 (0.101),
+  Catppuccin light 0.067 (0.083): 3.
+
+The backstop still warns where made or close hues sit near each other: Zen dark's orange and yellow ink at 0.045 (a
+tan and a khaki), Zen's cyan and blue at 0.042–0.06, and Everforest dark's red and orange ink at 0.046, the source's
+own.
 
 The sheet `.agent/shots/tokens/palettes.png` shows each scheme's source beside its steps, each with the least contrast
 where it is read, and the neutrals before and after; one crop per palette at full size is beside it

@@ -184,10 +184,14 @@ def resolve(stated, seeds, dark):
         solid = t.get(f"{H}.solid") or seeds[f"{H}.solid"]
         own[H] = solid  # the hue as the set gives it, before its solid is fitted to its on
         if f"{H}.solid" not in t:
-            # Its text is bg, and the solid moves until bg reads on it at 4.5; unless ink already
-            # reads on the solid as stated (a light yellow under dark ink).
-            if not (contrast(t["ink"], solid) >= 4.5 > contrast(t["bg"], solid)):
-                solid = reach(solid, [t["bg"]], 4.5, away)
+            # Its label is bg or ink: whichever lets the solid hold 4.5 under it and stay in the
+            # theme's lightness, moving least. If neither can, bg, and the check names it.
+            tries = []
+            for on in (t["bg"], t["ink"]):
+                s = reach(solid, [on], 4.5, -1 if lum(on) > lum(solid) else 1)
+                tries.append((not l0 <= lch(s)[0] <= l1, distance(s, solid), on is t["ink"], s))
+            fits = [x for x in tries if not x[0]]
+            solid = min(fits)[3] if fits else tries[0][3]
         t[f"{H}.solid"] = solid
         if f"{H}.tint" not in t:  # bg mixed toward the solid until seen apart from bg and raised
             k = 0.0
@@ -206,7 +210,7 @@ def resolve(stated, seeds, dark):
         t["outline"] = reach(get("outline"), surfaces[:2], 3.0, away)
     for H in HUES:
         solid = t[f"{H}.solid"]
-        t.setdefault(f"{H}.on", t["ink"] if contrast(t["ink"], solid) >= 4.5 > contrast(t["bg"], solid) else t["bg"])
+        t.setdefault(f"{H}.on", t["bg"] if contrast(t["bg"], solid) >= 4.5 else t["ink"])
         if f"{H}.ink" not in t:
             t[f"{H}.ink"] = reach(solid, surfaces + [t[f"{H}.tint"]], 4.5, away)
         if f"{H}.ink.large" not in t:  # large or bold text: ink where ink keeps the theme's
@@ -267,6 +271,13 @@ def check(t, bands=None, character=None):
         if character and lch(t[f"{H}.tint"])[1] > character[1][1]:
             bad.append((f"{H}.tint", "chroma", round(lch(t[f"{H}.tint"])[1], 3), character[1]))
     return bad
+
+
+def by_rule(bad):
+    """Split check()'s list: running hue text out of its theme's range is Jaime's rule (contrast
+    wins for running text), a note; the rest are failures."""
+    rule = [b for b in bad if b[0].endswith(".ink") and b[1] in ("lightness", "chroma")]
+    return [b for b in bad if b not in rule], rule
 
 
 def backstop(t):
@@ -396,11 +407,11 @@ def main(folder, out=None):
             again = resolve(shipped, {}, dark)
             moved = [k for k in t if again[k] != t[k]]
             char = again["range"]
-            bad = check(again, refs[3], char)
+            bad, notes = by_rule(check(again, refs[3], char))
             warn = backstop(again)
             src_bad = check(resolve({k: src[v] for k, v in SOURCE.items()} | {f"{h}.solid": src[h] for h in HUES}
                                     | {"hover": src["border"]}, {}, dark), refs[3], char)
-            results[name, scheme] = (src, t, ours, bad)
+            results[name, scheme] = (src, t, ours, bad + notes)
             failures += [(name, scheme, b) for b in bad]
             d0 = min((distance(src[a], src[b]), a, b) for a, b in itertools.combinations(HUES, 2))
             d1 = closest(t)
@@ -410,6 +421,7 @@ def main(folder, out=None):
                   f"{d0[1]}/{d0[2]} {d0[0]:.3f}, mended {d1[1]}/{d1[2]} {d1[0]:.3f} on {d1[3]}.")
             print(f"Range: lightness {char[0][0]:.3f}–{char[0][1]:.3f}, chroma {char[1][0]:.3f}–{char[1][1]:.3f}.")
             print("Fails: " + (", ".join(f"{a} {b} {v}" for a, b, v, _ in bad) or "none"))
+            print("Out of character by rule: " + (", ".join(f"{a} {b} {v}" for a, b, v, _ in notes) or "none"))
             print("Backstop (nearer than 0.07): " + (", ".join(f"{a}/{b} {v}" for a, b, v, _ in warn) or "none"))
             print("Ours: " + (", ".join(f"{k} {v}" for k, v in ours.items()) or "none"))
             print("\n| token | source | mended | least contrast where read |\n|---|---|---|--:|")
