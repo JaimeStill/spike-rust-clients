@@ -284,7 +284,7 @@ fn a_key_and_a_click_send_the_same_requests() {
         assert_eq!(app.click(&focus), Some(Ok(())));
     });
     let pressed = delete_share(|app, focus| {
-        app.take().focus;
+        app.take();
         app.focus_is(focus);
         assert_eq!(app.press(&Press::from(Key::Enter)), Some(Ok(())));
     });

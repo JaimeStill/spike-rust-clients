@@ -249,7 +249,7 @@ fn what_is_covered_offers_nothing_and_never_keeps_the_focus() {
                 }
             }
             let mut state = state.clone();
-            state.take().focus;
+            state.take();
             state.focus_is(focus.clone());
             assert_eq!(state.focus() == &focus, !is_covered, "{kind}: {focus:?}");
             assert!(
@@ -718,7 +718,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                 }
                 3 => state.set_wide(dice.roll(2) == 0),
                 4 => {
-                    state.take().focus;
+                    state.take();
                     let controls = state.controls();
                     state.focus_is(controls[dice.roll(controls.len())].clone());
                 }

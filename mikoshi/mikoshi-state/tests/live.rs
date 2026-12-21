@@ -61,7 +61,7 @@ fn the_demo_tree_is_walked_listed_and_searched() {
     assert!(seen > 1);
     run(&mut app, Command::Open(Location::HOME));
     run(&mut app, Command::Write(Field::Search, "ghost".into()));
-    app.take().focus;
+    app.take();
     app.focus_is(Focus::Header(InHeader::Search));
     assert_eq!(app.press(&Press::from(Key::Enter)), Some(Ok(())));
     finish(&mut app);
