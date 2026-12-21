@@ -3,6 +3,8 @@
 
 usage: python3 bakeoff/egui/measure.py length|headline [--runs N]
 
+An agent's tool: it runs the agent's `mise run look`, so it needs MISE_ENV=agent.
+
 `length` streams `live` after 5, 50, and 200 earlier copies of the answer, as one message and as
 messages of their own, with the skipping prototype off and on, on the Intel GPU. `headline` scrolls the
 list and streams `live` on the Intel GPU and on software rendering, and gives memory too.
@@ -99,7 +101,7 @@ def watch(before, result, stop):
 
 def measure(name, screen, variables, wait):
     """One run under the build lock."""
-    command = ["scripts/look.sh", "egui-built", screen, "--name", name, "--width", "1280"]
+    command = ["mise", "run", "look", "--", "egui-built", screen, "--name", name, "--width", "1280"]
     command += ["--theme", "light", "--timeout", "100", "--step", f"wait {wait}"]
     for key, value in variables.items():
         command += ["--env", f"{key}={value}"]
@@ -115,7 +117,7 @@ def measure(name, screen, variables, wait):
         watcher.join()
     if done.returncode or "end" not in result or "begin" not in result:
         sys.exit(f"measure: {name} failed: {result}\n{done.stdout}{done.stderr}")
-    text = (ROOT / f".agent/shots/egui-built/{name}/1280-light.log").read_text()
+    text = (ROOT / f".state/shots/egui-built/{name}/1280-light.log").read_text()
     own = re.search(r"^end .*frames (\d+), ([\d.]+) per second, work median ([\d.]+) ms, p95 ([\d.]+)", text, re.M)
     memory = dict(re.findall(r"^(at rest|after \w+): Rss: (\d+) kB", text, re.M))
     return {

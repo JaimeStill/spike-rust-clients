@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+#MISE description="Make a crate from templates/crate: crate:new -- WORKSPACE NAME DESCRIPTION, where WORKSPACE is native or mikoshi and NAME starts with it"
+# See templates/crate/README.md
+set -euo pipefail
+[ $# -eq 3 ] || { echo "usage: mise run crate:new -- native|mikoshi NAME DESCRIPTION" >&2; exit 2; }
+workspace=$1 name=$2 description=$3
+case "$workspace" in native | mikoshi) ;; *) echo "crate:new: the workspace is native or mikoshi" >&2; exit 2 ;; esac
+case "$name" in "$workspace"-*) ;; *) echo "crate:new: a crate in $workspace/ is named $workspace-..." >&2; exit 2 ;; esac
+[ ! -e "$workspace/$name" ] || { echo "crate:new: $workspace/$name is there already" >&2; exit 2; }
+cp -R templates/crate "$workspace/$name"
+rm "$workspace/$name/README.md"
+python3 -I - "$workspace" "$name" "$description" <<'PY'
+import pathlib, sys
+workspace, name, description = sys.argv[1:]
+# The manifest states the description in a TOML string, so its backslashes and quotes are escaped there.
+quoted = description.replace("\\", "\\\\").replace('"', '\\"')
+for path in pathlib.Path(workspace, name).rglob("*"):
+    if path.is_file():
+        said = quoted if path.name == "Cargo.toml" else description
+        path.write_text(path.read_text().replace("{{name}}", name).replace("{{description}}", said))
+table = pathlib.Path(workspace, "Cargo.toml")
+text = table.read_text()
+head = "[workspace.dependencies]\n"
+table.write_text(text.replace(head, f'{head}{name} = {{ path = "{name}" }}\n', 1))
+PY
+# The lockfiles take the new crate: the app's too, since it builds on the platform.
+for locked in "$workspace" mikoshi; do (cd "$locked" && cargo metadata --format-version 1 >/dev/null); done
+echo "crate:new: made $workspace/$name; fill in the sections of its src/lib.rs, and name in $workspace/deny.toml (and"
+echo "mikoshi/deny.toml) which crates may depend on it, from docs/layers.md"

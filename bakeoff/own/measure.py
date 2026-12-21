@@ -3,6 +3,8 @@
 
 usage: python3 bakeoff/own/measure.py [--runs N] [--adapter intel|software|both]
 
+An agent's tool: it runs the agent's `mise run look`, so it needs MISE_ENV=agent.
+
 It streams `live` alone, and after 5, 50, and 200 earlier copies of the answer, as one message and as
 messages of their own. On software rendering it streams `live` alone.
 
@@ -98,7 +100,7 @@ def watch(before, result, stop):
 
 def measure(name, screen, variables, wait):
     """One run under the build lock."""
-    command = ["scripts/look.sh", "own-built", screen, "--name", name, "--width", "1280"]
+    command = ["mise", "run", "look", "--", "own-built", screen, "--name", name, "--width", "1280"]
     command += ["--theme", "light", "--timeout", "100", "--step", f"wait {wait}"]
     for key, value in variables.items():
         command += ["--env", f"{key}={value}"]
@@ -114,7 +116,7 @@ def measure(name, screen, variables, wait):
         watcher.join()
     if done.returncode or "end" not in result or "begin" not in result:
         sys.exit(f"measure: {name} failed: {result}\n{done.stdout}{done.stderr}")
-    text = (ROOT / f".agent/shots/own-built/{name}/1280-light.log").read_text()
+    text = (ROOT / f".state/shots/own-built/{name}/1280-light.log").read_text()
     own = re.search(r"^end .*frames (\d+), ([\d.]+) per second, work median ([\d.]+) ms, p95 ([\d.]+)", text, re.M)
     memory = dict(re.findall(r"^(at rest): Rss: (\d+) kB", text, re.M))
     return {

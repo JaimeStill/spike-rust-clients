@@ -1,0 +1,46 @@
+# GitHub, as web-foundation 0.6.0's profile states it, from
+# primer/github-vscode-theme (v6.3.5), src/colors.js's overrides to Light and Dark Default,
+# and primer/primitives (7.10.0), the values the theme's build resolves; MIT, GitHub Inc.
+#
+# [light] and [dark] are written by `native/native-tokens/tools/palettes.py --emit`: each value's comment
+# names its upstream swatch, or says what is ours.
+format = 1
+extends = "default"
+
+[light]
+range = { lightness = [0.49441140421704943, 0.5954512688291103], chroma = [0.0694669714035794, 0.22189159233052885] }  # ours: measured from the source's hues
+bg = "#ffffff"  # canvas.default
+raised = "#f6f8fa"  # canvas.subtle
+control = "#eff1f3"  # neutral.muted over canvas.default
+rule = "#d8dee4"  # border.muted
+ink = "#1f2328"  # fg.default
+muted = "#5f6770"  # ours: contrast, from #656d76 (fg.muted)
+faint = "#6e7781"  # fg.subtle
+outline = "#899096"  # ours: contrast, from #d0d7de (border.default)
+red = { solid = "#cf222e", "ink.large" = "#ca1a2a" }  # danger.fg
+orange = { solid = "#bc4c00", "ink.large" = "#ae4600" }  # severe.fg
+yellow = { solid = "#9a6700", "ink.large" = "#8c5d00" }  # attention.fg
+green = { solid = "#1a7f37", "ink.large" = "#0b772f" }  # success.fg
+cyan = { solid = "#1b7c83", "ink.large" = "#057279" }  # ansi.cyan
+blue = { solid = "#0969da", "ink.large" = "#0062d1" }  # accent.fg
+purple = { solid = "#8250df", "ink.large" = "#7a47d5" }  # done.fg
+magenta = { solid = "#bf3989", "ink.large" = "#b52f81" }  # sponsors.fg
+
+[dark]
+range = { lightness = [0.5881900313782831, 0.7854791441531997], chroma = [0.10053087163254079, 0.21959436776415014] }  # ours: measured from the source's hues
+bg = "#0d1117"  # canvas.default
+raised = "#161b22"  # canvas.subtle
+control = "#343941"  # neutral.muted over canvas.default
+rule = "#21262d"  # border.muted
+ink = "#e6edf3"  # fg.default
+muted = "#a7afbb"  # ours: contrast, from #7d8590 (fg.muted)
+faint = "#7b838e"  # ours: contrast, from #6e7681 (fg.subtle)
+outline = "#60676f"  # ours: contrast, from #30363d (border.default)
+red = { solid = "#f85149", "ink.large" = "#ff8f83" }  # danger.fg
+orange = { solid = "#db6d28", "ink.large" = "#ff9256" }  # severe.fg
+yellow = { solid = "#d29922", "ink.large" = "#dfa534" }  # attention.fg
+green = { solid = "#3fb950", "ink.large" = "#4ec65d" }  # success.fg
+cyan = { solid = "#39c5cf", "ink.large" = "#39c5cf" }  # ansi.cyan
+blue = { solid = "#2f81f7", "ink.large" = "#7bb0ff" }  # accent.fg
+purple = { solid = "#a371f7", "ink.large" = "#be9eff" }  # done.fg
+magenta = { solid = "#db61a2", "ink.large" = "#ff87c5" }  # sponsors.fg

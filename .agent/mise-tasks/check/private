@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Run the check's private step alone: scripts/check/private.sh, arguments passed on"
+set -euo pipefail
+exec scripts/check/private.sh "$@"

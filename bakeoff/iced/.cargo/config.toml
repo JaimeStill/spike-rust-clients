@@ -1,0 +1,3 @@
+# This sample builds into its own target folder, beside it, and not the one at the top of the repository.
+[build]
+target-dir = "target"

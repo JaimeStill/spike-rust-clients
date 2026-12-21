@@ -4,7 +4,7 @@ The [bake-off's](../README.md) sample in Iced's unreleased head, `1778a67` (0.15
 that first showed keyboard focus can be added without a fork. It is throwaway, and records what Iced
 gave, what it lacked, and what that cost.
 
-Captures are in `.agent/shots/iced/NAME/` after the command beside them. `look` below stands for
+Captures are in `.state/shots/iced/NAME/` after the command beside them. `look` below stands for
 `mise run look -- iced`, and the step files are in [steps](steps/), so that
 `look main --name tab --width 1280 --theme light --steps bakeoff/iced/steps/tab.txt` is a whole
 command. A name alone in the tables means that form.

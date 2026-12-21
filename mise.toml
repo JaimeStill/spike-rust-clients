@@ -10,32 +10,16 @@ rust = { version = "1.100.1", components = "clippy,rustfmt,rust-analyzer,rust-sr
 shellcheck = "0.12.0"
 actionlint = "1.7.12"
 
-[tasks.check]
-description = "Run every gate CI runs: private details, scripts, workflows, format, lint, tests, docs, dependencies, the iOS sample"
-run = [
-  "scripts/lint-private.sh",
-  "shellcheck scripts/*.sh scripts/hooks/*",
-  "python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' scripts/look-*.py",
-  "actionlint",
-  "scripts/lint-toolkit.sh",
-  "cargo fmt --all --check",
-  "cargo clippy --workspace --all-targets --locked -- -D warnings",
-  "cargo check -p native-tokens --target wasm32-unknown-unknown --locked",
-  # The phone sample that shares the toolkit's crates, so that a change to them that breaks it is seen here; Android
-  # needs its NDK, and stays in CI.
-  "cargo check --manifest-path bakeoff/egui-ios/Cargo.toml --target aarch64-apple-ios-sim --locked",
-  "cargo nextest run --workspace --locked",
-  "cargo doc --workspace --no-deps --locked",
-  "cargo deny --locked check",
-]
+# `check` is a file task, mise-tasks/check, that runs the steps in scripts/check/ as CI does. The agent's own tasks are
+# in .agent/mise-tasks/, read under MISE_ENV=agent from mise.agent.toml.
 
 [tasks.fmt]
-description = "Format every crate"
-run = "cargo fmt --all"
+description = "Format every crate of both workspaces"
+run = ["cargo fmt --all --manifest-path native/Cargo.toml", "cargo fmt --all --manifest-path mikoshi/Cargo.toml"]
 
 [tasks.test]
-description = "Run the hermetic tests"
-run = "cargo nextest run --workspace"
+description = "Run the hermetic tests of both workspaces; arguments go to nextest"
+run = "scripts/check/test.sh"
 
 [tasks."stack:up"]
 description = "Start the experiment's own Mikoshi stack and service from the clone in .agent/repos"
@@ -52,11 +36,3 @@ run = "scripts/stack.sh down"
 [tasks."stack:status"]
 description = "Say whether the experiment's own Mikoshi is ready"
 run = "scripts/stack.sh status"
-
-[tasks.look]
-description = "Open a target's screen in a private headless sway and capture it: look -- TARGET SCREEN [options]"
-run = "scripts/look.sh"
-
-[tasks."look:test"]
-description = "Prove the look harness's isolation, cleanup, and failures; needs sway, so check leaves it out"
-run = "scripts/look-test.sh"

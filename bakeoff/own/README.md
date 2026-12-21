@@ -2,9 +2,9 @@
 
 Three parts of the [bake-off's](../README.md) screen, the answer, the message field, and the dialog, on
 layers of our own over community crates. It leaves out the tree and the list. It tests the question in
-[client-sdk.md](../../context/client-sdk.md), and its code is throwaway.
+[client-sdk.md](../../docs/client-sdk.md), and its code is throwaway.
 
-Captures are in `.agent/shots/own/NAME/` or `.agent/shots/own-built/NAME/`. `look` below stands for
+Captures are in `.state/shots/own/NAME/` or `.state/shots/own-built/NAME/`. `look` below stands for
 `mise run look -- own`, and `own-built` is the same program without the build (see `measure.py`). The step files are in [steps](steps/).
 
 ## The layers

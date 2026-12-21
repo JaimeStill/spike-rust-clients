@@ -1,0 +1,16 @@
+# See STANDARDS.md
+[package]
+name = "native-fixture"
+version = "0.1.0"
+description = "A service on loopback that tests script, knowing no particular service, and the resumable uploads it serves"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+native-sdk.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

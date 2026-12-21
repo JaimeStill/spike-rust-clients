@@ -12,7 +12,7 @@ framework:
 
 What the sample had to supply itself is under [What the framework lacked](#what-the-framework-lacked).
 
-`bakeoff/gpui/captures.sh` takes every capture named here, into `.agent/shots/gpui/NAME/`. Each
+`bakeoff/gpui/captures.sh` takes every capture named here, into `.state/shots/gpui/NAME/`. Each
 directory's `sheet.png` shows its captures together. `bakeoff/gpui/measure.sh NODE` takes the frame
 measurements, on the GPU whose render node it is given and on software rendering.
 

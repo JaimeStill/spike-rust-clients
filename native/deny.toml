@@ -1,0 +1,160 @@
+# The licenses, sources and advisories native/'s whole dependency graph is held to, and the bans that refuse a crossing
+# between layers.
+# See docs/decisions/0003-licenses.md
+[graph]
+all-features = true
+
+[licenses]
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+]
+unused-allowed-license = "allow"
+# Each crate that bundles a font, and no other.
+exceptions = [
+  { allow = ["OFL-1.1"], crate = "native-egui" },
+  { allow = ["OFL-1.1"], crate = "native-own" },
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+# Each list of wrappers names every crate allowed to depend on that crate directly: the ecosystem's own, then ours,
+# from the layers in docs/layers.md. A dev-dependency that crosses is marked `# test edge:` with what removes it;
+# scripts/check/deps.sh checks the graph again without dev-dependencies and without those lines, so that no
+# normal dependency can cross by them.
+# See docs/decisions/0008-foundation-corrections.md
+deny = [
+  # One executor, Tokio, as candidate C8 in STANDARDS.md asks.
+  "async-std",
+  "futures-executor",
+  # eframe alone may use it, to wait for the graphics card as the window opens. Nothing of ours runs on it.
+  { crate = "pollster", wrappers = ["eframe"] },
+  "smol",
+  # The UI framework is beneath the backends alone.
+  { crate = "eframe", wrappers = [
+    "egui_kittest",
+    "native-egui",
+  ] },
+  { crate = "egui", wrappers = [
+    "eframe",
+    "egui-wgpu",
+    "egui-winit",
+    "egui_kittest",
+    "native-egui",
+    "native-components",  # test edge: step 5's conformance crate takes the tests that run on every backend
+  ] },
+  # The HTTP stack is beneath the HTTP layer alone, native-sdk until step 5 splits it into core and HTTP.
+  { crate = "hyper", wrappers = [
+    "hyper-rustls",
+    "hyper-util",
+    "native-sdk",
+  ] },
+  { crate = "tokio", wrappers = [
+    "hyper",
+    "hyper-rustls",
+    "hyper-util",
+    "tokio-rustls",
+    "wasm-bindgen-futures",
+    "native-sdk",
+  ] },
+  # The accessibility tree's library is beneath the toolkit and the backends alone.
+  { crate = "accesskit", wrappers = [
+    "accesskit_atspi_common",
+    "accesskit_consumer",
+    "accesskit_ios",
+    "accesskit_macos",
+    "accesskit_unix",
+    "accesskit_windows",
+    "accesskit_winit",
+    "egui",
+    "kittest",
+    "native-toolkit",
+    "native-egui",
+    "native-own",
+  ] },
+  { crate = "accesskit_consumer", wrappers = [
+    "accesskit_atspi_common",
+    "accesskit_ios",
+    "accesskit_macos",
+    "accesskit_windows",
+    "kittest",
+  ] },
+  { crate = "accesskit_winit", wrappers = [
+    "egui-winit",
+    "native-egui",
+  ] },
+  # Our own crates, by layer: each beneath the ones above it that may use it. A crate nothing here depends on
+  # can't be listed, since cargo-deny bans a crate with no parent: native-components.
+  # native-tokens: layer 1.
+  { crate = "native-tokens", wrappers = [
+    "native-sdk",
+    "native-fixture",
+    "native-egui",
+    "native-own",
+    "native-components",
+  ] },
+  # native-markdown: layer 1.
+  { crate = "native-markdown", wrappers = [
+    "native-sdk",
+    "native-fixture",
+    "native-egui",
+    "native-own",
+    "native-components",
+  ] },
+  # native-router: layer 1.
+  { crate = "native-router", wrappers = [
+    "native-sdk",
+    "native-fixture",
+    "native-toolkit",
+    "native-egui",
+    "native-own",
+    "native-components",
+  ] },
+  # native-sdk: layer 2.
+  { crate = "native-sdk", wrappers = [
+    "native-fixture",
+    "native-egui",
+    "native-own",
+    "native-components",
+  ] },
+  # native-fixture: layer 2, test support.
+  { crate = "native-fixture", wrappers = [
+    "native-sdk",  # test edge: the SDK's tests run against it
+    "native-egui",
+    "native-own",
+    "native-components",
+  ] },
+  # native-toolkit: layer 5.
+  { crate = "native-toolkit", wrappers = [
+    "native-egui",
+    "native-own",
+    "native-components",
+  ] },
+  # native-egui: layer 6, beneath the apps alone.
+  { crate = "native-egui", wrappers = [
+    "native-components",  # test edge: step 5's conformance crate takes the tests that run on every backend
+  ] },
+  # native-own: layer 6, beneath the apps alone.
+  { crate = "native-own", wrappers = [
+    "native-components",  # test edge: step 5's conformance crate takes the tests that run on every backend
+  ] },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

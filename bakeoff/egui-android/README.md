@@ -22,11 +22,11 @@ egui needs three positions within 0.1 s to give one a speed.
 toolkit and `native-egui`, inside the same shell (`src/transcript.rs`). Touch is in the toolkit and the
 components, so any later screen gets it:
 
-- **The toolkit** (`crates/toolkit/src/toolkit.rs`, `ui.rs`, `list.rs`): a finger held still for 0.5 s on what
+- **The toolkit** (`native/native-toolkit/src/toolkit.rs`, `ui.rs`, `list.rs`): a finger held still for 0.5 s on what
   can be dragged is a second press there, which selects a word. `Ui::place_handle` places a handle, which a
   finger drags from the moment it touches, and the list doesn't scroll under it. `Drag::Began` says whether a
   finger began it.
-- **The components** (`crates/components/src/grips.rs`): two handles and a menu with Copy, declared and shown by
+- **The components** (`native/native-components/src/grips.rs`): two handles and a menu with Copy, declared and shown by
   whatever selects text. The transcript shows them while a finger made its selection, moves each end with its
   handle, and lets go of the selection once it's copied, as a phone does.
 - **The clipboard** (`src/clipboard.rs`): egui-winit has none on Android, so the shell sends egui's copy to
@@ -35,7 +35,7 @@ components, so any later screen gets it:
 `ci/select.py` runs first on the emulator and fails the job when the copied text is wrong: a long press, Copy,
 and the clipboard read back; then a long press, the end handle to the paragraph's end, the start handle to the
 heading's start, and Copy. The clipboard is read by `ClipReader` in the test input method's package, since
-Android lets only the focused app or the default input method read it. `crates/components/tests/touch.rs`
+Android lets only the focused app or the default input method read it. `native/native-components/tests/touch.rs`
 drives the same gestures on both backends without a screen.
 
 **Result: passes**, in CI run 50682634304 on an API 36 emulator, at e118d55:

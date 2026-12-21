@@ -12,7 +12,7 @@ Each with its source, so that each claim in the report is evidence and not recol
 
 | Question | Measured by | Kept in |
 |---|---|---|
-| **Effectiveness:** what was built, and how good is it? | Parity rows passed by use; standards held in code; faults found, and by which check (review, check by use, CI, Jaime) | [parity](parity.md), [STANDARDS](../STANDARDS.md), the reviews in each worktree's `.agent/review/` (archived in `.agent/archive/`) |
+| **Effectiveness:** what was built, and how good is it? | Parity rows passed by use; standards held in code; faults found, and by which check (review, acceptance testing, CI, Jaime) | [parity](parity.md), [STANDARDS](../STANDARDS.md), the reviews in each worktree's `.agent/review/` (archived in `.agent/archive/`) |
 | **Velocity:** how fast, and did it get faster? | Wall time per milestone and per concept; time from brief to merge | [costs](costs.md), the journal's look-backs |
 | **Cost:** what did it spend? | Tokens per agent and per concept; agents run; machine time | [costs](costs.md), each look-back |
 | **Quality of the process:** how much was redone? | Rework rounds per concept, and what each found that the one before missed | The journal's look-backs |
@@ -37,7 +37,7 @@ against every intervention and every review.
 How each covers another, from this effort:
 
 - The machine caught what agents missed: CI's Android build found that a pull request broke both phone samples.
-- An agent caught what the machine missed: the check by use found that no window kept a person's settings, while every
+- An agent caught what the machine missed: acceptance testing found that no window kept a person's settings, while every
   test passed.
 - A reviewer caught what a builder missed: six must-changes in the first concept, among them a notice that came back
   after it was dismissed.
@@ -101,7 +101,7 @@ carries it.
 
 ### The machine
 
-What it requires of the others: gates designed by someone who knows what can go wrong, and faults planted to prove
+What it requires of the others: gates designed by someone who knows what can go wrong, and faults injected to prove
 each gate sees it. It brings nothing it wasn't asked for.
 
 ### How the report tests this
@@ -119,24 +119,24 @@ Each change, who made it, what prompted it, and what it did. A change that didn'
 |---|---|---|---|---|
 | 2026-12-19 | The builder never approves its own work: a reviewer against the standard, a verifier by use | The lead's first CLAUDE.md | — | Every slice since has had faults found after its own tests passed |
 | 2026-12-19 | Each milestone gets its own report artifact | Jaime | One report covering two milestones | Each milestone's evidence stands on its own |
-| 2026-12-20 | Spending agents well: one outcome per brief, five items, a report within an hour, check once on done code, plant a fault per test | Jaime | Long rounds whose waste showed only over several | Briefs became shorter; reports arrived on time more often |
+| 2026-12-20 | Spending agents well: one outcome per brief, five items, a report within an hour, check once on done code, inject a fault per test | Jaime | Long rounds whose waste showed only over several | Briefs became shorter; reports arrived on time more often |
 | 2026-12-20 | The lead is to its agents what Jaime is to the lead: purpose, not only tasks; agents question their brief | Jaime | — | Agents now push back, e.g. the verifier refusing a check no window could do |
 | 2026-12-20 | Each iteration realizes a whole concept (the iterative development process, after Kaizen) | Jaime | Four palette rounds too small to judge, a 13-item round too large | The first concept, settings drive the theme: 3.5 h, judged as a whole, and it set the next concept |
 | 2026-12-20 | Reviewers write findings to a file the builder works from; a second round looks only at what changed | The lead | Findings lost between agents' reports | The second round took about a minute of tool use |
-| 2026-12-20 | The check by use is a separate step after review | The lead | Tests that passed while the window couldn't do what they claimed | It found that no window kept settings, which no test could |
+| 2026-12-20 | Acceptance testing is a separate step after review | The lead | Tests that passed while the window couldn't do what they claimed | It found that no window kept settings, which no test could |
 | 2026-12-20 | Briefs mark points that each leave the branch compiling | The lead | A builder 2.5 h into a 90-minute brief, unwilling to report broken code | To be judged with the app shell |
 | 2026-12-20 | The phone samples join the local check | The lead | A pull request that broke both, seen only by CI | To be judged |
-| 2026-12-20 | A layer map, and crates that graduate from the toolkit (the crate factory) | Jaime | Infrastructure growing inside the toolkit | [Layers](layers.md); the first graduate, `native-tokens` |
-| 2026-12-20 | One composition root; closed systems of Queries, Commands, Events, Reactors | Jaime, from the architecture | The app shell's design | [0006](decisions/0006-app-shape.md), C15 |
-| 2026-12-20 | Each host's own standards, open ones first | Jaime | The app shell's shutdown | [Hosts](hosts.md), N8 |
-| 2026-12-20 | Review copies get their own build folder | The lead | Its own brief: a shared `target/` let a planted fault into the worktree's binary | — |
-| 2026-12-21 | Parity with the web client first, proposals as M5 variants; each brief names the web component it matches | Jaime | Settings built a proposal (radio rows) ahead of parity, and missed the mono default | [0007](decisions/0007-parity-first.md) |
+| 2026-12-20 | A layer map, and crates that graduate from the toolkit (the crate factory) | Jaime | Infrastructure growing inside the toolkit | [Layers](../docs/layers.md); the first graduate, `native-tokens` |
+| 2026-12-20 | One composition root; modules of Queries, Commands, Events, Reactors | Jaime, from the architecture | The app shell's design | [0006](../docs/decisions/0006-app-shape.md), C15 |
+| 2026-12-20 | Each host's own standards, open ones first | Jaime | The app shell's shutdown | [Hosts](../docs/hosts.md), N8 |
+| 2026-12-20 | Review copies get their own build folder | The lead | Its own brief: a shared `target/` let an injected fault into the worktree's binary | — |
+| 2026-12-21 | Parity with the web client first, proposals as M5 variants; each brief names the web component it matches | Jaime | Settings built a proposal (radio rows) ahead of parity, and missed the mono default | [0007](../docs/decisions/0007-parity-first.md) |
 | 2026-12-21 | Before a brief goes, the lead checks it is one whole concept | The lead | Three oversized briefs; the third builder split it itself | — |
-| 2026-12-21 | A planted fault in a timing-dependent test runs three times | The builder | A live test that passed once with its fault in place | — |
+| 2026-12-21 | An injected fault in a timing-dependent test runs three times | The builder | A live test that passed once with its fault in place | — |
 | 2026-12-21 | Idiom first (C16) | Jaime | A runner that sent a create twice, with idempotency keys never compared | C16; uploads compared with tus and Idempotency-Key in M3 |
 | 2026-12-21 | A report says what each test holds, and a test is named for what it asserts | The lead | A commit and a test's name that claimed keyboard reach the test didn't hold | The journal's fifth concept |
 | 2026-12-21 | A test of what a tool hears reads it as the tool does, not the raw value | The verifier | A place in a group heard one too high, held in place by its own test | — |
-| 2026-12-21 | Every planted fault is confirmed applied by a diff | The reviewer | Its own round-one claim, about a plant a shim never applied | Its correction is in the journal |
+| 2026-12-21 | Every injected fault is confirmed applied by a diff | The reviewer | Its own round-one claim, about a fault a shim never applied | Its correction is in the journal |
 | 2026-12-21 | A capture before the commit | The builder | A cut-off button at 390 seen only after every test passed | — |
 | 2026-12-20 | A page of horizons: concepts out of scope worth a follow-on, and a lookout for them | Jaime | Native systems work beyond a thin client | [Horizons](horizons.md) |
 

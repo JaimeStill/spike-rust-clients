@@ -1,6 +1,11 @@
-# Untracked: build output, the agent's clones, scratch and state, and secrets.
+# Untracked: build output, tool state, the agent's clones, scratch and state, and secrets.
 /target/
-/.agent/
+/.state/
+# The agent area keeps its tasks and their scripts; its clones, worktrees, scratch, state, tmp and the private
+# patterns stay out.
+/.agent/*
+!/.agent/mise-tasks/
+!/.agent/scripts/
 .env
 .env.*
 *.pem

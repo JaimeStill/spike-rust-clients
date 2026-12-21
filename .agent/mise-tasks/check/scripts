@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Run the check's scripts step alone: scripts/check/scripts.sh, arguments passed on"
+set -euo pipefail
+exec scripts/check/scripts.sh "$@"

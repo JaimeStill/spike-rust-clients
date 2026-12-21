@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Run the check's format step alone: scripts/check/format.sh, arguments passed on"
+set -euo pipefail
+exec scripts/check/format.sh "$@"

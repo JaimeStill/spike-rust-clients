@@ -1,0 +1,53 @@
+# The Mikoshi client: its domain, state, screens and app, on the platform in ../native, which knows nothing of them.
+# See STANDARDS.md
+[workspace]
+resolver = "3"
+members = ["mikoshi-*", "native-demo"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+mikoshi-domain = { path = "mikoshi-domain" }
+mikoshi-fixture = { path = "mikoshi-fixture" }
+mikoshi-screens = { path = "mikoshi-screens" }
+mikoshi-state = { path = "mikoshi-state" }
+native-components = { path = "../native/native-components" }
+native-egui = { path = "../native/native-egui" }
+native-fixture = { path = "../native/native-fixture" }
+native-markdown = { path = "../native/native-markdown" }
+native-own = { path = "../native/native-own" }
+native-router = { path = "../native/native-router" }
+native-sdk = { path = "../native/native-sdk" }
+native-toolkit = { path = "../native/native-toolkit" }
+# How AccessKit's own adapters read a tree, for tests that hear what a screen reader hears. The adapters bring it.
+accesskit_consumer = "0.39.3"
+# Windows has no time zone database of its own, so jiff builds `jiff-tzdb` in and its rules are fixed
+# until the app is built again: `cargo update -p jiff-tzdb` takes new ones. The third-party notices
+# file that M4 generates lists it.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-concatenated", "tzdb-zoneinfo"] }
+rustix = { version = "1.1.6", features = ["time"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# Only its iterator over the signals the entrypoint traps, on Unix; its registry is in the tree already.
+signal-hook = { version = "0.4.6", default-features = false, features = ["iterator"] }
+uuid = { version = "1.29.3", default-features = false, features = ["serde", "std"] }
+
+[workspace.lints.rust]
+missing_docs = "deny"
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+allow_attributes_without_reason = "deny"
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true
+overflow-checks = true

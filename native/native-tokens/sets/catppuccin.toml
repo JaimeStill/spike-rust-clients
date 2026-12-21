@@ -1,0 +1,45 @@
+# Catppuccin, as web-foundation 0.6.0's profile states it, from
+# catppuccin/palette (v1.8.0): palette.json, latte in light and mocha in dark; MIT, Catppuccin.
+#
+# [light] and [dark] are written by `native/native-tokens/tools/palettes.py --emit`: each value's comment
+# names its upstream swatch, or says what is ours.
+format = 1
+extends = "default"
+
+[light]
+range = { lightness = [0.5204744112833877, 0.755559727110213], chroma = [0.0831149475365543, 0.26534605819464574] }  # ours: measured from the source's hues
+bg = "#eff1f5"  # base
+raised = "#ccd0da"  # surface0
+control = "#bcc0cc"  # surface1
+rule = "#acb0be"  # surface2
+ink = "#42455f"  # ours: contrast, from #4c4f69 (text)
+muted = "#44465b"  # ours: contrast, from #6c6f85 (subtext0)
+faint = "#656879"  # ours: contrast, from #8c8fa1 (overlay1)
+outline = "#707483"  # ours: contrast, from #9ca0b0 (overlay0)
+red = { solid = "#d20f39", "ink.large" = "#d20f39" }  # red
+orange = { solid = "#be4700", "ink.large" = "#c94c00" }  # ours: contrast, from #fe640b (peach)
+yellow = { solid = "#9d6000", "ink.large" = "#a66600" }  # ours: contrast, from #df8e1d (yellow)
+green = { solid = "#207f00", "ink.large" = "#238600" }  # ours: contrast, from #40a02b (green)
+cyan = { solid = "#007a81", "ink.large" = "#007a80" }  # ours: contrast, from #179299 (teal)
+blue = { solid = "#1b63f2", "ink.large" = "#1e66f5" }  # ours: contrast, from #1e66f5 (blue)
+purple = { solid = "#8839ef", "ink.large" = "#8839ef" }  # mauve
+magenta = { solid = "#b24297", "ink.large" = "#b9499e" }  # ours: contrast, from #ea76cb (pink)
+
+[dark]
+range = { lightness = [0.7255920064910667, 0.9493028477438966], chroma = [0.055414661541164395, 0.14470213979148078] }  # ours: measured from the source's hues
+bg = "#1e1e2e"  # base
+raised = "#313244"  # surface0
+control = "#45475a"  # surface1
+rule = "#585b70"  # surface2
+ink = "#cdd6f4"  # text
+muted = "#bdc4df"  # ours: contrast, from #a6adc8 (subtext0)
+faint = "#8e93ac"  # ours: contrast, from #7f849c (overlay1)
+outline = "#767b91"  # ours: contrast, from #6c7086 (overlay0)
+red = { solid = "#f38ba8", "ink.large" = "#ffafc3" }  # red
+orange = { solid = "#fab387", "ink.large" = "#fdb689" }  # peach
+yellow = { solid = "#f9e2af", "ink.large" = "#f9e2af" }  # yellow
+green = { solid = "#a6e3a1", "ink.large" = "#a6e3a1" }  # green
+cyan = { solid = "#94e2d5", "ink.large" = "#94e2d5" }  # teal
+blue = { solid = "#89b4fa", "ink.large" = "#a4c7ff" }  # blue
+purple = { solid = "#cba6f7", "ink.large" = "#d8b8ff" }  # mauve
+magenta = { solid = "#f5c2e7", "ink.large" = "#f5c2e7" }  # pink

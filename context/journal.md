@@ -4,6 +4,22 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **Step 2 of the foundation corrections: the layout.** Two Cargo workspaces, `native/` for the platform and `mikoshi/`
+  for the client, each directory named as its package, every version in its workspace's table. A metadata check and a
+  grep refuse any platform path, include or link into `mikoshi/`; each workspace's `deny.toml` bans every first-party
+  crate to the crates its layer allows, with crossing test edges marked and a second pass over normal edges only.
+  The agent's tasks are in `.agent/mise-tasks/` under `MISE_ENV=agent`, tool state in `.state/`, CI runs the check's own
+  step scripts, and `mise run crate:new` makes a crate from `templates/crate/`. Settled design moved to `docs/`; the
+  session page went from 1,170 words to about 260; STANDARDS cites all 19 principle pages (14 applied, 5 with the
+  reason they don't); the records use established terms. 713 tests (one split). Review round one found that the bans
+  refused third-party crates only, so every upward edge between our own crates passed (six planted), and that deleting
+  `lint-toolkit.sh` had lost the toolkit's narrow set; a platform test read the app's source as files; and plain
+  `cargo` in a deep worktree failed seven tests on the Unix socket path limit (a relative `../target`), which also let
+  `plant` report a fault seen when every test failed for that reason. All mended with injected faults. Dead ends:
+  cargo-deny refuses a banned crate with no parent, so the apps can't be listed; mise's `[env]` doesn't reach a plain
+  shell. About 2.5 hours; builder about 280k tokens over two rounds, the records editor about 110k, the reviewer about
+  120k. The one change worth making: a five-minute probe of a tool's limits before designing on it (the `wrappers`
+  parentless case cost two rounds).
 - **Step 1 of the foundation corrections: what protects a person's work.** `Jobs` delivers an answer with a
   delivery tag and holds the request until the state has applied it and acknowledged the tag, as a message queue does,
   so no order of the runner's calls sends a one-shot write twice:
@@ -19,7 +35,7 @@ Newest first. Failures and dead ends stay in.
   re-indented, with mode 0600 where it was 0644, and leaves `settings.lock` beside it; carried in 0008. About 2 hours; builder about 160k tokens over two rounds, reviewer about 125k over two. The one change worth
   making: name in a brief the exact request type at stake; "an upload's create" sent the reviewer down the wrong path,
   since that write was a context's create and uploads go through `Streams`.
-- **Jaime accepted all seven decisions of the foundation review** ([0008](decisions/0008-foundation-corrections.md)).
+- **Jaime accepted all seven decisions of the foundation review** ([0008](../docs/decisions/0008-foundation-corrections.md)).
   The review took two architect reviewers about 13 minutes of work together (about 150k and 200k tokens), read-only,
   each on half the layers and every principle page; both returned "change" and agreed on what matters most without
   seeing each other's work. Both refused to write their report files, as their profile forbids, so the lead saved them;
@@ -41,7 +57,7 @@ Newest first. Failures and dead ends stay in.
   article's plain style.
 - **Jaime, on seeing the settings captures:** get the initial layout and elements to parity with the web client;
   the palette shown as the current option between arrows, cycled by arrows and keys; and the web client's default mono
-  type is missing. Decided as [0007](decisions/0007-parity-first.md). Found on looking: `default.toml` names the
+  type is missing. Decided as [0007](../docs/decisions/0007-parity-first.md). Found on looking: `default.toml` names the
   monospace stack for `ui`, but the egui backend loads Inter as the proportional face and draws the interface in it,
   and Settings offers no Type group. The settings concept had built proposal 16 (radio rows) ahead of parity; the
   tree's builder was told the same rule mid-work.
@@ -91,7 +107,7 @@ Newest first. Failures and dead ends stay in.
   checked once), all mended with planted faults. The check by use found what neither could: on Wayland a second launch
   doesn't raise the window, and an unreachable service shows as a raw transport error. Judged as a whole: yes. It ran
   for the first time on the real service, and the shape every native program will copy was challenged against Jaime's
-  composition root. Downstream: [hosts](hosts.md) (Jaime: each host's standards, open ones first), and the next concept,
+  composition root. Downstream: [hosts](../docs/hosts.md) (Jaime: each host's standards, open ones first), and the next concept,
   the client's own screens. Accepted pushback: no settings Reactor, as State's write-behind is the debounce. My mistake:
   I told the reviewer to share the worktree's `target/` with its scratch copy, and a binary with a planted fault sat in
   it until the reviewer cleaned it; review copies now get their own `CARGO_TARGET_DIR`. The one change worth making:
@@ -179,7 +195,7 @@ Newest first. Failures and dead ends stay in.
   `a_chosen_palette_space_or_text_size_shows_in_the_next_frame`,
   `a_damaged_palette_of_a_person_s_is_told_of_and_the_default_stands_in`, each failed on a planted fault. Resolving
   takes up to 0.95 ms in release, so the resolved set is kept and only lengths are worked out per frame. Captures:
-  `.agent/shots/demo/tokens-{zen,everforest,github,catppuccin,harbor,missing}/`. What slowed it: about 60 call sites
+  `.state/shots/demo/tokens-{zen,everforest,github,catppuccin,harbor,missing}/`. What slowed it: about 60 call sites
   moved by hand-written replacement scripts, one of which doubled a support file; and a layout test that followed a
   line by its index broke when spacing moved.
 - **The palettes under Jaime's rule** (each hue reads as its name, every tone holds to its theme), in four short rounds
@@ -275,7 +291,7 @@ Newest first. Failures and dead ends stay in.
   people's changes. 647,360 key presses had missed the drawer, which two planted faults showed: an exhaustive
   sweep is only as good as the rules it asserts.
 - Jaime asked which reusable patterns would contain egui's friction. The transcript had solved problems inside
-  itself that every list and control will have. [A toolkit layer of our own](toolkit-layer.md) is proposed, to be
+  itself that every list and control will have. [A toolkit layer of our own](../docs/toolkit-layer.md) is proposed, to be
   tried by extraction with a second user. Jaime chose to explore it on both egui and our own SDK. Only one crate
   of our SDK's sample names `masonry_core`, and this layer would take that crate's place.
 - M2, the domain layer: contexts, items, and search. The review sent it back over its shape, not its behavior:
@@ -303,20 +319,20 @@ Newest first. Failures and dead ends stay in.
   breaking code on purpose to test the tests. Broken size limits would explain 8 GB, but nobody confirmed it. The private-details check had passed
   them, because it skips binary files. It now refuses dumps and any file over 1 MiB. The commits were made
   again on a clean branch, and the first ones never left the laptop.
-- Started M1. Screened GPUI and Makepad ([frameworks](frameworks.md)). GPUI has the strongest
+- Started M1. Screened GPUI and Makepad ([frameworks](../docs/frameworks.md)). GPUI has the strongest
   features so far but fails the license gate on three MPL-2.0 crates, now question A2. Makepad drew
   with a third of its window black in headless `sway`.
 - Screened Xilem and Dioxus Native. Xilem passes the license gate but has no dialog, Markdown, or
   tree. Dioxus Native fails it on 14 MPL-2.0 crates and drops a screen reader's actions. The scout's
   summary said neither passed the license gate; its own table and a second run say Xilem does.
 - Jaime agreed to allow MPL-2.0 for any crate and OFL-1.1 for fonts
-  ([0003](decisions/0003-licenses.md)), which closed question A2. GPUI and Dioxus Native now pass the
+  ([0003](../docs/decisions/0003-licenses.md)), which closed question A2. GPUI and Dioxus Native now pass the
   license gate.
 - Screened egui, Iced, and Freya, which finishes the screen. Shortlisted GPUI and egui. Iced has no
   accessibility tree. Freya's license rejection was a false alarm: the crate compiles only for
   fuzzing.
 - Jaime moved accessibility from a gate to a scored column
-  ([0004](decisions/0004-accessibility-scored.md)). Iced came back into consideration.
+  ([0004](../docs/decisions/0004-accessibility-scored.md)). Iced came back into consideration.
 - `architect-reviewer` asked for revisions. The lead had said accessibility was all that held Iced
   back, but its buttons and checkboxes can't take focus at all, so it gets a probe before a sample.
   The cuts were also judged unevenly, and their reasons are rewritten.
@@ -363,7 +379,7 @@ Newest first. Failures and dead ends stay in.
 - Iced's sample: fastest in the list and long conversations, and the most code of the three frameworks. The check found seven faults, such
   as Enter anywhere sending a draft. All are fixed. The
   architect counts three as traps in Iced's design, and two from its having no owner of focus.
-- Our own SDK, on `masonry_core`: [six of seven conditions](client-sdk.md). It works, at about
+- Our own SDK, on `masonry_core`: [six of seven conditions](../docs/client-sdk.md). It works, at about
   four times egui's code for the same parts. The lead had told Jaime it takes 240 MB; that is a first launch, and later ones take 82.
 - Four checks the spec lacked join the list for any component library: Enter in one control never acts in
   another, reaching the end resumes following, text being composed is never lost, and focus is never on
@@ -378,12 +394,12 @@ Newest first. Failures and dead ends stay in.
   that skips must say so where someone looks.
 - `architect-reviewer` challenged decision 0002 and sent it back twice. The choice stood. The proof of its
   riskiest module moved ahead of every view, and each condition got a number it can fail.
-- Settled [0002](decisions/0002-foundation.md): our own client SDK, in layers, on egui. This closes M1.
+- Settled [0002](../docs/decisions/0002-foundation.md): our own client SDK, in layers, on egui. This closes M1.
 - Wrote one spec and fixture for every sample.
 - wgpu apps draw in headless `sway` here with `WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1`: no software
   Vulkan driver is installed. egui and Iced also drew without it, by a path nobody identified.
 - Planned with Jaime: scope, licenses, test data, platforms
-  ([0001](decisions/0001-scope-and-licensing.md)). Wrote a synopsis for general readers, which
+  ([0001](../docs/decisions/0001-scope-and-licensing.md)). Wrote a synopsis for general readers, which
   Jaime approved, and got the go-ahead.
 - Bootstrapped the repository: the workspace, checks, a push guard, CI for three desktop systems,
   six agent profiles, and the parity matrix. `mise run check` passes locally.

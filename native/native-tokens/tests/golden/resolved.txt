@@ -1,0 +1,615 @@
+# Made by native/native-tokens/tools/palettes.py --emit; native-tokens' golden test compares it exactly.
+# band HUE FROM TO (degrees); then PALETTE SCHEME TOKEN HEX; then PALETTE SCHEME finding or note ...
+# and PALETTE SCHEME backstop ...: each as check() and backstop() give it; then the range
+# character() measures from the shipped solids, for a set that states none; and each large
+# ink worked out from the shipped files with it unstated, as a person's set gets it
+band red 356.1 34.7
+band orange 34.7 60.2
+band yellow 60.2 113.5
+band green 113.5 166.2
+band cyan 166.2 236.4
+band blue 236.4 278.5
+band purple 278.5 313.5
+band magenta 313.5 356.1
+zen light bg #eeeeee
+zen light bg.raised #e5e5e5
+zen light bg.control #d7d7d7
+zen light bg.hover #cbcbcb
+zen light rule #cfcfcf
+zen light outline #838383
+zen light ink #353535
+zen light muted #565656
+zen light faint #797979
+zen light red.tint #e7d2d4
+zen light red.stroke #cf576c
+zen light red.solid #a8334c
+zen light red.ink #9e2a44
+zen light red.ink.large #9e2a44
+zen light red.on #eeeeee
+zen light orange.tint #e2d4cf
+zen light orange.stroke #bb6c4a
+zen light orange.solid #944927
+zen light orange.ink #8b411e
+zen light orange.ink.large #8b411e
+zen light orange.on #eeeeee
+zen light yellow.tint #ded6ca
+zen light yellow.stroke #a57c3c
+zen light yellow.solid #916302
+zen light yellow.ink #754f00
+zen light yellow.ink.large #754f00
+zen light yellow.on #eeeeee
+zen light green.tint #d3d8ce
+zen light green.stroke #6e8c50
+zen light green.solid #4f6c31
+zen light green.ink #425e23
+zen light green.ink.large #4f6c31
+zen light green.on #eeeeee
+zen light cyan.tint #cdd9da
+zen light cyan.stroke #428e98
+zen light cyan.solid #25767f
+zen light cyan.ink #005f68
+zen light cyan.ink.large #36848d
+zen light cyan.on #eeeeee
+zen light blue.tint #d0d8de
+zen light blue.stroke #4e89ad
+zen light blue.solid #286486
+zen light blue.ink #1e5b7d
+zen light blue.ink.large #286486
+zen light blue.on #eeeeee
+zen light purple.tint #d8d5df
+zen light purple.stroke #8c77b6
+zen light purple.solid #5d4883
+zen light purple.ink #5d4883
+zen light purple.ink.large #5d4883
+zen light purple.on #eeeeee
+zen light magenta.tint #ded4db
+zen light magenta.stroke #a86d9b
+zen light magenta.solid #88507d
+zen light magenta.ink #7a436f
+zen light magenta.ink.large #7a436f
+zen light magenta.on #eeeeee
+zen light note green.ink lightness 0.446 0.44974290726032484 0.6153421914730831
+zen light note cyan.ink lightness 0.443 0.44974290726032484 0.6153421914730831
+zen light note blue.ink lightness 0.449 0.44974290726032484 0.6153421914730831
+zen light backstop cyan.solid blue.solid 0.060 0.07
+zen light backstop orange.ink yellow.ink 0.061 0.07
+zen light backstop cyan.ink blue.ink 0.044 0.07
+zen light backstop purple.ink magenta.ink 0.061 0.07
+zen light backstop orange.stroke yellow.stroke 0.061 0.07
+zen light backstop cyan.stroke blue.stroke 0.042 0.07
+zen light backstop purple.stroke magenta.stroke 0.060 0.07
+zen light unstated red.ink.large #9e2a44
+zen light unstated orange.ink.large #8b411e
+zen light unstated yellow.ink.large #754f00
+zen light unstated green.ink.large #4f6c31
+zen light unstated cyan.ink.large #25767f
+zen light unstated blue.ink.large #286486
+zen light unstated purple.ink.large #5d4883
+zen light unstated magenta.ink.large #7a436f
+zen light measured 0.42044797439058346 0.5649620872385311 0.06184696409540025 0.16755380714506668
+zen dark bg #191919
+zen dark bg.raised #222222
+zen dark bg.control #2c2c2c
+zen dark bg.hover #353535
+zen dark rule #303030
+zen dark outline #6c6c6c
+zen dark ink #bbbbbb
+zen dark muted #9d9d9d
+zen dark faint #757575
+zen dark red.tint #352627
+zen dark red.stroke #cb5c6c
+zen dark red.solid #de6e7c
+zen dark red.ink #ec7a88
+zen dark red.ink.large #ec7a88
+zen dark red.on #191919
+zen dark orange.tint #322926
+zen dark orange.stroke #ae765c
+zen dark orange.solid #b77e64
+zen dark orange.ink #ca9075
+zen dark orange.ink.large #ca9075
+zen dark orange.on #191919
+zen dark yellow.tint #2f2b25
+zen dark yellow.stroke #a07f4a
+zen dark yellow.solid #bc9a65
+zen dark yellow.ink #bc9a65
+zen dark yellow.ink.large #bc9a65
+zen dark yellow.on #191919
+zen dark green.tint #2a2e26
+zen dark green.stroke #768f5d
+zen dark green.solid #819b69
+zen dark green.ink #8ba572
+zen dark green.ink.large #8ba572
+zen dark green.on #191919
+zen dark cyan.tint #262e2f
+zen dark cyan.stroke #529199
+zen dark cyan.solid #66a5ad
+zen dark cyan.ink #68a7af
+zen dark cyan.ink.large #68a7af
+zen dark cyan.on #191919
+zen dark blue.tint #262d33
+zen dark blue.stroke #538cb2
+zen dark blue.solid #6099c0
+zen dark blue.ink #6aa3ca
+zen dark blue.ink.large #6aa3ca
+zen dark blue.on #191919
+zen dark purple.tint #2c2933
+zen dark purple.stroke #8c78b6
+zen dark purple.solid #8c78b6
+zen dark purple.ink #a793d3
+zen dark purple.ink.large #a793d3
+zen dark purple.on #191919
+zen dark magenta.tint #31292f
+zen dark magenta.stroke #a76f9c
+zen dark magenta.solid #b279a7
+zen dark magenta.ink #c58bb9
+zen dark magenta.ink.large #c58bb9
+zen dark magenta.on #191919
+zen dark backstop cyan.solid blue.solid 0.052 0.07
+zen dark backstop purple.solid magenta.solid 0.066 0.07
+zen dark backstop orange.ink yellow.ink 0.045 0.07
+zen dark backstop cyan.ink blue.ink 0.046 0.07
+zen dark backstop purple.ink magenta.ink 0.058 0.07
+zen dark backstop orange.stroke yellow.stroke 0.045 0.07
+zen dark backstop yellow.stroke green.stroke 0.069 0.07
+zen dark backstop cyan.stroke blue.stroke 0.046 0.07
+zen dark backstop purple.stroke magenta.stroke 0.057 0.07
+zen dark unstated red.ink.large #ec7a88
+zen dark unstated orange.ink.large #ca9075
+zen dark unstated yellow.ink.large #bc9a65
+zen dark unstated green.ink.large #8ba572
+zen dark unstated cyan.ink.large #68a7af
+zen dark unstated blue.ink.large #6aa3ca
+zen dark unstated purple.ink.large #a793d3
+zen dark unstated magenta.ink.large #c58bb9
+zen dark measured 0.585368363799385 0.7351388354270578 0.050791028051389395 0.15502003128504704
+everforest light bg #fdf6e3
+everforest light bg.raised #f4f0d9
+everforest light bg.control #efebd4
+everforest light bg.hover #e3dfc8
+everforest light rule #e6e2cc
+everforest light outline #878c79
+everforest light ink #56646c
+everforest light muted #586657
+everforest light faint #7f8a7d
+everforest light red.tint #fbd9c6
+everforest light red.stroke #f3514f
+everforest light red.solid #d43135
+everforest light red.ink #c21926
+everforest light red.ink.large #e64343
+everforest light red.on #fdf6e3
+everforest light orange.tint #f3dbc1
+everforest light orange.stroke #cc733a
+everforest light orange.solid #b65600
+everforest light orange.ink #9f4a00
+everforest light orange.ink.large #cb6000
+everforest light orange.on #fdf6e3
+everforest light yellow.tint #ebddc1
+everforest light yellow.stroke #ac833a
+everforest light yellow.solid #956900
+everforest light yellow.ink #825b00
+everforest light yellow.ink.large #a67600
+everforest light yellow.on #fdf6e3
+everforest light green.tint #e4e1c3
+everforest light green.stroke #829139
+everforest light green.solid #697800
+everforest light green.ink #5c6900
+everforest light green.ink.large #768700
+everforest light green.on #fdf6e3
+everforest light cyan.tint #dbe3ce
+everforest light cyan.stroke #3f997f
+everforest light cyan.solid #008065
+everforest light cyan.ink #007058
+everforest light cyan.ink.large #009072
+everforest light cyan.on #fdf6e3
+everforest light blue.tint #dce2db
+everforest light blue.stroke #4191c7
+everforest light blue.solid #2477ac
+everforest light blue.ink #0c689c
+everforest light blue.ink.large #3686bc
+everforest light blue.on #fdf6e3
+everforest light purple.tint #e8dde2
+everforest light purple.stroke #9e73ea
+everforest light purple.solid #8559cd
+everforest light purple.ink #7649bc
+everforest light purple.ink.large #9468dd
+everforest light purple.on #fdf6e3
+everforest light magenta.tint #f4dad7
+everforest light magenta.stroke #d45fb1
+everforest light magenta.solid #b74496
+everforest light magenta.ink #a63487
+everforest light magenta.ink.large #c854a5
+everforest light magenta.on #fdf6e3
+everforest light finding red.solid lightness 0.572 0.6042587221930972 0.7766103706345047
+everforest light note red.ink lightness 0.522 0.6042587221930972 0.7766103706345047
+everforest light finding orange.solid lightness 0.563 0.6042587221930972 0.7766103706345047
+everforest light note orange.ink lightness 0.509 0.6042587221930972 0.7766103706345047
+everforest light finding yellow.solid lightness 0.552 0.6042587221930972 0.7766103706345047
+everforest light note yellow.ink lightness 0.500 0.6042587221930972 0.7766103706345047
+everforest light finding yellow.ink.large lightness 0.599 0.6042587221930972 0.7766103706345047
+everforest light finding green.solid lightness 0.541 0.6042587221930972 0.7766103706345047
+everforest light note green.ink lightness 0.492 0.6042587221930972 0.7766103706345047
+everforest light finding green.ink.large lightness 0.589 0.6042587221930972 0.7766103706345047
+everforest light finding cyan.solid lightness 0.534 0.6042587221930972 0.7766103706345047
+everforest light note cyan.ink lightness 0.485 0.6042587221930972 0.7766103706345047
+everforest light note cyan.ink chroma 0.095 0.09677084243244712 0.21460988527949337
+everforest light finding cyan.ink.large lightness 0.582 0.6042587221930972 0.7766103706345047
+everforest light finding cyan.stroke chroma 0.095 0.09677084243244712 0.21460988527949337
+everforest light finding blue.solid lightness 0.546 0.6042587221930972 0.7766103706345047
+everforest light note blue.ink lightness 0.496 0.6042587221930972 0.7766103706345047
+everforest light finding blue.ink.large lightness 0.595 0.6042587221930972 0.7766103706345047
+everforest light finding purple.solid lightness 0.567 0.6042587221930972 0.7766103706345047
+everforest light note purple.ink lightness 0.515 0.6042587221930972 0.7766103706345047
+everforest light finding magenta.solid lightness 0.570 0.6042587221930972 0.7766103706345047
+everforest light note magenta.ink lightness 0.520 0.6042587221930972 0.7766103706345047
+everforest light backstop orange.ink yellow.ink 0.066 0.07
+everforest light backstop orange.stroke yellow.stroke 0.065 0.07
+everforest light unstated red.ink.large #d43135
+everforest light unstated orange.ink.large #b65600
+everforest light unstated yellow.ink.large #956900
+everforest light unstated green.ink.large #697800
+everforest light unstated cyan.ink.large #008065
+everforest light unstated blue.ink.large #2477ac
+everforest light unstated purple.ink.large #8559cd
+everforest light unstated magenta.ink.large #b74496
+everforest light measured 0.5040428293667053 0.6020508209549656 0.0893756535656046 0.21397613327948012
+everforest dark bg #2d353b
+everforest dark bg.raised #343f44
+everforest dark bg.control #3d484d
+everforest dark bg.hover #475257
+everforest dark rule #475258
+everforest dark outline #7c8a85
+everforest dark ink #d3c6aa
+everforest dark muted #b9c5bc
+everforest dark faint #88958c
+everforest dark red.tint #4d4347
+everforest dark red.stroke #cd7f80
+everforest dark red.solid #e67e80
+everforest dark red.ink #ffadad
+everforest dark red.ink.large #ffadad
+everforest dark red.on #2d353b
+everforest dark orange.tint #4a4545
+everforest dark orange.stroke #cf8360
+everforest dark orange.solid #e69875
+everforest dark orange.ink #ffaf8b
+everforest dark orange.ink.large #ffaf8b
+everforest dark orange.on #2d353b
+everforest dark yellow.tint #444846
+everforest dark yellow.stroke #b29458
+everforest dark yellow.solid #dbbc7f
+everforest dark yellow.ink #ddbe81
+everforest dark yellow.ink.large #ddbe81
+everforest dark yellow.on #2d353b
+everforest dark green.tint #404b47
+everforest dark green.stroke #8ba263
+everforest dark green.solid #a7c080
+everforest dark green.ink #b2cb8a
+everforest dark green.ink.large #b2cb8a
+everforest dark green.on #2d353b
+everforest dark cyan.tint #394c4d
+everforest dark cyan.stroke #56ab91
+everforest dark cyan.solid #6ec2a8
+everforest dark cyan.ink #7dd2b7
+everforest dark cyan.ink.large #7dd2b7
+everforest dark cyan.on #2d353b
+everforest dark blue.tint #3c4a54
+everforest dark blue.stroke #769dbc
+everforest dark blue.solid #8ab3d2
+everforest dark blue.ink #9ec7e7
+everforest dark blue.ink.large #9ec7e7
+everforest dark blue.on #2d353b
+everforest dark purple.tint #424654
+everforest dark purple.stroke #9f8dc4
+everforest dark purple.solid #a593ca
+everforest dark purple.ink #cbb9f2
+everforest dark purple.ink.large #cbb9f2
+everforest dark purple.on #2d353b
+everforest dark magenta.tint #48454e
+everforest dark magenta.stroke #bf83a0
+everforest dark magenta.solid #d699b6
+everforest dark magenta.ink #efb0ce
+everforest dark magenta.ink.large #efb0ce
+everforest dark magenta.on #2d353b
+everforest dark backstop red.solid orange.solid 0.069 0.07
+everforest dark backstop red.ink orange.ink 0.046 0.07
+everforest dark backstop red.ink magenta.ink 0.049 0.07
+everforest dark backstop orange.ink yellow.ink 0.067 0.07
+everforest dark backstop yellow.ink green.ink 0.064 0.07
+everforest dark backstop purple.ink magenta.ink 0.069 0.07
+everforest dark backstop red.stroke orange.stroke 0.047 0.07
+everforest dark backstop red.stroke magenta.stroke 0.049 0.07
+everforest dark backstop orange.stroke yellow.stroke 0.066 0.07
+everforest dark backstop yellow.stroke green.stroke 0.063 0.07
+everforest dark backstop purple.stroke magenta.stroke 0.069 0.07
+everforest dark unstated red.ink.large #ffadad
+everforest dark unstated orange.ink.large #ffaf8b
+everforest dark unstated yellow.ink.large #ddbe81
+everforest dark unstated green.ink.large #b2cb8a
+everforest dark unstated cyan.ink.large #7dd2b7
+everforest dark unstated blue.ink.large #9ec7e7
+everforest dark unstated purple.ink.large #cbb9f2
+everforest dark unstated magenta.ink.large #efb0ce
+everforest dark measured 0.6688338230360812 0.8381478784542106 0.047942231065038865 0.14347789944604333
+github light bg #ffffff
+github light bg.raised #f6f8fa
+github light bg.control #eff1f3
+github light bg.hover #e3e5e7
+github light rule #d8dee4
+github light outline #899096
+github light ink #1f2328
+github light muted #5f6770
+github light faint #6e7781
+github light red.tint #fde1df
+github light red.stroke #df353c
+github light red.solid #cf222e
+github light red.ink #ca1a2a
+github light red.ink.large #ca1a2a
+github light red.on #ffffff
+github light orange.tint #f8e4dc
+github light orange.stroke #c55b23
+github light orange.solid #bc4c00
+github light orange.ink #ae4600
+github light orange.ink.large #ae4600
+github light orange.on #ffffff
+github light yellow.tint #efe6da
+github light yellow.stroke #a47427
+github light yellow.solid #9a6700
+github light yellow.ink #8c5d00
+github light yellow.ink.large #8c5d00
+github light yellow.on #ffffff
+github light green.tint #dfece0
+github light green.stroke #36944b
+github light green.solid #1a7f37
+github light green.ink #0b772f
+github light green.ink.large #0b772f
+github light green.on #ffffff
+github light cyan.tint #dde9ea
+github light cyan.stroke #328d94
+github light cyan.solid #1b7c83
+github light cyan.ink #057279
+github light cyan.ink.large #057279
+github light cyan.on #ffffff
+github light blue.tint #dde9fc
+github light blue.stroke #267aeb
+github light blue.solid #0969da
+github light blue.ink #0062d1
+github light blue.ink.large #0062d1
+github light blue.on #ffffff
+github light purple.tint #eae6fd
+github light purple.stroke #8b5ae9
+github light purple.solid #8250df
+github light purple.ink #7a47d5
+github light purple.ink.large #7a47d5
+github light purple.on #ffffff
+github light magenta.tint #f9e2ed
+github light magenta.stroke #c94393
+github light magenta.solid #bf3989
+github light magenta.ink #b52f81
+github light magenta.ink.large #b52f81
+github light magenta.on #ffffff
+github light unstated red.ink.large #ca1a2a
+github light unstated orange.ink.large #ae4600
+github light unstated yellow.ink.large #8c5d00
+github light unstated green.ink.large #0b772f
+github light unstated cyan.ink.large #057279
+github light unstated blue.ink.large #0062d1
+github light unstated purple.ink.large #7a47d5
+github light unstated magenta.ink.large #b52f81
+github light measured 0.49441140421704943 0.5954512688291103 0.0694669714035794 0.22189159233052885
+github dark bg #0d1117
+github dark bg.raised #161b22
+github dark bg.control #343941
+github dark bg.hover #3e434b
+github dark rule #21262d
+github dark outline #60676f
+github dark ink #e6edf3
+github dark muted #a7afbb
+github dark faint #7b838e
+github dark red.tint #2c1d20
+github dark red.stroke #c1584f
+github dark red.solid #f85149
+github dark red.ink #ff8f83
+github dark red.ink.large #ff8f83
+github dark red.on #0d1117
+github dark orange.tint #2a1f1e
+github dark orange.stroke #c25b16
+github dark orange.solid #db6d28
+github dark orange.ink #ff9256
+github dark orange.ink.large #ff9256
+github dark orange.on #0d1117
+github dark yellow.tint #24221e
+github dark yellow.stroke #a37300
+github dark yellow.solid #d29922
+github dark yellow.ink #dfa534
+github dark yellow.ink.large #dfa534
+github dark yellow.on #0d1117
+github dark green.tint #162721
+github dark green.stroke #04972e
+github dark green.solid #3fb950
+github dark green.ink #4ec65d
+github dark green.ink.large #4ec65d
+github dark green.on #0d1117
+github dark cyan.tint #16282e
+github dark cyan.stroke #008e96
+github dark cyan.solid #39c5cf
+github dark cyan.ink #39c5cf
+github dark cyan.ink.large #39c5cf
+github dark cyan.on #0d1117
+github dark blue.tint #142237
+github dark blue.stroke #4a7dc8
+github dark blue.solid #2f81f7
+github dark blue.ink #7bb0ff
+github dark blue.ink.large #7bb0ff
+github dark blue.on #0d1117
+github dark purple.tint #211f35
+github dark purple.stroke #8868c4
+github dark purple.solid #a371f7
+github dark purple.ink #be9eff
+github dark purple.ink.large #be9eff
+github dark purple.on #0d1117
+github dark magenta.tint #2a1e2a
+github dark magenta.stroke #bf4d8b
+github dark magenta.solid #db61a2
+github dark magenta.ink #ff87c5
+github dark magenta.ink.large #ff87c5
+github dark magenta.on #0d1117
+github dark finding cyan.stroke chroma 0.100 0.10053087163254079 0.21959436776415014
+github dark backstop red.ink orange.ink 0.054 0.07
+github dark backstop red.stroke orange.stroke 0.055 0.07
+github dark unstated red.ink.large #ff8f83
+github dark unstated orange.ink.large #ff9256
+github dark unstated yellow.ink.large #dfa534
+github dark unstated green.ink.large #4ec65d
+github dark unstated cyan.ink.large #39c5cf
+github dark unstated blue.ink.large #7bb0ff
+github dark unstated purple.ink.large #be9eff
+github dark unstated magenta.ink.large #ff87c5
+github dark measured 0.5881900313782831 0.7854791441531997 0.10053087163254079 0.21959436776415014
+catppuccin light bg #eff1f5
+catppuccin light bg.raised #ccd0da
+catppuccin light bg.control #bcc0cc
+catppuccin light bg.hover #b1b5c0
+catppuccin light rule #acb0be
+catppuccin light outline #707483
+catppuccin light ink #42455f
+catppuccin light muted #44465b
+catppuccin light faint #656879
+catppuccin light red.tint #f0d3d6
+catppuccin light red.stroke #cb4650
+catppuccin light red.solid #d20f39
+catppuccin light red.ink #930023
+catppuccin light red.ink.large #d20f39
+catppuccin light red.on #eff1f5
+catppuccin light orange.tint #ead5d0
+catppuccin light orange.stroke #b35c38
+catppuccin light orange.solid #be4700
+catppuccin light orange.ink #7e2c00
+catppuccin light orange.ink.large #c94c00
+catppuccin light orange.on #eff1f5
+catppuccin light yellow.tint #e2d8d0
+catppuccin light yellow.stroke #996b39
+catppuccin light yellow.solid #9d6000
+catppuccin light yellow.ink #673d00
+catppuccin light yellow.ink.large #a66600
+catppuccin light yellow.on #eff1f5
+catppuccin light green.tint #d1e0d4
+catppuccin light green.stroke #448238
+catppuccin light green.solid #207f00
+catppuccin light green.ink #125300
+catppuccin light green.ink.large #238600
+catppuccin light green.on #eff1f5
+catppuccin light cyan.tint #b0cbd0
+catppuccin light cyan.stroke #3d7e82
+catppuccin light cyan.solid #007a81
+catppuccin light cyan.ink #005054
+catppuccin light cyan.ink.large #007a80
+catppuccin light cyan.on #eff1f5
+catppuccin light blue.tint #cddcf8
+catppuccin light blue.stroke #326ee5
+catppuccin light blue.solid #1b63f2
+catppuccin light blue.ink #003cb0
+catppuccin light blue.ink.large #1e66f5
+catppuccin light blue.on #eff1f5
+catppuccin light purple.tint #ddd7f7
+catppuccin light purple.stroke #904df2
+catppuccin light purple.solid #8839ef
+catppuccin light purple.ink #6400bc
+catppuccin light purple.ink.large #8839ef
+catppuccin light purple.on #eff1f5
+catppuccin light magenta.tint #e7d4e5
+catppuccin light magenta.stroke #b9499d
+catppuccin light magenta.solid #b24297
+catppuccin light magenta.ink #840f6d
+catppuccin light magenta.ink.large #b9499e
+catppuccin light magenta.on #eff1f5
+catppuccin light note red.ink lightness 0.420 0.5204744112833877 0.755559727110213
+catppuccin light note orange.ink lightness 0.409 0.5204744112833877 0.755559727110213
+catppuccin light note yellow.ink lightness 0.401 0.5204744112833877 0.755559727110213
+catppuccin light note green.ink lightness 0.387 0.5204744112833877 0.755559727110213
+catppuccin light note cyan.ink lightness 0.392 0.5204744112833877 0.755559727110213
+catppuccin light note cyan.ink chroma 0.067 0.0831149475365543 0.26534605819464574
+catppuccin light finding cyan.stroke chroma 0.067 0.0831149475365543 0.26534605819464574
+catppuccin light note blue.ink lightness 0.411 0.5204744112833877 0.755559727110213
+catppuccin light note purple.ink lightness 0.431 0.5204744112833877 0.755559727110213
+catppuccin light note magenta.ink lightness 0.422 0.5204744112833877 0.755559727110213
+catppuccin light backstop orange.ink yellow.ink 0.058 0.07
+catppuccin light backstop orange.stroke yellow.stroke 0.057 0.07
+catppuccin light unstated red.ink.large #d20f39
+catppuccin light unstated orange.ink.large #be4700
+catppuccin light unstated yellow.ink.large #9d6000
+catppuccin light unstated green.ink.large #207f00
+catppuccin light unstated cyan.ink.large #007980
+catppuccin light unstated blue.ink.large #1b63f2
+catppuccin light unstated purple.ink.large #8839ef
+catppuccin light unstated magenta.ink.large #b24297
+catppuccin light measured 0.4914793777512577 0.5911144771329472 0.07473262962951224 0.26534605819464574
+catppuccin dark bg #1e1e2e
+catppuccin dark bg.raised #313244
+catppuccin dark bg.control #45475a
+catppuccin dark bg.hover #4f5164
+catppuccin dark rule #585b70
+catppuccin dark outline #767b91
+catppuccin dark ink #cdd6f4
+catppuccin dark muted #bdc4df
+catppuccin dark faint #8e93ac
+catppuccin dark red.tint #483447
+catppuccin dark red.stroke #da8da0
+catppuccin dark red.solid #f38ba8
+catppuccin dark red.ink #ffafc3
+catppuccin dark red.ink.large #ffafc3
+catppuccin dark red.on #1e1e2e
+catppuccin dark orange.tint #443940
+catppuccin dark orange.stroke #d99568
+catppuccin dark orange.solid #fab387
+catppuccin dark orange.ink #fdb689
+catppuccin dark orange.ink.large #fdb689
+catppuccin dark orange.on #1e1e2e
+catppuccin dark yellow.tint #3f3d44
+catppuccin dark yellow.stroke #baa473
+catppuccin dark yellow.solid #f9e2af
+catppuccin dark yellow.ink #f9e2af
+catppuccin dark yellow.ink.large #f9e2af
+catppuccin dark yellow.on #1e1e2e
+catppuccin dark green.tint #353f43
+catppuccin dark green.stroke #7db878
+catppuccin dark green.solid #a6e3a1
+catppuccin dark green.ink #a6e3a1
+catppuccin dark green.ink.large #a6e3a1
+catppuccin dark green.on #1e1e2e
+catppuccin dark cyan.tint #34404c
+catppuccin dark cyan.stroke #6ab7ab
+catppuccin dark cyan.solid #94e2d5
+catppuccin dark cyan.ink #94e2d5
+catppuccin dark cyan.ink.large #94e2d5
+catppuccin dark cyan.on #1e1e2e
+catppuccin dark blue.tint #353d57
+catppuccin dark blue.stroke #86a8de
+catppuccin dark blue.solid #89b4fa
+catppuccin dark blue.ink #a4c7ff
+catppuccin dark blue.ink.large #a4c7ff
+catppuccin dark blue.on #1e1e2e
+catppuccin dark purple.tint #3f3955
+catppuccin dark purple.stroke #b596db
+catppuccin dark purple.solid #cba6f7
+catppuccin dark purple.ink #d8b8ff
+catppuccin dark purple.ink.large #d8b8ff
+catppuccin dark purple.on #1e1e2e
+catppuccin dark magenta.tint #433b4f
+catppuccin dark magenta.stroke #c595b8
+catppuccin dark magenta.solid #f5c2e7
+catppuccin dark magenta.ink #f5c2e7
+catppuccin dark magenta.ink.large #f5c2e7
+catppuccin dark magenta.on #1e1e2e
+catppuccin dark backstop red.ink magenta.ink 0.056 0.07
+catppuccin dark backstop purple.ink magenta.ink 0.066 0.07
+catppuccin dark backstop red.stroke magenta.stroke 0.046 0.07
+catppuccin dark backstop orange.stroke yellow.stroke 0.057 0.07
+catppuccin dark backstop purple.stroke magenta.stroke 0.056 0.07
+catppuccin dark unstated red.ink.large #ffafc3
+catppuccin dark unstated orange.ink.large #fdb689
+catppuccin dark unstated yellow.ink.large #f9e2af
+catppuccin dark unstated green.ink.large #a6e3a1
+catppuccin dark unstated cyan.ink.large #94e2d5
+catppuccin dark unstated blue.ink.large #a4c7ff
+catppuccin dark unstated purple.ink.large #d8b8ff
+catppuccin dark unstated magenta.ink.large #f5c2e7
+catppuccin dark measured 0.7255920064910667 0.9493028477438966 0.055414661541164395 0.14470213979148078

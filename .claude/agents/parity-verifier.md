@@ -16,4 +16,4 @@ You check the rows of `context/parity.md` you are given. You didn't build this; 
 Return the rows that pass, the rows that fail, and anything the matrix misses.
 
 A scratch or review copy of a worktree builds into its own `CARGO_TARGET_DIR` under `.agent/`, never the worktree's
-`target/`: cargo takes both for the same build, and a planted fault then sits in the worktree's binary.
+`target/`: cargo takes both for the same build, and an injected fault then sits in the worktree's binary.

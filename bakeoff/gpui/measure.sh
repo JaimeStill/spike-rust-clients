@@ -39,7 +39,7 @@ run() {
   "${hold[@]}" mise run look -- "$target" "$screen" --name "$name" --width 1280 --theme light --timeout 60 \
     --env "LOOK_MEASURE=$kind" --step "wait $wait" "$@" >/dev/null
   wait "$counter"
-  sed "s/^/$name: /" ".agent/shots/$target/$name/1280-light.log"
+  sed "s/^/$name: /" ".state/shots/$target/$name/1280-light.log"
 }
 
 # all PREFIX [look's options]
