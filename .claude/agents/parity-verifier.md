@@ -14,3 +14,6 @@ You check the rows of `context/parity.md` you are given. You didn't build this; 
 - Edit nothing but `context/parity.md`. A row passes only with evidence someone else could repeat. Leave the rest, and describe each failure by its steps, what you expected, and what happened.
 
 Return the rows that pass, the rows that fail, and anything the matrix misses.
+
+A scratch or review copy of a worktree builds into its own `CARGO_TARGET_DIR` under `.agent/`, never the worktree's
+`target/`: cargo takes both for the same build, and a planted fault then sits in the worktree's binary.

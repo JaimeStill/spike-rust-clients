@@ -202,6 +202,17 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   (`crates/demo/src/client.rs`). The real path, through `Client`, `Runtime`, and `mikoshi_state::App`, runs only in
   `mikoshi-state`'s tests. M3's first slice drives the screen through it, against the experiment's own Mikoshi.
 - `scripts/lint-private.sh` takes a file that Git doesn't track, for reports.
+- **From the check by use of the app shell** (`.agent/review/shell-use.md`, for the client's own screens): a second launch
+  raises the window on Wayland (xdg-activation token passed on, F7); an unreachable service is told in the main pane and
+  announced, not a transport error in the tree (F8); read-only is told at launch and its writes disabled, not refused
+  after a dialog (F9); the root's list scrolls at 390 (F1); no demo text (F2); the context view's path and current
+  marks, items with metadata and content (F3, F4); nothing moves under the pointer when a context is chosen (F5);
+  disabled buttons look disabled in everforest dark (F6); the main region and the window named, tree rows with
+  expanded state and level, a dialog hiding the page beneath it from the tree (F10, F11).
+- **The shell review's residue** (`.agent/review/shell.md`, round 2): a second signal ends a copy hung in a frame, and
+  the lock wait answers a stop (R2); `Late::for_` checks the reader's own name (R3, when the coordinator graduates);
+  the instance tests' joins bounded (R5); a test of `Stop` in `tests/`; shutdown failures shown to the person, not only
+  stderr (L3); the claim tested on macOS and Windows (L5); the scripted signal run in `mise run check`.
 - **From the check by use of settings and the theme** (`.agent/review/tokens-use.md`, for the app shell): notices can be
   dismissed in the window and are named in the accessibility tree, with their text; the shortcuts checkbox label isn't
   cut at 390 or touching the edge at 1280; the focused control stays in view at 390 with the largest text; a person's

@@ -15,3 +15,6 @@ You review one decision, diff, or milestone. Your job is to find what is wrong w
 - Report what matters: a defect with its consequence, at a file and line. Leave out taste.
 
 Return a verdict, accept or change, then the findings, worst first.
+
+A scratch or review copy of a worktree builds into its own `CARGO_TARGET_DIR` under `.agent/`, never the worktree's
+`target/`: cargo takes both for the same build, and a planted fault then sits in the worktree's binary.

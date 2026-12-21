@@ -11,10 +11,10 @@ difference with its reason.
 
 | # | Feature | Status | Evidence |
 |---|---------|--------|----------|
-| S1 | Header: Contexts, title, search field, Upload, Notices, Signals, Help, Settings | To do | |
-| S2 | Side pane docked when wide and a modal drawer when narrow, its collapsed state kept between runs | To do | |
+| S1 | Header: Contexts, title, search field, Upload, Notices, Signals, Help, Settings | To do | Shell (m3-shell 845136d): all eight present and named at both widths; the search placeholder names the context; at 390 search takes its own row (`.agent/shots/app/use-open/*`); actions unchecked; Upload disabled at the root with no reason (verifier, 2026-12-20). |
+| S2 | Side pane docked when wide and a modal drawer when narrow, its collapsed state kept between runs | Pass | Docked at 1280; at 390 a drawer over a scrim that opens with focus on the current row (`t`) and closes on a selection; the docked pane collapsed by Contexts stays collapsed after Ctrl+Q and a relaunch (`"contexts": false`): `.agent/shots/app/use-k390/390-*-a-t.*`, `app/use-m390b/390-*-{b-expand,c-select}.png`, `app-restart/use-collapse/1280-light-{c-pane-collapsed,d-second}.png` and its log, from `mise run look -- app-restart client --name use-collapse --width 1280 --theme light --steps .agent/scratch/shell-use/collapse.steps` (verifier, 2026-12-20). |
 | S3 | Keys: T, /, U, N, F, ?, S, passed over in text fields and under modals | To do | |
-| S4 | Regions scroll inside fixed rows; the page itself never scrolls | To do | |
+| S4 | Regions scroll inside fixed rows; the page itself never scrolls | To do | Fails in the shell: at 390 the root's item list does not scroll (10 notches at 200,500 change nothing), so Next page and the page size stay cut off below the window: `.agent/shots/app/use-m390b/390-light-a-list-scrolled.png` (.agent/review/shell-use.md F1). |
 | S5 | Routes as addressable locations with Back and Forward; not-found view | To do | |
 | S6 | The location alone sets the selection; `/signals` keeps the last context | To do | |
 | S7 | Focus opens on a dialog's first editing control, else its heading; Escape closes | To do | |
@@ -29,7 +29,7 @@ difference with its reason.
 | P3 | Space: regular, compact | Pass | compact and Default by keyboard and pointer, at both widths and schemes, apply in the next frame: `tu-kb/1280-light-h-space-left.png`, `tu-m390/390-dark-g-compact.png`, trees beside them (verifier, 2026-12-20). The web's "regular" is shown as "Default". |
 | P4 | Type: mono, sans | To do | Not offered until the fonts slice (journal, settings joined to the theme); confirmed absent from the dialog's tree: `tu-open/1280-light.tree.txt`. |
 | P5 | Code lines: wrap or scroll | To do | |
-| P6 | Preview beside the rows; a choice applies and is stored at once | To do | Fails: no preview beside the rows; applies at once (P1, P3); not stored by any window, since `native-demo` opens no `Disk`; kept only in `mikoshi-state` tests (`every_choice_is_kept_for_the_next_client`). |
+| P6 | Preview beside the rows; a choice applies and is stored at once | To do | Fails: no preview beside the rows; applies at once (P1, P3); not stored by any window, since `native-demo` opens no `Disk`; kept only in `mikoshi-state` tests (`every_choice_is_kept_for_the_next_client`). Shell: each choice is now on disk while the app runs (`.agent/shots/app-atonce/use-atonce/1280-light.log`) and survives Ctrl+Q and SIGTERM (`app-restart/use-restart`, `app-signal/use-signal`); the preview is still missing (.agent/review/shell-use.md). |
 | P7 | Keyboard settings | To do | |
 | P8 | Help lists the keys | To do | |
 
@@ -38,8 +38,8 @@ difference with its reason.
 | # | Feature | Status | Evidence |
 |---|---------|--------|----------|
 | T1 | Root expanded; children read lazily, a page at a time, with a More row | To do | |
-| T2 | Expand, collapse, select, and more by pointer | To do | |
-| T3 | Keys: Up, Down, Home, End, Left, Right, Enter, Space; one row in the Tab order | To do | |
+| T2 | Expand, collapse, select, and more by pointer | To do | Shell: chevron expands and collapses, row selects, at both widths (`.agent/shots/app/use-m1280`, `app-restart/use-collapse/1280-light-b-collapsed.png`, `app/use-m390b`); "more" not reachable on this data. |
+| T3 | Keys: Up, Down, Home, End, Left, Right, Enter, Space; one row in the Tab order | To do | Shell: Down, Right (expands), Return (selects), and the tree as one Tab stop seen at both widths (`.agent/shots/app/use-kb`, `use-k390`); Up, Home, End, Left, Space untried. |
 | T4 | Expands down to the selected context on a deep link or restart, reading further pages | To do | |
 | T5 | Kind shown; a query context doesn't expand | To do | |
 
@@ -60,11 +60,11 @@ difference with its reason.
 
 | # | Feature | Status | Evidence |
 |---|---------|--------|----------|
-| C1 | Path, then Context and Chat tabs, the current one marked | To do | |
-| C2 | Covered items with name, media type, size, date, and status tone | To do | |
+| C1 | Path, then Context and Chat tabs, the current one marked | To do | Fails in the shell: an "Items" heading, no path; Context and Chat are links, neither marked current (`.agent/shots/app/use-open/1280-light.png`, .agent/review/shell-use.md F3). |
+| C2 | Covered items with name, media type, size, date, and status tone | To do | Fails in the shell: each item is a bare name link, no media type, size, date, or status (`.agent/shots/app/use-open/1280-light.png`). |
 | C3 | Placement mark for an item in a context below | To do | |
-| C4 | Page step, page number, and page size | To do | |
-| C5 | Loading, empty, and refused states | To do | |
+| C4 | Page step, page number, and page size | To do | Fails in the shell: step buttons and page size present, no page number; at 390 both are out of reach (S4). |
+| C5 | Loading, empty, and refused states | To do | Fails in the shell: loading shows only as "Reading more" in the tree; an unreachable service shows a raw transport string as a tree item, and nothing in the main pane but Try again; at 390 no reason shows (`.agent/shots/app/use-closed/*`, .agent/review/shell-use.md F8). |
 
 ## Uploads
 
@@ -81,7 +81,7 @@ difference with its reason.
 
 | # | Feature | Status | Evidence |
 |---|---------|--------|----------|
-| I1 | Name, type, media type, size, creation, and live ingest state | To do | |
+| I1 | Name, type, media type, size, creation, and live ingest state | To do | Fails in the shell: the item view shows its name and Save to disk, Delete, Stages, nothing else (`.agent/shots/app/use-m1280/1280-light-c-open-item.png`). |
 | I2 | Content: Markdown, formatted JSON, plain text | To do | |
 | I3 | Content: image | To do | |
 | I4 | Content: PDF | To do | |
@@ -163,10 +163,10 @@ difference with its reason.
 
 | # | Feature | Status | Evidence |
 |---|---------|--------|----------|
-| X1 | 390px and desktop widths, with nothing reaching past the pane | To do | Fails in Settings: the shortcuts check box's label runs past the dialog at 390 ("…combinations with C", `tu-open/390-dark.png`, `tu-kb2/390-*-r-largest-scrolled.png`) and touches its border at 1280 (`tu-kb2/1280-light-p1-github.png`). |
-| X2 | Light and dark in every palette | To do | |
+| X1 | 390px and desktop widths, with nothing reaching past the pane | To do | Fails in Settings: the shortcuts check box's label runs past the dialog at 390 ("…combinations with C", `tu-open/390-dark.png`, `tu-kb2/390-*-r-largest-scrolled.png`) and touches its border at 1280 (`tu-kb2/1280-light-p1-github.png`). Shell: the root list cut off at 390 (S4); the demo text "This screen shows only sessions." on every view, clipped at Larger (`.agent/shots/app-restart/use-restart/1280-light-b-second.png`). |
+| X2 | Light and dark in every palette | To do | Shell: in everforest dark, disabled Upload and Tool rules look like enabled buttons (`.agent/shots/app-signal/use-signal/1280-light-b-second.png`). |
 | X3 | Keyboard reaches every control, with visible focus | To do | Fails: the notices panel's Follow and Dismiss are neither drawn nor in the Tab order (`tu-dismiss/1280-light-a-tab1.tree.txt`); at 390 Largest, the focused "Largest" radio sits half under the dialog's scroll edge (`tu-kb/390-light-i-text-largest.png`). |
-| X4 | Accessibility tree names every control, with live announcements; doesn't block completion ([0004](decisions/0004-accessibility-scored.md)) | To do | Settings: each choice is a named radio with its checked state (`tu-open/1280-light.tree.txt`), but each group is a "panel" and focus rests on the panel, not on the checked radio. Notices: the open panel is a landmark named "No notices" with no children while a notice shows (`tu-bad-damaged/1280-light-b-notices.tree.txt`). |
-| X5 | Long names, empty, loading, and error states | To do | |
+| X4 | Accessibility tree names every control, with live announcements; doesn't block completion ([0004](decisions/0004-accessibility-scored.md)) | To do | Settings: each choice is a named radio with its checked state (`tu-open/1280-light.tree.txt`), but each group is a "panel" and focus rests on the panel, not on the checked radio. Notices: the open panel is a landmark named "No notices" with no children while a notice shows (`tu-bad-damaged/1280-light-b-notices.tree.txt`). Shell: landmarks Header, Contexts, and "Session" (the main region, misnamed on the context and item views); the frame unnamed; tree items lack expanded state and levels, so the hierarchy is flat; a network error is a tree item, not announced (`.agent/shots/app/use-open/1280-light.tree.txt`, `use-m1280/1280-light-c-open-item.tree.txt`, `use-closed/1280-light.tree.txt`, .agent/review/shell-use.md F10, F11). |
+| X5 | Long names, empty, loading, and error states | To do | Fails in the shell: see C5. |
 | X6 | The demo walk, end to end, against the local Mikoshi | To do | |
 | X7 | A read-only pass over a Mikoshi behind a private certificate authority, with evidence for each system, since each checks certificates its own way | To do | |

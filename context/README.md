@@ -3,11 +3,16 @@
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20, with its
 [report](reports.md).
 
-**Next action:** M3's second concept, the real app shell: `mikoshi-app` opens its own `Disk` (and `App` takes its
-client from it), talks to the experiment's own Mikoshi through `Client`, `Runtime`, and `mikoshi_state::App`, and keeps
-the settings across a restart. It also takes what the check by use of the first concept found
-(`.agent/review/tokens-use.md` on the merged branch, copied into [milestones](milestones.md)' M3 list), C14 written in
-each crate, and the speed limits measured again (0002).
+**Next action:** M3's third concept, the client's own screens: `mikoshi-app` gets its own shell screen in place of the
+demo's (L8), with the context tree and its actions, settings, help, and keys, to the [interface](interface.md)'s
+proposals. It takes the findings of both checks by use, in [milestones](milestones.md)' M3 list: the notices, the
+settings dialog, read-only told at launch, an unreachable service told plainly, the root's list scrolling at 390, nothing
+moving under the pointer, the tree's names and levels, and a second launch really raising the window on Wayland
+(xdg-activation, [hosts](hosts.md)).
+
+**The second concept is merged:** the real app shell. `mikoshi-app` is composed at one root and run by a lifecycle
+coordinator ([0006](decisions/0006-app-shape.md)); it reaches the experiment's own Mikoshi, writes only to it, keeps a
+person's settings however it ends (close, error, panic, the host's stop signals), and runs as one copy.
 
 **The first concept is merged:** settings drive the theme. [Tokens](tokens.md) resolve in `native-tokens`, the first crate
 to graduate ([layers](layers.md)); every component reads token names; a person's own sets are read from their data folder.
@@ -60,6 +65,7 @@ to, by an id that isn't secret, once keys are stored (A4).
 - [Costs](costs.md): time, agents, and interventions, for the report.
 - [Factory](factory.md): the way of working, how it changed, and what the final report must show of it.
 - [Layers](layers.md): the hierarchy every crate stands in, and what graduates where.
+- [Hosts](hosts.md): what each host environment expects, and the open standards first.
 - [Horizons](horizons.md): concepts out of this effort's scope, worth a follow-on.
 
 ## Local pieces
