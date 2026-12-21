@@ -43,6 +43,20 @@ use crate::instance::Instance;
 use crate::lifecycle::{Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem};
 use crate::reactors::{CatalogWatcher, Inbox, Order, orders};
 
+/// This experiment's own Mikoshi: the one service the app may write to, until a person's keys and consent exist.
+/// A development address, which a shipped program must not fall back on.
+pub const OWN: &str = "http://127.0.0.1:18080/api";
+
+/// What the app may do at the service at `address`: change things only at this experiment's own, as it is written
+/// here, and only read anywhere else, by the SDK's read-only mode.
+pub fn access_to(address: &str) -> Access {
+    if address == OWN {
+        Access::ReadWrite
+    } else {
+        Access::ReadOnly
+    }
+}
+
 /// How long the person's last choices have to reach the disk once the window has closed.
 pub const KEEPING: Duration = Duration::from_secs(5);
 /// How long a launch waits for a running copy to come to the front, or to let go once it has closed: longer than
@@ -58,6 +72,8 @@ pub struct Entry {
     pub folders: Folders,
     /// The address of the service, such as `http://127.0.0.1:18080/api`.
     pub service: String,
+    /// What the app may do there, which travels with the address: [`access_to`] says which.
+    pub access: Access,
     /// Where the system's sets and the person's are, lowest precedence first.
     pub sets: Vec<(Source, PathBuf)>,
     /// Whether the system's scheme is dark.
@@ -124,6 +140,7 @@ pub fn run(entry: Entry) -> Outcome {
     add("instance", &[], Part::both(instance));
     let network = Network {
         service: entry.service.clone(),
+        access: entry.access,
         out: client.clone(),
     };
     add("client", &[], Part::start(network));
@@ -172,6 +189,7 @@ fn said(failures: &[(&'static str, Failure)]) -> String {
 /// The network client, which `start` makes: it reads the system's trust store.
 struct Network {
     service: String,
+    access: Access,
     out: Late<Client>,
 }
 
@@ -179,7 +197,7 @@ impl Start for Network {
     fn start(&mut self) -> Result<(), Failure> {
         // Plain `http://` reaches this machine alone, as the client's options have it.
         let options = native_sdk::client::Options::default();
-        let client = Client::new(&self.service, Access::ReadWrite, options);
+        let client = Client::new(&self.service, self.access, options);
         self.out
             .put(client.map_err(|it| Failure::Failed(it.to_string()))?);
         Ok(())
