@@ -116,6 +116,9 @@ pub enum Command {
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
     ReadSets,
+    /// Moves the open dialog's body, as the keys of a region that scrolls do: the warnings' arrows, Page keys, Home
+    /// and End. Home goes to the warnings' first line.
+    Scroll(markdown::Scroll),
 }
 
 /// The whole client screen: the header, the contexts, a conversation, the message to send, and what opens over
@@ -192,6 +195,8 @@ impl Told {
 struct Body {
     list: List<u8, ()>,
     height: f32,
+    /// Where the warnings begin, from the body's top, for Home.
+    warnings: f32,
     /// Where what had the focus was in the last frame, from the body's top: what moves, by a choice or by the text
     /// growing, or what is in a body that changed its height, is brought into view as the focus going to it is.
     focus: Option<(f32, f32)>,
@@ -341,6 +346,7 @@ impl<F: Feed> Screen<F> {
             body: Body {
                 list: List::new(BODY, false),
                 height: 0.0,
+                warnings: 0.0,
                 focus: None,
             },
             refusal: Told::default(),
@@ -657,6 +663,12 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             }
             if let Some(control) = self.control(&at) {
                 let is_title = id == Id::Dialog(InDialog::Top);
+                if id == Id::Dialog(InDialog::Warnings) {
+                    // A region that scrolls, as the idiom has it: a stop whose arrows, Page keys, Home and End move it.
+                    page.open(id, control, scroll_keys());
+                    page.close();
+                    continue;
+                }
                 page.add(id, control);
                 if is_title {
                     for (said, there) in [
@@ -723,6 +735,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             }
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
+            Command::Scroll(scroll) => self.body.scroll(scroll),
         }
         backend.wake();
     }
@@ -1164,6 +1177,12 @@ impl<F: Feed> Screen<F> {
                     (part.bottom + 2.0 * reach).min(part.top + shown / 2.0),
                 )
             });
+        let warnings = ids
+            .iter()
+            .position(|id| *id == Id::Dialog(InDialog::Warnings));
+        if let Some(index) = warnings {
+            self.body.warnings = places[index].top;
+        }
         let top = self.body.settle(ui, &theme, view, height, focus) + reach;
         let left = inside.left;
         ui.within(view, |ui| {
@@ -1176,6 +1195,12 @@ impl<F: Feed> Screen<F> {
             if let Some(trouble) = &trouble {
                 let at = Point::new(left, top + trouble_at);
                 ui.backend.text(at, trouble, None);
+            }
+            // The warnings scroll under their ring, which stays on the part in view.
+            if let Some(index) = warnings.filter(|it| ui.is_marked(&ids[*it])) {
+                let place = places[index].moved(left, top);
+                let shown = place.cut(&view.inset(reach, reach));
+                native_components::ring(ui, &theme, shown);
             }
         });
         let (_, track) = List::<u8, ()>::divide(view);
@@ -1268,7 +1293,7 @@ impl<F: Feed> Screen<F> {
                 let words = ui.backend.lay(job);
                 ui.place(id, rect);
                 ui.backend.text(rect.corner(), &words, None);
-                if ui.is_marked(id) {
+                if ui.is_marked(id) && !is_said {
                     native_components::ring(ui, &theme, rect);
                 }
             }
@@ -1295,7 +1320,35 @@ impl<F: Feed> Screen<F> {
     }
 }
 
+/// The keys of a region that scrolls, and what each does.
+fn scroll_keys() -> Vec<(Press, Command)> {
+    use markdown::Scroll;
+    [
+        (Key::Up, Scroll::Up),
+        (Key::Down, Scroll::Down),
+        (Key::PageUp, Scroll::PageUp),
+        (Key::PageDown, Scroll::PageDown),
+        (Key::Home, Scroll::Start),
+        (Key::End, Scroll::End),
+    ]
+    .map(|(key, scroll)| (Press::from(key), Command::Scroll(scroll)))
+    .to_vec()
+}
+
 impl Body {
+    /// Moves the body as a key of the warnings asks.
+    fn scroll(&mut self, scroll: markdown::Scroll) {
+        use markdown::Scroll;
+        match scroll {
+            Scroll::Up => self.list.scroll_lines(-1.0),
+            Scroll::Down => self.list.scroll_lines(1.0),
+            Scroll::PageUp => self.list.scroll_pages(-1.0),
+            Scroll::PageDown => self.list.scroll_pages(1.0),
+            Scroll::Start => self.list.scroll_to(f64::from(self.warnings)),
+            Scroll::End => self.list.scroll_to(f64::MAX),
+        }
+    }
+
     /// Fits the body to its view, with a control that the focus has just gone to in it. Returns where its top is.
     fn settle(
         &mut self,
@@ -1368,10 +1421,12 @@ fn warnings(catalog: &Catalog, palette: &str) -> Option<String> {
         ),
     }];
     lines.extend(found.added.iter().map(line));
-    if !found.inherited.is_empty() {
-        let kept = found.inherited.len();
-        lines.push(format!("Kept from {baseline}, {kept} warnings:"));
-        lines.extend(found.inherited.iter().map(|it| format!("  {}", line(it))));
+    // What it keeps of its baseline's it didn't cause: a count, so that the list is what a person can mend.
+    let kept = found.inherited.len();
+    if kept > 0 {
+        lines.push(format!(
+            "It keeps {kept} warnings of {baseline}'s, not listed."
+        ));
     }
     Some(lines.join("\n"))
 }

@@ -124,6 +124,7 @@ fn a_palette_s_warnings_are_those_it_adds_to_the_set_it_extends_as_a_linter_s_ag
 
     let alone = catalog.warnings("alone");
     assert_eq!(alone.baseline, "default");
+    assert_eq!(alone.missing, None, "the default it is laid over is there");
     assert_eq!(alone.inherited.len(), zen, "{alone:?}");
     assert_eq!(alone.added.len(), pale.added.len());
 }

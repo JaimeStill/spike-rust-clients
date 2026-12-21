@@ -257,15 +257,15 @@ fn the_focus_stays_in_view(mut window: Window<Screen<Bare>>, options: usize, cas
     {
         seen.push(control);
         // The text size's grows the dialog as it goes.
-        // The warnings are running text taller than the view: another test sees their top brought into it.
-        let options = if control == InDialog::Warnings {
-            0
+        // The warnings scroll under their ring as Down moves them, where a palette has them; the rest choose with Right.
+        let key = if control == InDialog::Warnings {
+            Key::Down
         } else {
-            options
+            Key::Right
         };
         for _ in 0..options {
             assert_eq!(ring_is_cut(&window), None, "{control:?} {case}");
-            press(&mut window, Key::Right);
+            press(&mut window, key);
         }
         window.tab(false);
         window.frame();
@@ -306,33 +306,27 @@ fn a_person_s_palette_lists_each_warning_in_the_settings_and_the_notice_counts_t
         press(&mut window, Key::Char('s'));
         let lines = listed_warnings(&window, "pale");
         let lines: Vec<&str> = lines.lines().collect();
-        assert_eq!(lines.len(), count + 2, "{lines:#?}");
+        assert_eq!(lines.len(), added + 2, "{lines:#?}");
         assert!(
             lines[0].starts_with(&format!("pale adds {added} warnings")),
             "{lines:#?}"
         );
-        // Its own first, then those kept from zen, under their own heading and set in.
+        // Its own in full, then a count of those it keeps of zen's.
         let own = &lines[1..=added];
         assert!(
             own.iter()
                 .all(|it| it.starts_with("Light: ") || it.starts_with("Dark: "))
         );
-        assert_eq!(lines[added + 1], format!("Kept from zen, {kept} warnings:"));
-        assert!(
-            lines[added + 2..].iter().all(|it| it.starts_with("  ")),
-            "{lines:#?}"
+        assert_eq!(
+            lines[added + 1],
+            format!("It keeps {kept} warnings of zen's, not listed.")
         );
         // A failing pair names its two tokens, the contrast it has and the least it needs.
         assert!(
             own.contains(&"Light: ink on bg: contrast 2.43:1, needs 4.5:1."),
             "{own:#?}"
         );
-        assert!(
-            lines
-                .iter()
-                .all(|it| it.ends_with('.') || it.ends_with(':')),
-            "{lines:#?}"
-        );
+        assert!(lines.iter().all(|it| it.ends_with('.')), "{lines:#?}");
         let place = window
             .app()
             .places()
@@ -354,7 +348,7 @@ fn listed_warnings(window: &Window<Screen<Bare>>, palette: &str) -> String {
 }
 
 #[test]
-fn the_warnings_are_reached_by_keyboard_at_the_largest_text_and_the_narrow_width() {
+fn tab_reaches_the_warnings_and_shows_their_first_line_at_the_largest_text_and_the_narrow_width() {
     let folder = folder("pale-keys");
     std::fs::write(folder.join("pale.toml"), PALE).unwrap_or_else(|it| panic!("{it}"));
     let mut start = Start::default();
@@ -420,7 +414,7 @@ fn a_palette_that_only_extends_zen_adds_no_warnings_and_lists_zen_s_apart() {
     let listed = listed_warnings(&window, "same");
     let lines: Vec<&str> = listed.lines().collect();
     assert_eq!(lines[0], "same adds no warnings to those of zen.");
-    assert!(lines[1].starts_with("Kept from zen, "), "{listed}");
+    assert!(lines[1].starts_with("It keeps "), "{listed}");
 }
 
 #[test]
@@ -433,4 +427,104 @@ fn a_shipped_palette_lists_no_warnings() {
         .find(|(id, ..)| **id == Id::Dialog(InDialog::Warnings));
     assert!(place.is_none());
     assert!(window.app().app.state().notices().is_empty());
+}
+
+/// The warnings' lines as drawn, in order, from their first: each line's letters, without spaces, and whether it is
+/// inside what shows of the dialog.
+fn warning_lines(window: &Window<Screen<Bare>>, palette: &str) -> Vec<(String, bool)> {
+    let start = format!("{palette}adds");
+    let lines = window.screen().into_iter().filter_map(|out| {
+        let Ink::Letters(letters) = out.what else {
+            return None;
+        };
+        let text: String = letters
+            .all
+            .iter()
+            .filter_map(|(letter, _)| *letter)
+            .collect();
+        let text: String = text.split_whitespace().collect();
+        let is_shown = letters.all.iter().all(|(_, at)| out.clip.contains(*at));
+        Some((text, is_shown))
+    });
+    lines
+        .skip_while(|(text, _)| !text.starts_with(&start))
+        .collect()
+}
+
+#[test]
+fn the_keyboard_alone_scrolls_the_warnings_to_their_last_line_at_the_largest_text_and_the_narrow_width()
+ {
+    let folder = folder("pale-scroll");
+    std::fs::write(folder.join("pale.toml"), PALE).unwrap_or_else(|it| panic!("{it}"));
+    let mut start = Start::default();
+    start.left.settings = Settings::default()
+        .with(Setting::Palette(SetName::new("pale")))
+        .with(Setting::TextSize(TextSize::Largest));
+    let mut window = open_with(start, silent, 390.0, themes_in(folder));
+    press(&mut window, Key::Char('s'));
+    let warnings = Id::Dialog(InDialog::Warnings);
+    while window.app().focus() != Some(&warnings) {
+        assert!(
+            matches!(window.app().focus(), Some(Id::Dialog(_))),
+            "Tab left the dialog"
+        );
+        window.tab(false);
+        window.frame();
+        window.rest();
+    }
+    // The last added warning is the line before the count of those kept, the list's last.
+    let is_at_end = |window: &Window<Screen<Bare>>| {
+        let lines = warning_lines(window, "pale");
+        let last = lines
+            .iter()
+            .rposition(|(text, _)| text.starts_with("Itkeeps"));
+        last.is_some_and(|at| at > 0 && lines[at].1 && lines[at - 1].1)
+    };
+    assert!(
+        !is_at_end(&window),
+        "the whole list shows at once: nothing to scroll"
+    );
+    let mut presses = 0;
+    while !is_at_end(&window) {
+        presses += 1;
+        assert!(presses <= 40, "Page Down never reaches the last warning");
+        press(&mut window, Key::PageDown);
+        // The ring stays on the part that shows.
+        assert_eq!(ring_is_cut(&window), None, "after {presses} Page Down");
+    }
+    assert_eq!(
+        window.app().focus(),
+        Some(&warnings),
+        "the focus stays on the warnings"
+    );
+    // Home goes back to their first line, and End to their last.
+    press(&mut window, Key::Home);
+    assert!(
+        warning_lines(&window, "pale")
+            .first()
+            .is_some_and(|it| it.1)
+    );
+    assert!(!is_at_end(&window));
+    press(&mut window, Key::End);
+    assert!(is_at_end(&window));
+    // Page Up goes back from it.
+    press(&mut window, Key::PageUp);
+    assert!(!is_at_end(&window));
+}
+
+#[test]
+fn a_palette_naming_nothing_to_extend_is_told_what_it_keeps_of_zen_not_of_default() {
+    let folder = folder("alone");
+    let alone = "format = 1\n[light]\nink = \"#9a9a9a\"\n";
+    std::fs::write(folder.join("alone.toml"), alone).unwrap_or_else(|it| panic!("{it}"));
+    let mut start = Start::default();
+    start.left.settings = Settings::default().with(Setting::Palette(SetName::new("alone")));
+    let mut window = open_with(start, silent, 1280.0, themes_in(folder));
+    press(&mut window, Key::Char('s'));
+    let listed = listed_warnings(&window, "alone");
+    let last = listed.lines().last().unwrap_or_default();
+    assert!(
+        last.starts_with("It keeps ") && last.ends_with(" warnings of zen's, not listed."),
+        "{listed}"
+    );
 }

@@ -195,7 +195,7 @@ fn offered(more: &[&str]) -> Offered {
         names.map(|it| (name(it), (*it).to_owned())).collect()
     };
     Offered {
-        palettes: each(&["catppuccin", "default", "everforest", "github", "zen"]),
+        palettes: each(&["catppuccin", "everforest", "github", "zen"]),
         spaces: each(&["compact", "default"]),
         letters: each(&["default", "sans"]),
         warned: Vec::new(),
@@ -305,11 +305,8 @@ fn the_sets_offered_are_those_the_client_read_and_a_missing_choice_shows_as_miss
     );
     state.offer_sets(offered(&[]));
     let (shipped, chosen) = options(&state, InDialog::Palette);
-    assert_eq!(
-        shipped,
-        ["catppuccin", "default", "everforest", "github", "zen"]
-    );
-    assert_eq!(chosen, Some(4), "zen is the default palette");
+    assert_eq!(shipped, ["catppuccin", "everforest", "github", "zen"]);
+    assert_eq!(chosen, Some(3), "zen is the default palette");
     let mine = "a-palette-with-a-name-far-longer-than-any-dialog-is-wide-and-then-some";
     let mut mine_too = offered(&[]);
     mine_too
@@ -318,7 +315,7 @@ fn the_sets_offered_are_those_the_client_read_and_a_missing_choice_shows_as_miss
     state.offer_sets(mine_too);
     run(&mut state, [Command::Set(Setting::Palette(name(mine)))]);
     let (labels, chosen) = options(&state, InDialog::Palette);
-    assert_eq!(labels.len(), 6);
+    assert_eq!(labels.len(), 5);
     assert_eq!(labels[chosen.unwrap()], format!("{mine} (yours)"));
     // Its file is gone: the name is kept, and shows as missing until the file returns.
     state.offer_sets(offered(&[]));
