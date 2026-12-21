@@ -5,6 +5,8 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 | # | Question | Default | Asked |
 |---|----------|---------|-------|
 
+| A13 | Everforest light's filled buttons can't be both readable and in character: its text color is a mid grey, so no label holds 4.5 on a solid inside the theme's range. Darker labels than the theme has, solids deeper than the theme, or no filled colored buttons in that theme? ([tokens](tokens.md), §4) | Solids deeper than the theme, as body text already is by the middle way; a variant for M5 | 2026-12-20 |
+
 ## Answered
 
 Answered by Jaime on 2026-12-20, each moving the work as it says:
