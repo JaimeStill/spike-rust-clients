@@ -225,6 +225,10 @@ impl<C> Role<C> {
                     }
                     _ => return None,
                 };
+                // Going round to what is chosen already, as in a group of one, chooses nothing.
+                if Some(option) == *chosen {
+                    return None;
+                }
                 options.get(option).map(|(_, command)| command)
             }
             _ => None,

@@ -235,6 +235,15 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   screen reader, with focus on the checked choice; settings persist across a restart, by use; a folder's faults are
   told whatever set is chosen; "zen" and "Default (Zen)" aren't two entries; arrow keys wrap in a group; a preview
   beside the settings, as the web's.
+- **The settings review's residue** (`.agent/review/settings.md`):
+  - L4: the focus test doesn't hold the ring's margin, since `List::reveal` adds its own 24 px; test in a view small
+    enough that the margin drops under the reach, or drop the reach.
+  - L7: a person's own `zen.toml` shadows the shipped zen, so the default palette is offered under no "(default)"
+    and a kept `default` reads as the person's zen.
+  - L8: the contract's focus check asks `focus_node`, the rule it checks; give it an independent expectation, and
+    plant `Page::named` taking an option's node for its choice.
+  - L10: measure `Catalog::read` with 32 person's palettes, each resolved with its baseline in both schemes, on start
+    and on each opening of Settings.
 - ~~**An upload test fails once under a full check's load**~~ Mended on `m3-uploads-race`: the app started work again
   whose answer had come but wasn't yet taken in ([journal](journal.md)).
 - `look` refuses to overwrite a finished run's captures without a flag.

@@ -35,6 +35,7 @@ impl State {
                 InDialog::TextSize,
                 InDialog::CodeLines,
                 InDialog::Shortcuts,
+                InDialog::Warnings,
             ],
             Dialog::Upload { .. } => {
                 let ids = self.uploads().iter().map(|upload| upload.id());
@@ -98,6 +99,14 @@ impl State {
                         checked: chosen.has_shortcuts,
                         toggle: self.offer(Command::Set(Setting::Shortcuts(!chosen.has_shortcuts))),
                     },
+                }
+            }
+            InDialog::Warnings => {
+                let palette = &chosen.palette;
+                self.offered().warned.contains(palette).then_some(())?;
+                Control {
+                    label: format!("Warnings of {}", palette.as_str()),
+                    role: Role::Inert,
                 }
             }
             _ => return None,

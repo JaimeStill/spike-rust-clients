@@ -257,6 +257,12 @@ fn the_focus_stays_in_view(mut window: Window<Screen<Bare>>, options: usize, cas
     {
         seen.push(control);
         // The text size's grows the dialog as it goes.
+        // The warnings are running text taller than the view: another test sees their top brought into it.
+        let options = if control == InDialog::Warnings {
+            0
+        } else {
+            options
+        };
         for _ in 0..options {
             assert_eq!(ring_is_cut(&window), None, "{control:?} {case}");
             press(&mut window, Key::Right);
@@ -330,21 +336,55 @@ fn a_person_s_palette_lists_each_warning_in_the_settings_and_the_notice_counts_t
         let place = window
             .app()
             .places()
-            .find(|(id, ..)| **id == Id::Region(Region::Warnings));
+            .find(|(id, ..)| **id == Id::Dialog(InDialog::Warnings));
         assert!(place.is_some(), "the warnings aren't drawn at {width}");
         assert_eq!(letters_past_the_edge(&window), [' '; 0], "at {width}");
     }
 }
 
-/// The warnings of a palette as a tool reads them in the settings.
+/// The warnings of a palette as a tool reads them in the settings: a stop named for them, which they describe.
 fn listed_warnings(window: &Window<Screen<Bare>>, palette: &str) -> String {
     let listed = window.told(|heard| {
-        let mut labels = heard.nodes.values().filter(|it| it.role() == Role::Label);
-        let start = format!("{palette} adds");
-        let listed = labels.find(|it| it.value().is_some_and(|it| it.starts_with(&start)));
-        listed.and_then(|it| it.value().map(str::to_owned))
+        let name = format!("Warnings of {palette}");
+        let mut nodes = heard.nodes.values();
+        let listed = nodes.find(|it| it.label() == Some(name.as_str()));
+        listed.and_then(|it| it.description().map(str::to_owned))
     });
     listed.unwrap_or_else(|| panic!("the warnings aren't in the tree"))
+}
+
+#[test]
+fn the_warnings_are_reached_by_keyboard_at_the_largest_text_and_the_narrow_width() {
+    let folder = folder("pale-keys");
+    std::fs::write(folder.join("pale.toml"), PALE).unwrap_or_else(|it| panic!("{it}"));
+    let mut start = Start::default();
+    start.left.settings = Settings::default()
+        .with(Setting::Palette(SetName::new("pale")))
+        .with(Setting::TextSize(TextSize::Largest));
+    let mut window = open_with(start, silent, 390.0, themes_in(folder));
+    press(&mut window, Key::Char('s'));
+    let warnings = Id::Dialog(InDialog::Warnings);
+    for _ in 0..8 {
+        if window.app().focus() == Some(&warnings) {
+            break;
+        }
+        window.tab(false);
+        window.frame();
+        window.rest();
+    }
+    assert_eq!(window.app().focus(), Some(&warnings));
+    // Its first line is brought into the dialog's view.
+    let shown = window.screen().into_iter().any(|out| {
+        let Ink::Letters(letters) = out.what else {
+            return false;
+        };
+        let inside = letters.all.iter().filter(|(_, at)| out.clip.contains(*at));
+        let text: String = inside.filter_map(|(letter, _)| *letter).collect();
+        text.split_whitespace()
+            .collect::<String>()
+            .starts_with("paleadds")
+    });
+    assert!(shown, "the warnings' first line isn't in view");
 }
 
 #[test]
@@ -390,7 +430,7 @@ fn a_shipped_palette_lists_no_warnings() {
     let place = window
         .app()
         .places()
-        .find(|(id, ..)| **id == Id::Region(Region::Warnings));
+        .find(|(id, ..)| **id == Id::Dialog(InDialog::Warnings));
     assert!(place.is_none());
     assert!(window.app().app.state().notices().is_empty());
 }

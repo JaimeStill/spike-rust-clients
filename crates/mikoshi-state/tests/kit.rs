@@ -74,8 +74,13 @@ fn roles() -> Vec<(Role<Word>, Means)> {
         chosen,
         options: options.clone(),
     };
+    let alone = Role::Choice {
+        chosen: Some(0),
+        options: vec![("only".to_owned(), "only")],
+    };
     vec![
         (Role::Inert, vec![]),
+        (alone, vec![]),
         (
             Role::Button("press"),
             vec![(Key::Enter, "press"), (Key::Space, "press")],
@@ -230,7 +235,7 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
             }
         }
     }
-    assert_eq!(tried, 11 * 4 * 15 * 16 * 4);
+    assert_eq!(tried, 12 * 4 * 15 * 16 * 4);
 }
 
 #[test]
@@ -260,7 +265,7 @@ fn a_click_and_enter_send_the_same_command() {
 #[test]
 fn a_choice_is_made_by_picking_one_of_its_options() {
     for (role, _) in roles() {
-        let is_choice = matches!(role, Role::Choice { .. });
+        let is_choice = matches!(&role, Role::Choice { options, .. } if options.len() > 1);
         assert_eq!(role.pick(1).copied(), is_choice.then_some("two"));
         assert_eq!(role.pick(3), None);
     }

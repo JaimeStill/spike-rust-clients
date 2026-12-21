@@ -22,7 +22,13 @@ use support::{World, silence};
 fn writes(state: &State) -> Vec<(Vec<Setting>, Wait)> {
     let waits = state.waits_for().into_iter();
     let writes = waits.filter_map(|wait| match &wait.request {
-        Request::Settings(choices) => Some((choices.clone(), wait.clone())),
+        // The format goes with each write, where it raises the file's; what is chosen is the rest.
+        Request::Settings(choices) => {
+            let chosen = choices
+                .iter()
+                .filter(|it| !matches!(it, Setting::Format(_)));
+            Some((chosen.cloned().collect(), wait.clone()))
+        }
         _ => None,
     });
     writes.collect()
@@ -192,6 +198,7 @@ fn offered(more: &[&str]) -> Offered {
         palettes: each(&["catppuccin", "default", "everforest", "github", "zen"]),
         spaces: each(&["compact", "default"]),
         letters: each(&["default", "sans"]),
+        warned: Vec::new(),
     }
 }
 
@@ -220,21 +227,39 @@ fn the_words_an_earlier_version_kept_for_the_default_sets_are_chosen_anew_once_u
 }
 
 #[test]
-fn the_default_palette_an_earlier_version_kept_is_chosen_as_zen_once() {
-    let place = Place::new("default-palette", Store::new(4, |it| it));
+fn the_palette_default_is_read_as_zen_whatever_the_format() {
+    // An earlier version offered the default's palette apart from zen, though they are one.
+    for earlier in [
+        r#"{"palette":"default"}"#,
+        r#"{"format":1,"palette":"default","letters":"mono"}"#,
+        r#"{"format":"1","palette":"default"}"#,
+        r#"{"format":3,"palette":"default"}"#,
+    ] {
+        let place = Place::new("default-palette", Store::new(4, |it| it));
+        let file = place.folders().settings.join("settings.json");
+        fs::create_dir_all(place.folders().settings).unwrap();
+        fs::write(&file, earlier).unwrap();
+        let read = place.open("/").state().settings().clone();
+        assert_eq!(read.palette, name("zen"), "{earlier}");
+    }
+}
+
+#[test]
+fn a_later_version_s_file_keeps_its_format_and_what_it_holds_when_a_choice_is_saved() {
+    let place = Place::new("later-format", Store::new(4, |it| it));
     let file = place.folders().settings.join("settings.json");
     fs::create_dir_all(place.folders().settings).unwrap();
-    // Format 1 offered the default's palette and zen apart, though they are one.
-    let earlier = r#"{"format":1,"palette":"default","space":"default","letters":"mono"}"#;
-    fs::write(&file, earlier).unwrap();
+    fs::write(&file, r#"{"format":3,"palette":"github","later":"x"}"#).unwrap();
     let mut app = place.open("/");
-    app.finish(SOON);
-    let read = place.open("/").state().settings().clone();
     assert_eq!(
-        (&read.palette, &read.letters, read.format),
-        (&name("zen"), &name("mono"), Settings::FORMAT),
-        "format 1 had no words to migrate: a type named mono is a person's own"
+        app.run(Command::Set(Setting::TextSize(TextSize::Large))),
+        Ok(())
     );
+    app.finish(SOON);
+    let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(kept["format"], 3, "{kept}");
+    assert_eq!(kept["later"], "x", "{kept}");
+    assert_eq!(kept["text_size"], "large", "{kept}");
 }
 
 #[test]

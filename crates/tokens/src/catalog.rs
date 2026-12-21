@@ -52,23 +52,28 @@ pub struct Listed {
     pub added: usize,
 }
 
-/// Where a palette fails the check, in both schemes, split as a linter splits against its baseline: the set it
-/// extends. A set that extends nothing is against itself, and every warning is its own.
+/// Where a palette fails the check, in both schemes, split as a linter splits against its baseline: the set it is
+/// laid over, the one it extends or else the default.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Warnings {
-    /// The set it extends, if it says so.
-    pub baseline: Option<String>,
-    /// Those the set adds: failures its baseline hasn't.
+    /// The set it is laid over, by name: `default` where it names none.
+    pub baseline: String,
+    /// The set it names to extend, where that is missing or refused and the default stands in for the whole set.
+    pub missing: Option<String>,
+    /// Those the set adds: failures its baseline hasn't, or has and it makes worse.
     pub added: Vec<(Scheme, Finding)>,
-    /// Those it keeps from its baseline.
+    /// Those it keeps from its baseline, no worse.
     pub inherited: Vec<(Scheme, Finding)>,
 }
 
 /// The warnings of the palette of this name, against the set it extends.
 fn warnings(sets: &Sets, name: &str) -> Warnings {
-    let baseline = sets.extends(name).map(str::to_owned);
+    let parent = sets.extends(name).unwrap_or(DEFAULT);
+    let is_there = parent == DEFAULT || sets.is_read(parent);
+    let baseline = if is_there { parent } else { DEFAULT };
     let mut found = Warnings {
-        baseline: baseline.clone(),
+        baseline: baseline.to_owned(),
+        missing: (!is_there).then(|| parent.to_owned()),
         ..Warnings::default()
     };
     for scheme in [Scheme::Light, Scheme::Dark] {
@@ -79,9 +84,9 @@ fn warnings(sets: &Sets, name: &str) -> Warnings {
             };
             sets.resolve(&choice, scheme).findings
         };
-        let before = baseline.as_deref().map(findings).unwrap_or_default();
+        let before = findings(baseline);
         for finding in findings(name) {
-            let is_kept = before.iter().any(|it| it.is_same_as(&finding));
+            let is_kept = before.iter().any(|it| finding.is_kept_from(it));
             let to = if is_kept {
                 &mut found.inherited
             } else {

@@ -114,6 +114,8 @@ pub struct Offered {
     pub spaces: Vec<(SetName, String)>,
     /// Those that state type.
     pub letters: Vec<(SetName, String)>,
+    /// The palettes that fail the check, whose warnings the settings list.
+    pub warned: Vec<SetName>,
 }
 
 options! {
@@ -184,7 +186,7 @@ impl Settings {
     /// Those in `values`. One that is missing or can't be read is as it is for a person who never chose.
     pub fn read(values: &Values) -> Self {
         Self {
-            palette: SetName::read(values, "palette", "zen"),
+            palette: palette(values),
             scheme: values.get("scheme").unwrap_or_default(),
             space: SetName::read(values, "space", "default"),
             letters: SetName::read(values, "letters", "default"),
@@ -217,30 +219,37 @@ impl Settings {
 
 impl Settings {
     /// The format these are kept in now.
-    pub const FORMAT: u32 = 2;
+    pub const FORMAT: u32 = 1;
 
     /// What settings kept in an earlier format become, once, with the format they are then kept
-    /// in. Before format 1, a space `regular` and a type `mono`, words of the version before sets
-    /// had names, are the set `default`; each word under its own key alone, so a palette named
-    /// `mono` stays chosen. Before format 2, the palette `default` is `zen`, the shipped set it is
-    /// and the one name it is offered by. Settings already in this format are kept as chosen,
-    /// missing sets or not.
+    /// in: a space `regular` and a type `mono`, words of the version before sets had names, are
+    /// the set `default`. Each word under its own key alone, so a palette named `mono` stays
+    /// chosen. Settings already in this format are kept as chosen, missing sets or not.
     pub fn migrated(&self) -> Vec<Setting> {
         if self.format >= Self::FORMAT {
             return Vec::new();
         }
         let mut migrated = Vec::new();
-        if self.format < 1 && self.space == SetName::new("regular") {
+        if self.space == SetName::new("regular") {
             migrated.push(Setting::Space(SetName::default_set()));
         }
-        if self.format < 1 && self.letters == SetName::new("mono") {
+        if self.letters == SetName::new("mono") {
             migrated.push(Setting::Letters(SetName::default_set()));
-        }
-        if self.palette == SetName::default_set() {
-            migrated.push(Setting::Palette(SetName::new("zen")));
         }
         migrated.push(Setting::Format(Self::FORMAT));
         migrated
+    }
+}
+
+impl Settings {
+    /// What is written with `choices`: the format these are kept in now, where the file's is lower, so that a later
+    /// start doesn't migrate them again; never over a later version's, whose values it would have migrated again.
+    pub(crate) fn kept(&self, mut choices: Vec<Setting>) -> Vec<Setting> {
+        let has_format = choices.iter().any(|it| matches!(it, Setting::Format(_)));
+        if !has_format && self.format <= Self::FORMAT {
+            choices.push(Setting::Format(Self::FORMAT));
+        }
+        choices
     }
 }
 
@@ -265,20 +274,29 @@ impl Setting {
     }
 
     /// These choices as they are kept, and nothing of the others, which another window may have
-    /// made since; with the format they are kept in, whatever saves them, so that a later version
-    /// doesn't migrate them again.
+    /// made since. The format is among them only where it raises the file's ([`Settings::kept`]).
     pub(crate) fn values(choices: &[Self]) -> Values {
         let choices = choices.iter();
-        let values = choices.fold(Values::default(), |values, choice| {
+        choices.fold(Values::default(), |values, choice| {
             choice.clone().put(values)
-        });
-        Self::Format(Settings::FORMAT).put(values)
+        })
+    }
+}
+
+/// The palette kept: `zen` where none is, or where it is `default`, whatever the format. The default's palette is
+/// zen's, and `default` is reserved, so it can be no person's own; an earlier version offered it apart.
+fn palette(values: &Values) -> SetName {
+    let palette = SetName::read(values, "palette", "zen");
+    if palette == SetName::default_set() {
+        SetName::new("zen")
+    } else {
+        palette
     }
 }
 
 /// The format of settings kept without one: 0, the earlier, when they hold a space or type an
 /// earlier version may have named by a word now migrated; otherwise this one, since there is
-/// nothing to migrate, as for a person's first start. Format 1 always wrote its number.
+/// nothing to migrate, as for a person's first start.
 fn earlier_format(values: &Values) -> u32 {
     let earlier = ["space", "letters"]
         .iter()

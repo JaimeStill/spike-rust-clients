@@ -292,7 +292,7 @@ impl fmt::Display for Finding {
 
 impl Finding {
     /// Whether `other` is the same failure, whatever it measures: the same token, failing the same rule against
-    /// the same token. A set's warnings are those its baseline, the set it extends, hasn't, as a linter's are.
+    /// the same token, as a linter matches a warning to its baseline's by place.
     pub fn is_same_as(&self, other: &Self) -> bool {
         let against = |fault: &Fault| match *fault {
             Fault::Contrast { against, .. }
@@ -303,6 +303,42 @@ impl Finding {
         self.token == other.token
             && std::mem::discriminant(&self.fault) == std::mem::discriminant(&other.fault)
             && against(&self.fault) == against(&other.fault)
+    }
+
+    /// How far short of what it needs it falls: below the least it needs, or outside its band or range, in the
+    /// measure's own unit.
+    pub fn shortfall(&self) -> f64 {
+        let outside =
+            |value: f64, range: [f64; 2]| (range[0] - value).max(value - range[1]).max(0.0);
+        match self.fault {
+            Fault::Contrast {
+                measured, needs, ..
+            }
+            | Fault::Distance {
+                measured, needs, ..
+            }
+            | Fault::Near {
+                measured, needs, ..
+            } => needs - measured,
+            Fault::Band { angle, band } => {
+                let from = |edge: f64| {
+                    let apart = (angle - edge).rem_euclid(360.0);
+                    apart.min(360.0 - apart)
+                };
+                from(band[0]).min(from(band[1]))
+            }
+            Fault::Lightness { measured, range } | Fault::Chroma { measured, range } => {
+                outside(measured, range)
+            }
+        }
+    }
+
+    /// Whether it is a failure a baseline has, `kept`, and no worse than there: a set keeps a warning only where it
+    /// didn't make it, nor make it worse.
+    pub fn is_kept_from(&self, kept: &Self) -> bool {
+        // What two resolves of one value measure differs by rounding alone.
+        const ROUNDING: f64 = 1e-9;
+        self.is_same_as(kept) && self.shortfall() <= kept.shortfall() + ROUNDING
     }
 
     /// Whether it is a note by rule rather than a failure: a hue's running text outside its

@@ -102,7 +102,7 @@ impl State {
         let (turn, choices) = self.unsaved.writing.clone()?;
         Some(Wait {
             turn,
-            request: Request::Settings(choices),
+            request: Request::Settings(self.settings.kept(choices)),
             pace: Pace::Now,
         })
     }

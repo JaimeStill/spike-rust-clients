@@ -103,8 +103,6 @@ pub enum Region {
     Subject,
     /// Why the open dialog's last attempt failed.
     Trouble,
-    /// Where the chosen palette, a person's or the system's, fails the check, in the settings.
-    Warnings,
 }
 
 /// What a person can do here.
@@ -436,6 +434,8 @@ impl<F: Feed> Screen<F> {
                 .notices()
                 .get(key)
                 .map(|it| it.text.clone()),
+            // The warnings are read as what the stop is about, and drawn as running text.
+            Focus::Dialog(InDialog::Warnings) => Some(self.warned()?.to_owned()),
             _ => None,
         };
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
@@ -498,7 +498,6 @@ impl<F: Feed> Screen<F> {
                 self.feed.state().trouble().unwrap_or_default(),
                 Access::Alert,
             ),
-            Region::Warnings => (self.warned().unwrap_or_default().to_owned(), Access::Label),
             Region::Unreachable => {
                 let why = self.feed.state().unreachable().map(ToString::to_string);
                 return Control {
@@ -658,13 +657,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             }
             if let Some(control) = self.control(&at) {
                 let is_title = id == Id::Dialog(InDialog::Top);
-                // The warnings follow the settings, so that a long list doesn't push them out of reach.
-                let is_last = id == Id::Dialog(InDialog::Shortcuts);
                 page.add(id, control);
-                if is_last && self.warned().is_some() {
-                    let warnings = Id::Region(Region::Warnings);
-                    page.add(warnings, self.region(Region::Warnings));
-                }
                 if is_title {
                     for (said, there) in [
                         (Region::Subject, self.subject().is_some()),
@@ -1093,11 +1086,7 @@ impl<F: Feed> Screen<F> {
                 Id::Dialog(InDialog::Top | InDialog::Close | InDialog::Confirm)
             )
         };
-        let mut ids = self.ids(|id| matches!(id, Id::Dialog(_)) && !is_around(id));
-        let warnings = Id::Region(Region::Warnings);
-        if ui.control(&warnings).is_some() {
-            ids.push(warnings);
-        }
+        let ids = self.ids(|id| matches!(id, Id::Dialog(_)) && !is_around(id));
 
         // What is in it, from the top of its body.
         let said = |ui: &mut Ui<'_, Id>, region, color| {
@@ -1169,7 +1158,11 @@ impl<F: Feed> Screen<F> {
                 let place = places[index];
                 let part = chosen_place(ui, &theme, &ids[index], place.width());
                 let part = part.map_or(place, |it| it.moved(place.left, place.top));
-                (part.top, part.bottom + 2.0 * reach)
+                // A part taller than the view, as a long list of warnings, shows from its top, with the margin a reveal keeps.
+                (
+                    part.top,
+                    (part.bottom + 2.0 * reach).min(part.top + shown / 2.0),
+                )
             });
         let top = self.body.settle(ui, &theme, view, height, focus) + reach;
         let left = inside.left;
@@ -1216,8 +1209,8 @@ impl<F: Feed> Screen<F> {
             }
             Role::Choice { .. } => (width, choice_height(ui, theme, id, width)),
             Role::Field { .. } | Role::Area { .. } => (width, field_height(theme, 1, true)),
-            Role::Inert if *id == Id::Region(Region::Warnings) => {
-                let mut job = Job::new(control.name, self.running());
+            Role::Inert if *id == Id::Dialog(InDialog::Warnings) => {
+                let mut job = Job::new(control.about.unwrap_or_default(), self.running());
                 job.width = width;
                 (width, ui.backend.lay(job).height.ceil())
             }
@@ -1259,13 +1252,18 @@ impl<F: Feed> Screen<F> {
             Role::Choice { .. } => choice(ui, &theme, id, rect),
             Role::Field { .. } | Role::Area { .. } => self.edit(ui, id, rect),
             Role::Inert | Role::Row { .. } => {
-                let is_said = *id == Id::Region(Region::Warnings);
+                let is_said = *id == Id::Dialog(InDialog::Warnings);
                 let style = if is_said {
                     self.running()
                 } else {
                     self.heading()
                 };
-                let mut job = Job::new(control.name, style);
+                let text = if is_said {
+                    control.about.unwrap_or_default()
+                } else {
+                    control.name
+                };
+                let mut job = Job::new(text, style);
                 job.width = rect.width().ceil();
                 let words = ui.backend.lay(job);
                 ui.place(id, rect);
@@ -1352,7 +1350,16 @@ fn warnings(catalog: &Catalog, palette: &str) -> Option<String> {
         };
         format!("{scheme}: {finding}{note}.")
     };
-    let baseline = found.baseline.as_deref().unwrap_or("the set it extends");
+    // The default's palette is zen's, which a person knows by that name.
+    let laid_over = if found.baseline == DEFAULT {
+        DEFAULT_PALETTE
+    } else {
+        &found.baseline
+    };
+    let baseline = match &found.missing {
+        Some(missing) => format!("{laid_over}, standing in for {missing}, which is missing"),
+        None => laid_over.to_owned(),
+    };
     let added = found.added.len();
     let mut lines = vec![match added {
         0 => format!("{palette} adds no warnings to those of {baseline}."),
@@ -1388,11 +1395,7 @@ fn wanted(settings: &Settings, system: Scheme) -> Wanted {
 /// shipped, whose it is and what is wrong with it. A set that can't be read is offered as a
 /// palette, so that choosing it says why.
 fn offered_sets(catalog: &Catalog) -> Offered {
-    let mut offered = Offered {
-        palettes: Vec::new(),
-        spaces: Vec::new(),
-        letters: Vec::new(),
-    };
+    let mut offered = Offered::default();
     for set in catalog.list() {
         let mut said = Vec::new();
         match set.source {
@@ -1425,6 +1428,9 @@ fn offered_sets(catalog: &Catalog) -> Offered {
             } else {
                 offered.palettes.push(entry.clone());
             }
+        }
+        if set.families.palette && set.findings > 0 {
+            offered.warned.push(entry.0.clone());
         }
         if set.families.space {
             offered.spaces.push(entry.clone());

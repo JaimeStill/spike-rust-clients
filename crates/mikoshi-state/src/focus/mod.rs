@@ -203,6 +203,8 @@ pub enum InDialog {
     CodeLines,
     /// Whether a character alone is a shortcut.
     Shortcuts,
+    /// Where the chosen palette fails the check, which the client words; a stop, so that the keyboard reaches it.
+    Warnings,
     /// The button that stops an upload for now, or goes on with it.
     Pause(UploadId),
     /// The button that gives an upload up, or takes a finished one off the list.
