@@ -11,7 +11,7 @@ Two functions, as context/tokens.md §4 separates them:
 - resolve() is the loader's: it keeps every stated value as it is and works out the unstated
   ones, fitting each to what is read on it. It never makes or turns a hue.
 - author() is ours, run once to write the shipped files: it seeds resolve() with the source's
-  colors, mends what fails, makes missing hues and turns near ones apart, and returns the values a
+  colors, mends what fails, makes missing hues and mends those outside their name's band, and returns the values a
   shipped file states, each change marked as ours.
 check() is generated from READ and APART, the document's "read against" table. Every color is
 8-bit: searches and checks run on what a file can state, so resolving the stated values again
@@ -26,7 +26,7 @@ from pathlib import Path
 
 HUES = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"]
 SURFACES = ["bg", "raised", "control", "hover"]
-STEPS = ["tint", "stroke", "solid", "ink", "on"]
+STEPS = ["tint", "stroke", "solid", "ink", "ink.large", "on"]
 SOURCE = {"bg": "bg", "raised": "bg-1", "control": "bg-2", "rule": "border", "outline": "border-2",
           "ink": "fg", "muted": "fg-2", "faint": "fg-3"}  # our names, web-foundation's
 
@@ -37,6 +37,7 @@ READ = [
     ("faint", ["bg", "raised", "control"], 3.0),
     ("outline", ["bg", "raised"], 3.0),
     ("H.ink", ["bg", "raised", "control", "hover", "H.tint"], 4.5),
+    ("H.ink.large", ["bg", "raised", "H.tint"], 3.0),  # headings and labels, never on a control
     ("H.stroke", ["bg", "raised"], 3.0),
     ("H.on", ["H.solid"], 4.5),
 ]
@@ -45,9 +46,14 @@ APART = [
     ("hover", ["control", "bg", "raised"], 0.035),
     ("H.tint", ["bg", "raised"], 0.04),
 ]
-HUE_APART, HUE_STEPS_APART = 0.07, ["solid", "ink", "stroke"]
+HUE_APART, HUE_STEPS_APART = 0.07, ["solid", "ink", "stroke"]  # a backstop warning only
+TONES = ["solid", "ink", "ink.large", "stroke"]  # the steps that must keep their name's band and their theme's range
+RANGE_L, RANGE_C = 0.03, 0.015  # how far past its own hues' lightness and chroma a theme's range reaches
+# Tailwind CSS 3's 500 steps (MIT), a third well-made reference beside GitHub and Catppuccin.
+TAILWIND = {"red": "#ef4444", "orange": "#f97316", "yellow": "#eab308", "green": "#22c55e",
+            "cyan": "#06b6d4", "blue": "#3b82f6", "purple": "#a855f7", "magenta": "#d946ef"}
 TINT_REACH = 0.07  # how far a tint stands from bg, before raised is considered
-TURN, CHROMA_GAIN = 3.0, 1.02  # each turn of two near hues: degrees apart, and chroma gained
+MEND_INSIDE = 5.0  # how far inside its band a mended hue is moved, in degrees
 MADE_OFFSET = 0.06  # least lightness a made hue takes from the color it was split from
 
 
@@ -157,6 +163,11 @@ def resolve(stated, seeds, dark):
     away = 1 if dark else -1
     t = dict(stated)
     get = lambda k: t[k] if k in t else seeds[k]
+    # The theme's range, as stated, or measured from the solids as stated or seeded.
+    if "range" not in t:
+        t["range"] = character({h: get(f"{h}.solid") for h in HUES})
+    (l0, l1), _ = t["range"]
+    own = {}
     for k in ("bg", "raised", "control", "rule"):
         t[k] = get(k)
     if "hover" not in t:  # the control, moved away from bg until it is seen apart from all three
@@ -171,11 +182,16 @@ def resolve(stated, seeds, dark):
         t["ink"] = reach(get("ink"), surfaces, 4.5, away)
     for H in HUES:
         solid = t.get(f"{H}.solid") or seeds[f"{H}.solid"]
+        own[H] = solid  # the hue as the set gives it, before its solid is fitted to its on
         if f"{H}.solid" not in t:
-            # Its text is bg, and the solid moves until bg reads on it at 4.5; unless ink already
-            # reads on the solid as stated (a light yellow under dark ink).
-            if not (contrast(t["ink"], solid) >= 4.5 > contrast(t["bg"], solid)):
-                solid = reach(solid, [t["bg"]], 4.5, away)
+            # Its label is bg or ink: whichever lets the solid hold 4.5 under it and stay in the
+            # theme's lightness, moving least. If neither can, bg, and the check names it.
+            tries = []
+            for on in (t["bg"], t["ink"]):
+                s = reach(solid, [on], 4.5, -1 if lum(on) > lum(solid) else 1)
+                tries.append((not l0 <= lch(s)[0] <= l1, distance(s, solid), on is t["ink"], s))
+            fits = [x for x in tries if not x[0]]
+            solid = min(fits)[3] if fits else tries[0][3]
         t[f"{H}.solid"] = solid
         if f"{H}.tint" not in t:  # bg mixed toward the solid until seen apart from bg and raised
             k = 0.0
@@ -194,15 +210,21 @@ def resolve(stated, seeds, dark):
         t["outline"] = reach(get("outline"), surfaces[:2], 3.0, away)
     for H in HUES:
         solid = t[f"{H}.solid"]
-        t.setdefault(f"{H}.on", t["ink"] if contrast(t["ink"], solid) >= 4.5 > contrast(t["bg"], solid) else t["bg"])
+        t.setdefault(f"{H}.on", t["bg"] if contrast(t["bg"], solid) >= 4.5 else t["ink"])
         if f"{H}.ink" not in t:
             t[f"{H}.ink"] = reach(solid, surfaces + [t[f"{H}.tint"]], 4.5, away)
-        if f"{H}.stroke" not in t:  # the softest color between ink and bg that still bounds
-            L, C, h = lch(t[f"{H}.ink"])
+        if f"{H}.ink.large" not in t:  # large or bold text: ink where ink keeps the theme's
+            # lightness, else the hue as the set gives it, moved only until it holds 3.0
+            ink_l = lch(t[f"{H}.ink"])[0]
+            t[f"{H}.ink.large"] = t[f"{H}.ink"] if l0 <= ink_l <= l1 else \
+                reach(own[H], [t["bg"], t["raised"], t[f"{H}.tint"]], 3.0, away)
+        if f"{H}.stroke" not in t:  # the softest color between ink and bg that still bounds, and
+            L, C, h = lch(t[f"{H}.ink"])  # goes no further toward bg than the theme's lightness
             stroke = t[f"{H}.ink"]
             for i in range(1, 300):
                 c = from_lch(L - away * i * 0.002, C, h)
-                if min(contrast(c, t["bg"]), contrast(c, t["raised"])) < 3.0:
+                past = lch(c)[0] < l0 if dark else lch(c)[0] > l1
+                if min(contrast(c, t["bg"]), contrast(c, t["raised"])) < 3.0 or past:
                     break
                 stroke = c
             t[f"{H}.stroke"] = stroke
@@ -217,8 +239,14 @@ def expand(name, hue):
     return [name.replace("H.", f"{hue}.")]
 
 
-def check(t):
-    """Every failing pair, as (what, on what, measured, needed)."""
+def angle_in(a, band):
+    lo, hi = band
+    return (a - lo) % 360 <= (hi - lo) % 360
+
+
+def check(t, bands=None, character=None):
+    """Every failing pair, as (what, on what, measured, needed). Given bands, each hue's tones must
+    sit in its name's band; given a character, in its theme's range of lightness and chroma."""
     bad = []
     for table, measure, fails in ((READ, contrast, lambda v, n: v < n), (APART, distance, lambda v, n: v < n)):
         for token, against, need in table:
@@ -229,12 +257,41 @@ def check(t):
                         v = measure(t[name], t[a])
                         if fails(v, need):
                             bad.append((name, a, round(v, 3), need))
-    for step in HUE_STEPS_APART:
-        for a, b in itertools.combinations(HUES, 2):
-            d = distance(t[f"{a}.{step}"], t[f"{b}.{step}"])
-            if d < HUE_APART:
-                bad.append((f"{a}.{step}", f"{b}.{step}", round(d, 3), HUE_APART))
+    for H in HUES:
+        for step in TONES:
+            L, C, a = lch(t[f"{H}.{step}"])
+            if bands and not angle_in(a, bands[H]):
+                bad.append((f"{H}.{step}", "band", round(a, 1), bands[H]))
+            if character:
+                (l0, l1), (c0, c1) = character
+                if not l0 <= L <= l1:
+                    bad.append((f"{H}.{step}", "lightness", round(L, 3), (l0, l1)))
+                if not c0 <= C <= c1:
+                    bad.append((f"{H}.{step}", "chroma", round(C, 3), (c0, c1)))
+        if character and lch(t[f"{H}.tint"])[1] > character[1][1]:
+            bad.append((f"{H}.tint", "chroma", round(lch(t[f"{H}.tint"])[1], 3), character[1]))
     return bad
+
+
+def by_rule(bad):
+    """Split check()'s list: running hue text out of its theme's range is Jaime's rule (contrast
+    wins for running text), a note; the rest are failures."""
+    rule = [b for b in bad if b[0].endswith(".ink") and b[1] in ("lightness", "chroma")]
+    return [b for b in bad if b not in rule], rule
+
+
+def backstop(t):
+    """Hues nearer than HUE_APART on a tone: warnings, never mended."""
+    return [(f"{a}.{s}", f"{b}.{s}", round(distance(t[f"{a}.{s}"], t[f"{b}.{s}"]), 3), HUE_APART)
+            for s in HUE_STEPS_APART for a, b in itertools.combinations(HUES, 2)
+            if distance(t[f"{a}.{s}"], t[f"{b}.{s}"]) < HUE_APART]
+
+
+def character(source):
+    """A scheme's range of lightness and chroma: its own distinct hues', reaching a little past."""
+    tones = [lch(c) for c in {source[h] for h in HUES}]
+    return ((min(x[0] for x in tones) - RANGE_L, max(x[0] for x in tones) + RANGE_L),
+            (max(0, min(x[1] for x in tones) - RANGE_C), max(x[1] for x in tones) + RANGE_C))
 
 
 def closest(t):
@@ -250,51 +307,62 @@ def circular_mean(angles):
 
 
 def references(palettes):
-    """Each hue's place on the circle, and its lightness less the palette's mean hue lightness,
-    from the palettes whose eight hues all differ."""
+    """From the palettes whose eight hues all differ, and Tailwind's: each name's place on the hue
+    circle, its lightness less the palette's mean hue lightness, the range of angles the
+    references give it (its heart), and its band: the heart reaching halfway to each neighbor's."""
     full = [p[s] for p in palettes.values() for s in ("light", "dark") if len({p["light"][h] for h in HUES}) == 8]
     place = {h: circular_mean([lch(s[h])[2] for s in full]) for h in HUES}
     rise = {h: sum(lch(s[h])[0] - sum(lch(s[x])[0] for x in HUES) / 8 for s in full) / len(full) for h in HUES}
-    return place, rise
+    heart = {}
+    for h in HUES:
+        angles = [(lch(s[h])[2] - place[h] + 180) % 360 - 180 for s in full] + \
+                 [(lch(hex_rgb(TAILWIND[h]))[2] - place[h] + 180) % 360 - 180]
+        heart[h] = ((place[h] + min(angles)) % 360, (place[h] + max(angles)) % 360)
+    bands = {}
+    for i, h in enumerate(HUES):
+        prev, nxt = HUES[i - 1], HUES[(i + 1) % 8]
+        lo = (heart[h][0] - ((heart[h][0] - heart[prev][1]) % 360) / 2) % 360
+        hi = (heart[h][1] + ((heart[nxt][0] - heart[h][1]) % 360) / 2) % 360
+        bands[h] = (round(lo, 1), round(hi, 1))
+    return place, rise, heart, bands
 
 
 def author(source, dark, refs):
-    """The values a shipped file states for one scheme, and what is ours in them."""
-    place, rise = refs
+    """The values a shipped file states for one scheme, and what is ours in them. A hue is mended
+    only where it falls outside its name's band: it moves MEND_INSIDE degrees inside the band's
+    nearer edge, keeping its lightness and chroma. A hue that shares one exact color with another,
+    and loses it to the hue whose band holds it, is made: at its name's place, its lightness offset
+    as the references offset the two. Both stay in the theme's range, which the file states.
+    Well-made hues are never turned."""
+    place, rise, heart, bands = refs
+    (l0, l1), (c0, c1) = character(source)
     seeds = {k: source[v] for k, v in SOURCE.items()}
     bases = {h: source[h] for h in HUES}
     ours = {}
-    # Two hues on exactly one color: it stays with the hue whose place is nearer; the other is
-    # made from it, at its own place, its lightness offset as the references offset the two.
-    for a, b in itertools.combinations(HUES, 2):
-        if bases[a] == bases[b] and a not in ours and b not in ours:
-            gap = lambda h: abs((lch(bases[a])[2] - place[h] + 180) % 360 - 180)
-            made, kept = (a, b) if gap(a) > gap(b) else (b, a)
-            L, C, _ = lch(bases[kept])
-            off = rise[made] - rise[kept]
-            off = math.copysign(max(abs(off), MADE_OFFSET), off)
-            bases[made] = from_lch(L + off, C, place[made])
-            ours[made] = "made"
-    stated = {k: seeds[k] for k in ("bg", "raised", "control", "rule")}
-    seed = lambda: {**seeds, **{f"{h}.solid": bases[h] for h in HUES}}
-    t = resolve(stated, seed(), dark)
-    for _ in range(60):  # near hues are turned apart, a few degrees at a time
-        d, a, b, _s = closest(t)
-        if d >= HUE_APART:
-            break
-        for h, other in ((a, b), (b, a)):
-            L, C, ang = lch(bases[h])
-            push = TURN if (ang - lch(bases[other])[2]) % 360 < 180 else -TURN
-            bases[h] = from_lch(L, C * CHROMA_GAIN, ang + push)
-            ours.setdefault(h, "turned")
-        t = resolve(stated, seed(), dark)
+    for h in HUES:
+        L, C, a = lch(bases[h])
+        if angle_in(a, bands[h]):
+            continue
+        lo, hi = bands[h]
+        to = (lo + MEND_INSIDE) % 360 if (lo - a) % 360 < (a - hi) % 360 else (hi - MEND_INSIDE) % 360
+        twin = [x for x in HUES if x != h and source[x] == source[h]]
+        if twin:
+            to = place[h]
+        if twin:
+            off = rise[h] - rise[twin[0]]
+            L = L + math.copysign(max(abs(off), MADE_OFFSET), off)
+        bases[h] = from_lch(min(l1, max(l0, L)), min(c1, max(c0, C)), to)
+        ours[h] = "made" if twin else "mended"
+    stated = {k: seeds[k] for k in ("bg", "raised", "control", "rule")} | {"range": character(source)}
+    t = resolve(stated, {**seeds, **{f"{h}.solid": bases[h] for h in HUES}}, dark)
     for k, v in SOURCE.items():
         if t[k] != source[v]:
             ours[k] = "contrast"
     for h in HUES:
         if t[f"{h}.solid"] != source[h]:
             ours.setdefault(h, "contrast")
-    keep = ["bg", "raised", "control", "rule", "ink", "muted", "faint", "outline"] + [f"{h}.solid" for h in HUES]
+    keep = ["range", "bg", "raised", "control", "rule", "ink", "muted", "faint", "outline"] + [f"{h}.solid" for h in HUES] \
+        + [f"{h}.ink.large" for h in HUES]  # its start, the source's hue, is not in the file
     return {k: t[k] for k in keep}, t, ours
 
 
@@ -328,6 +396,8 @@ def main(folder, out=None):
     refs = references(palettes)
     print("Places (OKLCH °): " + ", ".join(f"{h} {refs[0][h]:.1f}" for h in HUES))
     print("Rise (OKLab L): " + ", ".join(f"{h} {refs[1][h]:+.3f}" for h in HUES))
+    print("Hearts (°): " + ", ".join(f"{h} {refs[2][h][0]:.1f}–{refs[2][h][1]:.1f}" for h in HUES))
+    print("Bands (°): " + ", ".join(f"{h} {refs[3][h][0]:.1f}–{refs[3][h][1]:.1f}" for h in HUES))
     results, failures = {}, []
     for name in ("zen", "everforest", "github", "catppuccin"):
         for scheme in ("light", "dark"):
@@ -336,10 +406,12 @@ def main(folder, out=None):
             shipped, t, ours = author(src, dark, refs)
             again = resolve(shipped, {}, dark)
             moved = [k for k in t if again[k] != t[k]]
-            bad = check(again)
+            char = again["range"]
+            bad, notes = by_rule(check(again, refs[3], char))
+            warn = backstop(again)
             src_bad = check(resolve({k: src[v] for k, v in SOURCE.items()} | {f"{h}.solid": src[h] for h in HUES}
-                                    | {"hover": src["border"]}, {}, dark))
-            results[name, scheme] = (src, t, ours)
+                                    | {"hover": src["border"]}, {}, dark), refs[3], char)
+            results[name, scheme] = (src, t, ours, bad + notes)
             failures += [(name, scheme, b) for b in bad]
             d0 = min((distance(src[a], src[b]), a, b) for a, b in itertools.combinations(HUES, 2))
             d1 = closest(t)
@@ -347,6 +419,10 @@ def main(folder, out=None):
             print(f"Source as stated fails {len(src_bad)} pairs. Mended fails {len(bad)}; "
                   f"resolving the shipped values again changes {len(moved)}. Closest hues: source "
                   f"{d0[1]}/{d0[2]} {d0[0]:.3f}, mended {d1[1]}/{d1[2]} {d1[0]:.3f} on {d1[3]}.")
+            print(f"Range: lightness {char[0][0]:.3f}–{char[0][1]:.3f}, chroma {char[1][0]:.3f}–{char[1][1]:.3f}.")
+            print("Fails: " + (", ".join(f"{a} {b} {v}" for a, b, v, _ in bad) or "none"))
+            print("Out of character by rule: " + (", ".join(f"{a} {b} {v}" for a, b, v, _ in notes) or "none"))
+            print("Backstop (nearer than 0.07): " + (", ".join(f"{a}/{b} {v}" for a, b, v, _ in warn) or "none"))
             print("Ours: " + (", ".join(f"{k} {v}" for k, v in ours.items()) or "none"))
             print("\n| token | source | mended | least contrast where read |\n|---|---|---|--:|")
             for k in ["bg", "raised", "control", "hover", "rule", "outline", "ink", "muted", "faint"]:
@@ -360,7 +436,7 @@ def main(folder, out=None):
                 strl = min(contrast(t[f"{h}.stroke"], t[a]) for a in ("bg", "raised"))
                 print(f"| {h} | {rgb_hex(src[h])} | " + " | ".join(rgb_hex(t[f'{h}.{s}']) for s in STEPS)
                       + f" | {inkl:.2f} | {strl:.2f} | {contrast(t[f'{h}.on'], t[f'{h}.solid']):.2f} |")
-    print("\nFailures after mending, on 8-bit colors: " + (", ".join(map(str, failures)) or "none"))
+    print(f"\nFailures after mending, on 8-bit colors: {len(failures)}")
     if out:
         sheet(results, out)
 
@@ -371,15 +447,16 @@ def sheet(results, out):
         "/usr/share/fonts/liberation/LiberationSans-" + ("Bold" if bold else "Regular") + ".ttf", size)
     f13, f14, f16b, f22b = font(13), font(14), font(16, True), font(22, True)
     names = ["zen", "everforest", "github", "catppuccin"]
-    W, H, pad, sw, gap = 900, 520, 16, 60, 34
+    W, H, pad, sw, gap = 990, 520, 16, 60, 34
     img = Image.new("RGB", (pad + 2 * (W + pad), 60 + len(names) * (H + pad)), (250, 250, 250))
     d = ImageDraw.Draw(img)
     d.text((pad, 18), "web-foundation 0.6.0 palettes, source beside mended. * a hue made or turned by us. "
-           "Each number is the least WCAG contrast where the step is read.", font=f16b, fill=(30, 30, 30))
+           "Numbers: least WCAG contrast where read. ! out of the theme's range or its name's band.", font=f16b, fill=(30, 30, 30))
     P = lambda c: tuple(round(v * 255) for v in c)
     for r, name in enumerate(names):
         for c, scheme in enumerate(("light", "dark")):
-            src, t, ours = results[name, scheme]
+            src, t, ours, bad = results[name, scheme]
+            failing = {b[0] for b in bad if b[1] in ("band", "lightness", "chroma")}
             x0, y0 = pad + c * (W + pad), 60 + r * (H + pad)
             ink, muted = P(t["ink"]), P(t["muted"])
             d.rectangle([x0, y0, x0 + W, y0 + H], fill=P(t["bg"]))
@@ -389,7 +466,7 @@ def sheet(results, out):
                 d.text((x0 + 250 + i * (sw + gap), y0 + 20), s, font=f14, fill=muted)
             for i, h in enumerate(HUES):
                 y = y0 + 52 + i * 36
-                d.text((x0 + 14, y + 6), h + (" *" if ours.get(h) in ("made", "turned") else ""), font=f14, fill=ink)
+                d.text((x0 + 14, y + 6), h + (" *" if ours.get(h) in ("made", "mended") else ""), font=f14, fill=ink)
                 d.text((x0 + 120, y + 7), ours.get(h, ""), font=f13, fill=muted)
                 x = x0 + 250
                 d.rectangle([x, y, x + sw, y + 28], fill=P(src[h]))
@@ -403,6 +480,9 @@ def sheet(results, out):
                     elif s == "ink":
                         d.text((x + 2, y + 5), "Ink", font=f16b, fill=P(t[f"{h}.ink"]))
                         v = min(contrast(t[f"{h}.ink"], t[a]) for a in SURFACES + [f"{h}.tint"])
+                    elif s == "ink.large":
+                        d.text((x + 2, y + 2), "Big", font=font(20, True), fill=P(t[f"{h}.ink.large"]))
+                        v = min(contrast(t[f"{h}.ink.large"], t[a]) for a in ("bg", "raised", f"{h}.tint"))
                     elif s == "on":
                         d.rectangle([x, y, x + sw, y + 28], fill=P(t[f"{h}.solid"]))
                         d.text((x + 10, y + 6), "On", font=f16b, fill=P(t[f"{h}.on"]))
@@ -411,7 +491,9 @@ def sheet(results, out):
                         d.rectangle([x, y, x + sw, y + 28], fill=P(t[f"{h}.{s}"]))
                         v = contrast(t[f"{h}.{s}"], t["bg"]) if s == "solid" else \
                             min(contrast(t[f"{h}.stroke"], t[a]) for a in ("bg", "raised"))
-                    d.text((x + sw + 4, y + 8), f"{v:.1f}", font=f13, fill=muted)
+                    off = f"{h}.{s}" in failing
+                    d.text((x + sw + 4, y + 8), f"{v:.1f}" + ("!" if off else ""), font=f13,
+                           fill=P(t["red.ink"]) if off else muted)
             y = y0 + 52 + 8 * 36 + 6
             d.text((x0 + 14, y), "neutrals: source, then mended (* ours), with the least contrast where read",
                    font=f13, fill=muted)

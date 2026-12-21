@@ -4,6 +4,14 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **The palettes under Jaime's rule** (each hue reads as its name, every tone holds to its theme), in four short rounds
+  on one script. Nothing is turned any more: only Zen's yellow and purple and Everforest's purple are made, and
+  Everforest's cyan and blue are moved into their bands. The middle way for light themes: large text at 3:1 in
+  character, body text at 4.5. 21 body tones are out of character by that rule, and are notes; 15 failures are left,
+  8 of them Everforest light's solids, which no label can make both readable and in character (its ink is a mid grey).
+  That is Jaime's choice, with solids outside the theme as the default. The rounds were small enough to slip: each
+  fixed one rule and found the next conflict. Briefing the whole rule at once, with what to do when two rules can't
+  both hold, would have taken one round.
 - **M3's design:** the interface assessment took 8 minutes of agent time and 175k tokens; the token design two rounds,
   the first sent back because its check tested about half the pairs it listed, and passed on unrounded colors. The
   second round met every must-change. Holding hues 0.07 apart then turned two reds pink, so the lead took a default that
