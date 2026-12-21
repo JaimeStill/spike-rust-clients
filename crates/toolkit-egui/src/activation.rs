@@ -6,6 +6,9 @@
 //! winit 0.30 activates only with tokens it asked for itself, and its `focus_window` does nothing on Wayland, so
 //! this speaks the protocol on winit's own connection, by the raw handles eframe gives the window's creation, from the event loop, so that a window that isn't drawn (on another workspace, behind another) is raised too. That is the one
 //! `unsafe` of this crate, beside its reason; it goes once winit can activate with a token it is handed.
+//!
+//! Each raise binds anew and leaves a `wl_registry` with the compositor for the session, since the protocol can't
+//! destroy one: bind once and keep it, if raises become frequent.
 
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use wayland_backend::client::{Backend, ObjectId};

@@ -18,16 +18,23 @@ use native_sdk::folders::{Folders, system_data};
 
 const NAME: &str = "mikoshi";
 
+/// Takes the launcher's activation token out of the environment, as the specification asks. Called first, while no
+/// other thread runs.
 #[expect(
     unsafe_code,
     reason = "the entrypoint clears what only it may read, before any thread reads it"
 )]
-fn main() -> ExitCode {
+fn take_token() -> Option<String> {
     let token = std::env::var("XDG_ACTIVATION_TOKEN").ok();
     // SAFETY: no other thread runs yet.
     unsafe {
         std::env::remove_var("XDG_ACTIVATION_TOKEN");
     }
+    token
+}
+
+fn main() -> ExitCode {
+    let token = take_token();
     let Some(folders) = Folders::of(NAME) else {
         eprintln!("mikoshi: this system doesn't say where a person's files are");
         return ExitCode::FAILURE;

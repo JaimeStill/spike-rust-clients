@@ -46,6 +46,9 @@ use mikoshi_state::state::State;
 /// What a screen is filled from: the state, and whatever answers what it asks for. The desktop app's is the
 /// state's `App` on a service; the demonstration's, made-up answers given at once. The screen is the same over
 /// either, which is why this is a trait (C5): the two are real.
+///
+/// Known: seven of its methods forward one to one to `App`'s; only who answers a request differs, and that seam is
+/// the service's, in the state. Decide when items or search first add a method here (review of m3-screens, 6).
 pub trait Feed {
     /// Everything the screen shows.
     fn state(&self) -> &State;
