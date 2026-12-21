@@ -220,6 +220,7 @@ impl Settings {
 /// format, so it is migrated once: a person's own set named `regular` chosen since stays chosen.
 fn migrate(format: Option<u32>, values: Values) -> Values {
     let format = format.unwrap_or_else(|| earlier_format(&values));
+    // The one step there is so far, from 0 to 1; a later format adds its own after it.
     if format >= 1 {
         return values;
     }
