@@ -630,7 +630,11 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         // A tool's library ends the program over a node in two places, and names may come from a service.
         let mut seen = HashSet::from([ROOT]);
-        let mut open = vec![(ROOT, Node::new(Access::Window), Vec::new(), true)];
+        let mut window = Node::new(Access::Window);
+        if !page.title.is_empty() {
+            window.set_label(page.title.as_str());
+        }
+        let mut open = vec![(ROOT, window, Vec::new(), true)];
         let mut there = HashSet::new();
         let mut add = |id, node| {
             there.insert(id);
@@ -650,13 +654,15 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                     if is_first {
                         around.push(node_id(id));
                     }
-                    let node = node_of(&self.drawn, id, control);
+                    let mut node = node_of(&self.drawn, id, control);
+                    beneath(page, id, &mut node);
                     open.push((node_id(id), node, Vec::new(), is_first));
                 }
                 Told::One(id, _) if !seen.insert(node_id(id)) => {}
                 Told::One(id, control) => {
                     around.push(node_id(id));
                     let mut node = node_of(&self.drawn, id, control);
+                    beneath(page, id, &mut node);
                     for (option, told) in options(&self.drawn, id, control) {
                         node.push_child(option);
                         add(option, told);
@@ -715,6 +721,15 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let focused = focused.map(|id| focus_node(id, page.find(id).as_ref()));
         let focus = focus.or(focused).unwrap_or(ROOT);
         backend.tell(nodes, focus);
+    }
+}
+
+/// Hides from a tool what a modal dialog or drawer covers, as HTML's `inert` does beneath a modal dialog, so that a tool
+/// reads the dialog alone, as nothing beneath it can be reached by Tab, a key, or a click. What is in it is hidden with
+/// it.
+fn beneath<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>, id: &I, node: &mut Node) {
+    if page.covers(id) {
+        node.set_hidden();
     }
 }
 

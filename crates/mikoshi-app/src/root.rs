@@ -419,7 +419,7 @@ fn open(
         return Ok(());
     }
     let window = native_egui::Options {
-        title: "Mikoshi",
+        title: mikoshi_screens::screen::TITLE,
         size: (1280.0, 720.0),
         is_still: false,
     };

@@ -137,8 +137,9 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
         let branch = self.rows.branch(index);
         let id = self.rows.id(index);
         let back = rect.inset(theme.space.xs3, theme.width.thin);
+        // The chosen row on the accent's tint, as the web client marks `aria-selected`.
         if branch.is_chosen {
-            ui.backend.fill(back, theme.radius.s, theme.bg.hover);
+            ui.backend.fill(back, theme.radius.s, theme.accent.tint);
         } else if ui.pointer_on(&id).is_some() {
             ui.backend.fill(back, theme.radius.s, theme.bg.raised);
         }

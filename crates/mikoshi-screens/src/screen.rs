@@ -24,6 +24,8 @@ use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Press, Role, Shortcut};
 use native_toolkit::{Backend, Control, Input, Job, List, Page, Point, Rect, Stop, Style, Ui};
 
+/// What the client is called: the window's title, its frame's name for a tool, and the header's name.
+pub const TITLE: &str = "Mikoshi";
 /// How wide a window is at least that has room for the contexts beside the conversation.
 const WIDE: f32 = 768.0;
 /// How wide the contexts are, and a dialog at most, in em: layout, not tokens.
@@ -708,6 +710,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             ..Key::Char('q').into()
         };
         page.cover(None);
+        page.title = TITLE.to_owned();
         page.hear(quit, Command::Quit);
         page.write = Some(|id, text| Some(asked(Asked::Write(field_of(id)?, text))));
         if let Some((count, why)) = self.refusal.paged() {
@@ -771,6 +774,12 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         self.restyle(window.width());
         let theme = self.theme;
         ui.backend.fill(window, 0.0, theme.bg.base);
+        // A narrow window shows an open dialog alone, as the page beneath can't be used and would show around it.
+        if window.width() < WIDE && self.feed.state().dialog().is_some() {
+            self.dialog(ui, window);
+            self.refusal(ui, window);
+            return;
+        }
         let header = self.header(ui, window);
         let mut view = Rect {
             top: header,
@@ -821,7 +830,7 @@ impl<F: Feed> Screen<F> {
             strong: true,
             ..Style::new(theme.size.l.round(), theme.ink)
         };
-        let title = ui.words("Mikoshi", title);
+        let title = ui.words(TITLE, title);
         let of = |control| Id::Header(control);
         let mut all = vec![of(InHeader::Contexts)];
         let buttons = self.ids(|id| {

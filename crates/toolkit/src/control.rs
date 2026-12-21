@@ -227,6 +227,8 @@ pub struct Page<'a, I, C> {
     pub leave: Option<C>,
     /// The command that says what is now in a field, whenever a person has changed that.
     pub write: Option<Write<I, C>>,
+    /// What the window is called, which a tool reads as the name of its frame.
+    pub title: String,
 }
 
 /// Makes the command for the text that is in a field now, or none where the field isn't one.
@@ -242,6 +244,7 @@ impl<I, C> Default for Page<'_, I, C> {
             shortcuts: Vec::new(),
             leave: None,
             write: None,
+            title: String::new(),
         }
     }
 }
@@ -257,8 +260,9 @@ pub(crate) enum Told<'p, I, C> {
 impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     /// Says that something covers all that is added from here on, and why it can't be used then, or with `None`
     /// that nothing does. A list is covered with a region around it. What is covered is drawn as before. Tab passes it
-    /// by, and no press, click, key, or wheel reaches it, nor what an accessibility tool asks for. A tool is told of it as
-    /// before too, so what covers it has to be a dialog, which says that it's modal.
+    /// by, and no press, click, key, or wheel reaches it, nor what an accessibility tool asks for. A tool is told it is
+    /// hidden, as HTML's `inert` hides what is beneath a modal dialog, so what covers it has to be a dialog, which says
+    /// that it's modal.
     pub fn cover(&mut self, reason: Option<String>) {
         self.cover = reason.map(Rc::from);
     }
