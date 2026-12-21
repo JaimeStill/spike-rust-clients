@@ -15,6 +15,7 @@ use native_own::Window;
 use native_sdk::error::Error as ServiceError;
 use native_toolkit::accesskit::{Live, Node, Role};
 use native_toolkit::contract::{Driver, Heard, Watched};
+use native_toolkit::App as _;
 use native_toolkit::router::{Key, Modifiers};
 
 /// The state, answered by `answer` at once.
@@ -515,4 +516,35 @@ fn told_at_a_frames_start_and_by_a_key_in_it_are_both_heard() {
         .map(|it| it.0)
         .collect();
     assert_eq!(said, ["first second"]);
+}
+
+#[test]
+fn a_view_that_failed_says_why_beside_a_try_again_that_fits_at_every_width() {
+    use mikoshi_state::focus::InView;
+    for width in [1280.0, 390.0] {
+        let mut window = open(Start::default(), silent, width);
+        let state = &mut window.app_mut().app.feed_mut().state;
+        assert_eq!(state.run(Command::Reload), Ok(()));
+        let error = Error::Service(ServiceError::Network(
+            "a reason long enough to need more than one line at 390 pixels wide".to_owned(),
+        ));
+        state.settle_with(|request| match request {
+            Request::Path(_) => Some(request.failed(error.clone())),
+            _ => None,
+        });
+        window.frame();
+        window.rest();
+        let again = window.app().page().find(&Id::View(InView::Reload));
+        let again = again.map(|it| (it.name, it.about));
+        assert_eq!(
+            again,
+            Some(("Try again".to_owned(), Some(error.to_string()))),
+            "at {width}"
+        );
+        let place = place_of(&window, &Id::View(InView::Reload));
+        assert!(
+            place.is_some_and(|it| is_in_view(it, width)),
+            "at {width}: {place:?}"
+        );
+    }
 }

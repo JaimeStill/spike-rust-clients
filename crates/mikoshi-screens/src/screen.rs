@@ -35,6 +35,8 @@ const UNREACHABLE: &str =
     "Can't reach the service. The client tries again by itself; what shows may be out of date.";
 /// What a banner says while the client only reads.
 const READ_ONLY: &str = "Read only: this client looks at this service, and changes nothing there.";
+/// What reads again what failed.
+const TRY_AGAIN: &str = "Try again";
 /// What is said of something that the client will have, and this screen hasn't.
 const MISSING: &str = "This screen doesn't have that yet.";
 
@@ -425,6 +427,13 @@ impl<F: Feed> Screen<F> {
                 .map(|it| it.text.clone()),
             _ => None,
         };
+        // A button's label is one line: a reason given with Try again is said beside it, and is its description.
+        let (label, about) = match own.label.split_once(": ") {
+            Some((again, why)) if again == TRY_AGAIN => {
+                (TRY_AGAIN.to_owned(), Some(why.to_owned()))
+            }
+            _ => (own.label, about),
+        };
         let refused = if is_missing(at) {
             Some(MISSING.to_owned())
         } else {
@@ -437,7 +446,7 @@ impl<F: Feed> Screen<F> {
             stop,
             access: is_heading.then_some(Access::Heading),
             about,
-            ..Control::new(own.label, own.role.map(offered))
+            ..Control::new(label, own.role.map(offered))
         })
     }
 
@@ -833,7 +842,16 @@ impl<F: Feed> Screen<F> {
         inside.top = self.banners(ui, inside);
         let has_conversation = self.has_conversation();
         let tools = self.ids(|id| matches!(id, Id::View(_)) && !(has_conversation && is_below(id)));
-        let top = self.put_all(ui, &tools, inside) + 10.0;
+        let mut top = self.put_all(ui, &tools, inside) + 10.0;
+        // Why the view's Try again is there, under the tools, as wide as the view.
+        let again = ui.control(&Id::View(InView::Reload));
+        if let Some(why) = again.and_then(|it| it.about) {
+            let mut job = Job::new(&why, theme.words(theme.danger.ink));
+            job.width = inside.width();
+            let words = ui.backend.lay(job);
+            ui.backend.text(Point::new(inside.left, top), &words, None);
+            top += words.height + 10.0;
+        }
         let standing = ui.control(&Id::Region(Region::Standing));
         let standing = standing.map(|it| it.name).unwrap_or_default();
         if !has_conversation {
