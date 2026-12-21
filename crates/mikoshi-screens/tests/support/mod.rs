@@ -5,6 +5,8 @@
     reason = "each test file compiles this module and uses its own part of it"
 )]
 
+pub mod reader;
+
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::focus::Focus;

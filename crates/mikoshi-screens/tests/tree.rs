@@ -16,9 +16,10 @@ use mikoshi_state::tree::RowKey;
 use native_own::Window;
 use native_sdk::page::Page;
 use native_toolkit::accesskit::{Action, Role};
-use native_toolkit::contract::{Driver, Reading};
+use native_toolkit::contract::Driver;
 use native_toolkit::node_id;
 use native_toolkit::router::{Key, Modifiers};
+use support::reader::{Reading, read};
 use support::{Bare, open};
 
 const SHARE: u32 = 1;
@@ -138,8 +139,8 @@ fn row(number: u32) -> Id {
 /// What a tool hears of a row.
 fn heard(window: &Window<Screen<Bare>>, number: u32) -> Reading {
     let node = node_id(&row(number));
-    let read = window.told(|heard| heard.read(node));
-    read.unwrap_or_else(|| panic!("row {number} isn't in the tree a tool reads"))
+    let reading = window.told(|heard| read(heard, node));
+    reading.unwrap_or_else(|| panic!("row {number} isn't in the tree a tool reads"))
 }
 
 /// What a tool hears of a row: its level, its place among its siblings and their count, and whether it is open.
@@ -169,7 +170,7 @@ fn each_row_is_heard_with_its_level_its_place_among_its_siblings_and_whether_it_
     assert_eq!(place(&window, PSYOPS), (3, (1, 1), Some(false)), "psyops");
     assert_eq!(place(&window, TOUR), (2, (2, 3), Some(false)), "tour");
     assert_eq!(place(&window, VIEWS), (2, (3, 3), Some(false)), "views");
-    let tapes = window.told(|heard| heard.read(node_id(&row(TAPES))));
+    let tapes = window.told(|heard| read(heard, node_id(&row(TAPES))));
     assert_eq!(tapes, None, "a closed branch's rows aren't there");
 }
 
@@ -203,7 +204,7 @@ fn a_branch_opened_is_heard_open_and_its_rows_in_a_set_of_their_own() {
     window.rest();
     assert_eq!(place(&window, SHARE), (2, (1, 3), Some(false)));
     assert_eq!(place(&window, TOUR), (2, (2, 3), Some(false)));
-    let gone = window.told(|heard| heard.read(psyops));
+    let gone = window.told(|heard| read(heard, psyops));
     assert_eq!(gone, None, "a closed branch's rows go");
 }
 

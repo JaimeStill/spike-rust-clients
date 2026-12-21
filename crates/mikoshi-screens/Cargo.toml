@@ -20,6 +20,7 @@ native-markdown.workspace = true
 native-toolkit.workspace = true
 
 [dev-dependencies]
+accesskit_consumer.workspace = true
 mikoshi-fixture.workspace = true
 native-own.workspace = true
 native-sdk.workspace = true
