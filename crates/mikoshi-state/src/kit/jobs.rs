@@ -3,6 +3,11 @@
 //! The state says what it waits for, and [`Jobs::keep`] makes that so: it starts what is missing and cancels
 //! what nobody waits for any more. So a read that a newer one replaced ends by itself, and no caller has to
 //! remember to cancel it.
+//!
+//! An answer is delivered once and then acknowledged, as a message queue does with a delivery and its ack: work
+//! whose answer [`Jobs::ended`] gave stays held, and is never started again, until its [`DeliveryTag`] comes back
+//! to [`Jobs::acknowledge`]. The state applies the answer between the two, so no order of `keep` and the answer
+//! can send a write that isn't idempotent twice: the request is either running, or delivered and held, or done.
 
 use std::fmt;
 use std::sync::Arc;
@@ -26,18 +31,29 @@ struct Job<R> {
     ticket: u64,
     request: R,
     _work: Task,
+    /// Whether its answer was delivered, and so it waits for its acknowledgement.
+    is_delivered: bool,
 }
 
 /// A request whose work has ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Ended<R, A> {
     /// The request.
     pub request: R,
     /// Its answer, or `None` when the work panicked or its runtime ended first.
     pub answer: Option<A>,
+    /// What acknowledges it, once the answer is applied.
+    pub tag: DeliveryTag,
 }
 
-impl<R: PartialEq, A: Send + 'static> Jobs<R, A> {
+/// Names one delivered answer, to [acknowledge](Jobs::acknowledge) it once it is applied. It can't be copied, so it
+/// is acknowledged once. Dropped unacknowledged, its request stays held, and is never started again by these jobs:
+/// for a write that isn't idempotent, never sent twice is the side to err on.
+#[derive(Debug, PartialEq, Eq)]
+#[must_use = "its request stays held until it is acknowledged"]
+pub struct DeliveryTag(u64);
+
+impl<R: PartialEq + Clone, A: Send + 'static> Jobs<R, A> {
     /// Makes one with nothing running. `wake` is called on another thread each time work ends, such as to
     /// have a UI draw a frame. It must not block or panic.
     pub fn new(runtime: Arc<Runtime>, wake: impl Fn() + Send + Sync + 'static) -> Self {
@@ -53,12 +69,14 @@ impl<R: PartialEq, A: Send + 'static> Jobs<R, A> {
     }
 
     /// Makes `wanted` the requests that run: cancels every other, and starts with `work` those that don't
-    /// run yet. It returns at once.
+    /// run yet. One whose answer was delivered and not yet acknowledged is held: it isn't started again, wanted or
+    /// not. It returns at once.
     pub fn keep<F>(&mut self, wanted: Vec<R>, work: impl Fn(&R) -> F)
     where
         F: Future<Output = A> + Send + 'static,
     {
-        self.running.retain(|job| wanted.contains(&job.request));
+        self.running
+            .retain(|job| job.is_delivered || wanted.contains(&job.request));
         for request in wanted {
             if self.running.iter().any(|job| job.request == request) {
                 continue;
@@ -77,12 +95,13 @@ impl<R: PartialEq, A: Send + 'static> Jobs<R, A> {
                 _work: self.runtime.spawn(async move {
                     report.end(answer.await);
                 }),
+                is_delivered: false,
             });
         }
     }
 
     /// The next work that has ended, without waiting. What was cancelled never comes, even when its answer
-    /// was already on the way.
+    /// was already on the way. Its request is held until its tag is [acknowledged](Self::acknowledge).
     pub fn ended(&mut self) -> Option<Ended<R, A>> {
         loop {
             let (ticket, answer) = self.ended.try_recv().ok()?;
@@ -92,10 +111,19 @@ impl<R: PartialEq, A: Send + 'static> Jobs<R, A> {
         }
     }
 
+    /// Says that the answer `tag` names is applied, so its request is done: wanted again, it is a new one.
+    pub fn acknowledge(&mut self, tag: DeliveryTag) {
+        self.running.retain(|job| job.ticket != tag.0);
+    }
+
     fn claim(&mut self, ticket: u64, answer: Option<A>) -> Option<Ended<R, A>> {
-        let index = self.running.iter().position(|job| job.ticket == ticket)?;
-        let request = self.running.swap_remove(index).request;
-        Some(Ended { request, answer })
+        let job = self.running.iter_mut().find(|job| job.ticket == ticket)?;
+        job.is_delivered = true;
+        Some(Ended {
+            request: job.request.clone(),
+            answer,
+            tag: DeliveryTag(ticket),
+        })
     }
 }
 

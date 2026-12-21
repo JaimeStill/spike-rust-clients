@@ -185,10 +185,6 @@ impl State {
             live: Live::default(),
             pins: Vec::new(),
         };
-        // Settings an earlier version kept are migrated before anything else is chosen and saved.
-        for migrated in state.settings.migrated() {
-            state.set(migrated);
-        }
         state.take_up(uploads);
         state.show(start.location);
         state.settled();

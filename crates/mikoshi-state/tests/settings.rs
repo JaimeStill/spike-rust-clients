@@ -22,13 +22,7 @@ use support::{World, silence};
 fn writes(state: &State) -> Vec<(Vec<Setting>, Wait)> {
     let waits = state.waits_for().into_iter();
     let writes = waits.filter_map(|wait| match &wait.request {
-        // The format goes with each write, where it raises the file's; what is chosen is the rest.
-        Request::Settings(choices) => {
-            let chosen = choices
-                .iter()
-                .filter(|it| !matches!(it, Setting::Format(_)));
-            Some((chosen.cloned().collect(), wait.clone()))
-        }
+        Request::Settings(choices) => Some((choices.clone(), wait.clone())),
         _ => None,
     });
     writes.collect()
@@ -222,8 +216,20 @@ fn the_words_an_earlier_version_kept_for_the_default_sets_are_chosen_anew_once_u
             &SetName::default_set()
         ),
     );
-    assert_eq!(read.format, Settings::FORMAT);
     assert_eq!(read.text_size, TextSize::Regular);
+    // Once, since the next change writes them in this format with it.
+    let mut app = place.open("/");
+    let large = Setting::TextSize(TextSize::Large);
+    assert_eq!(app.run(Command::Set(large)), Ok(()));
+    app.finish(SOON);
+    let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(kept["format"], Settings::FORMAT, "{kept}");
+    let words = (&kept["palette"], &kept["space"], &kept["letters"]);
+    assert_eq!(
+        words,
+        (&"mono".into(), &"default".into(), &"default".into()),
+        "{kept}"
+    );
 }
 
 #[test]
