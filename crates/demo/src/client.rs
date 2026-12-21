@@ -397,7 +397,9 @@ impl Client {
     ) -> Self {
         let (mut feed, mut themes) = (feed, themes);
         feed.offer_sets(offered_sets(themes.catalog()));
-        let theme = themes.theme(&wanted(feed.state().settings(), system), 1280.0);
+        let wanted_now = wanted(feed.state().settings(), system);
+        themes.choose(&wanted_now);
+        let theme = themes.theme(&wanted_now, 1280.0);
         for Look(told) in themes.events() {
             feed.tell_of_look(told);
         }
@@ -1340,8 +1342,9 @@ impl Client {
     /// Makes the theme this frame is drawn with from the settings, and tells the state what the sets raised.
     fn restyle(&mut self, width: f32) {
         let wanted = wanted(self.feed.state().settings(), self.system);
+        self.themes.choose(&wanted);
         self.theme = self.themes.theme(&wanted, width);
-        // The window tells the state each Event the sets raised.
+        // The window tells the state each Event the sets raised: by this choice, or by reading them again.
         for Look(told) in self.themes.events() {
             self.feed.tell_of_look(told);
         }

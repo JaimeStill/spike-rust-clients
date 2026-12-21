@@ -152,24 +152,32 @@ fn every_color_a_theme_paints_changes_what_a_list_keeps() {
 #[test]
 fn a_missing_set_is_told_of_once_and_the_default_stands_in() {
     let mut themes = Themes::read(Vec::new()).unwrap();
+    themes.choose(&wanted("default", Scheme::Light));
     let usual = themes.theme(&wanted("default", Scheme::Light), 1280.0);
     assert_eq!(themes.events(), [Look(None)]);
+    // The Query alone raises nothing, though the choice it is asked of wasn't chosen.
+    let gone = themes.theme(&wanted("gone", Scheme::Light), 1280.0);
+    assert_eq!(themes.events(), []);
+    themes.choose(&wanted("gone", Scheme::Light));
     let theme = themes.theme(&wanted("gone", Scheme::Light), 1280.0);
+    assert_eq!(theme, gone);
     assert_eq!(theme, usual);
     let events = themes.events();
     let [Look(Some(told))] = events.as_slice() else {
         panic!("{events:?}");
     };
     assert!(told.starts_with("gone: no such set"), "{told}");
-    // A Query: asked again, at another width or not, it answers the same and raises nothing.
+    // A Query: asked again, at another width or not, it answers the same and raises nothing; choosing the same
+    // again raises nothing either.
     assert_eq!(themes.theme(&wanted("gone", Scheme::Light), 1280.0), theme);
     let _ = themes.theme(&wanted("gone", Scheme::Light), 900.0);
+    themes.choose(&wanted("gone", Scheme::Light));
     assert_eq!(themes.events(), []);
     // Read again, the same sets are as wrong as before: nothing new to tell, so a dismissal holds.
     themes.read_again();
     assert_eq!(themes.theme(&wanted("gone", Scheme::Light), 1280.0), theme);
     assert_eq!(themes.events(), []);
-    let _ = themes.theme(&wanted("default", Scheme::Light), 1280.0);
+    themes.choose(&wanted("default", Scheme::Light));
     assert_eq!(themes.events(), [Look(None)]);
 }
 
@@ -179,6 +187,7 @@ fn a_file_added_to_the_folder_shows_once_it_is_read_again() {
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();
     let mut themes = Themes::read(vec![(Source::Person, folder.clone())]).unwrap();
+    themes.choose(&wanted("mine", Scheme::Dark));
     let before = themes.theme(&wanted("mine", Scheme::Dark), 1280.0);
     let events = themes.events();
     assert!(matches!(events.as_slice(), [Look(Some(_))]), "{events:?}");
@@ -188,15 +197,16 @@ fn a_file_added_to_the_folder_shows_once_it_is_read_again() {
     )
     .unwrap();
     assert!(themes.catalog().get("mine").is_none());
+    // The read raises the Event, before anything asks for the theme.
     themes.read_again();
-    let listed = themes.catalog().get("mine").unwrap();
-    assert_eq!(listed.source, Source::Person);
-    let after = themes.theme(&wanted("mine", Scheme::Dark), 1280.0);
     assert_eq!(
         themes.events(),
         [Look(None)],
         "read again with other notices"
     );
+    let listed = themes.catalog().get("mine").unwrap();
+    assert_eq!(listed.source, Source::Person);
+    let after = themes.theme(&wanted("mine", Scheme::Dark), 1280.0);
     assert_ne!(after, before);
     assert_eq!(after.bg.base, Color::new(0, 0, 0));
 }
