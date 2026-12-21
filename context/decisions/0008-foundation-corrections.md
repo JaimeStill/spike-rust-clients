@@ -45,6 +45,22 @@ Each step is one iteration, reviewed and checked by use as before. No new screen
 
 Then settings at parity and the web client's chrome, on the corrected ground.
 
+## Carried to later steps
+
+Found by step 1's review, for the step that touches each:
+
+- **Step 4:** `Streams` still hold one-shot writes (a session's create, a message's send, an upload) by call order alone,
+  in `App::hear` (`crates/mikoshi-state/src/kit/streams.rs`), as `Jobs` did before step 1. Unreachable while `hear`
+  applies each piece before any `keep`; reachable once the runner leaves the state crate.
+- **Step 5:** a state must not stop wanting a write in flight, or `Jobs` starts it again: a convention until writes
+  carry idempotency keys.
+- **Step 2:** the settings file reserves the key `format` for every program on `native-sdk`, and a setting of that name
+  is dropped silently; a `debug_assert` or a key no setting would use. The migration test's name no longer says that an
+  unreadable format is kept.
+- **Step 5, the core split:** a save rewrites a person's settings file with keys sorted and re-indented, its mode
+  0600 where it was 0644, and leaves `settings.lock` in their config folder. Each is to be decided and recorded, not
+  left to the file writer.
+
 ## Evidence
 
 The design document is the artifact "Foundation review: decisions"; the two reviews, with file and line for every

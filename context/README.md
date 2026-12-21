@@ -4,8 +4,8 @@
 [report](reports.md).
 
 **Next action:** correct the foundation, as [0008](decisions/0008-foundation-corrections.md) orders (Jaime accepted
-all seven decisions, 2026-12-21). Step 1, now: a one-shot write stays unacknowledged until the state has applied its
-answer, and the settings file owns its format number. Then layout (two workspaces, agent separation, established names),
+all seven decisions, 2026-12-21). Step 1 is done: a one-shot write stays held until the state has applied its answer
+and acknowledged it, and the settings file owns its format number. Next, step 2, layout (two workspaces, agent separation, established names),
 drawing (font family, weight, vector paths), state (closed parts, one outbox), and platform (core and HTTP, one
 accessibility vocabulary, typed composition). Then settings at parity and the web's chrome at parity, each brief naming
 the web component it matches.
