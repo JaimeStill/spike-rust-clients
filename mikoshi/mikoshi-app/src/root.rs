@@ -36,6 +36,7 @@ use native_components::tokens::Source;
 
 /// The client's own screen, over the state's app on the service.
 type Screen = mikoshi_screens::Screen<App>;
+use native_catalog::{Feed, Fonts};
 use native_egui::Waker;
 use native_sdk::client::{Access, Client};
 use native_sdk::folders::Folders;
@@ -79,6 +80,8 @@ pub struct Entry {
     pub access: Access,
     /// Where the system's sets and the person's are, lowest precedence first.
     pub sets: Vec<(Source, PathBuf)>,
+    /// Where the system's font files and the person's are, beside the system's own fonts.
+    pub fonts: Vec<PathBuf>,
     /// Whether the system's scheme is dark.
     pub dark: bool,
     /// The host's request that the app stop, which the entrypoint traps.
@@ -219,7 +222,17 @@ pub fn run(entry: Entry) -> Outcome {
         is_open,
         stop: entry.stop.clone(),
     };
-    let window = || open(&lent, &state, &sets, entry.dark, &front, inbox);
+    let window = || {
+        open(
+            &lent,
+            &state,
+            &sets,
+            &entry.fonts,
+            entry.dark,
+            &front,
+            inbox,
+        )
+    };
     match lifecycle.run("window", window) {
         Ended::Ran(Ok(()), failures) if failures.is_empty() => Outcome::Closed,
         Ended::Ran(Ok(()), failures) => Outcome::Failed(said(&failures)),
@@ -407,12 +420,14 @@ fn open(
     lent: &Need<App>,
     state: &Late<App>,
     themes: &Need<Themes>,
+    fonts: &[PathBuf],
     dark: bool,
     front: &Front,
     inbox: Inbox,
 ) -> Result<(), String> {
     let app = lent.take();
     let themes = themes.take();
+    let fonts = feed(&themes, fonts);
     if front.stop.is_asked() {
         // Asked to stop while starting: the app goes back to its keeper, which writes what it holds.
         state.put(app);
@@ -422,6 +437,7 @@ fn open(
         title: mikoshi_screens::screen::TITLE,
         size: (1280.0, 720.0),
         is_still: false,
+        fonts,
     };
     let (kept, is_open) = (Arc::clone(&front.waker), Arc::clone(&front.is_open));
     let (home, stop) = (state.clone(), front.stop.clone());
@@ -434,6 +450,17 @@ fn open(
     front.is_open.store(false, Ordering::Release);
     drop(shell.map_err(|it| it.to_string())?);
     Ok(())
+}
+
+/// The faces for every family stack the sets state, each resolved along its stack as the desktop and the system's
+/// fonts allow, and stated on the standard error, once.
+pub fn feed(themes: &Themes, folders: &[PathBuf]) -> Feed {
+    let mut fonts = Fonts::read(folders, native_catalog::desktop());
+    let feed = fonts.feed(themes.stacks());
+    for stack in &feed.stacks {
+        eprintln!("mikoshi: fonts: {stack}");
+    }
+    feed
 }
 
 /// The window as a later launch reaches it: its waker, once it has opened, and whether it is open now.

@@ -478,7 +478,7 @@ fn the_chosen_row_is_on_the_palettes_cyan_from_its_groups_inset_to_the_panes_edg
     use native_toolkit::Color;
     use native_toolkit::contract::Ink;
     let window = on_psyops();
-    let theme = *window.app().app.theme();
+    let theme = window.app().app.theme().clone();
     let scheme = if theme.dark {
         Scheme::Dark
     } else {

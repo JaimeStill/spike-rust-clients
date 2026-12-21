@@ -1,4 +1,5 @@
-//! Text laid out by parley, in the bundled fonts, and the system's for what they lack.
+//! Text laid out by parley, in the system's fonts and the catalog's shipped ones, each style's family stack resolved
+//! by parley's own font matching.
 
 use native_toolkit::{Color, Job, Laid, Line, Shaped, Style};
 use parley::fontique::Blob;
@@ -6,7 +7,7 @@ use parley::{
     Cluster, FontContext, FontData, FontFamily, FontFamilyName, FontStyle, FontWeight,
     GenericFamily, Layout, LayoutContext, LineHeight, OverflowWrap, StyleProperty,
 };
-use skrifa::{FontRef, MetadataProvider as _};
+use skrifa::{FontRef, MetadataProvider as _, string::StringId};
 use std::any::Any;
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -15,24 +16,16 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-const SANS: &[u8] = include_bytes!("../../native-egui/fonts/inter/Inter.ttf");
-const MONO: &[u8] = include_bytes!("../../native-egui/fonts/jetbrains-mono/JetBrainsMono.ttf");
-
 /// The fonts, the shaper's memory, and the texts of the last frame.
 pub struct Fonts {
     pub fonts: FontContext,
     pub layouts: LayoutContext<Color>,
-    text: String,
-    code: String,
+    /// Of each font, by its data and its place in that, its family's name and its weight.
+    names: HashMap<(u64, u32), (String, u16)>,
     /// Of each font, by its data and its place in that, the letter that each shape stands for.
     letters: HashMap<(u64, u32), HashMap<u32, char>>,
     /// Each text by what was asked for, and whether this frame asked for it.
     laid: HashMap<u64, (Rc<Laid>, bool)>,
-}
-
-/// Whether a font is the one for code.
-pub fn is_code(font: &FontData) -> bool {
-    font.data.as_ref().len() == MONO.len()
 }
 
 /// What is kept of a text.
@@ -42,23 +35,19 @@ pub struct Text {
 }
 
 impl Fonts {
-    /// Loads the two bundled faces.
+    /// The system's faces, and the catalog's shipped ones.
     pub fn new() -> Self {
         let mut fonts = FontContext::new();
-        let mut load = |data: &'static [u8]| {
-            let blob = Blob::new(Arc::new(data));
-            let families = fonts.collection.register_fonts(blob, None);
-            let name = families
-                .first()
-                .and_then(|(id, _)| fonts.collection.family_name(*id));
-            name.unwrap_or_default().to_owned()
-        };
-        let (text, code) = (load(SANS), load(MONO));
+        for face in native_catalog::Fonts::shipped().feed([]).fallback {
+            let data: Arc<[u8]> = face.data;
+            fonts
+                .collection
+                .register_fonts(Blob::new(Arc::new(data)), None);
+        }
         Self {
             fonts,
             layouts: LayoutContext::new(),
-            text,
-            code,
+            names: HashMap::new(),
             letters: HashMap::new(),
             laid: HashMap::new(),
         }
@@ -80,6 +69,36 @@ impl Fonts {
         })
     }
 
+    /// A font's family, as it names itself, and its weight: its own, or moved along its weight axis.
+    pub fn name(&mut self, font: &FontData, is_moved: bool) -> (String, u16) {
+        let key = (font.data.id(), font.index);
+        let (family, weight) = self.names.entry(key).or_insert_with(|| {
+            let Ok(font) = FontRef::from_index(font.data.as_ref(), font.index) else {
+                return (String::new(), 400);
+            };
+            let named = |id| {
+                font.localized_strings(id)
+                    .english_or_first()
+                    .map(|it| it.to_string())
+            };
+            let family =
+                named(StringId::TYPOGRAPHIC_FAMILY_NAME).or_else(|| named(StringId::FAMILY_NAME));
+            (
+                family.unwrap_or_default(),
+                font.attributes().weight.value().round() as u16,
+            )
+        });
+        // A variable face moved along its axes is heavier than its own weight, as the fonts here are moved.
+        (
+            family.clone(),
+            if is_moved {
+                (*weight).max(700)
+            } else {
+                *weight
+            },
+        )
+    }
+
     /// Forgets every text that the last frame didn't ask for.
     pub fn start_frame(&mut self) {
         self.laid.retain(|_, (_, is_used)| std::mem::take(is_used));
@@ -87,16 +106,16 @@ impl Fonts {
 
     /// The properties of a style, for the shaper.
     pub fn properties(&self, style: &Style) -> Vec<StyleProperty<'static, Color>> {
-        let (name, generic) = if style.code {
-            (&self.code, GenericFamily::Monospace)
-        } else {
-            (&self.text, GenericFamily::SystemUi)
-        };
-        let family = FontFamily::List(Cow::Owned(vec![
-            FontFamilyName::Named(Cow::Owned(name.clone())),
-            FontFamilyName::Generic(generic),
-        ]));
-        let lean = if style.lean {
+        let names = style
+            .family
+            .names()
+            .into_iter()
+            .map(|name| match GenericFamily::parse(name) {
+                Some(generic) => FontFamilyName::Generic(generic),
+                None => FontFamilyName::Named(Cow::Owned(name.to_owned())),
+            });
+        let family = FontFamily::List(Cow::Owned(names.collect()));
+        let lean = if style.italic {
             FontStyle::Italic
         } else {
             FontStyle::Normal
@@ -104,11 +123,11 @@ impl Fonts {
         vec![
             StyleProperty::FontFamily(family),
             StyleProperty::FontSize(style.size),
-            StyleProperty::FontWeight(FontWeight::new(if style.strong { 650.0 } else { 400.0 })),
+            StyleProperty::FontWeight(FontWeight::new(f32::from(style.weight.get()))),
             StyleProperty::FontStyle(lean),
             StyleProperty::Brush(style.color),
-            StyleProperty::Underline(style.under),
-            StyleProperty::Strikethrough(style.strike),
+            StyleProperty::Underline(style.underline),
+            StyleProperty::Strikethrough(style.strikethrough),
             StyleProperty::LineHeight(LineHeight::Absolute(style.line)),
             StyleProperty::OverflowWrap(OverflowWrap::BreakWord),
         ]
@@ -159,7 +178,8 @@ fn key(job: &Job) -> u64 {
         range.hash(&mut hasher);
         style.size.to_bits().hash(&mut hasher);
         style.color.hash(&mut hasher);
-        (style.code, style.strong, style.lean).hash(&mut hasher);
+        (&style.family, style.weight, style.italic).hash(&mut hasher);
+        (style.underline, style.strikethrough).hash(&mut hasher);
     }
     hasher.finish()
 }
@@ -208,4 +228,10 @@ impl Shaped for Text {
     fn any(&self) -> &dyn Any {
         self
     }
+}
+
+/// Whether a font's own style is italic or oblique.
+pub fn is_italic(font: &FontData) -> bool {
+    FontRef::from_index(font.data.as_ref(), font.index)
+        .is_ok_and(|font| font.attributes().style != skrifa::attribute::Style::Normal)
 }

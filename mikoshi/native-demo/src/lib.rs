@@ -61,7 +61,7 @@ use std::process::ExitCode;
 
 /// Shows the screen the environment names, and says how that went.
 pub fn main() -> ExitCode {
-    let outcome = themes().and_then(|themes| match client() {
+    let outcome = themes().and_then(|themes| match client(&themes) {
         Ok(Some((options, window))) => native_egui::open(window, move |adapter, _| {
             client::Client::new(options, themes, adapter)
         })
@@ -80,7 +80,9 @@ pub fn main() -> ExitCode {
 }
 
 /// The whole screen, where that is asked for: `client`, and what is open over it, or how its conversation is.
-fn client() -> Result<Option<(client::Options, native_egui::Options<'static>)>, String> {
+fn client(
+    themes: &Themes,
+) -> Result<Option<(client::Options, native_egui::Options<'static>)>, String> {
     let Ok(screen) = env::var("LOOK_SCREEN") else {
         return Ok(None);
     };
@@ -121,20 +123,36 @@ fn client() -> Result<Option<(client::Options, native_egui::Options<'static>)>, 
         "-failed" => (options.stock, options.talk) = (Stock::Broken, Talk::Broken),
         _ => return Err(format!("no screen '{screen}'")),
     }
-    Ok(Some((options, window(true))))
+    Ok(Some((options, window(true, themes))))
 }
 
-fn window(is_still: bool) -> native_egui::Options<'static> {
+fn window(is_still: bool, themes: &Themes) -> native_egui::Options<'static> {
     native_egui::Options {
         title: "Mikoshi",
         size: (1280.0, 720.0),
         is_still,
+        fonts: fonts(themes),
     }
+}
+
+/// The faces for every family stack the sets state, each resolved along its stack, and stated on the standard error.
+fn fonts(themes: &Themes) -> native_catalog::Feed {
+    let mut folders: Vec<_> = native_sdk::folders::system_data("mikoshi")
+        .into_iter()
+        .map(|it| it.join("fonts"))
+        .collect();
+    folders.extend(native_sdk::folders::Folders::of("mikoshi").map(|it| it.data.join("fonts")));
+    let mut fonts = native_catalog::Fonts::read(&folders, native_catalog::desktop());
+    let feed = fonts.feed(themes.stacks());
+    for stack in &feed.stacks {
+        eprintln!("native-demo: fonts: {stack}");
+    }
+    feed
 }
 
 fn show(themes: Themes) -> Result<(), String> {
     let options = options()?;
-    let window = window(options.still);
+    let window = window(options.still, &themes);
     native_egui::open(window, |adapter, _| App::new(options, themes, adapter))
         .map(|_| ())
         .map_err(|fault| fault.to_string())

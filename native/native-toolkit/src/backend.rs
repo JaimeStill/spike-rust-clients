@@ -1,6 +1,6 @@
 //! What lies beneath the toolkit: the one interface that a backend has to fill.
 
-use crate::{Color, Drag, Job, Laid, Point, Rect, Style};
+use crate::{Color, Drag, Job, Laid, Paint, Path, Point, Rect, Style};
 use accesskit::{Action, Node, NodeId};
 use native_router::Press;
 use std::any::Any;
@@ -23,6 +23,8 @@ pub trait Backend {
     fn fill(&mut self, rect: Rect, round: f32, color: Color);
     /// Draws a box's edge, inside it.
     fn edge(&mut self, rect: Rect, round: f32, width: f32, color: Color);
+    /// Fills a vector path by its rule and strokes it, the stroke over the fill, smoothed at its edges as text is.
+    fn path(&mut self, path: &Path, paint: Paint);
     /// Paints a text with its top left corner at a place, all in one color where one is given.
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>);
 

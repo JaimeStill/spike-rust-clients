@@ -100,7 +100,7 @@ fn every_color_a_theme_paints_changes_what_a_list_keeps() {
     let odd = Color::new(1, 2, 3);
     let mut changes: Vec<(String, Theme)> = Vec::new();
     let mut change = |name: &str, set: &dyn Fn(&mut Theme)| {
-        let mut theme = usual;
+        let mut theme = usual.clone();
         set(&mut theme);
         changes.push((name.to_owned(), theme));
     };

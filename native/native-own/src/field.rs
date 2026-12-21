@@ -34,7 +34,7 @@ impl Kept {
     pub fn new(fonts: &mut Fonts, field: &Field<'_>) -> Self {
         Self {
             editor: Editor::new(fonts, field.text, &field.style),
-            style: field.style,
+            style: field.style.clone(),
             text: field.text.clone(),
             scroll: 0.0,
             rect: field.rect,
@@ -53,7 +53,7 @@ impl Kept {
         if self.style != field.style {
             let text = std::mem::take(&mut self.text);
             self.editor = Editor::new(fonts, &text, &field.style);
-            (self.style, self.text) = (field.style, text);
+            (self.style, self.text) = (field.style.clone(), text);
         }
         if self.text != *field.text {
             self.editor.set_text(fonts, field.text);

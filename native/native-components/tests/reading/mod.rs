@@ -410,5 +410,5 @@ thread_local! {
 
 /// The light theme of the shipped default set, or the dark one, as most tests draw with.
 pub fn usual(dark: bool) -> Theme {
-    USUAL.with(|both| both[usize::from(dark)])
+    USUAL.with(|both| both[usize::from(dark)].clone())
 }

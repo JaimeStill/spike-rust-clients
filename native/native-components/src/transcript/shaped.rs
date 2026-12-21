@@ -405,7 +405,7 @@ impl<'a> Base<'a> {
     fn of(theme: &'a Theme, speaker: Speaker, block: &Block, index: usize) -> Self {
         let is_marker = block.marker.is_some() && index == 0;
         let index = index - usize::from(block.marker.is_some() && index > 0);
-        let style = theme.words(match speaker {
+        let style = theme.reading(match speaker {
             Speaker::Refusal => theme.danger.ink,
             _ => theme.ink,
         });
@@ -420,18 +420,15 @@ impl<'a> Base<'a> {
                 let size = size.round();
                 Style {
                     line: (size * theme.leading.heading).round(),
-                    strong: true,
-                    ..Style::new(size, style.color)
+                    ..theme.heading(size, style.color)
                 }
             }
-            Kind::Code { .. } => Style {
-                code: true,
-                ..Style::new(theme.size.s.round(), style.color)
-            },
-            Kind::Table { rows, .. } => Style {
-                strong: rows.first().is_some_and(|head| index < head.len()),
-                ..style
-            },
+            Kind::Code { .. } => theme.code(style.color),
+            Kind::Table { rows, .. } => {
+                let is_head = rows.first().is_some_and(|head| index < head.len());
+                let weight = if is_head { theme.strong } else { style.weight };
+                style.weighing(weight)
+            }
             Kind::Image { .. } => Style {
                 color: theme.muted,
                 ..style
@@ -451,22 +448,23 @@ impl<'a> Base<'a> {
         let mut at = 0;
         for (range, look) in text.spans() {
             if at < range.start {
-                job.push(&letters[at..range.start], self.style);
+                job.push(&letters[at..range.start], self.style.clone());
             }
             job.push(&letters[range.clone()], self.styled(look));
             at = range.end;
         }
         if at < letters.len() || letters.is_empty() {
-            job.push(&letters[at..], self.style);
+            job.push(&letters[at..], self.style.clone());
         }
         job
     }
 
     fn styled(&self, look: &Look) -> Style {
-        let own = self.style;
+        let own = self.style.clone();
         let is_link = look.link.is_some();
+        let is_code = own.family == self.theme.font.code;
         Style {
-            size: if look.code && !own.code {
+            size: if look.code && !is_code {
                 (own.size * 0.88).round()
             } else {
                 own.size
@@ -476,11 +474,19 @@ impl<'a> Base<'a> {
             } else {
                 own.color
             },
-            code: own.code || look.code,
-            strong: own.strong || look.strong,
-            lean: look.emphasis,
-            under: is_link,
-            strike: look.strike,
+            family: if look.code {
+                self.theme.font.code.clone()
+            } else {
+                own.family.clone()
+            },
+            weight: if look.strong {
+                own.weight.max(self.theme.strong)
+            } else {
+                own.weight
+            },
+            italic: look.emphasis,
+            underline: is_link,
+            strikethrough: look.strike,
             ..own
         }
     }

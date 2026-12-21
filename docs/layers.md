@@ -14,7 +14,7 @@ are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them 
 | # | Layer | What belongs | No dependency on | Crates |
 |---|---|---|---|---|
 | 1 | Foundations | Arithmetic and data with no input or output and no platform; compiles anywhere, WebAssembly included | anything above, any I/O | `native-tokens`, `native-markdown`, `native-router` |
-| 2 | Platform services | The network, files and the catalog's folders, secrets, the clock | domain, state, UI | `native-sdk`; `native-fixture`, a scripted test service |
+| 2 | Platform services | The network, files and the catalog's folders, secrets, the clock | domain, state, UI | `native-sdk`; `native-catalog`, the fonts a token set names, resolved from the shipped faces, the system's and the person's; `native-fixture`, a scripted test service |
 | 3 | Domain | Mikoshi's own concepts and its service's language | state, UI | `mikoshi-domain`; `mikoshi-fixture`, a stand-in Mikoshi for tests |
 | 4 | State | What the app holds and decides: the facts, the commands (N7), settings by name | any UI crate | `mikoshi-state` |
 | 5 | Toolkit contract | Controls, focus, accessibility, what a backend must provide | any backend, any app | `native-toolkit` |

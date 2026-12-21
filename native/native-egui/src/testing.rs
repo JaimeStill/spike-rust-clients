@@ -1,18 +1,27 @@
 //! A window without a screen, for tests.
 
 use crate::Program;
+use crate::fonts::{self, Families};
 use eframe::egui::accesskit::{Action, ActionRequest, NodeId, TreeId};
 use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
-    self, Color32, Context, CursorIcon, Event, FontFamily, FullOutput, ImeEvent, Modifiers,
-    MouseWheelSource, MouseWheelUnit, OutputCommand, Plugin, PointerButton, Pos2, Shape,
-    TouchDeviceId, TouchId, TouchPhase, Ui, Vec2, ViewportCommand, ViewportId, epaint::TextShape,
+    self, Color32, Context, CursorIcon, Event, FullOutput, ImeEvent, Modifiers, MouseWheelSource,
+    MouseWheelUnit, OutputCommand, Plugin, PointerButton, Pos2, Shape, TouchDeviceId, TouchId,
+    TouchPhase, Ui, Vec2, ViewportCommand, ViewportId, epaint::TextShape,
 };
 use egui_kittest::Harness;
-use native_toolkit::contract::{Driver, Heard, Ink, Letters, Out, Watched};
+use native_catalog::{Feed, Fonts};
+use native_toolkit::contract::{Area, Driver, Heard, Ink, Letters, Out, Watched};
 use native_toolkit::router::{self, Key};
 use native_toolkit::{App, Color, Point, Rect, Wheel};
+use std::sync::LazyLock;
 use std::time::Duration;
+
+/// The shipped faces alone, the same on every machine; a stack is drawn in the shipped face of its kind.
+fn shipped() -> Feed {
+    static SHIPPED: LazyLock<Feed> = LazyLock::new(|| Fonts::shipped().feed([]));
+    SHIPPED.clone()
+}
 
 /// A program that tests show, and drive with egui's events.
 pub type Window<A> = Harness<'static, Option<Program<A>>>;
@@ -22,7 +31,7 @@ pub fn open<A: App + 'static>(size: (f32, f32), app: A) -> Window<A> {
     let mut app = Some(app);
     let show = move |ui: &mut Ui, program: &mut Option<Program<A>>| {
         if let Some(app) = app.take() {
-            *program = Some(Program::new(ui.ctx(), app, true));
+            *program = Some(Program::new(ui.ctx(), app, true, &shipped()));
             ui.ctx().add_plugin(Ears::default());
             // The fonts are there from the next frame on.
             ui.ctx().request_repaint();
@@ -335,10 +344,11 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
 
     fn screen(&self) -> Vec<Out> {
         let mut screen = Vec::new();
+        let families = fonts::families(&self.window.ctx);
         for shown in &self.window.output().shapes {
             let clip = rect(shown.clip_rect);
             let mut add = |what| screen.push(Out { clip, what });
-            read(&shown.shape, &mut add);
+            read(&shown.shape, &families, &mut add);
         }
         screen
     }
@@ -377,9 +387,32 @@ fn ink(color: Color32) -> Color {
 }
 
 /// Says what one of egui's shapes is.
-fn read(shape: &Shape, add: &mut impl FnMut(Ink)) {
+fn read(shape: &Shape, families: &Families, add: &mut impl FnMut(Ink)) {
     match shape {
-        Shape::Vec(all) => all.iter().for_each(|shape| read(shape, add)),
+        Shape::Vec(all) => all.iter().for_each(|shape| read(shape, families, add)),
+        // A path, filled or stroked: its triangles. Its smoothed edge is a line of its own, which is let be.
+        Shape::Mesh(mesh) => {
+            let at = |index: u32| {
+                let place = mesh
+                    .vertices
+                    .get(index as usize)
+                    .map_or(Pos2::ZERO, |it| it.pos);
+                Point::new(place.x, place.y)
+            };
+            let (triangles, _) = mesh.indices.as_chunks::<3>();
+            let triangles = triangles
+                .iter()
+                .map(|[a, b, c]| [at(*a), at(*b), at(*c)])
+                .collect();
+            let color = mesh
+                .vertices
+                .first()
+                .map_or(Color32::TRANSPARENT, |it| it.color);
+            add(Ink::Path(Area {
+                triangles,
+                color: ink(color),
+            }));
+        }
         Shape::Rect(it) => {
             if it.fill != Color32::TRANSPARENT {
                 add(Ink::Fill(rect(it.rect), ink(it.fill)));
@@ -398,14 +431,14 @@ fn read(shape: &Shape, add: &mut impl FnMut(Ink)) {
             let line = line.expand2(Vec2::new(stroke.width / 2.0, 0.0));
             add(Ink::Fill(rect(line), ink(stroke.color)));
         }
-        Shape::Text(it) => letters(it, add),
+        Shape::Text(it) => letters(it, families, add),
         _ => {}
     }
 }
 
 /// Reads a text's letters: where and in which color from the mesh that is drawn, and their font from what egui
 /// laid out.
-fn letters(it: &TextShape, add: &mut impl FnMut(Ink)) {
+fn letters(it: &TextShape, families: &Families, add: &mut impl FnMut(Ink)) {
     let sections = &it.galley.job.sections;
     let mut at = 0;
     let mut section = 0;
@@ -432,13 +465,20 @@ fn letters(it: &TextShape, add: &mut impl FnMut(Ink)) {
             let corner = Pos2::new(bottom.pos.x, top.pos.y) - glyph.uv_rect.offset;
             let start = it.pos + placed.pos.to_vec2() + corner.to_vec2();
             let color = it.override_text_color.unwrap_or(top.color);
+            let face = families.face(&format.font_id.family);
+            let (family, weight) = face.cloned().unwrap_or_default();
+            let axis = format
+                .coords
+                .as_ref()
+                .iter()
+                .find(|(tag, _)| *tag == "wght");
             let own = Letters {
                 all: vec![(Some(glyph.chr), Point::new(start.x, start.y))],
                 size: format.font_id.size,
                 color: ink(color),
-                code: format.font_id.family == FontFamily::Monospace,
-                strong: format.coords == crate::fonts::strong(),
-                lean: top.pos.x > bottom.pos.x + 0.1,
+                family,
+                weight: axis.map_or(weight, |(_, it)| *it as u16),
+                italic: top.pos.x > bottom.pos.x + 0.1,
             };
             match all.last_mut() {
                 Some(last) if is_alike(last, &own) => last.all.extend(own.all),
@@ -453,6 +493,6 @@ fn letters(it: &TextShape, add: &mut impl FnMut(Ink)) {
 }
 
 fn is_alike(one: &Letters, other: &Letters) -> bool {
-    let looks = |it: &Letters| (it.color, it.code, it.strong, it.lean);
+    let looks = |it: &Letters| (it.color, it.family.clone(), it.weight, it.italic);
     looks(one) == looks(other) && one.size.to_bits() == other.size.to_bits()
 }

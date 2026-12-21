@@ -11,6 +11,7 @@ mod activation;
 mod bridge;
 mod fonts;
 mod frame;
+mod path;
 mod program;
 mod shaped;
 #[cfg(feature = "testing")]

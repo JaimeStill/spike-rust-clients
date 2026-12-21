@@ -131,6 +131,27 @@ impl Themes {
         }
     }
 
+    /// Every family stack a set of the catalog states, `font.body`, `font.ui` and `font.code`, once each: what the
+    /// fonts are resolved for, so that a backend has faces for whichever set a person chooses.
+    pub fn stacks(&self) -> Vec<Vec<String>> {
+        let mut all: Vec<Vec<String>> = Vec::new();
+        let sets = self.catalog.list().iter().filter(|it| it.families.letters);
+        let names = std::iter::once(native_tokens::DEFAULT).chain(sets.map(|it| it.name.as_str()));
+        for name in names {
+            let choice = Choice {
+                letters: name,
+                ..Choice::default()
+            };
+            let letters = self.catalog.resolve(&choice, Scheme::Light).letters;
+            for stack in [letters.ui, letters.body, letters.code] {
+                if !all.contains(&stack) {
+                    all.push(stack);
+                }
+            }
+        }
+        all
+    }
+
     /// The Events raised since this was last asked, oldest first.
     pub fn events(&mut self) -> Vec<Look> {
         std::mem::take(&mut self.events)

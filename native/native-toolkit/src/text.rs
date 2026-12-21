@@ -5,9 +5,129 @@ use std::any::Any;
 use std::cell::OnceCell;
 use std::fmt;
 use std::ops::Range;
+use std::sync::Arc;
 
-/// How letters look.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A generic family, as CSS names one: what the system calls a face of that kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Generic {
+    /// `sans-serif`.
+    SansSerif,
+    /// `serif`.
+    Serif,
+    /// `monospace`: every letter as wide as the next.
+    Monospace,
+    /// `system-ui`: the face the desktop draws its own controls in.
+    SystemUi,
+    /// `ui-monospace`: the desktop's own monospace face.
+    UiMonospace,
+}
+
+impl Generic {
+    /// Every generic, in the order a stack falls back along when it names none.
+    pub const ALL: [Self; 5] = [
+        Self::SansSerif,
+        Self::Serif,
+        Self::Monospace,
+        Self::SystemUi,
+        Self::UiMonospace,
+    ];
+
+    /// Its name in CSS.
+    pub const fn css(self) -> &'static str {
+        match self {
+            Self::SansSerif => "sans-serif",
+            Self::Serif => "serif",
+            Self::Monospace => "monospace",
+            Self::SystemUi => "system-ui",
+            Self::UiMonospace => "ui-monospace",
+        }
+    }
+
+    /// The generic of this CSS name.
+    pub fn from_css(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|it| it.css() == name)
+    }
+}
+
+/// Which faces letters are drawn in, as CSS's `font-family` says it: a generic name, or a token's stack of family
+/// names, in order of preference, which ends in a generic as a token's does.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Family {
+    /// A generic family.
+    Generic(Generic),
+    /// A stack, such as `font.ui`, from the theme. A backend draws it in the first family it was given faces for.
+    Stack(Arc<[String]>),
+}
+
+impl Family {
+    /// A stack of these names, in order.
+    pub fn stack<S: Into<String>>(names: impl IntoIterator<Item = S>) -> Self {
+        Self::Stack(names.into_iter().map(Into::into).collect())
+    }
+
+    /// Its names, as CSS lists them.
+    pub fn names(&self) -> Vec<&str> {
+        match self {
+            Self::Generic(generic) => vec![generic.css()],
+            Self::Stack(names) => names.iter().map(String::as_str).collect(),
+        }
+    }
+
+    /// Whether it asks for letters that are all as wide, as a stack that is only monospace families does: one whose
+    /// last name, its generic, is a monospace one.
+    pub fn is_monospace(&self) -> bool {
+        let last = self.names().last().and_then(|it| Generic::from_css(it));
+        matches!(last, Some(Generic::Monospace | Generic::UiMonospace))
+    }
+}
+
+impl Default for Family {
+    fn default() -> Self {
+        Self::Generic(Generic::SansSerif)
+    }
+}
+
+/// A weight, as CSS's `font-weight` counts it: 100 to 900.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Weight(u16);
+
+impl Weight {
+    /// `normal`, 400.
+    pub const NORMAL: Self = Self(400);
+    /// `bold`, 700.
+    pub const BOLD: Self = Self(700);
+
+    /// A weight, held to 100 to 900 as CSS holds it to 1 to 1000 and faces to the nine steps.
+    pub const fn new(weight: u16) -> Self {
+        let held = if weight < 100 {
+            100
+        } else if weight > 900 {
+            900
+        } else {
+            weight
+        };
+        Self(held)
+    }
+
+    /// Its number.
+    pub const fn get(self) -> u16 {
+        self.0
+    }
+
+    /// Whether CSS would draw a face of this weight as bold: 600 and over.
+    pub const fn is_bold(self) -> bool {
+        self.0 >= 600
+    }
+}
+
+impl Default for Weight {
+    fn default() -> Self {
+        Self::NORMAL
+    }
+}
+
+/// How letters look, as CSS's font properties say it.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Style {
     /// The size of the letters.
     pub size: f32,
@@ -15,31 +135,43 @@ pub struct Style {
     pub line: f32,
     /// The color.
     pub color: Color,
-    /// Whether every letter is as wide as the next, as for code.
-    pub code: bool,
-    /// Whether they are heavy.
-    pub strong: bool,
-    /// Whether they lean.
-    pub lean: bool,
+    /// The faces they are drawn in.
+    pub family: Family,
+    /// How heavy they are.
+    pub weight: Weight,
+    /// Whether they are italic.
+    pub italic: bool,
     /// Whether a line runs under them.
-    pub under: bool,
+    pub underline: bool,
     /// Whether a line runs through them.
-    pub strike: bool,
+    pub strikethrough: bool,
 }
 
 impl Style {
-    /// Upright, regular letters, with lines 1.45 times as high as they are.
+    /// Upright letters of normal weight, in the generic sans-serif family, with lines 1.45 times as high as they are.
     pub fn new(size: f32, color: Color) -> Self {
         Self {
             size,
             line: (size * 1.45).round(),
             color,
-            code: false,
-            strong: false,
-            lean: false,
-            under: false,
-            strike: false,
+            family: Family::default(),
+            weight: Weight::NORMAL,
+            italic: false,
+            underline: false,
+            strikethrough: false,
         }
+    }
+
+    /// The same letters in another family.
+    #[must_use]
+    pub fn in_family(self, family: Family) -> Self {
+        Self { family, ..self }
+    }
+
+    /// The same letters at another weight.
+    #[must_use]
+    pub fn weighing(self, weight: Weight) -> Self {
+        Self { weight, ..self }
     }
 }
 

@@ -44,6 +44,11 @@ fn main() -> ExitCode {
         .map(|it| (Source::System, it.join("themes")))
         .collect();
     sets.push((Source::Person, folders.data.join("themes")));
+    let mut fonts: Vec<PathBuf> = system_data(NAME)
+        .into_iter()
+        .map(|it| it.join("fonts"))
+        .collect();
+    fonts.push(folders.data.join("fonts"));
     let stop = root::Stop::default();
     trap(&stop);
     let service = std::env::var("MIKOSHI_URL").unwrap_or_else(|_| OWN.to_owned());
@@ -53,6 +58,7 @@ fn main() -> ExitCode {
         dark: std::env::var("LOOK_THEME").as_deref() == Ok("dark"),
         folders,
         sets,
+        fonts,
         stop,
         token,
     };

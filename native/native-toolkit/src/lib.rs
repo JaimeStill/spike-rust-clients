@@ -11,7 +11,8 @@
 //!   sees of it, such as how far it is scrolled.
 //! - A [`List`] shows rows of any height, however many there are, and lays out those in view.
 //! - A [`Budget`] is what is left of a frame for work that can wait, shared by everything in it.
-//! - A [`Backend`] lays text out, paints, and reaches the system. It is the only thing beneath, and no type
+//! - A [`Backend`] lays text out in the families and weights a [`Style`] names, fills and strokes boxes and vector
+//!   [`Path`]s, and reaches the system. It is the only thing beneath, and no type
 //!   of a backend comes through.
 //!
 //! Two crates are let through. `accesskit`'s nodes and roles say what an accessibility tool reads, since
@@ -25,6 +26,7 @@ pub mod contract;
 mod control;
 mod geometry;
 mod list;
+mod path;
 mod text;
 mod toolkit;
 mod ui;
@@ -38,6 +40,7 @@ pub use budget::Budget;
 pub use control::{Branch, Control, Many, Page, Stop, Write, focus_node, node_id, politeness};
 pub use geometry::{Color, Point, Rect};
 pub use list::{List, Look, Painter, Row};
-pub use text::{Job, Laid, Line, Shaped, Style};
+pub use path::{FillRule, Paint, Path, Segment, Stroke};
+pub use text::{Family, Generic, Job, Laid, Line, Shaped, Style, Weight};
 pub use toolkit::{App, Drag, ROOT, Toolkit};
 pub use ui::Ui;

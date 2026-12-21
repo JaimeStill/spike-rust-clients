@@ -4,6 +4,7 @@ use crate::bridge::{self, Bridge};
 use crate::frame::Frame;
 use crate::{fonts, window};
 use eframe::egui::{self, Context, Id, Ui};
+use native_catalog::Feed;
 use native_toolkit::{App, Input, Toolkit};
 use std::num::NonZeroUsize;
 
@@ -15,9 +16,10 @@ pub struct Program<A: App> {
 }
 
 impl<A: App> Program<A> {
-    /// Takes over egui's input, fonts, and accessibility tree. A still one's caret doesn't blink.
-    pub fn new(ctx: &Context, app: A, is_still: bool) -> Self {
-        fonts::install(ctx);
+    /// Takes over egui's input, fonts, and accessibility tree, and draws text in the faces of `fonts`. A still one's
+    /// caret doesn't blink.
+    pub fn new(ctx: &Context, app: A, is_still: bool, fonts: &Feed) -> Self {
+        fonts::install(ctx, fonts);
         ctx.add_plugin(Bridge::default());
         ctx.options_mut(|options| {
             // A frame does what was asked for, so it can't be thrown away and shown again.

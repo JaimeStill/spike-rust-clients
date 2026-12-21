@@ -18,7 +18,8 @@ use native_components::tokens::{
 };
 use native_components::{
     Grip, Kind, LinkKey, Look, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size,
-    check, check_size, choice, choice_height, chosen_place, field, field_height, flow, label_size,
+    button_size_within, button_within, check, check_size, choice, choice_height, chosen_place,
+    field, field_height, flow, label_size,
 };
 use native_markdown as markdown;
 use native_toolkit::accesskit::Role as Access;
@@ -777,7 +778,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
         let window = ui.window();
         self.restyle(window.width());
-        let theme = self.theme;
+        let theme = self.theme.clone();
         ui.backend.fill(window, 0.0, theme.bg.base);
         let header = self.header(ui, window);
         let mut view = Rect {
@@ -822,13 +823,10 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
 impl<F: Feed> Screen<F> {
     /// Shows the header, and returns its bottom.
     fn header(&mut self, ui: &mut Ui<'_, Id>, window: Rect) -> f32 {
-        let theme = self.theme;
+        let theme = self.theme.clone();
         let inside = window.inset(theme.space.xs, theme.space.xs2);
         let gap = theme.space.xs2;
-        let title = Style {
-            strong: true,
-            ..Style::new(theme.size.l.round(), theme.ink)
-        };
+        let title = theme.heading(theme.size.l, theme.ink);
         let title = ui.words(TITLE, title);
         let of = |control| Id::Header(control);
         let mut all = vec![of(InHeader::Contexts)];
@@ -876,7 +874,7 @@ impl<F: Feed> Screen<F> {
     }
 
     fn pane(&mut self, ui: &mut Ui<'_, Id>, pane: Rect) {
-        let theme = self.theme;
+        let theme = self.theme.clone();
         ui.place(&Id::Region(Region::Pane), pane);
         let inside = pane.inset(theme.space.xs, theme.space.xs2);
         let ids = self.ids(|id| matches!(id, Id::Pane(_)));
@@ -900,7 +898,7 @@ impl<F: Feed> Screen<F> {
     }
 
     fn view(&mut self, ui: &mut Ui<'_, Id>, view: Rect) {
-        let theme = self.theme;
+        let theme = self.theme.clone();
         let mut inside = view.inset(12.0, 10.0);
         inside.top = self.banners(ui, inside);
         let has_conversation = self.has_conversation();
@@ -977,7 +975,7 @@ impl<F: Feed> Screen<F> {
     /// scrolls as one where they are taller than the window, as a list's are at 390 px or at the largest text. The
     /// focus going to one brings it into view.
     fn scroll_view(&mut self, ui: &mut Ui<'_, Id>, view: Rect, inside: Rect, tools: &[Id]) {
-        let theme = self.theme;
+        let theme = self.theme.clone();
         // The ring around what has the keyboard needs some room.
         let reach = 6.0;
         let gap = theme.space.xs2;
@@ -1029,7 +1027,7 @@ impl<F: Feed> Screen<F> {
 
     /// Shows what holds atop the main view, each across it, and returns the bottom of the last.
     fn banners(&self, ui: &mut Ui<'_, Id>, inside: Rect) -> f32 {
-        let theme = self.theme;
+        let theme = self.theme.clone();
         let (edge, gap) = (theme.space.xs, theme.space.xs2);
         let mut top = inside.top;
         for (banner, scale) in [
@@ -1078,7 +1076,7 @@ impl<F: Feed> Screen<F> {
     /// The list of notices, under the bell: each says what it is about as a link to it, with a button that takes
     /// it away below.
     fn notices(&mut self, ui: &mut Ui<'_, Id>, window: Rect, top: f32) {
-        let theme = self.theme;
+        let theme = self.theme.clone();
         let wide = theme.em(PANE).min(window.width() - 24.0);
         let (edge, gap) = (theme.space.s, theme.space.xs);
         let inner = wide - 2.0 * edge;
@@ -1100,7 +1098,7 @@ impl<F: Feed> Screen<F> {
             let follow = Id::Notice(at, InNotice::Follow);
             let said = ui.control(&follow).map(|it| it.name).unwrap_or_default();
             let style = Style {
-                under: true,
+                underline: true,
                 ..theme.words(theme.primary.ink)
             };
             let mut job = Job::new(&said, style);
@@ -1143,7 +1141,7 @@ impl<F: Feed> Screen<F> {
         let Some(why) = ui.control(&id) else {
             return;
         };
-        let theme = self.theme;
+        let theme = self.theme.clone();
         let (edge, most) = (theme.space.xs, window.width() - 24.0);
         let mut job = Job::new(why.name, theme.words(theme.danger.ink));
         job.width = most - 2.0 * edge;
@@ -1165,7 +1163,7 @@ impl<F: Feed> Screen<F> {
     }
 
     fn dialog(&mut self, ui: &mut Ui<'_, Id>, window: Rect) {
-        let theme = self.theme;
+        let theme = self.theme.clone();
         let (gap, edge) = (theme.space.xs, theme.space.s);
         let width = theme.em(DIALOG).min(window.width() - 24.0);
         let inner = width - 2.0 * edge;
@@ -1331,25 +1329,26 @@ impl<F: Feed> Screen<F> {
                 let words = ui.words(&control.name, self.heading());
                 (words.width.ceil(), words.height)
             }
+            _ if width > 0.0 => button_size_within(ui, theme, id, width),
             _ => button_size(ui, theme, id),
         }
     }
 
     /// What a dialog says in running text, such as the warnings of a palette.
     fn running(&self) -> Style {
-        Style::new(self.theme.size.s.round(), self.theme.ink)
+        Style {
+            color: self.theme.ink,
+            ..self.theme.notes()
+        }
     }
 
     fn heading(&self) -> Style {
-        Style {
-            strong: true,
-            ..Style::new(self.theme.size.l.round(), self.theme.ink)
-        }
+        self.theme.heading(self.theme.size.l, self.theme.ink)
     }
 
     /// Shows a control by what it is to a person.
     fn put(&mut self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
-        let theme = self.theme;
+        let theme = self.theme.clone();
         let Some(control) = ui.control(id) else {
             return;
         };
@@ -1358,9 +1357,9 @@ impl<F: Feed> Screen<F> {
             Role::Button(()) => {
                 let goes_on = matches!(id, Id::View(InView::Send) | Id::Dialog(InDialog::Confirm));
                 let kind = if goes_on { Kind::Primary } else { Kind::Plain };
-                button(ui, &theme, kind, id, at);
+                button_within(ui, &theme, kind, id, rect.width(), at);
             }
-            Role::Link(()) => drop(button(ui, &theme, Kind::Link, id, at)),
+            Role::Link(()) => drop(button_within(ui, &theme, Kind::Link, id, rect.width(), at)),
             Role::Check { .. } => check(ui, &theme, id, rect),
             Role::Choice { .. } => choice(ui, &theme, id, rect),
             Role::Field { .. } | Role::Area { .. } => self.edit(ui, id, rect),

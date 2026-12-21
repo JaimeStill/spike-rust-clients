@@ -308,11 +308,8 @@ impl App {
 
     /// Shows the header, and returns its bottom.
     fn header(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> f32 {
-        let theme = self.theme;
-        let title = Style {
-            strong: true,
-            ..Style::new(theme.size.l.round(), theme.ink)
-        };
+        let theme = self.theme.clone();
+        let title = theme.heading(theme.size.l, theme.ink);
         let title = ui.words("Mikoshi", title);
         let ids = [Id::Smaller, Id::Larger, Id::Dark];
         let mut sizes = vec![(title.width, title.height)];
@@ -334,7 +331,7 @@ impl App {
     }
 
     fn composer(&mut self, ui: &mut Ui<'_, Id>, rect: Rect) {
-        let theme = self.theme;
+        let theme = self.theme.clone();
         let label = Style {
             color: theme.ink,
             ..theme.notes()
@@ -472,7 +469,7 @@ impl native_toolkit::App for App {
         let whole = ui.window();
         self.themes.choose(&self.look);
         self.theme = self.themes.theme(&self.look, whole.width());
-        let theme = self.theme;
+        let theme = self.theme.clone();
         ui.backend.fill(whole, 0.0, theme.bg.base);
         let inside = whole.inset(theme.space.xs, theme.space.xs2);
         let header = self.header(ui, inside) + theme.space.xs2;

@@ -156,6 +156,18 @@ deny = [
     "mikoshi-app",
     "native-demo",
   ] },
+  # native-catalog: layer 2.
+  { crate = "native-catalog", wrappers = [
+    "native-egui",
+    "native-own",
+    "native-components",
+    "mikoshi-domain",
+    "mikoshi-fixture",
+    "mikoshi-state",
+    "mikoshi-screens",
+    "mikoshi-app",
+    "native-demo",
+  ] },
   # native-fixture: layer 2, test support.
   { crate = "native-fixture", wrappers = [
     "native-sdk",  # test edge: the SDK's tests run against it

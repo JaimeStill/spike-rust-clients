@@ -25,11 +25,11 @@ fn cut<I: Clone + PartialEq + Hash>(
     style: Style,
     width: f32,
 ) -> Rc<Laid> {
-    let whole = ui.words(text, style);
+    let whole = ui.words(text, style.clone());
     if whole.width <= width {
         return whole;
     }
-    let dots = ui.words("\u{2026}", style).width;
+    let dots = ui.words("\u{2026}", style.clone()).width;
     let stops = whole.lines().first().map_or(&[][..], |line| &line.stops);
     let fits = stops.iter().rfind(|(_, x)| x + dots + 1.0 <= width);
     let end = fits.map_or(0, |(offset, _)| *offset);

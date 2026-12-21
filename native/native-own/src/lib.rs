@@ -7,6 +7,7 @@
 mod editor;
 mod field;
 mod frame;
+mod path;
 mod text;
 mod window;
 
