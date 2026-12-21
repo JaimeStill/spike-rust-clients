@@ -23,7 +23,7 @@ allow = [
 ]
 unused-allowed-license = "allow"
 # Our toolkit carries its fonts.
-exceptions = [{ allow = ["OFL-1.1"], crate = "native-egui" }]
+exceptions = [{ allow = ["OFL-1.1"], crate = "native-catalog" }]
 
 [bans]
 multiple-versions = "allow"
