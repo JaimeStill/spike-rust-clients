@@ -344,10 +344,10 @@ impl<F: Feed> Screen<F> {
                 ("Contexts".to_owned(), access)
             }
             Region::Contexts => ("Context tree".to_owned(), Access::Tree),
-            Region::View => ("Session".to_owned(), Access::Main),
+            Region::View => (self.main_name().to_owned(), Access::Main),
             Region::Conversation => ("Conversation".to_owned(), Access::Log),
             Region::Standing => (self.standing(), Access::Label),
-            Region::Notices => ("No notices".to_owned(), Access::Region),
+            Region::Notices => (self.notices_said(), Access::Region),
             Region::Dialog => {
                 let title = self
                     .feed
@@ -379,7 +379,37 @@ impl<F: Feed> Screen<F> {
                 },
                 None => "Loading".to_owned(),
             },
-            _ => "This screen shows only sessions.".to_owned(),
+            // Each other view says what it is by what it shows.
+            _ => String::new(),
+        }
+    }
+
+    /// What the main region is called, by the view it shows.
+    fn main_name(&self) -> &'static str {
+        match self.feed.state().view() {
+            View::Context(_) => "Context",
+            View::Item(_) => "Item",
+            View::Search(_) => "Search",
+            View::Sessions(_) => "Sessions",
+            View::Session(_) => "Session",
+            View::Signals => "Signals",
+            View::Unknown(_) => "Not found",
+        }
+    }
+
+    /// The notices, each in full, as the list says them, or that there are none.
+    fn notices_said(&self) -> String {
+        let told: Vec<&str> = self
+            .feed
+            .state()
+            .notices()
+            .iter()
+            .map(|(_, it)| it.text.as_str())
+            .collect();
+        if told.is_empty() {
+            "No notices".to_owned()
+        } else {
+            told.join("\n\n")
         }
     }
 
@@ -457,7 +487,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
                 if around == Region::Dialog {
                     page.scrolls(BODY);
                 }
-                if around == Region::View && !self.has_conversation() {
+                if around == Region::View && !self.has_conversation() && !self.standing().is_empty() {
                     page.add(Id::Region(Region::Standing), self.region(Region::Standing));
                 }
             }
@@ -679,6 +709,9 @@ impl<F: Feed> Screen<F> {
         let standing = ui.control(&Id::Region(Region::Standing));
         let standing = standing.map(|it| it.name).unwrap_or_default();
         if !has_conversation {
+            if standing.is_empty() {
+                return;
+            }
             let words = ui.words(&standing, theme.words(theme.muted));
             let middle = Rect { top, ..inside }.center();
             let at = middle.moved(-words.width / 2.0, -words.height / 2.0);
