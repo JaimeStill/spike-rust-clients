@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 fn sources() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let demo = root.join("demo/src");
-    let main = fs::read_to_string(demo.join("main.rs")).unwrap_or_default();
+    let main = fs::read_to_string(demo.join("lib.rs")).unwrap_or_default();
     let tested: Vec<String> = main
         .split("#[cfg(test)]\nmod ")
         .skip(1)
