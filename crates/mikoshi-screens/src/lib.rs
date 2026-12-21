@@ -50,10 +50,8 @@ pub trait Feed {
     fn focus_is(&mut self, at: Focus);
     /// Where the state wants the focus to go, once.
     fn take_focus(&mut self) -> Option<Focus>;
-    /// Takes in what has been answered.
+    /// Takes in what has been answered. Each frame asks, over every feed, so that the screen runs one way.
     fn settle(&mut self);
-    /// Whether answers come in their own time, so that each frame takes in what has come.
-    fn settles_each_frame(&self) -> bool;
 }
 
 impl Feed for mikoshi_state::app::App {
@@ -88,9 +86,5 @@ impl Feed for mikoshi_state::app::App {
     fn settle(&mut self) {
         // What was done is said by what the screen shows; announcing it is the notices' to do.
         _ = Self::settle(self);
-    }
-
-    fn settles_each_frame(&self) -> bool {
-        true
     }
 }

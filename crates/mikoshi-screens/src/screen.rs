@@ -445,9 +445,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
 
     fn begin(&mut self, input: &Input, _backend: &mut dyn Backend) {
         self.feed.set_wide(input.size.0 >= WIDE);
-        if self.feed.settles_each_frame() {
-            self.settle();
-        }
+        self.settle();
     }
 
     fn page(&self) -> Page<'_, Id, Command> {

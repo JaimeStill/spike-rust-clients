@@ -282,10 +282,15 @@ mod local {
         let mut part = [0; 64];
         loop {
             let left = deadline.checked_duration_since(Instant::now());
-            stream.set_read_timeout(Some(left.filter(|it| !it.is_zero())?)).ok()?;
+            stream
+                .set_read_timeout(Some(left.filter(|it| !it.is_zero())?))
+                .ok()?;
             // Never more than the limit leaves, so a long message is cut where the limit is.
             let room = (LONGEST as usize - said.len()).min(part.len());
-            let read = stream.read(&mut part[..room]).ok().filter(|read| *read > 0)?;
+            let read = stream
+                .read(&mut part[..room])
+                .ok()
+                .filter(|read| *read > 0)?;
             said.extend_from_slice(&part[..read]);
             if let Some(end) = said.iter().position(|byte| *byte == b'\n') {
                 said.truncate(end);

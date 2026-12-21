@@ -245,7 +245,12 @@ fn a_handover_that_drips_is_cut_and_a_real_launch_still_hands_over() {
     let began = Instant::now();
     // Ten times the whole message's limit.
     let (mut later, _) = instance(&folder, || true, Duration::from_secs(20));
-    assert_eq!(later.start(), Err(Failure::HandedOver), "after {:?}", began.elapsed());
+    assert_eq!(
+        later.start(),
+        Err(Failure::HandedOver),
+        "after {:?}",
+        began.elapsed()
+    );
     assert_eq!(running.shutdown(), Ok(()));
     dripping.join().unwrap();
 }
@@ -257,7 +262,10 @@ fn only_the_person_may_write_the_socket() {
     let folder = folder("mode");
     let (mut running, _) = instance(&folder, || true, PATIENT);
     assert_eq!(running.start(), Ok(()));
-    let mode = fs::metadata(folder.join("instance.sock")).unwrap().permissions().mode();
+    let mode = fs::metadata(folder.join("instance.sock"))
+        .unwrap()
+        .permissions()
+        .mode();
     assert_eq!(mode & 0o777, 0o600);
     assert_eq!(running.shutdown(), Ok(()));
 }

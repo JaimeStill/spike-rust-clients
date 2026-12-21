@@ -2161,9 +2161,12 @@ name = "mikoshi-screens"
 version = "0.1.0"
 dependencies = [
  "mikoshi-domain",
+ "mikoshi-fixture",
  "mikoshi-state",
  "native-components",
  "native-markdown",
+ "native-own",
+ "native-sdk",
  "native-toolkit",
 ]
 

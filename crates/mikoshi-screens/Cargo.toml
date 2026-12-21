@@ -15,5 +15,11 @@ native-components.workspace = true
 native-markdown.workspace = true
 native-toolkit.workspace = true
 
+[dev-dependencies]
+mikoshi-fixture.workspace = true
+native-own.workspace = true
+native-sdk.workspace = true
+native-toolkit = { workspace = true, features = ["contract"] }
+
 [lints]
 workspace = true

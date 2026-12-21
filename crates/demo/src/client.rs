@@ -109,10 +109,6 @@ impl Feed for Fixture {
         let service = &self.service;
         self.state.settle_with(|request| service.answer(request));
     }
-
-    fn settles_each_frame(&self) -> bool {
-        false
-    }
 }
 
 /// The client's screen on the made-up service, with a bench where one measures it.
