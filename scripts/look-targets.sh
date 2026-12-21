@@ -58,3 +58,13 @@ target demo-built '' 'exec target/release/native-demo'
 # The same with no accessibility tool listening at first, for BENCH=connect.
 target demo-built-unheard '' \
   'gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled "<false>" >/dev/null; exec target/release/native-demo'
+
+# The client on this experiment's own Mikoshi, with its folders in the session's /tmp.
+target app \
+  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked -p mikoshi-app -j 8' \
+  'export XDG_CONFIG_HOME=/tmp/m/config XDG_STATE_HOME=/tmp/m/state XDG_CACHE_HOME=/tmp/m/cache XDG_DATA_HOME=/tmp/m/data; exec target/debug/mikoshi-app'
+
+# The same, launched again once the first closes, on the same folders: what the first chose, the second shows.
+target app-restart \
+  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked -p mikoshi-app -j 8' \
+  'export XDG_CONFIG_HOME=/tmp/m/config XDG_STATE_HOME=/tmp/m/state XDG_CACHE_HOME=/tmp/m/cache XDG_DATA_HOME=/tmp/m/data; target/debug/mikoshi-app; echo "first closed: $?"; cat /tmp/m/config/mikoshi/settings.json; exec target/debug/mikoshi-app'

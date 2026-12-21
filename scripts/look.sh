@@ -353,7 +353,8 @@ system_view() {
     --symlink usr/lib /lib --symlink usr/lib /lib64 --dev /dev --proc /proc
   )
   for item in ld.so.cache ld.so.conf ld.so.conf.d passwd group nsswitch.conf hosts host.conf \
-    localtime fonts ImageMagick-7 X11 xdg gtk-3.0 gtk-4.0 glvnd vulkan egl mozc machine-id; do
+    localtime fonts ImageMagick-7 X11 xdg gtk-3.0 gtk-4.0 glvnd vulkan egl mozc machine-id \
+    ssl ca-certificates; do
     view+=(--ro-bind-try "/etc/$item" "/etc/$item")
   done
   view+=(--ro-bind-try /var/cache/fontconfig /var/cache/fontconfig)
