@@ -262,7 +262,11 @@ impl Shaped {
                 let color = behind(is_quoted || look.link.is_some());
                 for rect in set.rects(range, false) {
                     let pad = -theme.space.xs3 * 0.75;
-                    backend.fill(rect.moved(x, y).inset(pad, 1.0), theme.radius.s / 2.0, color);
+                    backend.fill(
+                        rect.moved(x, y).inset(pad, 1.0),
+                        theme.radius.s / 2.0,
+                        color,
+                    );
                 }
             }
             let marked = selected(index);

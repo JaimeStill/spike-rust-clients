@@ -36,7 +36,14 @@ fn open<D: Driver<Client>>(size: (f32, f32), open: Open) -> D {
         is_wide: size.0 > 768.0,
         ..Options::default()
     };
-    let mut window = D::open(size, Watched::new(Client::new(options.clone(), crate::client::shipped(), "none")));
+    let mut window = D::open(
+        size,
+        Watched::new(Client::new(
+            options.clone(),
+            crate::client::shipped(),
+            "none",
+        )),
+    );
     window.rest();
     window
 }
@@ -256,7 +263,11 @@ fn shown<D: Driver<Client>>(client: Client) -> D {
 }
 
 fn an_answer_that_grows_keeps_what_is_selected<D: Driver<Client>>() {
-    let mut window = shown::<D>(Client::new(Options::default(), crate::client::shipped(), "none"));
+    let mut window = shown::<D>(Client::new(
+        Options::default(),
+        crate::client::shipped(),
+        "none",
+    ));
     let Some(at) = place(&window, &Id::Region(Region::Conversation)) else {
         panic!("the conversation isn't in view");
     };
@@ -355,7 +366,11 @@ fn what_a_dialog_covers_is_told_of_as_it_was<D: Driver<Client>>() {
         talk: Talk::Many(12),
         ..Options::default()
     };
-    let mut window = shown::<D>(Client::new(options.clone(), crate::client::shipped(), "none"));
+    let mut window = shown::<D>(Client::new(
+        options.clone(),
+        crate::client::shipped(),
+        "none",
+    ));
     let told = |window: &D| window.told(|heard| heard.nodes.clone());
     let before = told(&window);
     click(&mut window, &CREATE);

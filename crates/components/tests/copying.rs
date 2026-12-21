@@ -134,11 +134,11 @@ fn drags<D: Driver<Window>>(size: (f32, f32), seed: u64) {
                 1 => {
                     let theme = shown(&reading).theme;
                     change(&mut reading).theme = theme.with_text(13.0 + random.below(6) as f32);
-                },
+                }
                 _ => {
                     let theme = shown(&reading).theme;
                     change(&mut reading).theme = theme.with_text(15.0);
-                },
+                }
             }
             let what = drag(&mut random, &mut reading, &mut arriving, size);
             let text = copied(&mut reading);

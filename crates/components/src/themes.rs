@@ -71,7 +71,12 @@ impl Themes {
     pub fn theme(&mut self, wanted: &Wanted, width: f32) -> (Theme, &[Notice]) {
         let is_kept = self.kept.as_ref().is_some_and(|(kept, _)| {
             (&kept.palette, &kept.space, &kept.letters, kept.scheme)
-                == (&wanted.palette, &wanted.space, &wanted.letters, wanted.scheme)
+                == (
+                    &wanted.palette,
+                    &wanted.space,
+                    &wanted.letters,
+                    wanted.scheme,
+                )
         });
         if !is_kept {
             self.kept = None;

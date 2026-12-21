@@ -13,9 +13,7 @@ use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
 use mikoshi_state::kit::router::{Key, Press, Role, route};
 use mikoshi_state::request::{Answer, Request, Wait};
-use mikoshi_state::settings::{
-    CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize,
-};
+use mikoshi_state::settings::{CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize};
 use mikoshi_state::state::State;
 use support::files::Place;
 use support::states::run;
@@ -195,18 +193,27 @@ fn the_words_an_earlier_version_kept_for_the_default_sets_read_as_it() {
     let read = &left.settings;
     assert_eq!(
         (&read.palette, &read.space, &read.letters),
-        (&name("github"), &SetName::default_set(), &SetName::default_set())
+        (
+            &name("github"),
+            &SetName::default_set(),
+            &SetName::default_set()
+        )
     );
     assert_eq!(read.text_size, TextSize::Regular);
 }
 
 /// The options of one of the settings dialog's choices, as a person reads them, and which is chosen.
 fn options(state: &State, control: InDialog) -> (Vec<String>, Option<usize>) {
-    let control = state.control(&Focus::Dialog(control)).unwrap();
+    let Some(control) = state.control(&Focus::Dialog(control)) else {
+        panic!("{control:?} isn't there");
+    };
     let Role::Choice { chosen, options } = control.role else {
         panic!("{control:?} is no choice");
     };
-    (options.into_iter().map(|(label, _)| label).collect(), chosen)
+    (
+        options.into_iter().map(|(label, _)| label).collect(),
+        chosen,
+    )
 }
 
 #[test]
@@ -214,7 +221,10 @@ fn the_sets_offered_are_those_the_client_read_and_a_missing_choice_shows_as_miss
     let mut state = World::new().open("/");
     run(&mut state, [Command::ShowSettings]);
     let (shipped, chosen) = options(&state, InDialog::Palette);
-    assert_eq!(shipped, ["catppuccin", "default", "everforest", "github", "zen"]);
+    assert_eq!(
+        shipped,
+        ["catppuccin", "default", "everforest", "github", "zen"]
+    );
     assert_eq!(chosen, Some(4), "zen is the default palette");
     let mine = "a-palette-with-a-name-far-longer-than-any-dialog-is-wide-and-then-some";
     let mut offered = Offered::default();
@@ -250,7 +260,7 @@ fn what_is_wrong_with_the_look_is_one_notice_told_once() {
             .map(|(_, notice)| notice.text.clone())
             .collect::<Vec<_>>()
     };
-    assert_eq!(look(&state), [told.clone()]);
+    assert_eq!(look(&state), std::slice::from_ref(&told));
     assert_eq!(state.take_news(), [told]);
     state.tell_of_look(None);
     assert_eq!(look(&state), [""; 0]);

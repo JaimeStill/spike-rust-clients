@@ -55,7 +55,11 @@ fn neutral(catalog: &Catalog, palette: &str, neutral: Neutral) -> Color {
         palette,
         ..Choice::default()
     };
-    let [r, g, b] = catalog.resolve(&choice, Scheme::Light).palette.neutral(neutral).channels();
+    let [r, g, b] = catalog
+        .resolve(&choice, Scheme::Light)
+        .palette
+        .neutral(neutral)
+        .channels();
     Color::new(r, g, b)
 }
 
@@ -81,16 +85,22 @@ fn a_chosen_palette_space_or_text_size_shows_in_the_next_frame<D: Driver<Client>
     assert!(largest > usual + 4.0, "{usual} to {largest}");
     // Compact space draws the conversation's box closer to the window's edge.
     let edges = |window: &D| -> Vec<f32> {
-        let edges = window.screen().into_iter().filter_map(|out| match out.what {
-            Ink::Edge(rect, ..) if rect.height() > 200.0 => Some(rect.top),
-            _ => None,
-        });
+        let edges = window
+            .screen()
+            .into_iter()
+            .filter_map(|out| match out.what {
+                Ink::Edge(rect, ..) if rect.height() > 200.0 => Some(rect.top),
+                _ => None,
+            });
         edges.collect()
     };
     let regular = edges(&window);
     choose(&mut window, Setting::Space(SetName::new("compact")));
     let compact = edges(&window);
-    assert!(!regular.is_empty() && regular != compact, "{regular:?} {compact:?}");
+    assert!(
+        !regular.is_empty() && regular != compact,
+        "{regular:?} {compact:?}"
+    );
 }
 
 fn a_damaged_palette_of_a_person_s_is_told_of_and_the_default_stands_in<D: Driver<Client>>() {
@@ -111,7 +121,11 @@ fn a_damaged_palette_of_a_person_s_is_told_of_and_the_default_stands_in<D: Drive
         "the default stands in"
     );
     let state = &mut window.app_mut().app.state;
-    assert_eq!(state.settings().palette, SetName::new("broken"), "the name is kept");
+    assert_eq!(
+        state.settings().palette,
+        SetName::new("broken"),
+        "the name is kept"
+    );
     assert_eq!(state.run(Command::ToggleNotices), Ok(()));
     window.frame();
     let (_, all) = letters(&window);

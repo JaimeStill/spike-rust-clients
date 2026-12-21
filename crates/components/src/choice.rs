@@ -81,7 +81,8 @@ pub fn choice<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id
         } else {
             theme.outline
         };
-        ui.backend.edge(circle, size / 2.0, theme.width.thin * 1.5, edge);
+        ui.backend
+            .edge(circle, size / 2.0, theme.width.thin * 1.5, edge);
         if is_chosen {
             let inside = circle.inset(size / 4.0, size / 4.0);
             ui.backend.fill(inside, size / 4.0, theme.primary.solid);
@@ -121,7 +122,8 @@ pub fn check<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id:
     };
     ui.backend.fill(square, theme.radius.s / 2.0, fill);
     let edge = theme.width.thin * 1.5;
-    ui.backend.edge(square, theme.radius.s / 2.0, edge, theme.outline);
+    ui.backend
+        .edge(square, theme.radius.s / 2.0, edge, theme.outline);
     if is_checked {
         let tick = ui.words("\u{2713}", theme.notes());
         let at = square.center().moved(-tick.width / 2.0, -tick.height / 2.0);

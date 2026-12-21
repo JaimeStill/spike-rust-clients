@@ -12,8 +12,8 @@
 //! size; `tests/literals.rs` holds them to it. A measure of layout, such as how wide a pane is,
 //! is no token (§1): it is stated in em and read through [`Theme::em`].
 
-use native_toolkit::{Color, Look, Style};
 use native_tokens::{Hue, Neutral, Palette, Resolved, Role, Scheme, Step};
+use native_toolkit::{Color, Look, Style};
 
 /// One hue's scale, or a role's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -371,8 +371,23 @@ impl Theme {
     fn paint(&self) -> u64 {
         use std::hash::{Hash as _, Hasher as _};
         let mut hasher = std::hash::DefaultHasher::new();
-        (self.bg, self.rule, self.outline, self.ink, self.muted, self.faint).hash(&mut hasher);
-        (self.primary, self.accent, self.success, self.warning, self.danger).hash(&mut hasher);
+        (
+            self.bg,
+            self.rule,
+            self.outline,
+            self.ink,
+            self.muted,
+            self.faint,
+        )
+            .hash(&mut hasher);
+        (
+            self.primary,
+            self.accent,
+            self.success,
+            self.warning,
+            self.danger,
+        )
+            .hash(&mut hasher);
         self.hues.hash(&mut hasher);
         hasher.finish()
     }

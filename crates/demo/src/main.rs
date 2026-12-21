@@ -93,7 +93,9 @@ fn client() -> Result<Option<(client::Options, native_egui::Options<'static>)>, 
         options.settings = options.settings.with(palette);
     }
     if let Ok(size) = env::var("DEMO_TEXT") {
-        let size = TextSize::ALL.iter().find(|it| it.label().eq_ignore_ascii_case(&size));
+        let size = TextSize::ALL
+            .iter()
+            .find(|it| it.label().eq_ignore_ascii_case(&size));
         let size = size.ok_or_else(|| format!("no text size '{size:?}'"))?;
         options.settings = options.settings.with(Setting::TextSize(*size));
     }

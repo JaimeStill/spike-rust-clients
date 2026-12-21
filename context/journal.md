@@ -4,6 +4,17 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **Settings joined to the theme** (M3's first whole concept, branch `m3-tokens-rs`, about two and a half hours by one
+  ui-engineer, over the 90 minutes briefed). A palette, space, or type set, or a text size, chosen in `mikoshi-state`
+  changes the next frame; a file added to the person's data folder shows when the settings open; a damaged one is told
+  of in the notices while the default stands in, and its name is kept. Components read only token names: `Theme` has
+  no `Colors` and no `scaled`, and `literals.rs` refuses a color named outside the theme. Proof read from the screen:
+  `a_chosen_palette_space_or_text_size_shows_in_the_next_frame`,
+  `a_damaged_palette_of_a_person_s_is_told_of_and_the_default_stands_in`, each failed on a planted fault. Resolving
+  takes up to 0.95 ms in release, so the resolved set is kept and only lengths are worked out per frame. Captures:
+  `.agent/shots/demo/tokens-{zen,everforest,github,catppuccin,harbor,missing}/`. What slowed it: about 60 call sites
+  moved by hand-written replacement scripts, one of which doubled a support file; and a layout test that followed a
+  line by its index broke when spacing moved.
 - **The palettes under Jaime's rule** (each hue reads as its name, every tone holds to its theme), in four short rounds
   on one script. Nothing is turned any more: only Zen's yellow and purple and Everforest's purple are made, and
   Everforest's cyan and blue are moved into their bands. The middle way for light themes: large text at 3:1 in

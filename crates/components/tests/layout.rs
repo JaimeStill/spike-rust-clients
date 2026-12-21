@@ -203,7 +203,12 @@ fn fingers_move_it_at_once_and_a_wheel_in_a_few_frames<D: Driver<Window>>() {
     let follow = |reading: &mut D, by: Wheel| {
         let before = lines(reading);
         // A line long enough to be the only one of its words, from the ninth on.
-        let followed = before.iter().skip(8).find(|line| line.0.len() > 20).unwrap().clone();
+        let followed = before
+            .iter()
+            .skip(8)
+            .find(|line| line.0.len() > 20)
+            .unwrap()
+            .clone();
         reading.wheel(by);
         let mut moved = Vec::new();
         for _ in 0..60 {

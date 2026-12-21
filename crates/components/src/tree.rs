@@ -161,7 +161,8 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
         let at = Point::new(left + theme.em(MARKER), top);
         ui.backend.text(at, laid, None);
         if ui.is_marked(&id) {
-            ui.backend.edge(back, theme.radius.s, theme.width.thick, theme.primary.ink);
+            ui.backend
+                .edge(back, theme.radius.s, theme.width.thick, theme.primary.ink);
         }
     }
 }

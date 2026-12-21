@@ -245,7 +245,9 @@ impl Setting {
     /// These choices as they are kept, and nothing of the others, which another window may have made since.
     pub(crate) fn values(choices: &[Self]) -> Values {
         let choices = choices.iter();
-        choices.fold(Values::default(), |values, choice| choice.clone().put(values))
+        choices.fold(Values::default(), |values, choice| {
+            choice.clone().put(values)
+        })
     }
 }
 

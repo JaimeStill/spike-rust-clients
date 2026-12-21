@@ -169,9 +169,9 @@ fn a_tree_told_in_parts_is_the_one_told_whole() {
         }
         match count {
             20 => {
-                    let theme = shown(&reading).theme;
-                    change(&mut reading).theme = theme.with_text(18.0);
-                },
+                let theme = shown(&reading).theme;
+                change(&mut reading).theme = theme.with_text(18.0);
+            }
             30 => reading.resize((400.0, 500.0)),
             40 => change(&mut reading).theme = usual(true),
             50 => drop(reading.window.set_pixels_per_point(1.5)),

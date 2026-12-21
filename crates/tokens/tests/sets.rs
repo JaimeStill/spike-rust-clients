@@ -157,7 +157,10 @@ fn a_set_that_restates_a_solid_and_no_range_has_its_range_measured_from_its_soli
     solids[0] = hex("#ff2040");
     assert_eq!(r.palette.range(), Character::measured(&solids));
     // A set that restates no solid keeps the range of the set it extends.
-    let roles = with("roles", "format = 1\nextends = \"github\"\nroles = { accent = \"purple\" }\n");
+    let roles = with(
+        "roles",
+        "format = 1\nextends = \"github\"\nroles = { accent = \"purple\" }\n",
+    );
     assert_eq!(
         palette(&roles, "roles", Scheme::Dark).palette.range(),
         palette(&roles, "github", Scheme::Dark).palette.range()
@@ -635,7 +638,10 @@ fn each_shipped_set_offers_the_families_it_states() {
     assert_eq!(sets.families("default"), Some(Families::ALL));
     assert_eq!(sets.families("nowhere"), None);
     // A set that extends another offers what that one states.
-    let mine = with("mine", "format = 1\nextends = \"compact\"\n[dark]\nred = \"#ff4060\"\n");
+    let mine = with(
+        "mine",
+        "format = 1\nextends = \"compact\"\n[dark]\nred = \"#ff4060\"\n",
+    );
     assert_eq!(
         mine.families("mine"),
         Some(Families {

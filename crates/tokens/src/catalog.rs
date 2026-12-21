@@ -68,8 +68,10 @@ impl Catalog {
     /// can cause.
     pub fn read(folders: &[(Source, PathBuf)]) -> Result<Self, Notice> {
         let mut sets = Sets::shipped()?;
-        let mut sources: Vec<(String, Source)> =
-            sets.names().map(|n| (n.to_owned(), Source::Shipped)).collect();
+        let mut sources: Vec<(String, Source)> = sets
+            .names()
+            .map(|n| (n.to_owned(), Source::Shipped))
+            .collect();
         let mut notices = Vec::new();
         for (source, folder) in folders {
             for (name, origin, bytes) in files(folder, &mut notices) {

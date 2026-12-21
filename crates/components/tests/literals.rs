@@ -22,10 +22,16 @@ fn sources() -> Vec<PathBuf> {
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
             let path = entry.path();
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default();
             if path.is_dir() {
                 folders.push(path);
-            } else if name.ends_with(".rs") && name != "theme.rs" && !tested.iter().any(|t| t == name) {
+            } else if name.ends_with(".rs")
+                && name != "theme.rs"
+                && !tested.iter().any(|t| t == name)
+            {
                 found.push(path);
             }
         }

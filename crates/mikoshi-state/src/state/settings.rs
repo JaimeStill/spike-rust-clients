@@ -3,9 +3,9 @@
 use mikoshi_domain::error::Error;
 
 use super::State;
-use crate::request::{Pace, Request, Wait};
 use crate::command::NoticeKey;
 use crate::kit::notices::Notice;
+use crate::request::{Pace, Request, Wait};
 use crate::settings::{Offered, Setting, Settings};
 
 /// The choices that aren't on disk.
@@ -59,7 +59,13 @@ impl State {
         match told {
             Some(text) if self.notices.get(&key).is_none_or(|it| it.text != text) => {
                 let to = self.location();
-                if self.notices.set(key, Notice { text: text.clone(), to }) {
+                if self.notices.set(
+                    key,
+                    Notice {
+                        text: text.clone(),
+                        to,
+                    },
+                ) {
                     self.news.push(text);
                 }
             }

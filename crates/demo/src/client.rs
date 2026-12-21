@@ -13,9 +13,9 @@ use mikoshi_state::command::{Command as Asked, Field, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView, Offer};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Listen, Source};
+use mikoshi_state::settings::{Offered, Scheme as Chosen, SetName, Settings};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::view::View;
-use mikoshi_state::settings::{Offered, Scheme as Chosen, SetName, Settings};
 use native_components::tokens::{Catalog, Families, Scheme, Source as Whose};
 use native_components::{
     Grip, Kind, LinkKey, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size,
@@ -797,14 +797,20 @@ impl Client {
             ui.backend.text(at, &words, None);
         }
         self.transcript.show(ui, &theme, talk);
-        ui.backend.edge(talk, theme.radius.m, theme.width.thin, theme.rule);
+        ui.backend
+            .edge(talk, theme.radius.m, theme.width.thin, theme.rule);
     }
 
     fn notices(&mut self, ui: &mut Ui<'_, Id>, window: Rect, top: f32) {
         let theme = self.theme;
         let wide = theme.em(PANE).min(window.width() - 24.0);
         let edge = theme.space.s;
-        let told: Vec<String> = self.state.notices().iter().map(|(_, it)| it.text.clone()).collect();
+        let told: Vec<String> = self
+            .state
+            .notices()
+            .iter()
+            .map(|(_, it)| it.text.clone())
+            .collect();
         let (text, color) = if told.is_empty() {
             ("No notices".to_owned(), theme.muted)
         } else {
@@ -841,7 +847,8 @@ impl Client {
         ui.place(&Id::Region(region), rect);
         let theme = &self.theme;
         ui.backend.fill(rect, theme.radius.m, theme.bg.raised);
-        ui.backend.edge(rect, theme.radius.m, theme.width.thin, theme.outline);
+        ui.backend
+            .edge(rect, theme.radius.m, theme.width.thin, theme.outline);
     }
 
     fn dialog(&mut self, ui: &mut Ui<'_, Id>, window: Rect) {
@@ -1120,9 +1127,9 @@ pub fn folders() -> Vec<(Whose, std::path::PathBuf)> {
         .into_iter()
         .map(|it| (Whose::System, it.join("themes")))
         .collect();
-    let person = std::env::var_os("DEMO_THEMES").map(std::path::PathBuf::from).or_else(|| {
-        native_sdk::folders::Folders::of("mikoshi").map(|it| it.data.join("themes"))
-    });
+    let person = std::env::var_os("DEMO_THEMES")
+        .map(std::path::PathBuf::from)
+        .or_else(|| native_sdk::folders::Folders::of("mikoshi").map(|it| it.data.join("themes")));
     folders.extend(person.map(|it| (Whose::Person, it)));
     folders
 }

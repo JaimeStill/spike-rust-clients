@@ -60,7 +60,8 @@ pub fn button<I: Clone + PartialEq + Hash>(
         Kind::Plain => (theme.bg.control, theme.outline, theme.ink),
     };
     ui.backend.fill(rect, theme.radius.s, fill);
-    ui.backend.edge(rect, theme.radius.s, theme.width.thin, edge);
+    ui.backend
+        .edge(rect, theme.radius.s, theme.width.thin, edge);
     let middle = rect.center();
     let at = middle.moved(-words.width / 2.0, -words.height / 2.0);
     ui.backend.text(at, &words, Some(ink));
@@ -75,5 +76,6 @@ pub fn ring<I>(ui: &mut Ui<'_, I>, theme: &Theme, rect: Rect) {
     let reach = theme.focus_reach - theme.width.thick / 2.0;
     let around = rect.inset(-reach, -reach);
     let corner = theme.radius.s + reach;
-    ui.backend.edge(around, corner, theme.width.thick, theme.primary.ink);
+    ui.backend
+        .edge(around, corner, theme.width.thick, theme.primary.ink);
 }

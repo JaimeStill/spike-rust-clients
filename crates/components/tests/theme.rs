@@ -5,9 +5,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use native_components::tokens::{
-    Choice, Hue, Neutral, Problem, Role, Scheme, Sets, Source, Step,
-};
+use native_components::tokens::{Choice, Hue, Neutral, Problem, Role, Scheme, Sets, Source, Step};
 use native_components::{Theme, Themes, Wanted};
 use native_toolkit::Color;
 
@@ -44,11 +42,23 @@ fn a_theme_carries_each_color_as_its_set_resolves_it() {
             assert_eq!(theme.bg.hover, color(p.neutral(Neutral::Hover)), "{told}");
             assert_eq!(theme.ink, color(p.neutral(Neutral::Ink)), "{told}");
             assert_eq!(theme.outline, color(p.neutral(Neutral::Outline)), "{told}");
-            assert_eq!(theme.primary.on, color(p.role(Role::Primary, Step::On)), "{told}");
-            assert_eq!(theme.danger.ink, color(p.role(Role::Danger, Step::Ink)), "{told}");
+            assert_eq!(
+                theme.primary.on,
+                color(p.role(Role::Primary, Step::On)),
+                "{told}"
+            );
+            assert_eq!(
+                theme.danger.ink,
+                color(p.role(Role::Danger, Step::Ink)),
+                "{told}"
+            );
             let yellow = theme.hue(Hue::Yellow);
             assert_eq!(yellow.tint, color(p.hue(Hue::Yellow, Step::Tint)), "{told}");
-            assert_eq!(yellow.ink_large, color(p.hue(Hue::Yellow, Step::InkLarge)), "{told}");
+            assert_eq!(
+                yellow.ink_large,
+                color(p.hue(Hue::Yellow, Step::InkLarge)),
+                "{told}"
+            );
         }
     }
 }

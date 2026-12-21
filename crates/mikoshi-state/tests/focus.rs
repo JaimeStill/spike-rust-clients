@@ -131,8 +131,10 @@ fn may_send(command: &Command, focus: &Focus) -> bool {
         Command::Cancel(id) | Command::Clear(id) => *focus == Focus::Dialog(InDialog::Cancel(*id)),
         Command::Set(_) => {
             use InDialog::{CodeLines, Letters, Palette, Scheme, Shortcuts, Space, TextSize};
-            let mut controls =
-                [Palette, Scheme, Space, Letters, TextSize, CodeLines, Shortcuts].into_iter();
+            let mut controls = [
+                Palette, Scheme, Space, Letters, TextSize, CodeLines, Shortcuts,
+            ]
+            .into_iter();
             controls.any(|control| *focus == Focus::Dialog(control))
         }
         _ => true,
@@ -642,7 +644,9 @@ fn write(disk: &mut Vec<(UploadId, Noted)>, kept: &mut Settings, request: &Reque
             disk.extend(noted.iter().map(|noted| (*id, (**noted).clone())));
         }
         Request::Settings(choices) => {
-            *kept = choices.iter().fold(kept.clone(), |all, choice| all.with(choice.clone()));
+            *kept = choices
+                .iter()
+                .fold(kept.clone(), |all, choice| all.with(choice.clone()));
         }
         _ => {}
     }
