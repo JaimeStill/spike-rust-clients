@@ -179,7 +179,7 @@ impl Place {
             delay: brief,
             longest_delay: brief,
         };
-        let (disk, left) = Disk::open(&self.folders(), client);
+        let (disk, left) = Disk::open(&self.folders(), client.clone());
         let start = Start {
             location: Location::read(path),
             is_live: false,
@@ -193,11 +193,10 @@ impl Place {
                 ..upload::Options::default()
             },
             reconnect,
-            disk,
             ..Options::default()
         };
         let runtime = Arc::new(runtime());
-        App::new(client, runtime, start, options, || {})
+        App::new(disk, runtime, start, options, || {})
     }
 
     /// Opens a client once the one before is gone, whose last work can take a moment to let go.

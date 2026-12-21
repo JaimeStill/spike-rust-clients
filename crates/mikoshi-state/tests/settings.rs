@@ -134,7 +134,7 @@ fn settings_that_are_damaged_or_newer_cost_only_what_cannot_be_read() {
     fs::create_dir_all(place.folders().settings).unwrap();
     let odd = r#"{"palette":"neon","scheme":"dark","text_size":"huge","newer":[1]}"#;
     fs::write(&file, odd).unwrap();
-    let (_, left) = Disk::open(&place.folders(), &place.service.client());
+    let (_, left) = Disk::open(&place.folders(), place.service.client());
     // A palette is any name, kept whether or not its set is there; a text size isn't.
     let neon = Setting::Palette(name("neon"));
     assert_eq!(left.settings, Settings::default().with(DARK).with(neon));

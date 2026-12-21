@@ -144,7 +144,8 @@ impl App {
             },
             text: Theme::TEXT,
         };
-        let theme = themes.theme(&look, 1280.0).0;
+        themes.choose(&look);
+        let theme = themes.theme(&look, 1280.0);
         let names = Names {
             whole: Id::Conversation,
             link: Id::Link,
@@ -468,7 +469,8 @@ impl native_toolkit::App for App {
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
         let whole = ui.window();
-        self.theme = self.themes.theme(&self.look, whole.width()).0;
+        self.themes.choose(&self.look);
+        self.theme = self.themes.theme(&self.look, whole.width());
         let theme = self.theme;
         ui.backend.fill(whole, 0.0, theme.bg.base);
         let inside = whole.inset(theme.space.xs, theme.space.xs2);

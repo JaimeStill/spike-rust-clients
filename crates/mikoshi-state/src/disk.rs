@@ -14,9 +14,12 @@ use crate::settings::{Settings, kept_in};
 /// How much fetched content is kept, so that a recording or two needn't come again.
 const ROOM: u64 = 1 << 30;
 
-/// Where a client keeps things. Without one of them it works, and what would go there is gone with it.
-#[derive(Debug, Clone, Default)]
+/// Where a client keeps things, for the one service it was opened for, whose client it carries. An
+/// [`App`](crate::app::App) takes its client from here, so that what is kept for one service is never sent to
+/// another. Without one of the places it works, and what would go there is gone with it.
+#[derive(Debug, Clone)]
 pub struct Disk {
+    client: Client,
     /// What the person chose.
     pub settings: Option<SettingsFile>,
     /// The uploads to one service that aren't finished.
@@ -48,13 +51,30 @@ pub struct Left {
 }
 
 impl Disk {
+    /// Keeps nothing on this machine, for the service `client` reaches: for tests, command lines, and a
+    /// system that gives the client no folders.
+    pub fn none(client: Client) -> Self {
+        Self {
+            client,
+            settings: None,
+            records: None,
+            leftovers: None,
+            cache: None,
+        }
+    }
+
+    /// The client of the service this was opened for.
+    pub fn client(&self) -> &Client {
+        &self.client
+    }
+
     /// Opens what is in `folders` for the service that `client` reaches, which has to be the one the app gets. What
     /// can't be opened is told, and the client does without. It waits for the disk, so it comes before the window.
     ///
     /// The uploads are kept apart by service, since a file goes to the one it was picked for and to no other. Those
     /// of another stay as they are until that one is used again. The settings are about this client, the saves about
     /// this machine, and the content is looked up by its digest, so those are shared.
-    pub fn open(folders: &Folders, client: &Client) -> (Self, Left) {
+    pub fn open(folders: &Folders, client: Client) -> (Self, Left) {
         let mut left = Left::default();
         let settings = kept_in(&folders.settings);
         match settings.read_now() {
@@ -79,6 +99,7 @@ impl Disk {
             }
         };
         let disk = Self {
+            client,
             settings: Some(settings),
             records,
             // Saving works without, and only a crash then leaves something.

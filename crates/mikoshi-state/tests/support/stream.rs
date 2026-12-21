@@ -14,6 +14,7 @@ use mikoshi_fixture::server::{
 };
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Address, Command};
+use mikoshi_state::disk::Disk;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::Pace;
 use mikoshi_state::service::Options;
@@ -242,7 +243,13 @@ impl Desk {
             ..options
         };
         let client = self.service.client();
-        let mut app = App::new(&client, Arc::new(runtime()), start, options, wake);
+        let mut app = App::new(
+            Disk::none(client),
+            Arc::new(runtime()),
+            start,
+            options,
+            wake,
+        );
         app.wait_until(SOON, |state| {
             let waits = state.waits_for();
             waits.iter().all(|wait| wait.pace == Pace::Calm)

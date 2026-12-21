@@ -109,7 +109,7 @@ fn folder<D>(test: &str) -> PathBuf {
 }
 
 fn choose<D: Driver<Client>>(window: &mut D, setting: Setting) {
-    let state = &mut window.app_mut().app.state;
+    let state = window.app_mut().app.fixture();
     assert_eq!(state.run(Command::Set(setting)), Ok(()));
     window.frame();
 }
@@ -161,7 +161,7 @@ fn a_damaged_palette_of_a_person_s_is_told_of_and_the_default_stands_in<D: Drive
         Some(neutral(&catalog, "default", Neutral::Bg)),
         "the default stands in"
     );
-    let state = &mut window.app_mut().app.state;
+    let state = window.app_mut().app.fixture();
     assert_eq!(
         state.settings().palette,
         SetName::new("broken"),
@@ -208,7 +208,7 @@ fn the_dark_scheme_and_a_role_s_hue_follow_the_palette<D: Driver<Client>>() {
 fn a_missing_set_is_told_of_on_the_screen<D: Driver<Client>>() {
     let gone = Settings::default().with(Setting::Palette(SetName::new("gone")));
     let mut window: D = open(gone, shipped());
-    let state = &mut window.app_mut().app.state;
+    let state = window.app_mut().app.fixture();
     assert_eq!(state.run(Command::ToggleNotices), Ok(()));
     window.frame();
     let (_, all) = letters(&window);
@@ -227,7 +227,7 @@ fn a_set_added_to_the_folder_is_offered_when_the_settings_open<D: Driver<Client>
     window.app_mut().app.ask(Command::ShowSettings);
     window.frame();
     let palette = Focus::Dialog(InDialog::Palette);
-    let control = window.app().app.state.control(&palette);
+    let control = window.app().app.state().control(&palette);
     let Some(Does::Choice { options, .. }) = control.map(|it| it.role) else {
         panic!("the settings show no palette");
     };
@@ -250,7 +250,7 @@ fn what_is_wrong_with_a_folder_is_told_on_the_screen<D: Driver<Client>>() {
     std::fs::write(folder.join("default.toml"), mine).unwrap_or_else(|e| panic!("{e}"));
     let themes = Themes::read(vec![(Source::Person, folder)]).unwrap_or_else(|n| panic!("{n}"));
     let mut window: D = open(Settings::default(), themes);
-    let state = &mut window.app_mut().app.state;
+    let state = window.app_mut().app.fixture();
     assert_eq!(state.run(Command::ToggleNotices), Ok(()));
     window.frame();
     let (_, all) = letters(&window);

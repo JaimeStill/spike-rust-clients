@@ -4,10 +4,10 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use native_sdk::client::Client;
 use native_sdk::runtime::{Runtime, Task, pause};
 
 use crate::command::{Command, Pick, Refusal};
+use crate::disk::Disk;
 use crate::focus::Focus;
 use crate::kit::bell::Bell;
 use crate::kit::jobs::{Ended, Jobs};
@@ -71,12 +71,13 @@ impl std::fmt::Debug for Wake {
 }
 
 impl App {
-    /// Opens the client, and starts its first reads on `runtime`, which the composition root makes. `wake` is
+    /// Opens the client of the service `disk` was opened for, and starts its first reads on `runtime`, which the
+    /// composition root makes. `wake` is
     /// called on another thread, or on this one within [`settle`](Self::settle), when something is there for
     /// `settle` to take. It must not block or panic. Each wake must be answered by `settle`, whether the window
     /// is drawn or not: an upload waits there until it is noted on disk.
     pub fn new(
-        client: &Client,
+        disk: Disk,
         runtime: Arc<Runtime>,
         start: Start,
         options: Options,
@@ -90,7 +91,7 @@ impl App {
         }));
         let (for_jobs, for_streams) = (wake.clone(), wake.clone());
         let (calm, at_once) = (options.calm, options.at_once);
-        let service = Service::new(client, options);
+        let service = Service::new(disk, options);
         let tidies = service.clone();
         let mut app = Self {
             _tidying: runtime.spawn(async move { tidies.tidy().await }),
@@ -117,6 +118,11 @@ impl App {
     pub fn offer_sets(&mut self, offered: crate::settings::Offered) {
         self.state.offer_sets(offered);
         self.keep();
+    }
+
+    /// Says what is wrong with the sets the screen is drawn from, as [`State::tell_of_look`] does.
+    pub fn tell_of_look(&mut self, told: Option<String>) {
+        self.state.tell_of_look(told);
     }
 
     /// Runs `command`, or says why not.

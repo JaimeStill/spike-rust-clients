@@ -40,6 +40,13 @@ impl State {
         self.unsaved.trouble.as_ref()
     }
 
+    /// Whether a choice is still on its way to the disk: being written, or made and due. One whose write failed
+    /// waits for the person to choose again, and isn't.
+    pub fn is_keeping_settings(&self) -> bool {
+        let is_due = !self.unsaved.choices.is_empty() && !self.unsaved.rests;
+        self.unsaved.writing.is_some() || is_due
+    }
+
     /// The sets a person can choose from, as the client last read them.
     pub fn offered(&self) -> &Offered {
         &self.offered

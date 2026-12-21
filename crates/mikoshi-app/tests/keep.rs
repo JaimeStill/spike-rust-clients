@@ -1,0 +1,80 @@
+//! What the person chose last reaches the disk when the app shuts down, though the window closed at once.
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use mikoshi_app::root::keep_settings;
+use mikoshi_fixture::server::{Service as Server, runtime};
+use mikoshi_state::app::App;
+use mikoshi_state::command::Command;
+use mikoshi_state::disk::Disk;
+use mikoshi_state::service::Options;
+use mikoshi_state::settings::{Scheme, SetName, Setting};
+use mikoshi_state::state::Start;
+use native_sdk::folders::Folders;
+
+fn folders(name: &str) -> Folders {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    _ = fs::remove_dir_all(&folder);
+    Folders {
+        settings: folder.join("settings"),
+        state: folder.join("state"),
+        cache: folder.join("cache"),
+        data: folder.join("data"),
+    }
+}
+
+fn open(folders: &Folders, server: &Server) -> App {
+    let (disk, left) = Disk::open(folders, server.client());
+    let start = Start {
+        left,
+        is_live: false,
+        ..Start::default()
+    };
+    App::new(disk, Arc::new(runtime()), start, Options::default(), || {})
+}
+
+#[test]
+fn the_last_choices_are_written_before_the_app_lets_go() {
+    let server = Server::routed(|_| (404, String::new()));
+    let folders = folders("keep");
+    let forest = Setting::Palette(SetName::new("everforest"));
+    for _ in 0..20 {
+        let mut app = open(&folders, &server);
+        assert_eq!(
+            app.run(Command::Set(Setting::Scheme(Scheme::Light))),
+            Ok(())
+        );
+        assert!(keep_settings(&mut app, Duration::from_secs(10)));
+        drop(app);
+        let mut app = open(&folders, &server);
+        // Closed the moment after the choices, as a person closes the window.
+        assert_eq!(app.run(Command::Set(forest.clone())), Ok(()));
+        assert_eq!(app.run(Command::Set(Setting::Scheme(Scheme::Dark))), Ok(()));
+        assert!(app.state().is_keeping_settings());
+        assert!(keep_settings(&mut app, Duration::from_secs(10)));
+        assert!(!app.state().is_keeping_settings());
+        drop(app);
+        let (_, left) = Disk::open(&folders, server.client());
+        assert_eq!(left.settings.scheme, Scheme::Dark);
+        assert_eq!(left.settings.palette, SetName::new("everforest"));
+    }
+}
+
+#[test]
+fn a_disk_that_refuses_the_write_does_not_hold_up_the_shutdown() {
+    let server = Server::routed(|_| (404, String::new()));
+    let folders = folders("refused");
+    // The settings folder is a file, so nothing can be written in it.
+    fs::create_dir_all(folders.settings.parent().unwrap()).unwrap();
+    fs::write(&folders.settings, b"").unwrap();
+    let mut app = open(&folders, &server);
+    assert_eq!(app.run(Command::Set(Setting::Scheme(Scheme::Dark))), Ok(()));
+    assert!(keep_settings(&mut app, Duration::from_secs(10)));
+    assert!(
+        app.state().settings_trouble().is_some(),
+        "and the person is told"
+    );
+}

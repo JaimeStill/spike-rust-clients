@@ -26,6 +26,9 @@ so that settings are written, streams cancelled, and uploads' notes kept when th
   becomes a notice with a fallback.
 - Preferences change while the app runs: the settings are a node, and what derives from them derives again in state, not
   by running the root again.
+- There is no Reactor for writing settings: State writes behind each choice, one write at a time, and the `state`
+  subsystem's shutdown waits for the last (the builder's proposal, accepted). The single copy is claimed by a lock held
+  for the process's life, on every platform; the socket only carries the handover.
 - The coordinator incubates in `mikoshi-app` and graduates to layer 2 ([layers](../layers.md)).
 
 ## Each closed system speaks in Queries, Commands, Events, and Reactors

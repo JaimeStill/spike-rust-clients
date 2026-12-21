@@ -2,10 +2,16 @@
 //!
 //! **Owns** nothing: the catalog is read from the sets' sources, and the choice is the caller's,
 //! from the person's settings. **Derives** each frame's theme through [`Theme::new`]. **Keeps**
-//! the last [`Resolved`], since resolving takes up to about 1 ms in a release build
+//! the last [`Resolved`], and the last text of what was wrong with it, since resolving takes up to about 1 ms in a release build
 //! (`cargo run --release -p native-tokens --example resolve_time`, 0.95 ms for Catppuccin light)
 //! and a frame has 16; it is stale when the choice, the scheme, or the catalog changes, and only
 //! then made again. A width or a text size only works the lengths out again.
+//!
+//! Its interface (C15): the theme is a Query, [`Themes::theme`], which gives the same theme for the same choice
+//! and catalog however often it is asked, and raises nothing. Choosing what is wanted, [`Themes::choose`], and
+//! reading the folders again, [`Themes::read_again`], are Commands, which resolve the sets. What is wrong with
+//! them is an Event, [`Look`], which a resolve raises when it reads otherwise than the last one raised, taken with
+//! [`Themes::events`].
 
 use std::path::PathBuf;
 
@@ -29,12 +35,20 @@ pub struct Wanted {
     pub text: f32,
 }
 
+/// An Event: what is wrong with the sets the theme comes from, and the folders they are read from, changed.
+/// `None` says nothing is wrong any more; a text names each set missing or damaged, and what stood in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look(pub Option<String>);
+
 /// The catalog, and the theme last made from it.
 #[derive(Debug)]
 pub struct Themes {
     catalog: Catalog,
     folders: Vec<(Source, PathBuf)>,
     kept: Option<(Wanted, Resolved)>,
+    /// What the last [`Look`] said, or `None` before the first.
+    raised: Option<Option<String>>,
+    events: Vec<Look>,
 }
 
 impl Themes {
@@ -48,6 +62,8 @@ impl Themes {
             catalog: Catalog::read(&folders)?,
             folders,
             kept: None,
+            raised: None,
+            events: Vec::new(),
         })
     }
 
@@ -56,48 +72,76 @@ impl Themes {
         &self.catalog
     }
 
-    /// Reads the folders again, as when a person opens the list of sets, so that a file added
-    /// since shows. The kept set is made again at the next frame.
+    /// Reads the folders again, as when a person opens the list of sets or a file of them changed, so that a file
+    /// added since shows; the kept choice is resolved again from them, which may raise a [`Look`]. A Command.
     pub fn read_again(&mut self) {
         if let Ok(catalog) = Catalog::read(&self.folders) {
             self.catalog = catalog;
-            self.kept = None;
+            if let Some((wanted, _)) = self.kept.take() {
+                self.choose(&wanted);
+            }
         }
     }
 
-    /// The theme for what is wanted, in a window `width` pixels wide. With it, when the sets it
-    /// comes from were resolved again for it, what the reader should be told of them and of the folders they were read from, formatted
-    /// once: `Some(None)` when nothing is wrong, `Some(Some(text))` for those missing or damaged,
-    /// and `None` when nothing changed since, so that a notice a person dismissed stays so.
-    pub fn theme(&mut self, wanted: &Wanted, width: f32) -> (Theme, Option<Option<String>>) {
-        let is_kept = self.kept.as_ref().is_some_and(|(kept, ..)| {
-            (&kept.palette, &kept.space, &kept.letters, kept.scheme)
-                == (
-                    &wanted.palette,
-                    &wanted.space,
-                    &wanted.letters,
-                    wanted.scheme,
-                )
-        });
-        if !is_kept {
-            self.kept = None;
+    /// Takes what the person wants now, and resolves the sets for it when the sets or the scheme changed, which
+    /// may raise a [`Look`]. A text size or a width alone changes nothing here. A Command; asked again with the
+    /// same choice, it does nothing.
+    pub fn choose(&mut self, wanted: &Wanted) {
+        if self
+            .kept
+            .as_ref()
+            .is_some_and(|(kept, _)| is_same(kept, wanted))
+        {
+            return;
         }
-        let mut told = None;
-        let catalog = &self.catalog;
-        let (_, resolved) = self.kept.get_or_insert_with(|| {
-            let choice = Choice {
-                palette: &wanted.palette,
-                space: &wanted.space,
-                letters: &wanted.letters,
-            };
-            let resolved = catalog.resolve(&choice, wanted.scheme);
-            // What was wrong with the folders, such as a file named `default`, and with these sets.
-            let notices = catalog.notices().iter().chain(&resolved.notices);
-            let lines: Vec<String> = notices.map(ToString::to_string).collect();
-            let text = (!lines.is_empty()).then(|| lines.join("\n"));
-            told = Some(text);
-            (wanted.clone(), resolved)
-        });
-        (Theme::new(resolved, wanted.text, width), told)
+        let (resolved, text) = resolve(&self.catalog, wanted);
+        self.kept = Some((wanted.clone(), resolved));
+        if self.raised.as_ref() != Some(&text) {
+            self.raised = Some(text.clone());
+            self.events.push(Look(text));
+        }
     }
+
+    /// The theme for what is wanted, in a window `width` pixels wide: a Query, the same for the same choice and
+    /// catalog however often it is asked, and raising nothing. It is drawn from the set [`choose`](Self::choose)
+    /// keeps; a choice not chosen first is resolved for this answer alone, at the cost of a resolve.
+    pub fn theme(&self, wanted: &Wanted, width: f32) -> Theme {
+        match &self.kept {
+            Some((kept, resolved)) if is_same(kept, wanted) => {
+                Theme::new(resolved, wanted.text, width)
+            }
+            _ => Theme::new(&resolve(&self.catalog, wanted).0, wanted.text, width),
+        }
+    }
+
+    /// The Events raised since this was last asked, oldest first.
+    pub fn events(&mut self) -> Vec<Look> {
+        std::mem::take(&mut self.events)
+    }
+}
+
+/// Whether two wants resolve alike: the same sets and scheme, whatever their text size.
+fn is_same(kept: &Wanted, wanted: &Wanted) -> bool {
+    (&kept.palette, &kept.space, &kept.letters, kept.scheme)
+        == (
+            &wanted.palette,
+            &wanted.space,
+            &wanted.letters,
+            wanted.scheme,
+        )
+}
+
+/// The sets `wanted` names, resolved from `catalog`, and what is wrong with them and with the folders, such as a
+/// file named `default`: `None` when nothing is.
+fn resolve(catalog: &Catalog, wanted: &Wanted) -> (Resolved, Option<String>) {
+    let choice = Choice {
+        palette: &wanted.palette,
+        space: &wanted.space,
+        letters: &wanted.letters,
+    };
+    let resolved = catalog.resolve(&choice, wanted.scheme);
+    let notices = catalog.notices().iter().chain(&resolved.notices);
+    let lines: Vec<String> = notices.map(ToString::to_string).collect();
+    let text = (!lines.is_empty()).then(|| lines.join("\n"));
+    (resolved, text)
 }

@@ -7,7 +7,7 @@ use crate::Program;
 use eframe::egui::{Context, Id, ViewportBuilder};
 use eframe::{CreationContext, EframeWinitApplication, NativeOptions, UserEvent};
 use native_toolkit::App;
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
@@ -25,15 +25,42 @@ pub struct Options<'a> {
     pub is_still: bool,
 }
 
-/// Opens a window, and returns when it has closed. `build` makes what it shows, from the name of what draws it.
+/// Reaches an open window from any thread: to have it draw again, or to bring it to the front.
+#[derive(Clone, Debug)]
+pub struct Waker(Context);
+
+impl Waker {
+    /// Has the window draw another frame soon. It never blocks.
+    pub fn wake(&self) {
+        self.0.request_repaint();
+    }
+
+    /// Closes the window, as the person closing it would: for the system's request that the program stop.
+    pub fn close(&self) {
+        self.0
+            .send_viewport_cmd(eframe::egui::ViewportCommand::Close);
+        self.0.request_repaint();
+    }
+
+    /// Brings the window to the front, as when a second launch hands over to it.
+    pub fn raise(&self) {
+        self.0
+            .send_viewport_cmd(eframe::egui::ViewportCommand::Focus);
+        self.0.request_repaint();
+    }
+}
+
+/// Opens a window, and returns what it showed once it has closed, so that its owner can shut it down: `None` where
+/// the system had dropped it already. `build` makes what it shows, from the name of what draws it and the window's
+/// [`Waker`].
 ///
 /// # Errors
 ///
 /// If there is no display, or nothing to draw with.
 pub fn open<A: App + 'static>(
     options: Options<'_>,
-    build: impl FnOnce(&str) -> A + 'static,
-) -> eframe::Result {
+    build: impl FnOnce(&str, Waker) -> A + 'static,
+) -> eframe::Result<Option<A>> {
     let native = NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title(options.title)
@@ -45,18 +72,49 @@ pub fn open<A: App + 'static>(
     let events = EventLoop::<UserEvent>::with_user_event().build()?;
     let context = Rc::new(OnceCell::new());
     let kept = context.clone();
+    let shown = Rc::new(RefCell::new(None));
+    let left = shown.clone();
     let inner = eframe::create_native(
         options.title,
         native,
         Box::new(move |creation| {
             kept.get_or_init(|| creation.egui_ctx.clone());
-            let app = build(&adapter(creation));
-            Ok(Box::new(Program::new(&creation.egui_ctx, app, is_still)))
+            let app = build(&adapter(creation), Waker(creation.egui_ctx.clone()));
+            let program = Program::new(&creation.egui_ctx, app, is_still);
+            Ok(Box::new(Handing {
+                program: Some(program),
+                to: left,
+            }))
         }),
         &events,
     );
-    events.run_app(&mut Loop { inner, context })?;
-    Ok(())
+    // The loop drops eframe's program, and so hands the app on, by the time it ends.
+    let ran = events.run_app(&mut Loop { inner, context });
+    let app = shown.borrow_mut().take();
+    ran?;
+    Ok(app)
+}
+
+/// A program that hands its app on when eframe drops it, for [`open`] to return.
+struct Handing<A: App> {
+    program: Option<Program<A>>,
+    to: Rc<RefCell<Option<A>>>,
+}
+
+impl<A: App> eframe::App for Handing<A> {
+    fn ui(&mut self, ui: &mut eframe::egui::Ui, _frame: &mut eframe::Frame) {
+        if let Some(program) = &mut self.program {
+            program.show(ui);
+        }
+    }
+}
+
+impl<A: App> Drop for Handing<A> {
+    fn drop(&mut self) {
+        if let Some(program) = self.program.take() {
+            *self.to.borrow_mut() = Some(program.app);
+        }
+    }
 }
 
 fn adapter(creation: &CreationContext<'_>) -> String {

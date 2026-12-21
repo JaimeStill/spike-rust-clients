@@ -4,6 +4,18 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **The second concept: the real app shell.** Measures: about 2 hours from brief to merge (21:50 to about 23:50); the
+  builder about 350k tokens over three rounds, the reviewer about 250k over two, the verifier about 150k. Rework: the
+  review sent back five must-changes (two launches at once both ran, 299 of 300; a silent copy swallowed launches; three
+  exit paths skipped the settings write, and no test saw it; any address got write access; a need declared twice and
+  checked once), all mended with planted faults. The check by use found what neither could: on Wayland a second launch
+  doesn't raise the window, and an unreachable service shows as a raw transport error. Judged as a whole: yes. It ran
+  for the first time on the real service, and the shape every native program will copy was challenged against Jaime's
+  composition root. Downstream: [hosts](hosts.md) (Jaime: each host's standards, open ones first), and the next concept,
+  the client's own screens. Accepted pushback: no settings Reactor, as State's write-behind is the debounce. My mistake:
+  I told the reviewer to share the worktree's `target/` with its scratch copy, and a binary with a planted fault sat in
+  it until the reviewer cleaned it; review copies now get their own `CARGO_TARGET_DIR`. The one change worth making:
+  that rule, in the reviewer's and verifier's profiles.
 - **The upload flake was the code, not the test: work whose answer had come was started again.** `App::settle` took
   every ended job out of `Jobs` at once, then gave the answers to the state one by one, and `take` called `keep` after
   each. A `keep` between the first and the last found the later answers' requests still wanted and no longer running,
