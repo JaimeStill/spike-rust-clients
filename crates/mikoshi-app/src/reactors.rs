@@ -58,6 +58,14 @@ impl CatalogWatcher {
             watching: None,
         }
     }
+
+    /// Has it look now rather than at its next turn, as a system's notice of a change in a folder would. It does
+    /// nothing before it starts.
+    pub fn nudge(&self) {
+        if let Some((_, thread)) = &self.watching {
+            thread.thread().unpark();
+        }
+    }
 }
 
 /// What a folder holds, as far as the catalog could tell a change: each file's name, size, and last change.
@@ -82,10 +90,11 @@ impl Start for CatalogWatcher {
         let is_over = Arc::new(AtomicBool::new(false));
         let over = Arc::clone(&is_over);
         let (folders, every, orders) = (self.folders.clone(), self.every, self.orders.clone());
+        // What is there as it starts, so that a change made right after is seen as one.
+        let mut last = seen(&folders);
         let thread = std::thread::Builder::new()
             .name("mikoshi-catalog".to_owned())
             .spawn(move || {
-                let mut last = seen(&folders);
                 while !over.load(Ordering::Acquire) {
                     std::thread::park_timeout(every);
                     let now = seen(&folders);
