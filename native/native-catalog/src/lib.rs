@@ -33,9 +33,12 @@
 //!
 //! # Limits
 //!
-//! A folder is read for at most [`MAX_FILES`] sets, each at most `native_tokens::MAX_BYTES`. A face over [`MAX_FACE_BYTES`] is passed over, and a family is held to [`MAX_FACES`]. Looking for a family's
-//! files by name looks at most 20,000 entries of the system's font folders. The portal is waited for at most
-//! [`PORTAL_TIME`].
+//! A folder is read for at most [`MAX_FILES`] sets, each at most `native_tokens::MAX_BYTES`. A font folder is read for
+//! at most [`MAX_FOLDER_FILES`] files, found among at most [`MAX_LOOKED_AT`] entries; only a regular file is opened, and
+//! only one of at most [`MAX_FACE_BYTES`], measured first. A family is held to [`MAX_FACES`]. Looking for a family's
+//! files by name looks at most [`MAX_LOOKED_AT`] entries of the system's font folders. Each limit reached is said in
+//! [`Feed::notes`]. The portal is waited for at most [`PORTAL_TIME`], connecting included, and the faces at most
+//! [`FONTS_TIME`] from the start, after which the shipped ones are drawn in.
 
 mod catalog;
 mod desktop;
@@ -44,8 +47,11 @@ mod resolving;
 mod themes;
 
 pub use catalog::{Catalog, Listed, MAX_FILES, Source, Warnings};
-pub use resolving::Resolving;
+pub use resolving::{FONTS_TIME, Resolving};
 pub use themes::{Event, Themes, Wanted};
 
 pub use desktop::{MONOSPACE_VARIABLE, PORTAL_TIME, desktop, family};
-pub use fonts::{Desktop, Face, Fallback, Feed, Fonts, MAX_FACE_BYTES, MAX_FACES};
+pub use fonts::{
+    Desktop, Face, Fallback, Feed, Fonts, MAX_FACE_BYTES, MAX_FACES, MAX_FOLDER_FILES,
+    MAX_LOOKED_AT,
+};

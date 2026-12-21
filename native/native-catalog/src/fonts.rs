@@ -12,7 +12,7 @@
 //! nothing, as on a machine with no fonts but the shipped ones, falls back to the shipped face of its kind.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fontique::{
@@ -29,8 +29,17 @@ const MONO: &[u8] = include_bytes!("../fonts/jetbrains-mono/JetBrainsMono.ttf");
 pub const MAX_FACES: usize = 4;
 
 /// The most bytes of one face read, so that a damaged or hostile file can't fill memory: larger than any face of a
-/// Latin family, and than the CJK faces of Noto, 20 MiB.
+/// Latin family, and than the CJK faces of Noto, 20 MiB. A file of the folders this reads is measured before it is
+/// opened, and one larger is passed over unread; a face of the system's collection larger is passed over once loaded.
 pub const MAX_FACE_BYTES: usize = 32 << 20;
+
+/// The most font files read from one of a person's or the app's own font folders, the first by name; the rest are
+/// passed over, and that is said.
+pub const MAX_FOLDER_FILES: usize = 256;
+
+/// The most entries looked at in a walk of font folders: a person's or the app's own folder, read whole, or the
+/// system's, looked through for a family's files by their names. Once reached, the walk stops, and that is said.
+pub const MAX_LOOKED_AT: usize = 20_000;
 
 /// One face of a family, as a backend loads it.
 #[derive(Clone, PartialEq, Eq)]
@@ -104,6 +113,9 @@ pub struct Feed {
     pub stacks: Vec<Fallback>,
     /// Faces for letters that a stack's own lack, after them, in order.
     pub fallback: Vec<Face>,
+    /// What was passed over while reading the faces, a sentence each: a file that isn't a regular file or is too
+    /// large, a folder past its limit, a walk stopped at its limit.
+    pub notes: Vec<String>,
 }
 
 impl Feed {
@@ -121,6 +133,7 @@ pub struct Fonts {
     /// Where the system's font files are, for [`by_files`].
     folders: Vec<PathBuf>,
     desktop: Desktop,
+    notes: Vec<String>,
 }
 
 impl fmt::Debug for Fonts {
@@ -151,8 +164,12 @@ impl Fonts {
         for data in [SANS, MONO] {
             collection.register_fonts(Blob::new(Arc::new(data)), None);
         }
-        let existing = folders.iter().filter(|it| it.is_dir());
-        collection.load_fonts_from_paths(existing);
+        let mut notes = Vec::new();
+        for folder in folders.iter().filter(|it| it.is_dir()) {
+            for data in read_folder(folder, MAX_FOLDER_FILES, MAX_LOOKED_AT, &mut notes) {
+                collection.register_fonts(Blob::new(Arc::new(data)), None);
+            }
+        }
         let named = Collection::new(CollectionOptions {
             shared: false,
             system_fonts: false,
@@ -163,38 +180,22 @@ impl Fonts {
             named,
             folders,
             desktop,
+            notes,
         }
+    }
+
+    /// What was passed over while reading the faces, a sentence each.
+    pub fn notes(&self) -> &[String] {
+        &self.notes
     }
 
     /// Resolves a stack as CSS does: the first name the machine has a family for, a generic by what the system
     /// says of it, and else the shipped face of its kind, monospace where the stack ends in a monospace generic.
     pub fn resolve(&mut self, stack: &[String]) -> Fallback {
-        for (at, name) in stack.iter().enumerate() {
-            if let Some(info) = self.family_for(name) {
-                return Fallback {
-                    stack: stack.to_vec(),
-                    matched: Some(name.clone()),
-                    family: info.name().to_owned(),
-                    missing: stack[..at].to_vec(),
-                    faces: faces(&info),
-                };
-            }
-        }
-        let is_mono = stack
-            .last()
-            .is_some_and(|it| it == "monospace" || it == "ui-monospace");
-        let shipped = if is_mono { MONO } else { SANS };
-        let face = shipped_face(shipped);
-        Fallback {
-            stack: stack.to_vec(),
-            matched: None,
-            family: face
-                .as_ref()
-                .map(|it| it.family.clone())
-                .unwrap_or_default(),
-            missing: stack.to_vec(),
-            faces: face.into_iter().collect(),
-        }
+        along(stack, |name| {
+            let info = self.family_for(name)?;
+            Some((info.name().to_owned(), faces(&info)))
+        })
     }
 
     /// Every stack resolved, the generics `sans-serif` and `monospace` among them so that a backend has a face for
@@ -210,6 +211,7 @@ impl Fonts {
         Feed {
             stacks: all.iter().map(|stack| self.resolve(stack)).collect(),
             fallback: [SANS, MONO].into_iter().filter_map(shipped_face).collect(),
+            notes: self.notes.clone(),
         }
     }
 
@@ -245,9 +247,18 @@ impl Fonts {
             return None;
         }
         if self.named.family_by_name(name).is_none() {
-            for path in by_files(&self.folders, name) {
-                if let Ok(data) = std::fs::read(&path) {
-                    self.named.register_fonts(Blob::new(Arc::new(data)), None);
+            let (paths, is_whole) = by_files(&self.folders, name, MAX_LOOKED_AT);
+            if !is_whole {
+                self.notes.push(format!(
+                    "looking for {name}'s files stopped after {MAX_LOOKED_AT} entries of the font folders"
+                ));
+            }
+            for path in paths {
+                match read_face(&path) {
+                    Ok(data) => {
+                        self.named.register_fonts(Blob::new(Arc::new(data)), None);
+                    }
+                    Err(note) => self.notes.push(note),
                 }
             }
         }
@@ -255,8 +266,132 @@ impl Fonts {
     }
 }
 
-/// The most files looked at while looking for a family's files by their names.
-const MAX_LOOKED_AT: usize = 20_000;
+/// Resolves a stack with `family`, which gives the family a name stands for here and its faces: the first whose
+/// faces load, so that a family none of whose faces can be read is passed over as one the machine lacks.
+fn along(
+    stack: &[String],
+    mut family: impl FnMut(&str) -> Option<(String, Vec<Face>)>,
+) -> Fallback {
+    for (at, name) in stack.iter().enumerate() {
+        let Some((drawn, faces)) = family(name) else {
+            continue;
+        };
+        if faces.is_empty() {
+            continue;
+        }
+        return Fallback {
+            stack: stack.to_vec(),
+            matched: Some(name.clone()),
+            family: drawn,
+            missing: stack[..at].to_vec(),
+            faces,
+        };
+    }
+    let is_mono = stack
+        .last()
+        .is_some_and(|it| it == "monospace" || it == "ui-monospace");
+    let shipped = if is_mono { MONO } else { SANS };
+    let face = shipped_face(shipped);
+    Fallback {
+        stack: stack.to_vec(),
+        matched: None,
+        family: face
+            .as_ref()
+            .map(|it| it.family.clone())
+            .unwrap_or_default(),
+        missing: stack.to_vec(),
+        faces: face.into_iter().collect(),
+    }
+}
+
+/// The bytes of a font file, or why it is passed over: only a regular file is opened, so that a pipe or a device
+/// can't stall the reading, and only one of at most [`MAX_FACE_BYTES`], measured before it is opened.
+fn read_face(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read as _;
+    let shown = path.display();
+    let too_large =
+        || format!("{shown}: passed over, since it is larger than {MAX_FACE_BYTES} bytes");
+    let meta = std::fs::metadata(path).map_err(|it| format!("{shown}: passed over: {it}"))?;
+    if !meta.is_file() {
+        return Err(format!(
+            "{shown}: passed over, since it isn't a regular file"
+        ));
+    }
+    if meta.len() > MAX_FACE_BYTES as u64 {
+        return Err(too_large());
+    }
+    let file = std::fs::File::open(path).map_err(|it| format!("{shown}: passed over: {it}"))?;
+    let mut data = Vec::new();
+    // A file that grows after it was measured is still read no further than the limit.
+    file.take(MAX_FACE_BYTES as u64 + 1)
+        .read_to_end(&mut data)
+        .map_err(|it| format!("{shown}: passed over: {it}"))?;
+    if data.len() > MAX_FACE_BYTES {
+        return Err(format!(
+            "{shown}: passed over, since it grew while it was read"
+        ));
+    }
+    Ok(data)
+}
+
+fn is_font_file(path: &Path) -> bool {
+    path.extension().is_some_and(|it| {
+        let it = it.to_string_lossy().to_lowercase();
+        matches!(it.as_str(), "ttf" | "otf" | "ttc" | "otc")
+    })
+}
+
+/// The font files of one folder and the folders in it, at most `most` of them, the first by name, found among at
+/// most `looking` entries, each read by [`read_face`]; what is passed over is said in `notes`.
+fn read_folder(
+    folder: &Path,
+    most: usize,
+    looking: usize,
+    notes: &mut Vec<String>,
+) -> Vec<Vec<u8>> {
+    let mut paths = Vec::new();
+    let mut looked = 0;
+    let mut stack = vec![folder.to_path_buf()];
+    'walk: while let Some(inner) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&inner) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            looked += 1;
+            if looked > looking {
+                notes.push(format!(
+                    "{}: only the first {looking} entries are looked at",
+                    folder.display()
+                ));
+                break 'walk;
+            }
+            let path = entry.path();
+            // A link to a folder isn't followed, so that a loop of links can't hold the walk.
+            if entry.file_type().is_ok_and(|it| it.is_dir()) {
+                stack.push(path);
+            } else if is_font_file(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    paths.sort();
+    if paths.len() > most {
+        notes.push(format!(
+            "{}: only the first {most} of its {} font files are read",
+            folder.display(),
+            paths.len()
+        ));
+        paths.truncate(most);
+    }
+    let mut all = Vec::new();
+    for path in paths {
+        match read_face(&path) {
+            Ok(data) => all.push(data),
+            Err(note) => notes.push(note),
+        }
+    }
+    all
+}
 
 /// The folders the system keeps fonts in, as the XDG base directories and fontconfig's defaults name them.
 fn system_folders() -> Vec<PathBuf> {
@@ -280,7 +415,9 @@ fn system_folders() -> Vec<PathBuf> {
 /// it asks fontconfig for the family's faces sorted by closeness after substitution, and stops at the first face of
 /// another family, so that a person's rule putting a face first for `monospace` hides every monospace family asked
 /// for by name, such as Adwaita Mono. Browsers ask fontconfig for the family itself.
-fn by_files(folders: &[PathBuf], name: &str) -> Vec<PathBuf> {
+///
+/// It looks at no more than `most` entries, and says whether it looked at them all.
+fn by_files(folders: &[PathBuf], name: &str, most: usize) -> (Vec<PathBuf>, bool) {
     let squash = |it: &str| {
         it.chars()
             .filter(|c| c.is_alphanumeric())
@@ -297,18 +434,15 @@ fn by_files(folders: &[PathBuf], name: &str) -> Vec<PathBuf> {
         };
         for entry in entries.filter_map(Result::ok) {
             looked += 1;
-            if looked > MAX_LOOKED_AT {
-                return found;
+            if looked > most {
+                return (found, false);
             }
             let path = entry.path();
             if entry.file_type().is_ok_and(|it| it.is_dir()) {
                 stack.push(path);
                 continue;
             }
-            let is_font = path.extension().is_some_and(|it| {
-                let it = it.to_string_lossy().to_lowercase();
-                matches!(it.as_str(), "ttf" | "otf" | "ttc" | "otc")
-            });
+            let is_font = is_font_file(&path);
             let stem = path.file_stem().map(|it| squash(&it.to_string_lossy()));
             let is_named = stem.is_some_and(|it| {
                 it.strip_prefix(&wanted).is_some_and(|rest| {
@@ -338,7 +472,7 @@ fn by_files(folders: &[PathBuf], name: &str) -> Vec<PathBuf> {
             }
         }
     }
-    found
+    (found, true)
 }
 
 /// The face of a shipped font's bytes.
@@ -426,4 +560,35 @@ fn face(family: &str, font: &FontInfo) -> Option<Face> {
         italic: is_italic(font),
         variable: font.has_weight_axis(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stack(names: &[&str]) -> Vec<String> {
+        names.iter().map(|it| (*it).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_family_none_of_whose_faces_load_is_passed_over_for_the_next_in_the_stack() {
+        let good = shipped_face(MONO).into_iter().collect::<Vec<_>>();
+        let fallback = along(&stack(&["Broken", "Good"]), |name| match name {
+            "Broken" => Some(("Broken".to_owned(), Vec::new())),
+            "Good" => Some(("Good".to_owned(), good.clone())),
+            _ => None,
+        });
+        assert_eq!(fallback.family, "Good", "{fallback}");
+        assert_eq!(fallback.missing, stack(&["Broken"]));
+    }
+
+    #[test]
+    fn looking_for_a_family_s_files_stops_at_its_limit_and_says_so() {
+        let shipped = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fonts");
+        let (found, is_whole) = by_files(std::slice::from_ref(&shipped), "Inter", 1_000);
+        assert!(is_whole);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let (_, is_whole) = by_files(&[shipped], "Inter", 1);
+        assert!(!is_whole);
+    }
 }

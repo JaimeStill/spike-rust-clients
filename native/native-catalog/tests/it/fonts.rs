@@ -1,6 +1,11 @@
 //! Fonts: each stack resolves as CSS resolves `font-family`, and says how.
 
-use native_catalog::{Desktop, Fonts, MAX_FACES};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use native_catalog::{Desktop, Fonts, MAX_FACE_BYTES, MAX_FACES, MAX_FOLDER_FILES, MAX_LOOKED_AT};
 
 fn stack(names: &[&str]) -> Vec<String> {
     names.iter().map(|it| (*it).to_owned()).collect()
@@ -128,4 +133,83 @@ fn faces_resolved_on_their_own_thread_are_those_resolved_where_asked() {
         assert!(there.is_some(), "{asked:?} resolved");
         assert_eq!(there.map(|it| &it.family), here.map(|it| &it.family));
     }
+}
+
+/// An empty folder of the test's own, under the build's target folder.
+fn folder(test: &str) -> PathBuf {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("fonts")
+        .join(test);
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap_or_else(|it| panic!("{it}"));
+    folder
+}
+
+/// The notes of reading a person's folder, which has to end within a few seconds.
+fn notes_of(folder: PathBuf) -> Vec<String> {
+    let (tell, told) = mpsc::channel();
+    std::thread::spawn(move || {
+        let fonts = Fonts::read(&[folder], Desktop::default());
+        _ = tell.send(fonts.notes().to_vec());
+    });
+    told.recv_timeout(Duration::from_secs(10))
+        .unwrap_or_else(|_| panic!("reading the folder never ended"))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_named_as_a_font_is_passed_over_and_said_so_without_being_opened() {
+    let folder = folder("pipe");
+    let pipe = folder.join("pipe.ttf");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.is_ok_and(|it| it.success()), "mkfifo");
+    let notes = notes_of(folder);
+    assert!(
+        notes
+            .iter()
+            .any(|it| it.contains("pipe.ttf") && it.contains("isn't a regular file")),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn a_face_larger_than_the_limit_is_passed_over_unread_and_said_so() {
+    let folder = folder("large");
+    let file = fs::File::create(folder.join("large.ttf")).unwrap_or_else(|it| panic!("{it}"));
+    // Sparse: it takes no room on the disk.
+    file.set_len(MAX_FACE_BYTES as u64 + 1)
+        .unwrap_or_else(|it| panic!("{it}"));
+    fs::write(folder.join("small.ttf"), b"not a font").unwrap_or_else(|it| panic!("{it}"));
+    let notes = notes_of(folder);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains("large.ttf") && notes[0].contains("larger than"),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn a_folder_reads_at_most_its_limit_of_font_files_and_says_so() {
+    let folder = folder("many");
+    for number in 0..=MAX_FOLDER_FILES {
+        fs::write(folder.join(format!("{number:04}.ttf")), b"not a font")
+            .unwrap_or_else(|it| panic!("{it}"));
+    }
+    let notes = notes_of(folder);
+    let said = format!(
+        "only the first {MAX_FOLDER_FILES} of its {} font files",
+        MAX_FOLDER_FILES + 1
+    );
+    assert!(notes.iter().any(|it| it.contains(&said)), "{notes:?}");
+}
+
+#[test]
+fn a_folder_s_walk_stops_at_its_limit_of_entries_and_says_so() {
+    let folder = folder("crowded");
+    for number in 0..=MAX_LOOKED_AT {
+        fs::write(folder.join(format!("{number:05}.txt")), b"").unwrap_or_else(|it| panic!("{it}"));
+    }
+    let notes = notes_of(folder);
+    let said = format!("only the first {MAX_LOOKED_AT} entries");
+    assert!(notes.iter().any(|it| it.contains(&said)), "{notes:?}");
 }
