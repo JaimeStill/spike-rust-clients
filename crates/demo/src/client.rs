@@ -105,9 +105,11 @@ impl Feed for Fixture {
         self.state.take_focus()
     }
 
-    fn settle(&mut self) {
+    fn settle(&mut self) -> Vec<String> {
         let service = &self.service;
-        self.state.settle_with(|request| service.answer(request));
+        let reports = self.state.settle_with(|request| service.answer(request));
+        let reports = reports.into_iter().map(|it| it.to_string());
+        reports.chain(self.state.take_news()).collect()
     }
 }
 

@@ -1,7 +1,7 @@
 //! The controls there are, declared once: the order of Tab, what a key or a click sends, and what an
 //! accessibility tool reads all come from here, and none of it from what is drawn.
 
-use accesskit::{Action, Node, NodeId, Role as Access};
+use accesskit::{Action, Live, Node, NodeId, Role as Access};
 use native_router::{Press, Role, Shortcut};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
@@ -104,6 +104,13 @@ impl<C> Control<C> {
         }
         if role == Access::Dialog {
             node.set_modal();
+        }
+        // ARIA's implicit live regions: a status is told when a person is free, an alert at once. A tool tells
+        // one when it comes and when its name changes, so a lasting one is told once.
+        match role {
+            Access::Status => node.set_live(Live::Polite),
+            Access::Alert => node.set_live(Live::Assertive),
+            _ => {}
         }
         if self.stop != Stop::Never {
             node.add_action(Action::Focus);

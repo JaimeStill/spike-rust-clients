@@ -21,6 +21,22 @@
 //! - **Events:** none of its own; the themes' Look Events are passed on to the state as they come.
 //! - **Reactors:** none; the app's Reactors send it Commands.
 //!
+//! # How it tells a person (C15, C16)
+//!
+//! It follows the web's idiom for status messages (ARIA live regions, WCAG 2.2's 4.1.3) and its banners, and
+//! the web client's own choice of no toasts (interface proposal 5):
+//!
+//! - **What happened** is an Event of the state's, which [`Feed::settle`] hands on: a change done, an upload
+//!   ended. It is told to an accessibility tool by a polite status that nothing draws, and what of it lasts is a
+//!   notice, counted on the bell and listed under it, where each is followed or dismissed.
+//! - **What holds** is a Query of the state's, asked each frame: the service can't be reached, or this client may
+//!   only read. It stands as a banner at the top of the main pane, at every width, so that a narrow window shows
+//!   it with its drawer closed, until it no longer holds. A service out of reach is an alert, told at once; read
+//!   only is a status, told when a person is free. Each is told when it comes, and its name doesn't change while
+//!   it holds, so it is told once; the detail is its description.
+//! - **Why a control can't be used** is its own refusal, told as its description and drawn disabled; and the last
+//!   refusal of something asked for is an alert at the bottom, until something else is asked for.
+//!
 //! # What it lets through of the crates beneath (N6)
 //!
 //! - `mikoshi-state`'s `State`, `App`, `Command`, `Refusal`, `Focus`, `Offer`, and `Offered`, in [`Feed`] and in
@@ -64,8 +80,10 @@ pub trait Feed {
     fn focus_is(&mut self, at: Focus);
     /// Where the state wants the focus to go, once.
     fn take_focus(&mut self) -> Option<Focus>;
-    /// Takes in what has been answered. Each frame asks, over every feed, so that the screen runs one way.
-    fn settle(&mut self);
+    /// Takes in what has been answered, and returns what happened that a person is to hear of: the state's Events,
+    /// such as a change done or an upload ended, oldest first. Each frame asks, over every feed, so that the screen
+    /// runs one way.
+    fn settle(&mut self) -> Vec<String>;
 }
 
 impl Feed for mikoshi_state::app::App {
@@ -97,8 +115,8 @@ impl Feed for mikoshi_state::app::App {
         Self::take_focus(self)
     }
 
-    fn settle(&mut self) {
-        // What was done is said by what the screen shows; announcing it is the notices' to do.
-        _ = Self::settle(self);
+    fn settle(&mut self) -> Vec<String> {
+        let reports = Self::settle(self).into_iter().map(|it| it.to_string());
+        reports.chain(self.take_news()).collect()
     }
 }

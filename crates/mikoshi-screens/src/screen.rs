@@ -49,6 +49,9 @@ pub enum Id {
     Link(LinkKey),
     /// What selects by touch.
     Grip(Grip),
+    /// What happened last, told to an accessibility tool and drawn nowhere; each is another, so that the same
+    /// told twice is heard twice.
+    Said(u64),
 }
 
 /// What others are in, or that says something.
@@ -107,6 +110,8 @@ pub struct Screen<F> {
     body: Body,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for.
     refusal: Option<String>,
+    /// What happened last that a person is to hear of, and how many were told before it.
+    said: Option<(u64, String)>,
 }
 
 /// What of the open dialog scrolls, as one row.
@@ -148,7 +153,7 @@ fn focus(id: &Id) -> Focus {
         Id::Pane(control) => Focus::Pane(*control),
         Id::View(control) => Focus::View(control.clone()),
         Id::Dialog(control) => Focus::Dialog(*control),
-        Id::Region(_) | Id::Link(_) | Id::Grip(_) => Focus::Elsewhere,
+        Id::Region(_) | Id::Link(_) | Id::Grip(_) | Id::Said(_) => Focus::Elsewhere,
     }
 }
 
@@ -244,6 +249,7 @@ impl<F: Feed> Screen<F> {
                 height: 0.0,
             },
             refusal: None,
+            said: None,
         };
         client.settle();
         client
@@ -305,8 +311,18 @@ impl<F: Feed> Screen<F> {
     }
 
     fn settle(&mut self) {
-        self.feed.settle();
+        let told = self.feed.settle();
+        if !told.is_empty() {
+            let count = self.said.as_ref().map_or(0, |(count, _)| count + 1);
+            self.said = Some((count, told.join(" ")));
+        }
         self.follow();
+    }
+
+    /// What happened last that a person is to hear of, for tests.
+    #[cfg(feature = "testing")]
+    pub fn said(&self) -> Option<&str> {
+        self.said.as_ref().map(|(_, said)| said.as_str())
     }
 
     /// One of the state's controls as the toolkit has it.
@@ -529,6 +545,12 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         page.write = Some(|id, text| Some(asked(Asked::Write(field_of(id)?, text))));
         if self.refusal.is_some() {
             page.add(Id::Region(Region::Refusal), self.region(Region::Refusal));
+        }
+        if let Some((count, said)) = &self.said {
+            page.add(
+                Id::Said(*count),
+                Control::inert(said.clone(), Access::Status),
+            );
         }
         let place = state.place(state.focus());
         page.leave = place.leave.map(offered);
