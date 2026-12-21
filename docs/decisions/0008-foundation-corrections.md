@@ -48,6 +48,15 @@ Each step is one iteration, reviewed and acceptance-tested as before. No new scr
 
 Then settings at parity and the web client's chrome, on the corrected ground.
 
+**Focus, added 2026-12-21 under C14's one-owner rule (Jaime):** the toolkit owns keyboard focus, as the DOM does on the
+web and in Elm (`Browser.Dom.focus`). The state asks for focus by an outbox effect, `FocusRequested`, which the toolkit
+applies this frame or ignores; the page declares each modal's first control, a control's fallback when it goes or is
+covered, and the command a control sends on receiving focus (a tree's row selects as focus lands); each press carries
+the focused id. The state then keeps no focus of its own. Its own iteration, between step 4's two halves, with
+acceptance tests for Tab order, a dialog's first control and return, a control that goes or is covered, and a screen
+reader moving focus. Until then the state holds its ask until the screen acknowledges it (`FocusTaken`), and the screen
+and the demo buffer what they were handed: the interim.
+
 ## Carried to later steps
 
 Found by the reviews of steps 1 to 3, for the step or concept that touches each:
