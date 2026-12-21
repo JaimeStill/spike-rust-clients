@@ -20,8 +20,19 @@
 //!   and [`Screen::ask`], which runs one of the state's.
 //! - **Events:** none of its own; the themes' Look Events are passed on to the state as they come.
 //! - **Reactors:** none; the app's Reactors send it Commands.
+//!
+//! # What it lets through of the crates beneath (N6)
+//!
+//! - `mikoshi-state`'s `State`, `App`, `Command`, `Refusal`, `Focus`, `Offer`, and `Offered`, in [`Feed`] and in
+//!   the screen's ids: the screen is the state's, so a replacement of the state changes the screen with it.
+//! - `native-components`' `Themes`, which [`Screen::new`] takes, and with the `testing` feature `Theme` and
+//!   `Transcript`: a replacement of the components changes what an app hands the screen.
+//! - `native-markdown`'s `Command`, in [`Command::Conversation`](screen::Command::Conversation), which the
+//!   conversation runs: scrolling is one.
+//! - `native-toolkit`'s contract, which [`Screen`] implements as its `App`, and its `Key` in
+//!   [`tree::Contexts::press`]: the backend-free layer every screen is drawn through.
 
-pub mod follow;
+mod follow;
 pub mod screen;
 pub mod tree;
 

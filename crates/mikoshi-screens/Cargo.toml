@@ -8,6 +8,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Reads of what a frame was drawn with, for tests alone.
+testing = []
+
 [dependencies]
 mikoshi-domain.workspace = true
 mikoshi-state.workspace = true

@@ -8,7 +8,7 @@ use native_components::Transcript;
 use native_markdown::Speaker;
 
 /// What the transcript shows: whose side of which session, and each message in it.
-pub struct Shown {
+pub(crate) struct Shown {
     of: (SessionId, Option<SubagentId>),
     /// The number that the state gives a thread whenever its text does something else than grow.
     edition: u64,
@@ -17,7 +17,7 @@ pub struct Shown {
 
 /// Brings the transcript to what the state has. What has grown is added to, so that an answer that streams costs
 /// only what is new of it, and a person keeps their place and what they have selected.
-pub fn follow<I: Clone + PartialEq + std::hash::Hash>(
+pub(crate) fn follow<I: Clone + PartialEq + std::hash::Hash>(
     state: &State,
     shown: &mut Option<Shown>,
     transcript: &mut Transcript<I>,

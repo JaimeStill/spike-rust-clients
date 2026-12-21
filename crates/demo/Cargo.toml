@@ -25,6 +25,7 @@ serde_json.workspace = true
 rustix.workspace = true
 
 [dev-dependencies]
+mikoshi-screens = { workspace = true, features = ["testing"] }
 native-egui = { workspace = true, features = ["testing"] }
 native-own.workspace = true
 native-toolkit = { workspace = true, features = ["contract"] }

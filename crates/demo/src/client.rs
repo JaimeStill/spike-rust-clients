@@ -200,7 +200,8 @@ impl Client {
 
     /// Scrolls the conversation, for a bench.
     pub(crate) fn scroll(&mut self, way: Scroll, backend: &mut dyn Backend) {
-        self.screen.scroll(way, backend);
+        let scroll = Command::Conversation(native_markdown::Command::Scroll(way));
+        native_toolkit::App::run(&mut self.screen, scroll, backend);
     }
 
     /// Sends a message, and then takes a little of its answer each time, for a bench. Returns whether there is
@@ -236,7 +237,6 @@ impl Client {
         let is_over = delta.is_empty();
         let heard = Heard::Update(Update::Text { agent: None, delta });
         self.hear(&post, heard);
-        self.screen.follow();
         !is_over
     }
 
@@ -263,11 +263,12 @@ impl native_toolkit::App for Client {
     type Command = Command;
 
     fn begin(&mut self, input: &Input, backend: &mut dyn Backend) {
-        self.screen.begin(input, backend);
+        // What a bench hears, the screen takes in at the start of this frame.
         if let Some(mut bench) = self.bench.take() {
             bench.frame(self, input, backend);
             self.bench = Some(bench);
         }
+        self.screen.begin(input, backend);
     }
 
     fn page(&self) -> Page<'_, Id, Command> {

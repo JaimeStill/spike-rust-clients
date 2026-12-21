@@ -19,7 +19,7 @@ use native_components::{
     Grip, Kind, LinkKey, Look, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size,
     check, check_size, choice, choice_height, field, field_height, flow,
 };
-use native_markdown::{self as markdown, Scroll};
+use native_markdown as markdown;
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Press, Role, Shortcut};
 use native_toolkit::{Backend, Control, Input, Job, List, Page, Point, Rect, Stop, Style, Ui};
@@ -259,23 +259,26 @@ impl<F: Feed> Screen<F> {
         self.feed
     }
 
-    /// The feed, for its owner to set as a test or a measurement needs.
+    /// The feed, for its owner to set what it answers, as a stand-in service or a measurement does. A person's
+    /// command goes through [`Self::ask`], which says why it was refused and takes in what follows.
     pub fn feed_mut(&mut self) -> &mut F {
         &mut self.feed
     }
 
-    /// What the last frame was drawn with.
+    /// What the last frame was drawn with, for tests.
+    #[cfg(feature = "testing")]
     pub fn theme(&self) -> &Theme {
         &self.theme
     }
 
-    /// The conversation as it is shown.
+    /// The conversation as it is shown, for tests.
+    #[cfg(feature = "testing")]
     pub fn transcript(&self) -> &Transcript<Id> {
         &self.transcript
     }
 
     /// Reads the sets again, as when a file is added to a folder of them, and offers what is there now.
-    pub fn read_sets(&mut self) {
+    fn read_sets(&mut self) {
         self.themes.read_again();
         self.feed.offer_sets(offered_sets(self.themes.catalog()));
     }
@@ -291,13 +294,8 @@ impl<F: Feed> Screen<F> {
         self.settle();
     }
 
-    /// Scrolls the conversation, as a person would.
-    pub fn scroll(&mut self, way: Scroll, backend: &mut dyn Backend) {
-        self.transcript.run(markdown::Command::Scroll(way), backend);
-    }
-
     /// Brings the conversation shown to what the state has, as each frame does.
-    pub fn follow(&mut self) {
+    fn follow(&mut self) {
         follow::follow(
             self.feed.state(),
             &mut self.shown,
