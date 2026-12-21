@@ -70,8 +70,21 @@ the questions answered), and the depth each needed:
 
 What it suggests, to be tested: the person needs depth in purpose, architecture, judgment, taste, and leadership, and
 only enough of the technology to ask; the deeper the written architecture, the more of the person's knowledge reaches
-the agents without the person in the room. The person works at two timescales: live steering, and principles written
-long before, which agents cite by name.
+the agents without the person in the room.
+
+The person works at three timescales:
+
+1. **Now:** live steering, a sentence that ends a wrong path.
+2. **Before:** principles written long before, in the architecture, which agents cite by name without the person there.
+3. **Ahead:** where the work is meant to lead, which decides what today's work must keep possible. The Elemental
+   Architecture's brief ends on it: libraries interconnect to build systems, systems interconnect to build
+   organizations, and organizations' platforms federate through queries, commands, and events; owned, not licensed.
+   The native platform is one piece of that: the clients and edge programs of an organization's data platform, at home
+   and forward, where links are denied, disrupted, intermittent, or limited. [Horizons](horizons.md) holds what that
+   asks of this work.
+
+Only the person holds the third; the lead can keep it in view only if it is written down. The report asks of each
+decision which timescale it served.
 
 ### The lead
 
