@@ -9,6 +9,7 @@ use eframe::{CreationContext, EframeWinitApplication, NativeOptions, UserEvent};
 use native_toolkit::App;
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
@@ -27,7 +28,7 @@ pub struct Options<'a> {
 
 /// Reaches an open window from any thread: to have it draw again, or to bring it to the front.
 #[derive(Clone, Debug)]
-pub struct Waker(Context);
+pub struct Waker(Context, Arc<Mutex<Option<String>>>);
 
 impl Waker {
     /// Has the window draw another frame soon. It never blocks.
@@ -43,9 +44,22 @@ impl Waker {
     }
 
     /// Brings the window to the front, as when a second launch hands over to it.
-    pub fn raise(&self) {
+    ///
+    /// `token` is the launch's activation token (`XDG_ACTIVATION_TOKEN`), with which a Wayland compositor lets a
+    /// window take the focus; the next frame activates the window with it. Without one, Wayland can only be asked
+    /// for the person's attention, which a compositor shows as it chooses, such as marking the window urgent.
+    pub fn raise(&self, token: Option<String>) {
+        let has_token = token.is_some();
+        if let Ok(mut pending) = self.1.lock() {
+            *pending = token;
+        }
         self.0
             .send_viewport_cmd(eframe::egui::ViewportCommand::Focus);
+        if !has_token {
+            let attention = eframe::egui::UserAttentionType::Informational;
+            self.0
+                .send_viewport_cmd(eframe::egui::ViewportCommand::RequestUserAttention(attention));
+        }
         self.0.request_repaint();
     }
 }
@@ -74,16 +88,20 @@ pub fn open<A: App + 'static>(
     let kept = context.clone();
     let shown = Rc::new(RefCell::new(None));
     let left = shown.clone();
+    let token = Arc::new(Mutex::new(None));
+    let pending = Arc::clone(&token);
     let inner = eframe::create_native(
         options.title,
         native,
         Box::new(move |creation| {
             kept.get_or_init(|| creation.egui_ctx.clone());
-            let app = build(&adapter(creation), Waker(creation.egui_ctx.clone()));
+            let waker = Waker(creation.egui_ctx.clone(), pending);
+            let app = build(&adapter(creation), waker);
             let program = Program::new(&creation.egui_ctx, app, is_still);
             Ok(Box::new(Handing {
                 program: Some(program),
                 to: left,
+                token,
             }))
         }),
         &events,
@@ -99,10 +117,16 @@ pub fn open<A: App + 'static>(
 struct Handing<A: App> {
     program: Option<Program<A>>,
     to: Rc<RefCell<Option<A>>>,
+    /// The activation token a [`Waker::raise`] left for the next frame.
+    token: Arc<Mutex<Option<String>>>,
 }
 
 impl<A: App> eframe::App for Handing<A> {
-    fn ui(&mut self, ui: &mut eframe::egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut eframe::egui::Ui, frame: &mut eframe::Frame) {
+        let token = self.token.lock().ok().and_then(|mut it| it.take());
+        if let Some(token) = token {
+            activate(ui.ctx(), frame, &token);
+        }
         if let Some(program) = &mut self.program {
             program.show(ui);
         }
@@ -116,6 +140,23 @@ impl<A: App> Drop for Handing<A> {
         }
     }
 }
+
+/// Activates the window with `token` where the system has xdg-activation, and asks for attention where that fails.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+fn activate(context: &Context, frame: &eframe::Frame, token: &str) {
+    match crate::activation::activate(frame, token) {
+        Ok(_) => {}
+        Err(why) => {
+            eprintln!("can't bring the window to the front: {why}");
+            let attention = eframe::egui::UserAttentionType::Informational;
+            context.send_viewport_cmd(eframe::egui::ViewportCommand::RequestUserAttention(attention));
+        }
+    }
+}
+
+/// Elsewhere the focus asked for is the system's own way.
+#[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))))]
+fn activate(_context: &Context, _frame: &eframe::Frame, _token: &str) {}
 
 fn adapter(creation: &CreationContext<'_>) -> String {
     let state = creation.wgpu_render_state.as_ref();

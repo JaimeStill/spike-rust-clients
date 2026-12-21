@@ -42,7 +42,7 @@ use native_sdk::folders::Folders;
 use native_sdk::runtime::Runtime;
 use native_toolkit::{Backend, Input, Page, Ui};
 
-use crate::instance::Instance;
+use crate::instance::{Instance, Launch};
 use crate::lifecycle::{Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem};
 use crate::reactors::{CatalogWatcher, Inbox, Order, orders};
 
@@ -83,6 +83,9 @@ pub struct Entry {
     pub dark: bool,
     /// The host's request that the app stop, which the entrypoint traps.
     pub stop: Stop,
+    /// The token the launcher gave this launch to take the focus with (`XDG_ACTIVATION_TOKEN`), which a launch
+    /// that hands over passes on to the running copy.
+    pub token: Option<String>,
 }
 
 /// The host's way of asking the app to stop, such as a signal at log-out, which the entrypoint traps: it is
@@ -147,9 +150,9 @@ pub fn run(entry: Entry) -> Outcome {
     // closed, the launch waits instead, so that it neither vanishes nor runs beside this one.
     let raise = {
         let (waker, is_open) = (Arc::clone(&waker), Arc::clone(&is_open));
-        move || match waker.get() {
+        move |token| match waker.get() {
             Some(waker) if is_open.load(Ordering::Acquire) => {
-                waker.raise();
+                waker.raise(token);
                 true
             }
             _ => false,
@@ -176,7 +179,11 @@ pub fn run(entry: Entry) -> Outcome {
             part,
         });
     };
-    let instance = Instance::new(entry.folders.state.clone(), raise, PATIENCE, told.clone());
+    let launch = Launch {
+        folder: entry.folders.state.clone(),
+        token: entry.token.clone(),
+    };
+    let instance = Instance::new(launch, raise, PATIENCE, told.clone());
     add("instance", &[], Part::both(instance));
     let network = Network {
         service: entry.service.clone(),

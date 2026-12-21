@@ -26,6 +26,13 @@ winit.workspace = true
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 eframe = { workspace = true, features = ["clipboard", "system_fonts", "wayland", "x11"] }
 
+# xdg-activation, on winit's own Wayland connection: see `activation.rs`. Each is in the tree through winit already.
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+raw-window-handle = "0.6.2"
+wayland-backend = { version = "0.3.17", features = ["client_system"] }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
+
 [dev-dependencies]
 egui.workspace = true
 

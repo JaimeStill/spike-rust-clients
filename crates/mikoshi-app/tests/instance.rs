@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
-use mikoshi_app::instance::Instance;
+use mikoshi_app::instance::{Instance, Launch};
 use mikoshi_app::lifecycle::{Failure, Late, Lifecycle, Shutdown, Start};
 
 /// Far longer than a handover takes.
@@ -29,12 +29,47 @@ fn told() -> Late<Vec<String>> {
 }
 
 fn instance(
-    folder: &PathBuf,
+    folder: &std::path::Path,
     raise: impl Fn() -> bool + Send + Sync + 'static,
     patience: Duration,
 ) -> (Instance, Late<Vec<String>>) {
+    launch(folder, None, move |_| raise(), patience)
+}
+
+fn launch(
+    folder: &std::path::Path,
+    token: Option<&str>,
+    raise: impl Fn(Option<String>) -> bool + Send + Sync + 'static,
+    patience: Duration,
+) -> (Instance, Late<Vec<String>>) {
     let told = told();
-    (Instance::new(folder, raise, patience, told.clone()), told)
+    let launch = Launch {
+        folder: folder.to_path_buf(),
+        token: token.map(str::to_owned),
+    };
+    (Instance::new(launch, raise, patience, told.clone()), told)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_launch_that_hands_over_passes_its_activation_token_to_the_running_copy() {
+    let folder = folder("token");
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = Arc::clone(&heard);
+    let raise = move |token| {
+        kept.lock().unwrap().push(token);
+        true
+    };
+    let (mut running, _) = launch(&folder, None, raise, PATIENT);
+    assert_eq!(running.start(), Ok(()));
+    for token in [Some("kwin-1234_TIME5678"), None, Some("not a token")] {
+        let (mut later, _) = launch(&folder, token, |_| true, PATIENT);
+        assert_eq!(later.start(), Err(Failure::HandedOver));
+    }
+    assert_eq!(running.shutdown(), Ok(()));
+    let heard = heard.lock().unwrap().clone();
+    // One with a space isn't a token, and is passed over rather than sent in part.
+    assert_eq!(heard, [Some("kwin-1234_TIME5678".to_owned()), None, None]);
 }
 
 #[test]
