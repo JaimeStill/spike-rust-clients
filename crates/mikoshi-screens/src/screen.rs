@@ -1217,7 +1217,7 @@ impl<F: Feed> Screen<F> {
             Role::Choice { .. } => (width, choice_height(ui, theme, id, width)),
             Role::Field { .. } | Role::Area { .. } => (width, field_height(theme, 1, true)),
             Role::Inert if *id == Id::Region(Region::Warnings) => {
-                let mut job = Job::new(control.name, self.said());
+                let mut job = Job::new(control.name, self.running());
                 job.width = width;
                 (width, ui.backend.lay(job).height.ceil())
             }
@@ -1230,7 +1230,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// What a dialog says in running text, such as the warnings of a palette.
-    fn said(&self) -> Style {
+    fn running(&self) -> Style {
         Style::new(self.theme.size.s.round(), self.theme.ink)
     }
 
@@ -1260,7 +1260,7 @@ impl<F: Feed> Screen<F> {
             Role::Field { .. } | Role::Area { .. } => self.edit(ui, id, rect),
             Role::Inert | Role::Row { .. } => {
                 let is_said = *id == Id::Region(Region::Warnings);
-                let style = if is_said { self.said() } else { self.heading() };
+                let style = if is_said { self.running() } else { self.heading() };
                 let mut job = Job::new(control.name, style);
                 job.width = rect.width().ceil();
                 let words = ui.backend.lay(job);
