@@ -13,29 +13,30 @@ use mikoshi_state::command::{Command as Asked, Field, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView, Offer};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Listen, Source};
+use mikoshi_state::settings::{Offered, Scheme as Chosen, SetName, Settings};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::view::View;
+use native_components::tokens::{
+    Catalog, DEFAULT, DEFAULT_PALETTE, Families, Scheme, Source as Whose,
+};
 use native_components::{
-    Grip, Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size, check, check_size,
-    choice, choice_height, field, field_height, flow,
+    Grip, Kind, LinkKey, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size,
+    check, check_size, choice, choice_height, field, field_height, flow,
 };
 use native_markdown::{self as markdown, Scroll};
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Press, Role, Shortcut};
 use native_toolkit::{
-    Backend, Color, Control, Input, Job, List, Many as _, Page, Point, Rect, Stop, Style, Ui,
+    Backend, Control, Input, Job, List, Many as _, Page, Point, Rect, Stop, Style, Ui,
 };
 
 /// How wide a window is at least that has room for the contexts beside the conversation.
 const WIDE: f32 = 768.0;
-/// How wide the contexts are, and a dialog at most.
-const PANE: f32 = 320.0;
-const DIALOG: f32 = 560.0;
-const GAP: f32 = 8.0;
+/// How wide the contexts are, and a dialog at most, in em: layout, not tokens.
+const PANE: f32 = 320.0 / 15.0;
+const DIALOG: f32 = 560.0 / 15.0;
 /// What is said of something that the client will have, and this screen hasn't.
 const MISSING: &str = "This screen doesn't have that yet.";
-/// What lies over all that a dialog or the drawer covers.
-const SHADE: Color = Color(0, 0, 0, 110);
 
 /// What there is to use, and the regions it's in.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -99,26 +100,34 @@ impl Default for Options {
             talk: Talk::default(),
             open: Open::default(),
             is_wide: true,
-            theme: Theme::new(false),
+            dark: false,
+            settings: Settings::default(),
             measure: None,
         }
     }
 }
 
 /// What it starts with.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Options {
     pub stock: Stock,
     pub talk: Talk,
     pub open: Open,
     pub is_wide: bool,
-    pub theme: Theme,
+    /// Whether the system's scheme is dark.
+    pub dark: bool,
+    /// What the person chose before.
+    pub settings: Settings,
     pub measure: Option<Measure>,
 }
 
 pub struct Client {
     pub state: State,
+    /// What the last frame was drawn with, made from the settings at its start.
     pub theme: Theme,
+    themes: Themes,
+    /// The system's scheme, which the setting `System` follows.
+    system: Scheme,
     service: Service,
     tree: Tree<Id>,
     pub transcript: Transcript<Id>,
@@ -239,14 +248,29 @@ fn asked(command: Asked) -> Command {
 }
 
 impl Client {
-    pub fn new(options: Options, adapter: &str) -> Self {
+    pub fn new(options: Options, mut themes: Themes, adapter: &str) -> Self {
+        let mut start = Start {
+            location: session::location().unwrap_or(Location::HOME),
+            is_wide: options.is_wide,
+            ..Start::default()
+        };
+        start.left.settings = options.settings;
+        let system = if options.dark {
+            Scheme::Dark
+        } else {
+            Scheme::Light
+        };
+        let mut state = State::new(start);
+        state.offer_sets(offered_sets(themes.catalog()));
+        let (theme, told) = themes.theme(&wanted(state.settings(), system), 1280.0);
+        if let Some(told) = told {
+            state.tell_of_look(told);
+        }
         let mut client = Self {
-            state: State::new(Start {
-                location: session::location().unwrap_or(Location::HOME),
-                is_wide: options.is_wide,
-                ..Start::default()
-            }),
-            theme: options.theme,
+            state,
+            theme,
+            themes,
+            system,
             service: Service::talking(options.stock, options.talk),
             tree: Tree::new("contexts"),
             transcript: blank(),
@@ -276,7 +300,13 @@ impl Client {
         client
     }
 
-    fn ask(&mut self, command: Asked) {
+    /// Runs `command` as a control asks for it, with what the client does around it.
+    pub(crate) fn ask(&mut self, command: Asked) {
+        if command == Asked::ShowSettings {
+            // A set a person added since shows in the list.
+            self.themes.read_again();
+            self.state.offer_sets(offered_sets(self.themes.catalog()));
+        }
         let refused = self.state.run(command).err();
         self.refusal = refused.map(|refusal| refusal.to_string());
         self.settle();
@@ -594,9 +624,10 @@ impl native_toolkit::App for Client {
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
-        let theme = self.theme;
         let window = ui.window();
-        ui.backend.fill(window, 0.0, theme.colors.background);
+        self.restyle(window.width());
+        let theme = self.theme;
+        ui.backend.fill(window, 0.0, theme.bg.base);
         let header = self.header(ui, window);
         let mut view = Rect {
             top: header,
@@ -604,7 +635,7 @@ impl native_toolkit::App for Client {
         };
         let is_docked = self.state.shows_contexts() && !self.state.has_drawer();
         if is_docked {
-            let wide = theme.scaled(PANE).min(window.width() * 0.45).round();
+            let wide = theme.em(PANE).min(window.width() * 0.45).round();
             view.left += wide;
             let pane = Rect {
                 top: header,
@@ -613,20 +644,20 @@ impl native_toolkit::App for Client {
             };
             self.pane(ui, pane);
             let line = Rect::new(pane.right - 1.0, pane.top, pane.right, pane.bottom);
-            ui.backend.fill(line, 0.0, theme.colors.line);
+            ui.backend.fill(line, 0.0, theme.rule);
         }
         self.view(ui, view);
         if self.state.shows_notices() {
             self.notices(ui, window, header);
         }
         if self.state.has_drawer() && self.state.shows_contexts() {
-            let wide = theme.scaled(PANE).min(window.width() - 48.0).round();
+            let wide = theme.em(PANE).min(window.width() - 48.0).round();
             let pane = Rect {
                 right: wide,
                 ..window
             };
-            ui.backend.fill(window, 0.0, SHADE);
-            ui.backend.fill(pane, 0.0, theme.colors.background);
+            ui.backend.fill(window, 0.0, theme.bg.scrim);
+            ui.backend.fill(pane, 0.0, theme.bg.base);
             self.pane(ui, pane);
         }
         if self.state.dialog().is_some() {
@@ -641,9 +672,12 @@ impl Client {
     /// Shows the header, and returns its bottom.
     fn header(&mut self, ui: &mut Ui<'_, Id>, window: Rect) -> f32 {
         let theme = self.theme;
-        let inside = window.inset(12.0, 8.0);
-        let gap = theme.scaled(GAP);
-        let title = Style::new(theme.scaled(18.0).round(), theme.colors.text);
+        let inside = window.inset(theme.space.xs, theme.space.xs2);
+        let gap = theme.space.xs2;
+        let title = Style {
+            strong: true,
+            ..Style::new(theme.size.l.round(), theme.ink)
+        };
         let title = ui.words("Mikoshi", title);
         let of = |control| Id::Header(control);
         let mut all = vec![of(InHeader::Contexts)];
@@ -661,9 +695,9 @@ impl Client {
         let buttons = sizes[2..].iter().map(|it| it.0 + gap).sum::<f32>();
         let left = contexts.0 + title.width + 3.0 * gap;
         let room = inside.width() - left - buttons;
-        let is_one_row = room > theme.scaled(160.0);
+        let is_one_row = room > theme.em(160.0 / 15.0);
         let place = if is_one_row {
-            sizes.insert(2, (room.min(theme.scaled(420.0)), search));
+            sizes.insert(2, (room.min(theme.em(28.0)), search));
             2
         } else {
             sizes.push((inside.width(), search));
@@ -684,16 +718,16 @@ impl Client {
             self.put(ui, id, place);
         }
         self.put(ui, &of(InHeader::Search), field);
-        let line = bottom + 8.0;
-        let line = Rect::new(window.left, line - 1.0, window.right, line);
-        ui.backend.fill(line, 0.0, theme.colors.line);
+        let line = bottom + theme.space.xs2;
+        let line = Rect::new(window.left, line - theme.width.thin, window.right, line);
+        ui.backend.fill(line, 0.0, theme.rule);
         line.bottom
     }
 
     fn pane(&mut self, ui: &mut Ui<'_, Id>, pane: Rect) {
         let theme = self.theme;
         ui.place(&Id::Region(Region::Pane), pane);
-        let inside = pane.inset(12.0, 10.0);
+        let inside = pane.inset(theme.space.xs, theme.space.xs2);
         let ids = self.ids(|id| matches!(id, Id::Pane(_)));
         let bottom = self.put_all(ui, &ids, inside);
         let rows = Rect {
@@ -715,7 +749,7 @@ impl Client {
         let standing = ui.control(&Id::Region(Region::Standing));
         let standing = standing.map(|it| it.name).unwrap_or_default();
         if !has_conversation {
-            let words = ui.words(&standing, theme.words(theme.colors.muted));
+            let words = ui.words(&standing, theme.words(theme.muted));
             let middle = Rect { top, ..inside }.center();
             let at = middle.moved(-words.width / 2.0, -words.height / 2.0);
             ui.backend.text(at, &words, None);
@@ -729,9 +763,10 @@ impl Client {
             .partition(|id| *id == message);
         let sizes: Vec<_> = buttons.iter().map(|id| self.size(ui, id, 0.0)).collect();
         let wide = sizes.iter().map(|it| it.0).fold(0.0, f32::max);
-        let mut height = sizes.iter().map(|it| it.1 + GAP).sum::<f32>();
+        let gap = theme.space.xs2;
+        let mut height = sizes.iter().map(|it| it.1 + gap).sum::<f32>();
         if !fields.is_empty() {
-            let beside = height - GAP + theme.notes().line + 4.0;
+            let beside = height - gap + theme.notes().line + theme.space.xs3;
             height = field_height(&theme, 2, true).max(beside);
         }
         let composer = Rect {
@@ -754,7 +789,7 @@ impl Client {
                 bottom,
             );
             self.put(ui, id, place);
-            bottom = place.top - GAP;
+            bottom = place.top - gap;
         }
         let mut talk = Rect {
             top,
@@ -768,18 +803,32 @@ impl Client {
             ui.backend.text(at, &words, None);
         }
         self.transcript.show(ui, &theme, talk);
-        ui.backend.edge(talk, 6.0, 1.0, theme.colors.line);
+        ui.backend
+            .edge(talk, theme.radius.m, theme.width.thin, theme.rule);
     }
 
     fn notices(&mut self, ui: &mut Ui<'_, Id>, window: Rect, top: f32) {
         let theme = self.theme;
-        let wide = theme.scaled(PANE).min(window.width() - 24.0);
-        let corner = Point::new(window.right - wide - 12.0, top + 4.0);
-        let sheet = Rect::sized(corner, wide, theme.scaled(60.0));
+        let wide = theme.em(PANE).min(window.width() - 24.0);
+        let edge = theme.space.s;
+        let told: Vec<String> = self
+            .state
+            .notices()
+            .iter()
+            .map(|(_, it)| it.text.clone())
+            .collect();
+        let (text, color) = if told.is_empty() {
+            ("No notices".to_owned(), theme.muted)
+        } else {
+            (told.join("\n\n"), theme.ink)
+        };
+        let mut job = Job::new(&text, theme.words(color));
+        job.width = wide - 2.0 * edge;
+        let words = ui.backend.lay(job);
+        let corner = Point::new(window.right - wide - theme.space.xs, top + theme.space.xs3);
+        let sheet = Rect::sized(corner, wide, words.height + 2.0 * edge);
         self.sheet(ui, Region::Notices, sheet);
-        let words = ui.words("No notices", theme.words(theme.colors.muted));
-        ui.backend
-            .text(sheet.inset(16.0, 18.0).corner(), &words, None);
+        ui.backend.text(corner.moved(edge, edge), &words, None);
     }
 
     /// Says at the bottom, over everything, why the last thing couldn't be done.
@@ -788,8 +837,8 @@ impl Client {
             return;
         };
         let theme = self.theme;
-        let (edge, most) = (theme.scaled(12.0), window.width() - 24.0);
-        let mut job = Job::new(why.name, theme.words(theme.colors.danger));
+        let (edge, most) = (theme.space.xs, window.width() - 24.0);
+        let mut job = Job::new(why.name, theme.words(theme.danger.ink));
         job.width = most - 2.0 * edge;
         let words = ui.backend.lay(job);
         let (wide, high) = (words.width + 2.0 * edge, words.height + 2.0 * edge);
@@ -802,14 +851,16 @@ impl Client {
     /// The ground of something that lies over the rest. A press on it is a press on nothing.
     fn sheet(&self, ui: &mut Ui<'_, Id>, region: Region, rect: Rect) {
         ui.place(&Id::Region(region), rect);
-        ui.backend.fill(rect, 8.0, self.theme.colors.background);
-        ui.backend.edge(rect, 8.0, 1.0, self.theme.colors.border);
+        let theme = &self.theme;
+        ui.backend.fill(rect, theme.radius.m, theme.bg.raised);
+        ui.backend
+            .edge(rect, theme.radius.m, theme.width.thin, theme.outline);
     }
 
     fn dialog(&mut self, ui: &mut Ui<'_, Id>, window: Rect) {
-        let (theme, colors) = (self.theme, self.theme.colors);
-        let (gap, edge) = (theme.scaled(12.0), theme.scaled(16.0));
-        let width = theme.scaled(DIALOG).min(window.width() - 24.0);
+        let theme = self.theme;
+        let (gap, edge) = (theme.space.xs, theme.space.s);
+        let width = theme.em(DIALOG).min(window.width() - 24.0);
         let inner = width - 2.0 * edge;
         let of = |control| Id::Dialog(control);
         let is_around = |id: &Id| {
@@ -827,8 +878,8 @@ impl Client {
             job.width = inner;
             Some(ui.backend.lay(job))
         };
-        let subject = said(ui, Region::Subject, colors.text);
-        let trouble = said(ui, Region::Trouble, colors.danger);
+        let subject = said(ui, Region::Subject, theme.ink);
+        let trouble = said(ui, Region::Trouble, theme.danger.ink);
         let start = subject.as_ref().map_or(0.0, |it| it.height + gap);
         let body = Rect::new(0.0, start, inner, start);
         let sizes: Vec<_> = ids.iter().map(|id| self.size(ui, id, inner)).collect();
@@ -859,7 +910,7 @@ impl Client {
         let corner = window.center().moved(-width / 2.0, -(around + shown) / 2.0);
         let corner = Point::new(corner.x.round(), corner.y.round());
         let sheet = Rect::sized(corner, width, around + shown);
-        ui.backend.fill(window, 0.0, SHADE);
+        ui.backend.fill(window, 0.0, theme.bg.scrim);
         self.sheet(ui, Region::Dialog, sheet);
         let inside = sheet.inset(edge, edge);
 
@@ -908,7 +959,7 @@ impl Client {
             .iter()
             .map(|id| self.size(ui, id, rect.width()))
             .collect();
-        let gap = self.theme.scaled(GAP);
+        let gap = self.theme.space.xs2;
         let (places, bottom) = flow(rect, (gap, gap), sizes);
         for (id, place) in ids.iter().zip(places) {
             self.put(ui, id, place);
@@ -937,7 +988,7 @@ impl Client {
     fn heading(&self) -> Style {
         Style {
             strong: true,
-            ..Style::new(self.theme.scaled(17.0).round(), self.theme.colors.text)
+            ..Style::new(self.theme.size.l.round(), self.theme.ink)
         }
     }
 
@@ -1016,4 +1067,110 @@ impl Body {
         self.list.settle(ui.budget(), view, &look, &mut lay);
         self.list.top(0)
     }
+}
+
+/// What the settings want the screen to look like, with the system's scheme where they follow it.
+fn wanted(settings: &Settings, system: Scheme) -> Wanted {
+    Wanted {
+        palette: settings.palette.as_str().to_owned(),
+        space: settings.space.as_str().to_owned(),
+        letters: settings.letters.as_str().to_owned(),
+        scheme: match settings.scheme {
+            Chosen::System => system,
+            Chosen::Light => Scheme::Light,
+            Chosen::Dark => Scheme::Dark,
+        },
+        text: settings.text_size.pixels(),
+    }
+}
+
+/// The sets each setting offers, as the catalog lists them: each by its name, and where it isn't
+/// shipped, whose it is and what is wrong with it. A set that can't be read is offered as a
+/// palette, so that choosing it says why.
+fn offered_sets(catalog: &Catalog) -> Offered {
+    let mut offered = Offered {
+        palettes: Vec::new(),
+        spaces: Vec::new(),
+        letters: Vec::new(),
+    };
+    for set in catalog.list() {
+        let mut said = Vec::new();
+        match set.source {
+            Whose::Shipped => {}
+            Whose::System => said.push("the system's".to_owned()),
+            Whose::Person => said.push("yours".to_owned()),
+        }
+        let is_refused = set.families == Families::NONE && !set.notices.is_empty();
+        if is_refused {
+            said.push("unreadable".to_owned());
+        } else if !set.notices.is_empty() || set.findings > 0 {
+            let count = set.notices.len() + set.findings;
+            said.push(format!("{count} warnings"));
+        }
+        let label = if set.name == DEFAULT {
+            "Default".to_owned()
+        } else if said.is_empty() {
+            set.name.clone()
+        } else {
+            format!("{} ({})", set.name, said.join(", "))
+        };
+        let entry = (SetName::new(set.name.clone()), label);
+        if set.families.palette || is_refused {
+            // The default's palette is one of the shipped, which a person knows by its name.
+            let palette = if set.name == DEFAULT {
+                format!("Default ({})", title(DEFAULT_PALETTE))
+            } else {
+                entry.1.clone()
+            };
+            offered.palettes.push((entry.0.clone(), palette));
+        }
+        if set.families.space {
+            offered.spaces.push(entry.clone());
+        }
+        if set.families.letters {
+            offered.letters.push(entry);
+        }
+    }
+    offered
+}
+
+/// A set's name as a title: its first letter capital.
+fn title(name: &str) -> String {
+    let mut letters = name.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
+}
+
+/// Where a person's sets and the system's are read from, from the lowest precedence up.
+/// `DEMO_THEMES` names the person's folder in place of the data folder, for captures and tests.
+pub fn folders() -> Vec<(Whose, std::path::PathBuf)> {
+    let mut folders: Vec<_> = native_sdk::folders::system_data("mikoshi")
+        .into_iter()
+        .map(|it| (Whose::System, it.join("themes")))
+        .collect();
+    let person = std::env::var_os("DEMO_THEMES")
+        .map(std::path::PathBuf::from)
+        .or_else(|| native_sdk::folders::Folders::of("mikoshi").map(|it| it.data.join("themes")));
+    folders.extend(person.map(|it| (Whose::Person, it)));
+    folders
+}
+
+impl Client {
+    /// Makes the theme this frame is drawn with from the settings, and says what is wrong with
+    /// the sets it comes from.
+    fn restyle(&mut self, width: f32) {
+        let wanted = wanted(self.state.settings(), self.system);
+        let (theme, told) = self.themes.theme(&wanted, width);
+        self.theme = theme;
+        if let Some(told) = told {
+            self.state.tell_of_look(told);
+        }
+    }
+}
+
+/// The shipped sets alone, for tests.
+#[cfg(test)]
+pub fn shipped() -> Themes {
+    Themes::read(Vec::new()).unwrap_or_else(|notice| panic!("the shipped default: {notice}"))
 }

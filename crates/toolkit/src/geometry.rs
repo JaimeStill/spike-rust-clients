@@ -115,11 +115,24 @@ impl Rect {
 /// A color: red, green, blue, and how much it covers, from 0 to 255. The first three are as they would be if it
 /// covered everything.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Color(pub u8, pub u8, pub u8, pub u8);
+///
+/// Its parts are read through [`Color::parts`] and it is made only by [`Color::new`] or
+/// [`Color::rgba`], so that a search for those finds every color a crate names.
+pub struct Color(pub(crate) u8, pub(crate) u8, pub(crate) u8, pub(crate) u8);
 
 impl Color {
     /// One that covers all that is behind it.
     pub const fn new(red: u8, green: u8, blue: u8) -> Self {
         Self(red, green, blue, 255)
+    }
+
+    /// One that covers `alpha` of 255 of what is behind it.
+    pub const fn rgba(red: u8, green: u8, blue: u8, alpha: u8) -> Self {
+        Self(red, green, blue, alpha)
+    }
+
+    /// Red, green, blue, and how much it covers.
+    pub const fn parts(self) -> [u8; 4] {
+        [self.0, self.1, self.2, self.3]
     }
 }

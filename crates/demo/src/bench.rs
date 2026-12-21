@@ -4,7 +4,7 @@
 
 use crate::app::App;
 use crate::client::Client;
-use native_components::Theme;
+use native_components::tokens::Scheme;
 use native_markdown::{self as markdown, Scroll};
 use native_toolkit::router::Key;
 use native_toolkit::{Backend, Input};
@@ -355,14 +355,14 @@ impl Bench {
                 self.change = Some((Change::Width, frame, None));
             }
             1 => {
-                app.theme.text = if odd { 15.0 } else { 18.0 };
+                app.look.text = if odd { 15.0 } else { 18.0 };
                 self.change = Some((Change::Size, frame, Some(frame)));
             }
             _ => {
-                let text = app.theme.text;
-                app.theme = Theme {
-                    text,
-                    ..Theme::new(!app.theme.dark)
+                app.look.scheme = if app.theme.dark {
+                    Scheme::Light
+                } else {
+                    Scheme::Dark
                 };
                 self.change = Some((Change::Theme, frame, Some(frame)));
             }

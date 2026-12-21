@@ -8,7 +8,7 @@ use crate::dialog::Dialog;
 use crate::kit::load::Load;
 use crate::kit::router::Role;
 use crate::location::Location;
-use crate::settings::{CodeLines, Letters, Palette, Scheme, Setting, Space};
+use crate::settings::{CodeLines, Scheme, SetName, Setting, TextSize};
 use crate::state::{State, beginning};
 use crate::uploads::{Stage, UploadId};
 use crate::view::ItemView;
@@ -31,7 +31,8 @@ impl State {
                 InDialog::Palette,
                 InDialog::Scheme,
                 InDialog::Space,
-                InDialog::Letters,
+                // Type is kept, and offered once fonts are read: nothing draws by it yet.
+                InDialog::TextSize,
                 InDialog::CodeLines,
                 InDialog::Shortcuts,
             ],
@@ -65,20 +66,24 @@ impl State {
         let chosen = self.settings();
         Some(match control {
             InDialog::Palette => {
-                let options = Palette::ALL.iter().map(|&it| (it.label(), it));
-                self.choice("Palette", options, chosen.palette, Setting::Palette)
+                let offered = &self.offered().palettes;
+                self.sets("Palette", offered, &chosen.palette, Setting::Palette)
             }
             InDialog::Scheme => {
                 let options = Scheme::ALL.iter().map(|&it| (it.label(), it));
                 self.choice("Scheme", options, chosen.scheme, Setting::Scheme)
             }
             InDialog::Space => {
-                let options = Space::ALL.iter().map(|&it| (it.label(), it));
-                self.choice("Space", options, chosen.space, Setting::Space)
+                let offered = &self.offered().spaces;
+                self.sets("Space", offered, &chosen.space, Setting::Space)
             }
             InDialog::Letters => {
-                let options = Letters::ALL.iter().map(|&it| (it.label(), it));
-                self.choice("Type", options, chosen.letters, Setting::Letters)
+                let offered = &self.offered().letters;
+                self.sets("Type", offered, &chosen.letters, Setting::Letters)
+            }
+            InDialog::TextSize => {
+                let options = TextSize::ALL.iter().map(|&it| (it.label(), it));
+                self.choice("Text size", options, chosen.text_size, Setting::TextSize)
             }
             InDialog::CodeLines => {
                 let options = CodeLines::ALL.iter().map(|&it| (it.label(), it));
@@ -97,6 +102,36 @@ impl State {
             }
             _ => return None,
         })
+    }
+
+    /// A choice of sets by name. One chosen that isn't offered, since its file is gone or was
+    /// never there, shows last, as missing, so that the person sees what stands in for it.
+    fn sets(
+        &self,
+        label: &str,
+        offered: &[(SetName, String)],
+        chosen: &SetName,
+        choose: impl Fn(SetName) -> Setting,
+    ) -> Control {
+        let mut options: Vec<(String, SetName)> = offered
+            .iter()
+            .map(|(name, label)| (label.clone(), name.clone()))
+            .collect();
+        if !offered.iter().any(|(name, _)| name == chosen) {
+            let label = format!("{} (missing)", chosen.as_str());
+            options.push((label, chosen.clone()));
+        }
+        let option = |(label, name): &(String, SetName)| {
+            let command = Command::Set(choose(name.clone()));
+            (label.clone(), self.offer(command))
+        };
+        Control {
+            label: label.to_owned(),
+            role: Role::Choice {
+                chosen: options.iter().position(|(_, name)| name == chosen),
+                options: options.iter().map(option).collect(),
+            },
+        }
     }
 
     fn choice<T: Copy + PartialEq>(

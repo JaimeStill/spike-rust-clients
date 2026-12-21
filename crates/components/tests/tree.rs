@@ -3,9 +3,9 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 mod reading;
+use reading::usual;
 
 use egui::{Context, FullOutput, Plugin};
-use native_components::Theme;
 use native_egui::testing::Contract;
 use native_markdown::Speaker;
 use native_toolkit::accesskit::{Affine, NodeId, Rect as Bounds, Role};
@@ -168,9 +168,12 @@ fn a_tree_told_in_parts_is_the_one_told_whole() {
             reading.window.ctx.request_discard("a test");
         }
         match count {
-            20 => change(&mut reading).theme.text = 18.0,
+            20 => {
+                let theme = shown(&reading).theme;
+                change(&mut reading).theme = theme.with_text(18.0);
+            }
             30 => reading.resize((400.0, 500.0)),
-            40 => change(&mut reading).theme = Theme::new(true),
+            40 => change(&mut reading).theme = usual(true),
             50 => drop(reading.window.set_pixels_per_point(1.5)),
             _ => {}
         }
@@ -179,7 +182,7 @@ fn a_tree_told_in_parts_is_the_one_told_whole() {
     change(&mut reading).transcript.push(message, "\n");
     frames(&mut reading, 150);
     let mut fresh = open::<Contract<_>>((400.0, 500.0), written(4, true));
-    change(&mut fresh).theme = Theme::new(true);
+    change(&mut fresh).theme = usual(true);
     fresh.window.set_pixels_per_point(1.5);
     frames(&mut fresh, 150);
     let parts = reading.told(read);
@@ -345,10 +348,7 @@ fn a_change_of_look_does_not_tell_everything_anew() {
     ctx.add_plugin(Counting::default());
     for text in [15.0, 18.0] {
         let dark = !shown(&reading).theme.dark;
-        change(&mut reading).theme = Theme {
-            text,
-            ..Theme::new(dark)
-        };
+        change(&mut reading).theme = usual(dark).with_text(text);
         for frame in 0..3 {
             if frame == 1 {
                 // As panels do that come out at another size than they had.

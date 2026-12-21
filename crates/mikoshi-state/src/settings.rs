@@ -1,4 +1,9 @@
 //! What a person chose about how the client looks and answers, which outlives it.
+//!
+//! The palette, the space, and the type each name a set of tokens: an open set, which a person
+//! extends by adding files, so a setting holds a name and not a member of an enum. A name whose
+//! set is missing is kept for when it returns. Which sets there are, and which stood in, is the
+//! client's to say ([`Offered`]).
 
 use std::path::Path;
 
@@ -24,18 +29,34 @@ macro_rules! options {
     };
 }
 
-options! {
-    /// The colors.
-    Palette {
-        /// Zen.
-        #[default]
-        Zen = "zen", "Zen";
-        /// GitHub.
-        Github = "github", "GitHub";
-        /// Catppuccin.
-        Catppuccin = "catppuccin", "Catppuccin";
-        /// Everforest.
-        Everforest = "everforest", "Everforest";
+/// A set of tokens, by its name in the catalog: the file's name without `.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SetName(String);
+
+impl SetName {
+    /// The set called `name`.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self(name.into())
+    }
+
+    /// The name.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// The set that every chain ends at.
+    pub fn default_set() -> Self {
+        Self::new("default")
+    }
+
+    /// The name kept, or `usual` where none is.
+    fn read(values: &Values, key: &str, usual: &str) -> Self {
+        let kept: Option<String> = values.get(key);
+        match kept.as_deref() {
+            None | Some("") => Self::new(usual),
+            Some(name) => Self::new(name),
+        }
     }
 }
 
@@ -53,25 +74,46 @@ options! {
 }
 
 options! {
-    /// How much room there is between things.
-    Space {
-        /// Usual.
+    /// How large running text is.
+    TextSize {
+        /// 13 pixels.
+        Small = "small", "Small";
+        /// 15 pixels.
         #[default]
         Regular = "regular", "Regular";
-        /// Less.
-        Compact = "compact", "Compact";
+        /// 18 pixels.
+        Large = "large", "Large";
+        /// 21 pixels.
+        Larger = "larger", "Larger";
+        /// 24 pixels: the largest that everything still has room for on the narrowest phone.
+        Largest = "largest", "Largest";
     }
 }
 
-options! {
-    /// The kind of letters.
-    Letters {
-        /// All of one width.
-        #[default]
-        Mono = "mono", "Mono";
-        /// Without serifs.
-        Sans = "sans", "Sans";
+impl TextSize {
+    /// Its size in pixels.
+    pub fn pixels(self) -> f32 {
+        match self {
+            Self::Small => 13.0,
+            Self::Regular => 15.0,
+            Self::Large => 18.0,
+            Self::Larger => 21.0,
+            Self::Largest => 24.0,
+        }
     }
+}
+
+/// The sets a person can choose from for each family, each by name and as a person reads it,
+/// which the client reads from its catalog, the one owner of which sets there are. None are
+/// offered until it does. A setting that names a set not among them shows as missing, and is kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Offered {
+    /// Those that state colors.
+    pub palettes: Vec<(SetName, String)>,
+    /// Those that state spaces.
+    pub spaces: Vec<(SetName, String)>,
+    /// Those that state type.
+    pub letters: Vec<(SetName, String)>,
 }
 
 options! {
@@ -86,41 +128,50 @@ options! {
 }
 
 /// Everything there is to choose.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
-    /// The colors.
-    pub palette: Palette,
+    /// The set whose colors are used.
+    pub palette: SetName,
     /// Whether it is light or dark.
     pub scheme: Scheme,
-    /// How much room there is.
-    pub space: Space,
-    /// The kind of letters.
-    pub letters: Letters,
+    /// The set whose spaces are used.
+    pub space: SetName,
+    /// The set whose type is used.
+    pub letters: SetName,
+    /// How large running text is.
+    pub text_size: TextSize,
     /// What becomes of long lines of code.
     pub code_lines: CodeLines,
     /// Whether a character alone is a shortcut. Those with Control, Alt, or Meta stay on.
     pub has_shortcuts: bool,
     /// Whether the side pane shows where there is room for it.
     pub shows_contexts: bool,
+    /// The format they were kept in: 0 for those of a version before sets had names, which
+    /// [`Settings::migrated`] moves on once, to [`Settings::FORMAT`].
+    pub format: u32,
 }
 
 /// One choice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Setting {
     /// For [`Settings::palette`].
-    Palette(Palette),
+    Palette(SetName),
     /// For [`Settings::scheme`].
     Scheme(Scheme),
     /// For [`Settings::space`].
-    Space(Space),
+    Space(SetName),
     /// For [`Settings::letters`].
-    Letters(Letters),
+    Letters(SetName),
+    /// For [`Settings::text_size`].
+    TextSize(TextSize),
     /// For [`Settings::code_lines`].
     CodeLines(CodeLines),
     /// For [`Settings::has_shortcuts`].
     Shortcuts(bool),
     /// For [`Settings::shows_contexts`].
     Contexts(bool),
+    /// For [`Settings::format`]: kept once they are migrated.
+    Format(u32),
 }
 
 impl Default for Settings {
@@ -133,13 +184,17 @@ impl Settings {
     /// Those in `values`. One that is missing or can't be read is as it is for a person who never chose.
     pub fn read(values: &Values) -> Self {
         Self {
-            palette: values.get("palette").unwrap_or_default(),
+            palette: SetName::read(values, "palette", "zen"),
             scheme: values.get("scheme").unwrap_or_default(),
-            space: values.get("space").unwrap_or_default(),
-            letters: values.get("letters").unwrap_or_default(),
+            space: SetName::read(values, "space", "default"),
+            letters: SetName::read(values, "letters", "default"),
+            text_size: values.get("text_size").unwrap_or_default(),
             code_lines: values.get("code_lines").unwrap_or_default(),
             has_shortcuts: values.get("shortcuts").unwrap_or(true),
             shows_contexts: values.get("contexts").unwrap_or(true),
+            format: values
+                .get("format")
+                .unwrap_or_else(|| earlier_format(values)),
         }
     }
 
@@ -150,11 +205,37 @@ impl Settings {
             Setting::Scheme(it) => self.scheme = it,
             Setting::Space(it) => self.space = it,
             Setting::Letters(it) => self.letters = it,
+            Setting::TextSize(it) => self.text_size = it,
             Setting::CodeLines(it) => self.code_lines = it,
             Setting::Shortcuts(it) => self.has_shortcuts = it,
             Setting::Contexts(it) => self.shows_contexts = it,
+            Setting::Format(it) => self.format = it,
         }
         self
+    }
+}
+
+impl Settings {
+    /// The format these are kept in now.
+    pub const FORMAT: u32 = 1;
+
+    /// What settings kept in an earlier format become, once, with the format they are then kept
+    /// in: a space `regular` and a type `mono`, words of the version before sets had names, are
+    /// the set `default`. Each word under its own key alone, so a palette named `mono` stays
+    /// chosen. Settings already in this format are kept as chosen, missing sets or not.
+    pub fn migrated(&self) -> Vec<Setting> {
+        if self.format >= Self::FORMAT {
+            return Vec::new();
+        }
+        let mut migrated = Vec::new();
+        if self.space == SetName::new("regular") {
+            migrated.push(Setting::Space(SetName::default_set()));
+        }
+        if self.letters == SetName::new("mono") {
+            migrated.push(Setting::Letters(SetName::default_set()));
+        }
+        migrated.push(Setting::Format(Self::FORMAT));
+        migrated
     }
 }
 
@@ -170,17 +251,34 @@ impl Setting {
             Self::Scheme(it) => values.with("scheme", it),
             Self::Space(it) => values.with("space", it),
             Self::Letters(it) => values.with("letters", it),
+            Self::TextSize(it) => values.with("text_size", it),
             Self::CodeLines(it) => values.with("code_lines", it),
             Self::Shortcuts(it) => values.with("shortcuts", it),
             Self::Contexts(it) => values.with("contexts", it),
+            Self::Format(it) => values.with("format", it),
         }
     }
 
-    /// These choices as they are kept, and nothing of the others, which another window may have made since.
+    /// These choices as they are kept, and nothing of the others, which another window may have
+    /// made since; with the format they are kept in, whatever saves them, so that a later version
+    /// doesn't migrate them again.
     pub(crate) fn values(choices: &[Self]) -> Values {
         let choices = choices.iter();
-        choices.fold(Values::default(), |values, choice| choice.put(values))
+        let values = choices.fold(Values::default(), |values, choice| {
+            choice.clone().put(values)
+        });
+        Self::Format(Settings::FORMAT).put(values)
     }
+}
+
+/// The format of settings kept without one: 0, the earlier, when they hold a space or type an
+/// earlier version may have named by a word now migrated; otherwise this one, since there is
+/// nothing to migrate, as for a person's first start.
+fn earlier_format(values: &Values) -> u32 {
+    let earlier = ["space", "letters"]
+        .iter()
+        .any(|key| values.get::<String>(key).is_some());
+    if earlier { 0 } else { Settings::FORMAT }
 }
 
 /// The file they are in, in the folder for settings.

@@ -12,6 +12,8 @@ pub struct Folders {
     pub state: PathBuf,
     /// What can be fetched again. The system may empty it.
     pub cache: PathBuf,
+    /// What the person adds to the program, such as their own palettes, which a backup keeps.
+    pub data: PathBuf,
 }
 
 /// A system, by where it keeps such files.
@@ -76,6 +78,7 @@ impl Folders {
                 let support = library.join("Application Support").join(name);
                 Self {
                     state: support.join("State"),
+                    data: support.clone(),
                     settings: support,
                     cache: library.join("Caches").join(name),
                 }
@@ -84,6 +87,7 @@ impl Folders {
                 let local = path("LOCALAPPDATA")?.join(name);
                 Self {
                     settings: path("APPDATA")?.join(name),
+                    data: path("APPDATA")?.join(name),
                     state: local.join("State"),
                     cache: local.join("Cache"),
                 }
@@ -95,8 +99,28 @@ impl Folders {
                     settings: under("XDG_CONFIG_HOME", ".config")?.join(name),
                     state: under("XDG_STATE_HOME", ".local/state")?.join(name),
                     cache: under("XDG_CACHE_HOME", ".cache")?.join(name),
+                    data: under("XDG_DATA_HOME", ".local/share")?.join(name),
                 }
             }
         })
     }
+}
+
+/// The folders the system keeps every person's data in, for the program called `name`, lowest
+/// precedence first: on Linux and its kin, each of `$XDG_DATA_DIRS` (by default
+/// `/usr/local/share` and `/usr/share`), read from the last to the first, since the first
+/// comes first. Other systems have none that a program shares.
+pub fn system_data(name: &str) -> Vec<PathBuf> {
+    if System::here() != Some(System::Xdg) {
+        return Vec::new();
+    }
+    let dirs = std::env::var_os("XDG_DATA_DIRS")
+        .filter(|it| !it.is_empty())
+        .unwrap_or_else(|| OsString::from("/usr/local/share:/usr/share"));
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(&dirs)
+        .filter(|it| System::Xdg.is_absolute(it.as_os_str()))
+        .map(|it| it.join(name))
+        .collect();
+    dirs.reverse();
+    dirs
 }

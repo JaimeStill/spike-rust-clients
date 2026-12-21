@@ -132,11 +132,18 @@ fn each_system_has_its_own_places() {
     assert_eq!(usual.settings, Path::new("/home/a/.config/mikoshi"));
     assert_eq!(usual.state, Path::new("/home/a/.local/state/mikoshi"));
     assert_eq!(usual.cache, Path::new("/home/a/.cache/mikoshi"));
+    assert_eq!(usual.data, Path::new("/home/a/.local/share/mikoshi"));
     let chosen = on(
         System::Xdg,
-        &[home, ("XDG_CONFIG_HOME", "/c"), ("XDG_CACHE_HOME", "no")],
+        &[
+            home,
+            ("XDG_CONFIG_HOME", "/c"),
+            ("XDG_CACHE_HOME", "no"),
+            ("XDG_DATA_HOME", "/d"),
+        ],
     );
     let chosen = chosen.unwrap();
+    assert_eq!(chosen.data, Path::new("/d/mikoshi"));
     assert_eq!(chosen.settings, Path::new("/c/mikoshi"));
     assert_eq!(chosen.cache, usual.cache, "a relative path is passed over");
     let mac = on(System::Mac, &[home]).unwrap();
@@ -152,6 +159,8 @@ fn each_system_has_its_own_places() {
     let windows = on(System::Windows, &windows).unwrap();
     assert!(windows.settings.to_string_lossy().contains("Roaming"));
     assert!(windows.cache.to_string_lossy().contains("Local"));
+    assert!(windows.data.to_string_lossy().contains("Roaming"));
+    assert_eq!(mac.data, mac.settings);
     for system in [System::Xdg, System::Mac, System::Windows] {
         assert_eq!(on(system, &[]), None);
         assert_eq!(on(system, &[("HOME", "a"), ("APPDATA", "b")]), None);

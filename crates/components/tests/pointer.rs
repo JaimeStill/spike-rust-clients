@@ -3,8 +3,9 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 mod reading;
+use reading::usual;
 
-use native_components::{Kind, LinkKey, Theme, button};
+use native_components::{Kind, LinkKey, button};
 use native_markdown::{Command, Speaker};
 use native_toolkit::contract::{Driver, Watched};
 use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
@@ -105,7 +106,7 @@ impl App for Covered {
 
     fn show(&mut self, ui: &mut Ui<'_, reading::Id>) {
         self.window.show(ui);
-        let theme = Theme::new(false);
+        let theme = usual(false);
         let corner = |width: f32, height: f32| self.at.moved(-width / 2.0, -height / 2.0);
         button(ui, &theme, Kind::Primary, &OVER, corner);
     }
@@ -115,7 +116,7 @@ fn what_covers_a_conversation_takes_the_press_the_drag_and_the_wheel<D: Driver<C
     let open = |at| {
         let window = Window {
             transcript: written(),
-            theme: Theme::new(false),
+            theme: usual(false),
             opened: Vec::new(),
             asked: Vec::new(),
         };

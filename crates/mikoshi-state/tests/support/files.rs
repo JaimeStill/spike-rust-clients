@@ -155,6 +155,7 @@ impl Place {
         Folders {
             settings: self.folder.join("settings"),
             state: self.folder.join("state"),
+            data: self.folder.join("data"),
             cache: self.folder.join("cache"),
         }
     }

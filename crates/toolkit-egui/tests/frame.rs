@@ -49,7 +49,7 @@ fn shown(background: Color, over: Color, wake: Option<Duration>) -> Window<Sheet
 }
 
 const DARK: Color = Color::new(20, 20, 24);
-const HALF: Color = Color(255, 255, 255, 128);
+const HALF: Color = Color::rgba(255, 255, 255, 128);
 
 #[test]
 fn letters_are_blended_for_the_background_whatever_lies_over_it() {
@@ -57,7 +57,7 @@ fn letters_are_blended_for_the_background_whatever_lies_over_it() {
         (DARK, Theme::Dark),
         (Color::new(250, 250, 250), Theme::Light),
     ] {
-        let window = shown(background, Color(128, 128, 128, 100), None);
+        let window = shown(background, Color::rgba(128, 128, 128, 100), None);
         assert_eq!(window.ctx.theme(), theme);
     }
 }

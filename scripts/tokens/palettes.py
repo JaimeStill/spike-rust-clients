@@ -4,6 +4,10 @@ measure them.
 Usage:
   python3 -I scripts/tokens/palettes.py PROFILES_DIR [SHEET.png]   author, resolve, check, draw
   python3 -I scripts/tokens/palettes.py --selftest                 known vectors, and a planted fault
+  python3 -I scripts/tokens/palettes.py --emit PROFILES_DIR SETS_DIR GOLDEN
+      write each palette's [light] and [dark] into SETS_DIR/<name>.toml (Zen's into default.toml),
+      and GOLDEN, the table of the bands and of every resolved value and finding, which
+      native-tokens' golden test compares exactly
 
 PROFILES_DIR is web-foundation 0.6.0's src/profiles/color/. Needs Pillow for the sheet only.
 
@@ -368,9 +372,17 @@ def author(source, dark, refs):
 
 # Running it ------------------------------------------------------------------------------------
 
+PATTERN = r"--([a-z0-9-]+):\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\);\s*/\*\s*(.*?)\s*\*/"
+
+
 def load(path):
-    pairs = re.findall(r"--([a-z0-9-]+):\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)", path.read_text())
-    return {s: {k: hex_rgb(v[i]) for k, *v in pairs} for i, s in enumerate(("light", "dark"))}
+    pairs = re.findall(PATTERN, path.read_text())
+    return {s: {k: hex_rgb(v[i]) for k, *v, _ in pairs} for i, s in enumerate(("light", "dark"))}
+
+
+def swatches(path):
+    """Each source token's upstream name, from the comment beside it."""
+    return {k: name for k, _, _, name in re.findall(PATTERN, path.read_text())}
 
 
 def selftest():
@@ -524,9 +536,90 @@ def sheet(results, out):
         print(f"Crop: {crop}")
 
 
+# Emitting the shipped sets and the golden table -----------------------------------------------
+
+FULL = {"raised": "bg.raised", "control": "bg.control", "hover": "bg.hover"}  # the script's keys, §2's names
+FILES = {"zen": "default", "everforest": "everforest", "github": "github", "catppuccin": "catppuccin"}
+
+
+def pair(lo, hi):
+    return f"[{float(lo)!r}, {float(hi)!r}]"
+
+
+def emit(folder, sets, golden):
+    """Write each palette's two schemes into its set file, from its [light] line to the end, and
+    the golden table: the bands, every token resolve() works out from those files, every finding
+    of check(), and every backstop warning. Floats are written as repr, which reads back exactly."""
+    folder, sets = Path(folder), Path(sets)
+    palettes = {p.stem: load(p) for p in sorted(folder.glob("*.css"))}
+    refs = references(palettes)
+    bands = refs[3]
+    table = ["# Made by scripts/tokens/palettes.py --emit; native-tokens' golden test compares it exactly.",
+             "# band HUE FROM TO (degrees); then PALETTE SCHEME TOKEN HEX; then PALETTE SCHEME finding or note ...",
+             "# and PALETTE SCHEME backstop ...: each as check() and backstop() give it; then the range",
+             "# character() measures from the shipped solids, for a set that states none; and each large",
+             "# ink worked out from the shipped files with it unstated, as a person's set gets it"]
+    table += [f"band {h} {float(bands[h][0])!r} {float(bands[h][1])!r}" for h in HUES]
+    for name, file in FILES.items():
+        names = swatches(folder / f"{name}.css")
+        blocks = []
+        for scheme in ("light", "dark"):
+            dark = scheme == "dark"
+            src = palettes[name][scheme]
+            shipped, _, ours = author(src, dark, refs)
+            (l0, l1), (c0, c1) = shipped["range"]
+            lines = [f"[{scheme}]",
+                     f"range = {{ lightness = {pair(l0, l1)}, chroma = {pair(c0, c1)} }}  # ours: measured from the source's hues"]
+            for k, v in shipped.items():
+                if k == "range" or k.endswith(".ink.large"):
+                    continue
+                key = k.removesuffix(".solid")
+                web = SOURCE.get(key, key)
+                why = ours.get(key)
+                if why is None:
+                    note = names[web]
+                elif why == "made":
+                    note = f"ours: made, where the source repeats {names[web]}"
+                else:
+                    note = f"ours: {why}, from {rgb_hex(src[web])} ({names[web]})"
+                if key in HUES:  # the large ink is stated beside its solid, from the source's hue
+                    large = rgb_hex(shipped[f"{key}.ink.large"])
+                    lines.append(f'{key} = {{ solid = "{rgb_hex(v)}", "ink.large" = "{large}" }}  # {note}')
+                else:
+                    lines.append(f'{key} = "{rgb_hex(v)}"  # {note}')
+            blocks.append("\n".join(lines))
+            t = resolve(shipped, {}, dark)
+            order = ["bg", "raised", "control", "hover", "rule", "outline", "ink", "muted", "faint"]
+            order += [f"{h}.{st}" for h in HUES for st in STEPS]
+            table += [f"{name} {scheme} {FULL.get(k, k)} {rgb_hex(t[k])}" for k in order]
+            _, notes = by_rule(check(t, bands, t["range"]))
+            for found in check(t, bands, t["range"]):
+                a, b, v, n = found
+                kind = "note" if found in notes else "finding"
+                if b in ("band", "lightness", "chroma"):
+                    digits = 1 if b == "band" else 3
+                    table.append(f"{name} {scheme} {kind} {a} {b} {v:.{digits}f} {float(n[0])!r} {float(n[1])!r}")
+                else:
+                    table.append(f"{name} {scheme} {kind} {FULL.get(a, a)} {FULL.get(b, b)} {v:.3f} {n!r}")
+            table += [f"{name} {scheme} backstop {a} {b} {v:.3f} {n!r}" for a, b, v, n in backstop(t)]
+            bare = resolve({k: v for k, v in shipped.items() if not k.endswith(".ink.large")}, {}, dark)
+            table += [f"{name} {scheme} unstated {h}.ink.large {rgb_hex(bare[f'{h}.ink.large'])}" for h in HUES]
+            (m0, m1), (n0, n1) = character({h: shipped[f"{h}.solid"] for h in HUES})
+            table.append(f"{name} {scheme} measured {float(m0)!r} {float(m1)!r} {float(n0)!r} {float(n1)!r}")
+        path = sets / f"{file}.toml"
+        head = path.read_text().split("\n[light]\n")[0] if path.exists() else 'format = 1\nextends = "default"\n'
+        path.write_text(head.rstrip("\n") + "\n\n" + "\n\n".join(blocks) + "\n")
+        print(f"Wrote {path}")
+    Path(golden).write_text("\n".join(table) + "\n")
+    print(f"Wrote {golden}")
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "--selftest":
         selftest()
+    elif sys.argv[1] == "--emit":
+        selftest()
+        emit(*sys.argv[2:5])
     else:
         selftest()
         main(*sys.argv[1:3])

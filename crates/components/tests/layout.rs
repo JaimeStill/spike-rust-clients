@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 mod reading;
+use reading::usual;
 
-use native_components::Theme;
 use native_egui::testing::Contract;
 use native_markdown::Speaker;
 use native_toolkit::contract::{Driver, Mark};
@@ -47,10 +47,7 @@ const LOOK: Look = Look {
 
 /// Changes everything but the scale, which is the system's.
 fn wear(reading: &mut impl Driver<Window>, look: Look) {
-    change(reading).theme = Theme {
-        text: look.text,
-        ..Theme::new(look.dark)
-    };
+    change(reading).theme = usual(look.dark).with_text(look.text);
     reading.resize(look.size);
 }
 
@@ -141,8 +138,8 @@ fn a_change_of_theme_measures_nothing_anew_and_colors_everything<D: Driver<Windo
     wear(&mut reading, Look { dark: true, ..LOOK });
     reading.frame();
     same(&before, &lines(&reading), "dark");
-    let ink = Theme::new(true).colors;
-    let ink = [ink.text, ink.muted, ink.link];
+    let theme = usual(true);
+    let ink = [theme.ink, theme.muted, theme.primary.ink];
     for mark in reading.app().marks() {
         if let Mark::Text(text) = mark {
             for color in text.inks() {
@@ -205,13 +202,20 @@ fn fingers_move_it_at_once_and_a_wheel_in_a_few_frames<D: Driver<Window>>() {
     reading.point(Point::new(300.0, 200.0));
     let follow = |reading: &mut D, by: Wheel| {
         let before = lines(reading);
+        // A line long enough to be the only one of its words, from the ninth on.
+        let followed = before
+            .iter()
+            .skip(8)
+            .find(|line| line.0.len() > 20)
+            .unwrap()
+            .clone();
         reading.wheel(by);
         let mut moved = Vec::new();
         for _ in 0..60 {
             reading.frame();
             let now = lines(reading);
-            let same = |line: &&(String, Rect)| line.0 == before[8].0 && line.0.len() > 20;
-            moved.extend(now.iter().find(same).map(|it| it.1.top - before[8].1.top));
+            let same = |line: &&(String, Rect)| line.0 == followed.0;
+            moved.extend(now.iter().find(same).map(|it| it.1.top - followed.1.top));
         }
         moved
     };

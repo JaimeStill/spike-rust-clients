@@ -16,14 +16,13 @@ use native_toolkit::{
     Backend, Control, Groups, List, Many, Page, Point, Rect, Shape, Stop, Ui, node_id,
 };
 use pointer::Pointer;
-use rows::{PADDING, QUOTED, around, estimate, inset};
+use rows::{around, estimate, inset};
 use shaped::Shaped;
 use std::hash::Hash;
 use std::ops::Range;
 
-/// The widest the text gets, and the space beside it where it's narrower.
-const WIDEST: f32 = 720.0;
-const MARGIN: f32 = 16.0;
+/// The widest the text gets, in em: layout, not a token.
+const WIDEST: f32 = 48.0;
 
 /// A link, by its message and where it stands in the message's source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -94,7 +93,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             selection: None,
             pointer: Pointer::default(),
             is_touched: false,
-            text: Theme::new(false).text,
+            text: Theme::TEXT,
         }
     }
 
@@ -274,8 +273,8 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
     /// Shows it. What the person asks for comes from its controls, and [`Self::run`] does it.
     pub fn show(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, outer: Rect) {
         let (rect, track) = List::<(usize, usize), Shaped>::divide(outer);
-        let margin = theme.scaled(MARGIN);
-        let width = (rect.width() - 2.0 * margin).clamp(1.0, theme.scaled(WIDEST));
+        let margin = theme.space.s;
+        let width = (rect.width() - 2.0 * margin).clamp(1.0, theme.em(WIDEST));
         let view = View {
             rect,
             left: (rect.left + ((rect.width() - width) / 2.0)).round(),
@@ -512,9 +511,9 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             };
             let depth = (from..to).map(|row| block(row).depth).min().unwrap_or(0);
             let (padding, left) = if is_person {
-                (theme.scaled(PADDING), 0.0)
+                (theme.space.xs, 0.0)
             } else {
-                (theme.scaled(QUOTED), shaped::list_indent(theme, depth))
+                (theme.space.xs2, shaped::list_indent(theme, depth))
             };
             let whole = Rect::new(
                 view.left + left,
@@ -522,7 +521,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 view.left + view.width,
                 self.list.top(to - 1) + rows[to - 1].height + padding,
             );
-            backend.fill(whole, 6.0, theme.colors.raised);
+            backend.fill(whole, theme.radius.m, theme.bg.raised);
             next = to;
         }
     }

@@ -6,8 +6,9 @@ use mikoshi_state::focus::{Focus, InPane, Offer};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::RowKey;
+use native_components::tokens::Scheme;
 use native_components::{
-    Grip, Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size, flow,
+    Grip, Kind, LinkKey, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size, flow,
 };
 use native_markdown::{self as markdown, Speaker};
 use native_toolkit::accesskit::Role as Access;
@@ -50,6 +51,8 @@ pub enum Screen {
 pub struct Options {
     pub screen: Screen,
     pub dark: bool,
+    /// The set whose colors are used.
+    pub palette: String,
     /// Whether the caret stays lit, so that the picture comes to rest.
     pub still: bool,
     pub copies: usize,
@@ -115,7 +118,11 @@ pub struct Side {
 }
 
 pub struct App {
+    /// What the last frame was drawn with.
     pub theme: Theme,
+    themes: Themes,
+    /// The look its buttons choose: the default sets, light or dark, and a text size.
+    pub look: Wanted,
     pub transcript: Transcript<Id>,
     pub stream: Option<Stream>,
     pub side: Option<Side>,
@@ -125,7 +132,19 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(options: Options, adapter: &str) -> Self {
+    pub fn new(options: Options, mut themes: Themes, adapter: &str) -> Self {
+        let look = Wanted {
+            palette: options.palette.clone(),
+            space: "default".to_owned(),
+            letters: "default".to_owned(),
+            scheme: if options.dark {
+                Scheme::Dark
+            } else {
+                Scheme::Light
+            },
+            text: Theme::TEXT,
+        };
+        let theme = themes.theme(&look, 1280.0).0;
         let names = Names {
             whole: Id::Conversation,
             link: Id::Link,
@@ -197,7 +216,9 @@ impl App {
         };
         Self {
             side,
-            theme: Theme::new(options.dark),
+            theme,
+            themes,
+            look,
             transcript,
             stream,
             draft: String::new(),
@@ -286,12 +307,16 @@ impl App {
     /// Shows the header, and returns its bottom.
     fn header(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> f32 {
         let theme = self.theme;
-        let title = Style::new(theme.scaled(18.0).round(), theme.colors.text);
+        let title = Style {
+            strong: true,
+            ..Style::new(theme.size.l.round(), theme.ink)
+        };
         let title = ui.words("Mikoshi", title);
         let ids = [Id::Smaller, Id::Larger, Id::Dark];
         let mut sizes = vec![(title.width, title.height)];
         sizes.extend(ids.map(|id| button_size(ui, &theme, &id)));
-        let (places, bottom) = flow(rect, (10.0, 10.0), sizes);
+        let gap = theme.space.xs2;
+        let (places, bottom) = flow(rect, (gap, gap), sizes);
         ui.backend.text(places[0].corner(), &title, None);
         for (index, id) in ids.iter().enumerate() {
             let place = places[index + 1];
@@ -309,26 +334,26 @@ impl App {
     fn composer(&mut self, ui: &mut Ui<'_, Id>, rect: Rect) {
         let theme = self.theme;
         let label = Style {
-            color: theme.colors.text,
+            color: theme.ink,
             ..theme.notes()
         };
         let label = ui.words("Message", label);
         ui.backend.text(rect.corner(), &label, None);
-        let row = rect.top + label.height + 4.0;
-        let split = rect.right - theme.scaled(72.0);
+        let row = rect.top + label.height + theme.space.xs3;
+        let split = rect.right - theme.em(72.0 / 15.0);
         let field = Rect::new(rect.left, row, split, rect.bottom);
         let (width, edge) = if ui.focus() == Some(&Id::Message) {
-            (2.0, theme.colors.accent)
+            (theme.width.thick, theme.primary.ink)
         } else {
-            (1.0, theme.colors.border)
+            (theme.width.thin, theme.outline)
         };
-        ui.backend.edge(field, 6.0, width, edge);
+        ui.backend.edge(field, theme.radius.m, width, edge);
         let field = Field {
             name: "Message",
             text: &mut self.draft.clone(),
             rect: field,
-            style: theme.words(theme.colors.text),
-            marks: (theme.colors.selection, theme.colors.accent),
+            style: theme.words(theme.ink),
+            marks: (theme.primary.tint, theme.primary.ink),
             lines: true,
         };
         ui.edit(&Id::Message, field);
@@ -400,13 +425,14 @@ impl native_toolkit::App for App {
                 }
             }
             Command::SwitchTheme => {
-                self.theme = Theme {
-                    text: self.theme.text,
-                    ..Theme::new(!self.theme.dark)
+                self.look.scheme = if self.look.scheme == Scheme::Dark {
+                    Scheme::Light
+                } else {
+                    Scheme::Dark
                 };
             }
             Command::Enlarge(by) => {
-                self.theme.text = (self.theme.text + by).clamp(11.0, Theme::LARGEST)
+                self.look.text = (self.look.text + by).clamp(Theme::SMALLEST, Theme::LARGEST);
             }
             Command::Write(text) => self.draft = text,
             Command::Send if self.draft.trim().is_empty() => {}
@@ -441,12 +467,13 @@ impl native_toolkit::App for App {
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
-        let theme = self.theme;
         let whole = ui.window();
-        ui.backend.fill(whole, 0.0, theme.colors.background);
-        let inside = whole.inset(12.0, 10.0);
-        let header = self.header(ui, inside) + 10.0;
-        let composer = (whole.bottom - theme.scaled(100.0)).max(header);
+        self.theme = self.themes.theme(&self.look, whole.width()).0;
+        let theme = self.theme;
+        ui.backend.fill(whole, 0.0, theme.bg.base);
+        let inside = whole.inset(theme.space.xs, theme.space.xs2);
+        let header = self.header(ui, inside) + theme.space.xs2;
+        let composer = (whole.bottom - theme.em(100.0 / 15.0)).max(header);
         let mut answer = Rect::new(whole.left, header, whole.right, composer);
         if let Some(side) = &mut self.side {
             let pane = cut_side(&theme, &mut answer);
@@ -457,11 +484,11 @@ impl native_toolkit::App for App {
             } else {
                 Rect::new(pane.left, pane.bottom - 1.0, pane.right, pane.bottom)
             };
-            ui.backend.fill(line, 0.0, theme.colors.line);
+            ui.backend.fill(line, 0.0, theme.rule);
         }
         self.transcript.show(ui, &theme, answer);
         if self.transcript.conversation().messages().is_empty() {
-            let words = ui.words("No messages yet", theme.words(theme.colors.muted));
+            let words = ui.words("No messages yet", theme.words(theme.muted));
             let at = answer
                 .center()
                 .moved(-words.width / 2.0, -words.height / 2.0);
@@ -470,7 +497,7 @@ impl native_toolkit::App for App {
         self.composer(
             ui,
             Rect {
-                top: composer + 10.0,
+                top: composer + theme.space.xs2,
                 ..inside
             },
         );
@@ -559,7 +586,7 @@ impl Side {
 /// Takes the place of the side pane from the conversation's: beside it, or above where there is no room.
 fn cut_side(theme: &Theme, answer: &mut Rect) -> Rect {
     let whole = *answer;
-    let wide = theme.scaled(300.0);
+    let wide = theme.em(20.0);
     if whole.width() > 2.5 * wide {
         answer.left += wide;
         Rect {

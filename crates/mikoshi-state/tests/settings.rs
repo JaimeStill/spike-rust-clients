@@ -8,12 +8,12 @@ use std::fs;
 use mikoshi_domain::error::Error;
 use mikoshi_fixture::server::SOON;
 use mikoshi_fixture::store::Store;
-use mikoshi_state::command::{Command, Refusal};
+use mikoshi_state::command::{Command, NoticeKey, Refusal};
 use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
 use mikoshi_state::kit::router::{Key, Press, Role, route};
 use mikoshi_state::request::{Answer, Request, Wait};
-use mikoshi_state::settings::{CodeLines, Letters, Palette, Scheme, Setting, Settings, Space};
+use mikoshi_state::settings::{CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize};
 use mikoshi_state::state::State;
 use support::files::Place;
 use support::states::run;
@@ -35,14 +35,20 @@ fn written(state: &mut State, kept: Result<Option<Settings>, Error>) {
 
 const DARK: Setting = Setting::Scheme(Scheme::Dark);
 const LIGHT: Setting = Setting::Scheme(Scheme::Light);
-const FOREST: Setting = Setting::Palette(Palette::Everforest);
+fn forest() -> Setting {
+    Setting::Palette(SetName::new("everforest"))
+}
+
+fn name(name: &str) -> SetName {
+    SetName::new(name)
+}
 
 #[test]
 fn a_choice_holds_at_once_and_only_one_write_is_under_way() {
     let mut state = World::new().open("/");
     run(&mut state, [Command::ShowSettings]);
     assert_eq!(state.focus(), &Focus::Dialog(InDialog::Palette));
-    run(&mut state, [DARK, FOREST, LIGHT].map(Command::Set));
+    run(&mut state, [DARK, forest(), LIGHT].map(Command::Set));
     assert_eq!(state.settings().scheme, Scheme::Light);
     let first = writes(&state);
     assert_eq!(first.len(), 1);
@@ -50,17 +56,17 @@ fn a_choice_holds_at_once_and_only_one_write_is_under_way() {
     // Another window chose sans meanwhile, and its light scheme is older than what was chosen here.
     let there = Settings::default()
         .with(DARK)
-        .with(Setting::Letters(Letters::Sans))
+        .with(Setting::Letters(name("sans")))
         .with(Setting::Contexts(false));
     written(&mut state, Ok(Some(there)));
     let here = state.settings();
     assert_eq!(
-        (here.scheme, here.palette),
-        (Scheme::Light, Palette::Everforest)
+        (here.scheme, &here.palette),
+        (Scheme::Light, &name("everforest"))
     );
-    assert_eq!(here.letters, Letters::Sans);
+    assert_eq!(here.letters, name("sans"));
     assert!(here.shows_contexts, "the other's side pane is its own");
-    assert_eq!(writes(&state)[0].0, [FOREST, LIGHT]);
+    assert_eq!(writes(&state)[0].0, [forest(), LIGHT]);
     written(&mut state, Ok(None));
     assert_eq!(writes(&state), []);
 }
@@ -68,16 +74,16 @@ fn a_choice_holds_at_once_and_only_one_write_is_under_way() {
 #[test]
 fn a_write_that_fails_is_told_and_goes_with_the_next_choice() {
     let mut state = World::new().open("/");
-    run(&mut state, [DARK, FOREST].map(Command::Set));
+    run(&mut state, [DARK, forest()].map(Command::Set));
     written(&mut state, Err(silence()));
-    assert_eq!(writes(&state)[0].0, [DARK, FOREST]);
+    assert_eq!(writes(&state)[0].0, [DARK, forest()]);
     written(&mut state, Err(silence()));
     assert_eq!(writes(&state), [], "it isn't tried for ever");
     assert_eq!(state.settings().scheme, Scheme::Dark);
     assert_eq!(state.settings_trouble(), Some(&silence()));
     assert_eq!(state.take_news().len(), 2);
     run(&mut state, [Command::Set(LIGHT)]);
-    assert_eq!(writes(&state)[0].0, [FOREST, LIGHT]);
+    assert_eq!(writes(&state)[0].0, [forest(), LIGHT]);
     written(&mut state, Ok(None));
     assert_eq!(state.settings_trouble(), None);
 }
@@ -88,36 +94,37 @@ fn every_choice_is_kept_for_the_next_client() {
     let mut app = place.open("/");
     app.finish(SOON);
     let choices = [
-        FOREST,
+        forest(),
         DARK,
-        Setting::Space(Space::Compact),
-        Setting::Letters(Letters::Sans),
+        Setting::Space(name("compact")),
+        Setting::Letters(name("sans")),
         Setting::CodeLines(CodeLines::Scroll),
         Setting::Shortcuts(false),
+        Setting::TextSize(TextSize::Larger),
     ];
-    for choice in choices {
+    for choice in choices.clone() {
         assert_eq!(app.run(Command::Set(choice)), Ok(()));
     }
     assert_eq!(app.run(Command::ToggleContexts), Ok(()));
     app.finish(SOON);
-    let chosen = *app.state().settings();
+    let chosen = app.state().settings().clone();
     assert!(!chosen.shows_contexts && !app.state().shows_contexts());
     let all = choices
         .iter()
-        .fold(Settings::default(), |all, it| all.with(*it));
+        .fold(Settings::default(), |all, it| all.with(it.clone()));
     assert_eq!(chosen, all.with(Setting::Contexts(false)));
     assert_eq!(place.open("/").state().settings(), &chosen);
 
     // Two that run at once keep each other's.
     let (mut one, mut two) = (place.open("/"), place.open("/"));
     assert_eq!(one.run(Command::Set(LIGHT)), Ok(()));
-    let zen = Setting::Palette(Palette::Zen);
+    let zen = Setting::Palette(name("zen"));
     assert_eq!(two.run(Command::Set(zen)), Ok(()));
     one.finish(SOON);
     two.finish(SOON);
     let last = place.open("/");
     let last = last.state().settings();
-    assert_eq!((last.scheme, last.palette), (Scheme::Light, Palette::Zen));
+    assert_eq!((last.scheme, &last.palette), (Scheme::Light, &name("zen")));
 }
 
 #[test]
@@ -125,9 +132,12 @@ fn settings_that_are_damaged_or_newer_cost_only_what_cannot_be_read() {
     let place = Place::new("odd-settings", Store::new(4, |it| it));
     let file = place.folders().settings.join("settings.json");
     fs::create_dir_all(place.folders().settings).unwrap();
-    fs::write(&file, r#"{"palette":"neon","scheme":"dark","newer":[1]}"#).unwrap();
+    let odd = r#"{"palette":"neon","scheme":"dark","text_size":"huge","newer":[1]}"#;
+    fs::write(&file, odd).unwrap();
     let (_, left) = Disk::open(&place.folders(), &place.service.client());
-    assert_eq!(left.settings, Settings::default().with(DARK));
+    // A palette is any name, kept whether or not its set is there; a text size isn't.
+    let neon = Setting::Palette(name("neon"));
+    assert_eq!(left.settings, Settings::default().with(DARK).with(neon));
     assert_eq!(left.news, [""; 0]);
     let mut app = place.open("/");
     assert_eq!(app.run(Command::Set(LIGHT)), Ok(()));
@@ -135,9 +145,10 @@ fn settings_that_are_damaged_or_newer_cost_only_what_cannot_be_read() {
     let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     assert_eq!(kept["newer"][0], 1);
     assert_eq!(
-        kept["palette"], "neon",
+        kept["text_size"], "huge",
         "a choice this version can't read stays"
     );
+    assert_eq!(kept["palette"], "neon");
 
     fs::write(&file, r#"{"palette":"#).unwrap();
     let mut app = place.open("/");
@@ -169,4 +180,154 @@ fn shortcuts_that_are_off_are_not_heard() {
     assert_eq!(state.focus(), &Focus::Header(InHeader::Settings));
     assert_eq!(hears(&state, Key::Char('s')), None);
     assert_eq!(state.check(&Command::ShowSettings), Ok::<_, Refusal>(()));
+}
+
+/// The sets the shipped catalog offers, and `more` besides, each under its own name.
+fn offered(more: &[&str]) -> Offered {
+    let each = |names: &[&str]| {
+        let names = names.iter().chain(more);
+        names.map(|it| (name(it), (*it).to_owned())).collect()
+    };
+    Offered {
+        palettes: each(&["catppuccin", "default", "everforest", "github", "zen"]),
+        spaces: each(&["compact", "default"]),
+        letters: each(&["default", "sans"]),
+    }
+}
+
+#[test]
+fn the_words_an_earlier_version_kept_for_the_default_sets_are_chosen_anew_once_under_their_own_keys()
+ {
+    let place = Place::new("earlier-words", Store::new(4, |it| it));
+    let file = place.folders().settings.join("settings.json");
+    fs::create_dir_all(place.folders().settings).unwrap();
+    // A palette a person named mono stays chosen: only space and type had these words.
+    let earlier = r#"{"palette":"mono","space":"regular","letters":"mono"}"#;
+    fs::write(&file, earlier).unwrap();
+    let mut app = place.open("/");
+    app.finish(SOON);
+    let read = place.open("/").state().settings().clone();
+    assert_eq!(
+        (&read.palette, &read.space, &read.letters),
+        (
+            &name("mono"),
+            &SetName::default_set(),
+            &SetName::default_set()
+        ),
+    );
+    assert_eq!(read.format, Settings::FORMAT);
+    assert_eq!(read.text_size, TextSize::Regular);
+}
+
+#[test]
+fn a_person_s_space_set_named_regular_is_kept_when_missing_once_settings_are_migrated() {
+    let place = Place::new("regular-kept", Store::new(4, |it| it));
+    let mut app = place.open("/");
+    app.offer_sets(offered(&[]));
+    assert_eq!(
+        app.run(Command::Set(Setting::Space(name("regular")))),
+        Ok(())
+    );
+    app.finish(SOON);
+    // At the next start, the person's regular.toml is damaged or away.
+    let mut again = place.open("/");
+    again.offer_sets(offered(&[]));
+    again.finish(SOON);
+    assert_eq!(place.open("/").state().settings().space, name("regular"));
+}
+
+/// The options of one of the settings dialog's choices, as a person reads them, and which is chosen.
+fn options(state: &State, control: InDialog) -> (Vec<String>, Option<usize>) {
+    let Some(control) = state.control(&Focus::Dialog(control)) else {
+        panic!("{control:?} isn't there");
+    };
+    let Role::Choice { chosen, options } = control.role else {
+        panic!("{control:?} is no choice");
+    };
+    (
+        options.into_iter().map(|(label, _)| label).collect(),
+        chosen,
+    )
+}
+
+#[test]
+fn the_sets_offered_are_those_the_client_read_and_a_missing_choice_shows_as_missing() {
+    let mut state = World::new().open("/");
+    run(&mut state, [Command::ShowSettings]);
+    let (none, _) = options(&state, InDialog::Palette);
+    assert_eq!(
+        none,
+        ["zen (missing)"],
+        "none are offered until the client reads its catalog"
+    );
+    state.offer_sets(offered(&[]));
+    let (shipped, chosen) = options(&state, InDialog::Palette);
+    assert_eq!(
+        shipped,
+        ["catppuccin", "default", "everforest", "github", "zen"]
+    );
+    assert_eq!(chosen, Some(4), "zen is the default palette");
+    let mine = "a-palette-with-a-name-far-longer-than-any-dialog-is-wide-and-then-some";
+    let mut mine_too = offered(&[]);
+    mine_too
+        .palettes
+        .push((name(mine), format!("{mine} (yours)")));
+    state.offer_sets(mine_too);
+    run(&mut state, [Command::Set(Setting::Palette(name(mine)))]);
+    let (labels, chosen) = options(&state, InDialog::Palette);
+    assert_eq!(labels.len(), 6);
+    assert_eq!(labels[chosen.unwrap()], format!("{mine} (yours)"));
+    // Its file is gone: the name is kept, and shows as missing until the file returns.
+    state.offer_sets(offered(&[]));
+    let (labels, chosen) = options(&state, InDialog::Palette);
+    assert_eq!(labels[chosen.unwrap()], format!("{mine} (missing)"));
+    assert_eq!(state.settings().palette, name(mine));
+    let (sizes, chosen) = options(&state, InDialog::TextSize);
+    assert_eq!(sizes, ["Small", "Regular", "Large", "Larger", "Largest"]);
+    assert_eq!(chosen, Some(1));
+}
+
+#[test]
+fn what_is_wrong_with_the_look_is_one_notice_told_once() {
+    let mut state = World::new().open("/");
+    let _ = state.take_news();
+    let told = "neon: no such set; the default set stands in".to_owned();
+    state.tell_of_look(Some(told.clone()));
+    state.tell_of_look(Some(told.clone()));
+    let look = |state: &State| {
+        let notices = state.notices().iter();
+        notices
+            .filter(|(key, _)| **key == NoticeKey::Look)
+            .map(|(_, notice)| notice.text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(look(&state), std::slice::from_ref(&told));
+    assert_eq!(state.take_news(), std::slice::from_ref(&told));
+    // Dismissed, it stays so when the same is told again, as when the settings open.
+    run(&mut state, [Command::Dismiss(NoticeKey::Look)]);
+    state.tell_of_look(Some(told.clone()));
+    assert_eq!(look(&state), [""; 0]);
+    assert_eq!(state.take_news(), [""; 0]);
+    // Something else wrong is told.
+    let other = "neon.toml: not a file; passed over".to_owned();
+    state.tell_of_look(Some(other.clone()));
+    assert_eq!(look(&state), std::slice::from_ref(&other));
+    state.tell_of_look(None);
+    assert_eq!(look(&state), [""; 0]);
+}
+
+#[test]
+fn a_choice_saved_before_any_sets_are_offered_is_kept_in_this_format() {
+    // A person's first start, with no settings file: a set of their own named regular is chosen
+    // and saved before the client offers any sets.
+    let place = Place::new("format-kept", Store::new(4, |it| it));
+    let file = place.folders().settings.join("settings.json");
+    let mut app = place.open("/");
+    let regular = Setting::Space(name("regular"));
+    assert_eq!(app.run(Command::Set(regular)), Ok(()));
+    app.finish(SOON);
+    let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(kept["format"], Settings::FORMAT, "{kept}");
+    // So a later start doesn't take it for an earlier version's word.
+    assert_eq!(place.open("/").state().settings().space, name("regular"));
 }

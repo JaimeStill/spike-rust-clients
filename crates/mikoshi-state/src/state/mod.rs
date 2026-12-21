@@ -39,7 +39,7 @@ use crate::kit::load::Load;
 use crate::kit::notices::Notices;
 use crate::location::Location;
 use crate::request::{Answer, Heard, Listen, Report, Request, Source, Trouble, Wait};
-use crate::settings::Settings;
+use crate::settings::{Offered, Settings};
 use crate::tree::{Tree, TreeId};
 use crate::uploads::Upload;
 use crate::view::View;
@@ -96,6 +96,9 @@ pub struct State {
     tree: Tree,
     pane: Pane,
     settings: Settings,
+    offered: Offered,
+    /// What [`State::tell_of_look`] was last told, so that a dismissed notice stays so.
+    look_told: Option<String>,
     unsaved: Unsaved,
     uploads: Vec<Upload>,
     next_upload: u64,
@@ -150,6 +153,8 @@ impl State {
                 Pane::Drawer { is_open: false }
             },
             settings,
+            offered: Offered::default(),
+            look_told: None,
             unsaved: Unsaved::default(),
             uploads: Vec::new(),
             next_upload: 0,
@@ -175,6 +180,10 @@ impl State {
             live: Live::default(),
             pins: Vec::new(),
         };
+        // Settings an earlier version kept are migrated before anything else is chosen and saved.
+        for migrated in state.settings.migrated() {
+            state.set(migrated);
+        }
         state.take_up(uploads);
         state.show(start.location);
         state.settled();

@@ -4,6 +4,68 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **The first concept under Jaime's iterative process: settings drive the theme.** Measures, for the report Jaime asked
+  for after a few: about 3.5 hours from brief to merge; the builder about 470k tokens over four rounds, the reviewer
+  about 210k over two, the verifier about 150k. Rework: the review sent back six must-changes, its second round found
+  two more gaps in a person's choices, and the check by use one (the stored format). Judged as a whole: yes, it could
+  be used in the real window and checked by use, which found what tests couldn't (no window persists, notices can't be
+  dismissed). Downstream: the next concept is the real app shell, since persistence can't be proven by use without it;
+  lengths' owner and the layer map came out of it. The one change worth making: brief a concept with its points that
+  each leave a compiling branch, so the builder can report on time (it took 2.5 hours against 90 minutes).
+- **F6 from the check by use** (`.agent/review/tokens-use.md`):
+  - Every save writes `format`, whatever saves it.
+  - The migration now runs once, when the state is made. It no longer depends on which sets are offered: format 0
+    predates named sets, so its `regular` and `mono` are always the old words.
+  - Settings without a format read as format 0 only if they hold a space or type, so a first start has nothing to
+    migrate.
+  - Test: `a_choice_saved_before_any_sets_are_offered_is_kept_in_this_format`, which failed on a planted fault. A
+    first plant, against an old file, didn't fail, because the start's migration writes the format too. That is why
+    the test starts with no file.
+  - The rest of that file goes to the app shell's concept.
+- **The second review accepted the mend, with three more before merge:**
+  - Settings now keep a `format` (C13): an earlier version's words are migrated once, and after that a missing set keeps
+    its name (`a_person_s_space_set_named_regular_is_kept_when_missing_once_settings_are_migrated`).
+  - The catalog's own notices are told with the look's (`what_is_wrong_with_a_folder_is_told_on_the_screen`).
+  - The state remembers the last look text, so opening the settings doesn't tell a dismissed notice again
+    (`what_is_wrong_with_the_look_is_one_notice_told_once`).
+
+  Each test failed on a planted fault.
+
+  `mikoshi-state::uploads files_go_up_into_the_context_and_nothing_is_left_noted` failed once under the full check's
+  load: a note was left that the test expects gone. It passed five runs alone and the next full check. The flake
+  predates this branch.
+- **The review of `m3-tokens-rs` mended** (`.agent/review/tokens-theme.md`). Its six must-changes:
+  - The earlier words are chosen anew under their own key only, and only when the catalog has no set of that name.
+  - The look's notice is formatted once when the sets are resolved again, and told only then, so a dismissal holds.
+  - The catalog opens regular files only, so a pipe can't hold it. A planted fault hung its test until the time
+    limit: the hazard itself.
+  - A file gives 20 notices, then "and N more".
+  - A set in an extends cycle is listed with the cycle's notice.
+  - `Offered` is empty until the client fills it from the catalog.
+
+  Also done:
+  - A person's `default.toml` is passed over with a notice.
+  - A file that can't be read says why, with its true size when it is too large.
+  - A folder is named by its own name only.
+  - The palette list says "Default (Zen)".
+  - Type is no longer offered.
+  - `Color`'s parts are private outside the toolkit.
+  - `paint()` is tested one token at a time.
+  - The resolver's wasm build is in `mise run check` and CI.
+  - New screen tests: the dark scheme with primary's hue on the focus ring, a missing set's text, and a file added
+    while running offered when the settings open.
+- **Settings joined to the theme** (M3's first whole concept, branch `m3-tokens-rs`, about two and a half hours by one
+  ui-engineer, over the 90 minutes briefed). A palette or space set, or a text size, chosen in `mikoshi-state`
+  changes the next frame. A type set is stored but changes nothing on screen, since nothing reads font families yet,
+  so the settings don't offer it until the fonts slice (corrected after the review); a file added to the person's data folder shows when the settings open; a damaged one is told
+  of in the notices while the default stands in, and its name is kept. Components read only token names: `Theme` has
+  no `Colors` and no `scaled`, and `literals.rs` refuses a color named outside the theme. Proof read from the screen:
+  `a_chosen_palette_space_or_text_size_shows_in_the_next_frame`,
+  `a_damaged_palette_of_a_person_s_is_told_of_and_the_default_stands_in`, each failed on a planted fault. Resolving
+  takes up to 0.95 ms in release, so the resolved set is kept and only lengths are worked out per frame. Captures:
+  `.agent/shots/demo/tokens-{zen,everforest,github,catppuccin,harbor,missing}/`. What slowed it: about 60 call sites
+  moved by hand-written replacement scripts, one of which doubled a support file; and a layout test that followed a
+  line by its index broke when spacing moved.
 - **The palettes under Jaime's rule** (each hue reads as its name, every tone holds to its theme), in four short rounds
   on one script. Nothing is turned any more: only Zen's yellow and purple and Everforest's purple are made, and
   Everforest's cyan and blue are moved into their bands. The middle way for light themes: large text at 3:1 in

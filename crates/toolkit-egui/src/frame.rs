@@ -54,9 +54,10 @@ impl Backend for Frame<'_> {
 
     fn fill(&mut self, rect: Rect, round: f32, ink: Color) {
         let rect = area(rect);
-        if ink.3 == 255 && rect.contains_rect(self.ui.ctx().content_rect()) {
+        let [red, green, blue, alpha] = ink.parts();
+        if alpha == 255 && rect.contains_rect(self.ui.ctx().content_rect()) {
             // egui blends every letter in the window by whether it is light on dark.
-            let light = u16::from(ink.0) + u16::from(ink.1) + u16::from(ink.2);
+            let light = u16::from(red) + u16::from(green) + u16::from(blue);
             let is_dark = light < 3 * 128;
             let theme = if is_dark { Theme::Dark } else { Theme::Light };
             self.ui.ctx().set_theme(theme);

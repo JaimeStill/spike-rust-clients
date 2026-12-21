@@ -6,14 +6,7 @@ use native_toolkit::{Backend, Job, Laid, Line, Point, Rect, Style};
 use std::ops::Range;
 use std::rc::Rc;
 
-/// How far each list and each quote sets its text in.
-const LIST: f32 = 26.0;
-const QUOTE: f32 = 14.0;
-/// Between a table's columns, and above and below the text in a row.
-const CELL: (f32, f32) = (24.0, 7.0);
-/// Between code and the edges of its box.
-const CODE: f32 = 12.0;
-/// How wide a selected line break shows.
+/// How wide a selected line break shows, in pixels: a mark of layout, not a token.
 const BREAK: f32 = 6.0;
 
 /// A place a pointer is at, as offsets into a text.
@@ -94,8 +87,8 @@ impl Shaped {
             backend,
             earlier: earlier.texts.into_iter(),
         };
-        let code = theme.scaled(CODE);
-        let cell = (theme.scaled(CELL.0), theme.scaled(CELL.1));
+        let code = theme.space.xs;
+        let cell = (theme.space.m, theme.space.xs2);
         let left = indent(theme, block);
         let room = (width - left - if block.quotes > 0 { code } else { 0.0 }).max(1.0);
         let mut shaped = Self {
@@ -107,7 +100,7 @@ impl Shaped {
         let style = |index| Base::of(theme, speaker, block, index);
         let mut index = 0;
         if let Some(marker) = &block.marker {
-            let list = theme.scaled(LIST);
+            let list = theme.space.m;
             let at = Point::new(left - list, 0.0);
             shaped.texts.push(setter.lay(&style(0), marker, at, list));
             index = 1;
@@ -184,7 +177,7 @@ impl Shaped {
                 shaped.width = left + widths.iter().sum::<f32>() + cell.0 * (count as f32 - 1.0);
                 y
             }
-            Kind::Rule => theme.scaled(9.0),
+            Kind::Rule => theme.space.xs2,
         };
         // A marker stands on the first line of what it marks, however tall that is.
         let texts = shaped.texts.iter().map(|text| text.area.bottom);
@@ -233,7 +226,6 @@ impl Shaped {
         block: &Block,
         selected: impl Fn(usize) -> Option<(Range<usize>, bool)>,
     ) {
-        let colors = theme.colors;
         let Point { x, y } = origin;
         let across = |down: f32| {
             let y = (y + down).round();
@@ -242,21 +234,23 @@ impl Shaped {
         let boxed = Rect::new(self.left, 0.0, self.width, self.height).moved(x, y);
         let behind = |is_on_raised| {
             if is_on_raised {
-                colors.background
+                theme.bg.base
             } else {
-                colors.raised
+                theme.bg.raised
             }
         };
         let is_quoted = block.quotes > 0;
         match &block.kind {
-            Kind::Code { .. } => backend.fill(boxed, 6.0, behind(is_quoted)),
-            Kind::Image { .. } => backend.edge(boxed, 6.0, 1.0, colors.line),
+            Kind::Code { .. } => backend.fill(boxed, theme.radius.m, behind(is_quoted)),
+            Kind::Image { .. } => {
+                backend.edge(boxed, theme.radius.m, theme.width.thin, theme.rule);
+            }
             Kind::Table { .. } => {
                 for down in self.rules.iter().rev().skip(1) {
-                    backend.fill(across(*down), 0.0, colors.line);
+                    backend.fill(across(*down), 0.0, theme.rule);
                 }
             }
-            Kind::Rule => backend.fill(across(self.height / 2.0), 0.0, colors.border),
+            Kind::Rule => backend.fill(across(self.height / 2.0), 0.0, theme.outline),
             Kind::Heading(..) | Kind::Paragraph(_) => {}
         }
         for (index, (set, text)) in self.texts.iter().zip(block.texts()).enumerate() {
@@ -267,14 +261,19 @@ impl Shaped {
             for (range, look) in text.spans().iter().filter(|(_, look)| look.code) {
                 let color = behind(is_quoted || look.link.is_some());
                 for rect in set.rects(range, false) {
-                    backend.fill(rect.moved(x, y).inset(-3.0, 1.0), 3.0, color);
+                    let pad = -theme.space.xs3 * 0.75;
+                    backend.fill(
+                        rect.moved(x, y).inset(pad, 1.0),
+                        theme.radius.s / 2.0,
+                        color,
+                    );
                 }
             }
             let marked = selected(index);
             let marked = marked.map_or_else(Vec::new, |(range, broken)| set.rects(&range, broken));
             let marked: Vec<Rect> = marked.iter().map(|rect| rect.moved(x, y)).collect();
             for rect in &marked {
-                backend.fill(*rect, 0.0, colors.selection);
+                backend.fill(*rect, 0.0, theme.primary.tint);
             }
             let at = set.origin.moved(x, y);
             backend.text(at, &set.laid, None);
@@ -282,7 +281,7 @@ impl Shaped {
             if !marked.is_empty() && (self.is_tinted || is_linked()) {
                 for rect in &marked {
                     backend.clip(rect.cut(&clip));
-                    backend.text(at, &set.laid, Some(colors.text));
+                    backend.text(at, &set.laid, Some(theme.ink));
                 }
                 backend.clip(clip);
             }
@@ -343,11 +342,11 @@ impl Set {
 
 /// How far lists set their text in.
 pub fn list_indent(theme: &Theme, depth: usize) -> f32 {
-    theme.scaled(LIST) * depth as f32
+    theme.space.m * depth as f32
 }
 
 fn indent(theme: &Theme, block: &Block) -> f32 {
-    list_indent(theme, block.depth) + theme.scaled(QUOTE) * block.quotes as f32
+    list_indent(theme, block.depth) + theme.space.xs * block.quotes as f32
 }
 
 /// The width of each column: what its longest cell needs, or where there is no room for that, its
@@ -407,34 +406,34 @@ impl<'a> Base<'a> {
         let is_marker = block.marker.is_some() && index == 0;
         let index = index - usize::from(block.marker.is_some() && index > 0);
         let style = theme.words(match speaker {
-            Speaker::Refusal => theme.colors.danger,
-            _ => theme.colors.text,
+            Speaker::Refusal => theme.danger.ink,
+            _ => theme.ink,
         });
         let style = match &block.kind {
             _ if is_marker => style,
             Kind::Heading(level, _) => {
                 let size = match level {
-                    1 => 22.0,
-                    2 => 19.0,
-                    _ => 16.0,
+                    1 => theme.size.xl,
+                    2 => theme.size.l,
+                    _ => theme.size.m,
                 };
-                let size = theme.scaled(size).round();
+                let size = size.round();
                 Style {
-                    line: (size * 1.3).round(),
+                    line: (size * theme.leading.heading).round(),
                     strong: true,
                     ..Style::new(size, style.color)
                 }
             }
             Kind::Code { .. } => Style {
                 code: true,
-                ..Style::new(theme.scaled(13.0).round(), style.color)
+                ..Style::new(theme.size.s.round(), style.color)
             },
             Kind::Table { rows, .. } => Style {
                 strong: rows.first().is_some_and(|head| index < head.len()),
                 ..style
             },
             Kind::Image { .. } => Style {
-                color: theme.colors.muted,
+                color: theme.muted,
                 ..style
             },
             Kind::Paragraph(_) | Kind::Rule => style,
@@ -473,7 +472,7 @@ impl<'a> Base<'a> {
                 own.size
             },
             color: if is_link {
-                self.theme.colors.link
+                self.theme.primary.ink
             } else {
                 own.color
             },

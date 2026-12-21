@@ -10,11 +10,8 @@ use std::borrow::Cow;
 use std::hash::Hash;
 use std::rc::Rc;
 
-/// Around a row's text, beside and above it.
-const PADDING: (f32, f32) = (8.0, 5.0);
-/// What a level sets its rows in by, and the space for the marker that opens one.
-const LEVEL: f32 = 16.0;
-const MARKER: f32 = 18.0;
+/// The space for the marker that opens a level, in em: layout, not a token.
+const MARKER: f32 = 1.2;
 
 /// What a row is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,8 +103,8 @@ impl<R, C> Drawer<'_, R, C> {
     fn indent(&self, branch: &Branch) -> f32 {
         let levels = branch.level.saturating_sub(1) as f32;
         // Deep rows keep room for their names.
-        let levels = (self.theme.scaled(LEVEL) * levels).min(self.width / 2.0);
-        self.theme.scaled(PADDING.0) + levels
+        let levels = (self.theme.space.s * levels).min(self.width / 2.0);
+        self.theme.space.xs2 + levels
     }
 }
 
@@ -116,10 +113,10 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
         let (theme, branch) = (self.theme, self.rows.branch(index));
         let Words { name, note, tone } = self.rows.words(index);
         let mut style = theme.words(match tone {
-            Tone::Thing => theme.colors.text,
-            Tone::More => theme.colors.link,
-            Tone::Note => theme.colors.muted,
-            Tone::Trouble => theme.colors.danger,
+            Tone::Thing => theme.ink,
+            Tone::More => theme.primary.ink,
+            Tone::Note => theme.muted,
+            Tone::Trouble => theme.danger.ink,
         });
         style.strong = branch.is_chosen;
         let mut job = Job::new(&*name, style);
@@ -128,43 +125,44 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
             let line = style.line;
             job.push(&format!("  {note}"), Style { line, ..quiet });
         }
-        let left = self.indent(&branch) + theme.scaled(MARKER);
-        job.width = (self.width - left - theme.scaled(PADDING.0)).max(1.0);
+        let left = self.indent(&branch) + theme.em(MARKER);
+        job.width = (self.width - left - theme.space.xs2).max(1.0);
         let laid = backend.lay(job);
-        let height = (laid.height + 2.0 * theme.scaled(PADDING.1)).ceil();
+        let height = (laid.height + 2.0 * theme.space.xs3).ceil();
         (laid, height)
     }
 
     fn paint(&self, ui: &mut Ui<'_, I>, index: usize, rect: Rect, laid: &Laid) {
-        let (theme, colors) = (self.theme, self.theme.colors);
+        let theme = self.theme;
         let branch = self.rows.branch(index);
         let id = self.rows.id(index);
-        let back = rect.inset(4.0, 1.0);
+        let back = rect.inset(theme.space.xs3, theme.width.thin);
         if branch.is_chosen {
-            ui.backend.fill(back, 5.0, colors.hover);
+            ui.backend.fill(back, theme.radius.s, theme.bg.hover);
         } else if ui.pointer_on(&id).is_some() {
-            ui.backend.fill(back, 5.0, colors.raised);
+            ui.backend.fill(back, theme.radius.s, theme.bg.raised);
         }
         let left = rect.left + self.indent(&branch);
-        let top = rect.top + theme.scaled(PADDING.1);
+        let top = rect.top + theme.space.xs3;
         if let Some(is_open) = branch.is_open {
             let (mark, key) = if is_open {
                 ("\u{2304}", Key::Left)
             } else {
                 ("\u{203a}", Key::Right)
             };
-            let width = theme.scaled(MARKER);
-            let words = ui.words(mark, theme.words(colors.muted));
+            let width = theme.em(MARKER);
+            let words = ui.words(mark, theme.words(theme.muted));
             let at = Point::new(left + (width - words.width) / 2.0 - 2.0, top);
             ui.backend.text(at, &words, None);
             // Wider than it looks, for a finger.
             let near = Rect::new(rect.left, rect.top, left + width, rect.bottom);
             ui.place_key(&id, near, key);
         }
-        let at = Point::new(left + theme.scaled(MARKER), top);
+        let at = Point::new(left + theme.em(MARKER), top);
         ui.backend.text(at, laid, None);
         if ui.is_marked(&id) {
-            ui.backend.edge(back, 5.0, 2.0, colors.text);
+            ui.backend
+                .edge(back, theme.radius.s, theme.width.thick, theme.primary.ink);
         }
     }
 }

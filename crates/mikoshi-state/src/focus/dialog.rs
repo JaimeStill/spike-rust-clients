@@ -89,6 +89,7 @@ impl State {
             | InDialog::Scheme
             | InDialog::Space
             | InDialog::Letters
+            | InDialog::TextSize
             | InDialog::CodeLines
             | InDialog::Shortcuts => self.setting_control(dialog, control)?,
             InDialog::Pause(id) | InDialog::Cancel(id) | InDialog::Uploaded(id) => {

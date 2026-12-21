@@ -19,7 +19,7 @@ use mikoshi_state::kit::load::Load;
 use mikoshi_state::kit::router::{Key, Modifiers, Press, Role, route};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
-use mikoshi_state::settings::{Palette, Setting, Settings};
+use mikoshi_state::settings::{SetName, Setting, Settings};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, Tree, TreeId};
 use mikoshi_state::uploads::{Stage, UploadId};
@@ -130,8 +130,8 @@ fn may_send(command: &Command, focus: &Focus) -> bool {
         Command::Pause(id) | Command::GoOn(id) => *focus == Focus::Dialog(InDialog::Pause(*id)),
         Command::Cancel(id) | Command::Clear(id) => *focus == Focus::Dialog(InDialog::Cancel(*id)),
         Command::Set(_) => {
-            use InDialog::{CodeLines, Letters, Palette, Scheme, Shortcuts, Space};
-            let mut controls = [Palette, Scheme, Space, Letters, CodeLines, Shortcuts].into_iter();
+            use InDialog::{CodeLines, Palette, Scheme, Shortcuts, Space, TextSize};
+            let mut controls = [Palette, Scheme, Space, TextSize, CodeLines, Shortcuts].into_iter();
             controls.any(|control| *focus == Focus::Dialog(control))
         }
         _ => true,
@@ -207,7 +207,7 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
 fn what_a_dialog_is_not_for_is_out_of_reach_under_it() {
     let states = states();
     let find = |kind| &states.iter().find(|(known, _)| *known == kind).unwrap().1;
-    let dark = Command::Set(Setting::Palette(Palette::Github));
+    let dark = Command::Set(Setting::Palette(SetName::new("github")));
     assert_eq!(find("help").check(&dark), Err(Refusal::Covered));
     assert_eq!(find("settings").check(&dark), Ok(()));
     let id = find("uploads").uploads()[2].id();
@@ -479,8 +479,8 @@ fn offers(state: &State) -> Vec<Command> {
             ["a", "b", "c", "d", "e"].map(Into::into).into(),
         ),
         Command::Save(Box::new(detail(item(PLAIN)).item), "a".into()),
-        Command::Set(Setting::Palette(Palette::Github)),
-        Command::Set(Setting::Palette(Palette::Catppuccin)),
+        Command::Set(Setting::Palette(SetName::new("github"))),
+        Command::Set(Setting::Palette(SetName::new("catppuccin"))),
         Command::Begin(Task::Upload),
         Command::Open(Location::read(&support::states::of_item(PLAIN))),
     ];
@@ -641,7 +641,9 @@ fn write(disk: &mut Vec<(UploadId, Noted)>, kept: &mut Settings, request: &Reque
             disk.extend(noted.iter().map(|noted| (*id, (**noted).clone())));
         }
         Request::Settings(choices) => {
-            *kept = choices.iter().fold(*kept, |all, choice| all.with(*choice));
+            *kept = choices
+                .iter()
+                .fold(kept.clone(), |all, choice| all.with(choice.clone()));
         }
         _ => {}
     }

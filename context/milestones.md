@@ -202,6 +202,17 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   (`crates/demo/src/client.rs`). The real path, through `Client`, `Runtime`, and `mikoshi_state::App`, runs only in
   `mikoshi-state`'s tests. M3's first slice drives the screen through it, against the experiment's own Mikoshi.
 - `scripts/lint-private.sh` takes a file that Git doesn't track, for reports.
+- **From the check by use of settings and the theme** (`.agent/review/tokens-use.md`, for the app shell): notices can be
+  dismissed in the window and are named in the accessibility tree, with their text; the shortcuts checkbox label isn't
+  cut at 390 or touching the edge at 1280; the focused control stays in view at 390 with the largest text; a person's
+  palette's contrast warnings are shown, each pair with its two tokens and ratio; settings groups tell their value to a
+  screen reader, with focus on the checked choice; settings persist across a restart, by use; a folder's faults are
+  told whatever set is chosen; "zen" and "Default (Zen)" aren't two entries; arrow keys wrap in a group; a preview
+  beside the settings, as the web's.
+- **An upload test fails once under a full check's load** (`mikoshi-state::uploads
+  files_go_up_into_the_context_and_nothing_is_left_noted`, a note left behind), twice now. Uploads carry a person's
+  work: found and mended in the next slice that touches uploads, before any upload screen.
+- `look` refuses to overwrite a finished run's captures without a flag.
 - A contract rule: a click on a control that then goes away doesn't move a list. `keep_focus` now scrolls only after a
   key; nothing but `touch.rs` guards it.
 - **A control may declare that it settles** (Jaime, 2026-12-20): for a time after it appears or changes what it
@@ -250,6 +261,11 @@ generated third-party notices file ([0003](decisions/0003-licenses.md)). A throw
 build runs in CI from M1, so a blocker surfaces early.
 
 ## M5. The whole, reviewed
+
+**The crate factory** (Jaime, 2026-12-20). Infrastructure born in the toolkit or an app graduates as a fully conceived
+crate, and the crates fit clean, hierarchical boundaries ([layers](layers.md)). The review graduates what is ready, by
+the criteria there, settles each layer's boundary, and checks that every edge points down. M6 writes the layers and
+the graduation into the standard.
 
 The finished client is reviewed as one thing, and its code is laid out the way the standard should teach (Jaime,
 2026-12-20). Reviews before this one see a slice at a time, and what a slice repeats or works around shows only

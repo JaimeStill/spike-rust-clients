@@ -112,6 +112,13 @@ impl App {
         &self.state
     }
 
+    /// Takes the sets a person can choose from, as [`State::offer_sets`] does, and keeps what
+    /// that chooses anew.
+    pub fn offer_sets(&mut self, offered: crate::settings::Offered) {
+        self.state.offer_sets(offered);
+        self.keep();
+    }
+
     /// Runs `command`, or says why not.
     pub fn run(&mut self, command: Command) -> Result<(), Refusal> {
         let ran = self.state.run(command);

@@ -1,0 +1,15 @@
+# See STANDARDS.md
+[package]
+name = "native-tokens"
+version = "0.1.0"
+description = "Token sets read from TOML, and the shade arithmetic that resolves and checks a palette, without a UI framework"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+toml.workspace = true
+
+[lints]
+workspace = true

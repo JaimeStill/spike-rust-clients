@@ -5,6 +5,7 @@ use crate::session::Talk;
 use mikoshi_state::command::{Field, Task};
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView};
 use mikoshi_state::location::Location;
+use mikoshi_state::settings::{Setting, Settings, TextSize};
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::router::{Key, Modifiers};
 use native_toolkit::{App as _, Point, Rect, Wheel};
@@ -35,7 +36,14 @@ fn open<D: Driver<Client>>(size: (f32, f32), open: Open) -> D {
         is_wide: size.0 > 768.0,
         ..Options::default()
     };
-    let mut window = D::open(size, Watched::new(Client::new(options, "none")));
+    let mut window = D::open(
+        size,
+        Watched::new(Client::new(
+            options.clone(),
+            crate::client::shipped(),
+            "none",
+        )),
+    );
     window.rest();
     window
 }
@@ -204,7 +212,7 @@ fn what_comes_under_a_pointer_that_rests_is_lit<D: Driver<Client>>() {
     window.key(Key::Enter, Modifiers::NONE, true);
     window.frame();
     window.rest();
-    let lit = window.app().app.theme.colors.hover;
+    let lit = window.app().app.theme.bg.hover;
     assert_eq!(fills(&window).last(), Some(&lit), "the pointer is on it");
 }
 
@@ -233,11 +241,11 @@ fn a_session_that_takes_no_message_shows<D: Driver<Client>>() {
             talk,
             ..Options::default()
         };
-        let mut client = Client::new(options, "none");
+        let mut client = Client::new(options.clone(), crate::client::shipped(), "none");
         // Away from the session, there is nothing to write in.
         let elsewhere = talk == Talk::Broken;
         assert!(says(&shown::<D>(client), words), "{talk:?}");
-        client = Client::new(options, "none");
+        client = Client::new(options.clone(), crate::client::shipped(), "none");
         if elsewhere {
             let home = mikoshi_state::command::Command::Open(Location::HOME);
             assert_eq!(client.state.run(home), Ok(()));
@@ -255,7 +263,11 @@ fn shown<D: Driver<Client>>(client: Client) -> D {
 }
 
 fn an_answer_that_grows_keeps_what_is_selected<D: Driver<Client>>() {
-    let mut window = shown::<D>(Client::new(Options::default(), "none"));
+    let mut window = shown::<D>(Client::new(
+        Options::default(),
+        crate::client::shipped(),
+        "none",
+    ));
     let Some(at) = place(&window, &Id::Region(Region::Conversation)) else {
         panic!("the conversation isn't in view");
     };
@@ -280,14 +292,16 @@ fn an_answer_that_grows_keeps_what_is_selected<D: Driver<Client>>() {
 }
 
 fn tab_passes_by_headings_and_what_has_no_room<D: Driver<Client>>() {
-    let mut client = Client::new(
+    let largest = Setting::TextSize(TextSize::Largest);
+    let client = Client::new(
         Options {
             is_wide: false,
+            settings: Settings::default().with(largest),
             ..Options::default()
         },
+        crate::client::shipped(),
         "none",
     );
-    client.theme.text = native_components::Theme::LARGEST;
     let mut window = D::open((320.0, 720.0), Watched::new(client));
     window.rest();
     let whole = Id::Region(Region::Conversation);
@@ -352,7 +366,11 @@ fn what_a_dialog_covers_is_told_of_as_it_was<D: Driver<Client>>() {
         talk: Talk::Many(12),
         ..Options::default()
     };
-    let mut window = shown::<D>(Client::new(options, "none"));
+    let mut window = shown::<D>(Client::new(
+        options.clone(),
+        crate::client::shipped(),
+        "none",
+    ));
     let told = |window: &D| window.told(|heard| heard.nodes.clone());
     let before = told(&window);
     click(&mut window, &CREATE);
