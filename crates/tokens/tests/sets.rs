@@ -299,6 +299,7 @@ fn each_of_the_three_names_takes_its_own_family_from_its_set() {
         palette: "everforest",
         space: "compact",
         letters: "sans",
+        roles: &[],
     };
     let r = sets.resolve(&choice, Scheme::Dark);
     let base = sets.resolve(&Choice::default(), Scheme::Dark);
@@ -391,6 +392,7 @@ fn a_bad_value_costs_itself_alone_and_the_extended_value_stands() {
         palette: "typo",
         space: "typo",
         letters: "typo",
+        roles: &[],
     };
     let r = sets.resolve(&choice, Scheme::Light);
     let base = sets.resolve(&Choice::default(), Scheme::Light);
@@ -574,6 +576,7 @@ fn no_bytes_make_a_set_panic() {
                 palette: "x",
                 space: "x",
                 letters: "x",
+                roles: &[],
             };
             let _ = sets.resolve(&choice, scheme);
         }

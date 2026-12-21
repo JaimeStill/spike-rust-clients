@@ -1,6 +1,6 @@
 //! The page around the tree as a tool and a person meet it: the window named, the main region named by the view it
 //! shows, and an open dialog modal by the idiom (WAI-ARIA's `aria-modal`, HTML's `inert` beneath it): the only thing a
-//! tool reads, and at a narrow width the only thing drawn.
+//! tool reads, drawn over the dimmed page at every width, as the web client draws it.
 
 mod support;
 
@@ -52,15 +52,16 @@ fn an_open_dialog_is_all_a_tool_reads_until_it_closes() {
     }
 }
 
+/// As the web client draws it: the dialog over the dimmed page, which is still drawn, and still reached by neither a
+/// tool nor a key.
 #[test]
-fn a_narrow_window_draws_an_open_dialog_alone() {
+fn a_narrow_window_draws_an_open_dialog_over_the_page_which_nothing_reaches() {
     let start = Start {
         is_wide: false,
         ..Start::default()
     };
     let mut window = open(start, silent, 390.0);
-    let is_page = |id: &Id| matches!(id, Id::Header(_) | Id::View(_) | Id::Pane(_));
-    assert!(window.app().places().any(|(id, ..)| is_page(id)));
+    let is_page = |id: &Id| matches!(id, Id::Header(_) | Id::View(_));
     press(&mut window, Key::Char('s'));
     let drawn: Vec<_> = window.app().places().map(|(id, ..)| id.clone()).collect();
     assert!(
@@ -68,7 +69,20 @@ fn a_narrow_window_draws_an_open_dialog_alone() {
         "{drawn:?}"
     );
     assert!(
-        !drawn.iter().any(is_page),
-        "the page is drawn under the dialog: {drawn:?}"
+        drawn.iter().any(is_page),
+        "the page isn't drawn under the dialog: {drawn:?}"
     );
+    for beneath in [Region::Header, Region::View] {
+        let read = heard(&window, &Id::Region(beneath));
+        assert!(!read.is_shown, "{beneath:?} is read beside the dialog");
+    }
+    for _ in 0..30 {
+        window.tab(false);
+        window.frame();
+        let focus = window.app().focus().cloned();
+        assert!(
+            matches!(focus, Some(Id::Dialog(_))),
+            "Tab left the dialog for {focus:?}"
+        );
+    }
 }

@@ -186,15 +186,17 @@ where
     });
     window.rest();
     let before = window.screen();
-    for node in &beneath {
-        window.ask(Action::ScrollIntoView, *node);
+    // One at a time and in a fixed order, so that no node's scroll is undone by a later one's.
+    let mut beneath = beneath;
+    beneath.sort_unstable();
+    for node in beneath {
+        window.ask(Action::ScrollIntoView, node);
+        window.frame();
+        assert!(
+            window.screen() == before,
+            "cover: a tool can scroll what is covered, to {node:?}"
+        );
     }
-    window.frame();
-    window.rest();
-    assert!(
-        window.screen() == before,
-        "cover: a tool can scroll what is covered"
-    );
     for at in places {
         through::<D, A>(&mut window, at);
     }

@@ -13,7 +13,8 @@ use mikoshi_state::settings::{Offered, Scheme as Chosen, SetName, Settings};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::tokens::{
-    Catalog, DEFAULT, DEFAULT_PALETTE, Families, Finding, Scheme, Source as Whose,
+    Catalog, DEFAULT, DEFAULT_PALETTE, Families, Finding, Hue, Role as PaletteRole, Scheme,
+    Source as Whose,
 };
 use native_components::{
     Grip, Kind, LinkKey, Look, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size,
@@ -26,6 +27,9 @@ use native_toolkit::{Backend, Control, Input, Job, List, Page, Point, Rect, Stop
 
 /// What the client is called: the window's title, its frame's name for a tool, and the header's name.
 pub const TITLE: &str = "Mikoshi";
+/// The roles the client states over every palette: its accent is the palette's cyan, as the web client's app layer
+/// sets `--color-accent: var(--cyan)` over web-foundation's magenta.
+const ROLES: &[(PaletteRole, Hue)] = &[(PaletteRole::Accent, Hue::Cyan)];
 /// How wide a window is at least that has room for the contexts beside the conversation.
 const WIDE: f32 = 768.0;
 /// How wide the contexts are, and a dialog at most, in em: layout, not tokens.
@@ -334,6 +338,7 @@ impl<F: Feed> Screen<F> {
 
     fn with(feed: F, themes: Themes, system: Scheme) -> Self {
         let (mut feed, mut themes) = (feed, themes);
+        themes.state(ROLES);
         feed.offer_sets(offered_sets(themes.catalog()));
         let wanted_now = wanted(feed.state().settings(), system);
         themes.choose(&wanted_now);
@@ -774,12 +779,6 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         self.restyle(window.width());
         let theme = self.theme;
         ui.backend.fill(window, 0.0, theme.bg.base);
-        // A narrow window shows an open dialog alone, as the page beneath can't be used and would show around it.
-        if window.width() < WIDE && self.feed.state().dialog().is_some() {
-            self.dialog(ui, window);
-            self.refusal(ui, window);
-            return;
-        }
         let header = self.header(ui, window);
         let mut view = Rect {
             top: header,

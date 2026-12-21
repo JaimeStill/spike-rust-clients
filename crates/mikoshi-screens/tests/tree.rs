@@ -469,3 +469,54 @@ fn five_thousand_rows_open_with_a_tool_listening_within_a_frame() {
     let limit = Duration::from_micros(16_700);
     assert!(worst <= limit && moving[39] <= limit);
 }
+
+/// The chosen row is marked on the accent's tint, which is the palette's cyan, as the web client's app layer sets
+/// over web-foundation's magenta; its box runs from its group's inset to the pane's edge, square, as the web's `.row`.
+#[test]
+fn the_chosen_row_is_on_the_palettes_cyan_from_its_groups_inset_to_the_panes_edge() {
+    use native_components::tokens::{Choice, DEFAULT, Hue, Scheme, Step};
+    use native_toolkit::Color;
+    use native_toolkit::contract::Ink;
+    let window = on_psyops();
+    let theme = *window.app().app.theme();
+    let scheme = if theme.dark {
+        Scheme::Dark
+    } else {
+        Scheme::Light
+    };
+    let choice = Choice {
+        palette: DEFAULT,
+        ..Choice::default()
+    };
+    let palette = themes().catalog().resolve(&choice, scheme).palette;
+    let [r, g, b] = palette.hue(Hue::Cyan, Step::Tint).channels();
+    assert_eq!(
+        theme.accent.tint,
+        Color::new(r, g, b),
+        "the accent isn't cyan"
+    );
+    let at = placed(&window, &row(PSYOPS)).unwrap_or_else(|| panic!("psyops isn't drawn"));
+    let tinted: Vec<_> = window
+        .screen()
+        .into_iter()
+        .filter_map(|out| match out.what {
+            Ink::Fill(rect, color) if color == theme.accent.tint => Some(rect),
+            _ => None,
+        })
+        .collect();
+    // Psyops is at the third level: two groups in.
+    let inset = 2.0 * theme.space.s;
+    assert_eq!(
+        tinted
+            .iter()
+            .map(|rect| (
+                rect.left - at.left,
+                rect.right - at.right,
+                rect.top,
+                rect.bottom
+            ))
+            .collect::<Vec<_>>(),
+        [(inset, 0.0, at.top, at.bottom)],
+        "the tinted boxes against the row at {at:?}"
+    );
+}
