@@ -53,7 +53,7 @@
 //!
 //! - `mikoshi-state`'s `State`, `App`, `Command`, `Refusal`, `Focus`, `Offer`, and `Offered`, in [`Feed`] and in
 //!   the screen's ids: the screen is the state's, so a replacement of the state changes the screen with it.
-//! - `native-components`' `Themes`, which [`Screen::new`] takes, and with the `testing` feature `Theme` and
+//! - `native-catalog`'s `Themes`, which [`Screen::new`] takes, and with the `testing` feature `Theme` and
 //!   `Transcript`: a replacement of the components changes what an app hands the screen.
 //! - `native-markdown`'s `Command`, in [`Command::Conversation`](screen::Command::Conversation), which the
 //!   conversation runs: scrolling is one.

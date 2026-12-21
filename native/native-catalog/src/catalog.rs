@@ -15,10 +15,9 @@ use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use crate::check::Finding;
-use crate::names::Scheme;
-use crate::set::{MAX_BYTES, Notice, Problem};
-use crate::sets::{Choice, DEFAULT, Families, Resolved, Sets};
+use native_tokens::{
+    Choice, DEFAULT, Families, Finding, MAX_BYTES, Notice, Problem, Resolved, Scheme, Sets,
+};
 
 /// The most set files read from one folder.
 pub const MAX_FILES: usize = 32;

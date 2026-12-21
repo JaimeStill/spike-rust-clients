@@ -2124,6 +2124,7 @@ dependencies = [
  "mikoshi-fixture",
  "mikoshi-screens",
  "mikoshi-state",
+ "native-catalog",
  "native-components",
  "native-markdown",
  "native-own",
@@ -2227,6 +2228,7 @@ name = "native-catalog"
 version = "0.1.0"
 dependencies = [
  "fontique 0.12.0",
+ "native-tokens",
  "zbus",
 ]
 

@@ -102,6 +102,7 @@ deny = [
   # native-tokens: layer 1.
   { crate = "native-tokens", wrappers = [
     "native-sdk",
+    "native-catalog",
     "native-fixture",
     "native-egui",
     "native-own",

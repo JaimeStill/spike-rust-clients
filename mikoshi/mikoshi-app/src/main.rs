@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use mikoshi_app::root::{self, Entry, OWN, Outcome, access_to};
-use native_components::tokens::Source;
+use native_catalog::Source;
 use native_sdk::folders::{Folders, system_data};
 
 const NAME: &str = "mikoshi";

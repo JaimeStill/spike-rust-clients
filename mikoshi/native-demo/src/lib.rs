@@ -54,7 +54,7 @@ use bench::Measure;
 use client::Open;
 use contexts::Stock;
 use mikoshi_state::settings::{SetName, Setting, TextSize};
-use native_components::Themes;
+use native_catalog::Themes;
 use session::Talk;
 use std::env;
 use std::process::ExitCode;

@@ -12,6 +12,7 @@ publish.workspace = true
 # Each dependency is named here as `name.workspace = true`, its version and features in the workspace's table.
 [dependencies]
 fontique.workspace = true
+native-tokens.workspace = true
 
 # The XDG desktop portal, on Linux and the BSDs: see `desktop.rs`.
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]

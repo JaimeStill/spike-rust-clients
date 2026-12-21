@@ -8,7 +8,7 @@ use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::InDialog;
 use mikoshi_state::settings::{SetName, Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
-use native_components::Themes;
+use native_catalog::Themes;
 use native_own::Window;
 use native_toolkit::Rect;
 use native_toolkit::accesskit::{Node, Role, Toggled};

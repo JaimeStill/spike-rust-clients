@@ -5,10 +5,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-use native_tokens::{
-    Catalog, Choice, DEFAULT_PALETTE, Families, MAX_BYTES, MAX_FILES, MAX_NOTICES, Problem, Scheme,
-    Source,
-};
+use native_catalog::{Catalog, MAX_FILES, Source};
+use native_tokens::{Choice, DEFAULT_PALETTE, Families, MAX_BYTES, MAX_NOTICES, Problem, Scheme};
 
 /// An empty folder of the test's own, under the build's target folder.
 fn folder(test: &str) -> PathBuf {

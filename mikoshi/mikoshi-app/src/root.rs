@@ -31,8 +31,8 @@ use mikoshi_screens::screen::Command as ScreenCommand;
 use mikoshi_state::app::App;
 use mikoshi_state::disk::{Disk, Left};
 use mikoshi_state::state::Start as Opening;
-use native_components::Themes;
-use native_components::tokens::Source;
+use native_catalog::Source;
+use native_catalog::Themes;
 
 /// The client's own screen, over the state's app on the service.
 type Screen = mikoshi_screens::Screen<App>;

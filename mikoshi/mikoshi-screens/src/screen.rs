@@ -12,14 +12,14 @@ use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InNotices, InPan
 use mikoshi_state::settings::{Offered, Scheme as Chosen, SetName, Settings};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
+use native_catalog::{Catalog, Event, Source as Whose, Themes, Wanted};
 use native_components::tokens::{
-    Catalog, DEFAULT, DEFAULT_PALETTE, Families, Finding, Hue, Role as PaletteRole, Scheme,
-    Source as Whose,
+    DEFAULT, DEFAULT_PALETTE, Families, Finding, Hue, Role as PaletteRole, Scheme,
 };
 use native_components::{
-    Grip, Kind, LinkKey, Look, Names, Theme, Themes, Transcript, Tree, Wanted, button_size,
-    button_size_within, button_within, check, check_size, choice, choice_height, chosen_place,
-    field, field_height, flow, label_size,
+    Grip, Kind, LinkKey, Names, Theme, Transcript, Tree, button_size, button_size_within,
+    button_within, check, check_size, choice, choice_height, chosen_place, field, field_height,
+    flow, label_size,
 };
 use native_markdown as markdown;
 use native_toolkit::accesskit::Role as Access;
@@ -343,8 +343,8 @@ impl<F: Feed> Screen<F> {
         feed.offer_sets(offered_sets(themes.catalog()));
         let wanted_now = wanted(feed.state().settings(), system);
         themes.choose(&wanted_now);
-        let theme = themes.theme(&wanted_now, 1280.0);
-        for Look(told) in themes.events() {
+        let theme = Theme::new(&themes.resolved(&wanted_now), wanted_now.text, 1280.0);
+        for Event::Told(told) in themes.events() {
             feed.tell_of_look(told);
         }
         let mut client = Self {
@@ -1599,7 +1599,7 @@ impl<F: Feed> Screen<F> {
     fn restyle(&mut self, width: f32) {
         let wanted = wanted(self.feed.state().settings(), self.system);
         self.themes.choose(&wanted);
-        self.theme = self.themes.theme(&wanted, width);
+        self.theme = Theme::new(&self.themes.resolved(&wanted), wanted.text, width);
         let is_open = self.feed.state().dialog() == Some(&mikoshi_state::dialog::Dialog::Settings);
         let is_known = self
             .warnings
@@ -1610,7 +1610,7 @@ impl<F: Feed> Screen<F> {
             self.warnings = Some((wanted.palette.clone(), text));
         }
         // The window tells the state each Event the sets raised: by this choice, or by reading them again.
-        for Look(told) in self.themes.events() {
+        for Event::Told(told) in self.themes.events() {
             self.feed.tell_of_look(told);
         }
     }

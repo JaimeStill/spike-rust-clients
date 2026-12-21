@@ -7,9 +7,10 @@ use mikoshi_state::focus::{Focus, InPane, Offer};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::RowKey;
+use native_catalog::{Themes, Wanted};
 use native_components::tokens::Scheme;
 use native_components::{
-    Grip, Kind, LinkKey, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size, flow,
+    Grip, Kind, LinkKey, Names, Theme, Transcript, Tree, button, button_size, flow,
 };
 use native_markdown::{self as markdown, Speaker};
 use native_toolkit::accesskit::Role as Access;
@@ -146,7 +147,7 @@ impl App {
             text: Theme::TEXT,
         };
         themes.choose(&look);
-        let theme = themes.theme(&look, 1280.0);
+        let theme = Theme::new(&themes.resolved(&look), look.text, 1280.0);
         let names = Names {
             whole: Id::Conversation,
             link: Id::Link,
@@ -468,7 +469,11 @@ impl native_toolkit::App for App {
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
         let whole = ui.window();
         self.themes.choose(&self.look);
-        self.theme = self.themes.theme(&self.look, whole.width());
+        self.theme = Theme::new(
+            &self.themes.resolved(&self.look),
+            self.look.text,
+            whole.width(),
+        );
         let theme = self.theme.clone();
         ui.backend.fill(whole, 0.0, theme.bg.base);
         let inside = whole.inset(theme.space.xs, theme.space.xs2);

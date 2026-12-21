@@ -2197,6 +2197,7 @@ name = "native-catalog"
 version = "0.1.0"
 dependencies = [
  "fontique 0.12.0",
+ "native-tokens",
  "zbus",
 ]
 

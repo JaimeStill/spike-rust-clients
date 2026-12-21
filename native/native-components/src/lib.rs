@@ -9,7 +9,6 @@ mod field;
 mod flow;
 mod grips;
 mod theme;
-mod themes;
 mod transcript;
 mod tree;
 
@@ -22,6 +21,5 @@ pub use native_tokens as tokens;
 pub use theme::{
     Durations, Families, Leading, Radii, Scale, Sizes, Spaces, Surfaces, Theme, Widths,
 };
-pub use themes::{Look, Themes, Wanted};
 pub use transcript::{LinkKey, Names, Transcript};
 pub use tree::{Rows, Tone, Tree, Words};
