@@ -209,6 +209,8 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   marks, items with metadata and content (F3, F4); nothing moves under the pointer when a context is chosen (F5);
   disabled buttons look disabled in everforest dark (F6); the main region and the window named, tree rows with
   expanded state and level, a dialog hiding the page beneath it from the tree (F10, F11).
+- **A Windows lint in the local check:** PR 24 failed twice on Windows alone (constants and a test used only on Unix);
+  `cargo clippy --target x86_64-pc-windows-gnu` in `mise run check` would have caught both, if the C dependencies allow it.
 - **The shell review's residue** (`.agent/review/shell.md`, round 2): a second signal ends a copy hung in a frame, and
   the lock wait answers a stop (R2); `Late::for_` checks the reader's own name (R3, when the coordinator graduates);
   the instance tests' joins bounded (R5); a test of `Stop` in `tests/`; shutdown failures shown to the person, not only

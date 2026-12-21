@@ -1,5 +1,9 @@
 //! Exactly one copy runs, whatever launches come and when: a later one hands over to the running copy only when
 //! that copy answers, waits for one that is starting or closing, and is told when it never answers.
+//!
+//! The handover speaks over a Unix socket, so these run on Unix alone. Off Unix the lock still keeps one copy, but a
+//! later launch can't hand over: a named pipe for Windows is M4's, with these tests run there.
+#![cfg(unix)]
 
 use std::fs::{self, OpenOptions};
 use std::path::PathBuf;
