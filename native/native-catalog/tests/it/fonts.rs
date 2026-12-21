@@ -116,3 +116,16 @@ fn what_this_desktop_says() {
     let mut fonts = Fonts::read(&[], desktop.clone());
     println!("{desktop:?}: {}", fonts.resolve(&stack(MONO)));
 }
+
+#[test]
+fn faces_resolved_on_their_own_thread_are_those_resolved_where_asked() {
+    let stacks = vec![stack(MONO), stack(&["No Such Family", "sans-serif"])];
+    let resolving = native_catalog::Resolving::start("test", Vec::new(), stacks.clone());
+    let feed = resolving.feed();
+    let here = Fonts::read(&[], native_catalog::desktop()).feed(stacks.clone());
+    for asked in &stacks {
+        let (there, here) = (feed.get(asked), here.get(asked));
+        assert!(there.is_some(), "{asked:?} resolved");
+        assert_eq!(there.map(|it| &it.family), here.map(|it| &it.family));
+    }
+}
