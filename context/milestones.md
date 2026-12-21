@@ -209,6 +209,10 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   marks, items with metadata and content (F3, F4); nothing moves under the pointer when a context is chosen (F5);
   disabled buttons look disabled in everforest dark (F6); the main region and the window named, tree rows with
   expanded state and level, a dialog hiding the page beneath it from the tree (F10, F11).
+- **The emulator check fails on its own** (3 of its last 5 runs, two branches, none touching Android): typed keys arrive
+  empty (`[plain] FAIL Gboard keys h, i`). Found and mended in the harness before M4 leans on it.
+- **After a merge of main, the full check runs before the push:** PR 24 failed on every platform when the upload fix's
+  new test met the shell's new `App::new`.
 - **A Windows lint in the local check:** PR 24 failed twice on Windows alone (constants and a test used only on Unix);
   `cargo clippy --target x86_64-pc-windows-gnu` in `mise run check` would have caught both, if the C dependencies allow it.
 - **The shell review's residue** (`.agent/review/shell.md`, round 2): a second signal ends a copy hung in a frame, and

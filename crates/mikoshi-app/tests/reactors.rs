@@ -26,8 +26,11 @@ fn a_set_added_to_a_folder_asks_for_the_sets_to_be_read_again() {
     // It would look once an hour: only a nudge has it look within the test.
     let mut watcher = CatalogWatcher::new(vec![folder.clone()], Duration::from_secs(3600), to);
     assert_eq!(watcher.start(), Ok(()));
-    watcher.nudge();
-    fs::write(folder.join("mine.toml"), "format = 1\n").unwrap();
+    // Written beside the folder and moved in, so that no look can find it half written: a look between a file's
+    // making and its writing sees two changes, and rightly asks twice.
+    let beside = folder.with_extension("new");
+    fs::write(&beside, "format = 1\n").unwrap();
+    fs::rename(&beside, folder.join("mine.toml")).unwrap();
     watcher.nudge();
     assert_eq!(wakes.recv_timeout(BOUND), Ok(()));
     assert_eq!(inbox.take(), [Order::ReadSets]);

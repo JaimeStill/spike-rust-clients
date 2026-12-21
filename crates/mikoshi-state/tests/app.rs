@@ -81,7 +81,7 @@ fn answers_that_end_together_start_no_work_again() {
         ..Start::default()
     };
     let mut app = App::new(
-        &service.client(),
+        Disk::none(service.client()),
         Arc::new(runtime()),
         start,
         Options::default(),
