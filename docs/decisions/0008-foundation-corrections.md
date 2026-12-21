@@ -31,7 +31,7 @@ non-test dependency points down, but about a dozen things would be copied into e
 
 ## The order
 
-Each step is one iteration, reviewed and checked by use as before. No new screen is built until step 4 is done.
+Each step is one iteration, reviewed and acceptance-tested as before. No new screen is built until step 4 is done.
 
 1. **Now:** what protects a person's work. A one-shot write stays unacknowledged until the state has applied its answer,
    so no call order can send it twice; the settings file owns its format number, so no command can write it.

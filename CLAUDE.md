@@ -2,8 +2,8 @@
 
 A Rust native client for Mikoshi, built autonomously by agents, to draft a Rust standard, native
 clients included. Start from `context/README.md`: it names the current milestone and the next
-action. `STANDARDS.md` holds the code rules, and the principles it
-cites are in `~/architecture/architecture/`.
+action. `context/` holds what is in flight, and `docs/` the settled design. `STANDARDS.md` holds the code rules, and
+the principles it cites are in `~/architecture/architecture/`.
 
 ## Commands
 
@@ -11,10 +11,11 @@ cites are in `~/architecture/architecture/`.
   before a commit reaches a pull request.
 - The code is two Cargo workspaces: `native/`, the platform, and `mikoshi/`, this client. Run `cargo` inside one.
   A new crate starts from `mise run crate:new`.
-- The agent's own tasks (`look`, `look:test`, `plant`, `measure-demo`, and `check:<step>` for one step of the check)
-  are in `.agent/mise-tasks/`, loaded under `MISE_ENV=agent`, which `.claude/settings.json` sets.
+- The agent's own tasks (`look`, `look:test`, `plant` for fault injection, `measure-demo`, and `check:<step>` for one
+  step of the check) are in `.agent/mise-tasks/`, loaded under `MISE_ENV=agent`, which `.claude/settings.json` sets.
 - `mise run stack:up`, `stack:load`, `stack:status`, `stack:down` run this experiment's own
-  Mikoshi, at `http://127.0.0.1:18080`, from the clones in `.agent/repos/`.
+  Mikoshi, at the port `scripts/stack.sh` sets, from the clones in `.agent/repos/`. Its gateway keys come from the
+  clone's own fnox setup.
 
 ## The working loop
 
@@ -52,10 +53,10 @@ or could change what is done next.
 - **An agent reports within about an hour,** finished or not, so that the lead can redirect it.
 - **Mend now only** what blocks the milestone, loses or leaks a person's work, or would be copied into later code. The
   rest goes on the list of the slice that will touch it.
-- **Check once, on code that is done.** First the review and its changes, then the check by use. A second round looks at
-  what changed and nothing else.
-- **Plant a fault for each new or changed test, once,** running only the tests that should see it. Older ones aren't run
-  again unless their test or the code under it has changed.
+- **Check once, on code that is done.** First the review and its changes, then the acceptance test. A second round looks
+  at what changed and nothing else.
+- **Inject a fault for each new or changed test, once,** running only the tests that should see it. Older ones aren't
+  run again unless their test or the code under it has changed.
 - **`mise run check` runs once, before a push.** While working, run the tests of the crate at hand. Every command that
   could hang has a time limit.
 - **Match the depth to the stakes.** What sends, deletes, or stores a person's work is checked exhaustively. A screen
@@ -71,6 +72,19 @@ them the purpose and not only the task, and wants to hear where it is wrong.
   making. A change that helps becomes a rule here or in an agent's profile. A rule that didn't help is taken out, so
   that this list stays short.
 
+## Local pieces
+
+Git ignores `.agent/`, except the agent's tasks (`.agent/mise-tasks/`) and scripts (`.agent/scripts/`), and `.state/`,
+where tools write: the stack's log and process id in `.state/stack/`, `look`'s captures in `.state/shots/`, and
+`plant`'s copy in `.state/plant/`. On a new machine, recreate the rest:
+
+- `.agent/repos/capstone-mikoshi` at `ce3a365`, the parity baseline, and beside it
+  `.agent/repos/capstone-data-intelligence`, whose tooling loads the demo tree. Run `mise trust` and `mise install` in
+  each, and in the first one's `web/`.
+- `.agent/private-patterns.txt`, one regular expression per private name, which `scripts/lint-private.sh` refuses, and
+  `.agent/private-allowed.txt`, the lines that match by chance. A new worktree needs a copy of both.
+- `.agent/scratch/` for throwaway files, and `.agent/tmp/` for `TMPDIR`.
+
 ## Boundaries
 
 - Only this repository changes. Everything under `~/architecture`, `~/capstones`,
@@ -84,7 +98,7 @@ them the purpose and not only the task, and wants to hear where it is wrong.
 - Gateway keys are never printed, logged, or committed.
 - Only the `JaimeStill` GitHub account is used.
 - No `sudo`, no spending, no force-push, no history rewriting, no branch deletion by push.
-- Dependencies carry only the licenses `context/decisions/0003-licenses.md` allows, transitively:
+- Dependencies carry only the licenses `docs/decisions/0003-licenses.md` allows, transitively:
   `deny.toml`.
 - Build output, tool state, and scratch files stay under this repository (`target/`, `.state/`, `.agent/`), never in
   `/tmp`, which is held in memory. Set `TMPDIR` to `.agent/tmp` for tools that write there.

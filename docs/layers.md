@@ -1,0 +1,56 @@
+# Layers
+
+Every crate stands in one layer and depends only on layers beneath it. `deny.toml`'s `bans` refuse a crossing, and
+each crate's documentation says what it owns, derives, and keeps (C14). The layers are a draft from the crates as they
+are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them into the standard.
+
+## The layers, from the ground up
+
+| # | Layer | What belongs | No dependency on | Crates |
+|---|---|---|---|---|
+| 1 | Foundations | Arithmetic and data with no input or output and no platform; compiles anywhere, WebAssembly included | anything above, any I/O | `native-tokens`, `native-markdown`, `native-router` |
+| 2 | Platform services | The network, files and the catalog's folders, secrets, the clock | domain, state, UI | `native-sdk`; `native-fixture`, a scripted test service |
+| 3 | Domain | Mikoshi's own concepts and its service's language | state, UI | `mikoshi-domain`; `mikoshi-fixture`, a stand-in Mikoshi for tests |
+| 4 | State | What the app holds and decides: the facts, the commands (N7), settings by name | any UI crate | `mikoshi-state` |
+| 5 | Toolkit contract | Controls, focus, accessibility, what a backend must provide | any backend, any app | `native-toolkit` |
+| 6 | Backends | Drawing and input on a UI framework | components, apps | `native-egui`; `native-own`, frozen |
+| 7 | Components | Reusable pieces of screen, built on the contract alone, reading the theme's tokens | domain, state, backends, apps | `native-components` |
+| 8 | An app's screens | One app's views, composed of components over its state, so each of the app's entrypoints (desktop, demonstration, phones) composes the same screen | backends, apps | `mikoshi-screens`, over a `Feed` of its state |
+| 9 | Apps | Composition only: which state, which screens, which backend | (nothing above) | `mikoshi-app`, `native-demo` |
+
+`native/` holds layers 1, 2, and 5 to 7; `mikoshi/` holds the rest, so no platform crate can name an app crate
+([0008](decisions/0008-foundation-corrections.md), decision 1).
+
+Each layer's crates speak in Queries, Commands, Events, and Reactors (C15). A program without a window, such as a
+sensor feed ([horizons](../context/horizons.md)), would stand on layers 1 to 4 and the coordinator alone.
+
+## How a crate graduates
+
+This is the crate factory: a pattern is born where it is first needed, in the toolkit or an app, so that real use
+shapes it, and sinks to the lowest layer at which it is generic, as
+[the architecture](https://github.com/standards-lab/architecture/blob/main/architecture.md#the-rules)
+says of every proven pattern. It graduates when:
+
+- it has two real users (C12);
+- its interface hasn't changed for a few iterations;
+- it has its own tests and, where others build on it, a contract they can run;
+- its documentation says what it owns, derives, and keeps;
+- nothing it depends on points up.
+
+A graduated crate is documented and versioned on its own, so the next app starts from it instead of copying it.
+`native-tokens` was the first, from the components' `Theme`, to layer 1.
+
+## Incubating now, with where each would go
+
+| What | Lives in | Would graduate to |
+|---|---|---|
+| The catalog of shipped, system, and personal resources | `native-tokens` (sets), with folders in `native-sdk` | layer 2, once fonts read it too |
+| Lengths: the fluid range, space steps, type scale | `native-components`' theme | layer 1, in `native-tokens`, so the web gets them ([tokens](tokens.md) §6) |
+| Accessibility tree updates, and which parts are inert under a modal | `native-toolkit` | stays in layer 5 until a second backend ships |
+| Selection by touch: handles and the copy menu | `native-components`' grips | stays in layer 7; its arithmetic (`move_end`, `ends`) to layer 1 when a second thing selects text |
+| The settings store | `mikoshi-state` | layer 2 or 4, once a second app has settings |
+| A control's settle time | not built | layer 5 |
+| Icons: the web client's Octicons as vector paths, converted at build time, drawn in the text color, named by their control (Jaime, 2026-12-21) | not built | layer 1, `native-icons`, the twin of `@standards-lab/web-icons` |
+
+Each slice says in its pull request which layers it touches and what it incubates. Each milestone's report draws its
+signal-flow map from this page.

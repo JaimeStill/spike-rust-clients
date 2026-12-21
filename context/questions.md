@@ -24,7 +24,7 @@ Answered by Jaime on 2026-12-20, each moving the work as it says:
   shows strength only if the service sends a score; sessions are named from their first message; a context's actions
   are a labelled menu with their keys; a light palette may darken its bright hues, inside its theme's character.
 - **A10 is replaced by Jaime's rule for palettes:** each hue reads as its name, and every tone holds to the theme's
-  character. See [tokens](tokens.md) §4.
+  character. See [tokens](../docs/tokens.md) §4.
 - **Light palettes whose hues can't be read as text in character** (Everforest and Catppuccin light): the middle way.
   A hue's text at 3:1 inside the theme's range where it is large or bold (headings, labels), and at 4.5 where people
   read running text and links, darkened as far as that needs. Jaime: "the palettes are already looking dramatically
@@ -38,7 +38,7 @@ Answered by Jaime on 2026-12-20, each moving the work as it says:
   sides, and the build-time generator is dropped. The shade arithmetic has one owner: the Rust resolver, free of any UI
   or platform code, so that it can compile to WebAssembly for the web (C14). The web side is a proposal for
   web-foundation, which is read-only here.
-- **A5, the looser speed limits in [0002](decisions/0002-foundation.md)** (2026-12-20): accepted. What is sought is the
+- **A5, the looser speed limits in [0002](../docs/decisions/0002-foundation.md)** (2026-12-20): accepted. What is sought is the
   best foundation to build from, and speed is worked on as we learn how to manage allocations and how our modules run.
 - **A1, a Mac over SSH** (2026-12-19): there is none. macOS and iOS run on GitHub's runners only. Jaime
   may buy a Mac mini. Nothing waits for one. Record each thing the runners can't settle, so that the

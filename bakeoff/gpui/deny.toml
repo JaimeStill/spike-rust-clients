@@ -1,5 +1,5 @@
 # The licenses, sources and advisories the whole dependency graph is held to.
-# See ../../context/decisions/0003-licenses.md
+# See ../../docs/decisions/0003-licenses.md
 [graph]
 all-features = true
 

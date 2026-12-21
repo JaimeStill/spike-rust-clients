@@ -1,4 +1,4 @@
-//! The names of the color tokens, as `context/tokens.md` §2 gives them, and the two schemes.
+//! The names of the color tokens, as `docs/tokens.md` §2 gives them, and the two schemes.
 //!
 //! A name means one thing: `ink` is always a color text is drawn in, `stroke` a hue's line,
 //! `outline` a control's boundary, `rule` a divider. A set file names neutrals by their short key

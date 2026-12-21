@@ -1,7 +1,7 @@
 # The bake-off
 
 One small screen, built once per shortlisted framework, so decision 0002 compares like with like. The
-[shortlist](../context/frameworks.md) says what each sample must settle. Samples are throwaway: they
+[shortlist](../docs/frameworks.md) says what each sample must settle. Samples are throwaway: they
 prove the framework, not our architecture, and none of their code moves to the main workspace as is.
 
 Each lives in `bakeoff/<name>/` as a workspace of its own, with a committed `Cargo.lock` and a

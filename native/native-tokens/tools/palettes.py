@@ -11,7 +11,7 @@ Usage:
 
 PROFILES_DIR is web-foundation 0.6.0's src/profiles/color/. Needs Pillow for the sheet only.
 
-Two functions, as context/tokens.md §4 separates them:
+Two functions, as docs/tokens.md §4 separates them:
 - resolve() is the loader's: it keeps every stated value as it is and works out the unstated
   ones, fitting each to what is read on it. It never makes or turns a hue.
 - author() is ours, run once to write the shipped files: it seeds resolve() with the source's

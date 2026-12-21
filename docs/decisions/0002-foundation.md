@@ -108,7 +108,7 @@ module is proved before any view is.
 ## What was asked
 
 The foundation is for a platform of standardized clients that carry our own opinions, and control counts
-for more than components ready-made ([milestones](../milestones.md)). Small size and speed count, and
+for more than components ready-made ([milestones](../../context/milestones.md)). Small size and speed count, and
 Android counts heavily. Four samples were built to [one spec](../../bakeoff/README.md), the last to part of
 it, and an independent agent used each one and tried to prove its claims wrong.
 
@@ -177,7 +177,7 @@ focus, text, and five platforms better than it does, and our own sample had focu
 - **A breaking release every 6 to 13 weeks,** five since March, which `egui_extras` and `egui_ltreeview` must
   follow too. The tree widget is one of the first to replace with our own.
 - **One maintainer writes most of egui,** sponsored by Rerun, whose product is built on it.
-- **No right-to-left text.** Arabic and Hebrew would need work in egui itself ([questions](../questions.md)).
+- **No right-to-left text.** Arabic and Hebrew would need work in egui itself ([questions](../../context/questions.md)).
 - **egui copies text that isn't highlighted** in one case. The sample's workaround reads its paint list. Our own
   selection module replaces it.
 - **Leaving egui later rewrites the components and the views.**

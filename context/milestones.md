@@ -40,23 +40,23 @@ finds are fixed.
    of our own composed from community crates, which are welcome wherever they fit (Jaime, 2026-12-19):
    `winit`, `wgpu`, `parley`, `accesskit`, and higher ones such as `masonry_core`. Say layer by layer what we
    would own, what each choice costs, and what moving from one to the other later would take.
-4. **Decide against the rubric** in `context/decisions/0002`. `architect-reviewer` challenges it
+4. **Decide against the rubric** in `docs/decisions/0002`. `architect-reviewer` challenges it
    before it is final.
 
 | Gate (must pass) | Scored |
 |---|---|
-| Allowed licenses throughout ([0003](decisions/0003-licenses.md)), checked by `cargo-deny` | Mobile: builds, touch, on-screen keyboard |
+| Allowed licenses throughout ([0003](../docs/decisions/0003-licenses.md)), checked by `cargo-deny` | Mobile: builds, touch, on-screen keyboard |
 | Builds and runs on all three desktop systems | Performance, memory, binary size |
 | Input methods and text selection | Dependency count and release health |
 | Keyboard focus control and theming | Testability without a display |
 | | Code clarity, and the cost to replace it |
-| | Accessibility tree, or the cost to add one ([0004](decisions/0004-accessibility-scored.md)) |
+| | Accessibility tree, or the cost to add one ([0004](../docs/decisions/0004-accessibility-scored.md)) |
 
 **What weighs most among the scored columns** (Jaime, 2026-12-19): the framework is a platform for
 standardized applications that carry our own opinions, not only for this one. Control over direction
 and implementation counts for more than components ready-made, as the web client builds on the
 browser's own features with few dependencies. Small size and speed count too, and Android counts heavily, though it still doesn't block completion
-([0001](decisions/0001-scope-and-licensing.md)). So for each gap, ask
+([0001](../docs/decisions/0001-scope-and-licensing.md)). So for each gap, ask
 whether a library module of ours can close it through the public API, or whether it needs a fork.
 
 **Seeing the work** is built here, since the comparison needs it: `mise run look -- <target> <screen>` runs
@@ -80,7 +80,7 @@ Dependencies point downward, and only the last two rows know the framework. Name
 | `mikoshi-app` | The composition root and each platform's shell | `web/src/main.ts`, `page.ts` |
 
 **The foundation's proof comes beside M2 and before M3:** the six checks in
-[0002](decisions/0002-foundation.md). M3 doesn't start until the first four pass.
+[0002](../docs/decisions/0002-foundation.md). M3 doesn't start until the first four pass.
 
 TLS uses the operating system's trust store, so a private CA works with no certificate here.
 
@@ -95,12 +95,12 @@ TLS uses the operating system's trust store, so a private CA works with no certi
 **Before the first slice, the web client's interface is assessed** (Jaime, 2026-12-20), so that its weak spots aren't
 copied into every native screen. An agent uses each of its screens on demo data, with mouse and keyboard, wide and
 narrow, light and dark, and holds them against the standards they were built to: the capstone's `STANDARDS.md` and
-`docs/client.md`, and `architecture/standards/web-elemental/`. `context/interface.md` records what works, what doesn't,
+`docs/client.md`, and `architecture/standards/web-elemental/`. `docs/interface.md` records what works, what doesn't,
 and where a standard is wrong, silent, or not followed. The lead decides each finding for the native client: parity keeps
 what a person can do, and a better way to do it is marked **Differs**, with its reason. Larger changes go to Jaime.
 
 **The token system is designed before the first slice** (Jaime, 2026-12-20), beside the interface's assessment, in
-`context/tokens.md`, and `architect-reviewer` challenges it. It isn't a copy of the web's, which has issues of its own.
+`docs/tokens.md`, and `architect-reviewer` challenges it. It isn't a copy of the web's, which has issues of its own.
 
 1. **Take stock:** what each token of web-foundation is used for, across the web foundation, its components, and the web
    client, and what is mixed by hand for want of a token.
@@ -158,7 +158,7 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
     lines of ours. Else a plain file of names and values does the same job without sharing the web's.
 - Any installed font can be chosen for text and for code. What the chosen one lacks comes from the shipped fonts, then
   the system's. Text is measured anew when a font changes. Files from outside are untrusted: limits on size, and no
-  crash on a damaged one. Only shipped fonts need a license of ours ([0003](decisions/0003-licenses.md)).
+  crash on a damaged one. Only shipped fonts need a license of ours ([0003](../docs/decisions/0003-licenses.md)).
 - The choices every client has (palette, scheme, space, type, code lines) move out of `mikoshi-state` to a shared layer.
   What is Mikoshi's own stays.
 - `Look::paint` tells only dark from light today. It must change with everything that changes what is painted.
@@ -174,14 +174,14 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
 **And from the second review of the toolkit,** the same day:
 
 - Modal is a property that a page sets, and not what `Access::Dialog` alone means: confirming a delete is an alert
-  dialog, and menus cover too.
+  dialog, and menus are modal too.
 - Once a message is sent, the focus returns to the message field. The state decides that. A click on Send now leaves it
   on Send, and what is typed next is lost.
 - A pointer that moves while a key is held lets the key's letter through (`spent` in `toolkit.rs`). Clear it on key and
   button events alone.
 - The state refuses repeated keys where it reads a list, and `access.rs` survives them in a list's rows. Controls
   outside lists already do.
-- An accessibility tool's own actions on a covered field go straight to egui (`bridge.rs`), and no test sets a text so.
+- An accessibility tool's own actions on an inert field go straight to egui (`bridge.rs`), and no test sets a text so.
 - One frame on an efficiency core is split into page, show, tell, and egui, before and after the screen is rewritten.
 - **From the review of selection by touch** (check 5): a selection made by touch can be dismissed by a tap without
   copying; a long press doesn't select under a dialog (`hold_long` checks `page.covers`); the start handle hangs left
@@ -202,7 +202,7 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   (`mikoshi/native-demo/src/client.rs`). The real path, through `Client`, `Runtime`, and `mikoshi_state::App`, runs only in
   `mikoshi-state`'s tests. M3's first slice drives the screen through it, against the experiment's own Mikoshi.
 - `scripts/lint-private.sh` takes a file that Git doesn't track, for reports.
-- **From the check by use of the app shell** (`.agent/review/shell-use.md`, for the client's own screens): a second launch
+- **From the acceptance test of the app shell** (`.agent/review/shell-use.md`, for the client's own screens): a second launch
   raises the window on Wayland (xdg-activation token passed on, F7); an unreachable service is told in the main pane and
   announced, not a transport error in the tree (F8); read-only is told at launch and its writes disabled, not refused
   after a dialog (F9); the root's list scrolls at 390 (F1); no demo text (F2); the context view's path and current
@@ -213,7 +213,7 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   empty (`[plain] FAIL Gboard keys h, i`). Found and mended in the harness before M4 leans on it.
 - **After a merge of main, the full check runs before the push:** PR 24 failed on every platform when the upload fix's
   new test met the shell's new `App::new`.
-- **From the check by use of telling** (`.agent/review/telling-use.md`): the read-only status told to a screen reader at
+- **From the acceptance test of telling** (`.agent/review/telling-use.md`): the read-only status told to a screen reader at
   launch, not only present in the first tree (F7); a reason a person can read, not the transport's string (F1); the
   banner not pushing the page down when it comes (F2); in read-only, Upload says the read-only reason (F3, with
   uploads); a click outside the notices list closes it (F4); a notice ends with a full stop, so joined ones read (F6);
@@ -228,14 +228,14 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   the lock wait answers a stop (R2); `Late::for_` checks the reader's own name (R3, when the coordinator graduates);
   the instance tests' joins bounded (R5); a test of `Stop` in `tests/`; shutdown failures shown to the person, not only
   stderr (L3); the claim tested on macOS and Windows (L5); the scripted signal run in `mise run check`.
-- **From the check by use of settings and the theme** (`.agent/review/tokens-use.md`, for the app shell): notices can be
+- **From the acceptance test of settings and the theme** (`.agent/review/tokens-use.md`, for the app shell): notices can be
   dismissed in the window and are named in the accessibility tree, with their text; the shortcuts checkbox label isn't
   cut at 390 or touching the edge at 1280; the focused control stays in view at 390 with the largest text; a person's
   palette's contrast warnings are shown, each pair with its two tokens and ratio; settings groups tell their value to a
   screen reader, with focus on the checked choice; settings persist across a restart, by use; a folder's faults are
   told whatever set is chosen; "zen" and "Default (Zen)" aren't two entries; arrow keys wrap in a group; a preview
   beside the settings, as the web's.
-- **From the check by use of settings** (`.agent/review/settings-use.md`):
+- **From the acceptance test of settings** (`.agent/review/settings-use.md`):
   - A tree row's set size isn't heard, since AT-SPI reads it only from a container; the tree's rows need nested groups
     (the sixth concept).
   - `worse` lists stroke pairs (orange and yellow, purple and magenta) as added when only cyan changed: explain in a
@@ -249,14 +249,14 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   - L7: a person's own `zen.toml` shadows the shipped zen, so the default palette is offered under no "(default)"
     and a kept `default` reads as the person's zen.
   - L8: the contract's focus check asks `focus_node`, the rule it checks; give it an independent expectation, and
-    plant `Page::named` taking an option's node for its choice.
+    inject the fault of `Page::named` taking an option's node for its choice.
   - L10: measure `Catalog::read` with 32 person's palettes, each resolved with its baseline in both schemes, on start
     and on each opening of Settings.
 - ~~**An upload test fails once under a full check's load**~~ Mended on `m3-uploads-race`: the app started work again
   whose answer had come but wasn't yet taken in ([journal](journal.md)).
 - `look` refuses to overwrite a finished run's captures without a flag.
 - **Uploads and writes against their idioms** (C16, Jaime, 2026-12-21): compare `mikoshi-state`'s uploads and the
-  service's upload API with the resumable-upload idiom (tus, HTTP ranges), and its non-repeatable writes with
+  service's upload API with the resumable-upload idiom (tus, HTTP ranges), and its writes that aren't idempotent with
   idempotency keys (the IETF `Idempotency-Key` header): what each would have prevented, what the service would need, and
   whether to propose it to the service (in the clone under `.agent/repos/`).
 - **After the restarted-work fault** (`.agent/review/race.md`): a query of `Jobs::tickets`, so the test counts starts
@@ -333,13 +333,13 @@ late. Record what each touched.
 ## M4. Platforms
 
 Desktop packages, then Android, then the iOS simulator, with narrow layouts. Each package carries a
-generated third-party notices file ([0003](decisions/0003-licenses.md)). A throwaway mobile
+generated third-party notices file ([0003](../docs/decisions/0003-licenses.md)). A throwaway mobile
 build runs in CI from M1, so a blocker surfaces early.
 
 ## M5. The whole, reviewed
 
 **The crate factory** (Jaime, 2026-12-20). Infrastructure born in the toolkit or an app graduates as a fully conceived
-crate, and the crates fit clean, hierarchical boundaries ([layers](layers.md)). The review graduates what is ready, by
+crate, and the crates fit clean, hierarchical boundaries ([layers](../docs/layers.md)). The review graduates what is ready, by
 the criteria there, settles each layer's boundary, and checks that every edge points down. M6 writes the layers and
 the graduation into the standard.
 

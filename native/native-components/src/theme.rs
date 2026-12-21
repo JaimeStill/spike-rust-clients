@@ -1,5 +1,5 @@
 //! The theme: every color, space, size, corner, width, and duration a component draws with, by
-//! the token names of `context/tokens.md` §2.
+//! the token names of `docs/tokens.md` §2.
 //!
 //! **Owns** nothing a person chose, and no value: the sets own those, and the settings own the
 //! choice of them. **Derives** a [`Theme`] in one function, [`Theme::new`], from a resolved set
@@ -344,7 +344,7 @@ impl Theme {
     }
 
     /// A measure of layout, stated in em: how wide a pane or a dialog is at most, which no token
-    /// names (`context/tokens.md` §1).
+    /// names (`docs/tokens.md` §1).
     pub fn em(&self, ems: f32) -> f32 {
         ems * self.text
     }

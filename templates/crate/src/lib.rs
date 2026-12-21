@@ -2,7 +2,7 @@
 //!
 //! # Purpose
 //!
-//! The one concern this crate holds, and the layer it sits at (`context/layers.md`).
+//! The one concern this crate holds, and the layer it sits at (`docs/layers.md`).
 //!
 //! # Owns, derives, keeps
 //!

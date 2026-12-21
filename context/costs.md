@@ -21,7 +21,7 @@ A row for each time a person answered, corrected, or unblocked the work after th
 | 2026-12-20 | M2 | Each click acts on what is under it; controls may declare a time to settle | The lead had made the toolkit guess at a person's intent |
 | 2026-12-20 | M3 | Palettes true to their themes, each name in its hue; the middle way for light palettes; A13 | A matter of taste and of the themes' spirit, which is Jaime's |
 | 2026-12-20 | M3 | Each iteration realizes a whole concept | The lead had made rounds too small to judge |
-| 2026-12-20 | M3 | The crate factory and the layers; the composition root; closed systems (C15); a thin client, with horizons for the rest | Directions for the whole platform, which are Jaime's |
+| 2026-12-20 | M3 | The crate factory and the layers; the composition root; modules of Queries, Commands, Events, and Reactors (C15); a thin client, with horizons for the rest | Directions for the whole platform, which are Jaime's |
 
 ## Milestones
 

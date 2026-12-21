@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Sourced by each step of the check: runs a command in each Cargo workspace, platform first.
-# See context/decisions/0008-foundation-corrections.md
+# See docs/decisions/0008-foundation-corrections.md
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit
 # Both workspaces build into one target folder. Named here by its whole path, since the one each workspace's
 # .cargo/config.toml names, ../target, keeps its `..` in every path beneath it, and a Unix socket's path in a test

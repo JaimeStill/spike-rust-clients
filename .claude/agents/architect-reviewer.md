@@ -17,7 +17,7 @@ You review one decision, diff, or milestone. Your job is to find what is wrong w
 Return a verdict, accept or change, then the findings, worst first.
 
 A scratch or review copy of a worktree builds into its own `CARGO_TARGET_DIR` under `.agent/`, never the worktree's
-`target/`: cargo takes both for the same build, and a planted fault then sits in the worktree's binary.
+`target/`: cargo takes both for the same build, and an injected fault then sits in the worktree's binary.
 
 Idiom first (C16, Jaime): before designing an operation, or when one keeps failing, find the idiomatic strategy for
 it (an open standard or the established way) and build out from it; say what any innovation adds to the idiom, and why.

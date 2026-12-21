@@ -23,6 +23,6 @@ radios) and left two defaults unmet: the web client's mono type, and its Type se
   arrows and by the web client's keys, radios underneath; the Type setting offered; the default type mono, as
   `default.toml` already says (`ui` and `code` in the monospace stack), though the egui backend draws the interface in
   its sans face, Inter, whatever the set names.
-- Each later concept's brief names the web client's component it matches, and its check by use compares captures of
+- Each later concept's brief names the web client's component it matches, and its acceptance test compares captures of
   both at the same width.
 - Proposals already built stay until the concept that touches them; the radio rows go with settings at parity.

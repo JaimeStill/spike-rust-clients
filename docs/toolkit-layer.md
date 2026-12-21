@@ -98,7 +98,7 @@ Both are built, on egui ([evidence](toolkit-trial.md)), and an independent revie
   window and Vello are added only if 0002 then leans toward our own backend. Both were shown to work in
   `bakeoff/own`, so what stays unproved is the two together.
 - **Before the first dialog: one owner for the pointer.** Three places now decide what a press lands on, and links take
-  their own clicks, past the check for what covers them. That breaks N7.
+  their own clicks, past the check for what a modal makes inert. That breaks N7.
 
 ## A window onto the state (Jaime, 2026-12-20)
 
@@ -155,7 +155,7 @@ AccessKit's Linux adapter then takes each away and puts each back, with three me
 
 | | What a person with a screen reader gets | What it costs |
 |---|---|---|
-| Hide what is covered (as it was) | Can't leave the dialog | The stall |
+| Hide what is inert (as it was) | Can't leave the dialog | The stall |
 | **Keep it as it is, and mark the dialog modal** (chosen) | Reads everything from first to last. VoiceOver stays in the dialog, since the macOS adapter passes `isAccessibilityModal` on. Orca's flat review and its jumps between headings and buttons stay in it too. Orca's and NVDA's object navigation can walk out of it, and read what is beneath, but do nothing there | 40 and 48 messages, however long the conversation. The adapter takes 0.03 ms |
 | Tell only of the rows in view, and some around them | Can't read from first to last on Linux. Orca takes the next object from the tree, and its object navigation never asks to scroll. Its Say All looks up what comes next before it reads on, and stops where the tree does. Its jump to a heading looks through the tree, and says that there are no more. The place in the list, "12 of 200", would be said on Linux and Windows. The macOS adapter passes on neither number, and the Windows one has no pattern for rows that aren't there | The least, also for 5,000 rows that open |
 
@@ -167,8 +167,8 @@ and the adapters' sources. **No screen reader was run.**
   changes none of it. Two things still come from the picture: the places, and the parts of a row, such as a link's place,
   once it has been laid out. A place is told in the same node as the name, so a list that moves is told again, some
   rows a frame. Places as nodes of their own would end that. The stall doesn't need it.
-- **What covers others must be a dialog.** The drawer was told as navigation, and is a modal dialog now, as on the web.
-  The contract checks that the focus is in one wherever something is covered, and that no action on a covered node does
+- **What makes others inert must be a modal dialog.** The drawer was told as navigation, and is a modal dialog now, as on the web.
+  The contract checks that the focus is in one wherever something is inert, and that no action on an inert node does
   anything.
 - **The window onto the rows stays the list's alone.** Layout and paint follow it, and no component decides what is in view.
   The tree of contexts uses the same telling, as one group. Loading from the service as the window moves (M3) fits:

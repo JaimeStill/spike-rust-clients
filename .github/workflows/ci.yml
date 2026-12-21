@@ -1,6 +1,6 @@
 # Runs the check's own steps, scripts/check/, as `mise run check` does: the policy on Linux, the build and tests on
 # every desktop system.
-# See context/decisions/0001-scope-and-licensing.md
+# See docs/decisions/0001-scope-and-licensing.md
 name: ci
 on:
   push:

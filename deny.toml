@@ -1,5 +1,5 @@
 # The licenses, sources and advisories the whole dependency graph is held to.
-# See context/decisions/0003-licenses.md
+# See docs/decisions/0003-licenses.md
 [graph]
 all-features = true
 
@@ -34,7 +34,7 @@ wildcards = "deny"
 allow-wildcard-paths = true
 # Each list of wrappers names the crates allowed to depend on that crate directly: the ecosystem's own, then ours. A
 # crossing that is allowed for now is named with the step of 0008 that removes it.
-# See context/decisions/0008-foundation-corrections.md
+# See docs/decisions/0008-foundation-corrections.md
 deny = [
   # One executor, Tokio, as candidate C8 in STANDARDS.md asks.
   "async-std",

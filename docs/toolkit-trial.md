@@ -266,7 +266,7 @@ paints.
 
 `mikoshi/native-demo/src/client.rs` shows the header, the context tree, the conversation, the message field, the drawer at 390,
 and a dialog that makes a context. All of it comes from `mikoshi-state`, on fixture data: the controls, their order,
-what each sends or why not, what covers what, and where the focus goes. `mise run look -- demo client`, and
+what each sends or why not, what is inert under what, and where the focus goes. `mise run look -- demo client`, and
 `client-dialog`, `-query`, `-drawer`, `-notices`, `-long`, `-empty`, `-loading`, `-failed`.
 
 | 0002 asks | Evidence, on both backends |
@@ -283,9 +283,9 @@ same place.
 
 | Question | Answer | Broken on purpose |
 |---|---|---|
-| What is covered | `Page::cover`, which the screen fills from the state's `covers()`. Tab passes it by, and nothing reaches it. It was hidden from tools, and [isn't any more](toolkit-layer.md#what-an-accessibility-tool-is-told-of). Nothing else decides it | Tab, the press, the wheel, the hidden flag, and the order of drawing: 4 to 6 tests each |
-| Hover that ignores what covers it | `Ui::pointer_on` asks what is on top, and `pointer_in` isn't public any more. What comes under a pointer that rests is lit | 6, and 1 for that last part |
-| A press on a dialog's empty area | Does nothing, since the ground is placed as a region without a command | 2, by the notices, which cover nothing. Under the dialog a press is stopped by the cover already |
+| What is inert | `Page::cover`, which the screen fills from the state's `covers()`. Tab passes it by, and nothing reaches it. It was hidden from tools, and [isn't any more](toolkit-layer.md#what-an-accessibility-tool-is-told-of). Nothing else decides it | Tab, the press, the wheel, the hidden flag, and the order of drawing: 4 to 6 tests each |
+| Hover that ignores a modal above it | `Ui::pointer_on` asks what is on top, and `pointer_in` isn't public any more. What comes under a pointer that rests is lit | 6, and 1 for that last part |
+| A press on a dialog's empty area | Does nothing, since the ground is placed as a region without a command | 2, by the notices, which make nothing inert. Under the dialog a press is stopped by the modal already |
 | A surface that isn't a control | The same | |
 | A release never heard | `Event::Lost`, sent when the window goes behind another: the drag ends, and a late release is no click | 6, and 3 for egui's bridge alone |
 
@@ -296,7 +296,7 @@ same place.
 | `cover`, `hear`, and `scrolls` on the page | Boxes side by side (`flow`), in components |
 | `place_option`: one of a choice's options as a place to press, and as a node for tools | The shade, the sheet, where everything stands |
 | `pointer_on`, in place of `pointer_in` | The dialog's body that scrolls: a `List` of one row |
-| `Doing`: the field is told when something lies over it | Why a covered control couldn't be used before, see below |
+| `Doing`: the field is told when something lies over it | Why an inert control couldn't be used before, see below |
 | `Event::Lost` | A hint in a field, cut to its width |
 
 Still no widget tree, no layout engine, and no styling system.
@@ -310,14 +310,14 @@ Still no widget tree, no layout engine, and no styling system.
   other frame was asked for. It showed as one failure in some 50 runs, on a busy machine. The contract now starts
   counting at the first frame, and fails each time without the mending.
 - **egui's field felt the pointer through the dialog:** the pointer's shape changed over it.
-- **A covered control loses its reason.** The state answers `Covered` for each, so Send lit up under the shade, having
+- **An inert control loses its reason.** The state answers `Covered` for each, so Send lit up under the shade, having
   been gray. The screen remembers the last reason. `mikoshi-state` should say both.
 
 Move, Upload, and Tool rules open dialogs with a tree or files of their own. They are refused here with a reason.
 
 **What the first dialog cost:** 96 lines in the screen, 40 for a body that scrolls, and 275 for the field, the choice,
 and boxes side by side, which every later dialog shares. The toolkit grew by some 270 lines for all of the screen, the
-contract by some 1,000 with the mending above. It taught that a cover is more than something drawn on top: Tab, keys,
+contract by some 1,000 with the mending above. It taught that inertness is more than something drawn on top: Tab, keys,
 the wheel, the pointer, the tool's tree, and the backend's own field each have to be told. The last two were wrong at
 first, and only the contract showed it.
 
@@ -327,7 +327,7 @@ messages at the right, and the hint in the message field are missing. The dialog
 that isn't a session shows its controls and says so. This screen is for the check, and M3 builds the real one.
 
 **Captures,** each looked at, at 1280 and 390, light and dark: `.state/shots/demo-built/client*/`. With real input, a
-context made while the pointer, the wheel, and a drag tried what is covered: `real-keys/`, and the drawer:
+context made while the pointer, the wheel, and a drag tried what is inert: `real-keys/`, and the drawer:
 `drawer-hover/`. A name that is taken: `client-refused/`. Looking found what no test did: typed text stood 4 points too high
 in egui's field, and rows of options stood too far apart. Both are mended.
 

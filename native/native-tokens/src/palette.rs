@@ -210,7 +210,7 @@ impl Palette {
 }
 
 /// Every token of one scheme: the stated ones as stated, the rest worked out, in the order of
-/// `context/tokens.md` §4.
+/// `docs/tokens.md` §4.
 ///
 /// 0. The range, if unstated: measured from the solids, by [`Character::measured`].
 /// 1. `bg.hover`: `bg.control` moved away from `bg` until it stands 0.035 from `bg.control`,

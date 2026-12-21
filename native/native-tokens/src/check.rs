@@ -342,7 +342,7 @@ impl Finding {
     }
 
     /// Whether it is a note by rule rather than a failure: a hue's running text outside its
-    /// theme's range, where contrast wins (Jaime's rule, `context/tokens.md` §4).
+    /// theme's range, where contrast wins (Jaime's rule, `docs/tokens.md` §4).
     pub const fn is_note(&self) -> bool {
         matches!(self.token, Token::Hue(_, Step::Ink))
             && matches!(self.fault, Fault::Lightness { .. } | Fault::Chroma { .. })

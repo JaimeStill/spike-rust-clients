@@ -1,6 +1,6 @@
 # The framework screen
 
-Facts for M1's rubric ([milestones](milestones.md)), gathered 2026-12-19 by one scout per two or
+Facts for M1's rubric ([milestones](../context/milestones.md)), gathered 2026-12-19 by one scout per two or
 three frameworks. The decision goes in `decisions/0002`; this page only records evidence.
 
 **Ran** means it was built or executed here. **Source** means read in code at the version named.

@@ -1,7 +1,7 @@
 //! The Mikoshi client's own screens: what a person sees of the service, on the toolkit's contract and the
 //! components, over any [`Feed`] of `mikoshi-state`.
 //!
-//! It stands in layer 7 ([layers](../../../context/layers.md)) beside `native-components`: it names no backend and
+//! It stands in layer 8 ([layers](../../../docs/layers.md)), above `native-components`: it names no backend and
 //! no app, so the desktop app, the demonstration, and later the phones compose the same screen. What is Mikoshi's
 //! own stays here and out of the components, which every client shares (C12).
 //!

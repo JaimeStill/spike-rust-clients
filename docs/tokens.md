@@ -1,6 +1,6 @@
 # Tokens
 
-The design of the native client's tokens, before M3's first slice builds them ([milestones](milestones.md)). Every
+The design of the native client's tokens, before M3's first slice builds them ([milestones](../context/milestones.md)). Every
 screen reads its colors, spaces, type, and motion from one resolved `Theme`; palettes, spaces, and fonts are open sets a
 person extends with files. It starts from web-foundation 0.6.0, the version the web client uses, and is not a copy.
 
@@ -10,7 +10,7 @@ The numbers come from two scripts, and are made again by them:
   (WEB is `.agent/repos/capstone-mikoshi/web`; web-components 0.11.0's built CSS, which the client installs)
 - `python3 -I native/native-tokens/tools/palettes.py ~/architecture/web-foundation/src/profiles/color .state/shots/tokens/palettes.png`
 
-The second runs its known vectors and a planted fault first (`--selftest` runs only those). The swatch sheet, sources
+The second runs its known vectors and an injected fault first (`--selftest` runs only those). The swatch sheet, sources
 beside the shipped palettes, is `.state/shots/tokens/palettes.png`, with one full-size crop per palette beside it.
 
 ## 1. Stock

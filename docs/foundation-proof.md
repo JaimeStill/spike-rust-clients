@@ -1,6 +1,6 @@
 # The foundation's proof: checks 1 to 4
 
-Evidence for the checks of [0002](decisions/0002-foundation.md). Checks 5 and 6 aren't started.
+Evidence for checks 1 to 4 of [0002](decisions/0002-foundation.md), which records checks 5 and 6.
 
 | | Result |
 |---|---|
@@ -243,8 +243,8 @@ These don't count:
 - **The theme guessed from an opaque fill** (`frame.rs`, `fill`), which the reviewer calls borderline. egui has
   `set_theme`, and it works. The fault is ours: the toolkit's interface never says whether the window is dark, so this
   backend has to guess. It costs one more thing in `Backend` to mend, which 0002 asks a line for.
-- **A field that something covers, told not to act and not to scroll** (`frame.rs`, `edit`). egui offers both
-  settings, and can't know what our dialogs cover.
+- **An inert field, told not to act and not to scroll** (`frame.rs`, `edit`). egui offers both
+  settings, and can't know what our dialogs make inert.
 - **A field of one line put in the middle of its place** (`frame.rs`, `edit`). The toolkit asks for a higher line than
   a field of egui takes, which is a difference and not a fault.
 
