@@ -133,6 +133,8 @@ Each change, who made it, what prompted it, and what it did. A change that didn'
 | 2026-12-21 | Before a brief goes, the lead checks it is one whole concept | The lead | Three oversized briefs; the third builder split it itself | — |
 | 2026-12-21 | A planted fault in a timing-dependent test runs three times | The builder | A live test that passed once with its fault in place | — |
 | 2026-12-21 | Idiom first (C16) | Jaime | A runner that sent a create twice, with idempotency keys never compared | C16; uploads compared with tus and Idempotency-Key in M3 |
+| 2026-12-21 | A report says what each test holds, and a test is named for what it asserts | The lead | A commit and a test's name that claimed keyboard reach the test didn't hold | The journal's fifth concept |
+| 2026-12-21 | A test of what a tool hears reads it as the tool does, not the raw value | The verifier | A place in a group heard one too high, held in place by its own test | — |
 | 2026-12-21 | Every planted fault is confirmed applied by a diff | The reviewer | Its own round-one claim, about a plant a shim never applied | Its correction is in the journal |
 | 2026-12-21 | A capture before the commit | The builder | A cut-off button at 390 seen only after every test passed | — |
 | 2026-12-20 | A page of horizons: concepts out of scope worth a follow-on, and a lookout for them | Jaime | Native systems work beyond a thin client | [Horizons](horizons.md) |

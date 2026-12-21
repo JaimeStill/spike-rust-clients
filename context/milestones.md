@@ -235,6 +235,14 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   screen reader, with focus on the checked choice; settings persist across a restart, by use; a folder's faults are
   told whatever set is chosen; "zen" and "Default (Zen)" aren't two entries; arrow keys wrap in a group; a preview
   beside the settings, as the web's.
+- **From the check by use of settings** (`.agent/review/settings-use.md`):
+  - A tree row's set size isn't heard, since AT-SPI reads it only from a container; the tree's rows need nested groups
+    (the sixth concept).
+  - `worse` lists stroke pairs (orange and yellow, purple and magenta) as added when only cyan changed: explain in a
+    sentence or a test why a hue moved changes its neighbours' findings.
+  - The warnings' padding is held only at each line's start; the right edge and the top clip have no test.
+  - The warnings are one description on a panel to a reader, not a list of items.
+  - A ring on the warnings in the focus-in-view test never runs, since its windows use shipped palettes.
 - **The settings review's residue** (`.agent/review/settings.md`):
   - L4: the focus test doesn't hold the ring's margin, since `List::reveal` adds its own 24 px; test in a view small
     enough that the margin drops under the reach, or drop the reach.

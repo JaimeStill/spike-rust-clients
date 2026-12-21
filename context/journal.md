@@ -4,6 +4,21 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **The fifth concept: settings a person can use and trust.** Measures: about 3 hours from brief to merge; the
+  builder about 690k tokens over five rounds (the build, the baseline, the review's mends, the keyboard's reach, the
+  check by use's mends), the reviewer about 160k over two, the verifier about 150k. The brief held three points and was
+  the right size; the tree went to a sixth concept. What the work found: shipped zen fails its own check 19 times, by
+  design (16 hue-distance warnings and 3 notes; the golden table agrees), so a palette that only extends zen said "19
+  warnings" it didn't cause. That was the first check's "16 warnings", and the remedy was the linters' idiom (C16):
+  count what a set adds against its baseline. Rework: round one found that any save stamped format 2 over a later
+  version's file (latent since the format was written; this slice made a second format real) and that a set naming no
+  parent was counted against nothing; seven cheaper items went in with them. Round two found that the warnings' keyboard
+  reach, claimed in a commit and a test's name, reached only the top of the list (a twelfth to a third of it): the
+  test held the first line, not the claim. The check by use found the place in a group told one too high, since
+  AccessKit counts from 0 and its adapter adds one, and the test read the raw value, so it held the error; and a palette
+  changed while its notice showed wasn't told. Each was mended with a planted fault. `mise run check`: 696 passed.
+  The one change worth making: a test is named for what it asserts, and a report says what each test holds; the
+  builder's last two reports did, and the claim-versus-test gap didn't recur.
 - **The fourth concept: what the client tells a person.** Measures: about 2.5 hours from brief to merge; the builder
   about 390k tokens over three rounds, the reviewer about 310k over two, the verifier about 150k. The brief held four
   points; the builder did three and moved the fourth (a palette's warnings) to the settings concept, rightly. Rework:
