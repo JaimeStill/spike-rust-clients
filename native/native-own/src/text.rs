@@ -1,8 +1,8 @@
-//! Text laid out by parley, in the system's fonts and the catalog's shipped ones, each style's family stack resolved
-//! by parley's own font matching.
+//! Text laid out by parley, in the catalog's shipped faces alone, each style's family stack resolved by parley's own
+//! font matching. A backend for tests: it draws the same on every machine, whatever faces the machine has.
 
 use native_toolkit::{Color, Job, Laid, Line, Shaped, Style};
-use parley::fontique::Blob;
+use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
 use parley::{
     Cluster, FontContext, FontData, FontFamily, FontFamilyName, FontStyle, FontWeight,
     GenericFamily, Layout, LayoutContext, LineHeight, OverflowWrap, StyleProperty,
@@ -35,14 +35,48 @@ pub struct Text {
 }
 
 impl Fonts {
-    /// The system's faces, and the catalog's shipped ones.
+    /// The catalog's shipped faces alone, whatever the machine has, so that what a test draws is the same on every
+    /// machine: Inter for every generic but the monospace ones, which are JetBrains Mono.
     pub fn new() -> Self {
-        let mut fonts = FontContext::new();
+        let mut fonts = FontContext {
+            collection: Collection::new(CollectionOptions {
+                shared: false,
+                system_fonts: false,
+            }),
+            source_cache: SourceCache::default(),
+        };
+        let mut sans = Vec::new();
+        let mut mono = Vec::new();
         for face in native_catalog::Fonts::shipped().feed([]).fallback {
             let data: Arc<[u8]> = face.data;
-            fonts
+            let families = fonts
                 .collection
                 .register_fonts(Blob::new(Arc::new(data)), None);
+            let ids = families.into_iter().map(|(id, _)| id);
+            if face.family.contains("Mono") {
+                mono.extend(ids);
+            } else {
+                sans.extend(ids);
+            }
+        }
+        for generic in [
+            GenericFamily::Serif,
+            GenericFamily::SansSerif,
+            GenericFamily::Cursive,
+            GenericFamily::Fantasy,
+            GenericFamily::SystemUi,
+            GenericFamily::UiSerif,
+            GenericFamily::UiSansSerif,
+            GenericFamily::UiRounded,
+        ] {
+            fonts
+                .collection
+                .set_generic_families(generic, sans.iter().copied());
+        }
+        for generic in [GenericFamily::Monospace, GenericFamily::UiMonospace] {
+            fonts
+                .collection
+                .set_generic_families(generic, mono.iter().copied());
         }
         Self {
             fonts,
