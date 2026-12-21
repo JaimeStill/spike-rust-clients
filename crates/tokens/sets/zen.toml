@@ -1,3 +1,5 @@
-# Zen, by name: the default set's palette is Zen's, so this set differs from it in nothing.
+# Zen, by name: the default set's palette is Zen's, so this set differs from it in nothing. It
+# restates Zen's roles so that it states a palette, and the settings offer it as one.
 format = 1
 extends = "default"
+roles = { primary = "blue", accent = "magenta", success = "green", warning = "orange", danger = "red" }

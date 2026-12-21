@@ -77,6 +77,14 @@ pub enum Problem {
         /// What it must be.
         expected: &'static str,
     },
+    /// A folder holds more set files than are read from one source: those past the limit, in
+    /// order of name, are passed over.
+    TooManyFiles {
+        /// How many it holds.
+        files: usize,
+        /// How many are read.
+        limit: usize,
+    },
     /// The default set leaves a token unstated, which only a broken build can do.
     Incomplete {
         /// The token's key.
@@ -122,6 +130,10 @@ impl fmt::Display for Notice {
             Problem::Invalid { key, expected } => {
                 write!(f, "{key}: ignored, it must be {expected}")
             }
+            Problem::TooManyFiles { files, limit } => write!(
+                f,
+                "{files} set files, over the limit of {limit}; those after the first {limit} by name are passed over"
+            ),
             Problem::Incomplete { key } => write!(f, "{key} is not stated"),
         }
     }
@@ -471,6 +483,34 @@ impl Reader<'_> {
                 }
                 _ => self.unknown(key.span().start, path),
             }
+        }
+    }
+}
+
+impl Layer {
+    /// Whether it states anything.
+    pub(crate) fn states(&self) -> bool {
+        self.range.is_some()
+            || self.neutrals.iter().any(Option::is_some)
+            || self.hues.iter().flatten().any(Option::is_some)
+    }
+}
+
+impl Set {
+    /// Which families it states anything of.
+    pub(crate) fn families(&self) -> crate::Families {
+        let s = &self.space;
+        let l = &self.letters;
+        crate::Families {
+            palette: self.roles.iter().any(Option::is_some)
+                || self.light.states()
+                || self.dark.states(),
+            space: s.base.is_some() || s.radius.is_some() || s.thin.is_some() || s.thick.is_some(),
+            letters: l.body.is_some()
+                || l.ui.is_some()
+                || l.code.is_some()
+                || l.strong.is_some()
+                || l.leading.iter().any(Option::is_some),
         }
     }
 }

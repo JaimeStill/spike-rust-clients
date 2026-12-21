@@ -610,3 +610,38 @@ fn a_set_that_states_a_hue_s_solid_takes_none_of_that_hue_s_other_steps_from_its
         everforest.hue(Hue::Blue, large)
     );
 }
+
+#[test]
+fn each_shipped_set_offers_the_families_it_states() {
+    use native_tokens::Families;
+    let sets = shipped();
+    let palette = Families {
+        palette: true,
+        ..Families::NONE
+    };
+    for name in ["zen", "everforest", "github", "catppuccin"] {
+        assert_eq!(sets.families(name), Some(palette), "{name}");
+    }
+    let space = Families {
+        space: true,
+        ..Families::NONE
+    };
+    assert_eq!(sets.families("compact"), Some(space));
+    let letters = Families {
+        letters: true,
+        ..Families::NONE
+    };
+    assert_eq!(sets.families("sans"), Some(letters));
+    assert_eq!(sets.families("default"), Some(Families::ALL));
+    assert_eq!(sets.families("nowhere"), None);
+    // A set that extends another offers what that one states.
+    let mine = with("mine", "format = 1\nextends = \"compact\"\n[dark]\nred = \"#ff4060\"\n");
+    assert_eq!(
+        mine.families("mine"),
+        Some(Families {
+            palette: true,
+            space: true,
+            letters: false
+        })
+    );
+}

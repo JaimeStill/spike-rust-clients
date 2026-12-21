@@ -22,6 +22,7 @@
 //! - **Keeps** nothing it derives. [`Sets`] keeps each set as parsed, and the shipped default
 //!   complete, which go stale only when a caller inserts a set again.
 
+mod catalog;
 mod check;
 mod color;
 mod names;
@@ -29,6 +30,7 @@ mod palette;
 mod set;
 mod sets;
 
+pub use catalog::{Catalog, Listed, MAX_FILES, Source};
 pub use check::{
     APART, Against, BANDS, Fault, Finding, HUES_APART, Measure, READ, Rule, Subject, TONES, band,
     check, in_band,
@@ -37,4 +39,4 @@ pub use color::Color;
 pub use names::{Hue, Neutral, Role, Scheme, Step, Token};
 pub use palette::{Character, Palette, Roles, Stated, StatedHue, resolve};
 pub use set::{FORMAT, MAX_BYTES, Notice, Problem};
-pub use sets::{Choice, DEFAULT, Leading, Letters, MAX_DEPTH, Resolved, Sets, Space};
+pub use sets::{Choice, DEFAULT, Families, Leading, Letters, MAX_DEPTH, Resolved, Sets, Space};

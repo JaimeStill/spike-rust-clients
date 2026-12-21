@@ -91,6 +91,40 @@ impl Default for Choice<'_> {
     }
 }
 
+/// Which of a set's three families it states anything of, and so which settings offer it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Families {
+    /// Colors or roles.
+    pub palette: bool,
+    /// Spaces, corners, or widths.
+    pub space: bool,
+    /// Type.
+    pub letters: bool,
+}
+
+impl Families {
+    /// All three.
+    pub const ALL: Self = Self {
+        palette: true,
+        space: true,
+        letters: true,
+    };
+    /// None of them.
+    pub const NONE: Self = Self {
+        palette: false,
+        space: false,
+        letters: false,
+    };
+
+    const fn or(self, other: Self) -> Self {
+        Self {
+            palette: self.palette || other.palette,
+            space: self.space || other.space,
+            letters: self.letters || other.letters,
+        }
+    }
+}
+
 /// A choice, resolved for one scheme, with what the reader should be told.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Resolved {
@@ -167,6 +201,30 @@ impl Sets {
     /// The names of the sets known, read or refused, in order.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.sets.keys().map(String::as_str)
+    }
+
+    /// Which families the set of this name offers: those it, or a set it extends other than the
+    /// default, states anything of; every family, for the default. `None` for a set that is
+    /// missing or refused.
+    pub fn families(&self, name: &str) -> Option<Families> {
+        if name == DEFAULT {
+            return Some(Families::ALL);
+        }
+        let mut notices = Vec::new();
+        let chain = self.chain(name, &mut notices);
+        if chain.is_empty() {
+            return None;
+        }
+        let default = self.default_set();
+        let below_default = chain.iter().filter(|set| !std::ptr::eq(**set, default));
+        Some(below_default.fold(Families::NONE, |all, set| all.or(set.families())))
+    }
+
+    fn default_set(&self) -> *const Set {
+        match self.sets.get(DEFAULT) {
+            Some(Entry::Read(set)) => &**set,
+            _ => std::ptr::null(),
+        }
     }
 
     /// The notices of one set alone: why it was refused, or what in it was ignored.
