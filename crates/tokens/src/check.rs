@@ -4,6 +4,8 @@
 //!
 //! A finding is a warning. The loader still uses the palette, and says what fails.
 
+use std::fmt;
+
 use crate::color::lch;
 use crate::names::{Hue, Neutral, Step, Token};
 use crate::palette::Palette;
@@ -240,6 +242,52 @@ pub struct Finding {
     pub token: Token,
     /// What fails.
     pub fault: Fault,
+}
+
+impl fmt::Display for Finding {
+    /// What fails, as a person reads it: the token, what it is measured against, and the measure beside the least
+    /// it needs, such as `muted on bg: contrast 3.1:1, needs 4.5:1`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let token = self.token;
+        match self.fault {
+            Fault::Contrast {
+                against,
+                measured,
+                needs,
+            } => write!(
+                f,
+                "{token} on {against}: contrast {measured:.2}:1, needs {needs}:1"
+            ),
+            Fault::Distance {
+                against,
+                measured,
+                needs,
+            }
+            | Fault::Near {
+                against,
+                measured,
+                needs,
+            } => write!(
+                f,
+                "{token} beside {against}: {measured:.3} apart, needs {needs}"
+            ),
+            Fault::Band { angle, band } => write!(
+                f,
+                "{token}: hue {angle:.0}\u{b0}, outside {:.0}\u{b0} to {:.0}\u{b0}",
+                band[0], band[1]
+            ),
+            Fault::Lightness { measured, range } => write!(
+                f,
+                "{token}: lightness {measured:.3}, outside {:.3} to {:.3}",
+                range[0], range[1]
+            ),
+            Fault::Chroma { measured, range } => write!(
+                f,
+                "{token}: chroma {measured:.3}, outside {:.3} to {:.3}",
+                range[0], range[1]
+            ),
+        }
+    }
 }
 
 impl Finding {

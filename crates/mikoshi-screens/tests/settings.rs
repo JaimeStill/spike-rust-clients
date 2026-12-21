@@ -6,7 +6,7 @@ mod support;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::InDialog;
-use mikoshi_state::settings::{Setting, Settings, TextSize};
+use mikoshi_state::settings::{SetName, Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_components::Themes;
 use native_own::Window;
@@ -269,4 +269,68 @@ fn the_focus_stays_in_view(mut window: Window<Screen<Bare>>, options: usize, cas
         seen.contains(&InDialog::TextSize) && seen.contains(&InDialog::Shortcuts),
         "{seen:?}"
     );
+}
+
+/// A person's palette whose text is pale: it fails the check, and is still used.
+const PALE: &str = "format = 1\nextends = \"zen\"\n[light]\nink = \"#9a9a9a\"\nmuted = \"#b0b0b0\"\n[dark]\nink = \"#555555\"\n";
+
+#[test]
+fn a_person_s_palette_lists_each_warning_in_the_settings_and_the_notice_counts_them() {
+    let folder = folder("pale");
+    std::fs::write(folder.join("pale.toml"), PALE).unwrap_or_else(|it| panic!("{it}"));
+    let themes = themes_in(folder.clone());
+    let count = themes.catalog().get("pale").map(|it| it.findings);
+    let count = count.unwrap_or_else(|| panic!("pale isn't listed"));
+    let mut start = Start::default();
+    start.left.settings = Settings::default().with(Setting::Palette(SetName::new("pale")));
+    for width in [1280.0, 390.0] {
+        let mut window = open_with(start.clone(), silent, width, themes_in(folder.clone()));
+        // The notice says how many, a sentence, and leads to the settings.
+        let notices = window.app().app.state().notices().iter();
+        let said: Vec<_> = notices.map(|(_, it)| it.text.clone()).collect();
+        assert_eq!(
+            said,
+            [format!("pale has {count} warnings, listed in Settings.")]
+        );
+        press(&mut window, Key::Char('s'));
+        let listed = window.told(|heard| {
+            let mut labels = heard.nodes.values().filter(|it| it.role() == Role::Label);
+            let listed = labels.find(|it| it.value().is_some_and(|it| it.starts_with("pale has")));
+            listed.and_then(|it| it.value().map(str::to_owned))
+        });
+        let listed = listed.unwrap_or_else(|| panic!("the warnings aren't in the tree at {width}"));
+        let lines: Vec<&str> = listed.lines().collect();
+        assert_eq!(lines.len(), count + 1, "{listed}");
+        assert!(
+            lines[0].starts_with(&format!("pale has {count} warnings")),
+            "{listed}"
+        );
+        let light = lines.iter().filter(|it| it.starts_with("Light: ")).count();
+        let dark = lines.iter().filter(|it| it.starts_with("Dark: ")).count();
+        assert!(light > 0 && dark > 0 && light + dark == count, "{listed}");
+        // A failing pair names its two tokens, the contrast it has and the least it needs.
+        assert!(
+            lines.contains(&"Light: ink on bg: contrast 2.43:1, needs 4.5:1."),
+            "{listed}"
+        );
+        assert!(lines.iter().all(|it| it.ends_with('.')), "{listed}");
+        let place = window
+            .app()
+            .places()
+            .find(|(id, ..)| **id == Id::Region(Region::Warnings));
+        assert!(place.is_some(), "the warnings aren't drawn at {width}");
+        assert_eq!(letters_past_the_edge(&window), [' '; 0], "at {width}");
+    }
+}
+
+#[test]
+fn a_shipped_palette_lists_no_warnings() {
+    let mut window = open(Start::default(), silent, 1280.0);
+    press(&mut window, Key::Char('s'));
+    let place = window
+        .app()
+        .places()
+        .find(|(id, ..)| **id == Id::Region(Region::Warnings));
+    assert!(place.is_none());
+    assert!(window.app().app.state().notices().is_empty());
 }
