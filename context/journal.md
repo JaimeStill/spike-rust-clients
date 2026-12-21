@@ -4,6 +4,12 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **Jaime, on seeing the settings captures:** get the initial layout and elements to parity with the web client;
+  the palette shown as the current option between arrows, cycled by arrows and keys; and the web client's default mono
+  type is missing. Decided as [0007](decisions/0007-parity-first.md). Found on looking: `default.toml` names the
+  monospace stack for `ui`, but the egui backend loads Inter as the proportional face and draws the interface in it,
+  and Settings offers no Type group. The settings concept had built proposal 16 (radio rows) ahead of parity; the
+  tree's builder was told the same rule mid-work.
 - **The fifth concept: settings a person can use and trust.** Measures: about 3 hours from brief to merge; the
   builder about 690k tokens over five rounds (the build, the baseline, the review's mends, the keyboard's reach, the
   check by use's mends), the reviewer about 160k over two, the verifier about 150k. The brief held three points and was
