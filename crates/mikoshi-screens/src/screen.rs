@@ -29,6 +29,12 @@ const WIDE: f32 = 768.0;
 /// How wide the contexts are, and a dialog at most, in em: layout, not tokens.
 const PANE: f32 = 320.0 / 15.0;
 const DIALOG: f32 = 560.0 / 15.0;
+/// What a banner says while the service can't be reached. It stays the same while that holds, so that it is told
+/// once; why is its description.
+const UNREACHABLE: &str =
+    "Can't reach the service. The client tries again by itself; what shows may be out of date.";
+/// What a banner says while the client only reads.
+const READ_ONLY: &str = "Read only: this client looks at this service, and changes nothing there.";
 /// What is said of something that the client will have, and this screen hasn't.
 const MISSING: &str = "This screen doesn't have that yet.";
 
@@ -82,6 +88,10 @@ pub enum Region {
     Standing,
     /// The list of notices, when it is open.
     Notices,
+    /// That the service can't be reached now, atop the main view.
+    Unreachable,
+    /// That the client only reads at this service, atop the main view.
+    ReadOnly,
     /// The open dialog.
     Dialog,
     /// What the open dialog is about, and why it couldn't go ahead.
@@ -407,6 +417,14 @@ impl<F: Feed> Screen<F> {
                 Access::Alert,
             ),
             Region::Refusal => (self.refusal.clone().unwrap_or_default(), Access::Alert),
+            Region::Unreachable => {
+                let why = self.feed.state().unreachable().map(ToString::to_string);
+                return Control {
+                    about: why.map(|why| format!("Why: {why}")),
+                    ..Control::inert(UNREACHABLE, Access::Alert)
+                };
+            }
+            Region::ReadOnly => (READ_ONLY.to_owned(), Access::Status),
         };
         Control::inert(label, access)
     }
@@ -517,6 +535,16 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
                 page.open(Id::Region(around), self.region(around), Vec::new());
                 if around == Region::Dialog {
                     page.scrolls(BODY);
+                }
+                if around == Region::View {
+                    for (banner, holds) in [
+                        (Region::Unreachable, state.unreachable().is_some()),
+                        (Region::ReadOnly, state.is_read_only()),
+                    ] {
+                        if holds {
+                            page.add(Id::Region(banner), self.region(banner));
+                        }
+                    }
                 }
                 if around == Region::View && !self.has_conversation() && !self.standing().is_empty()
                 {
@@ -741,7 +769,8 @@ impl<F: Feed> Screen<F> {
 
     fn view(&mut self, ui: &mut Ui<'_, Id>, view: Rect) {
         let theme = self.theme;
-        let inside = view.inset(12.0, 10.0);
+        let mut inside = view.inset(12.0, 10.0);
+        inside.top = self.banners(ui, inside);
         let has_conversation = self.has_conversation();
         let tools = self.ids(|id| matches!(id, Id::View(_)) && !(has_conversation && is_below(id)));
         let top = self.put_all(ui, &tools, inside) + 10.0;
@@ -807,6 +836,54 @@ impl<F: Feed> Screen<F> {
         self.transcript.show(ui, &theme, talk);
         ui.backend
             .edge(talk, theme.radius.m, theme.width.thin, theme.rule);
+    }
+
+    /// Shows what holds atop the main view, each across it, and returns the bottom of the last.
+    fn banners(&self, ui: &mut Ui<'_, Id>, inside: Rect) -> f32 {
+        let theme = self.theme;
+        let (edge, gap) = (theme.space.xs, theme.space.xs2);
+        let mut top = inside.top;
+        for (banner, scale) in [
+            (Region::Unreachable, theme.warning),
+            (Region::ReadOnly, theme.accent),
+        ] {
+            let id = Id::Region(banner);
+            let Some(control) = ui.control(&id) else {
+                continue;
+            };
+            let inner = inside.width() - 2.0 * edge - theme.width.thick;
+            let mut job = Job::new(&control.name, theme.words(theme.ink));
+            job.width = inner;
+            let words = ui.backend.lay(job);
+            let about = control.about.map(|about| {
+                let mut job = Job::new(&about, theme.notes());
+                job.width = inner;
+                ui.backend.lay(job)
+            });
+            let below = about.as_ref().map_or(0.0, |it| it.height + theme.space.xs3);
+            let rect = Rect::new(
+                inside.left,
+                top,
+                inside.right,
+                top + words.height + below + 2.0 * edge,
+            );
+            ui.place(&id, rect);
+            ui.backend.fill(rect, theme.radius.s, scale.tint);
+            let mark = Rect {
+                right: rect.left + theme.width.thick,
+                ..rect
+            };
+            ui.backend.fill(mark, 0.0, scale.stroke);
+            let left = mark.right + edge;
+            ui.backend
+                .text(Point::new(left, rect.top + edge), &words, None);
+            if let Some(about) = &about {
+                let at = Point::new(left, rect.top + edge + words.height + theme.space.xs3);
+                ui.backend.text(at, about, None);
+            }
+            top = rect.bottom + gap;
+        }
+        top
     }
 
     /// The list of notices, under the bell: each says what it is about as a link to it, with a button that takes

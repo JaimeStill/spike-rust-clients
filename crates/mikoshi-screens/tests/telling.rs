@@ -1,7 +1,10 @@
 //! What the screen tells a person, and where an accessibility tool hears it: what happened, as a polite status
 //! that each Event makes anew; the notices, followed and dismissed in the window; and what holds, as a banner.
 
-use mikoshi_screens::screen::{Id, InNotice};
+use mikoshi_screens::screen::{Id, InNotice, Region};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use mikoshi_domain::error::Error;
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::focus::Focus;
@@ -10,6 +13,7 @@ use mikoshi_state::settings::Offered;
 use mikoshi_state::state::{Start, State};
 use native_components::Themes;
 use native_own::Window;
+use native_sdk::error::Error as ServiceError;
 use native_toolkit::accesskit::{Live, Node, Role};
 use native_toolkit::contract::{Driver, Heard, Watched};
 use native_toolkit::router::{Key, Modifiers};
@@ -187,6 +191,16 @@ fn place_of(window: &Window<Screen<Bare>>, id: &Id) -> Option<native_toolkit::Re
     places.find(|(it, _, _)| *it == id).map(|(_, rect, _)| rect)
 }
 
+/// Whether all of a place shows in a window this wide, and 720 high.
+fn is_in_view(place: native_toolkit::Rect, width: f32) -> bool {
+    let has_room = place.width() > 0.0 && place.height() > 0.0;
+    has_room
+        && place.left >= 0.0
+        && place.top >= 0.0
+        && place.right <= width
+        && place.bottom <= 720.0
+}
+
 const SAID: &str = "a.toml: not TOML; the default set stands in";
 
 #[test]
@@ -205,10 +219,7 @@ fn a_notice_is_named_in_the_tree_with_its_link_and_its_dismiss_button() {
         for part in [InNotice::Follow, InNotice::Dismiss] {
             let place = place_of(&window, &Id::Notice(0, part));
             let place = place.unwrap_or_else(|| panic!("{part:?} isn't drawn at {width}"));
-            assert!(
-                place.right <= width && place.left >= 0.0,
-                "{part:?} is cut at {width}"
-            );
+            assert!(is_in_view(place, width), "{part:?} is cut at {width}");
         }
     }
 }
@@ -278,4 +289,115 @@ fn what_is_wrong_with_the_look_leads_to_the_settings() {
         .dialog()
         .map(|it| it.title().to_owned());
     assert_eq!(dialog.as_deref(), Some("Settings"));
+}
+
+/// How many reads have failed, so that each says another detail.
+static TRIES: AtomicUsize = AtomicUsize::new(0);
+
+/// Every read fails for want of an answer, as when nothing listens at the service's address, each with another
+/// detail.
+fn out_of_reach(request: &Request) -> Option<Answer> {
+    let tries = TRIES.fetch_add(1, Ordering::Relaxed);
+    let error = ServiceError::Network(format!("connection refused, try {tries}"));
+    Some(request.failed(Error::Service(error)))
+}
+
+/// The nodes of a role with their name, politeness, and description.
+fn told_of(
+    window: &Window<Screen<Bare>>,
+    role: Role,
+) -> Vec<(String, Option<Live>, Option<String>)> {
+    window.told(|heard| {
+        let nodes = of_role(heard, role);
+        let told = nodes.iter().map(|node| {
+            let about = node.description().map(str::to_owned);
+            (
+                node.label().unwrap_or_default().to_owned(),
+                node.live(),
+                about,
+            )
+        });
+        told.collect()
+    })
+}
+
+#[test]
+fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
+    for width in [1280.0, 390.0] {
+        let mut window = open(Start::default(), out_of_reach, width);
+        let alerts = told_of(&window, Role::Alert);
+        let [(said, live, about)] = &alerts[..] else {
+            panic!("at {width}, alerts: {alerts:?}");
+        };
+        assert!(said.starts_with("Can't reach the service."), "{said}");
+        assert_eq!(*live, Some(Live::Assertive));
+        let about = about.as_deref().unwrap_or_default();
+        assert!(about.starts_with("Why: network error"), "{about}");
+        let banner = place_of(&window, &Id::Region(Region::Unreachable));
+        let banner = banner.unwrap_or_else(|| panic!("no banner drawn at {width}"));
+        assert!(is_in_view(banner, width), "at {width}: {banner:?}");
+
+        // Trying again, and failing for another reason, tells the reason and doesn't say it all again.
+        let ids = |window: &Window<Screen<Bare>>| {
+            window.told(|heard| {
+                let alerts = heard
+                    .nodes
+                    .iter()
+                    .filter(|(_, it)| it.role() == Role::Alert);
+                let alerts = alerts.map(|(id, node)| {
+                    let about = node.description().map(str::to_owned);
+                    ((*id, node.label().map(str::to_owned)), about)
+                });
+                alerts.collect::<Vec<_>>()
+            })
+        };
+        let before = ids(&window);
+        assert_eq!(window.app_mut().app.feed_mut().run(Command::Reload), Ok(()));
+        window.frame();
+        window.rest();
+        let after = ids(&window);
+        let (told, about): (Vec<_>, Vec<_>) = after.into_iter().unzip();
+        let (told_before, about_before): (Vec<_>, Vec<_>) = before.into_iter().unzip();
+        assert_eq!(told, told_before, "at {width}");
+        assert_ne!(about, about_before, "at {width}: the reason didn't change");
+    }
+}
+
+#[test]
+fn a_client_that_only_reads_says_so_at_launch_and_its_writes_say_why() {
+    let start = Start {
+        is_read_only: true,
+        ..Start::default()
+    };
+    for width in [1280.0, 390.0] {
+        let window = open(start.clone(), silent, width);
+        let statuses = told_of(&window, Role::Status);
+        let said: Vec<_> = statuses
+            .iter()
+            .map(|(said, live, _)| (said.as_str(), *live))
+            .collect();
+        assert_eq!(
+            said,
+            [(
+                "Read only: this client looks at this service, and changes nothing there.",
+                Some(Live::Polite)
+            )],
+            "at {width}"
+        );
+        let banner = place_of(&window, &Id::Region(Region::ReadOnly));
+        assert!(
+            banner.is_some_and(|it| is_in_view(it, width)),
+            "at {width}: {banner:?}"
+        );
+    }
+    let window = open(start, silent, 1280.0);
+    let create = window.told(|heard| {
+        let buttons = heard.nodes.values().filter(|it| it.role() == Role::Button);
+        let mut found = buttons.filter(|it| it.label() == Some("New context"));
+        found
+            .next()
+            .map(|it| (it.is_disabled(), it.description().map(str::to_owned)))
+    });
+    let why = Refusal::ReadOnly.to_string();
+    assert_eq!(create, Some((true, Some(why))));
 }

@@ -21,6 +21,9 @@ pub struct Control<C> {
     pub access: Option<Access>,
     /// Its place, where it's a row of a tree.
     pub branch: Option<Branch>,
+    /// What more a tool reads of it, after its name, where it can be used: a live region's detail, which may
+    /// change without its being told again.
+    pub about: Option<String>,
 }
 
 /// What can take the focus to a control.
@@ -59,6 +62,7 @@ impl<C> Control<C> {
             stop: Stop::Tab,
             access: None,
             branch: None,
+            about: None,
         }
     }
 
@@ -118,8 +122,13 @@ impl<C> Control<C> {
         if let Some(reason) = &self.refused {
             node.set_disabled();
             node.set_description(reason.as_str());
-        } else if self.role.click().is_some() {
-            node.add_action(Action::Click);
+        } else {
+            if let Some(about) = &self.about {
+                node.set_description(about.as_str());
+            }
+            if self.role.click().is_some() {
+                node.add_action(Action::Click);
+            }
         }
         if let Some(branch) = self.branch {
             node.set_level(branch.level);
@@ -150,6 +159,7 @@ impl<C: Clone> Control<C> {
             stop: self.stop,
             access: self.access,
             branch: self.branch,
+            about: self.about.clone(),
         }
     }
 }
