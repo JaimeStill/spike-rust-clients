@@ -13,17 +13,16 @@
 //! | `client` | | making the network client | |
 //! | `runtime` | | starting the threads | cancelling what still runs |
 //! | `themes` | | reading the catalog of sets | |
-//! | `disk` | `instance`, `client` | opening the folders for the client's service | |
-//! | `state` | `disk`, `runtime` | opening the state's app on them | writing the person's last choices |
+//! | `disk` | `instance`; reads `client` | opening the folders for the client's service | |
+//! | `state` | reads `disk`, `runtime` | opening the state's app on them | writing the person's last choices |
 //! | `catalog` | `instance` | watching the sets' folders (a Reactor) | stopping |
 //!
-//! The window is the edge, run once all have started: it takes the state's app and the themes, and gives the app
+//! The window is the edge, called `window`, run once all have started: it reads the state's app and the themes, and gives the app
 //! back when it closes, so that `state` shuts down first and writes what the person chose. Where the app needs the
 //! window to wake it, it gets a [`Waker`] handle the root makes and the window fills when it opens, since the
 //! window's own waker exists only once the event loop runs, after every subsystem has started.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -32,7 +31,7 @@ use mikoshi_state::disk::{Disk, Left};
 use mikoshi_state::state::Start as Opening;
 use native_components::Themes;
 use native_components::tokens::Source;
-use native_demo::client::Client as Screen;
+use native_demo::client::{Client as Screen, Command as ScreenCommand};
 use native_egui::Waker;
 use native_sdk::client::{Access, Client};
 use native_sdk::folders::Folders;
@@ -40,8 +39,8 @@ use native_sdk::runtime::Runtime;
 use native_toolkit::{Backend, Input, Page, Ui};
 
 use crate::instance::Instance;
-use crate::lifecycle::{Ended, Failure, Late, Lifecycle, Part, Shutdown, Start, Subsystem};
-use crate::reactors::{CatalogWatcher, Order, Orders};
+use crate::lifecycle::{Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem};
+use crate::reactors::{CatalogWatcher, Inbox, Order, orders};
 
 /// How long the person's last choices have to reach the disk once the window has closed.
 pub const KEEPING: Duration = Duration::from_secs(5);
@@ -91,18 +90,19 @@ pub fn run(entry: Entry) -> Outcome {
             }
         }
     };
-    let (to, orders) = mpsc::channel();
-    let client = Late::new("client");
-    let runtime = Late::new("runtime");
-    let themes = Late::new("themes");
-    let disk = Late::new("disk");
-    let state = Late::new("state");
+    let (to, inbox) = orders(Arc::clone(&wake));
+    let mut lifecycle = Lifecycle::default();
+    let client = lifecycle.late("client");
+    let runtime = lifecycle.late("runtime");
+    let themes = lifecycle.late("themes");
+    let disk = lifecycle.late("disk");
+    let state = lifecycle.late("state");
     let watched = entry
         .sets
         .iter()
         .map(|(_, folder)| folder.clone())
         .collect();
-    let mut lifecycle = Lifecycle::default();
+    // Only a need that orders without a value is named here; a reader declares its need of a value by its handle.
     let mut add = |name, needs: &[&'static str], part| {
         lifecycle.add(Subsystem {
             name,
@@ -117,13 +117,10 @@ pub fn run(entry: Entry) -> Outcome {
         out: client.clone(),
     };
     add("client", &[], Part::start(network));
-    add(
-        "runtime",
-        &[],
-        Part::both(Threads {
-            out: runtime.clone(),
-        }),
-    );
+    let threads = Threads {
+        out: runtime.clone(),
+    };
+    add("runtime", &[], Part::both(threads));
     let sets = Sets {
         sets: entry.sets.clone(),
         out: themes.clone(),
@@ -131,21 +128,22 @@ pub fn run(entry: Entry) -> Outcome {
     add("themes", &[], Part::start(sets));
     let opened = Opened {
         folders: entry.folders.clone(),
-        client,
+        client: client.for_("disk"),
         out: disk.clone(),
     };
-    add("disk", &["instance", "client"], Part::start(opened));
+    add("disk", &["instance"], Part::start(opened));
     let keeper = Keeper {
-        disk,
-        runtime,
-        wake: Arc::clone(&wake),
+        disk: disk.for_("state"),
+        runtime: runtime.for_("state"),
+        wake,
         out: state.clone(),
     };
-    add("state", &["disk", "runtime"], Part::both(keeper));
-    let watcher = CatalogWatcher::new(watched, WATCHING, Orders { to, wake });
+    add("state", &[], Part::both(keeper));
+    let watcher = CatalogWatcher::new(watched, WATCHING, to);
     add("catalog", &["instance"], Part::both(watcher));
-    let window = || open(&state, &themes, entry.dark, &waker, orders);
-    match lifecycle.run(window) {
+    let (lent, sets) = (state.for_("window"), themes.for_("window"));
+    let window = || open(&lent, &state, &sets, entry.dark, &waker, inbox);
+    match lifecycle.run("window", window) {
         Ended::Ran(Ok(()), failures) if failures.is_empty() => Outcome::Closed,
         Ended::Ran(Ok(()), failures) => Outcome::Failed(said(&failures)),
         Ended::Ran(Err(why), _) => Outcome::Failed(why),
@@ -218,13 +216,13 @@ impl Start for Sets {
 /// What the app keeps on this machine, opened for the client's service.
 struct Opened {
     folders: Folders,
-    client: Late<Client>,
+    client: Need<Client>,
     out: Late<(Disk, Left)>,
 }
 
 impl Start for Opened {
     fn start(&mut self) -> Result<(), Failure> {
-        let client = self.client.with("disk", |client| client.clone());
+        let client = self.client.get();
         self.out.put(Disk::open(&self.folders, client));
         Ok(())
     }
@@ -232,16 +230,16 @@ impl Start for Opened {
 
 /// The state's app, on the disk and the runtime. Its shutdown writes what the person chose last.
 struct Keeper {
-    disk: Late<(Disk, Left)>,
-    runtime: Late<Arc<Runtime>>,
+    disk: Need<(Disk, Left)>,
+    runtime: Need<Arc<Runtime>>,
     wake: Arc<dyn Fn() + Send + Sync>,
     out: Late<App>,
 }
 
 impl Start for Keeper {
     fn start(&mut self) -> Result<(), Failure> {
-        let (disk, left) = self.disk.take("state");
-        let runtime = self.runtime.with("state", |runtime| Arc::clone(runtime));
+        let (disk, left) = self.disk.take();
+        let runtime = self.runtime.get();
         let opening = Opening {
             left,
             ..Opening::default()
@@ -271,14 +269,15 @@ impl Shutdown for Keeper {
 
 /// The edge: opens the window on the state's app and the themes, and gives the app back once it closes.
 fn open(
+    lent: &Need<App>,
     state: &Late<App>,
-    themes: &Late<Themes>,
+    themes: &Need<Themes>,
     dark: bool,
     waker: &Arc<OnceLock<Waker>>,
-    orders: Receiver<Order>,
+    inbox: Inbox,
 ) -> Result<(), String> {
-    let app = state.take("window");
-    let themes = themes.take("window");
+    let app = lent.take();
+    let themes = themes.take();
     let window = native_egui::Options {
         title: "Mikoshi",
         size: (1280.0, 720.0),
@@ -289,7 +288,7 @@ fn open(
         _ = kept.set(waker);
         Shell {
             screen: Screen::live(app, themes, dark, adapter),
-            orders,
+            inbox,
         }
     })
     .map_err(|it| it.to_string())?;
@@ -309,7 +308,7 @@ pub fn keep_settings(app: &mut App, limit: Duration) -> bool {
 /// The screen, and the orders the Reactors send it, which it runs at the start of a frame, on its own thread.
 struct Shell {
     screen: Screen,
-    orders: Receiver<Order>,
+    inbox: Inbox,
 }
 
 impl native_toolkit::App for Shell {
@@ -317,10 +316,12 @@ impl native_toolkit::App for Shell {
     type Command = <Screen as native_toolkit::App>::Command;
 
     fn begin(&mut self, input: &Input, backend: &mut dyn Backend) {
-        for order in self.orders.try_iter() {
-            match order {
-                Order::ReadSets => self.screen.read_sets(),
-            }
+        // An order is run as a key or a click is, through `run`.
+        for order in self.inbox.take() {
+            let command = match order {
+                Order::ReadSets => ScreenCommand::ReadSets,
+            };
+            self.run(command, backend);
         }
         self.screen.begin(input, backend);
     }

@@ -2,12 +2,12 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mikoshi_app::lifecycle::{Shutdown, Start};
-use mikoshi_app::reactors::{CatalogWatcher, Order, Orders};
+use mikoshi_app::reactors::{CatalogWatcher, Order, orders};
 
 /// Far longer than a look takes.
 const BOUND: Duration = Duration::from_secs(10);
@@ -17,32 +17,28 @@ fn a_set_added_to_a_folder_asks_for_the_sets_to_be_read_again() {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("watched");
     _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();
-    let (to, orders) = mpsc::channel();
-    let wake = Arc::new(|| {});
+    // Each wake is an order sent, which the test waits on rather than on a clock.
+    let (woken, wakes) = mpsc::channel();
+    let woken = Mutex::new(woken);
+    let (to, inbox) = orders(Arc::new(move || {
+        _ = woken.lock().unwrap().send(());
+    }));
     // It would look once an hour: only a nudge has it look within the test.
-    let mut watcher = CatalogWatcher::new(
-        vec![folder.clone()],
-        Duration::from_secs(3600),
-        Orders { to, wake },
-    );
+    let mut watcher = CatalogWatcher::new(vec![folder.clone()], Duration::from_secs(3600), to);
     assert_eq!(watcher.start(), Ok(()));
     watcher.nudge();
     fs::write(folder.join("mine.toml"), "format = 1\n").unwrap();
     watcher.nudge();
-    assert_eq!(orders.recv_timeout(BOUND), Ok(Order::ReadSets));
+    assert_eq!(wakes.recv_timeout(BOUND), Ok(()));
+    assert_eq!(inbox.take(), [Order::ReadSets]);
     // Nothing changed since: a nudge sends nothing. A wait that proves nothing more was sent can pass falsely; the
     // order above shows how soon one would come.
     watcher.nudge();
-    assert_eq!(
-        orders.recv_timeout(Duration::from_millis(200)),
-        Err(RecvTimeoutError::Timeout)
-    );
+    let quiet = wakes.recv_timeout(Duration::from_millis(200));
+    assert_eq!(quiet, Err(RecvTimeoutError::Timeout));
     fs::remove_file(folder.join("mine.toml")).unwrap();
     watcher.nudge();
-    assert_eq!(
-        orders.recv_timeout(BOUND),
-        Ok(Order::ReadSets),
-        "a set removed"
-    );
+    assert_eq!(wakes.recv_timeout(BOUND), Ok(()), "a set removed");
+    assert_eq!(inbox.take(), [Order::ReadSets]);
     assert_eq!(watcher.shutdown(), Ok(()));
 }

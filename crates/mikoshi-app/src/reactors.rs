@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
@@ -24,10 +24,24 @@ pub enum Order {
 /// Where a Reactor sends its orders, and how it wakes the window to take them.
 #[derive(Clone)]
 pub struct Orders {
-    /// The window's end takes them.
-    pub to: Sender<Order>,
-    /// Wakes the window; it must not block.
-    pub wake: Arc<dyn Fn() + Send + Sync>,
+    to: Sender<Order>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+/// Where the window takes the orders from.
+pub struct Inbox(Receiver<Order>);
+
+impl Inbox {
+    /// The orders sent since, oldest first. It never blocks.
+    pub fn take(&self) -> Vec<Order> {
+        self.0.try_iter().collect()
+    }
+}
+
+/// A way for Reactors to send orders to the window, which `wake` wakes to take them; `wake` must not block.
+pub fn orders(wake: Arc<dyn Fn() + Send + Sync>) -> (Orders, Inbox) {
+    let (to, from) = std::sync::mpsc::channel();
+    (Orders { to, wake }, Inbox(from))
 }
 
 impl Orders {

@@ -3,7 +3,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use mikoshi_app::lifecycle::{Ended, Failure, Late, Lifecycle, Part, Shutdown, Start, Subsystem};
+use mikoshi_app::lifecycle::{
+    Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem,
+};
 
 /// A subsystem that writes down what is done to it, and fails to start when told to.
 struct Noted {
@@ -70,7 +72,7 @@ fn subsystems_start_in_layers_and_shut_down_in_reverse() {
     let log = Rc::new(RefCell::new(Vec::new()));
     let lifecycle = app(&log, None);
     assert_eq!(
-        lifecycle.layers(),
+        lifecycle.layers("edge"),
         [
             vec!["runtime", "instance"],
             vec!["disk"],
@@ -79,7 +81,7 @@ fn subsystems_start_in_layers_and_shut_down_in_reverse() {
         ]
     );
     let seen = Rc::clone(&log);
-    let ended = lifecycle.run(move || seen.borrow_mut().push("edge".to_owned()));
+    let ended = lifecycle.run("edge", move || seen.borrow_mut().push("edge".to_owned()));
     assert_eq!(ended, Ended::Ran((), Vec::new()));
     let log = log.borrow();
     let started: Vec<&str> = log[..6].iter().map(|it| &it["start ".len()..]).collect();
@@ -98,7 +100,8 @@ fn subsystems_start_in_layers_and_shut_down_in_reverse() {
 fn one_that_cannot_start_stops_the_edge_and_those_before_it_shut_down() {
     let log = Rc::new(RefCell::new(Vec::new()));
     let seen = Rc::clone(&log);
-    let ended = app(&log, Some("disk")).run(move || seen.borrow_mut().push("edge".to_owned()));
+    let ended =
+        app(&log, Some("disk")).run("edge", move || seen.borrow_mut().push("edge".to_owned()));
     let refused = Failure::Failed("refused".to_owned());
     assert_eq!(ended, Ended::NotStarted("disk", refused, Vec::new()));
     assert_eq!(
@@ -122,7 +125,7 @@ fn wiring(subsystems: &[(&'static str, &[&'static str])]) -> String {
     let edge_ran = Rc::new(RefCell::new(false));
     let ran = Rc::clone(&edge_ran);
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        lifecycle.run(move || *ran.borrow_mut() = true)
+        lifecycle.run("edge", move || *ran.borrow_mut() = true)
     }));
     let Err(panic) = panicked else {
         panic!("a wiring mistake ran");
@@ -144,10 +147,7 @@ fn a_wiring_mistake_panics_before_anything_starts_and_names_the_fix() {
         "{missing}"
     );
     let twice = wiring(&[("disk", &[]), ("disk", &[])]);
-    assert!(
-        twice.contains("two subsystems are called 'disk'"),
-        "{twice}"
-    );
+    assert!(twice.contains("are called 'disk'"), "{twice}");
     assert!(twice.contains("give each its own name"), "{twice}");
     let circle = wiring(&[("a", &["b"]), ("b", &["a"]), ("c", &[])]);
     assert!(
@@ -168,45 +168,69 @@ impl Start for Maker {
 }
 
 /// Reads it when it starts.
-struct Reader(Late<u32>, Rc<RefCell<Option<u32>>>);
+struct Reader(Need<u32>, Rc<RefCell<Option<u32>>>);
 
 impl Start for Reader {
     fn start(&mut self) -> Result<(), Failure> {
-        *self.1.borrow_mut() = Some(self.0.with("reader", |it| *it));
+        *self.1.borrow_mut() = Some(self.0.get());
         Ok(())
     }
 }
 
-fn reading(needs: &[&'static str]) -> std::thread::Result<Option<u32>> {
-    let late = Late::new("maker");
-    let read = Rc::new(RefCell::new(None));
+/// Declares a maker and a reader, in the order given, with no need named: the reader's handle is its need.
+fn reading(reader_first: bool, reader: &'static str) -> (Vec<Vec<&'static str>>, Option<u32>) {
     let mut lifecycle = Lifecycle::default();
-    // The reader is declared first, so that only its needs can put it after the maker.
-    lifecycle.add(Subsystem {
+    let late = lifecycle.late("maker");
+    let read = Rc::new(RefCell::new(None));
+    let reads = Subsystem {
         name: "reader",
-        needs: needs.to_vec(),
-        part: Part::start(Reader(late.clone(), Rc::clone(&read))),
-    });
-    lifecycle.add(Subsystem {
+        needs: Vec::new(),
+        part: Part::start(Reader(late.for_(reader), Rc::clone(&read))),
+    };
+    let makes = Subsystem {
         name: "maker",
         needs: Vec::new(),
         part: Part::start(Maker(late)),
-    });
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        lifecycle.run(|| ());
-        *read.borrow()
-    }))
+    };
+    let (first, second) = if reader_first {
+        (reads, makes)
+    } else {
+        (makes, reads)
+    };
+    lifecycle.add(first);
+    lifecycle.add(second);
+    let layers = lifecycle.layers("edge");
+    lifecycle.run("edge", || ());
+    let read = *read.borrow();
+    (layers, read)
 }
 
 #[test]
-fn a_value_read_without_its_need_declared_panics_and_names_the_fix() {
-    assert_eq!(reading(&["maker"]).ok(), Some(Some(7)));
-    let panic = reading(&[]).unwrap_err();
+fn a_reader_starts_after_the_maker_of_what_it_reads_whatever_the_order_of_declaring() {
+    for reader_first in [true, false] {
+        let (layers, read) = reading(reader_first, "reader");
+        assert_eq!(layers, [vec!["maker"], vec!["reader"]], "{reader_first}");
+        assert_eq!(read, Some(7));
+    }
+}
+
+#[test]
+fn a_value_read_by_a_name_that_is_not_declared_panics_and_names_the_fix() {
+    let panic = std::panic::catch_unwind(|| reading(false, "nobody")).unwrap_err();
     let said = panic.downcast_ref::<String>().cloned().unwrap_or_default();
     assert!(
-        said.contains(
-            "'reader' reads 'maker' before it has started: add 'maker' to the needs of 'reader'"
-        ),
+        said.contains("'nobody' reads 'maker', and is neither a subsystem nor the edge"),
         "{said}"
     );
+    let made = std::panic::catch_unwind(|| {
+        let mut lifecycle = Lifecycle::default();
+        let _: Late<u32> = lifecycle.late("ghost");
+        lifecycle.run("edge", || ());
+    });
+    let said = made
+        .unwrap_err()
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_default();
+    assert!(said.contains("declare a subsystem 'ghost'"), "{said}");
 }

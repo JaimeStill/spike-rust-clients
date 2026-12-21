@@ -93,6 +93,8 @@ pub enum Command {
     Conversation(markdown::Command),
     /// Closes the window.
     Quit,
+    /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
+    ReadSets,
 }
 
 /// What is open when it starts.
@@ -782,6 +784,7 @@ impl native_toolkit::App for Client {
                 }
             }
             Command::Quit => backend.close(),
+            Command::ReadSets => self.read_sets(),
         }
         backend.wake();
     }
