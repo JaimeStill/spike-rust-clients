@@ -15,3 +15,6 @@ You build one bounded piece of the interface, on the branch you are given.
 - Run `mise run check` before you finish, and commit your work.
 
 Return what you built, the captures' paths, and any difference from the web client with its reason.
+
+Idiom first (C16, Jaime): before designing an operation, or when one keeps failing, find the idiomatic strategy for
+it (an open standard or the established way) and build out from it; say what any innovation adds to the idiom, and why.
