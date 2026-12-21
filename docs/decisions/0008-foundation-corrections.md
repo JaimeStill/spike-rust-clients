@@ -39,6 +39,9 @@ Each step is one iteration, reviewed and acceptance-tested as before. No new scr
    `wrappers`) that refuse a crossing; STANDARDS.md citing every principle it follows.
 3. **Drawing:** font family, weight and vector paths through the drawing contract; fonts read from the token catalog; the
    catalog and theme state one platform part that fonts and icons share. Unblocks mono type and `native-icons`.
+   Done: `native-catalog`, layer 2, holds the sets, `Themes` (which answers a resolved set and hands out Events) and
+   the fonts. `native-tokens` is kept free of input and output by a clippy denylist in its `clippy.toml`, not by its
+   structure: WebAssembly's `std::fs` compiles as a stub, so its WebAssembly check doesn't prove it.
 4. **State:** decisions 2 and 3, settings first; parity tests onto the real screens; the demo's own window retired.
 5. **Platform:** decisions 4 and 5; the network crate split into core and HTTP, with idempotency keys and expected
    versions on every write; the backend's public types no longer naming egui.

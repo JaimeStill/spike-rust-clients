@@ -43,13 +43,16 @@ says of every proven pattern. It graduates when:
 - nothing it depends on points up.
 
 A graduated crate is documented and versioned on its own, so the next app starts from it instead of copying it.
-`native-tokens` was the first, from the components' `Theme`, to layer 1.
+`native-tokens` was the first, from the components' `Theme`, to layer 1. `native-catalog` followed at step 3 of [0008](decisions/0008-foundation-corrections.md): the
+sets' catalog and the theme state, from `native-tokens` and `native-components`, joined the fonts in layer 2, which
+icons are to share. `native-tokens` keeps no input or output: its `clippy.toml` denies `std::fs`, `std::net`,
+`std::process::Command` and `std::env::var` (a denylist, not a structural bar, since WebAssembly's `std::fs` compiles
+as a stub, so its WebAssembly check alone wouldn't catch a file read).
 
 ## Incubating now, with where each would go
 
 | What | Lives in | Would graduate to |
 |---|---|---|
-| The catalog of shipped, system, and personal resources | `native-tokens` (sets), with folders in `native-sdk` | layer 2, once fonts read it too |
 | Lengths: the fluid range, space steps, type scale | `native-components`' theme | layer 1, in `native-tokens`, so the web gets them ([tokens](tokens.md) §6) |
 | Accessibility tree updates, and which parts are inert under a modal | `native-toolkit` | stays in layer 5 until a second backend ships |
 | Selection by touch: handles and the copy menu | `native-components`' grips | stays in layer 7; its arithmetic (`move_end`, `ends`) to layer 1 when a second thing selects text |
