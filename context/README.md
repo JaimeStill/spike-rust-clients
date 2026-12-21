@@ -7,7 +7,11 @@
 at 390, nothing moving under the pointer, the path and current marks, rows with their level, expanded state, and place
 and size among their siblings (nested groups, so a reader hears the size), a dialog hiding the page beneath it, the
 window named, one error shown once (not in the banner, the tree, and the view at once). From [milestones](milestones.md)'
-M3 list.
+M3 list. Then **settings at parity** with the web client ([0007](decisions/0007-parity-first.md)): one value between
+arrows, the web client's keys, the Type setting, mono by default.
+
+**Parity first** ([0007](decisions/0007-parity-first.md)): the first layout and its elements match the web client's,
+with the accessibility idioms underneath; interface.md's proposals wait for M5's variants.
 
 **The fifth concept is merged:** settings a person can use and trust. The groups are radio groups by the WAI-ARIA idiom
 (one Tab stop, focus and place told on the checked option, arrows wrapping); the dialog fits at every width and text size
