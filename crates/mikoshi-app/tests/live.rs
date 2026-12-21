@@ -17,14 +17,8 @@ use native_sdk::client::{Access, Client};
 const OWN: &str = "http://127.0.0.1:18080/api";
 
 #[test]
+#[ignore = "it needs this experiment's own Mikoshi running"]
 fn the_app_lists_the_contexts_of_the_running_service() {
-    if !is_up() {
-        // Nextest has no skip decided while running, so this one passes and says why.
-        eprintln!(
-            "skipped: this experiment's own Mikoshi isn't running; `mise run stack:up` starts it"
-        );
-        return;
-    }
     let client = Client::new(
         OWN,
         Access::ReadOnly,
