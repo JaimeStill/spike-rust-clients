@@ -20,7 +20,7 @@ use native_components::tokens::{
     Catalog, DEFAULT, DEFAULT_PALETTE, Families, Scheme, Source as Whose,
 };
 use native_components::{
-    Grip, Kind, LinkKey, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size,
+    Grip, Kind, LinkKey, Look, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size,
     check, check_size, choice, choice_height, field, field_height, flow,
 };
 use native_markdown::{self as markdown, Scroll};
@@ -395,8 +395,8 @@ impl Client {
     ) -> Self {
         let (mut feed, mut themes) = (feed, themes);
         feed.offer_sets(offered_sets(themes.catalog()));
-        let (theme, told) = themes.theme(&wanted(feed.state().settings(), system), 1280.0);
-        if let Some(told) = told {
+        let theme = themes.theme(&wanted(feed.state().settings(), system), 1280.0);
+        for Look(told) in themes.events() {
             feed.tell_of_look(told);
         }
         let mut client = Self {
@@ -1334,13 +1334,12 @@ pub(crate) fn folders() -> Vec<(Whose, std::path::PathBuf)> {
 }
 
 impl Client {
-    /// Makes the theme this frame is drawn with from the settings, and says what is wrong with
-    /// the sets it comes from.
+    /// Makes the theme this frame is drawn with from the settings, and tells the state what the sets raised.
     fn restyle(&mut self, width: f32) {
         let wanted = wanted(self.feed.state().settings(), self.system);
-        let (theme, told) = self.themes.theme(&wanted, width);
-        self.theme = theme;
-        if let Some(told) = told {
+        self.theme = self.themes.theme(&wanted, width);
+        // The window tells the state each Event the sets raised.
+        for Look(told) in self.themes.events() {
             self.feed.tell_of_look(told);
         }
     }

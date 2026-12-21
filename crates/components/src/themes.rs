@@ -2,10 +2,15 @@
 //!
 //! **Owns** nothing: the catalog is read from the sets' sources, and the choice is the caller's,
 //! from the person's settings. **Derives** each frame's theme through [`Theme::new`]. **Keeps**
-//! the last [`Resolved`], since resolving takes up to about 1 ms in a release build
+//! the last [`Resolved`], and the last text of what was wrong with it, since resolving takes up to about 1 ms in a release build
 //! (`cargo run --release -p native-tokens --example resolve_time`, 0.95 ms for Catppuccin light)
 //! and a frame has 16; it is stale when the choice, the scheme, or the catalog changes, and only
 //! then made again. A width or a text size only works the lengths out again.
+//!
+//! Its interface (C15): the theme is a Query, [`Themes::theme`], which gives the same theme for the same choice
+//! and catalog however often it is asked; reading the folders again is a Command, [`Themes::read_again`]; and what
+//! is wrong with the sets is an Event, [`Look`], raised when the sets are resolved anew and it reads otherwise
+//! than the last one raised, and taken with [`Themes::events`].
 
 use std::path::PathBuf;
 
@@ -29,12 +34,20 @@ pub struct Wanted {
     pub text: f32,
 }
 
+/// An Event: what is wrong with the sets the theme comes from, and the folders they are read from, changed.
+/// `None` says nothing is wrong any more; a text names each set missing or damaged, and what stood in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look(pub Option<String>);
+
 /// The catalog, and the theme last made from it.
 #[derive(Debug)]
 pub struct Themes {
     catalog: Catalog,
     folders: Vec<(Source, PathBuf)>,
     kept: Option<(Wanted, Resolved)>,
+    /// What the last [`Look`] said, or `None` before the first.
+    raised: Option<Option<String>>,
+    events: Vec<Look>,
 }
 
 impl Themes {
@@ -48,6 +61,8 @@ impl Themes {
             catalog: Catalog::read(&folders)?,
             folders,
             kept: None,
+            raised: None,
+            events: Vec::new(),
         })
     }
 
@@ -65,11 +80,9 @@ impl Themes {
         }
     }
 
-    /// The theme for what is wanted, in a window `width` pixels wide. With it, when the sets it
-    /// comes from were resolved again for it, what the reader should be told of them and of the folders they were read from, formatted
-    /// once: `Some(None)` when nothing is wrong, `Some(Some(text))` for those missing or damaged,
-    /// and `None` when nothing changed since, so that a notice a person dismissed stays so.
-    pub fn theme(&mut self, wanted: &Wanted, width: f32) -> (Theme, Option<Option<String>>) {
+    /// The theme for what is wanted, in a window `width` pixels wide: the same for the same choice and catalog,
+    /// however often it is asked. Resolving the sets anew may raise a [`Look`].
+    pub fn theme(&mut self, wanted: &Wanted, width: f32) -> Theme {
         let is_kept = self.kept.as_ref().is_some_and(|(kept, ..)| {
             (&kept.palette, &kept.space, &kept.letters, kept.scheme)
                 == (
@@ -82,8 +95,8 @@ impl Themes {
         if !is_kept {
             self.kept = None;
         }
-        let mut told = None;
         let catalog = &self.catalog;
+        let mut found = None;
         let (_, resolved) = self.kept.get_or_insert_with(|| {
             let choice = Choice {
                 palette: &wanted.palette,
@@ -94,10 +107,21 @@ impl Themes {
             // What was wrong with the folders, such as a file named `default`, and with these sets.
             let notices = catalog.notices().iter().chain(&resolved.notices);
             let lines: Vec<String> = notices.map(ToString::to_string).collect();
-            let text = (!lines.is_empty()).then(|| lines.join("\n"));
-            told = Some(text);
+            found = Some((!lines.is_empty()).then(|| lines.join("\n")));
             (wanted.clone(), resolved)
         });
-        (Theme::new(resolved, wanted.text, width), told)
+        let theme = Theme::new(resolved, wanted.text, width);
+        if let Some(text) = found
+            && self.raised.as_ref() != Some(&text)
+        {
+            self.raised = Some(text.clone());
+            self.events.push(Look(text));
+        }
+        theme
+    }
+
+    /// The Events raised since this was last asked, oldest first.
+    pub fn events(&mut self) -> Vec<Look> {
+        std::mem::take(&mut self.events)
     }
 }

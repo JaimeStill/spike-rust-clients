@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use native_components::Scale;
 use native_components::tokens::{Choice, Hue, Neutral, Role, Scheme, Sets, Source, Step};
-use native_components::{Theme, Themes, Wanted};
+use native_components::{Look, Theme, Themes, Wanted};
 use native_toolkit::Color;
 
 fn color(c: native_components::tokens::Color) -> Color {
@@ -150,17 +150,27 @@ fn every_color_a_theme_paints_changes_what_a_list_keeps() {
 }
 
 #[test]
-fn a_missing_set_is_told_of_and_the_default_stands_in() {
+fn a_missing_set_is_told_of_once_and_the_default_stands_in() {
     let mut themes = Themes::read(Vec::new()).unwrap();
-    let (usual, told) = themes.theme(&wanted("default", Scheme::Light), 1280.0);
-    assert_eq!(told, Some(None));
-    let (theme, told) = themes.theme(&wanted("gone", Scheme::Light), 1280.0);
+    let usual = themes.theme(&wanted("default", Scheme::Light), 1280.0);
+    assert_eq!(themes.events(), [Look(None)]);
+    let theme = themes.theme(&wanted("gone", Scheme::Light), 1280.0);
     assert_eq!(theme, usual);
-    let told = told.flatten().unwrap();
+    let events = themes.events();
+    let [Look(Some(told))] = events.as_slice() else {
+        panic!("{events:?}");
+    };
     assert!(told.starts_with("gone: no such set"), "{told}");
-    // Told once: the next frame, at another width, tells nothing, so a dismissal holds.
-    let (_, again) = themes.theme(&wanted("gone", Scheme::Light), 900.0);
-    assert_eq!(again, None);
+    // A Query: asked again, at another width or not, it answers the same and raises nothing.
+    assert_eq!(themes.theme(&wanted("gone", Scheme::Light), 1280.0), theme);
+    let _ = themes.theme(&wanted("gone", Scheme::Light), 900.0);
+    assert_eq!(themes.events(), []);
+    // Read again, the same sets are as wrong as before: nothing new to tell, so a dismissal holds.
+    themes.read_again();
+    assert_eq!(themes.theme(&wanted("gone", Scheme::Light), 1280.0), theme);
+    assert_eq!(themes.events(), []);
+    let _ = themes.theme(&wanted("default", Scheme::Light), 1280.0);
+    assert_eq!(themes.events(), [Look(None)]);
 }
 
 #[test]
@@ -169,7 +179,9 @@ fn a_file_added_to_the_folder_shows_once_it_is_read_again() {
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();
     let mut themes = Themes::read(vec![(Source::Person, folder.clone())]).unwrap();
-    let (before, _) = themes.theme(&wanted("mine", Scheme::Dark), 1280.0);
+    let before = themes.theme(&wanted("mine", Scheme::Dark), 1280.0);
+    let events = themes.events();
+    assert!(matches!(events.as_slice(), [Look(Some(_))]), "{events:?}");
     fs::write(
         folder.join("mine.toml"),
         "format = 1\nextends = \"github\"\n[dark]\nbg = \"#000000\"\n",
@@ -179,8 +191,12 @@ fn a_file_added_to_the_folder_shows_once_it_is_read_again() {
     themes.read_again();
     let listed = themes.catalog().get("mine").unwrap();
     assert_eq!(listed.source, Source::Person);
-    let (after, told) = themes.theme(&wanted("mine", Scheme::Dark), 1280.0);
-    assert_eq!(told, Some(None));
+    let after = themes.theme(&wanted("mine", Scheme::Dark), 1280.0);
+    assert_eq!(
+        themes.events(),
+        [Look(None)],
+        "read again with other notices"
+    );
     assert_ne!(after, before);
     assert_eq!(after.bg.base, Color::new(0, 0, 0));
 }
