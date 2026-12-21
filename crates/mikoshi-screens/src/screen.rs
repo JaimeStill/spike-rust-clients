@@ -17,7 +17,7 @@ use native_components::tokens::{
 };
 use native_components::{
     Grip, Kind, LinkKey, Look, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size,
-    check, check_size, choice, choice_height, field, field_height, flow,
+    check, check_size, choice, choice_height, chosen_place, field, field_height, flow,
 };
 use native_markdown as markdown;
 use native_toolkit::accesskit::Role as Access;
@@ -189,6 +189,9 @@ impl Told {
 struct Body {
     list: List<u8, ()>,
     height: f32,
+    /// Where what had the focus was in the last frame, from the body's top: what moves, by a choice or by the text
+    /// growing, is brought into view as the focus going to it is.
+    focus: Option<(f32, f32)>,
 }
 
 const BODY: &str = "dialog";
@@ -335,6 +338,7 @@ impl<F: Feed> Screen<F> {
             body: Body {
                 list: List::new(BODY, false),
                 height: 0.0,
+                focus: None,
             },
             refusal: Told::default(),
             said: Told::default(),
@@ -1129,8 +1133,16 @@ impl<F: Feed> Screen<F> {
             width,
             shown,
         );
-        let focus = ids.iter().position(|id| ui.focus() == Some(id));
-        let focus = focus.map(|index| (places[index].top, places[index].bottom + 2.0 * reach));
+        // What has the focus: a choice's chosen option, or the whole control.
+        let focus = ids
+            .iter()
+            .position(|id| ui.focus() == Some(id))
+            .map(|index| {
+                let place = places[index];
+                let part = chosen_place(ui, &theme, &ids[index], place.width());
+                let part = part.map_or(place, |it| it.moved(place.left, place.top));
+                (part.top, part.bottom + 2.0 * reach)
+            });
         let top = self.body.settle(ui, &theme, view, height, focus) + reach;
         let left = inside.left;
         ui.within(view, |ui| {
@@ -1170,7 +1182,10 @@ impl<F: Feed> Screen<F> {
             return (0.0, 0.0);
         };
         match control.role {
-            Role::Check { .. } => check_size(ui, theme, id),
+            Role::Check { .. } => {
+                let width = if width > 0.0 { width } else { f32::INFINITY };
+                check_size(ui, theme, id, width)
+            }
             Role::Choice { .. } => (width, choice_height(ui, theme, id, width)),
             Role::Field { .. } | Role::Area { .. } => (width, field_height(theme, 1, true)),
             Role::Inert => {
@@ -1258,12 +1273,19 @@ impl Body {
         let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;
         self.list.settle(ui.budget(), view, &look, &mut lay);
         self.list.scroll(ui, view);
-        if let Some(part) = focus.filter(|_| ui.has_gone()) {
+        let has_moved = focus.map(bits) != self.focus.map(bits);
+        self.focus = focus;
+        if let Some(part) = focus.filter(|_| ui.has_gone() || has_moved) {
             self.list.reveal(ui.budget(), 0, &mut lay, |()| Some(part));
         }
         self.list.settle(ui.budget(), view, &look, &mut lay);
         self.list.top(0)
     }
+}
+
+/// A place's edges as bits, to tell whether it moved.
+fn bits((top, bottom): (f32, f32)) -> (u32, u32) {
+    (top.to_bits(), bottom.to_bits())
 }
 
 /// What the settings want the screen to look like, with the system's scheme where they follow it.

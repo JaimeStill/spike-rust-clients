@@ -14,7 +14,7 @@ mod transcript;
 mod tree;
 
 pub use button::{Kind, button, button_size, ring};
-pub use choice::{check, check_size, choice, choice_height};
+pub use choice::{check, check_size, choice, choice_height, chosen_place};
 pub use field::{field, field_height};
 pub use flow::flow;
 pub use grips::{Grip, declare_grips, show_grips};

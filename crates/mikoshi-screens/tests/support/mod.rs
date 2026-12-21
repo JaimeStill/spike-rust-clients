@@ -101,3 +101,19 @@ pub fn open_with(
     window.rest();
     window
 }
+
+/// A folder of a person's sets for one test, empty, under the build's own folder.
+pub fn folder(test: &str) -> std::path::PathBuf {
+    let folder = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("themes")
+        .join(test);
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap_or_else(|it| panic!("{it}"));
+    folder
+}
+
+/// The shipped sets and those in a person's folder.
+pub fn themes_in(folder: std::path::PathBuf) -> Themes {
+    use native_components::tokens::Source;
+    Themes::read(vec![(Source::Person, folder)]).unwrap_or_else(|it| panic!("the sets: {it}"))
+}

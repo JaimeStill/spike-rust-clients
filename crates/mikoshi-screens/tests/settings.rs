@@ -4,14 +4,17 @@
 mod support;
 
 use mikoshi_screens::Screen;
-use mikoshi_screens::screen::Id;
+use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::InDialog;
+use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
+use native_components::Themes;
 use native_own::Window;
+use native_toolkit::Rect;
 use native_toolkit::accesskit::{Node, Role, Toggled};
-use native_toolkit::contract::Driver;
+use native_toolkit::contract::{Driver, Ink};
 use native_toolkit::router::{Key, Modifiers};
-use support::{Bare, open, silent};
+use support::{Bare, folder, open, open_with, silent, themes, themes_in};
 
 /// The node a tool is told has the focus, and the group it is in, by name.
 fn heard_focus(window: &Window<Screen<Bare>>) -> (Node, Option<String>) {
@@ -99,4 +102,171 @@ fn zen_is_offered_once_as_the_default() {
         .filter(|it| it.to_lowercase().contains("zen") || it.starts_with("Default"))
         .collect();
     assert_eq!(zen, ["zen (default)"], "{options:?}");
+}
+
+/// A window this wide whose text is this large.
+fn sized(width: f32, size: TextSize) -> Window<Screen<Bare>> {
+    sized_with(width, size, themes())
+}
+
+/// The same, with these sets.
+fn sized_with(width: f32, size: TextSize, themes: Themes) -> Window<Screen<Bare>> {
+    let mut start = Start::default();
+    start.left.settings = Settings::default().with(Setting::TextSize(size));
+    open_with(start, silent, width, themes)
+}
+
+/// A person's folder of palettes with long names, more than the dialog shows at once at the largest text.
+fn many_palettes() -> std::path::PathBuf {
+    let folder = folder("many-palettes");
+    for number in 0..24 {
+        let name = format!("a-palette-of-mine-whose-name-runs-on-{number:02}.toml");
+        std::fs::write(folder.join(name), "format = 1\nextends = \"zen\"\n")
+            .unwrap_or_else(|it| panic!("{it}"));
+    }
+    folder
+}
+
+/// The dialog's sheet, as drawn.
+fn sheet(window: &Window<Screen<Bare>>) -> Rect {
+    let mut places = window.app().places();
+    let sheet = places.find(|(id, ..)| **id == Id::Region(Region::Dialog));
+    sheet.map_or_else(|| panic!("no dialog"), |(_, rect, _)| rect)
+}
+
+/// Each letter drawn on the dialog, after its sheet, that starts outside its inside, where its edge leaves room.
+/// Those scrolled out of its view aren't drawn.
+fn letters_past_the_edge(window: &Window<Screen<Bare>>) -> Vec<char> {
+    let sheet = sheet(window);
+    let inside = sheet.inset(EDGE, EDGE);
+    let outs = window.screen().into_iter();
+    let mut on_it = outs.skip_while(|out| !matches!(out.what, Ink::Fill(rect, _) if rect == sheet));
+    let mut past = Vec::new();
+    on_it
+        .next()
+        .unwrap_or_else(|| panic!("the sheet isn't drawn"));
+    for out in on_it {
+        let Ink::Letters(letters) = out.what else {
+            continue;
+        };
+        for (letter, at) in &letters.all {
+            if out.clip.contains(*at) && (at.x < inside.left || at.x >= inside.right) {
+                past.extend(*letter);
+            }
+        }
+    }
+    past
+}
+
+/// The ring around what has the keyboard, wherever it is cut by what it is drawn in.
+fn ring_is_cut(window: &Window<Screen<Bare>>) -> Option<(Rect, Rect)> {
+    let rings = window
+        .screen()
+        .into_iter()
+        .filter_map(|out| match out.what {
+            Ink::Edge(rect, width, _) if width >= 2.0 => Some((rect, out.clip)),
+            _ => None,
+        });
+    let is_within = |(rect, clip): &(Rect, Rect)| {
+        rect.left >= clip.left - 0.5
+            && rect.top >= clip.top - 0.5
+            && rect.right <= clip.right + 0.5
+            && rect.bottom <= clip.bottom + 0.5
+    };
+    rings.into_iter().find(|it| !is_within(it))
+}
+
+/// How far in from the sheet's edge its text keeps: the least of the shipped spaces.
+const EDGE: f32 = 6.0;
+
+#[test]
+fn nothing_in_the_settings_is_cut_or_touches_the_edge_at_any_text_size() {
+    for width in [1280.0, 390.0] {
+        for &size in TextSize::ALL {
+            let mut window = sized(width, size);
+            press(&mut window, Key::Char('s'));
+            // From the top to the bottom of its body, a group at a time.
+            for _ in 0..12 {
+                let past = letters_past_the_edge(&window);
+                assert_eq!(past, [' '; 0], "at {width} and {size:?}");
+                window.tab(false);
+                window.frame();
+                window.rest();
+            }
+        }
+    }
+}
+
+/// The lines each of these names is drawn on, by its letters' baselines, wherever it is drawn whole.
+fn lines_of(window: &Window<Screen<Bare>>, names: &[&str]) -> Vec<(String, usize)> {
+    let mut found = Vec::new();
+    for out in window.screen() {
+        let Ink::Letters(letters) = out.what else {
+            continue;
+        };
+        let text: String = letters
+            .all
+            .iter()
+            .filter_map(|(letter, _)| *letter)
+            .collect();
+        let text: String = text.split_whitespace().collect();
+        if names.iter().any(|name| name.replace(' ', "") == text) {
+            let mut lines: Vec<u32> = letters.all.iter().map(|(_, at)| at.y.to_bits()).collect();
+            lines.dedup();
+            found.push((text, lines.len()));
+        }
+    }
+    found
+}
+
+#[test]
+fn a_name_that_fits_on_one_line_is_not_broken() {
+    let names = ["zen (default)", "Largest", "Scroll", "Larger"];
+    for width in [1280.0, 390.0] {
+        for &size in TextSize::ALL {
+            let mut window = sized(width, size);
+            press(&mut window, Key::Char('s'));
+            let lines = lines_of(&window, &names);
+            assert!(!lines.is_empty(), "none of {names:?} is drawn");
+            for (name, count) in lines {
+                assert_eq!(count, 1, "{name} at {width}, {size:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_focus_stays_in_view_as_each_choice_is_made_at_every_text_size() {
+    let many = many_palettes();
+    for width in [1280.0, 390.0] {
+        for &size in TextSize::ALL {
+            the_focus_stays_in_view(sized(width, size), 8, &format!("at {width}, from {size:?}"));
+        }
+    }
+    // A group taller than the view: its chosen option is what is brought into it.
+    let window = sized_with(390.0, TextSize::Largest, themes_in(many));
+    the_focus_stays_in_view(window, 30, "among many palettes");
+}
+
+/// Goes through each group, and each of its options in turn and round to the first, and sees the focus in view.
+fn the_focus_stays_in_view(mut window: Window<Screen<Bare>>, options: usize, case: &str) {
+    press(&mut window, Key::Char('s'));
+    let mut seen = Vec::new();
+    while let Some(Id::Dialog(control)) = window.app().focus().cloned()
+        && !seen.contains(&control)
+    {
+        seen.push(control);
+        // The text size's grows the dialog as it goes.
+        for _ in 0..options {
+            assert_eq!(ring_is_cut(&window), None, "{control:?} {case}");
+            press(&mut window, Key::Right);
+        }
+        window.tab(false);
+        window.frame();
+        window.rest();
+    }
+    assert!(
+        seen.contains(&InDialog::TextSize) && seen.contains(&InDialog::Shortcuts),
+        "{seen:?}"
+    );
 }
