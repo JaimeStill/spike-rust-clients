@@ -52,5 +52,9 @@ Every edge points down. Two things to watch:
 - `native-demo` depends on nearly everything, as an app may; `mikoshi-app` is to stay that way, and the demo is
   replaced by it.
 
+Each layer's crates speak in Queries, Commands, Events, and Reactors (C15, [0006](decisions/0006-app-shape.md)); M5's
+review lists the four that cross each boundary. A program without a window, such as a sensor feed ([horizons](horizons.md)),
+would stand on layers 1 to 4 and the coordinator, with no layer above.
+
 Each slice says in its pull request which layers it touches and what it incubates. The signal-flow map in each
 milestone's report is drawn from this page.

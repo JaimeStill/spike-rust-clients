@@ -37,3 +37,5 @@ Each milestone ends with a progress report for general readers, a Claude artifac
 
 For the signal flow, Jaime has made maps of this kind for other systems. `list_artifacts` finds them by "signal", and
 their form is worth reading first. They are private, so nothing from them goes into this repository.
+
+Each report from M3 on lists what was added to [horizons](horizons.md) in its milestone.
