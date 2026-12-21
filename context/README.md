@@ -3,9 +3,14 @@
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20, with its
 [report](reports.md).
 
-**Next action:** M3's first slice, from [tokens](tokens.md) §6 and the long list in [milestones](milestones.md): the
-token resolver first, then settings joined to the theme, the screen through the real path to the experiment's own
-Mikoshi, and C14 written in each crate. Its screens follow [interface](interface.md)'s proposals.
+**Next action:** M3's second concept, the real app shell: `mikoshi-app` opens its own `Disk` (and `App` takes its
+client from it), talks to the experiment's own Mikoshi through `Client`, `Runtime`, and `mikoshi_state::App`, and keeps
+the settings across a restart. It also takes what the check by use of the first concept found
+(`.agent/review/tokens-use.md` on the merged branch, copied into [milestones](milestones.md)' M3 list), C14 written in
+each crate, and the speed limits measured again (0002).
+
+**The first concept is merged:** settings drive the theme. [Tokens](tokens.md) resolve in `native-tokens`, the first crate
+to graduate ([layers](layers.md)); every component reads token names; a person's own sets are read from their data folder.
 
 **M3's design is done:** the web client's interface is assessed ([interface](interface.md), 26 proposals decided), and
 the token system is designed and reviewed ([tokens](tokens.md)). Questions A6 to A12 wait on Jaime, each with a default.

@@ -4,6 +4,14 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **The first concept under Jaime's iterative process: settings drive the theme.** Measures, for the report Jaime asked
+  for after a few: about 3.5 hours from brief to merge; the builder about 470k tokens over four rounds, the reviewer
+  about 210k over two, the verifier about 150k. Rework: the review sent back six must-changes, its second round found
+  two more gaps in a person's choices, and the check by use one (the stored format). Judged as a whole: yes, it could
+  be used in the real window and checked by use, which found what tests couldn't (no window persists, notices can't be
+  dismissed). Downstream: the next concept is the real app shell, since persistence can't be proven by use without it;
+  lengths' owner and the layer map came out of it. The one change worth making: brief a concept with its points that
+  each leave a compiling branch, so the builder can report on time (it took 2.5 hours against 90 minutes).
 - **F6 from the check by use** (`.agent/review/tokens-use.md`):
   - Every save writes `format`, whatever saves it.
   - The migration now runs once, when the state is made. It no longer depends on which sets are offered: format 0
