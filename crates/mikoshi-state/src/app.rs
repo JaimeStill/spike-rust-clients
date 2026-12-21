@@ -178,7 +178,8 @@ impl App {
     pub fn settle(&mut self) -> Vec<Report> {
         let mut reports = Vec::new();
         // An answer can start more work, which may end before the last of these is taken in, and is for the next
-        // frame: it wakes the UI for that.
+        // frame: it wakes the UI for that. The work is kept only once every answer taken out is in the state: the
+        // work of one taken out and not yet in would start again, and work on disk runs on when cancelled.
         let ended: Vec<_> = std::iter::from_fn(|| self.jobs.ended()).collect();
         for ended in ended {
             reports.extend(self.take(ended));
@@ -217,9 +218,7 @@ impl App {
     fn take(&mut self, ended: Ended<Wait, Answer>) -> Option<Report> {
         let Ended { request, answer } = ended;
         let answer = answer.unwrap_or_else(|| request.request.died());
-        let report = self.state.answer(&request, answer);
-        self.keep();
-        report
+        self.state.answer(&request, answer)
     }
 
     fn keep(&mut self) {

@@ -62,6 +62,64 @@ fn an_app_reads_what_its_place_needs() {
     assert_eq!((found.item, found.name.as_deref()), (pdf(), Some("a.pdf")));
 }
 
+/// Under load, answers pile up between two frames. Taking in the first used to start the others again, whose work
+/// had ended but whose answers weren't taken in yet. Work on disk isn't stopped by cancelling, so an upload's note
+/// was written again after it was removed, and left for the next client to go on with.
+///
+/// Each piece of work wakes the app once when it ends, cancelled or not, and here nothing else does, so the wakes
+/// count the work that was started. Work started again is cancelled at once, and its wake comes when the runtime
+/// drops it, so the count is taken a whole round of reads after the first pile-up.
+#[test]
+fn answers_that_end_together_start_no_work_again() {
+    let service = service(|_| None);
+    let (ended, rung) = (Arc::new(AtomicUsize::new(0)), Bell::default());
+    let (counts, rings) = (Arc::clone(&ended), rung.clone());
+    let start = Start {
+        location: Location::read(&format!("/contexts/{SHARE}")),
+        is_live: false,
+        ..Start::default()
+    };
+    let mut app = App::new(
+        &service.client(),
+        Arc::new(runtime()),
+        start,
+        Options::default(),
+        move || {
+            counts.fetch_add(1, Ordering::SeqCst);
+            rings.ring();
+        },
+    );
+    let deadline = Instant::now() + SOON;
+    let has_ended = |count: usize| ended.load(Ordering::SeqCst) >= count;
+    let mut started = Vec::new();
+    // Lets all that runs end before any of it is taken in, and then takes in everything that follows.
+    let mut pile_up = |app: &mut App| {
+        let waits = app.state().waits_for();
+        assert!(waits.len() >= 2, "{waits:?}");
+        started.extend(waits);
+        while !has_ended(started.len()) && rung.wait(deadline) {}
+        assert!(has_ended(started.len()), "{started:?}");
+        loop {
+            app.settle();
+            let waits = app.state().waits_for();
+            if waits.is_empty() {
+                return started.len();
+            }
+            for wait in waits {
+                if !started.contains(&wait) {
+                    started.push(wait);
+                }
+            }
+            assert!(rung.wait(deadline), "{:?}", app.state().waits_for());
+        }
+    };
+    pile_up(&mut app);
+    assert_eq!(app.run(Command::Reload), Ok(()));
+    let started = pile_up(&mut app);
+    while !has_ended(started) && rung.wait(deadline) {}
+    assert_eq!(ended.load(Ordering::SeqCst), started);
+}
+
 #[test]
 fn a_read_that_a_newer_one_replaces_is_cancelled() {
     let (hung_up, hangs_up) = channel();
