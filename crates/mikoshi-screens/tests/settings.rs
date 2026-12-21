@@ -279,41 +279,54 @@ fn a_person_s_palette_lists_each_warning_in_the_settings_and_the_notice_counts_t
     let folder = folder("pale");
     std::fs::write(folder.join("pale.toml"), PALE).unwrap_or_else(|it| panic!("{it}"));
     let themes = themes_in(folder.clone());
-    let count = themes.catalog().get("pale").map(|it| it.findings);
-    let count = count.unwrap_or_else(|| panic!("pale isn't listed"));
+    let listed = themes
+        .catalog()
+        .get("pale")
+        .map(|it| (it.added, it.findings));
+    let (added, count) = listed.unwrap_or_else(|| panic!("pale isn't listed"));
+    let kept = count - added;
+    assert!(added > 0 && kept > 0, "pale adds to zen's, and keeps them");
     let mut start = Start::default();
     start.left.settings = Settings::default().with(Setting::Palette(SetName::new("pale")));
     for width in [1280.0, 390.0] {
         let mut window = open_with(start.clone(), silent, width, themes_in(folder.clone()));
-        // The notice says how many, a sentence, and leads to the settings.
+        // The notice says how many it adds, a sentence, and leads to the settings.
         let notices = window.app().app.state().notices().iter();
         let said: Vec<_> = notices.map(|(_, it)| it.text.clone()).collect();
         assert_eq!(
             said,
-            [format!("pale has {count} warnings, listed in Settings.")]
+            [format!("pale adds {added} warnings, listed in Settings.")]
         );
         press(&mut window, Key::Char('s'));
-        let listed = window.told(|heard| {
-            let mut labels = heard.nodes.values().filter(|it| it.role() == Role::Label);
-            let listed = labels.find(|it| it.value().is_some_and(|it| it.starts_with("pale has")));
-            listed.and_then(|it| it.value().map(str::to_owned))
-        });
-        let listed = listed.unwrap_or_else(|| panic!("the warnings aren't in the tree at {width}"));
-        let lines: Vec<&str> = listed.lines().collect();
-        assert_eq!(lines.len(), count + 1, "{listed}");
+        let lines = listed_warnings(&window, "pale");
+        let lines: Vec<&str> = lines.lines().collect();
+        assert_eq!(lines.len(), count + 2, "{lines:#?}");
         assert!(
-            lines[0].starts_with(&format!("pale has {count} warnings")),
-            "{listed}"
+            lines[0].starts_with(&format!("pale adds {added} warnings")),
+            "{lines:#?}"
         );
-        let light = lines.iter().filter(|it| it.starts_with("Light: ")).count();
-        let dark = lines.iter().filter(|it| it.starts_with("Dark: ")).count();
-        assert!(light > 0 && dark > 0 && light + dark == count, "{listed}");
+        // Its own first, then those kept from zen, under their own heading and set in.
+        let own = &lines[1..=added];
+        assert!(
+            own.iter()
+                .all(|it| it.starts_with("Light: ") || it.starts_with("Dark: "))
+        );
+        assert_eq!(lines[added + 1], format!("Kept from zen, {kept} warnings:"));
+        assert!(
+            lines[added + 2..].iter().all(|it| it.starts_with("  ")),
+            "{lines:#?}"
+        );
         // A failing pair names its two tokens, the contrast it has and the least it needs.
         assert!(
-            lines.contains(&"Light: ink on bg: contrast 2.43:1, needs 4.5:1."),
-            "{listed}"
+            own.contains(&"Light: ink on bg: contrast 2.43:1, needs 4.5:1."),
+            "{own:#?}"
         );
-        assert!(lines.iter().all(|it| it.ends_with('.')), "{listed}");
+        assert!(
+            lines
+                .iter()
+                .all(|it| it.ends_with('.') || it.ends_with(':')),
+            "{lines:#?}"
+        );
         let place = window
             .app()
             .places()
@@ -321,6 +334,53 @@ fn a_person_s_palette_lists_each_warning_in_the_settings_and_the_notice_counts_t
         assert!(place.is_some(), "the warnings aren't drawn at {width}");
         assert_eq!(letters_past_the_edge(&window), [' '; 0], "at {width}");
     }
+}
+
+/// The warnings of a palette as a tool reads them in the settings.
+fn listed_warnings(window: &Window<Screen<Bare>>, palette: &str) -> String {
+    let listed = window.told(|heard| {
+        let mut labels = heard.nodes.values().filter(|it| it.role() == Role::Label);
+        let start = format!("{palette} adds");
+        let listed = labels.find(|it| it.value().is_some_and(|it| it.starts_with(&start)));
+        listed.and_then(|it| it.value().map(str::to_owned))
+    });
+    listed.unwrap_or_else(|| panic!("the warnings aren't in the tree"))
+}
+
+#[test]
+fn a_palette_that_only_extends_zen_adds_no_warnings_and_lists_zen_s_apart() {
+    let folder = folder("same");
+    let same = "format = 1\nextends = \"zen\"\n";
+    std::fs::write(folder.join("same.toml"), same).unwrap_or_else(|it| panic!("{it}"));
+    let mut start = Start::default();
+    start.left.settings = Settings::default().with(Setting::Palette(SetName::new("same")));
+    let mut window = open_with(start, silent, 1280.0, themes_in(folder));
+    assert!(
+        window.app().app.state().notices().is_empty(),
+        "nothing it caused to tell of"
+    );
+    press(&mut window, Key::Char('s'));
+    let (labels, _) = window.told(|heard| {
+        let mut nodes = heard.nodes.values();
+        let palette =
+            nodes.find(|it| it.role() == Role::RadioGroup && it.label() == Some("Palette"));
+        let palette = palette.unwrap_or_else(|| panic!("no palette group"));
+        let options = palette
+            .children()
+            .iter()
+            .filter_map(|id| heard.nodes.get(id));
+        (
+            options
+                .filter_map(|it| it.label().map(str::to_owned))
+                .collect::<Vec<_>>(),
+            (),
+        )
+    });
+    assert!(labels.contains(&"same (yours)".to_owned()), "{labels:?}");
+    let listed = listed_warnings(&window, "same");
+    let lines: Vec<&str> = listed.lines().collect();
+    assert_eq!(lines[0], "same adds no warnings to those of zen.");
+    assert!(lines[1].starts_with("Kept from zen, "), "{listed}");
 }
 
 #[test]

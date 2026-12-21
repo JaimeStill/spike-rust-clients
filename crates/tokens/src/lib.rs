@@ -30,7 +30,7 @@ mod palette;
 mod set;
 mod sets;
 
-pub use catalog::{Catalog, Listed, MAX_FILES, Source};
+pub use catalog::{Catalog, Listed, MAX_FILES, Source, Warnings};
 pub use check::{
     APART, Against, BANDS, Fault, Finding, HUES_APART, Measure, READ, Rule, Subject, TONES, band,
     check, in_band,

@@ -48,6 +48,49 @@ pub struct Listed {
     /// Where its palette fails the check, in each scheme: warnings, since it is still used. Only
     /// for a person's or the system's sets; the shipped sets are tested instead.
     pub findings: usize,
+    /// How many of those it adds to the set it extends, its baseline: [`Warnings::added`].
+    pub added: usize,
+}
+
+/// Where a palette fails the check, in both schemes, split as a linter splits against its baseline: the set it
+/// extends. A set that extends nothing is against itself, and every warning is its own.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Warnings {
+    /// The set it extends, if it says so.
+    pub baseline: Option<String>,
+    /// Those the set adds: failures its baseline hasn't.
+    pub added: Vec<(Scheme, Finding)>,
+    /// Those it keeps from its baseline.
+    pub inherited: Vec<(Scheme, Finding)>,
+}
+
+/// The warnings of the palette of this name, against the set it extends.
+fn warnings(sets: &Sets, name: &str) -> Warnings {
+    let baseline = sets.extends(name).map(str::to_owned);
+    let mut found = Warnings {
+        baseline: baseline.clone(),
+        ..Warnings::default()
+    };
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let findings = |palette: &str| {
+            let choice = Choice {
+                palette,
+                ..Choice::default()
+            };
+            sets.resolve(&choice, scheme).findings
+        };
+        let before = baseline.as_deref().map(findings).unwrap_or_default();
+        for finding in findings(name) {
+            let is_kept = before.iter().any(|it| it.is_same_as(&finding));
+            let to = if is_kept {
+                &mut found.inherited
+            } else {
+                &mut found.added
+            };
+            to.push((scheme, finding));
+        }
+    }
+    found
 }
 
 /// Every set a program can offer.
@@ -106,24 +149,18 @@ impl Catalog {
             .into_iter()
             .map(|(name, source)| {
                 let families = sets.families(&name).unwrap_or_default();
-                let findings = if source == Source::Shipped || !families.palette {
-                    0
+                let found = if source == Source::Shipped || !families.palette {
+                    Warnings::default()
                 } else {
-                    let choice = Choice {
-                        palette: &name,
-                        ..Choice::default()
-                    };
-                    [Scheme::Light, Scheme::Dark]
-                        .into_iter()
-                        .map(|scheme| sets.resolve(&choice, scheme).findings.len())
-                        .sum()
+                    warnings(&sets, &name)
                 };
                 Listed {
                     notices: sets.told(&name),
                     name,
                     source,
                     families,
-                    findings,
+                    findings: found.added.len() + found.inherited.len(),
+                    added: found.added.len(),
                 }
             })
             .collect();
@@ -153,6 +190,11 @@ impl Catalog {
     /// Resolves a choice for one scheme, as [`Sets::resolve`] does.
     pub fn resolve(&self, choice: &Choice<'_>, scheme: Scheme) -> Resolved {
         self.sets.resolve(choice, scheme)
+    }
+
+    /// Where a palette fails the check in both schemes, against the set it extends.
+    pub fn warnings(&self, name: &str) -> Warnings {
+        warnings(&self.sets, name)
     }
 
     /// The failing pairs of a palette in one scheme.

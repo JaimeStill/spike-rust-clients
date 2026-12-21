@@ -13,7 +13,7 @@ use mikoshi_state::settings::{Offered, Scheme as Chosen, SetName, Settings};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::tokens::{
-    Catalog, DEFAULT, DEFAULT_PALETTE, Families, Scheme, Source as Whose,
+    Catalog, DEFAULT, DEFAULT_PALETTE, Families, Finding, Scheme, Source as Whose,
 };
 use native_components::{
     Grip, Kind, LinkKey, Look, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size,
@@ -1332,25 +1332,39 @@ fn bits((top, bottom): (f32, f32)) -> (u32, u32) {
     (top.to_bits(), bottom.to_bits())
 }
 
-/// Where a palette, a person's or the system's, fails the check, in each scheme, as the settings list it; `None`
-/// where it doesn't, or the palette is shipped, whose sets are tested instead.
+/// Where a palette, a person's or the system's, fails the check, in each scheme, as the settings list it: first what
+/// it adds to the set it extends, then what it keeps of that set's, under their own heading; `None` where it fails
+/// nowhere, or the palette is shipped, whose sets are tested instead.
 fn warnings(catalog: &Catalog, palette: &str) -> Option<String> {
-    let count = catalog.get(palette)?.findings;
-    if count == 0 {
+    if catalog.get(palette)?.findings == 0 {
         return None;
     }
-    let mut lines = vec![format!(
-        "{palette} has {count} warnings, where its colors fail the check. It is still used."
-    )];
-    for (scheme, name) in [(Scheme::Light, "Light"), (Scheme::Dark, "Dark")] {
-        for finding in catalog.findings(palette, scheme) {
-            let note = if finding.is_note() {
-                " (a note: contrast wins)"
-            } else {
-                ""
-            };
-            lines.push(format!("{name}: {finding}{note}."));
-        }
+    let found = catalog.warnings(palette);
+    let line = |(scheme, finding): &(Scheme, Finding)| {
+        let scheme = match scheme {
+            Scheme::Light => "Light",
+            Scheme::Dark => "Dark",
+        };
+        let note = if finding.is_note() {
+            " (a note: contrast wins)"
+        } else {
+            ""
+        };
+        format!("{scheme}: {finding}{note}.")
+    };
+    let baseline = found.baseline.as_deref().unwrap_or("the set it extends");
+    let added = found.added.len();
+    let mut lines = vec![match added {
+        0 => format!("{palette} adds no warnings to those of {baseline}."),
+        _ => format!(
+            "{palette} adds {added} warnings, where its colors fail the check. It is still used."
+        ),
+    }];
+    lines.extend(found.added.iter().map(line));
+    if !found.inherited.is_empty() {
+        let kept = found.inherited.len();
+        lines.push(format!("Kept from {baseline}, {kept} warnings:"));
+        lines.extend(found.inherited.iter().map(|it| format!("  {}", line(it))));
     }
     Some(lines.join("\n"))
 }
@@ -1389,8 +1403,9 @@ fn offered_sets(catalog: &Catalog) -> Offered {
         let is_refused = set.families == Families::NONE && !set.notices.is_empty();
         if is_refused {
             said.push("unreadable".to_owned());
-        } else if !set.notices.is_empty() || set.findings > 0 {
-            let count = set.notices.len() + set.findings;
+        } else if !set.notices.is_empty() || set.added > 0 {
+            // What it adds to the set it extends: what it keeps of that set's, it didn't cause.
+            let count = set.notices.len() + set.added;
             said.push(format!("{count} warnings"));
         }
         let label = if set.name == DEFAULT {

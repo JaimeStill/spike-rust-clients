@@ -37,7 +37,7 @@ pub struct Wanted {
 
 /// An Event: what is wrong with the sets the theme comes from, and the folders they are read from, changed.
 /// `None` says nothing is wrong any more; a text names each set missing or damaged, and what stood in, and how many
-/// warnings the chosen palette has, a sentence each.
+/// warnings the chosen palette adds to the set it extends, a sentence each.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Look(pub Option<String>);
 
@@ -144,10 +144,11 @@ fn resolve(catalog: &Catalog, wanted: &Wanted) -> (Resolved, Option<String>) {
     let notices = catalog.notices().iter().chain(&resolved.notices);
     let mut lines: Vec<String> = notices.map(ToString::to_string).collect();
     let listed = catalog.get(&wanted.palette);
-    if let Some(count) = listed.map(|it| it.findings).filter(|count| *count > 0) {
+    // Those it adds to the set it extends: what it keeps of that set's it didn't cause, and Settings lists apart.
+    if let Some(count) = listed.map(|it| it.added).filter(|count| *count > 0) {
         let palette = &wanted.palette;
         lines.push(format!(
-            "{palette} has {count} warnings, listed in Settings"
+            "{palette} adds {count} warnings, listed in Settings"
         ));
     }
     // Each a sentence, so that lines joined read as sentences.

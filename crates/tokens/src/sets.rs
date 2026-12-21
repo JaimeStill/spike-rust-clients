@@ -230,6 +230,14 @@ impl Sets {
         Some(below_default.fold(Families::NONE, |all, set| all.or(set.families())))
     }
 
+    /// The set the set of this name says it extends, if it is read and says so.
+    pub fn extends(&self, name: &str) -> Option<&str> {
+        match self.sets.get(name) {
+            Some(Entry::Read(set)) => set.extends.as_ref().map(|(parent, _)| parent.as_str()),
+            _ => None,
+        }
+    }
+
     fn default_set(&self) -> *const Set {
         match self.sets.get(DEFAULT) {
             Some(Entry::Read(set)) => &**set,

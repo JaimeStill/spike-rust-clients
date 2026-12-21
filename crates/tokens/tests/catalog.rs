@@ -81,6 +81,54 @@ fn a_person_s_palette_that_fails_the_check_is_listed_with_its_warnings_and_used(
 }
 
 #[test]
+fn a_palette_s_warnings_are_those_it_adds_to_the_set_it_extends_as_a_linter_s_against_its_baseline()
+{
+    let person = folder("baseline");
+    // Zen's own hues fail the backstop, and a set that only extends it adds nothing.
+    fs::write(person.join("same.toml"), "format = 1\nextends = \"zen\"\n").unwrap();
+    // Pale text on zen's ground: what fails for it is its own; zen's backstop stays zen's.
+    let pale = "format = 1\nextends = \"zen\"\n[light]\nink = \"#9a9a9a\"\n";
+    fs::write(person.join("pale.toml"), pale).unwrap();
+    // The same pale text extending nothing is against itself: every warning is its own.
+    let alone = "format = 1\nroles = { primary = \"blue\" }\n[light]\nink = \"#9a9a9a\"\n";
+    fs::write(person.join("alone.toml"), alone).unwrap();
+    let catalog = Catalog::read(&[(Source::Person, person)]).unwrap();
+    let zen: usize = [Scheme::Light, Scheme::Dark]
+        .map(|scheme| catalog.findings(DEFAULT_PALETTE, scheme).len())
+        .iter()
+        .sum();
+    assert!(zen > 0, "zen fails its backstop");
+
+    let same = catalog.warnings("same");
+    assert_eq!(same.baseline.as_deref(), Some("zen"));
+    assert_eq!((same.added.len(), same.inherited.len()), (0, zen));
+    assert_eq!(
+        catalog.get("same").map(|it| (it.added, it.findings)),
+        Some((0, zen))
+    );
+
+    let pale = catalog.warnings("pale");
+    assert!(!pale.added.is_empty(), "{pale:?}");
+    assert_eq!(pale.inherited.len(), zen, "zen's are kept, and only zen's");
+    let ink = pale.added.iter().map(|(_, it)| it.token.to_string());
+    assert!(
+        ink.clone().all(|it| it == "ink"),
+        "{:?}",
+        ink.collect::<Vec<_>>()
+    );
+    assert!(
+        pale.added
+            .iter()
+            .all(|(scheme, _)| *scheme == Scheme::Light)
+    );
+
+    let alone = catalog.warnings("alone");
+    assert_eq!(alone.baseline, None);
+    assert_eq!(alone.inherited.len(), 0, "{alone:?}");
+    assert_eq!(alone.added.len(), pale.added.len() + zen);
+}
+
+#[test]
 fn a_folder_reads_at_most_its_limit_of_files_and_says_so() {
     let person = folder("many");
     for i in 0..=MAX_FILES {
@@ -247,4 +295,28 @@ fn a_file_that_can_t_be_opened_is_told_of_as_such() {
         "{:?}",
         listed.notices
     );
+}
+
+#[test]
+fn a_failure_is_the_same_by_its_token_its_rule_and_what_it_is_against_whatever_it_measures() {
+    use native_tokens::{Fault, Finding, Neutral, Token};
+    let on = |against, measured| Finding {
+        token: Token::Neutral(Neutral::Muted),
+        fault: Fault::Contrast {
+            against: Token::Neutral(against),
+            measured,
+            needs: 4.5,
+        },
+    };
+    assert!(on(Neutral::Bg, 3.0).is_same_as(&on(Neutral::Bg, 2.0)));
+    assert!(!on(Neutral::Bg, 3.0).is_same_as(&on(Neutral::Raised, 3.0)));
+    let apart = Finding {
+        fault: Fault::Distance {
+            against: Token::Neutral(Neutral::Bg),
+            measured: 3.0,
+            needs: 4.5,
+        },
+        ..on(Neutral::Bg, 3.0)
+    };
+    assert!(!on(Neutral::Bg, 3.0).is_same_as(&apart));
 }

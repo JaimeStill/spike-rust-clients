@@ -291,6 +291,20 @@ impl fmt::Display for Finding {
 }
 
 impl Finding {
+    /// Whether `other` is the same failure, whatever it measures: the same token, failing the same rule against
+    /// the same token. A set's warnings are those its baseline, the set it extends, hasn't, as a linter's are.
+    pub fn is_same_as(&self, other: &Self) -> bool {
+        let against = |fault: &Fault| match *fault {
+            Fault::Contrast { against, .. }
+            | Fault::Distance { against, .. }
+            | Fault::Near { against, .. } => Some(against),
+            Fault::Band { .. } | Fault::Lightness { .. } | Fault::Chroma { .. } => None,
+        };
+        self.token == other.token
+            && std::mem::discriminant(&self.fault) == std::mem::discriminant(&other.fault)
+            && against(&self.fault) == against(&other.fault)
+    }
+
     /// Whether it is a note by rule rather than a failure: a hue's running text outside its
     /// theme's range, where contrast wins (Jaime's rule, `context/tokens.md` §4).
     pub const fn is_note(&self) -> bool {
