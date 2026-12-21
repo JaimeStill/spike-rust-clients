@@ -4,6 +4,22 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **Step 2 of the foundation corrections: the layout.** Two Cargo workspaces, `native/` for the platform and `mikoshi/`
+  for the client, each directory named as its package, every version in its workspace's table. A metadata check and a
+  grep refuse any platform path, include or link into `mikoshi/`; each workspace's `deny.toml` bans every first-party
+  crate to the crates its layer allows, with crossing test edges marked and a second pass over normal edges only.
+  The agent's tasks are in `.agent/mise-tasks/` under `MISE_ENV=agent`, tool state in `.state/`, CI runs the check's own
+  step scripts, and `mise run crate:new` makes a crate from `templates/crate/`. Settled design moved to `docs/`; the
+  session page went from 1,170 words to about 260; STANDARDS cites all 19 principle pages (14 applied, 5 with the
+  reason they don't); the records use established terms. 713 tests (one split). Review round one found that the bans
+  refused third-party crates only, so every upward edge between our own crates passed (six planted), and that deleting
+  `lint-toolkit.sh` had lost the toolkit's narrow set; a platform test read the app's source as files; and plain
+  `cargo` in a deep worktree failed seven tests on the Unix socket path limit (a relative `../target`), which also let
+  `plant` report a fault seen when every test failed for that reason. All mended with injected faults. Dead ends:
+  cargo-deny refuses a banned crate with no parent, so the apps can't be listed; mise's `[env]` doesn't reach a plain
+  shell. About 2.5 hours; builder about 280k tokens over two rounds, the records editor about 110k, the reviewer about
+  120k. The one change worth making: a five-minute probe of a tool's limits before designing on it (the `wrappers`
+  parentless case cost two rounds).
 - **Step 1 of the foundation corrections: what protects a person's work.** `Jobs` delivers an answer with a
   delivery tag and holds the request until the state has applied it and acknowledged the tag, as a message queue does,
   so no order of the runner's calls sends a one-shot write twice:

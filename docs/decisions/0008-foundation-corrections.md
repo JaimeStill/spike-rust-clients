@@ -54,7 +54,7 @@ Found by step 1's review, for the step that touches each:
   applies each piece before any `keep`; reachable once the runner leaves the state crate.
 - **Step 5:** a state must not stop wanting a write in flight, or `Jobs` starts it again: a convention until writes
   carry idempotency keys.
-- **Step 2:** the settings file reserves the key `format` for every program on `native-sdk`, and a setting of that name
+- **Step 5, the core split** (carried from step 2, which moved crates and records but no settings code): the settings file reserves the key `format` for every program on `native-sdk`, and a setting of that name
   is dropped silently; a `debug_assert` or a key no setting would use. The migration test's name no longer says that an
   unreadable format is kept.
 - **Step 5, the core split:** a save rewrites a person's settings file with keys sorted and re-indented, its mode
@@ -66,3 +66,8 @@ Found by step 1's review, for the step that touches each:
 The design document is the artifact "Foundation review: decisions"; the two reviews, with file and line for every
 finding, are kept in `.agent/review/foundation-lower.md` and `foundation-upper.md`. Neither reviewer built anything:
 findings read from manifests alone (the `contract` feature's unification) are confirmed by the step that touches them.
+- **Step 5:** a banned crate still reaches a layer through an unbanned wrapper that re-exports it (`egui-winit`'s
+  `pub use egui`, `hyper-util`, `hyper-rustls`), and the toolkit's `pub use accesskit` hands AccessKit upward. The
+  apps (`mikoshi-app`, `native-demo`) have no ban, since cargo-deny refuses a banned crate with no parent.
+- **Step 4:** `native-demo` is an app crate with a platform name; rename or split it (the gallery apart from the client
+  on fixtures) when its window is retired. Its colour-literal check is a copy of the components' one.
