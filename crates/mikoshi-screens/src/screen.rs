@@ -1260,7 +1260,11 @@ impl<F: Feed> Screen<F> {
             Role::Field { .. } | Role::Area { .. } => self.edit(ui, id, rect),
             Role::Inert | Role::Row { .. } => {
                 let is_said = *id == Id::Region(Region::Warnings);
-                let style = if is_said { self.running() } else { self.heading() };
+                let style = if is_said {
+                    self.running()
+                } else {
+                    self.heading()
+                };
                 let mut job = Job::new(control.name, style);
                 job.width = rect.width().ceil();
                 let words = ui.backend.lay(job);
