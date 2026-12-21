@@ -1,18 +1,46 @@
 #!/usr/bin/env bash
 # The check's step for each workspace's dependencies: licenses, sources, advisories, and the bans that refuse a
-# crossing between layers, all in the one deny.toml at the top, which cargo-deny finds above each workspace. Then
-# that the platform's graph holds no crate of this repository from outside native/, test edges included: its own
-# table can't name an app crate, but a path written in a manifest could.
+# crossing between layers, in each workspace's deny.toml. Then four refusals cargo-deny can't make alone:
+# - a normal dependency that crosses where only a test edge may: the app's bans again, without dev-dependencies and
+#   without the wrappers marked `# test edge:`;
+# - the toolkit depending on anything but accesskit and native-router;
+# - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
+# - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link.
+# A wrapper that no crate uses yet is allowed: each list names every crate its layer admits, not only today's.
 set -euo pipefail
 # shellcheck source=scripts/check/workspaces.sh
 source "$(dirname "$0")/workspaces.sh"
-each_workspace cargo deny --locked check
+mkdir -p .state/deny
+each_workspace cargo deny --locked check -A unused-wrapper
+
+# Only the app's graph: it holds every platform crate the app builds on and their normal dependencies, and in the
+# platform's own graph a crate that only tests use has no parent left, which cargo-deny refuses.
+echo "== mikoshi: the bans, on normal dependencies alone" >&2
+sed '/# test edge:/d' mikoshi/deny.toml >.state/deny/mikoshi.toml
+(cd mikoshi && cargo deny --locked --exclude-dev --config ../.state/deny/mikoshi.toml check -A unused-wrapper bans)
+
+echo "== native: the toolkit's own dependencies, and nothing from outside native/" >&2
 (cd native && cargo metadata --locked --format-version 1) | python3 -I -c '
 import json, os, sys
 graph = json.load(sys.stdin)
 root = os.path.join(graph["workspace_root"], "")
-outside = sorted(p["manifest_path"] for p in graph["packages"] if p["source"] is None and not p["manifest_path"].startswith(root))
-for path in outside:
-    print(f"deps: the platform depends on {path}, outside native/", file=sys.stderr)
-sys.exit(1 if outside else 0)
+failed = False
+for package in graph["packages"]:
+    if package["source"] is None and not package["manifest_path"].startswith(root):
+        print("deps: the platform depends on", package["manifest_path"], "outside native/", file=sys.stderr)
+        failed = True
+    if package["name"] == "native-toolkit":
+        extra = sorted({d["name"] for d in package["dependencies"]} - {"accesskit", "native-router"})
+        if extra:
+            print(f"deps: native-toolkit may depend on accesskit and native-router alone, not {extra}", file=sys.stderr)
+            failed = True
+sys.exit(1 if failed else 0)
 '
+
+echo "== native: no file names mikoshi/" >&2
+named=$(grep -rnIE '\.\./mikoshi|mikoshi/|include(_str|_bytes)?!\([^)]*mikoshi|#\[path[^]]*mikoshi' native || true)
+links=$(find native -type l -lname '*mikoshi*')
+if [ -n "$named$links" ]; then
+  printf 'deps: a platform file names the app'"'"'s folder:\n%s\n%s\n' "$named" "$links" >&2
+  exit 1
+fi

@@ -334,7 +334,7 @@ in egui's field, and rows of options stood too far apart. Both are mended.
 **All 18 breaks are caught.** Five runs weren't a fair try at first: two didn't compile, and three were judged by tests
 that couldn't see them. One of those three needed a new test, another a new step in the contract.
 
-**Time,** after the screen was built (`.agent/scripts/measure-demo.sh 1`, on any core, with other work beside it, so compare
+**Time,** after the screen was built (`mise run measure-demo -- 1`, on any core, with other work beside it, so compare
 loosely): with a tool 3 of 6,893 frames over 4 ms, worst 5.09. Without, 0 of 6,889, worst 3.92. This measures the
 conversation, and not the whole screen.
 

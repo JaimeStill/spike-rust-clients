@@ -3,6 +3,8 @@
 
 usage: python3 bakeoff/egui/measure.py length|headline [--runs N]
 
+An agent's tool: it runs the agent's `mise run look`, so it needs MISE_ENV=agent.
+
 `length` streams `live` after 5, 50, and 200 earlier copies of the answer, as one message and as
 messages of their own, with the skipping prototype off and on, on the Intel GPU. `headline` scrolls the
 list and streams `live` on the Intel GPU and on software rendering, and gives memory too.
@@ -99,7 +101,7 @@ def watch(before, result, stop):
 
 def measure(name, screen, variables, wait):
     """One run under the build lock."""
-    command = [".agent/scripts/look.sh", "egui-built", screen, "--name", name, "--width", "1280"]
+    command = ["mise", "run", "look", "--", "egui-built", screen, "--name", name, "--width", "1280"]
     command += ["--theme", "light", "--timeout", "100", "--step", f"wait {wait}"]
     for key, value in variables.items():
         command += ["--env", f"{key}={value}"]

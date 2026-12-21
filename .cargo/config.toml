@@ -1,0 +1,5 @@
+# Both workspaces, native/ and mikoshi/, build into the one target folder here. It is named from the top, so that no
+# path beneath it carries a `..`: a test's Unix socket path has room for 107 bytes, and a deep worktree takes most.
+# Each sample in bakeoff/ keeps its own, by its own .cargo/config.toml.
+[build]
+target-dir = "target"

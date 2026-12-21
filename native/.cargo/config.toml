@@ -1,3 +1,0 @@
-# Both workspaces build into the one target directory at the repository's root, so a crate they share is built once.
-[build]
-target-dir = "../target"

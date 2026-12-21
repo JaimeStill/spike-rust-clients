@@ -41,7 +41,7 @@ target egui-as-shipped \
   'exec bakeoff/egui/target/release/examples/as-shipped'
 
 target gpui \
-  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build -j 8 --release --locked --manifest-path bakeoff/gpui/Cargo.toml' \
+  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build -j 8 --release --locked --target-dir bakeoff/gpui/target --manifest-path bakeoff/gpui/Cargo.toml' \
   'bakeoff/gpui/target/release/bakeoff-gpui'
 target gpui-measure \
   'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build -j 8 --release --locked --features measure --target-dir bakeoff/gpui/target/measure --manifest-path bakeoff/gpui/Cargo.toml' \

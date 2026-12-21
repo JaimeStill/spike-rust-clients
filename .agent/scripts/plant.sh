@@ -8,7 +8,7 @@
 #   didn't build. 3: the script was used wrongly, or a plant is still under way.
 #
 # The fault never touches the work itself: the work, with what isn't committed yet, is copied to .state/plant/work, and
-# that copy builds into its own target folder, .state/plant/target, kept between plants so that each builds only what
+# that copy builds into its own target folder, .state/plant/t, kept between plants so that each builds only what
 # the fault changed. A killed run leaves its fault in the copy alone, which the next run copies over. The build runs
 # under the shared build lock, with the caller's toolchain; the copy's mise isn't asked, since it isn't trusted.
 set -euo pipefail
@@ -20,6 +20,10 @@ case "$workspace" in native | mikoshi) ;; *) echo "plant: $file is in neither na
 top=$(git rev-parse --show-toplevel)
 lock="$(git rev-parse --git-common-dir)/mikoshi-build.lock"
 plant="$top/.state/plant"
+# A test's Unix socket lies 21 bytes beneath the target folder (/tmp/iN/instance.sock), and such a path has room for
+# 107. Past that every such test fails on its own, and the plant would be "seen" by a fault it never reached.
+target="$plant/t"
+[ $((${#target} + 21)) -le 107 ] || { echo "plant: $target is too deep for a test's Unix socket beneath it" >&2; exit 3; }
 mkdir -p "$plant"
 # A backup left by the script before this one means a fault may still be in the work.
 left=$(find "$top/.agent/tmp" -maxdepth 1 -name 'plant.??????' 2>/dev/null || true)
@@ -44,7 +48,7 @@ diff -u "$top/$file" "$file" || true
 log="$plant/log"
 status=0
 cd "$workspace"
-CARGO_TARGET_DIR="$plant/target" timeout 1500 flock "$lock" cargo test -j 8 "$@" >"$log" 2>&1 || status=$?
+CARGO_TARGET_DIR="$target" timeout 1500 flock "$lock" cargo test -j 8 "$@" >"$log" 2>&1 || status=$?
 grep -E '^test .* (FAILED|ok)$' "$log" | sort -u || true
 read -r ran failed < <(awk '/^test result:/ { ran += $4 + $6; failed += $6 } END { print ran + 0, failed + 0 }' "$log")
 if [ "$ran" -eq 0 ]; then

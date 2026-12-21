@@ -1,7 +1,12 @@
 # Layers
 
-Every crate stands in one layer and depends only on layers beneath it. `deny.toml`'s `bans` refuse a crossing, and
-each crate's documentation says what it owns, derives, and keeps (C14). The layers are a draft from the crates as they
+Every crate stands in one layer and depends only on layers beneath it. The check refuses a crossing
+(`scripts/check/deps.sh`): each workspace's `deny.toml` names, for each of our crates that anything depends on, every
+crate allowed to depend on it, from this table, and for egui, eframe, hyper, tokio and AccessKit the layers they may
+sit beneath; a dev-dependency that crosses is marked as a test edge, with the step of
+[0008](decisions/0008-foundation-corrections.md) that removes it, and may not cross as a normal one. Beside the bans,
+the toolkit may depend on accesskit and `native-router` alone, and no platform crate reaches `mikoshi/`, by a
+dependency or a file. `mikoshi-app` and `native-demo`, which nothing depends on, are held by no ban. Each crate's documentation says what it owns, derives, and keeps (C14). The layers are a draft from the crates as they
 are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them into the standard.
 
 ## The layers, from the ground up

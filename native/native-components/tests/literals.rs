@@ -1,41 +1,23 @@
-//! No component and no screen of the demonstration names a color: each reads the theme's tokens.
-//! Only the theme (`native/native-components/src/theme.rs`), which makes every color from a resolved set,
-//! may. A color can be made only by `Color::new` or `Color::rgba`, since the toolkit keeps its parts
-//! private, so this finds each: by those names, by a renamed import of `Color`, or by a
-//! `#rrggbb`. It holds colors alone; spaces and sizes in pixels are not checked here. The
-//! demonstration's test modules are passed over, since a test compares what was drawn with what
-//! the sets resolve.
+//! No component names a color: each reads the theme's tokens. Only the theme
+//! (`native/native-components/src/theme.rs`), which makes every color from a resolved set, may. A color can be made
+//! only by `Color::new` or `Color::rgba`, since the toolkit keeps its parts private, so this finds each: by those
+//! names, by a renamed import of `Color`, or by a `#rrggbb`. It holds colors alone; spaces and sizes in pixels are not
+//! checked here.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The source files to hold to it: every one of the components and of the demonstration, but the
-/// theme and the demonstration's modules that only tests compile.
+/// The source files to hold to it: every one of the components but the theme.
 fn sources() -> Vec<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let demo = root.join("../mikoshi/native-demo/src");
-    let main = fs::read_to_string(demo.join("lib.rs")).unwrap_or_default();
-    let tested: Vec<String> = main
-        .split("#[cfg(test)]\nmod ")
-        .skip(1)
-        .filter_map(|rest| rest.split(';').next())
-        .map(|name| format!("{name}.rs"))
-        .collect();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut found = Vec::new();
-    let mut folders = vec![root.join("native-components/src"), demo];
+    let mut folders = vec![root.clone()];
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
             let path = entry.path();
-            let name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or_default();
             if path.is_dir() {
                 folders.push(path);
-            } else if name.ends_with(".rs")
-                && path != root.join("native-components/src/theme.rs")
-                && !tested.iter().any(|t| t == name)
-            {
+            } else if path.extension().is_some_and(|e| e == "rs") && path != root.join("theme.rs") {
                 found.push(path);
             }
         }
@@ -69,7 +51,7 @@ fn colors_named(text: &str) -> Vec<(usize, String)> {
 }
 
 #[test]
-fn no_component_or_screen_names_a_color() {
+fn no_component_names_a_color() {
     let sources = sources();
     assert!(sources.len() > 10, "{sources:?}");
     let mut named = Vec::new();

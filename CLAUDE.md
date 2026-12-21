@@ -9,7 +9,8 @@ the principles it cites are in `~/architecture/architecture/`.
 
 - `mise run check` runs every gate CI runs, by the step scripts in `scripts/check/` that CI runs too. It must pass
   before a commit reaches a pull request.
-- The code is two Cargo workspaces: `native/`, the platform, and `mikoshi/`, this client. Run `cargo` inside one.
+- The code is two Cargo workspaces: `native/`, the platform, and `mikoshi/`, this client. Run `cargo` inside one;
+  both build into `target/` at the top, which `.cargo/config.toml` names.
   A new crate starts from `mise run crate:new`.
 - The agent's own tasks (`look`, `look:test`, `plant` for fault injection, `measure-demo`, and `check:<step>` for one
   step of the check) are in `.agent/mise-tasks/`, loaded under `MISE_ENV=agent`, which `.claude/settings.json` sets.
@@ -99,7 +100,7 @@ where tools write: the stack's log and process id in `.state/stack/`, `look`'s c
 - Only the `JaimeStill` GitHub account is used.
 - No `sudo`, no spending, no force-push, no history rewriting, no branch deletion by push.
 - Dependencies carry only the licenses `docs/decisions/0003-licenses.md` allows, transitively:
-  `deny.toml`.
+  each workspace's `deny.toml`, `native/deny.toml` and `mikoshi/deny.toml`.
 - Build output, tool state, and scratch files stay under this repository (`target/`, `.state/`, `.agent/`), never in
   `/tmp`, which is held in memory. Set `TMPDIR` to `.agent/tmp` for tools that write there.
 - Stop only processes this experiment started.

@@ -64,8 +64,8 @@ By a second agent, at `103f110`, with the toolkit between the components and egu
 ### The whole screen, after the stall was mended
 
 At `e6e744f`, on the same laptop and graphics, nothing else running, each run in the build lock. After 200 earlier answers.
-Commands: `.agent/scripts/measure-demo.sh 2 screen CORES` with CORES `0-11` (performance) and `12-19` (efficiency), and
-`.agent/scripts/measure-demo.sh 1 screen 20-21` (low power). The dialog and the drawer open and close eight times, with 91 frames
+Commands: `mise run measure-demo -- 2 screen CORES` with CORES `0-11` (performance) and `12-19` (efficiency), and
+`mise run measure-demo -- 1 screen 20-21` (low power). The dialog and the drawer open and close eight times, with 91 frames
 around each. Milliseconds, run 1 / run 2. "Over" counts the frames of both runs over 4 ms / over 8 ms. The last two columns
 are the thread that draws alone.
 
@@ -162,7 +162,7 @@ compares that with the clipboard, spaces and line breaks included.
 
 ## Check 2: at most 4 ms a frame
 
-`.agent/scripts/measure-demo.sh 2`, a release build, on Intel(R) Arc(tm) Graphics (MTL), Vulkan, Mesa 26.3.1. Each frame counts the processor time of the whole
+`mise run measure-demo -- 2`, a release build, on Intel(R) Arc(tm) Graphics (MTL), Vulkan, Mesa 26.3.1. Each frame counts the processor time of the whole
 process, all threads, from its start to the next one's. The 200 earlier answers differ from each other, so no
 layout is shared. Milliseconds; each of the two runs' median and 95th percentile, and the worst frame of both.
 The changes are eight rounds of width, text size, and theme while an answer arrives, 91 frames around each.
