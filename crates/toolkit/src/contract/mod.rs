@@ -168,6 +168,8 @@ pub struct Heard {
     pub nodes: HashMap<NodeId, Node>,
     /// What has the focus.
     pub focus: Option<NodeId>,
+    /// How many nodes it has been sent, over every update: what the system's adapter has had to read.
+    pub sent: usize,
 }
 
 impl Heard {
@@ -186,6 +188,7 @@ impl Heard {
         let mut named = HashSet::new();
         let mut is_less = false;
         for (id, node) in nodes {
+            self.sent += 1;
             let old = self.nodes.get(&id);
             is_less |= old.is_some_and(|old| {
                 let now: HashSet<_> = node.children().iter().collect();

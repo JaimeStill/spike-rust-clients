@@ -635,6 +635,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             window.set_label(page.title.as_str());
         }
         let mut open = vec![(ROOT, window, Vec::new(), true)];
+        // Whether each open node, or one around it, is hidden: only the outermost is marked.
+        let mut hiding = vec![false];
         let mut there = HashSet::new();
         let mut add = |id, node| {
             there.insert(id);
@@ -645,10 +647,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         };
         let mut focus = None;
         for told in page.told() {
-            let Some((_, around_node, around, _)) = open.last_mut() else {
+            let Some((_, _, around, _)) = open.last_mut() else {
                 break;
             };
-            let is_hidden = around_node.is_hidden();
+            let is_hidden = hiding.last().copied().unwrap_or_default();
             match told {
                 Told::Open(id, control) => {
                     let is_first = seen.insert(node_id(id));
@@ -657,6 +659,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                     }
                     let mut node = node_of(&self.drawn, id, control);
                     beneath(page, id, &mut node, is_hidden);
+                    hiding.push(is_hidden || node.is_hidden());
                     open.push((node_id(id), node, Vec::new(), is_first));
                 }
                 Told::One(id, _) if !seen.insert(node_id(id)) => {}
@@ -698,6 +701,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                     if open.len() > 1
                         && let Some((id, mut node, children, is_first)) = open.pop()
                     {
+                        hiding.pop();
                         if is_first {
                             node.set_children(children);
                             add(id, node);
@@ -727,9 +731,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
 /// Hides from a tool what a modal dialog or drawer covers, as HTML's `inert` does beneath a modal dialog, so that a tool
 /// reads the dialog alone, as nothing beneath it can be reached by Tab, a key, or a click. What is in it is hidden with
-/// it.
-/// Only the outermost is marked, since what is in it is hidden with it, and a node marked anew is told anew: a dialog
-/// that opens tells of the few regions it covers, and not of everything in them.
+/// it, so only the outermost is marked, whatever is around it: a node marked anew is told anew, and a dialog that opens
+/// tells of the few regions it covers, and not of everything in them.
 fn beneath<I: Clone + PartialEq + Hash, C: Clone>(
     page: &Page<'_, I, C>,
     id: &I,

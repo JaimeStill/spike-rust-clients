@@ -4,7 +4,7 @@
 use super::{Driver, Heard, LINES, Open, Seen, controls, focus, settle, start};
 use crate::toolkit::Part;
 use crate::{App, Point, ROOT, Stop, Wheel, node_id};
-use accesskit::{Action, NodeId, Role as Access};
+use accesskit::{Action, Node, NodeId, Role as Access};
 use native_router::{Key, Modifiers, Role};
 use std::collections::HashSet;
 use std::fmt::Debug;
@@ -174,12 +174,12 @@ where
             "cover: a tool can do something with {id:?}, which is covered"
         );
     }
-    // What is in a list may be no control, such as a text.
+    // What is in a list may be no control, such as a text. Hidden, it is still in the tree, and a tool can still ask.
     let beneath: Vec<NodeId> = window.told(|heard| {
         let nodes = heard.nodes.iter();
         let mut modal = nodes.filter(|(_, node)| node.role() == Access::Dialog && node.is_modal());
         let over = modal.next().map(|(id, _)| within(heard, *id));
-        let all = within(heard, ROOT).into_iter();
+        let all = everything(heard, ROOT).into_iter();
         over.map_or(Vec::new(), |over| {
             all.filter(|id| *id != ROOT && !over.contains(id)).collect()
         })
@@ -298,16 +298,26 @@ fn shown(heard: &Heard) -> HashSet<NodeId> {
     within(heard, ROOT)
 }
 
+/// What a tool is shown beneath `top`: hidden nodes are left out, with all beneath them.
 fn within(heard: &Heard, top: NodeId) -> HashSet<NodeId> {
-    let mut shown = HashSet::new();
+    gather(heard, top, |node| !node.is_hidden())
+}
+
+/// Everything beneath `top`, hidden or not.
+fn everything(heard: &Heard, top: NodeId) -> HashSet<NodeId> {
+    gather(heard, top, |_| true)
+}
+
+fn gather(heard: &Heard, top: NodeId, is_in: impl Fn(&Node) -> bool) -> HashSet<NodeId> {
+    let mut found = HashSet::new();
     let mut left = vec![top];
     while let Some(id) = left.pop() {
-        if let Some(node) = heard.nodes.get(&id).filter(|node| !node.is_hidden()) {
-            shown.insert(id);
+        if let Some(node) = heard.nodes.get(&id).filter(|node| is_in(node)) {
+            found.insert(id);
             left.extend(node.children());
         }
     }
-    shown
+    found
 }
 
 /// A drag whose release is never heard ends all the same: the pointer that moves on drags nothing, and the release

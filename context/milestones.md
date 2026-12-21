@@ -283,6 +283,12 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   close glyph and the path (`.agent/shots/app/drawer/beside-web.png`). The header has no height budget: at 390 with the
   largest text it takes about 300 px, so a window 300 px high shows no view and Tab reaches none of it (interface
   proposal 23 and scroll-regions' missing budget).
+- **Tests that hear the updates, not a snapshot** (T6 of `m3-tree`'s review): a driver that keeps one AccessKit consumer
+  tree and applies each update would find a row told without its group by machine; the reader builds one from all heard.
+- **The pane's reserved band is worked out twice** (T8): `put_all` flows the buttons shown and `pane` flows all five
+  again; held only at 1280 and default text. The web's chrome (above) replaces it; do not copy it.
+- **The shipped screen keeps the toolkit's contract** (T10): only the components and the demo run it; `mikoshi-screens`
+  should run `keep` too.
 - **For M5's review: a tree row's level and open state don't reach Orca** (found on `m3-tree`, 2026-12-21). AccessKit's
   AT-SPI adapter (`accesskit_atspi_common` 0.21.2, under `accesskit_unix` 0.24.2) maps neither `Node::is_expanded` to
   `STATE_EXPANDABLE`/`EXPANDED` nor `Node::level` to a `level` attribute; UI Automation and macOS read both. Upstream:

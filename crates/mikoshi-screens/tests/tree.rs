@@ -19,8 +19,10 @@ use native_toolkit::accesskit::{Action, Role};
 use native_toolkit::contract::Driver;
 use native_toolkit::node_id;
 use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::{Point, Wheel};
+use std::time::{Duration, Instant};
 use support::reader::{Reading, read};
-use support::{Bare, open};
+use support::{Bare, open, opening, themes};
 
 const SHARE: u32 = 1;
 const PSYOPS: u32 = 2;
@@ -162,8 +164,10 @@ fn press(window: &mut Window<Screen<Bare>>, key: Key) {
     window.rest();
 }
 
+/// AT-SPI hears a row's place and its set's size; its level and open state are in the tree for UIA and macOS, and
+/// AccessKit's AT-SPI adapter doesn't map them yet (AccessKit#824; the milestones hold it for M5).
 #[test]
-fn each_row_is_heard_with_its_level_its_place_among_its_siblings_and_whether_it_is_open() {
+fn each_row_is_heard_with_its_place_among_its_siblings_and_carries_its_level_and_open_state() {
     let window = on_psyops();
     assert_eq!(place(&window, 0), (1, (1, 1), Some(true)), "root");
     assert_eq!(place(&window, SHARE), (2, (1, 3), Some(true)), "share");
@@ -342,4 +346,126 @@ fn the_views_controls_scroll_into_view_at_390_at_the_largest_text() {
         seen.len() > 1,
         "Tab reached too little of the view: {seen:?}"
     );
+}
+
+fn many_context(number: u32) -> Context {
+    Context::new(ContextParts {
+        id: id(number),
+        parent: (number != 0).then(|| id(0)),
+        name: Name::new(format!("c{number}")).unwrap_or_else(|it| panic!("{it:?}")),
+        contents: Contents::Explicit,
+        created: "2026-12-19T16:03:28Z"
+            .parse()
+            .unwrap_or_else(|it| panic!("{it:?}")),
+    })
+    .unwrap_or_else(|it| panic!("{it:?}"))
+}
+
+/// The root with `N` children, on one page.
+fn answer_many<const N: u32>(request: &Request) -> Option<Answer> {
+    match request {
+        Request::Children(_, parent, _) => {
+            let items = if *parent == ContextId::ROOT {
+                (1..=N).map(|own| Ok(many_context(own))).collect()
+            } else {
+                Vec::new()
+            };
+            Some(Answer::Children(Ok(Page {
+                items,
+                size: 20,
+                more: false,
+                next: None,
+                page: None,
+                total: None,
+            })))
+        }
+        Request::Path(_) => Some(Answer::Path(
+            Ok(Path::try_from(vec![many_context(0)]).ok()?),
+        )),
+        other => answer(other),
+    }
+}
+
+/// Frames until nothing is left to do, and the slowest of them.
+fn rest(window: &mut Window<Screen<Bare>>) -> (usize, Duration) {
+    let (mut frames, mut worst) = (0, Duration::ZERO);
+    while window
+        .wakes()
+        .is_some_and(|time| time < Duration::from_secs(1))
+        && frames < 20_000
+    {
+        let at = Instant::now();
+        window.frame();
+        worst = worst.max(at.elapsed());
+        frames += 1;
+    }
+    (frames, worst)
+}
+
+/// How long each of `count` frames takes as the wheel scrolls the tree, sorted.
+fn scroll(window: &mut Window<Screen<Bare>>, count: usize) -> Vec<Duration> {
+    window.point(Point::new(100.0, 400.0));
+    window.frame();
+    let mut frames: Vec<_> = (0..count)
+        .map(|_| {
+            window.wheel(Wheel {
+                lines: 0.0,
+                points: -7.0,
+            });
+            let at = Instant::now();
+            window.frame();
+            at.elapsed()
+        })
+        .collect();
+    frames.sort();
+    frames
+}
+
+#[test]
+fn scrolling_a_tree_at_rest_tells_a_tool_where_its_rows_are_and_nothing_else() {
+    let mut window = open(Start::default(), answer_many::<200>, 1280.0);
+    rest(&mut window);
+    let sent = |window: &Window<Screen<Bare>>| window.told(|heard| heard.sent);
+    let (nodes, before) = (window.told(|heard| heard.nodes.clone()), sent(&window));
+    let frames = scroll(&mut window, 20).len();
+    rest(&mut window);
+    let (after, told) = (
+        window.told(|heard| heard.nodes.clone()),
+        sent(&window) - before,
+    );
+    let changed: Vec<_> = nodes
+        .iter()
+        .filter(|(id, node)| after.get(id).is_some_and(|now| now != *node))
+        .map(|(_, node)| node.role())
+        .collect();
+    // Only the node that holds the rows, told where it now stands.
+    assert_eq!(changed, [Role::GenericContainer]);
+    // That node and the few around it each frame, and not the tree's 200 rows again.
+    assert!(
+        told <= 4 * (frames + 1),
+        "{told} nodes told in {frames} frames of scrolling"
+    );
+}
+
+/// 0002's limit, on the path that ships: 5,000 rows open with a tool listening, no frame on the drawing thread over
+/// 16.7 ms. A measure, so it runs alone and in release:
+/// `cargo test --release -p mikoshi-screens --test tree -- --ignored --nocapture five_thousand`.
+/// On 2026-12-21, on the development laptop: at rest after 141 frames in 154 ms, worst frame 7.0 ms; scrolling median
+/// 0.12 ms, worst 0.18 ms. Before the tree was told only as it moves: 1.05 s, worst 11.2 ms; scrolling median 5.5 ms.
+#[test]
+#[ignore = "a measure, in release"]
+fn five_thousand_rows_open_with_a_tool_listening_within_a_frame() {
+    let began = Instant::now();
+    let mut window = opening(Start::default(), answer_many::<5_000>, 1280.0, themes());
+    let (frames, worst) = rest(&mut window);
+    let opened = began.elapsed();
+    let rows = window.told(|heard| heard.nodes.len());
+    let moving = scroll(&mut window, 40);
+    eprintln!(
+        "5,000 rows: at rest after {frames} frames in {opened:?}, worst frame {worst:?}, {rows} nodes told; \
+         scrolling: median {:?}, worst {:?}",
+        moving[20], moving[39]
+    );
+    let limit = Duration::from_micros(16_700);
+    assert!(worst <= limit && moving[39] <= limit);
 }
