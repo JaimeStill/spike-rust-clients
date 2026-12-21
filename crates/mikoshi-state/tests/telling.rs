@@ -304,7 +304,8 @@ fn a_read_that_failed_in_an_outage_is_read_again_when_the_listening_is_back() {
 }
 
 #[test]
-fn a_path_that_fails_while_the_listening_holds_is_its_own_trouble_and_tried_again_calmly() {
+fn a_path_that_fails_while_the_listening_holds_shows_why_and_try_again() {
+    use mikoshi_state::focus::{Focus, InView};
     let world = World::new();
     let mut state = listening(&world);
     assert_eq!(state.run(Command::Reload), Ok(()));
@@ -314,17 +315,29 @@ fn a_path_that_fails_while_the_listening_holds_is_its_own_trouble_and_tried_agai
         None,
         "a read that fails isn't the service out of reach"
     );
+    assert_eq!(state.path().error(), Some(&silence()));
+    let again = state.control(&Focus::View(InView::Reload));
+    let again = again.map(|it| (it.label, it.role.click().cloned()));
+    let said = format!("Try again: {}", silence());
+    assert_eq!(again, Some((said, Some(Ok(Command::Reload)))));
     let waits = state.waits_for();
-    let again = waits
+    let is_asked = waits
         .iter()
-        .find(|it| matches!(it.request, Request::Path(_)));
-    assert_eq!(
-        again.map(|it| it.pace),
-        Some(mikoshi_state::request::Pace::Calm),
-        "{waits:?}"
-    );
+        .any(|it| matches!(it.request, Request::Path(_)));
+    assert!(!is_asked, "it is read again by itself: {waits:?}");
+}
+
+#[test]
+fn a_launch_that_never_connects_says_the_service_is_out_of_reach_at_once() {
+    let world = World::new();
+    let mut state = State::new(Start::default());
+    state.settle_with(path_fails(&world));
+    assert_eq!(state.unreachable(), Some(&silence()));
+    // Once the listening has connected, it is the listening that says.
+    let events = the_events(&state);
+    state.hear(&events, Heard::Events(Told::Connected { missed: true }));
     world.settle(&mut state);
-    assert_eq!(state.path().error(), None);
+    assert_eq!(state.unreachable(), None);
 }
 
 #[test]
@@ -368,14 +381,4 @@ fn after_a_dismissal_the_focus_goes_to_the_next_notice_else_the_one_before_else_
     assert!(state.shows_notices());
     assert_eq!(state.run(Command::Close), Ok(()));
     assert_eq!(state.focus(), &before);
-}
-
-#[test]
-fn a_read_that_fails_is_its_own_trouble_and_not_the_service_out_of_reach() {
-    let world = World::new();
-    let mut state = world.open("/");
-    assert_eq!(state.run(Command::Reload), Ok(()));
-    state.settle_with(path_fails(&world));
-    assert_eq!(state.path().error(), Some(&silence()));
-    assert_eq!(state.unreachable(), None);
 }

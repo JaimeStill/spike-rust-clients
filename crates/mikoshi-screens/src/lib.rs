@@ -30,14 +30,16 @@
 //!   ended. It is told to an accessibility tool by a polite status that nothing draws, each in a node of its own,
 //!   and what is told before a page holds it is joined onto it, so two in one frame are both heard. What of it
 //!   lasts is a notice, counted on the bell and listed under it, where each is followed or dismissed.
-//! - **What holds** is a Query of the state's, asked each frame: the listening has lost the service, or this
-//!   client may only read. It stands as a banner at the top of the main pane, at every width, so that a narrow window shows
+//! - **What holds** is a Query of the state's, asked each frame: the service can't be reached (the listening
+//!   has lost it, or never connected and the first reads failed for want of an answer), or this client may only
+//!   read. A read that fails while the listening holds is that view's own trouble, with why and Try again. It stands as a banner at the top of the main pane, at every width, so that a narrow window shows
 //!   it with its drawer closed, until it no longer holds. A service out of reach is an alert, told at once; read
 //!   only is a status, told when a person is free. Each is told when it comes, and its name doesn't change while
 //!   it holds, so it is told once; the detail is its description.
 //! - **Why a control can't be used** is its own refusal, told as its description and drawn disabled; and the last
 //!   refusal of something asked for is an alert at the bottom, until something else is asked for, a node of its
-//!   own each time, so the same refusal twice is heard twice.
+//!   own each time, so the same refusal twice is heard twice. What is told is marked as heard when the next frame
+//!   begins, never by a page, which is a Query the toolkit asks for before each key.
 //!
 //! Known, for later (review of m3-telling):
 //!

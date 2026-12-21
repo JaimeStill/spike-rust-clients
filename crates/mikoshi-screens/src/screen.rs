@@ -141,9 +141,9 @@ pub struct Screen<F> {
 #[derive(Default)]
 struct Told {
     last: Option<(u64, String)>,
-    /// Whether a page has held the last, which the tree is told from. Until then, more is joined onto it, so
-    /// that two told within one frame are both heard.
-    is_paged: std::cell::Cell<bool>,
+    /// Whether a frame's tree has held the last: a frame begins once the one before was told. Until then, more is
+    /// joined onto it, so that two told within one frame are both heard.
+    is_told: bool,
 }
 
 impl Told {
@@ -151,13 +151,13 @@ impl Told {
     fn tell(&mut self, text: String) {
         let count = self.last.as_ref().map_or(0, |(count, _)| count + 1);
         self.last = Some((count, text));
-        self.is_paged.set(false);
+        self.is_told = false;
     }
 
-    /// Tells `text` with what no page has held yet.
+    /// Tells `text` with what no frame's tree has held yet.
     fn add(&mut self, text: &str) {
         match &mut self.last {
-            Some((_, last)) if !self.is_paged.get() => {
+            Some((_, last)) if !self.is_told => {
                 last.push(' ');
                 last.push_str(text);
             }
@@ -170,9 +170,13 @@ impl Told {
         self.last = None;
     }
 
-    /// What is told now, by its id, as a page holds it.
+    /// Notes that the frame before was told what is told now, as the next begins.
+    fn was_told(&mut self) {
+        self.is_told = true;
+    }
+
+    /// What is told now, by its id.
     fn paged(&self) -> Option<(u64, &str)> {
-        self.is_paged.set(true);
         self.last
             .as_ref()
             .map(|(count, text)| (*count, text.as_str()))
@@ -550,6 +554,8 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
     type Command = Command;
 
     fn begin(&mut self, input: &Input, _backend: &mut dyn Backend) {
+        // The frame before told its tree; what comes from here on is this frame's.
+        self.said.was_told();
         self.feed.set_wide(input.size.0 >= WIDE);
         self.settle();
     }

@@ -21,6 +21,8 @@ use native_toolkit::router::{Key, Modifiers};
 struct Bare {
     state: State,
     answer: fn(&Request) -> Option<Answer>,
+    /// Whether each command run tells something too.
+    is_chatty: bool,
 }
 
 impl Feed for Bare {
@@ -29,6 +31,11 @@ impl Feed for Bare {
     }
 
     fn run(&mut self, command: Command) -> Result<(), Refusal> {
+        if self.is_chatty {
+            // A command that tells something as it runs.
+            self.state.tell_of_look(None);
+            self.state.tell_of_look(Some("second".to_owned()));
+        }
         self.state.run(command)
     }
 
@@ -72,6 +79,7 @@ fn open(start: Start, answer: fn(&Request) -> Option<Answer>, width: f32) -> Win
     let feed = Bare {
         state: State::new(start),
         answer,
+        is_chatty: false,
     };
     let mut window = Window::open(
         (width, 720.0),
@@ -487,4 +495,24 @@ fn the_same_refusal_twice_is_heard_twice() {
         seen[0], seen[1],
         "told again in the same node, which a tool doesn't tell"
     );
+}
+
+#[test]
+fn told_at_a_frames_start_and_by_a_key_in_it_are_both_heard() {
+    let mut window = open(Start::default(), silent, 1280.0);
+    // What an answer brings, taken in at the frame's start; then a key in the same frame runs a command that tells
+    // something too. The toolkit asks for the page before each key, so that can't be when a tree has been told.
+    window
+        .app_mut()
+        .app
+        .feed_mut()
+        .tell_of_look(Some("first".to_owned()));
+    window.app_mut().app.feed_mut().is_chatty = true;
+    window.key(Key::Char('n'), Modifiers::NONE, true);
+    window.frame();
+    let said: Vec<_> = told_of(&window, Role::Status)
+        .into_iter()
+        .map(|it| it.0)
+        .collect();
+    assert_eq!(said, ["first second"]);
 }

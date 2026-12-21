@@ -243,13 +243,15 @@ impl State {
         self.is_read_only
     }
 
-    /// Why the service can't be reached now, when it can't: the listening has lost it. It holds until the
-    /// listening is back, which it tries by itself, and then what shows is read again. A read that fails while
-    /// the listening holds, such as a 503, is that read's own trouble, and is tried again by itself.
+    /// Why the service can't be reached now, when it can't: the listening has lost it, or it has never connected
+    /// and the way down failed for want of an answer, which a launch at a closed port says at once. It holds until
+    /// the listening is back, which it tries by itself, and then what shows is read again. A read that fails while
+    /// the listening holds, such as a 503, is that read's own trouble, shown with why and Try again.
     pub fn unreachable(&self) -> Option<&Error> {
         match &self.live {
             Live::Lost(error) => Some(error),
-            _ => None,
+            Live::Waiting => self.path.error().filter(|error| error.is_transient()),
+            Live::Connected | Live::Ended => None,
         }
     }
 
