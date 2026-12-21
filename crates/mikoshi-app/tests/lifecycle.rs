@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use mikoshi_app::lifecycle::{Ended, Failure, Lifecycle, Part, Shutdown, Start, Subsystem};
+use mikoshi_app::lifecycle::{Ended, Failure, Late, Lifecycle, Part, Shutdown, Start, Subsystem};
 
 /// A subsystem that writes down what is done to it, and fails to start when told to.
 struct Noted {
@@ -155,4 +155,58 @@ fn a_wiring_mistake_panics_before_anything_starts_and_names_the_fix() {
         "{circle}"
     );
     assert!(circle.contains("take that need away"), "{circle}");
+}
+
+/// Makes a value when it starts.
+struct Maker(Late<u32>);
+
+impl Start for Maker {
+    fn start(&mut self) -> Result<(), Failure> {
+        self.0.put(7);
+        Ok(())
+    }
+}
+
+/// Reads it when it starts.
+struct Reader(Late<u32>, Rc<RefCell<Option<u32>>>);
+
+impl Start for Reader {
+    fn start(&mut self) -> Result<(), Failure> {
+        *self.1.borrow_mut() = Some(self.0.with("reader", |it| *it));
+        Ok(())
+    }
+}
+
+fn reading(needs: &[&'static str]) -> std::thread::Result<Option<u32>> {
+    let late = Late::new("maker");
+    let read = Rc::new(RefCell::new(None));
+    let mut lifecycle = Lifecycle::default();
+    // The reader is declared first, so that only its needs can put it after the maker.
+    lifecycle.add(Subsystem {
+        name: "reader",
+        needs: needs.to_vec(),
+        part: Part::start(Reader(late.clone(), Rc::clone(&read))),
+    });
+    lifecycle.add(Subsystem {
+        name: "maker",
+        needs: Vec::new(),
+        part: Part::start(Maker(late)),
+    });
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        lifecycle.run(|| ());
+        *read.borrow()
+    }))
+}
+
+#[test]
+fn a_value_read_without_its_need_declared_panics_and_names_the_fix() {
+    assert_eq!(reading(&["maker"]).ok(), Some(Some(7)));
+    let panic = reading(&[]).unwrap_err();
+    let said = panic.downcast_ref::<String>().cloned().unwrap_or_default();
+    assert!(
+        said.contains(
+            "'reader' reads 'maker' before it has started: add 'maker' to the needs of 'reader'"
+        ),
+        "{said}"
+    );
 }

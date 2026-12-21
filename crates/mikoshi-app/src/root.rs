@@ -4,10 +4,23 @@
 //! **Owns** the composition. **Derives** each piece from the [`Entry`] the entrypoint hands it, and keeps none of
 //! them after [`run`] returns.
 //!
-//! The order it declares: the claim on being the one copy, then the Reactor that watches the sets, and last the
-//! window, which is the edge: inside it the network client, the runtime, the disk and the settings it holds, the
-//! state's app on them, the themes, and the screen. When the window closes, what the person chose is written
-//! before anything shuts down.
+//! Cold, it makes only handles: nothing reads a disk or starts a thread before the run. The subsystems, with what
+//! each needs:
+//!
+//! | Subsystem | Needs | Starts by | Shuts down by |
+//! |---|---|---|---|
+//! | `instance` | | claiming the one copy, or handing over | letting go of the claim |
+//! | `client` | | making the network client | |
+//! | `runtime` | | starting the threads | cancelling what still runs |
+//! | `themes` | | reading the catalog of sets | |
+//! | `disk` | `instance`, `client` | opening the folders for the client's service | |
+//! | `state` | `disk`, `runtime` | opening the state's app on them | writing the person's last choices |
+//! | `catalog` | `instance` | watching the sets' folders (a Reactor) | stopping |
+//!
+//! The window is the edge, run once all have started: it takes the state's app and the themes, and gives the app
+//! back when it closes, so that `state` shuts down first and writes what the person chose. Where the app needs the
+//! window to wake it, it gets a [`Waker`] handle the root makes and the window fills when it opens, since the
+//! window's own waker exists only once the event loop runs, after every subsystem has started.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
@@ -15,7 +28,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use mikoshi_state::app::App;
-use mikoshi_state::disk::Disk;
+use mikoshi_state::disk::{Disk, Left};
 use mikoshi_state::state::Start as Opening;
 use native_components::Themes;
 use native_components::tokens::Source;
@@ -27,7 +40,7 @@ use native_sdk::runtime::Runtime;
 use native_toolkit::{Backend, Input, Page, Ui};
 
 use crate::instance::Instance;
-use crate::lifecycle::{Ended, Failure, Lifecycle, Part, Subsystem};
+use crate::lifecycle::{Ended, Failure, Late, Lifecycle, Part, Shutdown, Start, Subsystem};
 use crate::reactors::{CatalogWatcher, Order, Orders};
 
 /// How long the person's last choices have to reach the disk once the window has closed.
@@ -62,7 +75,7 @@ pub enum Outcome {
 /// Runs the app that `entry` describes, and returns when it has closed and shut down.
 pub fn run(entry: Entry) -> Outcome {
     let waker: Arc<OnceLock<Waker>> = Arc::new(OnceLock::new());
-    let wake = {
+    let wake: Arc<dyn Fn() + Send + Sync> = {
         let waker = Arc::clone(&waker);
         Arc::new(move || {
             if let Some(waker) = waker.get() {
@@ -79,30 +92,59 @@ pub fn run(entry: Entry) -> Outcome {
         }
     };
     let (to, orders) = mpsc::channel();
+    let client = Late::new("client");
+    let runtime = Late::new("runtime");
+    let themes = Late::new("themes");
+    let disk = Late::new("disk");
+    let state = Late::new("state");
     let watched = entry
         .sets
         .iter()
         .map(|(_, folder)| folder.clone())
         .collect();
     let mut lifecycle = Lifecycle::default();
-    lifecycle.add(Subsystem {
-        name: "instance",
-        needs: Vec::new(),
-        part: Part::both(Instance::new(entry.folders.state.join("instance"), raise)),
-    });
-    lifecycle.add(Subsystem {
-        name: "catalog",
-        needs: vec!["instance"],
-        part: Part::both(CatalogWatcher::new(
-            watched,
-            WATCHING,
-            Orders {
-                to,
-                wake: wake.clone(),
-            },
-        )),
-    });
-    let window = move || open(&entry, &waker, wake, orders);
+    let mut add = |name, needs: &[&'static str], part| {
+        lifecycle.add(Subsystem {
+            name,
+            needs: needs.to_vec(),
+            part,
+        });
+    };
+    let instance = Instance::new(entry.folders.state.join("instance"), raise);
+    add("instance", &[], Part::both(instance));
+    let network = Network {
+        service: entry.service.clone(),
+        out: client.clone(),
+    };
+    add("client", &[], Part::start(network));
+    add(
+        "runtime",
+        &[],
+        Part::both(Threads {
+            out: runtime.clone(),
+        }),
+    );
+    let sets = Sets {
+        sets: entry.sets.clone(),
+        out: themes.clone(),
+    };
+    add("themes", &[], Part::start(sets));
+    let opened = Opened {
+        folders: entry.folders.clone(),
+        client,
+        out: disk.clone(),
+    };
+    add("disk", &["instance", "client"], Part::start(opened));
+    let keeper = Keeper {
+        disk,
+        runtime,
+        wake: Arc::clone(&wake),
+        out: state.clone(),
+    };
+    add("state", &["disk", "runtime"], Part::both(keeper));
+    let watcher = CatalogWatcher::new(watched, WATCHING, Orders { to, wake });
+    add("catalog", &["instance"], Part::both(watcher));
+    let window = || open(&state, &themes, entry.dark, &waker, orders);
     match lifecycle.run(window) {
         Ended::Ran(Ok(()), failures) if failures.is_empty() => Outcome::Closed,
         Ended::Ran(Ok(()), failures) => Outcome::Failed(said(&failures)),
@@ -120,32 +162,123 @@ fn said(failures: &[(&'static str, Failure)]) -> String {
     lines.join("; ")
 }
 
-/// The edge: opens the window on the service, and keeps what the person chose once it closes.
-fn open(
-    entry: &Entry,
-    waker: &Arc<OnceLock<Waker>>,
+/// The network client, which `start` makes: it reads the system's trust store.
+struct Network {
+    service: String,
+    out: Late<Client>,
+}
+
+impl Start for Network {
+    fn start(&mut self) -> Result<(), Failure> {
+        // Plain `http://` reaches this machine alone, as the client's options have it.
+        let options = native_sdk::client::Options::default();
+        let client = Client::new(&self.service, Access::ReadWrite, options);
+        self.out
+            .put(client.map_err(|it| Failure::Failed(it.to_string()))?);
+        Ok(())
+    }
+}
+
+/// The threads the client's futures run on.
+struct Threads {
+    out: Late<Arc<Runtime>>,
+}
+
+impl Start for Threads {
+    fn start(&mut self) -> Result<(), Failure> {
+        let runtime = Runtime::new().map_err(|it| Failure::Failed(it.to_string()))?;
+        self.out.put(Arc::new(runtime));
+        Ok(())
+    }
+}
+
+impl Shutdown for Threads {
+    /// Lets go of the threads, which cancels what still runs once the state has let go of them too.
+    fn shutdown(&mut self) -> Result<(), Failure> {
+        drop(self.out.take_if_there());
+        Ok(())
+    }
+}
+
+/// The catalog of sets.
+struct Sets {
+    sets: Vec<(Source, PathBuf)>,
+    out: Late<Themes>,
+}
+
+impl Start for Sets {
+    fn start(&mut self) -> Result<(), Failure> {
+        let themes =
+            Themes::read(self.sets.clone()).map_err(|it| Failure::Failed(it.to_string()))?;
+        self.out.put(themes);
+        Ok(())
+    }
+}
+
+/// What the app keeps on this machine, opened for the client's service.
+struct Opened {
+    folders: Folders,
+    client: Late<Client>,
+    out: Late<(Disk, Left)>,
+}
+
+impl Start for Opened {
+    fn start(&mut self) -> Result<(), Failure> {
+        let client = self.client.with("disk", |client| client.clone());
+        self.out.put(Disk::open(&self.folders, client));
+        Ok(())
+    }
+}
+
+/// The state's app, on the disk and the runtime. Its shutdown writes what the person chose last.
+struct Keeper {
+    disk: Late<(Disk, Left)>,
+    runtime: Late<Arc<Runtime>>,
     wake: Arc<dyn Fn() + Send + Sync>,
+    out: Late<App>,
+}
+
+impl Start for Keeper {
+    fn start(&mut self) -> Result<(), Failure> {
+        let (disk, left) = self.disk.take("state");
+        let runtime = self.runtime.with("state", |runtime| Arc::clone(runtime));
+        let opening = Opening {
+            left,
+            ..Opening::default()
+        };
+        let wake = Arc::clone(&self.wake);
+        let options = mikoshi_state::service::Options::default();
+        self.out
+            .put(App::new(disk, runtime, opening, options, move || wake()));
+        Ok(())
+    }
+}
+
+impl Shutdown for Keeper {
+    fn shutdown(&mut self) -> Result<(), Failure> {
+        let Some(mut app) = self.out.take_if_there() else {
+            return Ok(());
+        };
+        if keep_settings(&mut app, KEEPING) {
+            Ok(())
+        } else {
+            Err(Failure::Failed(
+                "what you chose last couldn't be kept in time".to_owned(),
+            ))
+        }
+    }
+}
+
+/// The edge: opens the window on the state's app and the themes, and gives the app back once it closes.
+fn open(
+    state: &Late<App>,
+    themes: &Late<Themes>,
+    dark: bool,
+    waker: &Arc<OnceLock<Waker>>,
     orders: Receiver<Order>,
 ) -> Result<(), String> {
-    // Plain `http://` reaches this machine alone, as the client's options have it.
-    let options = native_sdk::client::Options::default();
-    let client =
-        Client::new(&entry.service, Access::ReadWrite, options).map_err(|it| it.to_string())?;
-    let runtime = Arc::new(Runtime::new().map_err(|it| it.to_string())?);
-    let (disk, left) = Disk::open(&entry.folders, client);
-    let opening = Opening {
-        left,
-        ..Opening::default()
-    };
-    let app = App::new(
-        disk,
-        runtime,
-        opening,
-        mikoshi_state::service::Options::default(),
-        move || wake(),
-    );
-    let themes = Themes::read(entry.sets.clone()).map_err(|it| it.to_string())?;
-    let dark = entry.dark;
+    let app = state.take("window");
+    let themes = themes.take("window");
     let window = native_egui::Options {
         title: "Mikoshi",
         size: (1280.0, 720.0),
@@ -160,11 +293,8 @@ fn open(
         }
     })
     .map_err(|it| it.to_string())?;
-    let app = shell.and_then(|shell| shell.screen.into_app());
-    if let Some(mut app) = app
-        && !keep_settings(&mut app, KEEPING)
-    {
-        return Err("what you chose last couldn't be kept in time".to_owned());
+    if let Some(app) = shell.and_then(|shell| shell.screen.into_app()) {
+        state.put(app);
     }
     Ok(())
 }

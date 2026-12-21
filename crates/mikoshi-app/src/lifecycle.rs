@@ -5,9 +5,12 @@
 //! traits [`Start`] and [`Shutdown`] that it implements, so its part can't drift from it.
 //!
 //! A wiring mistake, which no input causes and no caller can mend, panics when the run builds the layers, naming
-//! the fix: a duplicate name, a need that no subsystem meets, or needs that go round in a circle.
+//! the fix: a duplicate name, a need that no subsystem meets, needs that go round in a circle, or a [`Late`] value
+//! read by a subsystem that doesn't declare its need.
 
+use std::cell::RefCell;
 use std::fmt;
+use std::rc::Rc;
 
 /// Why a subsystem couldn't start or shut down.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,5 +210,74 @@ impl<'a> Lifecycle<'a> {
             Ok(ran) => Ended::Ran(ran, failures),
             Err((name, failure)) => Ended::NotStarted(name, failure, failures),
         }
+    }
+}
+
+/// A value that a subsystem makes when it starts, for the subsystems that need it and the edge. The root makes the
+/// handle, cold; the coordinator's order makes sure the value is there before anyone that declared the need reads
+/// it. Reading it before then is a wiring mistake, and panics with the fix named.
+pub struct Late<T> {
+    name: &'static str,
+    cell: Rc<RefCell<Option<T>>>,
+}
+
+impl<T> Clone for Late<T> {
+    fn clone(&self) -> Self {
+        Self {
+            name: self.name,
+            cell: Rc::clone(&self.cell),
+        }
+    }
+}
+
+impl<T> Late<T> {
+    /// The handle of the value the subsystem `name` makes.
+    pub fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            cell: Rc::new(RefCell::new(None)),
+        }
+    }
+
+    /// Puts the value there, in the place of one before.
+    pub fn put(&self, value: T) {
+        *self.cell.borrow_mut() = Some(value);
+    }
+
+    /// Takes the value away, for `by`, which owns it from now on and may put it back.
+    ///
+    /// # Panics
+    ///
+    /// When it isn't there, because `by` doesn't declare the need.
+    pub fn take(&self, by: &str) -> T {
+        self.cell
+            .borrow_mut()
+            .take()
+            .unwrap_or_else(|| self.missing(by))
+    }
+
+    /// Takes the value away if it is there: for a shutdown, after which it may be gone.
+    pub fn take_if_there(&self) -> Option<T> {
+        self.cell.borrow_mut().take()
+    }
+
+    /// Uses the value, for `by`.
+    ///
+    /// # Panics
+    ///
+    /// When it isn't there, because `by` doesn't declare the need.
+    pub fn with<R>(&self, by: &str, use_it: impl FnOnce(&mut T) -> R) -> R {
+        let mut cell = self.cell.borrow_mut();
+        match cell.as_mut() {
+            Some(value) => use_it(value),
+            None => self.missing(by),
+        }
+    }
+
+    fn missing(&self, by: &str) -> ! {
+        panic!(
+            "'{by}' reads '{}' before it has started: add '{}' to the needs of '{by}' in the composition root",
+            self.name, self.name
+        )
     }
 }
