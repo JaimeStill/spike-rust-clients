@@ -4,9 +4,30 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-20
 
+- **The review of `m3-tokens-rs` mended** (`.agent/review/tokens-theme.md`). Its six must-changes:
+  - The earlier words are chosen anew under their own key only, and only when the catalog has no set of that name.
+  - The look's notice is formatted once when the sets are resolved again, and told only then, so a dismissal holds.
+  - The catalog opens regular files only, so a pipe can't hold it. A planted fault hung its test until the time
+    limit: the hazard itself.
+  - A file gives 20 notices, then "and N more".
+  - A set in an extends cycle is listed with the cycle's notice.
+  - `Offered` is empty until the client fills it from the catalog.
+
+  Also done:
+  - A person's `default.toml` is passed over with a notice.
+  - A file that can't be read says why, with its true size when it is too large.
+  - A folder is named by its own name only.
+  - The palette list says "Default (Zen)".
+  - Type is no longer offered.
+  - `Color`'s parts are private outside the toolkit.
+  - `paint()` is tested one token at a time.
+  - The resolver's wasm build is in `mise run check` and CI.
+  - New screen tests: the dark scheme with primary's hue on the focus ring, a missing set's text, and a file added
+    while running offered when the settings open.
 - **Settings joined to the theme** (M3's first whole concept, branch `m3-tokens-rs`, about two and a half hours by one
-  ui-engineer, over the 90 minutes briefed). A palette, space, or type set, or a text size, chosen in `mikoshi-state`
-  changes the next frame; a file added to the person's data folder shows when the settings open; a damaged one is told
+  ui-engineer, over the 90 minutes briefed). A palette or space set, or a text size, chosen in `mikoshi-state`
+  changes the next frame. A type set is stored but changes nothing on screen, since nothing reads font families yet,
+  so the settings don't offer it until the fonts slice (corrected after the review); a file added to the person's data folder shows when the settings open; a damaged one is told
   of in the notices while the default stands in, and its name is kept. Components read only token names: `Theme` has
   no `Colors` and no `scaled`, and `literals.rs` refuses a color named outside the theme. Proof read from the screen:
   `a_chosen_palette_space_or_text_size_shows_in_the_next_frame`,

@@ -5,7 +5,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-use native_components::tokens::{Choice, Hue, Neutral, Problem, Role, Scheme, Sets, Source, Step};
+use native_components::Scale;
+use native_components::tokens::{Choice, Hue, Neutral, Role, Scheme, Sets, Source, Step};
 use native_components::{Theme, Themes, Wanted};
 use native_toolkit::Color;
 
@@ -91,34 +92,75 @@ fn spaces_and_sizes_follow_the_text_the_set_and_the_width() {
 #[test]
 fn every_color_a_theme_paints_changes_what_a_list_keeps() {
     let sets = Sets::shipped().unwrap();
-    let theme = |palette| {
-        let choice = Choice {
-            palette,
-            ..Choice::default()
-        };
-        Theme::new(&sets.resolve(&choice, Scheme::Dark), 15.0, 1280.0)
+    let usual = Theme::new(
+        &sets.resolve(&Choice::default(), Scheme::Dark),
+        15.0,
+        1280.0,
+    );
+    let odd = Color::new(1, 2, 3);
+    let mut changes: Vec<(String, Theme)> = Vec::new();
+    let mut change = |name: &str, set: &dyn Fn(&mut Theme)| {
+        let mut theme = usual;
+        set(&mut theme);
+        changes.push((name.to_owned(), theme));
     };
-    let looks: Vec<u64> = ["zen", "everforest", "github", "catppuccin"]
-        .into_iter()
-        .map(|palette| theme(palette).look(500.0).paint)
-        .collect();
-    for (i, a) in looks.iter().enumerate() {
-        for b in &looks[i + 1..] {
-            assert_ne!(a, b);
+    change("bg.base", &|t| t.bg.base = odd);
+    change("bg.raised", &|t| t.bg.raised = odd);
+    change("bg.control", &|t| t.bg.control = odd);
+    change("bg.hover", &|t| t.bg.hover = odd);
+    change("bg.scrim", &|t| t.bg.scrim = odd);
+    change("rule", &|t| t.rule = odd);
+    change("outline", &|t| t.outline = odd);
+    change("ink", &|t| t.ink = odd);
+    change("muted", &|t| t.muted = odd);
+    change("faint", &|t| t.faint = odd);
+    type RoleOf = fn(&mut Theme) -> &mut Scale;
+    type StepOf = fn(&mut Scale) -> &mut Color;
+    let roles: [(&str, RoleOf); 5] = [
+        ("primary", |t| &mut t.primary),
+        ("accent", |t| &mut t.accent),
+        ("success", |t| &mut t.success),
+        ("warning", |t| &mut t.warning),
+        ("danger", |t| &mut t.danger),
+    ];
+    let steps: [(&str, StepOf); 6] = [
+        ("tint", |s| &mut s.tint),
+        ("stroke", |s| &mut s.stroke),
+        ("solid", |s| &mut s.solid),
+        ("ink", |s| &mut s.ink),
+        ("ink.large", |s| &mut s.ink_large),
+        ("on", |s| &mut s.on),
+    ];
+    for (role, scale) in roles {
+        for (step, at) in steps {
+            change(&format!("{role}.{step}"), &|t| *at(scale(t)) = odd);
         }
+    }
+    for hue in 0..8 {
+        for (step, at) in steps {
+            change(&format!("hue {hue}.{step}"), &|t| {
+                *at(&mut t.hues[hue]) = odd
+            });
+        }
+    }
+    let paint = usual.look(500.0).paint;
+    for (name, theme) in changes {
+        assert_ne!(theme.look(500.0).paint, paint, "{name}");
     }
 }
 
 #[test]
 fn a_missing_set_is_told_of_and_the_default_stands_in() {
     let mut themes = Themes::read(Vec::new()).unwrap();
-    let (usual, notices) = themes.theme(&wanted("default", Scheme::Light), 1280.0);
-    assert_eq!(notices, []);
-    let (theme, notices) = themes.theme(&wanted("gone", Scheme::Light), 1280.0);
+    let (usual, told) = themes.theme(&wanted("default", Scheme::Light), 1280.0);
+    assert_eq!(told, Some(None));
+    let (theme, told) = themes.theme(&wanted("gone", Scheme::Light), 1280.0);
     assert_eq!(theme, usual);
-    assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].problem, Problem::Missing);
-    assert_eq!(notices[0].file, "gone");
+    let told = told.flatten().unwrap();
+    assert!(told.starts_with("gone: no such set"), "{told}");
+    // Told once: the next frame, at another width, tells nothing, so a dismissal holds.
+    let (_, again) = themes.theme(&wanted("gone", Scheme::Light), 900.0);
+    assert_eq!(again, None);
 }
 
 #[test]
@@ -137,8 +179,8 @@ fn a_file_added_to_the_folder_shows_once_it_is_read_again() {
     themes.read_again();
     let listed = themes.catalog().get("mine").unwrap();
     assert_eq!(listed.source, Source::Person);
-    let (after, notices) = themes.theme(&wanted("mine", Scheme::Dark), 1280.0);
-    assert_eq!(notices, []);
+    let (after, told) = themes.theme(&wanted("mine", Scheme::Dark), 1280.0);
+    assert_eq!(told, Some(None));
     assert_ne!(after, before);
     assert_eq!(after.bg.base, Color::new(0, 0, 0));
 }

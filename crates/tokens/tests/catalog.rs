@@ -5,7 +5,10 @@
 use std::fs;
 use std::path::PathBuf;
 
-use native_tokens::{Catalog, Choice, MAX_BYTES, MAX_FILES, Problem, Scheme, Source};
+use native_tokens::{
+    Catalog, Choice, DEFAULT_PALETTE, Families, MAX_BYTES, MAX_FILES, MAX_NOTICES, Problem, Scheme,
+    Source,
+};
 
 /// An empty folder of the test's own, under the build's target folder.
 fn folder(test: &str) -> PathBuf {
@@ -87,10 +90,13 @@ fn a_folder_reads_at_most_its_limit_of_files_and_says_so() {
     let mine = catalog.list().iter().filter(|l| l.source == Source::Person);
     assert_eq!(mine.count(), MAX_FILES);
     assert!(catalog.get(&format!("set{MAX_FILES:02}")).is_none());
+    let told = &catalog.notices()[0];
     assert!(matches!(
-        catalog.notices()[0].problem,
+        told.problem,
         Problem::TooManyFiles { files, limit } if files == MAX_FILES + 1 && limit == MAX_FILES
     ));
+    // The folder by its own name, never by the path that holds the person's home.
+    assert_eq!(told.file, "the folder many");
 }
 
 #[test]
@@ -101,9 +107,10 @@ fn a_file_over_the_limit_is_refused_without_being_read_whole() {
     fs::write(person.join("huge.toml"), &text).unwrap();
     let catalog = Catalog::read(&[(Source::Person, person)]).unwrap();
     let listed = catalog.get("huge").unwrap();
+    // Its true size, though only its length was read.
     assert!(matches!(
         listed.notices[0].problem,
-        Problem::TooLarge { bytes } if bytes == MAX_BYTES + 1
+        Problem::TooLarge { bytes } if bytes == text.len()
     ));
 }
 
@@ -113,4 +120,131 @@ fn a_folder_that_does_not_exist_holds_no_sets() {
     let catalog = Catalog::read(&[(Source::Person, none)]).unwrap();
     assert!(catalog.list().iter().all(|l| l.source == Source::Shipped));
     assert_eq!(catalog.notices(), []);
+}
+
+#[test]
+fn what_is_no_regular_file_is_passed_over_and_said_so_without_being_opened() {
+    let person = folder("not-files");
+    fs::create_dir_all(person.join("folder.toml")).unwrap();
+    // A pipe would hold a reader that opened it until something wrote to it.
+    #[cfg(unix)]
+    {
+        let made = std::process::Command::new("mkfifo")
+            .arg(person.join("pipe.toml"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+    }
+    let catalog = Catalog::read(&[(Source::Person, person)]).unwrap();
+    let mut names = vec!["folder"];
+    if cfg!(unix) {
+        names.push("pipe");
+    }
+    for name in names {
+        let listed = catalog.get(name).unwrap();
+        assert_eq!(listed.notices[0].problem, Problem::NotAFile, "{name}");
+        assert_eq!(listed.notices[0].file, format!("{name}.toml"));
+    }
+}
+
+#[test]
+fn a_person_s_default_is_passed_over_and_the_built_in_one_stands() {
+    let person = folder("reserved");
+    fs::write(
+        person.join("default.toml"),
+        "format = 1\n[light]\nbg = \"#ff0000\"\n",
+    )
+    .unwrap();
+    let catalog = Catalog::read(&[(Source::Person, person)]).unwrap();
+    assert_eq!(catalog.get("default").unwrap().source, Source::Shipped);
+    assert_eq!(catalog.notices()[0].problem, Problem::Reserved);
+    assert_eq!(catalog.notices()[0].file, "default.toml");
+    let zen = Choice {
+        palette: "zen",
+        ..Choice::default()
+    };
+    let ground = catalog.resolve(&zen, Scheme::Light).palette;
+    assert_ne!(
+        ground.neutral(native_tokens::Neutral::Bg).channels(),
+        [0xff, 0, 0]
+    );
+}
+
+#[test]
+fn sets_in_a_cycle_are_listed_with_the_notice_that_says_so() {
+    let person = folder("cycle");
+    fs::write(
+        person.join("a.toml"),
+        "format = 1\nextends = \"b\"\n[dark]\nred = \"#ff4060\"\n",
+    )
+    .unwrap();
+    fs::write(person.join("b.toml"), "format = 1\nextends = \"a\"\n").unwrap();
+    let catalog = Catalog::read(&[(Source::Person, person)]).unwrap();
+    for name in ["a", "b"] {
+        let listed = catalog.get(name).unwrap();
+        assert_eq!(listed.families, Families::NONE, "{name}");
+        assert!(
+            listed.notices.iter().any(|n| n.problem == Problem::Cycle),
+            "{name}: {listed:?}"
+        );
+    }
+}
+
+#[test]
+fn a_file_with_many_faults_gives_its_first_few_by_line_and_counts_the_rest() {
+    let person = folder("noisy");
+    let mut text = String::from("format = 1\n[light]\n");
+    for i in 0..500 {
+        text.push_str(&format!("odd{i:03} = 1\n"));
+    }
+    fs::write(person.join("noisy.toml"), &text).unwrap();
+    let catalog = Catalog::read(&[(Source::Person, person)]).unwrap();
+    let notices = &catalog.get("noisy").unwrap().notices;
+    assert_eq!(notices.len(), MAX_NOTICES + 1);
+    let lines: Vec<_> = notices[..MAX_NOTICES]
+        .iter()
+        .map(|n| n.line.unwrap())
+        .collect();
+    assert_eq!(lines, (3..3 + MAX_NOTICES).collect::<Vec<_>>());
+    assert_eq!(
+        notices[MAX_NOTICES].problem,
+        Problem::More {
+            count: 500 - MAX_NOTICES
+        }
+    );
+}
+
+#[test]
+fn the_default_palette_is_the_one_it_is_named_by() {
+    let catalog = Catalog::read(&[]).unwrap();
+    let zen = Choice {
+        palette: DEFAULT_PALETTE,
+        ..Choice::default()
+    };
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        assert_eq!(
+            catalog.resolve(&zen, scheme).palette,
+            catalog.resolve(&Choice::default(), scheme).palette
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_can_t_be_opened_is_told_of_as_such() {
+    use std::os::unix::fs::PermissionsExt;
+    let person = folder("unopenable");
+    let file = person.join("locked.toml");
+    fs::write(&file, "format = 1\n").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::File::open(&file).is_ok() {
+        return; // Run with the right to read anything: nothing to see.
+    }
+    let catalog = Catalog::read(&[(Source::Person, person)]).unwrap();
+    let listed = catalog.get("locked").unwrap();
+    assert!(
+        matches!(&listed.notices[0].problem, Problem::Unopenable { reason } if reason == "permission denied"),
+        "{:?}",
+        listed.notices
+    );
 }

@@ -225,7 +225,10 @@ impl Theme {
                 raised: color(p.neutral(Neutral::Raised)),
                 control: color(p.neutral(Neutral::Control)),
                 hover: color(p.neutral(Neutral::Hover)),
-                scrim: Color(bg.0, bg.1, bg.2, 204),
+                scrim: {
+                    let [r, g, b, _] = bg.parts();
+                    Color::rgba(r, g, b, 204)
+                },
             },
             rule: color(p.neutral(Neutral::Rule)),
             outline: color(p.neutral(Neutral::Outline)),

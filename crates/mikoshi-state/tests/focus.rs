@@ -130,11 +130,8 @@ fn may_send(command: &Command, focus: &Focus) -> bool {
         Command::Pause(id) | Command::GoOn(id) => *focus == Focus::Dialog(InDialog::Pause(*id)),
         Command::Cancel(id) | Command::Clear(id) => *focus == Focus::Dialog(InDialog::Cancel(*id)),
         Command::Set(_) => {
-            use InDialog::{CodeLines, Letters, Palette, Scheme, Shortcuts, Space, TextSize};
-            let mut controls = [
-                Palette, Scheme, Space, Letters, TextSize, CodeLines, Shortcuts,
-            ]
-            .into_iter();
+            use InDialog::{CodeLines, Palette, Scheme, Shortcuts, Space, TextSize};
+            let mut controls = [Palette, Scheme, Space, TextSize, CodeLines, Shortcuts].into_iter();
             controls.any(|control| *focus == Focus::Dialog(control))
         }
         _ => true,

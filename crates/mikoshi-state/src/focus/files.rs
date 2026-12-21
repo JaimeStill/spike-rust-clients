@@ -31,7 +31,7 @@ impl State {
                 InDialog::Palette,
                 InDialog::Scheme,
                 InDialog::Space,
-                InDialog::Letters,
+                // Type is kept, and offered once fonts are read: nothing draws by it yet.
                 InDialog::TextSize,
                 InDialog::CodeLines,
                 InDialog::Shortcuts,

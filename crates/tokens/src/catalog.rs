@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use crate::check::Finding;
 use crate::names::Scheme;
 use crate::set::{MAX_BYTES, Notice, Problem};
-use crate::sets::{Choice, Families, Resolved, Sets};
+use crate::sets::{Choice, DEFAULT, Families, Resolved, Sets};
 
 /// The most set files read from one folder.
 pub const MAX_FILES: usize = 32;
@@ -74,8 +74,29 @@ impl Catalog {
             .collect();
         let mut notices = Vec::new();
         for (source, folder) in folders {
-            for (name, origin, bytes) in files(folder, &mut notices) {
-                sets.insert(&name, &origin, &bytes);
+            for (name, origin, file) in files(folder, &mut notices) {
+                if name == DEFAULT {
+                    notices.push(Notice {
+                        file: origin,
+                        line: None,
+                        problem: Problem::Reserved,
+                    });
+                    continue;
+                }
+                match file {
+                    Ok(bytes) => sets.insert(&name, &origin, &bytes),
+                    Err(problem) => {
+                        let line = None;
+                        sets.refuse(
+                            &name,
+                            Notice {
+                                file: origin,
+                                line,
+                                problem,
+                            },
+                        );
+                    }
+                }
                 sources.retain(|(known, _)| *known != name);
                 sources.push((name, *source));
             }
@@ -98,7 +119,7 @@ impl Catalog {
                         .sum()
                 };
                 Listed {
-                    notices: sets.notices(&name).to_vec(),
+                    notices: sets.told(&name),
                     name,
                     source,
                     families,
@@ -123,7 +144,8 @@ impl Catalog {
         self.listed.iter().find(|l| l.name == name)
     }
 
-    /// What was wrong with a folder as a whole: more files than are read.
+    /// What was wrong with a folder as a whole: more files than are read, or one named
+    /// `default`, which is passed over.
     pub fn notices(&self) -> &[Notice] {
         &self.notices
     }
@@ -143,9 +165,15 @@ impl Catalog {
     }
 }
 
-/// The set files in `folder`: each name, the origin its notices give, and its bytes, at most one
-/// past the limit, so that one too large is refused as such without being read whole.
-fn files(folder: &Path, notices: &mut Vec<Notice>) -> Vec<(String, String, Vec<u8>)> {
+/// What a folder gives of one set file: its bytes, at most one past the limit, or why it can't be
+/// read.
+type File = Result<Vec<u8>, Problem>;
+
+/// The set files in `folder`: each name, the origin its notices give, and its bytes or why it
+/// can't be read. Only regular files are opened, so that a pipe or a device named `*.toml` can't
+/// hold the reader; one too large is refused by its size, unread. A folder is named by its own
+/// name alone, never its path, which holds the person's home.
+fn files(folder: &Path, notices: &mut Vec<Notice>) -> Vec<(String, String, File)> {
     let Ok(entries) = fs::read_dir(folder) else {
         return Vec::new();
     };
@@ -160,8 +188,9 @@ fn files(folder: &Path, notices: &mut Vec<Notice>) -> Vec<(String, String, Vec<u
         .collect();
     found.sort();
     if found.len() > MAX_FILES {
+        let name = folder.file_name().map(|n| n.to_string_lossy().into_owned());
         notices.push(Notice {
-            file: folder.display().to_string(),
+            file: format!("the folder {}", name.unwrap_or_default()),
             line: None,
             problem: Problem::TooManyFiles {
                 files: found.len(),
@@ -174,14 +203,28 @@ fn files(folder: &Path, notices: &mut Vec<Notice>) -> Vec<(String, String, Vec<u
         .into_iter()
         .map(|(name, path)| {
             let origin = format!("{name}.toml");
-            let mut bytes = Vec::new();
-            let read = fs::File::open(&path)
-                .and_then(|f| f.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes));
-            if read.is_err() {
-                // A file that can't be opened is read as no text, and refused as such.
-                bytes = vec![0xff];
-            }
-            (name, origin, bytes)
+            (name, origin, file(&path))
         })
         .collect()
+}
+
+/// One file's bytes, or why it can't be read.
+fn file(path: &Path) -> File {
+    let unopenable = |error: std::io::Error| Problem::Unopenable {
+        reason: error.kind().to_string(),
+    };
+    // Followed through a link, as the file it names.
+    let meta = fs::metadata(path).map_err(unopenable)?;
+    if !meta.is_file() {
+        return Err(Problem::NotAFile);
+    }
+    if meta.len() > MAX_BYTES as u64 {
+        let bytes = usize::try_from(meta.len()).unwrap_or(usize::MAX);
+        return Err(Problem::TooLarge { bytes });
+    }
+    let mut bytes = Vec::new();
+    let read =
+        fs::File::open(path).and_then(|f| f.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes));
+    read.map_err(unopenable)?;
+    Ok(bytes)
 }

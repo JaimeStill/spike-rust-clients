@@ -16,7 +16,9 @@ use mikoshi_state::request::{Heard, Listen, Source};
 use mikoshi_state::settings::{Offered, Scheme as Chosen, SetName, Settings};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::view::View;
-use native_components::tokens::{Catalog, Families, Scheme, Source as Whose};
+use native_components::tokens::{
+    Catalog, DEFAULT, DEFAULT_PALETTE, Families, Scheme, Source as Whose,
+};
 use native_components::{
     Grip, Kind, LinkKey, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size,
     check, check_size, choice, choice_height, field, field_height, flow,
@@ -260,7 +262,10 @@ impl Client {
         };
         let mut state = State::new(start);
         state.offer_sets(offered_sets(themes.catalog()));
-        let theme = themes.theme(&wanted(state.settings(), system), 1280.0).0;
+        let (theme, told) = themes.theme(&wanted(state.settings(), system), 1280.0);
+        if let Some(told) = told {
+            state.tell_of_look(told);
+        }
         let mut client = Self {
             state,
             theme,
@@ -295,7 +300,8 @@ impl Client {
         client
     }
 
-    fn ask(&mut self, command: Asked) {
+    /// Runs `command` as a control asks for it, with what the client does around it.
+    pub(crate) fn ask(&mut self, command: Asked) {
         if command == Asked::ShowSettings {
             // A set a person added since shows in the list.
             self.themes.read_again();
@@ -1101,14 +1107,22 @@ fn offered_sets(catalog: &Catalog) -> Offered {
             let count = set.notices.len() + set.findings;
             said.push(format!("{count} warnings"));
         }
-        let label = if said.is_empty() {
+        let label = if set.name == DEFAULT {
+            "Default".to_owned()
+        } else if said.is_empty() {
             set.name.clone()
         } else {
             format!("{} ({})", set.name, said.join(", "))
         };
         let entry = (SetName::new(set.name.clone()), label);
         if set.families.palette || is_refused {
-            offered.palettes.push(entry.clone());
+            // The default's palette is one of the shipped, which a person knows by its name.
+            let palette = if set.name == DEFAULT {
+                format!("Default ({})", title(DEFAULT_PALETTE))
+            } else {
+                entry.1.clone()
+            };
+            offered.palettes.push((entry.0.clone(), palette));
         }
         if set.families.space {
             offered.spaces.push(entry.clone());
@@ -1118,6 +1132,14 @@ fn offered_sets(catalog: &Catalog) -> Offered {
         }
     }
     offered
+}
+
+/// A set's name as a title: its first letter capital.
+fn title(name: &str) -> String {
+    let mut letters = name.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
 }
 
 /// Where a person's sets and the system's are read from, from the lowest precedence up.
@@ -1139,13 +1161,11 @@ impl Client {
     /// the sets it comes from.
     fn restyle(&mut self, width: f32) {
         let wanted = wanted(self.state.settings(), self.system);
-        let (theme, notices) = self.themes.theme(&wanted, width);
+        let (theme, told) = self.themes.theme(&wanted, width);
         self.theme = theme;
-        let told = (!notices.is_empty()).then(|| {
-            let lines: Vec<String> = notices.iter().map(ToString::to_string).collect();
-            lines.join("\n")
-        });
-        self.state.tell_of_look(told);
+        if let Some(told) = told {
+            self.state.tell_of_look(told);
+        }
     }
 }
 

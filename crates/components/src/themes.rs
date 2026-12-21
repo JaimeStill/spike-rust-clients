@@ -65,11 +65,12 @@ impl Themes {
         }
     }
 
-    /// The theme for what is wanted, in a window `width` pixels wide, with what the reader
-    /// should be told of the sets it is made from: those missing or damaged, which the default
-    /// stood in for.
-    pub fn theme(&mut self, wanted: &Wanted, width: f32) -> (Theme, &[Notice]) {
-        let is_kept = self.kept.as_ref().is_some_and(|(kept, _)| {
+    /// The theme for what is wanted, in a window `width` pixels wide. With it, when the sets it
+    /// comes from were resolved again for it, what the reader should be told of them, formatted
+    /// once: `Some(None)` when nothing is wrong, `Some(Some(text))` for those missing or damaged,
+    /// and `None` when nothing changed since, so that a notice a person dismissed stays so.
+    pub fn theme(&mut self, wanted: &Wanted, width: f32) -> (Theme, Option<Option<String>>) {
+        let is_kept = self.kept.as_ref().is_some_and(|(kept, ..)| {
             (&kept.palette, &kept.space, &kept.letters, kept.scheme)
                 == (
                     &wanted.palette,
@@ -81,6 +82,7 @@ impl Themes {
         if !is_kept {
             self.kept = None;
         }
+        let mut told = None;
         let catalog = &self.catalog;
         let (_, resolved) = self.kept.get_or_insert_with(|| {
             let choice = Choice {
@@ -88,8 +90,14 @@ impl Themes {
                 space: &wanted.space,
                 letters: &wanted.letters,
             };
-            (wanted.clone(), catalog.resolve(&choice, wanted.scheme))
+            let resolved = catalog.resolve(&choice, wanted.scheme);
+            let text = (!resolved.notices.is_empty()).then(|| {
+                let lines: Vec<String> = resolved.notices.iter().map(ToString::to_string).collect();
+                lines.join("\n")
+            });
+            told = Some(text);
+            (wanted.clone(), resolved)
         });
-        (Theme::new(resolved, wanted.text, width), &resolved.notices)
+        (Theme::new(resolved, wanted.text, width), told)
     }
 }

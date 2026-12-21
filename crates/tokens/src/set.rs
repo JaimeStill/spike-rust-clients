@@ -18,6 +18,8 @@ use crate::palette::Character;
 pub const MAX_BYTES: usize = 64 * 1024;
 /// The newest major format this crate reads.
 pub const FORMAT: i64 = 1;
+/// The most notices one set's file gives; the rest are counted in one more.
+pub const MAX_NOTICES: usize = 20;
 
 /// What a reader is told about a set it couldn't read as written, naming the file and, where
 /// one value is at fault, its line.
@@ -85,6 +87,21 @@ pub enum Problem {
         /// How many are read.
         limit: usize,
     },
+    /// More notices than [`MAX_NOTICES`]: how many more there were.
+    More {
+        /// How many.
+        count: usize,
+    },
+    /// Not a file that can be read as one, such as a folder or a pipe: passed over.
+    NotAFile,
+    /// The file couldn't be opened or read: passed over.
+    Unopenable {
+        /// The system's account of it.
+        reason: String,
+    },
+    /// Named `default`, which is the built-in set's name: passed over, since every chain ends at
+    /// the built-in default.
+    Reserved,
     /// The default set leaves a token unstated, which only a broken build can do.
     Incomplete {
         /// The token's key.
@@ -133,6 +150,12 @@ impl fmt::Display for Notice {
             Problem::TooManyFiles { files, limit } => write!(
                 f,
                 "{files} set files, over the limit of {limit}; those after the first {limit} by name are passed over"
+            ),
+            Problem::More { count } => write!(f, "and {count} more"),
+            Problem::NotAFile => f.write_str("not a file; passed over"),
+            Problem::Unopenable { reason } => write!(f, "can't be read ({reason}); passed over"),
+            Problem::Reserved => f.write_str(
+                "default is the built-in set's name; this file is passed over, and the built-in default stands"
             ),
             Problem::Incomplete { key } => write!(f, "{key} is not stated"),
         }
@@ -198,7 +221,7 @@ pub(crate) fn parse(origin: &str, bytes: &[u8]) -> Result<Set, Notice> {
         refuse(line, Problem::Unreadable { reason })
     })?;
     let mut reader = Reader {
-        text,
+        found: Vec::new(),
         set: Set {
             origin: origin.to_owned(),
             ..Set::default()
@@ -233,8 +256,27 @@ pub(crate) fn parse(origin: &str, bytes: &[u8]) -> Result<Set, Notice> {
             other => reader.unknown(at, other.to_owned()),
         }
     }
-    // The parser keeps keys in name order; a person reads the file from the top.
-    reader.set.notices.sort_by_key(|n| n.line);
+    // The parser keeps keys in name order; a person reads the file from the top. Only the first
+    // are given lines, since finding a line reads the file up to it.
+    let mut found = std::mem::take(&mut reader.found);
+    found.sort_by_key(|(at, _)| *at);
+    let more = found.len().saturating_sub(MAX_NOTICES);
+    found.truncate(MAX_NOTICES);
+    for (at, problem) in found {
+        let line = at.map(|a| line_of(text, a));
+        reader.set.notices.push(Notice {
+            file: origin.to_owned(),
+            line,
+            problem,
+        });
+    }
+    if more > 0 {
+        reader.set.notices.push(Notice {
+            file: origin.to_owned(),
+            line: None,
+            problem: Problem::More { count: more },
+        });
+    }
     Ok(reader.set)
 }
 
@@ -266,19 +308,15 @@ type Entry<'a, 'i> = (
     &'a Spanned<DeValue<'i>>,
 );
 
-struct Reader<'t> {
-    text: &'t str,
+struct Reader {
+    /// What was ignored, by its byte offset, before lines are found for the first few.
+    found: Vec<(Option<usize>, Problem)>,
     set: Set,
 }
 
-impl Reader<'_> {
+impl Reader {
     fn notice(&mut self, at: Option<usize>, problem: Problem) {
-        let line = at.map(|a| line_of(self.text, a));
-        self.set.notices.push(Notice {
-            file: self.set.origin.clone(),
-            line,
-            problem,
-        });
+        self.found.push((at, problem));
     }
 
     fn invalid(&mut self, at: usize, key: &str, expected: &'static str) {

@@ -50,13 +50,11 @@ impl SetName {
         Self::new("default")
     }
 
-    /// The name kept, or `usual` where none is; a word an earlier version kept for the set that
-    /// is now `default` reads as it.
+    /// The name kept, or `usual` where none is.
     fn read(values: &Values, key: &str, usual: &str) -> Self {
         let kept: Option<String> = values.get(key);
         match kept.as_deref() {
             None | Some("") => Self::new(usual),
-            Some("regular" | "mono") => Self::default_set(),
             Some(name) => Self::new(name),
         }
     }
@@ -106,9 +104,9 @@ impl TextSize {
 }
 
 /// The sets a person can choose from for each family, each by name and as a person reads it,
-/// which the client reads from its catalog. A setting that names a set not among them shows as
-/// missing, and is kept.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// which the client reads from its catalog, the one owner of which sets there are. None are
+/// offered until it does. A setting that names a set not among them shows as missing, and is kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Offered {
     /// Those that state colors.
     pub palettes: Vec<(SetName, String)>,
@@ -116,21 +114,6 @@ pub struct Offered {
     pub spaces: Vec<(SetName, String)>,
     /// Those that state type.
     pub letters: Vec<(SetName, String)>,
-}
-
-impl Default for Offered {
-    /// The shipped sets.
-    fn default() -> Self {
-        let each = |names: &[&str]| {
-            let named = |name: &&str| (SetName::new(*name), (*name).to_owned());
-            names.iter().map(named).collect()
-        };
-        Self {
-            palettes: each(&["catppuccin", "default", "everforest", "github", "zen"]),
-            spaces: each(&["compact", "default"]),
-            letters: each(&["default", "sans"]),
-        }
-    }
 }
 
 options! {
@@ -220,6 +203,26 @@ impl Settings {
             Setting::Contexts(it) => self.shows_contexts = it,
         }
         self
+    }
+}
+
+impl Settings {
+    /// What an earlier version kept, as the sets it now names: its space `regular` and its type
+    /// `mono` are the set `default`, unless `offered` holds a set of that name, a person's own.
+    /// Each word under its own key alone, so a palette named `mono` stays chosen.
+    pub fn migrated(&self, offered: &Offered) -> Vec<Setting> {
+        let is_offered =
+            |list: &[(SetName, String)], name: &SetName| list.iter().any(|(it, _)| it == name);
+        let mut migrated = Vec::new();
+        let space = SetName::new("regular");
+        if self.space == space && !is_offered(&offered.spaces, &space) {
+            migrated.push(Setting::Space(SetName::default_set()));
+        }
+        let letters = SetName::new("mono");
+        if self.letters == letters && !is_offered(&offered.letters, &letters) {
+            migrated.push(Setting::Letters(SetName::default_set()));
+        }
+        migrated
     }
 }
 

@@ -19,6 +19,10 @@ pub const MAX_DEPTH: usize = 8;
 /// The name every chain ends at.
 pub const DEFAULT: &str = "default";
 
+/// The shipped set whose palette the default's is, for a reader to name it by: Zen. A test holds
+/// the two equal.
+pub const DEFAULT_PALETTE: &str = "zen";
+
 /// The shipped sets: each name, and its file.
 const SHIPPED: [(&str, &str); 7] = [
     ("default", include_str!("../sets/default.toml")),
@@ -198,6 +202,12 @@ impl Sets {
         self.sets.insert(name.to_owned(), entry);
     }
 
+    /// Knows a set by `name` that couldn't be read, by the notice that says why, so that choosing
+    /// it says so; replacing any set of that name.
+    pub fn refuse(&mut self, name: &str, notice: Notice) {
+        self.sets.insert(name.to_owned(), Entry::Refused(notice));
+    }
+
     /// The names of the sets known, read or refused, in order.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.sets.keys().map(String::as_str)
@@ -225,6 +235,26 @@ impl Sets {
             Some(Entry::Read(set)) => &**set,
             _ => std::ptr::null(),
         }
+    }
+
+    /// What a reader choosing the set of this name is told: its own notices, and those of its
+    /// chain of `extends`, such as a cycle, each once.
+    pub fn told(&self, name: &str) -> Vec<Notice> {
+        let mut told = self.notices(name).to_vec();
+        let mut chain = Vec::new();
+        for set in self.chain(name, &mut chain) {
+            for notice in &set.notices {
+                if !told.contains(notice) {
+                    told.push(notice.clone());
+                }
+            }
+        }
+        for notice in chain {
+            if !told.contains(&notice) {
+                told.push(notice);
+            }
+        }
+        told
     }
 
     /// The notices of one set alone: why it was refused, or what in it was ignored.

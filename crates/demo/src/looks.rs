@@ -4,9 +4,12 @@
 
 use crate::client::{Client, Options, shipped};
 use mikoshi_state::command::Command;
+use mikoshi_state::focus::{Focus, InDialog};
+use mikoshi_state::kit::router::Role as Does;
+use mikoshi_state::settings::Scheme as Chosen;
 use mikoshi_state::settings::{SetName, Setting, Settings, TextSize};
 use native_components::Themes;
-use native_components::tokens::{Catalog, Choice, Neutral, Scheme, Source};
+use native_components::tokens::{Catalog, Choice, Hue, Neutral, Role, Scheme, Source, Step, Token};
 use native_toolkit::Color;
 use native_toolkit::contract::{Driver, Ink, Watched};
 use std::path::PathBuf;
@@ -14,6 +17,9 @@ use std::path::PathBuf;
 on_each_backend!(
     a_chosen_palette_space_or_text_size_shows_in_the_next_frame,
     a_damaged_palette_of_a_person_s_is_told_of_and_the_default_stands_in,
+    the_dark_scheme_and_a_role_s_hue_follow_the_palette,
+    a_missing_set_is_told_of_on_the_screen,
+    a_set_added_to_the_folder_is_offered_when_the_settings_open,
 );
 
 const SIZE: (f32, f32) = (1280.0, 720.0);
@@ -63,6 +69,44 @@ fn neutral(catalog: &Catalog, palette: &str, neutral: Neutral) -> Color {
     Color::new(r, g, b)
 }
 
+/// A token of a palette in a scheme, as the catalog resolves it.
+fn token(catalog: &Catalog, palette: &str, scheme: Scheme, token: Token) -> Color {
+    let choice = Choice {
+        palette,
+        ..Choice::default()
+    };
+    let [r, g, b] = catalog
+        .resolve(&choice, scheme)
+        .palette
+        .get(token)
+        .channels();
+    Color::new(r, g, b)
+}
+
+/// Every color an edge was drawn in.
+fn edges<D: Driver<Client>>(window: &D) -> Vec<Color> {
+    let edges = window
+        .screen()
+        .into_iter()
+        .filter_map(|out| match out.what {
+            Ink::Edge(_, _, color) => Some(color),
+            _ => None,
+        });
+    edges.collect()
+}
+
+/// A folder of a person's sets of the test's own, emptied.
+fn folder<D>(test: &str) -> PathBuf {
+    let backend = std::any::type_name::<D>().replace([':', '<', '>', ' ', ','], "_");
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-themes")
+        .join(test)
+        .join(backend);
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
+    folder
+}
+
 fn choose<D: Driver<Client>>(window: &mut D, setting: Setting) {
     let state = &mut window.app_mut().app.state;
     assert_eq!(state.run(Command::Set(setting)), Ok(()));
@@ -104,11 +148,7 @@ fn a_chosen_palette_space_or_text_size_shows_in_the_next_frame<D: Driver<Client>
 }
 
 fn a_damaged_palette_of_a_person_s_is_told_of_and_the_default_stands_in<D: Driver<Client>>() {
-    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/test-themes")
-        .join(std::any::type_name::<D>().replace([':', '<', '>', ' ', ','], "_"));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{e}"));
+    let folder = folder::<D>("damaged");
     std::fs::write(folder.join("broken.toml"), "format = 1\n[light\nbg = 1\n")
         .unwrap_or_else(|e| panic!("{e}"));
     let themes = Themes::read(vec![(Source::Person, folder)]).unwrap_or_else(|n| panic!("{n}"));
@@ -130,4 +170,75 @@ fn a_damaged_palette_of_a_person_s_is_told_of_and_the_default_stands_in<D: Drive
     window.frame();
     let (_, all) = letters(&window);
     assert!(all.contains("broken.toml:2"), "{all}");
+}
+
+fn the_dark_scheme_and_a_role_s_hue_follow_the_palette<D: Driver<Client>>() {
+    let themes = shipped();
+    let catalog = themes.catalog().clone();
+    let mut window: D = open(Settings::default(), themes);
+    choose(&mut window, Setting::Scheme(Chosen::Dark));
+    let dark_bg = token(&catalog, "zen", Scheme::Dark, Token::Neutral(Neutral::Bg));
+    assert_eq!(ground(&window), Some(dark_bg));
+    // The focus ring and a focused field's edge are primary's ink, which is blue's in these.
+    window.tab(false);
+    window.frame();
+    for palette in ["github", "catppuccin"] {
+        choose(&mut window, Setting::Palette(SetName::new(palette)));
+        let choice = Choice {
+            palette,
+            ..Choice::default()
+        };
+        let roles = catalog.resolve(&choice, Scheme::Dark).palette.roles();
+        assert_eq!(roles.hue(Role::Primary), Hue::Blue);
+        let ring = token(
+            &catalog,
+            palette,
+            Scheme::Dark,
+            Token::Hue(Hue::Blue, Step::Ink),
+        );
+        assert!(
+            edges(&window).contains(&ring),
+            "{palette}: {:?}",
+            edges(&window)
+        );
+    }
+}
+
+fn a_missing_set_is_told_of_on_the_screen<D: Driver<Client>>() {
+    let gone = Settings::default().with(Setting::Palette(SetName::new("gone")));
+    let mut window: D = open(gone, shipped());
+    let state = &mut window.app_mut().app.state;
+    assert_eq!(state.run(Command::ToggleNotices), Ok(()));
+    window.frame();
+    let (_, all) = letters(&window);
+    let all: String = all.split_whitespace().collect();
+    assert!(all.contains("gone:nosuchset"), "{all}");
+}
+
+fn a_set_added_to_the_folder_is_offered_when_the_settings_open<D: Driver<Client>>() {
+    let folder = folder::<D>("added");
+    let themes =
+        Themes::read(vec![(Source::Person, folder.clone())]).unwrap_or_else(|n| panic!("{n}"));
+    let mut window: D = open(Settings::default(), themes);
+    let harbor = "format = 1\nextends = \"github\"\n[light]\nbg = \"#e8eef2\"\n";
+    std::fs::write(folder.join("harbor.toml"), harbor).unwrap_or_else(|e| panic!("{e}"));
+    // As the header's settings button asks for it.
+    window.app_mut().app.ask(Command::ShowSettings);
+    window.frame();
+    let palette = Focus::Dialog(InDialog::Palette);
+    let control = window.app().app.state.control(&palette);
+    let Some(Does::Choice { options, .. }) = control.map(|it| it.role) else {
+        panic!("the settings show no palette");
+    };
+    let labels: Vec<_> = options.into_iter().map(|(label, _)| label).collect();
+    assert!(
+        labels.iter().any(|it| it.starts_with("harbor (yours")),
+        "{labels:?}"
+    );
+    assert_eq!(
+        labels[1], "Default (Zen)",
+        "the default named by the palette it is"
+    );
+    choose(&mut window, Setting::Palette(SetName::new("harbor")));
+    assert_eq!(ground(&window), Some(Color::new(0xe8, 0xee, 0xf2)));
 }

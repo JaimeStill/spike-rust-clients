@@ -11,7 +11,8 @@ use unicode_segmentation::UnicodeSegmentation;
 /// What is kept of a text.
 pub struct Text(pub Arc<Galley>);
 
-pub fn color(Color(red, green, blue, alpha): Color) -> Color32 {
+pub fn color(color: Color) -> Color32 {
+    let [red, green, blue, alpha] = color.parts();
     Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }
 

@@ -38,5 +38,7 @@ pub use check::{
 pub use color::Color;
 pub use names::{Hue, Neutral, Role, Scheme, Step, Token};
 pub use palette::{Character, Palette, Roles, Stated, StatedHue, resolve};
-pub use set::{FORMAT, MAX_BYTES, Notice, Problem};
-pub use sets::{Choice, DEFAULT, Families, Leading, Letters, MAX_DEPTH, Resolved, Sets, Space};
+pub use set::{FORMAT, MAX_BYTES, MAX_NOTICES, Notice, Problem};
+pub use sets::{
+    Choice, DEFAULT, DEFAULT_PALETTE, Families, Leading, Letters, MAX_DEPTH, Resolved, Sets, Space,
+};

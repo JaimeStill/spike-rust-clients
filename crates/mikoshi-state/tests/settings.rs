@@ -182,19 +182,45 @@ fn shortcuts_that_are_off_are_not_heard() {
     assert_eq!(state.check(&Command::ShowSettings), Ok::<_, Refusal>(()));
 }
 
+/// The sets the shipped catalog offers, and `more` besides, each under its own name.
+fn offered(more: &[&str]) -> Offered {
+    let each = |names: &[&str]| {
+        let names = names.iter().chain(more);
+        names.map(|it| (name(it), (*it).to_owned())).collect()
+    };
+    Offered {
+        palettes: each(&["catppuccin", "default", "everforest", "github", "zen"]),
+        spaces: each(&["compact", "default"]),
+        letters: each(&["default", "sans"]),
+    }
+}
+
 #[test]
-fn the_words_an_earlier_version_kept_for_the_default_sets_read_as_it() {
+fn the_words_an_earlier_version_kept_for_the_default_sets_are_chosen_anew_under_their_own_keys() {
     let place = Place::new("earlier-words", Store::new(4, |it| it));
     let file = place.folders().settings.join("settings.json");
     fs::create_dir_all(place.folders().settings).unwrap();
-    let earlier = r#"{"palette":"github","space":"regular","letters":"mono"}"#;
+    // A palette a person named mono stays chosen: only space and type had these words.
+    let earlier = r#"{"palette":"mono","space":"regular","letters":"mono"}"#;
     fs::write(&file, earlier).unwrap();
-    let (_, left) = Disk::open(&place.folders(), &place.service.client());
-    let read = &left.settings;
+    let mut app = place.open("/");
+    app.offer_sets(offered(&["mono"]));
+    app.finish(SOON);
+    let read = app.state().settings();
+    assert_eq!(
+        (&read.palette, &read.space, &read.letters),
+        (&name("mono"), &SetName::default_set(), &name("mono")),
+        "a type set of a person's called mono is offered, so it stays"
+    );
+    // Once it is gone, the type set is chosen anew too, and kept so.
+    let mut again = place.open("/");
+    again.offer_sets(offered(&[]));
+    again.finish(SOON);
+    let read = place.open("/").state().settings().clone();
     assert_eq!(
         (&read.palette, &read.space, &read.letters),
         (
-            &name("github"),
+            &name("mono"),
             &SetName::default_set(),
             &SetName::default_set()
         )
@@ -220,6 +246,13 @@ fn options(state: &State, control: InDialog) -> (Vec<String>, Option<usize>) {
 fn the_sets_offered_are_those_the_client_read_and_a_missing_choice_shows_as_missing() {
     let mut state = World::new().open("/");
     run(&mut state, [Command::ShowSettings]);
+    let (none, _) = options(&state, InDialog::Palette);
+    assert_eq!(
+        none,
+        ["zen (missing)"],
+        "none are offered until the client reads its catalog"
+    );
+    state.offer_sets(offered(&[]));
     let (shipped, chosen) = options(&state, InDialog::Palette);
     assert_eq!(
         shipped,
@@ -227,17 +260,17 @@ fn the_sets_offered_are_those_the_client_read_and_a_missing_choice_shows_as_miss
     );
     assert_eq!(chosen, Some(4), "zen is the default palette");
     let mine = "a-palette-with-a-name-far-longer-than-any-dialog-is-wide-and-then-some";
-    let mut offered = Offered::default();
-    offered
+    let mut mine_too = offered(&[]);
+    mine_too
         .palettes
         .push((name(mine), format!("{mine} (yours)")));
-    state.offer_sets(offered);
+    state.offer_sets(mine_too);
     run(&mut state, [Command::Set(Setting::Palette(name(mine)))]);
     let (labels, chosen) = options(&state, InDialog::Palette);
     assert_eq!(labels.len(), 6);
     assert_eq!(labels[chosen.unwrap()], format!("{mine} (yours)"));
     // Its file is gone: the name is kept, and shows as missing until the file returns.
-    state.offer_sets(Offered::default());
+    state.offer_sets(offered(&[]));
     let (labels, chosen) = options(&state, InDialog::Palette);
     assert_eq!(labels[chosen.unwrap()], format!("{mine} (missing)"));
     assert_eq!(state.settings().palette, name(mine));

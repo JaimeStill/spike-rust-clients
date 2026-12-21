@@ -373,7 +373,7 @@ fn rect(it: egui::Rect) -> Rect {
 
 fn ink(color: Color32) -> Color {
     let [red, green, blue, alpha] = color.to_srgba_unmultiplied();
-    Color(red, green, blue, alpha)
+    Color::rgba(red, green, blue, alpha)
 }
 
 /// Says what one of egui's shapes is.

@@ -340,6 +340,16 @@ and the eight `color-mix()` strengths with tints; add a weight token; use `--dur
 4. Spaces, sizes, and motion tokens replace the 21 `scaled(n)` literals; `duration.settle` feeds the settle rule.
 5. Fonts as an open set, and reading a changed file while running, which may be a slice of their own.
 
+Left after the review of the first slice (`.agent/review/tokens-theme.md`), each for the slice that touches it:
+- **Lengths:** `native-tokens` resolves lengths too, so the web gets them, and one crate owns them (C14). `Look` is
+  keyed on every length, not on `space.s` alone. `leading.body` and the fields nothing reads yet are read or dropped.
+  `Theme` becomes read-only.
+- **The catalog:** read off the UI thread. It opens only regular files, but a slow disk still holds a frame. Fuzz the
+  reader over file shapes.
+- **The screens:** the look's notice leads to the settings. Decide the link button's fill, `faint` for disabled text,
+  and a hover for solid buttons.
+- **N6:** list `native-components`' re-export of `native-tokens`.
+
 Left for the slice from the review: a second distance test on colors simulated for color-vision deficiencies; the
 time `resolve` takes in Rust, measured before it is kept; ship only tokens a native reader reads (`space.xl`,
 `size.2xl`, `size.3xl`, and heading leading have one or two web readers each); a width change of 16 px doesn't re-key

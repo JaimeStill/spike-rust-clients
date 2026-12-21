@@ -24,6 +24,8 @@ jobs:
       - run: actionlint
       - run: scripts/lint-toolkit.sh
       - run: cargo fmt --all --check
+      # The web client is to resolve the same sets, so the resolver builds for it.
+      - run: cargo check -p native-tokens --target wasm32-unknown-unknown --locked
       - run: cargo deny --locked check
 
   test:
