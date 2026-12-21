@@ -209,9 +209,8 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   screen reader, with focus on the checked choice; settings persist across a restart, by use; a folder's faults are
   told whatever set is chosen; "zen" and "Default (Zen)" aren't two entries; arrow keys wrap in a group; a preview
   beside the settings, as the web's.
-- **An upload test fails once under a full check's load** (`mikoshi-state::uploads
-  files_go_up_into_the_context_and_nothing_is_left_noted`, a note left behind), twice now. Uploads carry a person's
-  work: found and mended in the next slice that touches uploads, before any upload screen.
+- ~~**An upload test fails once under a full check's load**~~ Mended on `m3-uploads-race`: the app started work again
+  whose answer had come but wasn't yet taken in ([journal](journal.md)).
 - `look` refuses to overwrite a finished run's captures without a flag.
 - A contract rule: a click on a control that then goes away doesn't move a list. `keep_focus` now scrolls only after a
   key; nothing but `touch.rs` guards it.
