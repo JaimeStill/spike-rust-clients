@@ -5,6 +5,8 @@
     reason = "each test file compiles this module and uses its own part of it"
 )]
 
+pub mod reader;
+
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::focus::Focus;
@@ -88,6 +90,18 @@ pub fn open_with(
     width: f32,
     themes: Themes,
 ) -> Window<Screen<Bare>> {
+    let mut window = opening(start, answer, width, themes);
+    window.rest();
+    window
+}
+
+/// The same, after its first frame, before it settles.
+pub fn opening(
+    start: Start,
+    answer: fn(&Request) -> Option<Answer>,
+    width: f32,
+    themes: Themes,
+) -> Window<Screen<Bare>> {
     let feed = Bare {
         state: State::new(start),
         answer,
@@ -98,7 +112,6 @@ pub fn open_with(
         Watched::new(Screen::new(feed, themes, false)),
     );
     window.frame();
-    window.rest();
     window
 }
 

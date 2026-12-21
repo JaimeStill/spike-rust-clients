@@ -82,15 +82,19 @@ pub struct Choice<'a> {
     pub space: &'a str,
     /// The set whose type is used.
     pub letters: &'a str,
+    /// The roles an app states over every palette's, as an app's own CSS layer sets a hook over its theme's: the
+    /// client's accent is each palette's cyan.
+    pub roles: &'a [(Role, Hue)],
 }
 
 impl Default for Choice<'_> {
-    /// `default` for all three.
+    /// `default` for all three, and no roles over them.
     fn default() -> Self {
         Self {
             palette: DEFAULT,
             space: DEFAULT,
             letters: DEFAULT,
+            roles: &[],
         }
     }
 }
@@ -309,6 +313,9 @@ impl Sets {
                     roles.set(role, hue);
                 }
             }
+        }
+        for (role, hue) in choice.roles {
+            roles.set(*role, *hue);
         }
         let mut space = self.base.space;
         for set in space_chain.iter().rev() {

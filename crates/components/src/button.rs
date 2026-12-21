@@ -27,6 +27,16 @@ pub fn button_size<I: Clone + PartialEq + Hash>(
     size(theme, &words)
 }
 
+/// How wide and high a button with this name is, shown or not, as for the room kept for one that may come.
+pub fn label_size<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    name: &str,
+) -> (f32, f32) {
+    let words = ui.words(name, theme.words(theme.ink));
+    size(theme, &words)
+}
+
 fn size(theme: &Theme, words: &Laid) -> (f32, f32) {
     let (across, down) = (theme.space.xs, theme.space.xs3);
     (

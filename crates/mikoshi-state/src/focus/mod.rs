@@ -306,13 +306,7 @@ impl State {
         use InHeader::{Contexts, Help, Notices, Search, Settings, Signals, Upload};
         let header = [Contexts, Search, Upload, Notices, Signals, Help, Settings];
         let header = header.map(Focus::Header);
-        let tasks = [
-            Task::CreateContext,
-            Task::RenameContext,
-            Task::MoveContext,
-            Task::DeleteContext,
-            Task::EditRules,
-        ];
+        let tasks = PANE_TASKS;
         let notices = self.notices().iter().flat_map(|(key, _)| {
             [
                 InNotices::Follow(key.clone()),
@@ -444,24 +438,20 @@ impl State {
             InPane::Close if self.has_drawer() => self.button("Close", Command::Close),
             InPane::Close => return None,
             InPane::Begin(task) => {
-                let label = match task {
-                    Task::CreateContext => "New context",
-                    Task::EditRules => "Tool rules",
-                    _ if self.selected() == ContextId::ROOT => return None,
-                    Task::RenameContext => "Rename",
-                    Task::MoveContext => "Move",
-                    Task::DeleteContext => "Delete",
-                    Task::DeleteItem
-                    | Task::FilterSearch
-                    | Task::SaveAnswer(_)
-                    | Task::Upload
-                    | Task::Citations
-                    | Task::Answers => return None,
-                };
-                self.button(label, Command::Begin(task))
+                let is_every = matches!(task, Task::CreateContext | Task::EditRules);
+                if !is_every && self.selected() == ContextId::ROOT {
+                    return None;
+                }
+                self.button(pane_label(task)?, Command::Begin(task))
             }
             InPane::Row(key) => self.keyed_row(TreeId::Side, key)?,
         })
+    }
+
+    /// The name of every action the side pane may offer, whatever is selected, in order: its head keeps the room for
+    /// all of them, so that what is selected moves nothing beneath it.
+    pub fn pane_labels(&self) -> Vec<&'static str> {
+        PANE_TASKS.into_iter().filter_map(pane_label).collect()
     }
 
     fn notice_control(&self, control: &InNotices) -> Option<Control> {
@@ -487,4 +477,30 @@ pub(crate) fn path_label(path: &Path) -> String {
     } else {
         names.join("/")
     }
+}
+
+/// The side pane's actions, in order.
+const PANE_TASKS: [Task; 5] = [
+    Task::CreateContext,
+    Task::RenameContext,
+    Task::MoveContext,
+    Task::DeleteContext,
+    Task::EditRules,
+];
+
+/// What a side pane's action is called, where it is one.
+fn pane_label(task: Task) -> Option<&'static str> {
+    Some(match task {
+        Task::CreateContext => "New context",
+        Task::EditRules => "Tool rules",
+        Task::RenameContext => "Rename",
+        Task::MoveContext => "Move",
+        Task::DeleteContext => "Delete",
+        Task::DeleteItem
+        | Task::FilterSearch
+        | Task::SaveAnswer(_)
+        | Task::Upload
+        | Task::Citations
+        | Task::Answers => return None,
+    })
 }

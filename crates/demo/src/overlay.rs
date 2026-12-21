@@ -400,8 +400,9 @@ fn what_a_dialog_covers_is_told_of_as_it_was<D: Driver<Client>>() {
             .is_some_and(|node| after.get(id) != Some(node))
     };
     let others = before.keys().filter(|id| is_other(id)).count();
-    // The window, which has a dialog in it now, and little more.
-    assert!(others < 5, "{others} of {} are told anew", before.len());
+    // The window, which has a dialog in it now, the few regions the dialog covers, each hidden as a whole, and little
+    // more.
+    assert!(others < 8, "{others} of {} are told anew", before.len());
 }
 
 fn the_key_that_goes_to_the_search_is_not_typed_there<D: Driver<Client>>() {

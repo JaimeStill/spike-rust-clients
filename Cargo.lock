@@ -2160,8 +2160,10 @@ dependencies = [
 name = "mikoshi-screens"
 version = "0.1.0"
 dependencies = [
+ "accesskit_consumer",
  "mikoshi-domain",
  "mikoshi-fixture",
+ "mikoshi-screens",
  "mikoshi-state",
  "native-components",
  "native-markdown",

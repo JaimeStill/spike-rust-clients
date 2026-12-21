@@ -275,6 +275,34 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
 - Runs that time nothing don't wait behind the build lock.
 - Space toggles a check box once its save has finished, by hand in a window.
 - `scripts/` gets a task that makes a copy for breaking code, with the build cache cloned, for every reviewer.
+- **The web's chrome at parity, as one concept** (found on `m3-tree`, 2026-12-21): the header and the side pane's head
+  as the web draws them, with glyph buttons (the components have none yet). The side pane's head now keeps the room for
+  all five text actions, so choosing a context moves no row, at the cost of an empty band of about 37 px at the root
+  (`.agent/shots/app/select1280/sheet.png`); the web's head is the path in bold over one row of glyphs, Rename, Move and
+  Delete hidden at the root (`web/src/page.ts`, `.side-head`). The drawer at 390 lacks the web's title row with its
+  close glyph and the path (`.agent/shots/app/drawer/beside-web.png`). The header has no height budget: at 390 with the
+  largest text it takes about 300 px, so a window 300 px high shows no view and Tab reaches none of it (interface
+  proposal 23 and scroll-regions' missing budget).
+  - In dark, the drawer at 390 has no visible edge against the dimmed page
+    (`.agent/shots/tu6/sz-small-390/390-dark-b-drawer.png`).
+  - The tree's chevrons are thinner and smaller than the web's; they go with the glyphs.
+  - At 390 the view's path and tab row scroll away with the list, where the web keeps them fixed (S4, C1).
+- **Tests that hear the updates, not a snapshot** (T6 of `m3-tree`'s review): a driver that keeps one AccessKit consumer
+  tree and applies each update would find a row told without its group by machine; the reader builds one from all heard.
+- **The pane's reserved band is worked out twice** (T8): `put_all` flows the buttons shown and `pane` flows all five
+  again; held only at 1280 and default text. The web's chrome (above) replaces it; do not copy it.
+- **The shipped screen keeps the toolkit's contract** (T10): only the components and the demo run it; `mikoshi-screens`
+  should run `keep` too.
+- **For M5's review: a tree row's level and open state don't reach Orca** (found on `m3-tree`, 2026-12-21). AccessKit's
+  AT-SPI adapter (`accesskit_atspi_common` 0.21.2, under `accesskit_unix` 0.24.2) maps neither `Node::is_expanded` to
+  `STATE_EXPANDABLE`/`EXPANDED` nor `Node::level` to a `level` attribute; UI Automation and macOS read both. Upstream:
+  AccessKit issue 824 (open), pull request 665 (adds Expandable). Today Orca hears each row's name, selected, and its
+  place and set size (`posinset`/`setsize`, from the nested groups), and not its level or whether it is open
+  (`.agent/shots/app/tree1/1280-dark.tree.txt`). The nodes carry both, so the fix is the adapter's. Weigh a `[patch]` of
+  `accesskit_atspi_common` (about fifteen lines) against contributing to 665; the lead chose neither on `m3-tree`, since
+  accessibility is scored and a fork is paid at every upgrade. A group's `setsize` is heard as its parent row's: the
+  consumer reads every node's from its nearest sized ancestor, never its own (`accesskit_consumer` 0.39.3,
+  `size_of_set_from_container`), though our group carries its own rows' count; the rows' sizes are right.
 
 **Keeping state current without reading too much** (Jaime, 2026-12-20). `mikoshi-state/src/state/fresh.rs` decides it for
 the whole client: an event is a hint, what it concerns is read again if it shows, and bursts become one read. The slice

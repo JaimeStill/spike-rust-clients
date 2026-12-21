@@ -100,11 +100,16 @@ struct Drawer<'a, R, C> {
 }
 
 impl<R, C> Drawer<'_, R, C> {
-    fn indent(&self, branch: &Branch) -> f32 {
+    /// Where the row's box begins: each level's group is set in, as the web's `[role="group"]` is.
+    fn inset(&self, branch: &Branch) -> f32 {
         let levels = branch.level.saturating_sub(1) as f32;
         // Deep rows keep room for their names.
-        let levels = (self.theme.space.s * levels).min(self.width / 2.0);
-        self.theme.space.xs2 + levels
+        (self.theme.space.s * levels).min(self.width / 2.0)
+    }
+
+    /// Where the row's marker begins, inside its box.
+    fn indent(&self, branch: &Branch) -> f32 {
+        self.inset(branch) + self.theme.space.xs2
     }
 }
 
@@ -136,11 +141,16 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
         let theme = self.theme;
         let branch = self.rows.branch(index);
         let id = self.rows.id(index);
-        let back = rect.inset(theme.space.xs3, theme.width.thin);
+        // The row's box, from its group's inset to the pane's edge and square, as the web's `.row` is.
+        let back = Rect {
+            left: rect.left + self.inset(&branch),
+            ..rect
+        };
+        // The chosen row on the accent's tint, as the web client marks `aria-selected`.
         if branch.is_chosen {
-            ui.backend.fill(back, theme.radius.s, theme.bg.hover);
+            ui.backend.fill(back, 0.0, theme.accent.tint);
         } else if ui.pointer_on(&id).is_some() {
-            ui.backend.fill(back, theme.radius.s, theme.bg.raised);
+            ui.backend.fill(back, 0.0, theme.bg.raised);
         }
         let left = rect.left + self.indent(&branch);
         let top = rect.top + theme.space.xs3;
@@ -161,8 +171,10 @@ impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R,
         let at = Point::new(left + theme.em(MARKER), top);
         ui.backend.text(at, laid, None);
         if ui.is_marked(&id) {
+            // Around the row's place, which a click and a tool reach, from the pane's inset.
+            let ring = rect.inset(theme.space.xs3, theme.width.thin);
             ui.backend
-                .edge(back, theme.radius.s, theme.width.thick, theme.primary.ink);
+                .edge(ring, 0.0, theme.width.thick, theme.primary.ink);
         }
     }
 }

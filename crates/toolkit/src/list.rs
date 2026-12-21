@@ -72,8 +72,8 @@ pub struct List<K, T> {
     measure: u64,
     pub(crate) draw: u64,
     /// Whether a top is out of date, and whether a height may be.
-    moved: bool,
-    unmeasured: bool,
+    pub(crate) moved: bool,
+    pub(crate) unmeasured: bool,
     /// From the top of everything to the bottom, and to the top of the view.
     height: f64,
     offset: f64,

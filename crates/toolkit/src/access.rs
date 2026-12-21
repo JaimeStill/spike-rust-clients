@@ -6,7 +6,7 @@
 use crate::list::Row;
 use crate::{List, Many, Rect, Ui, node_id};
 use accesskit::{Affine, Node, NodeId, Rect as Bounds, Role};
-use std::hash::Hash;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -56,6 +56,11 @@ pub(crate) struct Teller {
     draw: u64,
     /// The first row that has come or gone since.
     pub changed: Option<usize>,
+    /// What a tree's rows were when they were last told whole, as a hash of their version and width.
+    tree: Option<u64>,
+    /// Where a tree's content node was last told to stand, and the rows at its top.
+    placed: Option<(u32, u64)>,
+    top: Vec<NodeId>,
 }
 
 /// How many nodes stand in one, and where it starts and ends.
@@ -255,6 +260,10 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
 impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
     /// Tells of a list whose every row is a control.
     pub(crate) fn tell_controls<C>(&mut self, ui: &mut Ui<'_, K>, many: &dyn Many<K, C>) {
+        if many.nests() {
+            self.tell_tree(ui, many);
+            return;
+        }
         let groups = Groups {
             starts: &[0],
             node: &|_| Node::new(Role::GenericContainer),
@@ -267,6 +276,149 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
             let node = index.map(|index| many.control(index).node());
             (node.unwrap_or_default(), 0.0)
         });
+    }
+}
+
+/// A row whose children are being told, and the group they are told in.
+struct Parent {
+    id: NodeId,
+    node: Node,
+    top: f64,
+    children: Vec<NodeId>,
+    /// How many there are in the set, as the first of them says.
+    size: Option<usize>,
+}
+
+impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
+    /// Tells of the rows of a tree by WAI-ARIA's tree view: each row's children in a group inside it, which says how
+    /// many they are, since AccessKit's adapters read the size of a set from its container and not from its
+    /// members. The whole tree is told again when its rows change, or a row in view moves, or a row out of view has
+    /// moved once the list is at rest, so that no row is ever told without the group it is in; scrolling tells the
+    /// content node alone.
+    fn tell_tree<C>(&mut self, ui: &mut Ui<'_, K>, many: &dyn Many<K, C>) {
+        let (frame, listener) = ui.listener();
+        let Some(is_new) = listener else {
+            return;
+        };
+        let is_known = !is_new && self.teller.last.is_some_and(|last| last + 1 == frame);
+        self.teller.last = Some(frame);
+        let width = self.width().unwrap_or(0.0);
+        let left = self.view.left;
+        let origin = f64::from(self.on_screen(0.0));
+        let placed = (left.to_bits(), origin.to_bits());
+        let mut hasher = DefaultHasher::new();
+        (many.version(), width.to_bits()).hash(&mut hasher);
+        let shape = hasher.finish();
+        // A row has moved since it was told where it stands.
+        let has_moved = |row: &Row<K, Option<Rc<T>>>| {
+            row.told.is_none_or(|told| {
+                told.top.to_bits() != row.top.to_bits()
+                    || told.height.to_bits() != row.height.to_bits()
+            })
+        };
+        let rows = &self.rows;
+        let is_seen_moved = self
+            .shown
+            .clone()
+            .any(|index| rows.get(index).is_some_and(has_moved));
+        // While the list lays out what is out of view, the rows there move each frame: they are told where they
+        // stand once it is done, and the tree isn't told whole for each, which costs every row each time.
+        let is_at_rest = !self.unmeasured && !self.moved;
+        let is_whole = !is_known
+            || self.teller.tree != Some(shape)
+            || is_seen_moved
+            || is_at_rest && rows.iter().any(has_moved);
+        if !is_whole {
+            // Scrolling moves the content node alone, which carries where the rows are.
+            let mut nodes = Vec::new();
+            if self.teller.placed != Some(placed) {
+                self.teller.placed = Some(placed);
+                let mut content = Node::new(Role::GenericContainer);
+                content.set_transform(Affine::translate((f64::from(left), origin)));
+                content.set_children(self.teller.top.clone());
+                nodes.push((content_id(self.name), content));
+            }
+            ui.tell(self.name, nodes);
+            return;
+        }
+        self.teller.tree = Some(shape);
+        self.teller.placed = Some(placed);
+        for row in &mut self.rows {
+            row.told = Some(Told {
+                top: row.top,
+                height: row.height,
+                width,
+                has_parts: true,
+                is_stale: false,
+            });
+        }
+        let mut nodes = Vec::new();
+        let mut top = Vec::new();
+        let mut open: Vec<Parent> = Vec::new();
+        let name = self.name;
+        let finish = |parent: Parent, nodes: &mut Vec<(NodeId, Node)>| {
+            let Parent {
+                id,
+                mut node,
+                top,
+                children,
+                size,
+            } = parent;
+            if !children.is_empty() {
+                let group = node_id(&(name, "children", id.0));
+                let mut inside = Node::new(Role::Group);
+                // The group stands where the list does, so that its rows are placed as all the others are.
+                inside.set_transform(Affine::translate((0.0, -top)));
+                inside.set_children(children);
+                if let Some(size) = size {
+                    inside.set_size_of_set(size);
+                }
+                node.push_child(group);
+                nodes.push((group, inside));
+            }
+            nodes.push((id, node));
+        };
+        for row in &self.rows {
+            // A row is told as its own key's control, whatever its place in the list.
+            let Some(index) = many.index(&row.key) else {
+                continue;
+            };
+            let control = many.control(index);
+            let branch = control.branch.unwrap_or_default();
+            while open.len() >= branch.level.max(1) {
+                if let Some(parent) = open.pop() {
+                    finish(parent, &mut nodes);
+                }
+            }
+            let id = node_id(&row.key);
+            match open.last_mut() {
+                Some(parent) => {
+                    parent.children.push(id);
+                    parent.size = parent.size.or(Some(branch.siblings));
+                }
+                None => top.push(id),
+            }
+            let mut node = control.node();
+            node.set_transform(Affine::translate((0.0, row.top)));
+            let size = (f64::from(width), f64::from(row.height));
+            node.set_bounds(Bounds::from_origin_size((0.0, 0.0), size));
+            open.push(Parent {
+                id,
+                node,
+                top: row.top,
+                children: Vec::new(),
+                size: None,
+            });
+        }
+        while let Some(parent) = open.pop() {
+            finish(parent, &mut nodes);
+        }
+        let mut content = Node::new(Role::GenericContainer);
+        content.set_transform(Affine::translate((f64::from(left), origin)));
+        content.set_children(top.clone());
+        self.teller.top = top;
+        nodes.push((content_id(self.name), content));
+        ui.tell(self.name, nodes);
     }
 }
 

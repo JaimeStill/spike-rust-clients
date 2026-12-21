@@ -101,6 +101,10 @@ impl<I, C> Many<I, C> for Contexts<'_, I, C> {
     fn stop(&self) -> Option<usize> {
         self.tree.index(self.tree.current())
     }
+
+    fn nests(&self) -> bool {
+        true
+    }
 }
 
 impl<I, C: Clone> Contexts<'_, I, C> {

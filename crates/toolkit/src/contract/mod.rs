@@ -168,6 +168,8 @@ pub struct Heard {
     pub nodes: HashMap<NodeId, Node>,
     /// What has the focus.
     pub focus: Option<NodeId>,
+    /// How many nodes it has been sent, over every update: what the system's adapter has had to read.
+    pub sent: usize,
 }
 
 impl Heard {
@@ -186,6 +188,7 @@ impl Heard {
         let mut named = HashSet::new();
         let mut is_less = false;
         for (id, node) in nodes {
+            self.sent += 1;
             let old = self.nodes.get(&id);
             is_less |= old.is_some_and(|old| {
                 let now: HashSet<_> = node.children().iter().collect();
@@ -748,7 +751,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
     sent
 }
 
-/// An accessibility tool is told of every control, drawn or not, by a name, in the tree.
+/// An accessibility tool is told of every control that nothing covers, drawn or not, by a name, in the tree.
 fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> (usize, usize) {
     let mut window = start::<D, A>(open);
     let mut missing = None;
@@ -796,7 +799,12 @@ fn untold<A: App<Id: Debug>>(app: &Watched<A>, heard: &Heard) -> Option<String> 
         Ok(reached) => reached,
         Err(missing) => return Some(missing),
     };
-    for (id, control) in controls(&app.page()) {
+    let page = app.page();
+    for (id, control) in controls(&page) {
+        // What a modal dialog covers is hidden from a tool, or not drawn at all, as on a phone.
+        if page.covers(&id) {
+            continue;
+        }
         let node = heard.nodes.get(&node_id(&id));
         let Some(node) = node.filter(|_| reached.contains(&node_id(&id))) else {
             return Some(format!("{id:?} isn't told of"));

@@ -4,7 +4,7 @@
 use super::{Driver, Heard, LINES, Open, Seen, controls, focus, settle, start};
 use crate::toolkit::Part;
 use crate::{App, Point, ROOT, Stop, Wheel, node_id};
-use accesskit::{Action, NodeId, Role as Access};
+use accesskit::{Action, Node, NodeId, Role as Access};
 use native_router::{Key, Modifiers, Role};
 use std::collections::HashSet;
 use std::fmt::Debug;
@@ -99,8 +99,8 @@ fn page_refuses<A: App>(window: &impl Driver<A>, id: &A::Id) -> bool {
 
 /// Nothing that a person does reaches what is covered, or goes through something that does nothing, such as a
 /// dialog's ground: not a click, a tap, a drag, the wheel, or the pointer that only passes. Nothing covered is drawn
-/// over what covers it. An accessibility tool is told of all of it, has the focus in a dialog that says it's modal, and
-/// can't do anything with what is covered.
+/// over what covers it. An accessibility tool is shown what isn't covered and not what is, has the focus in a dialog that
+/// says it's modal, and can't do anything with what is covered.
 pub fn nothing_reaches_what_is_covered<D, A>(open: &Open<'_, A>)
 where
     D: Driver<A>,
@@ -121,12 +121,15 @@ where
     }
     let shown = window.told(shown);
     for (id, _) in controls(&page) {
+        let is_shown = shown.contains(&node_id(&id));
+        if page.covers(&id) {
+            // As HTML's `inert` beneath a modal dialog: a tool reads the dialog alone.
+            assert!(!is_shown, "cover: a tool is shown {id:?}, which is covered");
+            continue;
+        }
         // A row that isn't in view may be told of later.
         let is_drawn = app.drawn.iter().any(|it| it.id == id);
-        assert!(
-            shown.contains(&node_id(&id)) || !is_drawn,
-            "cover: a tool isn't shown {id:?}"
-        );
+        assert!(is_shown || !is_drawn, "cover: a tool isn't shown {id:?}");
     }
     let covered: Vec<A::Id> = controls(&page)
         .into_iter()
@@ -171,27 +174,29 @@ where
             "cover: a tool can do something with {id:?}, which is covered"
         );
     }
-    // What is in a list may be no control, such as a text.
+    // What is in a list may be no control, such as a text. Hidden, it is still in the tree, and a tool can still ask.
     let beneath: Vec<NodeId> = window.told(|heard| {
         let nodes = heard.nodes.iter();
         let mut modal = nodes.filter(|(_, node)| node.role() == Access::Dialog && node.is_modal());
         let over = modal.next().map(|(id, _)| within(heard, *id));
-        let all = within(heard, ROOT).into_iter();
+        let all = everything(heard, ROOT).into_iter();
         over.map_or(Vec::new(), |over| {
             all.filter(|id| *id != ROOT && !over.contains(id)).collect()
         })
     });
     window.rest();
     let before = window.screen();
-    for node in &beneath {
-        window.ask(Action::ScrollIntoView, *node);
+    // One at a time and in a fixed order, so that no node's scroll is undone by a later one's.
+    let mut beneath = beneath;
+    beneath.sort_unstable();
+    for node in beneath {
+        window.ask(Action::ScrollIntoView, node);
+        window.frame();
+        assert!(
+            window.screen() == before,
+            "cover: a tool can scroll what is covered, to {node:?}"
+        );
     }
-    window.frame();
-    window.rest();
-    assert!(
-        window.screen() == before,
-        "cover: a tool can scroll what is covered"
-    );
     for at in places {
         through::<D, A>(&mut window, at);
     }
@@ -295,16 +300,26 @@ fn shown(heard: &Heard) -> HashSet<NodeId> {
     within(heard, ROOT)
 }
 
+/// What a tool is shown beneath `top`: hidden nodes are left out, with all beneath them.
 fn within(heard: &Heard, top: NodeId) -> HashSet<NodeId> {
-    let mut shown = HashSet::new();
+    gather(heard, top, |node| !node.is_hidden())
+}
+
+/// Everything beneath `top`, hidden or not.
+fn everything(heard: &Heard, top: NodeId) -> HashSet<NodeId> {
+    gather(heard, top, |_| true)
+}
+
+fn gather(heard: &Heard, top: NodeId, is_in: impl Fn(&Node) -> bool) -> HashSet<NodeId> {
+    let mut found = HashSet::new();
     let mut left = vec![top];
     while let Some(id) = left.pop() {
-        if let Some(node) = heard.nodes.get(&id).filter(|node| !node.is_hidden()) {
-            shown.insert(id);
+        if let Some(node) = heard.nodes.get(&id).filter(|node| is_in(node)) {
+            found.insert(id);
             left.extend(node.children());
         }
     }
-    shown
+    found
 }
 
 /// A drag whose release is never heard ends all the same: the pointer that moves on drags nothing, and the release

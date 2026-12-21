@@ -13,17 +13,23 @@ use mikoshi_state::settings::{Offered, Scheme as Chosen, SetName, Settings};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::tokens::{
-    Catalog, DEFAULT, DEFAULT_PALETTE, Families, Finding, Scheme, Source as Whose,
+    Catalog, DEFAULT, DEFAULT_PALETTE, Families, Finding, Hue, Role as PaletteRole, Scheme,
+    Source as Whose,
 };
 use native_components::{
     Grip, Kind, LinkKey, Look, Names, Theme, Themes, Transcript, Tree, Wanted, button, button_size,
-    check, check_size, choice, choice_height, chosen_place, field, field_height, flow,
+    check, check_size, choice, choice_height, chosen_place, field, field_height, flow, label_size,
 };
 use native_markdown as markdown;
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Press, Role, Shortcut};
 use native_toolkit::{Backend, Control, Input, Job, List, Page, Point, Rect, Stop, Style, Ui};
 
+/// What the client is called: the window's title, its frame's name for a tool, and the header's name.
+pub const TITLE: &str = "Mikoshi";
+/// The roles the client states over every palette: its accent is the palette's cyan, as the web client's app layer
+/// sets `--color-accent: var(--cyan)` over web-foundation's magenta.
+const ROLES: &[(PaletteRole, Hue)] = &[(PaletteRole::Accent, Hue::Cyan)];
 /// How wide a window is at least that has room for the contexts beside the conversation.
 const WIDE: f32 = 768.0;
 /// How wide the contexts are, and a dialog at most, in em: layout, not tokens.
@@ -135,6 +141,8 @@ pub struct Screen<F> {
     /// What the transcript shows.
     shown: Option<Shown>,
     body: Body,
+    /// What of the main view scrolls, where it shows no conversation.
+    scrolled: Body,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for.
     refusal: Told,
     /// What happened last that a person is to hear of.
@@ -203,6 +211,8 @@ struct Body {
 }
 
 const BODY: &str = "dialog";
+/// The main view's controls, which scroll as one where they are taller than the window.
+const VIEW: &str = "view";
 
 /// A conversation with nothing in it.
 fn blank() -> Transcript<Id> {
@@ -328,6 +338,7 @@ impl<F: Feed> Screen<F> {
 
     fn with(feed: F, themes: Themes, system: Scheme) -> Self {
         let (mut feed, mut themes) = (feed, themes);
+        themes.state(ROLES);
         feed.offer_sets(offered_sets(themes.catalog()));
         let wanted_now = wanted(feed.state().settings(), system);
         themes.choose(&wanted_now);
@@ -345,6 +356,12 @@ impl<F: Feed> Screen<F> {
             shown: None,
             body: Body {
                 list: List::new(BODY, false),
+                height: 0.0,
+                warnings: 0.0,
+                focus: None,
+            },
+            scrolled: Body {
+                list: List::new(VIEW, false),
                 height: 0.0,
                 warnings: 0.0,
                 focus: None,
@@ -635,6 +652,9 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
                 if around == Region::Dialog {
                     page.scrolls(BODY);
                 }
+                if around == Region::View && !self.has_conversation() {
+                    page.scrolls(VIEW);
+                }
                 if around == Region::View {
                     for (banner, holds) in [
                         (Region::Unreachable, state.unreachable().is_some()),
@@ -695,6 +715,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             ..Key::Char('q').into()
         };
         page.cover(None);
+        page.title = TITLE.to_owned();
         page.hear(quit, Command::Quit);
         page.write = Some(|id, text| Some(asked(Asked::Write(field_of(id)?, text))));
         if let Some((count, why)) = self.refusal.paged() {
@@ -808,7 +829,7 @@ impl<F: Feed> Screen<F> {
             strong: true,
             ..Style::new(theme.size.l.round(), theme.ink)
         };
-        let title = ui.words("Mikoshi", title);
+        let title = ui.words(TITLE, title);
         let of = |control| Id::Header(control);
         let mut all = vec![of(InHeader::Contexts)];
         let buttons = self.ids(|id| {
@@ -860,6 +881,14 @@ impl<F: Feed> Screen<F> {
         let inside = pane.inset(theme.space.xs, theme.space.xs2);
         let ids = self.ids(|id| matches!(id, Id::Pane(_)));
         let bottom = self.put_all(ui, &ids, inside);
+        // The head keeps the room for every action it may offer, so that choosing a context moves no row beneath it.
+        let gap = theme.space.xs2;
+        let all = self.feed.state().pane_labels().into_iter();
+        let mut sizes: Vec<_> = all.map(|name| label_size(ui, &theme, name)).collect();
+        if ids.contains(&Id::Pane(InPane::Close)) {
+            sizes.insert(0, button_size(ui, &theme, &Id::Pane(InPane::Close)));
+        }
+        let bottom = bottom.max(flow(inside, (gap, gap), sizes).1);
         let rows = Rect {
             top: bottom + 10.0,
             right: pane.right - 1.0,
@@ -876,6 +905,10 @@ impl<F: Feed> Screen<F> {
         inside.top = self.banners(ui, inside);
         let has_conversation = self.has_conversation();
         let tools = self.ids(|id| matches!(id, Id::View(_)) && !(has_conversation && is_below(id)));
+        if !has_conversation {
+            self.scroll_view(ui, view, inside, &tools);
+            return;
+        }
         let mut top = self.put_all(ui, &tools, inside) + 10.0;
         // Why the view's Try again is there, under the tools, as wide as the view.
         let again = ui.control(&Id::View(InView::Reload));
@@ -888,16 +921,6 @@ impl<F: Feed> Screen<F> {
         }
         let standing = ui.control(&Id::Region(Region::Standing));
         let standing = standing.map(|it| it.name).unwrap_or_default();
-        if !has_conversation {
-            if standing.is_empty() {
-                return;
-            }
-            let words = ui.words(&standing, theme.words(theme.muted));
-            let middle = Rect { top, ..inside }.center();
-            let at = middle.moved(-words.width / 2.0, -words.height / 2.0);
-            ui.backend.text(at, &words, None);
-            return;
-        }
         // Not every session takes a message.
         let message = Id::View(InView::Message);
         let (fields, buttons): (Vec<Id>, Vec<Id>) = self
@@ -948,6 +971,60 @@ impl<F: Feed> Screen<F> {
         self.transcript.show(ui, &theme, talk);
         ui.backend
             .edge(talk, theme.radius.m, theme.width.thin, theme.rule);
+    }
+
+    /// Shows a view with no conversation: its controls, why its Try again is there, and how it stands, in a region that
+    /// scrolls as one where they are taller than the window, as a list's are at 390 px or at the largest text. The
+    /// focus going to one brings it into view.
+    fn scroll_view(&mut self, ui: &mut Ui<'_, Id>, view: Rect, inside: Rect, tools: &[Id]) {
+        let theme = self.theme;
+        // The ring around what has the keyboard needs some room.
+        let reach = 6.0;
+        let gap = theme.space.xs2;
+        let width = inside.width();
+        let sizes: Vec<_> = tools.iter().map(|id| self.size(ui, id, width)).collect();
+        let (places, mut end) = flow(Rect::new(0.0, 0.0, width, 0.0), (gap, gap), sizes);
+        let mut said = Vec::new();
+        // Why the view's Try again is there, under the tools, as wide as the view.
+        let again = ui.control(&Id::View(InView::Reload));
+        if let Some(why) = again.and_then(|it| it.about) {
+            let mut job = Job::new(&why, theme.words(theme.danger.ink));
+            job.width = width;
+            let words = ui.backend.lay(job);
+            said.push((0.0, end + 10.0, words.height, words));
+            end += 10.0 + said[0].2;
+        }
+        let standing = ui.control(&Id::Region(Region::Standing));
+        let standing = standing.map(|it| it.name).unwrap_or_default();
+        let shown = Rect {
+            top: inside.top - reach,
+            ..view
+        };
+        if !standing.is_empty() {
+            let words = ui.words(&standing, theme.words(theme.muted));
+            // In the middle of what is left, where there is room.
+            let room = shown.height() - 2.0 * reach - end - 10.0;
+            let below = end + 10.0 + ((room - words.height) / 2.0).max(0.0);
+            let left = ((width - words.width) / 2.0).max(0.0);
+            said.push((left, below, words.height, words));
+            end = below + said[said.len() - 1].2;
+        }
+        let height = end + 2.0 * reach;
+        let focus = tools.iter().position(|id| ui.focus() == Some(id));
+        let focus = focus.map(|index| (places[index].top, places[index].bottom + 2.0 * reach));
+        let top = self.scrolled.settle(ui, &theme, shown, height, focus) + reach;
+        let left = inside.left;
+        ui.within(shown, |ui| {
+            for (id, place) in tools.iter().zip(&places) {
+                self.put(ui, id, place.moved(left, top));
+            }
+            for (from, below, _, words) in &said {
+                ui.backend
+                    .text(Point::new(left + from, top + below), words, None);
+            }
+        });
+        let (_, track) = List::<u8, ()>::divide(shown);
+        self.scrolled.list.paint_bar(ui, track);
     }
 
     /// Shows what holds atop the main view, each across it, and returns the bottom of the last.

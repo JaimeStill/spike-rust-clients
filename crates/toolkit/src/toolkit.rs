@@ -630,7 +630,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         // A tool's library ends the program over a node in two places, and names may come from a service.
         let mut seen = HashSet::from([ROOT]);
-        let mut open = vec![(ROOT, Node::new(Access::Window), Vec::new(), true)];
+        let mut window = Node::new(Access::Window);
+        if !page.title.is_empty() {
+            window.set_label(page.title.as_str());
+        }
+        let mut open = vec![(ROOT, window, Vec::new(), true)];
+        // Whether each open node, or one around it, is hidden: only the outermost is marked.
+        let mut hiding = vec![false];
         let mut there = HashSet::new();
         let mut add = |id, node| {
             there.insert(id);
@@ -644,19 +650,23 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             let Some((_, _, around, _)) = open.last_mut() else {
                 break;
             };
+            let is_hidden = hiding.last().copied().unwrap_or_default();
             match told {
                 Told::Open(id, control) => {
                     let is_first = seen.insert(node_id(id));
                     if is_first {
                         around.push(node_id(id));
                     }
-                    let node = node_of(&self.drawn, id, control);
+                    let mut node = node_of(&self.drawn, id, control);
+                    beneath(page, id, &mut node, is_hidden);
+                    hiding.push(is_hidden || node.is_hidden());
                     open.push((node_id(id), node, Vec::new(), is_first));
                 }
                 Told::One(id, _) if !seen.insert(node_id(id)) => {}
                 Told::One(id, control) => {
                     around.push(node_id(id));
                     let mut node = node_of(&self.drawn, id, control);
+                    beneath(page, id, &mut node, is_hidden);
                     for (option, told) in options(&self.drawn, id, control) {
                         node.push_child(option);
                         add(option, told);
@@ -669,6 +679,15 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 Told::List(list, many) => {
                     if lists.contains(list) {
                         around.push(content_id(list));
+                        // The rows at a tree's top are a set too, whose size a tool reads from the tree.
+                        let top =
+                            (many.nests() && many.count() > 0).then(|| many.control(0).branch);
+                        if let Some((_, node, ..)) = open.last_mut()
+                            && node.role() == Access::Tree
+                            && let Some(Some(first)) = top
+                        {
+                            node.set_size_of_set(first.siblings);
+                        }
                     } else if self
                         .focus
                         .as_ref()
@@ -682,6 +701,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                     if open.len() > 1
                         && let Some((id, mut node, children, is_first)) = open.pop()
                     {
+                        hiding.pop();
                         if is_first {
                             node.set_children(children);
                             add(id, node);
@@ -706,6 +726,21 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let focused = focused.map(|id| focus_node(id, page.find(id).as_ref()));
         let focus = focus.or(focused).unwrap_or(ROOT);
         backend.tell(nodes, focus);
+    }
+}
+
+/// Hides from a tool what a modal dialog or drawer covers, as HTML's `inert` does beneath a modal dialog, so that a tool
+/// reads the dialog alone, as nothing beneath it can be reached by Tab, a key, or a click. What is in it is hidden with
+/// it, so only the outermost is marked, whatever is around it: a node marked anew is told anew, and a dialog that opens
+/// tells of the few regions it covers, and not of everything in them.
+fn beneath<I: Clone + PartialEq + Hash, C: Clone>(
+    page: &Page<'_, I, C>,
+    id: &I,
+    node: &mut Node,
+    is_around_hidden: bool,
+) {
+    if !is_around_hidden && page.covers(id) {
+        node.set_hidden();
     }
 }
 

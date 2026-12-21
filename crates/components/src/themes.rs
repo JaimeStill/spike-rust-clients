@@ -15,7 +15,7 @@
 
 use std::path::PathBuf;
 
-use native_tokens::{Catalog, Choice, Notice, Resolved, Scheme, Source};
+use native_tokens::{Catalog, Choice, Hue, Notice, Resolved, Role, Scheme, Source};
 
 use crate::Theme;
 
@@ -47,6 +47,8 @@ pub struct Themes {
     catalog: Catalog,
     folders: Vec<(Source, PathBuf)>,
     kept: Option<(Wanted, Resolved)>,
+    /// The roles the app states over every palette's.
+    roles: Vec<(Role, Hue)>,
     /// What the last [`Look`] said, or `None` before the first.
     raised: Option<Option<String>>,
     events: Vec<Look>,
@@ -63,6 +65,7 @@ impl Themes {
             catalog: Catalog::read(&folders)?,
             folders,
             kept: None,
+            roles: Vec::new(),
             raised: None,
             events: Vec::new(),
         })
@@ -71,6 +74,15 @@ impl Themes {
     /// The sets there are.
     pub fn catalog(&self) -> &Catalog {
         &self.catalog
+    }
+
+    /// States roles over every palette's, as an app's own CSS layer sets a hook over its theme's, such as the
+    /// client's accent; the kept choice is resolved again with them, which may raise a [`Look`]. A Command.
+    pub fn state(&mut self, roles: &[(Role, Hue)]) {
+        roles.clone_into(&mut self.roles);
+        if let Some((wanted, _)) = self.kept.take() {
+            self.choose(&wanted);
+        }
     }
 
     /// Reads the folders again, as when a person opens the list of sets or a file of them changed, so that a file
@@ -95,7 +107,7 @@ impl Themes {
         {
             return;
         }
-        let (resolved, text) = resolve(&self.catalog, wanted);
+        let (resolved, text) = resolve(&self.catalog, wanted, &self.roles);
         self.kept = Some((wanted.clone(), resolved));
         if self.raised.as_ref() != Some(&text) {
             self.raised = Some(text.clone());
@@ -111,7 +123,11 @@ impl Themes {
             Some((kept, resolved)) if is_same(kept, wanted) => {
                 Theme::new(resolved, wanted.text, width)
             }
-            _ => Theme::new(&resolve(&self.catalog, wanted).0, wanted.text, width),
+            _ => Theme::new(
+                &resolve(&self.catalog, wanted, &self.roles).0,
+                wanted.text,
+                width,
+            ),
         }
     }
 
@@ -134,11 +150,16 @@ fn is_same(kept: &Wanted, wanted: &Wanted) -> bool {
 
 /// The sets `wanted` names, resolved from `catalog`, and what is wrong with them and with the folders, such as a
 /// file named `default`: `None` when nothing is.
-fn resolve(catalog: &Catalog, wanted: &Wanted) -> (Resolved, Option<String>) {
+fn resolve(
+    catalog: &Catalog,
+    wanted: &Wanted,
+    roles: &[(Role, Hue)],
+) -> (Resolved, Option<String>) {
     let choice = Choice {
         palette: &wanted.palette,
         space: &wanted.space,
         letters: &wanted.letters,
+        roles,
     };
     let resolved = catalog.resolve(&choice, wanted.scheme);
     let notices = catalog.notices().iter().chain(&resolved.notices);
