@@ -438,6 +438,29 @@ fn styles_come_out<D: Driver<Form>>() {
     });
     window.frame();
     super::look(&window, "with every style");
+    // A stack is drawn in the first family it names that the backend has: each has the shipped faces.
+    window.app_mut().app.say = Some(|backend| {
+        let style = Style {
+            family: Family::stack(["No Such Family", "Inter", "monospace"]),
+            ..INK
+        };
+        let laid = backend.lay(Job::new("Inter, and not monospace", style));
+        backend.text(Point::new(210.0, 10.0), &laid, None);
+    });
+    window.frame();
+    super::look(&window, "with a stack");
+    let screen = window.screen();
+    let families = screen.iter().filter_map(|out| match &out.what {
+        Ink::Letters(letters) if letters.all.iter().any(|(it, _)| *it == Some('I')) => {
+            Some(letters.family.clone())
+        }
+        _ => None,
+    });
+    let families: Vec<String> = families.collect();
+    assert!(
+        families.iter().any(|it| it == "Inter"),
+        "styles: a stack that names Inter is drawn in {families:?}"
+    );
 }
 
 /// A square with a square inside it, both wound the same way: a hole by the even-odd rule, filled by the non-zero

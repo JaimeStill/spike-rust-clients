@@ -26,14 +26,17 @@ struct Entry {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Families {
     by_stack: HashMap<Vec<String>, Entry>,
+    /// Each family a face was given for, by its name in lower case.
+    by_family: HashMap<String, Entry>,
     sans: Option<Entry>,
     mono: Option<Entry>,
     faces: HashMap<String, (String, u16)>,
 }
 
 impl Families {
-    /// The font a style asks for: egui's family for its stack, or for the generic of its kind where the stack wasn't
-    /// handed over, and the weight axis's place for a face that has one.
+    /// The font a style asks for: egui's family for its stack; where the stack wasn't handed over, for the first
+    /// family it names that a face was given for, as CSS falls back along it, or else for the generic of its kind;
+    /// and the weight axis's place for a face that has one.
     pub(crate) fn font(&self, style: &Style) -> (FontFamily, VariationCoords) {
         let names: Vec<String> = style
             .family
@@ -41,7 +44,11 @@ impl Families {
             .into_iter()
             .map(str::to_owned)
             .collect();
-        let entry = self.by_stack.get(&names).or_else(|| {
+        let named = || {
+            let mut names = names.iter();
+            names.find_map(|it| self.by_family.get(&it.to_lowercase()))
+        };
+        let entry = self.by_stack.get(&names).or_else(named).or_else(|| {
             if style.family.is_monospace() {
                 self.mono.as_ref()
             } else {
@@ -96,8 +103,21 @@ pub(crate) fn install(ctx: &Context, feed: &Feed) {
         .iter()
         .map(|face| add(&mut fonts, face))
         .collect();
-    for (at, stack) in feed.stacks.iter().enumerate() {
-        let upright: Vec<&Face> = stack.faces.iter().filter(|it| !it.italic).collect();
+    // Each stack, then each fallback face as a family of its own, so that a stack not handed over finds it by name.
+    let stacks = feed
+        .stacks
+        .iter()
+        .map(|it| (it.stack.clone(), &it.family, &it.faces[..]));
+    let alone = feed.fallback.iter().map(|it| {
+        (
+            vec![it.family.clone()],
+            &it.family,
+            std::slice::from_ref(it),
+        )
+    });
+    let all: Vec<(Vec<String>, &String, &[Face])> = stacks.chain(alone).collect();
+    for (at, (stack, drawn, faces)) in all.into_iter().enumerate() {
+        let upright: Vec<&Face> = faces.iter().filter(|it| !it.italic).collect();
         let Some(regular) = upright.iter().min_by_key(|it| it.weight.abs_diff(400)) else {
             continue;
         };
@@ -121,12 +141,16 @@ pub(crate) fn install(ctx: &Context, feed: &Feed) {
             bold: bold.map(|face| family(face, " bold")),
             variable: regular.variable,
         };
-        match stack.stack.as_slice() {
+        match stack.as_slice() {
             [only] if only == "sans-serif" => families.sans = Some(entry.clone()),
             [only] if only == "monospace" => families.mono = Some(entry.clone()),
             _ => {}
         }
-        families.by_stack.insert(stack.stack.clone(), entry);
+        families
+            .by_family
+            .entry(drawn.to_lowercase())
+            .or_insert_with(|| entry.clone());
+        families.by_stack.entry(stack).or_insert(entry);
     }
     // egui's own two families, for its own text, such as a field's, where a style isn't asked.
     for (own, entry) in [
