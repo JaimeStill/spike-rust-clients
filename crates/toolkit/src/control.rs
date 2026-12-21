@@ -382,7 +382,14 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
 
     /// The control an accessibility tool names.
     pub(crate) fn named(&self, node: NodeId) -> Option<I> {
-        let single = self.singles().find(|(id, ..)| node_id(*id) == node);
+        // A choice's options name the choice, which has the focus for each of them.
+        let single = self.singles().find(|(id, control, _)| {
+            let options = match &control.role {
+                Role::Choice { options, .. } => options.len(),
+                _ => 0,
+            };
+            node_id(*id) == node || (0..options).any(|index| option_id(id, index) == node)
+        });
         single.map(|(id, ..)| id.clone()).or_else(|| {
             self.lists().find_map(|(many, _)| {
                 let mut ids = (0..many.count()).map(|index| many.id(index));
@@ -562,6 +569,19 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         let mut around = around.into_iter().rev();
         let found = around.find_map(|keys| keys.iter().find(is_it));
         found.map(|(_, command)| command.clone())
+    }
+}
+
+/// The accessibility node a tool is told has the focus when the control of this name has it: a choice's
+/// chosen option, as a radio group's focus is on its checked radio (WAI-ARIA APG), so that a tool reads the group's
+/// value with its name; otherwise its own.
+pub fn focus_node<C>(id: &impl Hash, control: Option<&Control<C>>) -> NodeId {
+    match control.map(|control| &control.role) {
+        Some(Role::Choice {
+            chosen: Some(index),
+            ..
+        }) => option_id(id, *index),
+        _ => node_id(id),
     }
 }
 

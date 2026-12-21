@@ -14,7 +14,7 @@ use crate::control::Told;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
     App, Backend, Color, Control, Doing, Field, Input, Job, Laid, Line, Many, Page, Point, ROOT,
-    Rect, Shape, Stop, Style, Ui, Wheel, node_id,
+    Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
 };
 use accesskit::{Action, Node, NodeId};
 use native_router::{Key, Modifiers, Place, Press, Role, route};
@@ -368,8 +368,9 @@ fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
         "focus: on {focus:?}, which can't have it, after {after}"
     );
     let told = window.told(|heard| heard.focus);
+    let control = app.page().find(focus);
     assert!(
-        told == Some(node_id(focus)),
+        told == Some(focus_node(focus, control.as_ref())),
         "focus: on {focus:?}, and a tool is told {told:?}, after {after}"
     );
     focus.clone()

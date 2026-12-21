@@ -220,6 +220,24 @@ fn the_words_an_earlier_version_kept_for_the_default_sets_are_chosen_anew_once_u
 }
 
 #[test]
+fn the_default_palette_an_earlier_version_kept_is_chosen_as_zen_once() {
+    let place = Place::new("default-palette", Store::new(4, |it| it));
+    let file = place.folders().settings.join("settings.json");
+    fs::create_dir_all(place.folders().settings).unwrap();
+    // Format 1 offered the default's palette and zen apart, though they are one.
+    let earlier = r#"{"format":1,"palette":"default","space":"default","letters":"mono"}"#;
+    fs::write(&file, earlier).unwrap();
+    let mut app = place.open("/");
+    app.finish(SOON);
+    let read = place.open("/").state().settings().clone();
+    assert_eq!(
+        (&read.palette, &read.letters, read.format),
+        (&name("zen"), &name("mono"), Settings::FORMAT),
+        "format 1 had no words to migrate: a type named mono is a person's own"
+    );
+}
+
+#[test]
 fn a_person_s_space_set_named_regular_is_kept_when_missing_once_settings_are_migrated() {
     let place = Place::new("regular-kept", Store::new(4, |it| it));
     let mut app = place.open("/");

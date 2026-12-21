@@ -131,7 +131,8 @@ pub enum Role<C> {
         urgent: C,
     },
     /// One of a few options, such as a group of radio buttons or a list that opens. The arrows choose the
-    /// one before or after. It has one place in the Tab order.
+    /// one before or after, the first after the last and the last before the first. It has one place in the Tab
+    /// order, and the focus is on the option chosen.
     Choice {
         /// Which option is chosen.
         chosen: Option<usize>,
@@ -213,10 +214,15 @@ impl<C> Role<C> {
         match self {
             Self::Row { moves, .. } => keyed(moves, key),
             Self::Choice { chosen, options } => {
+                // As a radio group does (WAI-ARIA APG): past the last comes the first, and before the first the last.
+                let count = options.len();
                 let option = match (key, chosen) {
                     (Key::Down | Key::Right, None) => 0,
-                    (Key::Down | Key::Right, Some(chosen)) => chosen + 1,
-                    (Key::Up | Key::Left, Some(chosen)) => chosen.checked_sub(1)?,
+                    (Key::Down | Key::Right, Some(chosen)) => (chosen + 1) % count.max(1),
+                    (Key::Up | Key::Left, None) => count.checked_sub(1)?,
+                    (Key::Up | Key::Left, Some(chosen)) => {
+                        chosen.checked_sub(1).or(count.checked_sub(1))?
+                    }
                     _ => return None,
                 };
                 options.get(option).map(|(_, command)| command)

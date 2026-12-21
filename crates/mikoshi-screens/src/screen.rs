@@ -1312,14 +1312,15 @@ fn offered_sets(catalog: &Catalog) -> Offered {
             format!("{} ({})", set.name, said.join(", "))
         };
         let entry = (SetName::new(set.name.clone()), label);
-        if set.families.palette || is_refused {
-            // The default's palette is one of the shipped, which a person knows by its name.
-            let palette = if set.name == DEFAULT {
-                format!("Default ({})", title(DEFAULT_PALETTE))
+        // The default's palette is the shipped one a person knows by its name, which is offered in its place, once.
+        let is_default_palette = set.name == DEFAULT_PALETTE && set.source == Whose::Shipped;
+        if (set.families.palette || is_refused) && set.name != DEFAULT {
+            if is_default_palette {
+                let label = format!("{DEFAULT_PALETTE} (default)");
+                offered.palettes.insert(0, (entry.0.clone(), label));
             } else {
-                entry.1.clone()
-            };
-            offered.palettes.push((entry.0.clone(), palette));
+                offered.palettes.push(entry.clone());
+            }
         }
         if set.families.space {
             offered.spaces.push(entry.clone());
@@ -1329,14 +1330,6 @@ fn offered_sets(catalog: &Catalog) -> Offered {
         }
     }
     offered
-}
-
-/// A set's name as a title: its first letter capital.
-fn title(name: &str) -> String {
-    let mut letters = name.chars();
-    letters.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(letters).collect()
-    })
 }
 
 impl<F: Feed> Screen<F> {

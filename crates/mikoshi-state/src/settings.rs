@@ -217,22 +217,27 @@ impl Settings {
 
 impl Settings {
     /// The format these are kept in now.
-    pub const FORMAT: u32 = 1;
+    pub const FORMAT: u32 = 2;
 
     /// What settings kept in an earlier format become, once, with the format they are then kept
-    /// in: a space `regular` and a type `mono`, words of the version before sets had names, are
-    /// the set `default`. Each word under its own key alone, so a palette named `mono` stays
-    /// chosen. Settings already in this format are kept as chosen, missing sets or not.
+    /// in. Before format 1, a space `regular` and a type `mono`, words of the version before sets
+    /// had names, are the set `default`; each word under its own key alone, so a palette named
+    /// `mono` stays chosen. Before format 2, the palette `default` is `zen`, the shipped set it is
+    /// and the one name it is offered by. Settings already in this format are kept as chosen,
+    /// missing sets or not.
     pub fn migrated(&self) -> Vec<Setting> {
         if self.format >= Self::FORMAT {
             return Vec::new();
         }
         let mut migrated = Vec::new();
-        if self.space == SetName::new("regular") {
+        if self.format < 1 && self.space == SetName::new("regular") {
             migrated.push(Setting::Space(SetName::default_set()));
         }
-        if self.letters == SetName::new("mono") {
+        if self.format < 1 && self.letters == SetName::new("mono") {
             migrated.push(Setting::Letters(SetName::default_set()));
+        }
+        if self.palette == SetName::default_set() {
+            migrated.push(Setting::Palette(SetName::new("zen")));
         }
         migrated.push(Setting::Format(Self::FORMAT));
         migrated
@@ -273,7 +278,7 @@ impl Setting {
 
 /// The format of settings kept without one: 0, the earlier, when they hold a space or type an
 /// earlier version may have named by a word now migrated; otherwise this one, since there is
-/// nothing to migrate, as for a person's first start.
+/// nothing to migrate, as for a person's first start. Format 1 always wrote its number.
 fn earlier_format(values: &Values) -> u32 {
     let earlier = ["space", "letters"]
         .iter()

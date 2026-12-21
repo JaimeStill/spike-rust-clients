@@ -99,7 +99,24 @@ fn roles() -> Vec<(Role<Word>, Means)> {
             },
             vec![(Key::Enter, "submit")],
         ),
-        (choice(None), vec![(Key::Down, "one"), (Key::Right, "one")]),
+        (
+            choice(None),
+            vec![
+                (Key::Down, "one"),
+                (Key::Right, "one"),
+                (Key::Up, "three"),
+                (Key::Left, "three"),
+            ],
+        ),
+        (
+            choice(Some(0)),
+            vec![
+                (Key::Up, "three"),
+                (Key::Left, "three"),
+                (Key::Down, "two"),
+                (Key::Right, "two"),
+            ],
+        ),
         (
             choice(Some(1)),
             vec![
@@ -109,7 +126,15 @@ fn roles() -> Vec<(Role<Word>, Means)> {
                 (Key::Right, "three"),
             ],
         ),
-        (choice(Some(2)), vec![(Key::Up, "two"), (Key::Left, "two")]),
+        (
+            choice(Some(2)),
+            vec![
+                (Key::Up, "two"),
+                (Key::Left, "two"),
+                (Key::Down, "one"),
+                (Key::Right, "one"),
+            ],
+        ),
         (
             Role::Row {
                 activate: Some("choose"),
@@ -205,7 +230,7 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
             }
         }
     }
-    assert_eq!(tried, 10 * 4 * 15 * 16 * 4);
+    assert_eq!(tried, 11 * 4 * 15 * 16 * 4);
 }
 
 #[test]

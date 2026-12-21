@@ -1,8 +1,8 @@
 //! What outlives the frames: the focus, what was drawn where, and what an accessibility tool knows.
 
 use crate::access::content_id;
-use crate::control::{Told, option_id};
-use crate::{Backend, Budget, Control, Event, Input, Page, Point, Rect, Ui, Wheel, node_id};
+use crate::control::{Told, focus_node, option_id};
+use crate::{Backend, Budget, Control, Event, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id};
 use accesskit::{Action, Node, NodeId, Role as Access};
 use native_router::{Key, Place, Press, Role, route};
 use std::collections::{HashMap, HashSet};
@@ -702,7 +702,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         // What is gone is told anew if it comes back, since a tool has forgotten it.
         self.told.retain(|id, _| there.contains(id));
-        let focus = focus.or(self.focus.as_ref().map(node_id)).unwrap_or(ROOT);
+        let focused = self.focus.as_ref();
+        let focused = focused.map(|id| focus_node(id, page.find(id).as_ref()));
+        let focus = focus.or(focused).unwrap_or(ROOT);
         backend.tell(nodes, focus);
     }
 }
@@ -806,10 +808,15 @@ fn options<I: PartialEq + Hash, C>(
         let mut node = Node::new(Access::RadioButton);
         node.set_label(name.as_str());
         node.set_toggled((*chosen == Some(index)).into());
+        node.set_position_in_set(index + 1);
+        node.set_size_of_set(options.len());
         if control.refused.is_some() {
             node.set_disabled();
         } else {
             node.add_action(Action::Click);
+            if control.stop != Stop::Never {
+                node.add_action(Action::Focus);
+            }
         }
         let mut drawn = drawn.iter();
         if let Some(own) = drawn.find(|it| it.id == *id && it.part == Part::Option(index)) {
