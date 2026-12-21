@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Measures the demonstration app on the Intel GPU, and prints what each run says.
 #
-# usage: scripts/measure-demo.sh [RUNS] [WHAT] [CORES] [NAMES]
+# usage: .agent/scripts/measure-demo.sh [RUNS] [WHAT] [CORES] [NAMES]
 #
 # Each of RUNS (1) goes with and without an accessibility tool listening through WHAT:
 #
@@ -12,12 +12,12 @@
 #
 # CORES, such as 0-3, are the processor's that it may use. `lscpu --extended` tells the quick from the slow ones.
 # NAMES, such as 'dialog drawer', are what to measure of the whole screen, where that isn't all.
-# crates/demo/src/bench.rs says what is counted. It holds the build lock, so that no build disturbs it.
+# mikoshi/native-demo/src/bench.rs says what is counted. It holds the build lock, so that no build disturbs it.
 set -euo pipefail
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 lock="$(git rev-parse --git-common-dir)/mikoshi-build.lock"
-flock "$lock" cargo build --locked --release -p native-demo -j 8
+(cd mikoshi && flock "$lock" cargo build --locked --release -p native-demo -j 8)
 
 for vendor in /sys/class/drm/renderD*/device/vendor; do
   if [ "$(cat "$vendor")" = 0x8086 ]; then
@@ -36,12 +36,12 @@ measure() {
   local title="$1" name="measure-$2" screen="$3" width="$4" wait="$5" try log
   shift 5
   echo "== run $run: $title${cores:+, on cores $cores}"
-  log=".agent/shots/$target/$name/$width-light.log"
+  log=".state/shots/$target/$name/$width-light.log"
   # grim sometimes gives no picture while the window changes. A run is repeated only when that
   # left it without a result, and a result is printed whatever it says.
   for ((try = 1; ; try++)); do
     rm -f "$log"
-    flock "$lock" "${pin[@]}" scripts/look.sh "$target" "$screen" --name "$name" --width "$width" --theme light \
+    flock "$lock" "${pin[@]}" .agent/scripts/look.sh "$target" "$screen" --name "$name" --width "$width" --theme light \
       --timeout 120 --step "wait $wait" --env WLR_RENDERER=gles2 --env WLR_RENDER_DRM_DEVICE="$node" \
       --env LIBGL_ALWAYS_SOFTWARE=0 --env WGPU_BACKEND=vulkan "$@" >/dev/null 2>&1 || true
     if grep -q '^end ' "$log" 2>/dev/null; then break; fi

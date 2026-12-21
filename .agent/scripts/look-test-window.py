@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The window `scripts/look-test.sh` opens: a button that counts, and faults chosen by LOOK_SCREEN.
+"""The window `.agent/scripts/look-test.sh` opens: a button that counts, and faults chosen by LOOK_SCREEN.
 
 `deaf` ignores LOOK_THEME, `panic` logs a Rust panic from a thread while its window stays up, `spin`
 never comes to rest, and `exit` ends once its window is up. Any other screen is well behaved.

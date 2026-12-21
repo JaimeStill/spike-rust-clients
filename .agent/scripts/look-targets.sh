@@ -47,12 +47,12 @@ target gpui-measure \
   'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build -j 8 --release --locked --features measure --target-dir bakeoff/gpui/target/measure --manifest-path bakeoff/gpui/Cargo.toml' \
   'bakeoff/gpui/target/measure/release/bakeoff-gpui'
 
-# The product's components on fixture data. crates/demo/src/main.rs says what it reads.
+# The product's components on fixture data. mikoshi/native-demo/src/main.rs says what it reads.
 target demo \
-  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release -p native-demo -j 8' \
+  'cd mikoshi && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked --release -p native-demo -j 8' \
   'exec target/release/native-demo'
 
-# The same without building it, for scripts/measure-demo.sh, which holds the build lock.
+# The same without building it, for .agent/scripts/measure-demo.sh, which holds the build lock.
 target demo-built '' 'exec target/release/native-demo'
 
 # The same with no accessibility tool listening at first, for BENCH=connect.
@@ -61,19 +61,19 @@ target demo-built-unheard '' \
 
 # The client on this experiment's own Mikoshi, with its folders in the session's /tmp.
 target app \
-  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked -p mikoshi-app -j 8' \
+  'cd mikoshi && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked -p mikoshi-app -j 8' \
   'export XDG_CONFIG_HOME=/tmp/m/config XDG_STATE_HOME=/tmp/m/state XDG_CACHE_HOME=/tmp/m/cache XDG_DATA_HOME=/tmp/m/data; exec target/debug/mikoshi-app'
 
 # The same, launched again once the first closes, on the same folders: what the first chose, the second shows.
 target app-restart \
-  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked -p mikoshi-app -j 8' \
+  'cd mikoshi && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked -p mikoshi-app -j 8' \
   'export XDG_CONFIG_HOME=/tmp/m/config XDG_STATE_HOME=/tmp/m/state XDG_CACHE_HOME=/tmp/m/cache XDG_DATA_HOME=/tmp/m/data; target/debug/mikoshi-app; echo "first closed: $?"; cat /tmp/m/config/mikoshi/settings.json; exec target/debug/mikoshi-app'
 
 # The host's request to stop: SIGTERM to the first launch, 15 s in, which steps fill with a choice. It has to end
 # as a closed window does (exit 0, its claim let go, the choice on disk), or the run fails; then a second launch
 # shows the choice.
 target app-signal \
-  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked -p mikoshi-app -j 8' \
+  'cd mikoshi && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked -p mikoshi-app -j 8' \
   'export XDG_CONFIG_HOME=/tmp/m/config XDG_STATE_HOME=/tmp/m/state XDG_CACHE_HOME=/tmp/m/cache XDG_DATA_HOME=/tmp/m/data
    target/debug/mikoshi-app & first=$!
    sleep 15; kill -TERM "$first"; status=0; wait "$first" || status=$?
@@ -86,5 +86,5 @@ target app-signal \
 # A second launch brings the running window to the front (xdg-activation), in view and from another workspace,
 # and a launch without a token only asks for attention; the script says each outcome and fails on the first miss.
 target app-raise \
-  'flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked -p mikoshi-app -j 8' \
-  'exec sh scripts/look-raise.sh'
+  'cd mikoshi && flock "$(git rev-parse --git-common-dir)/mikoshi-build.lock" cargo build --locked -p mikoshi-app -j 8' \
+  'exec sh .agent/scripts/look-raise.sh'

@@ -1,4 +1,5 @@
 {
+  "env": { "MISE_ENV": "agent" },
   "hooks": {
     "SessionStart": [
       {

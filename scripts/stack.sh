@@ -5,7 +5,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 repo="$root/.agent/repos/capstone-mikoshi"
-state="$root/.agent/state"
+state="$root/.state/stack"
 pidfile="$state/mikoshi.pid"
 mkdir -p "$state" "$root/.agent/tmp"
 
@@ -50,7 +50,7 @@ case "${1:-}" in
       fi
       sleep 1
     done
-    echo "stack: not ready; see .agent/state/mikoshi.log" >&2
+    echo "stack: not ready; see .state/stack/mikoshi.log" >&2
     exit 1
     ;;
   load)

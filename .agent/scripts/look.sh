@@ -20,7 +20,7 @@
 #   drag X Y X2 Y2          scroll X Y up|down|left|right [NOTCHES]
 #   wait SECONDS            shot NAME                tree NAME
 #
-# Captures replace the last run's in .agent/shots/TARGET/NAME/: WIDTH-THEME.png after the steps,
+# Captures replace the last run's in .state/shots/TARGET/NAME/: WIDTH-THEME.png after the steps,
 # WIDTH-THEME-SHOT.png for each shot step, sheet.png with all of them, and the program's log.
 #
 # It notes an input step that changed nothing, and warns when light and dark look the same. It fails
@@ -28,7 +28,7 @@
 # TARGET and NAME is refused while the first goes on; give it another --name.
 #
 # Each capture gets a new session in its own bubblewrap sandbox. The sandbox holds /usr, a few files
-# of /etc, this checkout without its hidden files, .agent/scratch, and the graphics devices, all
+# of /etc, this checkout without its hidden files, .agent/scripts, .agent/scratch, and the graphics devices, all
 # read-only. Its /tmp is a directory under .agent/tmp. No home directory, other project, or socket
 # of the person's is in it. It has its own process ids, so the kernel ends every process in it when
 # the session ends, however it ends. What it leaves behind is untrusted: only regular files with
@@ -40,9 +40,9 @@
 #
 # `session` and the functions above it run inside the sandbox, and those below it outside.
 #
-# scripts/look-targets.sh holds the targets, and what a program must do to be one.
+# .agent/scripts/look-targets.sh holds the targets, and what a program must do to be one.
 set -euo pipefail
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 die() {
   echo "look: $*" >&2
@@ -50,7 +50,7 @@ die() {
 }
 
 usage() {
-  sed -n '3,/^$/{/^[^#]/d;s/^# \{0,1\}//p}' "$root/scripts/look.sh" | sed '/^Each capture/,$d' >&2
+  sed -n '3,/^$/{/^[^#]/d;s/^# \{0,1\}//p}' "$root/.agent/scripts/look.sh" | sed '/^Each capture/,$d' >&2
   exit 2
 }
 
@@ -139,7 +139,7 @@ shot() {
 tree() {
   settle
   local file="/tmp/shots/$variant$1.tree.txt"
-  python3 "$root/scripts/look-tree.py" >"$file" || fail "the accessibility bus could not be read"
+  python3 "$root/.agent/scripts/look-tree.py" >"$file" || fail "the accessibility bus could not be read"
   if grep -q '^no accessibility tree' "$file"; then
     echo "look: $LOOK_SCREEN $variant: $(cat "$file")"
   fi
@@ -280,7 +280,7 @@ session() {
   wtype -s 2000000 2>"$log" &
   mkfifo /tmp/pointer
   exec 5<>/tmp/pointer
-  python3 "$root/scripts/look-pointer.py" "$width" "$height" <&5 2>>"$log" &
+  python3 "$root/.agent/scripts/look-pointer.py" "$width" "$height" <&5 2>>"$log" &
   hand=$!
   await "the keyboard and pointer" has_input
   if [ -n "$ime" ]; then start_ime; fi
@@ -402,7 +402,7 @@ sandbox() {
   local -a options=()
   local item
   for item in "${env[@]}"; do options+=(--setenv "${item%%=*}" "${item#*=}"); done
-  for item in "$root"/* "$root/.agent/scratch"; do
+  for item in "$root"/* "$root/.agent/scripts" "$root/.agent/scratch"; do
     case "${item##*/}" in
       *.pem | secrets*.json | mise.local.toml) ;;
       *) options+=(--ro-bind-try "$item" "$item") ;;
@@ -412,7 +412,7 @@ sandbox() {
   for item in /dev/dri /dev/nvidia*; do options+=(--dev-bind-try "$item" "$item"); done
   supervise --unshare-ipc --clearenv "${view[@]}" \
     --bind "$work/session" /tmp "${options[@]}" --chdir "$root" --remount-ro / \
-    bash "$root/scripts/look.sh" --session "$1" "$height" "$timeout" "$ime" "$tree" "$command"
+    bash "$root/.agent/scripts/look.sh" --session "$1" "$height" "$timeout" "$ime" "$tree" "$command"
 }
 
 collect() {
@@ -527,7 +527,7 @@ publish() {
 
 start_work() {
   local left
-  exec 8>"$root/.agent/state/look.lock"
+  exec 8>"$root/.state/look.lock"
   flock 8
   for left in "$TMPDIR"/look.*/; do
     if [ -d "$left" ] && flock -n "$left" true; then discard "$left"; fi
@@ -539,7 +539,7 @@ start_work() {
 }
 
 claim_name() {
-  local claims="$root/.agent/state/look/$name"
+  local claims="$root/.state/look/$name"
   mkdir -p "$claims"
   exec 8>"$claims/$label.lock"
   flock -n 8 || die "another run of '$name $label' is going on; wait for it, or give this one a --name"
@@ -553,7 +553,7 @@ main() {
   [ $# -ge 2 ] || usage
   shift 2
 
-  mkdir -p "$root/.agent/tmp" "$root/.agent/state"
+  mkdir -p "$root/.agent/tmp" "$root/.state"
   export TMPDIR="$root/.agent/tmp"
   trap stop EXIT
   trap 'exit 130' INT
@@ -565,14 +565,14 @@ main() {
   if grep -q '^[[:space:]]*tree\b' "$work/steps"; then tree=yes; fi
   check_options
 
-  # shellcheck source=scripts/look-targets.sh
-  source "$root/scripts/look-targets.sh"
+  # shellcheck source=.agent/scripts/look-targets.sh
+  source "$root/.agent/scripts/look-targets.sh"
   # shellcheck source=/dev/null # it exists only on some machines
   if [ -f "$root/.agent/look-targets.sh" ]; then source "$root/.agent/look-targets.sh"; fi
   [ -n "$command" ] || die "no target '$name'; there are:${known:- none}"
 
   cd "$root"
-  out="$root/.agent/shots/$name/$label"
+  out="$root/.state/shots/$name/$label"
   claim_name
   mkdir -p "${out%/*}"
   rm -rf "$out"

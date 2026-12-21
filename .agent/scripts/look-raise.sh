@@ -26,7 +26,7 @@ expect() {
 }
 by_exec() {
   rm -f /tmp/m/token.txt
-  swaymsg exec "sh scripts/look-raise.sh second" >/dev/null
+  swaymsg exec "sh .agent/scripts/look-raise.sh second" >/dev/null
   sleep 3
   expect "the launch by exec was given a token" "token given" "$(cat /tmp/m/token.txt)"
 }

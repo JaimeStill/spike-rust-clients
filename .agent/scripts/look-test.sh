@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves what scripts/look.sh promises: isolation, cleanup, and loud failure.
+# Proves what .agent/scripts/look.sh promises: isolation, cleanup, and loud failure.
 #
 # usage: mise run look:test
 #
@@ -10,7 +10,7 @@
 # any is broken.
 set -euo pipefail
 export LC_ALL=C
-here="$(cd "$(dirname "$0")/.." && pwd)"
+here="$(cd "$(dirname "$0")/../.." && pwd)"
 mkdir -p "$here/.agent/tmp"
 base="$(mktemp -d "$here/.agent/tmp/looktest.XXXXXX")"
 root="$base/checkout"
@@ -39,7 +39,7 @@ check() {
   fi
 }
 
-look() { "$root/scripts/look.sh" "$@" --width 390 >"$log" 2>&1; }
+look() { "$root/.agent/scripts/look.sh" "$@" --width 390 >"$log" 2>&1; }
 works() { look "$@"; }
 says() { grep -qF -- "$1" "$log"; }
 fails_saying() {
@@ -48,7 +48,7 @@ fails_saying() {
   if look "$@" --theme dark; then return 1; fi
   says "$words"
 }
-probe_says() { grep -qxF -- "$1" "$root/.agent/shots/probe/x/390-dark.log"; }
+probe_says() { grep -qxF -- "$1" "$root/.state/shots/probe/x/390-dark.log"; }
 no_leftovers() { [ -z "$(find "$root/.agent/tmp" -mindepth 1 -maxdepth 1 -name 'look.*')" ]; }
 
 rerun_spares_outside() {
@@ -59,7 +59,7 @@ rerun_spares_outside() {
 takes_only_captures() {
   works linked-file x --theme dark --step "shot real" || return 1
   local taken
-  taken="$(cd "$root/.agent/shots/linked-file/x" && echo *)"
+  taken="$(cd "$root/.state/shots/linked-file/x" && echo *)"
   [ "$taken" = "390-dark-real.png 390-dark.log 390-dark.png sheet.png" ]
 }
 
@@ -95,7 +95,7 @@ wait_for_space() {
 }
 
 start_look() {
-  setsid env --default-signal=INT "$root/scripts/look.sh" "$@" >"$log" 2>&1 &
+  setsid env --default-signal=INT "$root/.agent/scripts/look.sh" "$@" >"$log" 2>&1 &
   runner=$!
 }
 
@@ -118,8 +118,8 @@ ends_after() {
   ((SECONDS - began < 6))
 }
 
-mkdir -p "$root/scripts" "$root/.agent/state" "$root/.agent/repos" "$base/outside" "$base/sockets"
-cp "$here"/scripts/look*.{sh,py} "$root/scripts/"
+mkdir -p "$root/scripts" "$root/.agent/scripts" "$root/.agent/state" "$root/.agent/repos" "$base/outside" "$base/sockets"
+cp "$here"/.agent/scripts/look*.{sh,py} "$root/.agent/scripts/"
 echo treasure >"$base/outside/390-dark.png"
 echo private >"$root/.agent/repos/secret"
 echo private >"$root/.env"
@@ -134,9 +134,9 @@ server.listen()
 time.sleep(600)' "$base/sockets/s" &
 listener=$!
 
-cat >"$root/scripts/look-targets.sh" <<TARGETS
+cat >"$root/.agent/scripts/look-targets.sh" <<TARGETS
 # shellcheck shell=bash
-window='env GSK_RENDERER=cairo python3 scripts/look-test-window.py'
+window='env GSK_RENDERER=cairo python3 .agent/scripts/look-test-window.py'
 target window '' "\$window"
 target links '' "rm -rf /tmp/shots; ln -s '$base/outside' /tmp/shots; \$window"
 target linked-file '' "ln -s /etc/passwd /tmp/shots/390-dark-stolen.png; mkfifo /tmp/shots/390-dark-pipe.png; echo x >/tmp/shots/390-dark-extra.png; \$window"
@@ -225,7 +225,7 @@ check "a second run of the same target and name is refused" fails_saying "anothe
 check "a run with another name goes on beside it" works window beside --theme dark
 check "the first finishes" wait "$runner"
 runner=''
-check "and its captures are in place" test -f "$root/.agent/shots/window/twice/390-dark.png"
+check "and its captures are in place" test -f "$root/.state/shots/window/twice/390-dark.png"
 
 echo
 if [ "$failures" -ne 0 ]; then

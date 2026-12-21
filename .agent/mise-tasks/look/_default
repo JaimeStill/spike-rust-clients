@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Open a target's screen in a private headless sway and capture it: look -- TARGET SCREEN [options]"
+set -euo pipefail
+exec .agent/scripts/look.sh "$@"

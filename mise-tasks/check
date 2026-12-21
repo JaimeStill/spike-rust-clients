@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Run every gate CI runs, by the step scripts in scripts/check/ that CI runs too: private details, scripts and workflows, format, lint, the web and iOS targets, tests, docs, dependencies and the bans between layers"
+# See context/decisions/0008-foundation-corrections.md
+set -euo pipefail
+for step in private scripts format lint targets test docs deps; do
+  "scripts/check/$step.sh"
+done

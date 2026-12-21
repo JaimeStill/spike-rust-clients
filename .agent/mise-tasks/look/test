@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Prove the look harness's isolation, cleanup, and failures; needs sway, so the check leaves it out"
+set -euo pipefail
+exec .agent/scripts/look-test.sh "$@"
