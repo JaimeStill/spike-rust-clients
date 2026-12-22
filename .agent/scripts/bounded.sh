@@ -2,7 +2,7 @@
 # The one owner of heavy work on this machine: builds, tests, mutants, captures. One at a time, by the build lock that
 # every worktree shares, within a time, and within a memory that leaves the rest to the person at the machine. What
 # passes the memory is killed alone. On 2026-12-22 a mutant that sent empty pieces for ever took all 30 GB in a
-# minute, and the system closed every terminal, since a run was bounded in time and not in memory.
+# minute, and the system closed the person's programs, since a run was bounded in time and not in memory.
 #
 # usage: .agent/scripts/bounded.sh [--limit SECONDS] COMMAND [ARGUMENT...]
 #   SECONDS bounds the command once the lock is held, 1800 unless given; the wait for the lock, an hour, is apart.

@@ -88,7 +88,7 @@ or could change what is done next.
   its last round, rather than resuming either: a resumed agent pays for its whole history (focus: a fresh fixer took
   about 150k tokens where its builder held 347k; a fresh second reviewer about 74k where a resumed one took 170k).
 - **Heavy work runs by `.agent/scripts/bounded.sh`** (Jaime, 2026-12-22, after a mutant took all the memory and the
-  system closed every terminal): one at a time, within a time and a memory, on a machine a person is using. `check:fast`,
+  system closed the person's programs): one at a time, within a time and a memory, on a machine a person is using. `check:fast`,
   `mutants`, `plant` and `look`'s builds do so themselves. Give it `mise run check`, `mise run stress`, and any `cargo` that
   builds or tests. When it says that too little memory is free, wait; don't go around it.
 - **Two slices at once** when they touch different crates, each in its own worktree; builds still queue on the lock.
