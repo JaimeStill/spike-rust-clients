@@ -103,34 +103,37 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
         self.backend.text(at.moved(across, down), words, None);
     }
 
-    /// Where a hint stands: below its control, above it, or at its right or left, the first of them that the window
-    /// holds whole and that covers no other control. Where each covers one, the one that covers least. Where the window
+    /// Where a hint stands: below its control, above it, or at its right or left, the first place that the window has the
+    /// height for and that covers no other control. Where each covers one, the one that covers least. Where the window
     /// holds none, its start shows whatever it covers: a link's address starts with its host.
     fn stand(&self, id: &I, around: Rect, gap: f32, (wide, high): (f32, f32)) -> Point {
         let window = self.window();
         let most = (window.right - wide).max(window.left);
-        let across = (around.center().x - wide / 2.0).clamp(window.left, most);
+        let held = |x: f32| x.clamp(window.left, most).round();
+        // Under its control's middle, or from one of its sides.
+        let middle = held(around.center().x - wide / 2.0);
+        let along = [middle, held(around.left), held(around.right - wide)];
         let down = around.center().y - high / 2.0;
         let above = around.top - gap - high;
-        let places = [
-            Point::new(across, around.bottom + gap),
-            Point::new(across, above),
-            Point::new(around.right + gap, down),
-            Point::new(around.left - gap - wide, down),
-        ];
+        let below = along.map(|x| Point::new(x, around.bottom + gap));
+        let over = along.map(|x| Point::new(x, above));
+        // Beside it, only where that is in the window.
+        let sides = [around.right + gap, around.left - gap - wide];
+        let sides = sides
+            .into_iter()
+            .filter(|x| *x >= window.left && x + wide <= window.right);
+        let sides = sides.map(|x| Point::new(x, down));
         let mut best: Option<(f32, Point)> = None;
-        for at in places.map(|it| Point::new(it.x.round(), it.y.round())) {
+        for at in below.into_iter().chain(over).chain(sides) {
+            let at = Point::new(at.x.round(), at.y.round());
             let place = Rect::sized(at, wide, high);
-            // Below and above, one that is too wide for the window is cut at its end alone.
-            let is_across = at.x == across.round()
-                || (place.left >= window.left && place.right <= window.right);
-            let is_held = is_across && place.top >= window.top && place.bottom <= window.bottom;
             let covers = self.covers(id, place);
+            let is_held = place.top >= window.top && place.bottom <= window.bottom;
             if is_held && best.is_none_or(|(least, _)| covers < least) {
                 best = Some((covers, at));
             }
         }
-        let otherwise = Point::new(across.round(), above.max(window.top).round());
+        let otherwise = Point::new(middle, above.max(window.top).round());
         best.map_or(otherwise, |(_, at)| at)
     }
 

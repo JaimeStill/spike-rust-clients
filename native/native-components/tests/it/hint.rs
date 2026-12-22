@@ -214,8 +214,13 @@ fn a_name_stands_clear_of_the_controls_around_it<D: Driver<Around>>() {
     let right = Rect::new(186.0, 80.0, 246.0, 110.0);
     let left = Rect::new(54.0, 80.0, 114.0, 110.0);
     type Side = fn(Rect, Rect) -> bool;
-    let cases: [(&[Rect], Side); 4] = [
+    let beside = Rect::new(58.0, 116.0, 118.0, 146.0);
+    let cases: [(&[Rect], Side); 5] = [
         (&[], |name, own| name.top >= own.bottom),
+        // Still below, from its control's own side.
+        (&[beside], |name, own| {
+            name.top >= own.bottom && name.left >= 118.0 && name.left < own.right
+        }),
         (&[below], |name, own| name.bottom <= own.top),
         (&[below, above], |name, own| name.left >= own.right),
         (&[below, above, right], |name, own| name.right <= own.left),

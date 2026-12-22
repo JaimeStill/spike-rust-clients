@@ -560,7 +560,7 @@ fn who_wrote_it_stands_in_its_box_at_the_right<D: Driver<Window>>() {
         let message = transcript.add(Speaker::Person);
         let content = Content {
             speaker: Speaker::Person,
-            title: Some(&title("Call", "waiting")),
+            title: Some(&title("Call", "")),
             text: (Form::Lines, text),
             citations: &none,
         };
@@ -580,7 +580,7 @@ fn who_wrote_it_stands_in_its_box_at_the_right<D: Driver<Window>>() {
             });
             let mut marks = reading.app().marks().iter();
             let name = marks.find_map(|mark| match mark {
-                Mark::Text(it) if it.text == "Call waiting" => Some(it.rect),
+                Mark::Text(it) if it.text == "Call" => Some(it.rect),
                 _ => None,
             });
             seen.extend(found.map(|rect| (rect, name)));
@@ -589,9 +589,13 @@ fn who_wrote_it_stands_in_its_box_at_the_right<D: Driver<Window>>() {
         }
         seen
     };
-    for text in ["Hi.", "A longer question than its title is, by far."] {
+    for text in ["I", "A longer question than its title is, by far."] {
         let seen = boxes(text);
         assert!(seen.len() > 5, "it came into view: {}", seen.len());
+        assert!(
+            seen.iter().any(|(_, name)| name.is_some()),
+            "with its title"
+        );
         let (first, _) = seen[0];
         for (rect, name) in &seen {
             let same = (rect.left - first.left).abs() + (rect.right - first.right).abs();
