@@ -6,7 +6,7 @@ use std::fs;
 use std::sync::Mutex;
 
 use crate::support::uploads::folder;
-use mikoshi_domain::content::{Preview, TEXT_LIMIT, Text};
+use mikoshi_domain::content::{PICTURE_LIMIT, Preview, TEXT_LIMIT, Text};
 use mikoshi_domain::items::{Item, Items};
 use mikoshi_fixture::server::reply;
 use mikoshi_fixture::store::Store;
@@ -74,7 +74,7 @@ fn each_type_is_shown_as_what_it_is() {
         show("application/x-odd", b"words"),
         text(Kind::Text, "words")
     );
-    assert_eq!(show("application/x-odd", b"\0\x01"), Preview::Unshown);
+    assert_eq!(show("application/x-odd", b"\0\x01"), Preview::Unshown(None));
 }
 
 #[test]
@@ -94,6 +94,41 @@ fn what_a_player_opens_is_fetched_once_into_a_file() {
     let large = shelf.item("video/mp4", &[7; 101]);
     assert_eq!(shelf.show(&large), Ok(Preview::Large(Kind::Video)));
     assert!(shelf.service.arrived().is_empty(), "it isn't asked for");
+}
+
+/// A picture of one red pixel.
+const RED: &[u8] =
+    b"GIF89a\x01\0\x01\0\x80\0\0\xff\0\0\0\0\0\x2c\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0\x3b";
+
+#[test]
+fn a_picture_is_decoded_and_one_that_cannot_be_says_why() {
+    let shelf = shelf("content-picture");
+    // What it says of itself isn't believed.
+    let Ok(Preview::Picture(picture)) = shelf.show(&shelf.item("image/png", RED)) else {
+        panic!("it isn't a picture");
+    };
+    assert_eq!(picture.size(), (1, 1));
+    assert_eq!(picture.levels()[0].pixels()[..], [255, 0, 0, 255]);
+    let why = |bytes: &[u8]| match shelf.show(&shelf.item("image/heif", bytes)) {
+        Ok(Preview::Unshown(Some(why))) => why,
+        other => panic!("{other:?}"),
+    };
+    assert!(why(b"ftypheic").contains("no PNG"), "{}", why(b"ftypheic"));
+    let huge = b"GIF89a\xff\xff\xff\xff\0\0\0\x2c\0\0\0\0\xff\xff\xff\xff\0\x02\0\x3b";
+    assert!(why(huge).contains("65535 by 65535"), "{}", why(huge));
+}
+
+#[test]
+fn a_file_too_long_to_decode_is_not_even_fetched() {
+    let shelf = shelf("content-picture-long");
+    let mut item = shelf.item("image/png", RED);
+    item.size = PICTURE_LIMIT + 1;
+    let shown = shelf.show(&item);
+    assert!(
+        matches!(&shown, Ok(Preview::Unshown(Some(why))) if why.contains("64 MiB")),
+        "{shown:?}"
+    );
+    assert!(shelf.service.arrived().is_empty());
 }
 
 #[test]

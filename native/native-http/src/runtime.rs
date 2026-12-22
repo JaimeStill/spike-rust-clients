@@ -12,11 +12,44 @@ use std::task::Poll;
 use std::time::Duration;
 
 use tokio::runtime::{Builder, Handle};
+use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 
 use native_core::error::Error;
 
 const WORKERS: usize = 2;
+
+/// Where work is done that keeps a processor busy and takes much memory, such as decoding: apart from the futures, and
+/// one piece at a time, so that the program takes no more for it than one piece does.
+#[derive(Debug, Clone)]
+pub struct Bench {
+    turn: Arc<Semaphore>,
+}
+
+impl Default for Bench {
+    fn default() -> Self {
+        Self {
+            turn: Arc::new(Semaphore::new(1)),
+        }
+    }
+}
+
+impl Bench {
+    /// Runs `work` once what came before it is done. Work that is dropped while it waits never begins. Once it has begun
+    /// it goes on to its end, whoever waits for it.
+    pub async fn run<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> Result<T, Error> + Send + 'static,
+    ) -> Result<T, Error> {
+        let turn = Arc::clone(&self.turn).acquire_owned().await;
+        let turn = turn.map_err(|error| Error::Setup(error.to_string()))?;
+        blocking(move || {
+            let _turn = turn;
+            work()
+        })
+        .await
+    }
+}
 
 /// A small pool of threads for the client's futures. Dropping it cancels whatever still runs, and
 /// doesn't wait.

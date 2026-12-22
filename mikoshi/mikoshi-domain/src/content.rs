@@ -3,6 +3,8 @@
 //! The service sends content whole and reads no ranges of it, so what is played is fetched into a file first.
 //! Whatever is written is checked against the length and the digest that the item promises.
 
+use std::fs::File;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use native_core::content::{Kind, decode, format_json, sniff};
@@ -11,6 +13,7 @@ use native_http::cache::Cache;
 use native_http::digest::Digest;
 use native_http::download::{Download, Promise};
 use native_http::leftovers::Leftovers;
+use native_picture::Picture;
 
 use crate::error::Error;
 use crate::items::{Item, Items};
@@ -20,6 +23,9 @@ pub const TEXT_LIMIT: usize = 4 << 20;
 /// How much of content of an unknown type is looked at.
 const SNIFF_LIMIT: usize = 1 << 20;
 
+/// The longest file that a picture is decoded from. What a picture may be itself is for [`native_picture`] to say.
+pub const PICTURE_LIMIT: u64 = 64 << 20;
+
 /// An item's content, ready to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Preview {
@@ -27,6 +33,8 @@ pub enum Preview {
     Empty,
     /// Text.
     Text(Text),
+    /// A picture.
+    Picture(Picture),
     /// A file that a decoder or a player opens. The cache may remove it once something else shows.
     File {
         /// What opens it.
@@ -36,8 +44,8 @@ pub enum Preview {
     },
     /// Too large to fetch without being asked to.
     Large(Kind),
-    /// Nothing this client can show. It can be saved.
-    Unshown,
+    /// Nothing this client can show, and why where there is more to say than that. It can be saved.
+    Unshown(Option<String>),
 }
 
 /// Text to show.
@@ -85,15 +93,38 @@ impl Items {
             let detail = "there is no folder to fetch it into".to_owned();
             return Err(ServiceError::File(detail).into());
         };
+        if kind == Kind::Image && item.size > PICTURE_LIMIT {
+            let most = PICTURE_LIMIT >> 20;
+            let why = format!("it is larger than the {most} MiB that are decoded");
+            return Ok(Preview::Unshown(Some(why)));
+        }
         let promise = item.promise();
         if let Some(path) = cache.find(&promise).await? {
-            return Ok(Preview::File { kind, path });
+            return self.opened(kind, path).await;
         }
         if item.size > most {
             return Ok(Preview::Large(kind));
         }
         let path = cache.put(self.open(item).await?, promise, read).await?;
-        Ok(Preview::File { kind, path })
+        self.opened(kind, path).await
+    }
+
+    /// The file as it is shown: a picture is decoded, and what is played is opened by its player.
+    async fn opened(&self, kind: Kind, path: PathBuf) -> Result<Preview, Error> {
+        if kind != Kind::Image {
+            return Ok(Preview::File { kind, path });
+        }
+        let decode = move || {
+            let mut bytes = Vec::new();
+            File::open(&path)
+                .and_then(|file| file.take(PICTURE_LIMIT).read_to_end(&mut bytes))
+                .map_err(|error| ServiceError::File(error.to_string()))?;
+            Ok(native_picture::read(&bytes))
+        };
+        Ok(match self.bench().run(decode).await? {
+            Ok(picture) => Preview::Picture(picture),
+            Err(why) => Preview::Unshown(Some(why.to_string())),
+        })
     }
 
     /// Writes `item`'s content to the file `to`, which is replaced once all of it has arrived and is what the
@@ -131,7 +162,7 @@ impl Items {
         let text = match kind {
             Kind::Unknown => match sniff(&bytes, is_whole) {
                 Some(text) => text,
-                None => return Ok(Preview::Unshown),
+                None => return Ok(Preview::Unshown(None)),
             },
             _ => decode(&bytes, is_whole),
         };

@@ -9,6 +9,7 @@ use native_core::page::{Page, PageRequest};
 use native_core::request::Write;
 use native_http::client::Client;
 use native_http::gather::gather;
+use native_http::runtime::Bench;
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
@@ -368,16 +369,23 @@ pub struct Retried {
 #[derive(Debug, Clone)]
 pub struct Items {
     client: Client,
+    bench: Bench,
 }
 
 impl Items {
     /// Makes the service over `client`.
     pub fn new(client: Client) -> Self {
-        Self { client }
+        let bench = Bench::default();
+        Self { client, bench }
     }
 
     pub(crate) fn client(&self) -> &Client {
         &self.client
+    }
+
+    /// Where content is decoded.
+    pub(crate) fn bench(&self) -> &Bench {
+        &self.bench
     }
 }
 
