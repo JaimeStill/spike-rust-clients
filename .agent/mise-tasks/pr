@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-#MISE description="Push the branch and open its pull request as a draft; with ready, mark it ready and let auto-merge merge it once the required checks pass: pr -- [ready]"
+#MISE description="Push the branch and open its pull request as a draft; with ready SHA, mark that reviewed commit ready and let auto-merge merge it once the required checks pass: pr -- [ready SHA]"
 set -euo pipefail
 exec .agent/scripts/pr.sh "$@"

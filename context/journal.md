@@ -12,8 +12,10 @@ Newest first. Failures and dead ends stay in.
   4 hours from brief to merge, a third of it on the emulator. **Waste:** the lead read the notes as the failure
   without asking which script gates the job; the fixer's brief said to wrap `check:fast` in the lock it takes itself
   (a 25-minute deadlock). **Found in the merge:** GitHub keeps auto-merge on across a push, so the emulator fix merged
-  without being marked ready again; the lead had read it, but the tool would have merged anything. `pr` now turns
-  auto-merge off and makes a ready pull request a draft again on a push.
+  without being marked ready again; the lead had read it, but the tool would have merged anything. Review of the first mend
+  found it guarded only pushes made through `pr`, after the push. Now what has been reviewed is owned by a commit's
+  `reviewed` status, required by the ruleset and posted by `pr ready SHA` on the head GitHub holds; any later commit
+  lacks it. `pr` also makes a ready pull request a draft before it pushes.
 - **Layered validation reviewed and mended (PR 55).** The review after PR 48's merge found ways a change planned less
   than it needed: a rename hid the crate a file left, the top lint and format settings planned nothing, a dependent's
   test file was never linted, a plan that failed passed the bakeoff gate and skipped `ci.yml`'s required jobs, and a

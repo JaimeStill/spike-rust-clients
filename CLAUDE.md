@@ -19,8 +19,9 @@ the principles it cites are in `~/architecture/architecture/`.
     `scripts/check/touched.py`, decides what Clippy, the docs, and the tests run on, as CI's plan job does. It
     tests the crates that changed and those that depend on them; `--own` leaves out the dependents.
   - `mutants` mutation-tests the diff's changed lines once, at the slice's end, and replaces the per-test `plant`s.
-  - `pr` pushes the branch and opens a draft pull request; `pr ready` lets auto-merge merge it once every required check
-    passes. A push after that needs `pr` again.
+  - `pr` pushes the branch and opens a draft pull request, making a ready one a draft again before it pushes. `pr ready
+    SHA`, the lead's alone, marks that commit `reviewed`, a status the ruleset requires, and lets auto-merge merge it
+    once every required check passes. A commit pushed after it, by any route, has no `reviewed` and waits for the next.
 - `mise run stack:up`, `stack:load`, `stack:status`, `stack:down` run this experiment's own
   Mikoshi, at the port `scripts/stack.sh` sets, from the clones in `.agent/repos/`. Its gateway keys come from the
   clone's own fnox setup.
@@ -76,7 +77,7 @@ or could change what is done next.
   stated when reached; a test that depends on the machine (its fonts, its paths, its clock); an operation with more than
   one owner (C14); a record left stale.
 - **CI runs alongside review:** a draft pull request opens with the first push, and GitHub's auto-merge merges it once
-  the required checks pass. Only the lead marks a pull request ready (`mise run pr -- ready`), and only once the
+  the required checks pass. Only the lead marks a pull request ready (`mise run pr -- ready SHA`), and only once the
   reviewer and the acceptance test accept: ready is the approval, so a builder never gives it.
 - **Carried items are GitHub issues,** one each, labelled with the slice that will mend it and closed by its pull
   request; the records link them and don't restate them.
