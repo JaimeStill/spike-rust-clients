@@ -743,5 +743,21 @@ fn no_word_of_the_settings_or_the_help_is_broken_at_the_largest_text_and_390_px(
         window.resize((width, 2400.0));
         press(&mut window, Key::Char(key));
         assert_eq!(broken_words(&window), [], "{key} at {width}");
+        // The title makes that room without going under Close, or taking it off the sheet.
+        let place = |id| {
+            let mut places = window.app().places();
+            let found = places
+                .find(|(own, ..)| **own == id)
+                .map(|(_, rect, _)| rect);
+            found.unwrap_or_else(|| panic!("no {id:?}"))
+        };
+        let (title, close) = (InDialog::Top, InDialog::Close);
+        let (title, close) = (place(Id::Dialog(title)), place(Id::Dialog(close)));
+        let both = title.cut(&close);
+        assert!(
+            both.width() < 0.5 || both.height() < 0.5,
+            "{title:?} {close:?}"
+        );
+        assert!(close.right < sheet(&window).right, "{close:?}");
     }
 }
