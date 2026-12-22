@@ -2,10 +2,12 @@
 
 use crate::bridge::{self, theirs};
 use crate::fonts;
+use crate::letters::by_letters;
 use crate::lines;
 use crate::path::Raster;
 use crate::shaped::{self, Text, color};
 use eframe::egui::containers::scroll_area::{ScrollBarVisibility, ScrollSource};
+use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
@@ -17,10 +19,14 @@ use native_toolkit::adapter::{Update, accesskit_id};
 use native_toolkit::controls::aria::NodeId;
 use native_toolkit::{
     Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape, WebAddress,
+    text_place,
 };
 use std::rc::Rc;
 use std::time::Duration;
 use unicode_segmentation::GraphemeCursor;
+
+/// How far within a field's edge egui's own begins.
+const EDGE: f32 = 3.0;
 
 pub struct Frame<'a> {
     ui: &'a mut Ui,
@@ -174,15 +180,31 @@ impl Backend for Frame<'_> {
         let is_typed = typed.is_some();
         let mut before = None;
         if let Some(typed) = typed {
-            let typed: Vec<_> = typed.iter().filter_map(theirs).collect();
+            let mut typed: Vec<_> = typed.iter().filter_map(theirs).collect();
+            // One it knows nothing of yet has its caret at the text's end, or is given it there.
+            if let Some(range) = selected(self.ui.ctx(), id) {
+                let range = (range.secondary.index.0, range.primary.index.0);
+                typed = by_letters(typed, field.text, range, field.lines);
+            }
             if typed.iter().any(|it| matches!(it, Event::Key { .. })) {
                 before = selected(self.ui.ctx(), id).map(|it| it.primary.index.0);
             }
             self.ui.input_mut(|input| input.events.extend(typed));
         }
-        let inside = UiBuilder::new()
-            .id_salt(id)
-            .max_rect(area(field.rect.inset(3.0, 3.0)));
+        let line = field.style.line;
+        let place = text_place(field.rect, line, field.lines);
+        // The bar of what scrolls stands nearer the edge than the text does.
+        let mut own = field.rect.inset(EDGE, EDGE);
+        let mut margin = Margin::same(EDGE as i8);
+        margin.left = (place.left - own.left).round() as i8;
+        margin.right = margin.left;
+        if field.lines {
+            // Above and below several lines nothing is part of what scrolls, so that each line is whole. A little more
+            // than its lines, so that no rounding makes them too many for it.
+            (own.top, own.bottom) = (place.top, place.bottom + 0.25);
+            (margin.top, margin.bottom) = (0, 0);
+        }
+        let inside = UiBuilder::new().id_salt(id).max_rect(area(own));
         let mut show = |ui: &mut Ui| {
             let ink = color(field.style.color);
             let visuals = ui.visuals_mut();
@@ -192,7 +214,10 @@ impl Backend for Frame<'_> {
             let font = shaped::font(&field.style, &fonts::families(ui.ctx()));
             let mut lines = |ui: &Ui, text: &dyn TextBuffer, room: f32| {
                 let (text, font) = (text.as_str().to_owned(), font.clone());
-                let whole = LayoutJob::simple(text, font, ink, f32::INFINITY);
+                let mut whole = LayoutJob::simple(text, font, ink, f32::INFINITY);
+                for section in &mut whole.sections {
+                    section.format.line_height = Some(line);
+                }
                 let whole = lines::whole(ui.ctx(), whole);
                 lines::held(&lines::broken(ui.ctx(), &whole, room).0, room)
             };
@@ -211,7 +236,7 @@ impl Backend for Frame<'_> {
                 .id(id)
                 .font(font.clone())
                 .text_color(ink)
-                .frame(Around::NONE.inner_margin(Margin::symmetric(5, 3)))
+                .frame(Around::NONE.inner_margin(margin))
                 .interactive(!doing.is_under)
                 .desired_width(f32::INFINITY);
             let is_changed = ui.add(edit).changed();
@@ -229,7 +254,24 @@ impl Backend for Frame<'_> {
                         .scroll_source(ScrollSource::NONE)
                         .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden);
                 }
-                scrolled.show(ui, show).inner
+                // What scrolls comes to rest on a whole line, at once: told in one frame, and shown in the next.
+                ui.style_mut().scroll_animation = ScrollAnimation::none();
+                let rest = id.with("rest");
+                if let Some(offset) = ui.data_mut(|data| data.remove_temp::<f32>(rest)) {
+                    scrolled = scrolled.vertical_scroll_offset(offset);
+                }
+                let shown = scrolled.show(ui, show);
+                let is_moving = shown.state.velocity().y.abs() > 0.0
+                    || ui.input(|input| {
+                        input.pointer.any_down() || input.smooth_scroll_delta().y.abs() > 0.0
+                    });
+                let offset = shown.state.clamped_offset().y;
+                let whole = (offset / line).round() * line;
+                if !is_moving && (whole - offset).abs() > 0.5 {
+                    ui.data_mut(|data| data.insert_temp(rest, whole));
+                    ui.ctx().request_repaint();
+                }
+                shown.inner
             } else {
                 show(ui)
             }

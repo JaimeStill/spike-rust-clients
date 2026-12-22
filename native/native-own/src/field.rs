@@ -5,7 +5,7 @@ use crate::text::Fonts;
 use accesskit::{Action, Node, NodeId, Role, TextPosition, TextSelection as Selected};
 use native_toolkit::adapter::accesskit_id;
 use native_toolkit::controls::{Key, Press};
-use native_toolkit::{Drag, Event, Field, Line, Point, Rect, Style, node_id};
+use native_toolkit::{Drag, Event, Field, Line, Point, Rect, Style, node_id, text_place};
 
 /// AccessKit's box for a rectangle.
 fn bounds(rect: Rect) -> accesskit::Rect {
@@ -17,9 +17,6 @@ fn bounds(rect: Rect) -> accesskit::Rect {
         edge(rect.bottom),
     )
 }
-
-/// Between the field's edge and its text.
-const PADDING: (f32, f32) = (8.0, 6.0);
 
 /// What the toolkit's events have no word for.
 #[derive(Clone, Debug)]
@@ -38,6 +35,8 @@ pub struct Kept {
     text: String,
     scroll: f32,
     rect: Rect,
+    /// Where the text shows.
+    inner: Rect,
 }
 
 impl Kept {
@@ -48,6 +47,7 @@ impl Kept {
             text: field.text.clone(),
             scroll: 0.0,
             rect: field.rect,
+            inner: text_place(field.rect, field.style.line, field.lines),
         }
     }
 
@@ -69,6 +69,7 @@ impl Kept {
             self.editor.set_text(fonts, field.text);
         }
         self.rect = field.rect;
+        self.inner = text_place(field.rect, field.style.line, field.lines);
         self.editor.wrap(fonts, self.inner().width());
         for drag in drags {
             self.drag(fonts, *drag);
@@ -95,7 +96,7 @@ impl Kept {
             self.editor.accept(fonts);
         }
         self.editor.wrap(fonts, self.inner().width());
-        self.show_caret();
+        self.show_caret(field.lines.then_some(field.style.line));
         self.text = self.editor.text();
         let is_changed = self.text != *field.text;
         field.text.clone_from(&self.text);
@@ -104,7 +105,7 @@ impl Kept {
 
     /// Where the text shows.
     pub fn inner(&self) -> Rect {
-        self.rect.inset(PADDING.0, PADDING.1)
+        self.inner
     }
 
     /// Where the text's top left corner is in the window.
@@ -116,12 +117,20 @@ impl Kept {
         &self.editor
     }
 
-    fn show_caret(&mut self) {
+    /// Scrolls as little as shows the caret, and by whole lines this high where there are several.
+    fn show_caret(&mut self, line: Option<f32>) {
         let Some(caret) = self.editor.caret() else {
             return;
         };
         let lowest = caret.bottom - self.inner().height();
-        self.scroll = self.scroll.max(lowest).min(caret.top).max(0.0);
+        let lowest = match line {
+            Some(line) => (lowest / line - 0.01).ceil() * line,
+            None => lowest,
+        };
+        // A field that has grown since has room for what it scrolled past.
+        let end = self.editor.lines().last().map_or(0.0, |line| line.bottom);
+        let most = (end - self.inner().height()).max(lowest).max(0.0);
+        self.scroll = self.scroll.max(lowest).min(caret.top).min(most).max(0.0);
     }
 
     fn drag(&mut self, fonts: &mut Fonts, drag: Drag) {

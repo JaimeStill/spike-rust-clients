@@ -11,11 +11,13 @@ use mikoshi_state::chat::Standing;
 use mikoshi_state::focus::InView;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
-use native_components::{Theme, busy, field_height, flow, glyph_button, glyph_button_size, ring};
+use native_components::{Theme, area_height, busy, flow, glyph_button, glyph_button_size, ring};
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Laid, Point, Rect, Segment, Ui};
 use std::rc::Rc;
 
+/// How many lines of a message show at the most. The rest scrolls.
+const LINES: u16 = 8;
 /// How many lines the conversation shows at the least.
 const LEAST: f32 = 4.0;
 
@@ -206,19 +208,21 @@ impl<F: Feed> Screen<F> {
             .map(|it| it.0)
             .chain(either)
             .fold(0.0, f32::max);
-        let height = if fields.is_empty() {
-            sizes.iter().map(|it| it.1).fold(0.0, f32::max)
-        } else {
-            field_height(theme, 2, true)
-        };
+        let gap = theme.space.xs2;
+        let room = (width - (wide + gap) * buttons.len() as f32).max(1.0);
+        let mut height = sizes.iter().map(|it| it.1).fold(0.0, f32::max);
+        if !fields.is_empty() {
+            let draft = self.feed.state().draft();
+            height = height.max(area_height(ui, theme, draft, room, LINES));
+        }
         let mut placed = Vec::new();
         let mut right = width;
         for (id, (_, high)) in buttons.into_iter().zip(sizes).rev() {
             placed.push((id, Rect::new(right - wide, height - high, right, height)));
-            right -= wide + theme.space.xs2;
+            right -= wide + gap;
         }
         for id in fields {
-            placed.insert(0, (id, Rect::new(0.0, 0.0, right.max(1.0), height)));
+            placed.insert(0, (id, Rect::new(0.0, 0.0, room, height)));
         }
         (placed, height)
     }

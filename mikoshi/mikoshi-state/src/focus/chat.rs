@@ -272,6 +272,21 @@ impl State {
         })
     }
 
+    /// What the empty message says: what it is for, or while an answer streams, what its keys do.
+    pub fn message_prompt(&self) -> &'static str {
+        match self.view() {
+            View::Session(view) if self.standing(view.session) == Standing::Answering => {
+                if cfg!(target_os = "macos") {
+                    "Enter queues \u{b7} \u{2318}+Enter interrupts"
+                } else {
+                    "Enter queues \u{b7} Ctrl+Enter interrupts"
+                }
+            }
+            View::Session(_) => "Ask a follow-up",
+            _ => "Ask about this context",
+        }
+    }
+
     /// Sends what is written where the client is.
     fn say_draft(&self, interrupts: bool) -> Offer {
         let (address, agent) = match self.view() {

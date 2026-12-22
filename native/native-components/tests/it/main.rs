@@ -6,6 +6,7 @@ mod contract;
 mod copying;
 mod desk;
 mod focus;
+mod growing;
 mod hint;
 mod keyboard;
 mod layout;

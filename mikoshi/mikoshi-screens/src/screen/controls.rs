@@ -118,9 +118,15 @@ impl<F: Feed> Screen<F> {
         let Some(which) = field_of(id) else {
             return;
         };
-        let words = (which == Field::Search).then(|| self.feed.state().search_prompt());
-        let key = BINDINGS.iter().find(|it| it.control == InHeader::Search);
-        let key = key.map(|it| it.key());
+        let state = self.feed.state();
+        let (words, key) = match which {
+            Field::Search => {
+                let key = BINDINGS.iter().find(|it| it.control == InHeader::Search);
+                (Some(state.search_prompt()), key.map(|it| it.key()))
+            }
+            Field::Message => (Some(state.message_prompt().to_owned()), None),
+            _ => (None, None),
+        };
         let prompt = words.as_deref().map(|words| Prompt {
             words,
             key: key.as_deref(),

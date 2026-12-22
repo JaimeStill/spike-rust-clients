@@ -2457,6 +2457,7 @@ dependencies = [
  "accesskit",
  "accesskit_consumer",
  "native-controls",
+ "unicode-segmentation",
 ]
 
 [[package]]

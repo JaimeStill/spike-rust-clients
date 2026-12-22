@@ -184,6 +184,18 @@ fn told(window: &Shown, region: Region) -> Option<String> {
     page.find(&Id::Region(region)).map(|it| it.name)
 }
 
+/// Goes by Tab to a control.
+fn go_to(window: &mut Shown, id: &Id) {
+    for _ in 0..80 {
+        if window.app().focus() == Some(id) {
+            return;
+        }
+        window.tab(false);
+        frame(window);
+    }
+    panic!("Tab doesn't come to {id:?}");
+}
+
 /// Goes by Tab to the next link of the conversation and follows it.
 fn follow_a_link(window: &mut Shown) {
     for _ in 0..60 {
@@ -462,6 +474,97 @@ fn a_citation_opens_its_item_and_only_a_page_of_the_web_opens_in_the_browser() {
         item: ITEM.parse().unwrap(),
     };
     assert_eq!(window.app().app.state().location(), item);
+}
+
+/// The words of each message that is being sent, and whether each interrupts.
+fn sending(window: &Shown) -> Vec<(String, bool)> {
+    let listens = window.app().app.state().listens().into_iter();
+    let sources = listens.filter_map(|it| match it.source {
+        Source::Message(_, message) => Some((message.text().to_owned(), message.interrupts())),
+        _ => None,
+    });
+    sources.collect()
+}
+
+/// Whether these words are painted.
+fn is_painted(window: &Shown, words: &str) -> bool {
+    let mut marks = window.app().marks().iter();
+    marks.any(
+        |mark| matches!(mark, native_toolkit::contract::Mark::Text(text) if text.text == words),
+    )
+}
+
+const ENTER: (Key, Modifiers) = (Key::Enter, Modifiers::NONE);
+const SHIFT_ENTER: (Key, Modifiers) = (
+    Key::Enter,
+    Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    },
+);
+/// What sends at once: Command on macOS, and Control elsewhere.
+const URGENT: (Key, Modifiers) = (
+    Key::Enter,
+    Modifiers {
+        control: !cfg!(target_os = "macos"),
+        meta: cfg!(target_os = "macos"),
+        ..Modifiers::NONE
+    },
+);
+const ESCAPE: (Key, Modifiers) = (Key::Escape, Modifiers::NONE);
+
+/// The composer's keys, as the web client has them, with nothing under way and with an answer that streams.
+#[test]
+fn the_composer_s_keys_send_queue_interrupt_and_stop() {
+    let answering = ("Before?".to_owned(), false);
+    let says = |words: &str, interrupts| vec![(words.to_owned(), interrupts)];
+    let and = |words: &str, interrupts| vec![answering.clone(), (words.to_owned(), interrupts)];
+    let cases = [
+        // The key, whether an answer streams, what is on its way then, and what is left written.
+        (ENTER, false, says("Now?", false), ""),
+        (URGENT, false, says("Now?", false), ""),
+        (SHIFT_ENTER, false, Vec::new(), "Now?\n"),
+        (ESCAPE, false, Vec::new(), "Now?"),
+        (ENTER, true, and("Now?", false), ""),
+        (URGENT, true, and("Now?", true), ""),
+        (SHIFT_ENTER, true, vec![answering.clone()], "Now?\n"),
+        (ESCAPE, true, Vec::new(), "Now?"),
+    ];
+    for ((key, held), is_answering, on_its_way, left) in cases {
+        keeps(&Held::default());
+        let mut window = at(1280.0);
+        if is_answering {
+            let post = send(&mut window, "Before?");
+            hear(&mut window, &post, [Heard::Started, takes("Before?")]);
+        }
+        let prompt = if is_answering {
+            window.app().app.state().message_prompt()
+        } else {
+            "Ask a follow-up"
+        };
+        assert!(is_painted(&window, prompt), "{prompt}");
+        go_to(&mut window, &Id::View(InView::Message));
+        window.text("Now?");
+        frame(&mut window);
+        assert!(!is_painted(&window, prompt), "nothing stands over the text");
+        window.press(key, held);
+        frame(&mut window);
+        let what = format!("{key:?} with {held:?}, answering: {is_answering}");
+        assert_eq!(sending(&window), on_its_way, "{what}");
+        assert_eq!(window.app().app.state().draft(), left, "{what}");
+        // Held down or pressed again, it does no more.
+        window.press(key, held);
+        frame(&mut window);
+        assert_eq!(sending(&window).len(), on_its_way.len(), "{what}, again");
+    }
+    // What an input method composes is taken by its own Enter, which sends nothing.
+    keeps(&Held::default());
+    let mut window = at(1280.0);
+    go_to(&mut window, &Id::View(InView::Message));
+    window.compose("\u{6771}\u{4eac}");
+    frame(&mut window);
+    assert_eq!(sending(&window), []);
+    assert_eq!(window.app().app.state().draft(), "\u{6771}\u{4eac}");
 }
 
 /// A long session: a frame while its answer streams, and nothing of it is read or laid out again.

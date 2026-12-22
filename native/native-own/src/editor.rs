@@ -1,8 +1,9 @@
 //! Text a person edits: a caret, a selection, and text under composition.
 
 use crate::text::{self, Fonts};
-use native_toolkit::{Color, Line, Point, Rect, Style};
+use native_toolkit::{Color, Line, Point, Rect, Style, erased};
 use parley::{BoundingBox, Layout, PlainEditor, PlainEditorDriver};
+use std::num::NonZeroUsize;
 
 /// Where the caret goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,12 +105,23 @@ impl Editor {
 
     /// Deletes the selection, or else the letter or word before or after the caret.
     pub fn erase(&mut self, fonts: &mut Fonts, backward: bool, word: bool) {
+        let (from, at) = self.selection();
+        let range = erased(self.shown(), at, backward);
         let mut driver = self.drive(fonts);
         match (backward, word) {
-            (true, false) => driver.backdelete(),
             (true, true) => driver.backdelete_word(),
-            (false, false) => driver.delete(),
             (false, true) => driver.delete_word(),
+            _ if from != at => driver.delete_selection(),
+            _ => {
+                let Some(length) = NonZeroUsize::new(range.len()) else {
+                    return;
+                };
+                if backward {
+                    driver.delete_bytes_before_selection(length);
+                } else {
+                    driver.delete_bytes_after_selection(length);
+                }
+            }
         }
     }
 
