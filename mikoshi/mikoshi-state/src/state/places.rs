@@ -337,11 +337,13 @@ impl State {
         match last.filter(|_| !was_instead) {
             Some(last) => (view.page.at, view.is_instead) = (At::Number(last), true),
             None => {
-                if covered.is_ok() && covered.as_ref().ok() != view.covered.shown() {
-                    view.edition = edition;
+                if let Ok(covered) = &covered {
+                    if Some(covered) != view.covered.shown() {
+                        view.edition = edition;
+                    }
+                    view.last = Some(covered.paging());
                 }
                 view.covered.settle(covered);
-                view.last = view.paging();
             }
         }
     }

@@ -263,6 +263,59 @@ fn a_page_that_is_beyond_the_end_gives_the_last_there_is() {
 }
 
 /// It is asked for once. Where the list has shrunk again by then, that shows, with a way out.
+/// The foot of a page that can't be read: its number, its size, how many there are, and whether another follows.
+fn foot(state: &State) -> (u64, usize, Option<u64>, bool) {
+    let View::Context(view) = state.view() else {
+        panic!("{:?}", state.view());
+    };
+    assert!(view.covered().error().is_some());
+    let it = view.paging().unwrap();
+    (it.number.get(), it.size, it.total, it.has_more)
+}
+
+#[test]
+fn a_page_that_cant_be_read_is_told_by_what_the_last_one_read_said() {
+    for says_total in [true, false] {
+        let world = World::new();
+        let mut state = world.open(&format!("/contexts/{ROOT}"));
+        let answer = |request: &Request| {
+            let mut answer = world.answer(request);
+            if let (Some(Answer::Covered(Ok(list))), false) = (&mut answer, says_total) {
+                list.page.total = None;
+            }
+            answer
+        };
+        let fails = |state: &mut State, command: Command| {
+            state.run(command).unwrap();
+            state.settle_with(|request| {
+                matches!(request, Request::Covered(..)).then(|| request.failed(silence()))
+            });
+        };
+        state.run(Command::ShowPageSize(NonZeroU16::MIN)).unwrap();
+        state.settle_with(answer);
+        let total = says_total.then_some(3);
+        let to = |number| Command::ShowPage(NonZeroU64::new(number).unwrap());
+        fails(&mut state, to(2));
+        assert_eq!(foot(&state), (2, 1, total, false));
+        // Twice over, and back at the page that was read, whose next one is known.
+        fails(&mut state, Command::Reload);
+        assert_eq!(foot(&state), (2, 1, total, false));
+        fails(&mut state, to(1));
+        assert_eq!(foot(&state), (1, 1, total, true));
+        // Another size, of which nothing is known but how many items there are.
+        fails(
+            &mut state,
+            Command::ShowPageSize(NonZeroU16::new(2).unwrap()),
+        );
+        assert_eq!(foot(&state), (1, 2, total, false));
+        state.run(Command::ShowPageSize(NonZeroU16::MIN)).unwrap();
+        state.settle_with(answer);
+        state.run(to(2)).unwrap();
+        state.settle_with(answer);
+        assert_eq!(page(&state).0, 2, "and the way on is there again");
+    }
+}
+
 #[test]
 fn a_list_that_keeps_shrinking_is_not_chased_and_leaves_a_way_back() {
     let world = World::new();

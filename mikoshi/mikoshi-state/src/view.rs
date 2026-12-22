@@ -45,7 +45,7 @@ pub struct ContextView {
     /// The page's number as it is being typed, until it is asked for.
     pub(crate) typed: Option<String>,
     pub(crate) covered: Load<Covered, Error>,
-    /// The page that was read last: what is known of the others where one can't be read.
+    /// Which page was read last: what is known of the others where one can't be read, which leaves this as it is.
     pub(crate) last: Option<Paging>,
     /// Which answer the items came in.
     pub(crate) edition: u64,
@@ -164,7 +164,8 @@ impl ContextView {
             let number = match self.page.at {
                 At::Number(number) => number,
                 At::First => NonZeroU64::MIN,
-                At::After(_) => last.number,
+                // The service names none: it is the one after what was read.
+                At::After(_) => last.number.saturating_add(1),
             };
             let size = self.page.size.map_or(last.size, |it| it.get().into());
             // What follows is known of the page that was read alone.
@@ -482,5 +483,38 @@ impl View {
             }
             Self::Session(_) | Self::Signals | Self::Unknown(_) => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{At, ContextView, Load, NonZeroU64, PageRequest, Paging};
+
+    /// The client asks for no page of items by what came before it, but a request can.
+    #[test]
+    fn a_page_asked_for_by_what_came_before_it_is_the_one_after() {
+        let last = Paging {
+            number: NonZeroU64::MIN,
+            size: 20,
+            total: None,
+            has_more: true,
+        };
+        let view = ContextView {
+            page: PageRequest {
+                at: At::After("a".into()),
+                size: None,
+            },
+            typed: None,
+            covered: Load::Reading(None),
+            last: Some(last),
+            edition: 0,
+            is_instead: false,
+        };
+        let expected = Paging {
+            number: NonZeroU64::MIN.saturating_add(1),
+            has_more: false,
+            ..last
+        };
+        assert_eq!(view.paging(), Some(expected));
     }
 }
