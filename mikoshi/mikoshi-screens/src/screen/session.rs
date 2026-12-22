@@ -277,7 +277,12 @@ impl<F: Feed> Screen<F> {
         }
         let least = theme.reading(theme.ink).line * LEAST + 2.0 * theme.space.xs;
         let room = inside.height() - top - below;
-        let talk = Rect::new(0.0, top, width, top + fit(theme, inside, room, least));
+        let talk = Rect::new(
+            0.0,
+            top,
+            width,
+            top + fit(theme.focus_reach, inside, room, least),
+        );
         top = talk.bottom + close;
         placed.talk = Some((talk, Rect::new(0.0, top, width, top + status)));
         top += status + close;
@@ -482,6 +487,7 @@ impl<F: Feed> Screen<F> {
             wanted,
         };
         let (top, bottom) = self.here.transcript.show_in(ui, theme, view, sheet);
+        self.here.listed.leave(top - over.bottom, view);
         let (within, _) = List::<u8, ()>::divide(view);
         ui.within(view, |ui| {
             let place = Rect::new(view.left + reach, top, within.right - reach, bottom);
@@ -521,10 +527,10 @@ impl<F: Feed> Screen<F> {
 }
 
 /// How high what scrolls by itself within the view is: the `room` there is for it, but `least`, where that itself shows
-/// whole within `inside`, for the view scrolls then as well.
-pub(super) fn fit(theme: &Theme, inside: Rect, room: f32, least: f32) -> f32 {
-    let most = inside.height() - theme.focus_reach;
-    room.max(least.min(most)).floor()
+/// whole within `inside` with the focus's `reach` over it, for the view scrolls then as well. There may be no room at all.
+pub(super) fn fit(reach: f32, inside: Rect, room: f32, least: f32) -> f32 {
+    let most = inside.height() - reach;
+    room.max(least.min(most)).floor().max(0.0)
 }
 
 /// Says what one of the regions says on one line, with the mark of what is under way.
@@ -574,5 +580,19 @@ fn tab(ui: &mut Ui<'_, Id>, theme: &Theme, id: &Id, place: Rect, is_current: boo
     ui.backend.text(at, &words, None);
     if ui.is_marked(id) {
         ring(ui, theme, place);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Rect, fit};
+
+    #[test]
+    fn what_scrolls_by_itself_is_never_lower_than_nothing() {
+        let inside = |high| Rect::new(0.0, 0.0, 390.0, high);
+        assert_eq!(fit(4.0, inside(500.0), 300.0, 120.0), 300.0);
+        assert_eq!(fit(4.0, inside(500.0), -20.0, 120.0), 120.0);
+        assert_eq!(fit(4.0, inside(100.0), -20.0, 120.0), 96.0);
+        assert_eq!(fit(4.0, inside(3.0), -97.0, 120.0), 0.0);
     }
 }

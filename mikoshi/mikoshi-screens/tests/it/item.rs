@@ -466,3 +466,58 @@ fn a_text_that_has_the_keyboard_comes_into_view_in_a_low_window() {
     let at = place(&window, &content);
     assert!(at.top < 300.0 && at.height() > 60.0, "{at:?}");
 }
+
+/// Presses Download, scrolls it out of view, and lets the download fail for a reason of several lines. What a person reads by
+/// then stays where it is, or moves by no more than those lines.
+#[test]
+fn a_download_that_ends_leaves_a_person_where_they_have_scrolled() {
+    for size in SIZES {
+        let long = "a line of it\n\n".repeat(400);
+        let it = text(Kind::Markdown, &long, true, None);
+        let mut window = holding(answer::<0>, size, it);
+        let save = Id::View(InView::Save);
+        window.click(place(&window, &save).center());
+        rest(&mut window);
+        let listens = window.app().app.state().listens().into_iter();
+        let mut listens = listens.filter(|it| matches!(it.source, Source::Save(..)));
+        let saving = listens.next().unwrap();
+        let content = Id::Region(Region::Conversation);
+        window.point(place(&window, &content).center());
+        window.frame();
+        for _ in 0..5 {
+            window.wheel(Wheel {
+                points: -400.0,
+                ..Wheel::default()
+            });
+            rest(&mut window);
+        }
+        let lines = |window: &Shown| -> Vec<Rect> {
+            let marks = window.app().marks().iter();
+            let lines = marks.filter_map(|mark| match mark {
+                Mark::Text(text) if text.text == "a line of it" => Some(text.rect),
+                _ => None,
+            });
+            lines.collect()
+        };
+        let before = lines(&window);
+        assert!(before.len() > 5, "{size:?}");
+        assert!(painted(&window, "Download notes.md").is_none());
+        let why = Error::Service(ServiceError::Network("a reason ".repeat(40)));
+        let state = &mut window.app_mut().app.feed_mut().state;
+        state.hear(&saving, Heard::Failed(why));
+        rest(&mut window);
+        assert!(
+            told(&window, Region::Saved)
+                .unwrap()
+                .contains("wasn't saved")
+        );
+        assert_eq!(lines(&window), before, "{size:?}");
+        assert_eq!(window.app().focus(), Some(&save));
+        // What has the focus comes back into view as the keyboard goes on from it.
+        window.tab(false);
+        window.tab(true);
+        rest(&mut window);
+        assert_eq!(window.app().focus(), Some(&save));
+        assert!(painted(&window, "Download notes.md").is_some());
+    }
+}

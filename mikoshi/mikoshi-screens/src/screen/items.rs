@@ -261,7 +261,12 @@ impl<F: Feed> Screen<F> {
         if let Some(rows) = listing.and_then(|it| Rows::new(self.feed.state(), it, theme)) {
             let least = LEAST * theme.reading(theme.ink).line;
             // As high as its items, so that the foot follows a short list, as in the web client.
-            let room = fit(theme, inside, inside.height() - top - foot_height, least);
+            let room = fit(
+                theme.focus_reach,
+                inside,
+                inside.height() - top - foot_height,
+                least,
+            );
             let high = self.here.items.fit(ui, theme, (width, room), &rows);
             let place = Rect::new(0.0, top, width, top + high);
             top = place.bottom;

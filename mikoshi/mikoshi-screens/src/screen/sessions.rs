@@ -96,7 +96,7 @@ impl<F: Feed> Screen<F> {
             }
             listed.bottom = end + reach;
             let least = (LEAST * (line + 3.0 * space.xs3)).min(listed.bottom);
-            let room = fit(theme, inside, inside.height() - top, least);
+            let room = fit(theme.focus_reach, inside, inside.height() - top, least);
             let place = Rect::new(0.0, top, width, top + room);
             top = place.bottom;
             placed.listed = Some((place, Rc::new(listed)));

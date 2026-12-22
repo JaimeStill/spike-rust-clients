@@ -256,7 +256,7 @@ impl<F: Feed> Screen<F> {
             .retain(|(id, _)| *id != Id::View(InView::Top));
         let top = placed.rule + theme.space.xs;
         let least = 6.0 * theme.reading(theme.ink).line;
-        let room = fit(theme, inside, inside.height() - top, least);
+        let room = fit(theme.focus_reach, inside, inside.height() - top, least);
         let place = Rect::new(0.0, top, width, top + room);
         let (own, under) = self.arrange_own(ui, theme, width, &tools);
         if self.has_text() {

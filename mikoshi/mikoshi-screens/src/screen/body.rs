@@ -12,6 +12,9 @@ pub(super) struct Body {
     /// growing, or what is in a body that changed its height, is brought into view as the focus going to it is. What a
     /// person has just pressed isn't, as in a browser: it would leave the pointer before they let go.
     focus: Option<(Id, (f32, f32))>,
+    /// Whether that showed as the last frame ended. What a person has scrolled away from isn't brought back by a change
+    /// of what is around it.
+    was_shown: bool,
 }
 
 pub(super) const BODY: &str = "dialog";
@@ -31,6 +34,7 @@ impl Body {
             list: List::new(name, false),
             height: 0.0,
             focus: None,
+            was_shown: true,
         }
     }
 
@@ -72,13 +76,15 @@ impl Body {
             self.list.reveal(ui.budget(), 0, &mut lay, |()| Some(part));
         }
         self.list.settle(ui.budget(), view, &look, &mut lay);
-        self.list.top(0)
+        let top = self.list.top(0);
+        self.leave(top, view);
+        top
     }
 }
 
 impl Body {
     /// Whether what scrolls, this high now, has another height than in the last frame, and the place of the focus where it
-    /// comes into view.
+    /// comes into view. [`Self::leave`] says where all of it then came to be.
     pub(super) fn wanted(
         &mut self,
         ui: &Ui<'_, Id>,
@@ -93,8 +99,17 @@ impl Body {
             _ => false,
         };
         self.focus = now;
-        let wanted = focus.filter(|_| ui.has_gone() || has_moved || has_grown);
+        let wanted = focus.filter(|_| ui.has_gone() || self.was_shown && (has_moved || has_grown));
         (has_grown, wanted)
+    }
+
+    /// Takes in where the top of what scrolls is on the screen as a frame ends, for the next.
+    pub(super) fn leave(&mut self, top: f32, view: Rect) {
+        self.was_shown = self.focus.as_ref().is_none_or(|(_, (first, last))| {
+            let shows = (top + last).min(view.bottom) - (top + first).max(view.top);
+            // One higher than the view never shows whole.
+            shows > 0.0 && (shows > last - first - 1.0 || last - first > view.height())
+        });
     }
 }
 
