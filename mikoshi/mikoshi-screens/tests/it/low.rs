@@ -3,14 +3,16 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::{Bare, open};
+use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::items::ItemDetail;
 use mikoshi_fixture::answers::{SHARE, item, occurrence};
 use mikoshi_fixture::chat::{Held, answered, asked, numbered as chat, session, transcript, turn};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::focus::InView;
+use mikoshi_state::command::Change;
+use mikoshi_state::focus::{InDialog, InView};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Covered, Request};
+use mikoshi_state::request::{Answer, Covered, Heard as Listened, Outcome, Request, Source};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_core::page::Page;
@@ -68,6 +70,7 @@ fn service(request: &Request) -> Option<Answer> {
             let read = serde_json::from_str(&transcript(&chat(1), &held)).unwrap();
             Answer::Session(Box::new(Ok(read)))
         }
+        Request::Change(Change::DeleteItem(_), _) => Answer::Change(Ok(Outcome::ItemDeleted)),
         _ => return None,
     })
 }
@@ -158,15 +161,15 @@ fn a_banner_stays_unless_it_would_take_more_than_half_of_the_room() {
     }
 }
 
-/// A message scrolled away from comes back with its caret as a person types on, whether or not the field grows by it, and by
-/// the wheel alone it doesn't.
+/// A message scrolled away from comes back with its caret as a person types on, whether or not the field grows by it, or
+/// moves the caret by a key, and by the wheel alone it doesn't.
 #[test]
 fn what_is_typed_brings_the_field_into_view_and_the_wheel_alone_does_not() {
     let message = Id::View(InView::Message);
     let path = format!("/contexts/{SHARE}/chat");
     let whole = opened(&path, 3000.0, false);
     let line = place(&whole, &message).height();
-    for typed in ["x", &format!("{}x", "words\n".repeat(12))] {
+    for typed in ["", "x", &format!("{}x", "words\n".repeat(12))] {
         for height in [500.0, 440.0] {
             let mut window = opened(&path, height, false);
             for _ in 0..60 {
@@ -197,7 +200,11 @@ fn what_is_typed_brings_the_field_into_view_and_the_wheel_alone_does_not() {
             }
             let away = place(&window, &message);
             assert!(away.height() < line - 1.0, "at {height} it shows: {away:?}");
-            window.text(typed);
+            if typed.is_empty() {
+                window.press(Key::Left, Modifiers::NONE);
+            } else {
+                window.text(typed);
+            }
             window.frame();
             window.rest();
             let field = place(&window, &message);
@@ -279,5 +286,120 @@ fn a_session_opened_from_the_list_arrives_with_its_conversation() {
         let shown = place(&window, &talk);
         // Of the lowest, the path, the tabs and the tools take all but two lines.
         assert!(shown.height() > 50.0, "at {height}: {shown:?}");
+    }
+}
+
+/// An item is opened from far down its context's list, and deleted. The control that asked for it goes with it, so the focus
+/// lands on the context's path: by a key, where it shows whole, though the banner of a service that the client has stopped
+/// hearing from stands over it. The list is a new place, and what grows in one brings its focus into view (`Held::keep`).
+#[test]
+fn the_focus_shows_after_a_delete_that_the_keyboard_confirms() {
+    let top = Id::View(InView::Top);
+    let whole = place(&opened(&format!("/contexts/{SHARE}"), 3000.0, false), &top);
+    let go = |window: &mut Shown, to: &Id| {
+        for _ in 0..80 {
+            if window.app().focus() == Some(to) {
+                return;
+            }
+            window.tab(false);
+            window.frame();
+            window.rest();
+        }
+        panic!("Tab doesn't come to {to:?}");
+    };
+    let enter = |window: &mut Shown| {
+        window.press(Key::Enter, Modifiers::NONE);
+        window.frame();
+        window.rest();
+    };
+    for height in [500.0, 440.0] {
+        let mut window = opened(&format!("/contexts/{SHARE}"), height, false);
+        crate::telling::lose(&mut window, "connection refused");
+        go(
+            &mut window,
+            &Id::View(InView::Item(numbered(12).parse().unwrap())),
+        );
+        assert!(
+            place(&window, &top).height() < 1.0,
+            "{height}: the path is away"
+        );
+        enter(&mut window);
+        go(&mut window, &Id::View(InView::Delete));
+        enter(&mut window);
+        go(&mut window, &Id::Dialog(InDialog::Confirm));
+        enter(&mut window);
+        let state = window.app().app.state();
+        assert!(state.dialog().is_none(), "{height}: it is deleted");
+        assert_eq!(
+            state.location(),
+            Location::read(&format!("/contexts/{SHARE}"))
+        );
+        assert_eq!(window.app().focus(), Some(&top), "{height}");
+        let shown = place(&window, &top);
+        assert!(shown.height() > whole.height() - 1.0, "{height}: {shown:?}");
+        assert!(shown.bottom <= height, "{height}: {shown:?}");
+    }
+}
+
+/// Without the last of its items, as after it was deleted elsewhere.
+fn without_the_last(request: &Request) -> Option<Answer> {
+    let mut answer = service(request)?;
+    if let Answer::Covered(Ok(covered)) = &mut answer {
+        covered.page.items.truncate(11);
+        covered.below.truncate(11);
+    }
+    Some(answer)
+}
+
+/// The settings are open over a list, scrolled to an item, and that item is deleted elsewhere. As the settings close, the
+/// focus lands on the context's path, where the person never was: by a key it comes into view, whole. Where the item is
+/// still there, it has the focus again and nothing moves.
+#[test]
+fn the_focus_shows_after_a_dialog_whose_opener_is_gone_is_closed_by_a_key() {
+    let path = format!("/contexts/{SHARE}");
+    let top = Id::View(InView::Top);
+    let last = Id::View(InView::Item(numbered(12).parse().unwrap()));
+    let whole = place(&opened(&path, 3000.0, false), &top);
+    for height in [500.0, 440.0] {
+        for is_deleted in [false, true] {
+            let mut window = opened(&path, height, false);
+            crate::telling::lose(&mut window, "connection refused");
+            for _ in 0..80 {
+                if window.app().focus() == Some(&last) {
+                    break;
+                }
+                window.tab(false);
+                window.frame();
+                window.rest();
+            }
+            assert_eq!(window.app().focus(), Some(&last));
+            assert!(place(&window, &top).height() < 1.0, "{height}: it is away");
+            let before = place(&window, &last);
+            window.press(Key::Char('s'), Modifiers::NONE);
+            window.frame();
+            window.rest();
+            if is_deleted {
+                let feed = window.app_mut().app.feed_mut();
+                feed.answer = without_the_last;
+                let mut listens = feed.state.listens().into_iter();
+                let events = listens.find(|it| it.source == Source::Events).unwrap();
+                let back = Listened::Events(Told::Connected { missed: true });
+                feed.state.hear(&events, back);
+                window.frame();
+                window.rest();
+            }
+            window.press(Key::Escape, Modifiers::NONE);
+            window.frame();
+            window.rest();
+            assert!(window.app().app.state().dialog().is_none());
+            if is_deleted {
+                assert_eq!(window.app().focus(), Some(&top), "{height}");
+                let shown = place(&window, &top);
+                assert!(shown.height() > whole.height() - 1.0, "{height}: {shown:?}");
+            } else {
+                assert_eq!(window.app().focus(), Some(&last), "{height}");
+                assert_eq!(place(&window, &last), before, "{height}");
+            }
+        }
     }
 }

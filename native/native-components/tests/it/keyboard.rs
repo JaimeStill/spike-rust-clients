@@ -12,6 +12,7 @@ use native_toolkit::controls::{self, Key, Modifiers};
 use native_toolkit::{App, Backend, Control, Field, Page, Point, Rect, Ui};
 
 on_each_backend!(
+    what_moves_the_caret_brings_the_field_into_view,
     a_held_key_presses_a_button_once,
     typing_goes_on_after_escape_and_a_click_takes_the_focus,
     escape_on_a_button_leaves_the_focus_there,
@@ -42,6 +43,8 @@ struct Form {
     has_keys: bool,
     /// Whether it is one line.
     is_line: bool,
+    /// Whether a frame was to bring what has the focus into view.
+    was_revealed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -87,6 +90,7 @@ impl App for Form {
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
+        self.was_revealed |= ui.has_gone();
         let theme = usual(false);
         let at = |_, _| Point::new(20.0, 20.0);
         button(ui, &theme, Kind::Plain, &Id::Send, at);
@@ -128,6 +132,36 @@ fn a_field_with_keys_of_its_own_is_told_by_the_backend_alone<D: Driver<Form>>() 
         let value = page.told(|heard| heard.nodes.get(&draft).and_then(|it| it.value.clone()));
         assert_eq!(value.as_deref(), Some("in one"), "at {width}");
     }
+}
+
+/// As in a browser: what is typed, what is composed, and a key that moves the caret. A key that moves it nowhere, and the
+/// pointer, which is in the field already, don't.
+fn what_moves_the_caret_brings_the_field_into_view<D: Driver<Form>>() {
+    let mut page: D = page();
+    page.click(Point::new(100.0, 90.0));
+    for _ in 0..3 {
+        page.frame();
+    }
+    let mut then = |does: &dyn Fn(&mut D)| {
+        page.app_mut().app.was_revealed = false;
+        does(&mut page);
+        for _ in 0..3 {
+            page.frame();
+        }
+        form(&page).was_revealed
+    };
+    let press = |key| move |page: &mut D| page.press(key, Modifiers::NONE);
+    assert!(then(&|page| page.text("ab")), "a letter");
+    assert!(then(&press(Key::Left)));
+    assert!(then(&press(Key::Home)));
+    assert!(!then(&press(Key::Left)), "it is at the start");
+    assert!(then(&press(Key::End)));
+    assert!(
+        !then(&|page| page.click(Point::new(24.0, 90.0))),
+        "the pointer"
+    );
+    assert!(then(&press(Key::End)));
+    assert!(then(&|page| page.compose("c")), "not typed yet");
 }
 
 fn a_held_key_presses_a_button_once<D: Driver<Form>>() {

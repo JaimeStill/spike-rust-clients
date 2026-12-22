@@ -25,9 +25,9 @@ use crate::adapter::{HeardNode, Update};
 use crate::control::Entry;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
-    App, Backend, Budget, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page,
-    Paint, Path, Picture, Point, ROOT, Rect, Shape, Stop, Style, Ui, WebAddress, Wheel, focus_node,
-    node_id,
+    App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, Input, Job, Laid, Line,
+    Many, Page, Paint, Path, Picture, Point, ROOT, Rect, Shape, Stop, Style, Ui, WebAddress, Wheel,
+    focus_node, node_id,
 };
 use native_controls::aria::{Action, NodeId};
 use native_controls::{Key, Kind, Modifiers, Place, Press, route};
@@ -1503,7 +1503,7 @@ impl Backend for Eyes<'_> {
         }));
         self.backend.text(at, laid, color);
     }
-    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> bool {
+    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> Edited {
         self.backend.edit(node, field, doing)
     }
     fn point(&mut self, shape: Shape) {

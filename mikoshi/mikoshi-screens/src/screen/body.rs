@@ -13,7 +13,9 @@ pub(super) struct Body {
 /// Which place of what scrolls is kept in view: that of what has the focus. What moves, by a choice or by the text growing,
 /// or what is in a body that changed its height, is brought into view as the focus going to it is, where it showed before.
 /// What a person has scrolled away from stays away, until they go to it or type in it. What they have just pressed isn't
-/// brought, as in a browser: it would leave the pointer before they let go.
+/// brought, as in a browser: it would leave the pointer before they let go. A place that is new grows from nothing, so its
+/// focus is brought; so is a focus just given back, where what is around it changed its height in that same frame, which is
+/// meant: what a person had there has moved anyway.
 #[derive(Default)]
 pub(super) struct Held {
     height: f32,

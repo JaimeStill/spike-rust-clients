@@ -36,9 +36,9 @@ pub trait Backend {
     /// every frame, so painting it again has to cost next to nothing.
     fn picture(&mut self, rect: Rect, picture: &Picture);
 
-    /// Shows a field and lets the person edit it. Returns whether the text has changed. The backend tells
-    /// `node` itself, with the text in it.
-    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> bool;
+    /// Shows a field and lets the person edit it, and returns what became of it. The backend tells `node` itself, with
+    /// the text in it.
+    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> Edited;
 
     /// Changes the pointer's shape, for this frame.
     fn point(&mut self, shape: Shape);
@@ -85,6 +85,15 @@ pub struct Field<'a> {
     pub lines: bool,
     /// Whether its text stands in the middle, as a short number's does, where it takes one line that has room.
     pub is_centered: bool,
+}
+
+/// What became of a field in a frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Edited {
+    /// Whether its text has changed.
+    pub is_changed: bool,
+    /// Whether what was typed moved its caret. What the pointer moves is under the pointer already.
+    pub has_caret_moved: bool,
 }
 
 /// What a person does to a field.

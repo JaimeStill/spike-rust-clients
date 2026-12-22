@@ -407,10 +407,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             modifiers: control,
             ..Key::Char(letter).into()
         };
-        let keys = vec![
-            (press('a'), wrap(Command::SelectAll)),
-            (Key::Escape.into(), wrap(Command::ClearSelection)),
-        ];
+        let keys = vec![(press('a'), wrap(Command::SelectAll))];
         let whole = Control {
             stop: Stop::Tab,
             ..Control::inert(self.told.0.clone(), self.told.1)
@@ -429,6 +426,12 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             declare_grips(page, self.names.touch, wrap(Command::Copy));
         }
         page.close();
+        let selected = self.selection.and_then(|it| it.range(&self.conversation));
+        if selected.is_some() {
+            // What Escape closes or stops comes first, as in a browser, where a selection stays then.
+            let clear = wrap(Command::ClearSelection);
+            page.hear_last(self.names.whole.clone(), Key::Escape.into(), clear);
+        }
         // What is selected can be copied from anywhere.
         page.hear(press('c'), wrap(Command::Copy));
         if let Some(first) = self.first_held() {

@@ -253,7 +253,7 @@ fn what_is_wrong_with_the_look_leads_to_the_settings() {
 }
 
 /// The listening loses the service, for want of an answer that says `detail`.
-fn lose(window: &mut Window<Screen<Bare>>, detail: &str) {
+pub fn lose(window: &mut Window<Screen<Bare>>, detail: &str) {
     let state = &mut window.app_mut().app.feed_mut().state;
     let mut listens = state.listens().into_iter();
     let events = listens.find(|it| it.source == Source::Events);

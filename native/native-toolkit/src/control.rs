@@ -59,6 +59,8 @@ pub struct Page<'a, I, C> {
     pub(crate) detours: Vec<(I, I)>,
     /// Keys heard wherever the focus is, but where they are letters.
     keys: Vec<(Press, C)>,
+    /// Keys heard in a region where nothing else hears them.
+    last: Vec<(I, Press, C)>,
     /// Letters that mean a command.
     pub shortcuts: Vec<Shortcut<C>>,
     /// What Escape does.
@@ -100,6 +102,7 @@ impl<I, C> Default for Page<'_, I, C> {
             cover: None,
             detours: Vec::new(),
             keys: Vec::new(),
+            last: Vec::new(),
             shortcuts: Vec::new(),
             leave: None,
             back: None,
@@ -144,6 +147,13 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     pub fn hear(&mut self, press: Press, command: C) {
         if self.cover.is_none() {
             self.keys.push((press, command));
+        }
+    }
+
+    /// Adds a key that is heard in a region where nothing else hears it, not even what Escape does on the page.
+    pub fn hear_last(&mut self, region: I, press: Press, command: C) {
+        if self.cover.is_none() {
+            self.last.push((region, press, command));
         }
     }
 
@@ -602,6 +612,17 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
             }
         }
         (around, lists)
+    }
+
+    /// What a press that nothing else hears means to a region that a control is, or is in.
+    pub(crate) fn heard_last(&self, id: &I, press: &Press) -> Option<C> {
+        let is_it = |known: &Press| {
+            (known.key, known.modifiers) == (press.key, press.modifiers) && !press.repeated
+        };
+        let (_, _, command) = self.last.iter().find(|(region, known, _)| {
+            is_it(known) && (region == id || self.reach(id).0.contains(region))
+        })?;
+        Some(command.clone())
     }
 
     /// What a press means to the regions around a control, from the innermost out.

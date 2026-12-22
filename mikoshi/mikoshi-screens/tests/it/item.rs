@@ -647,3 +647,38 @@ fn a_person_who_comes_back_from_what_opens_over_a_text_finds_their_place() {
         }
     }
 }
+
+/// Notices with nothing in them take no focus, so it stays in the text, which hears Escape for its selection. The list closes
+/// first and the selection stays, as in a browser; with nothing open, Escape lets go of it.
+#[test]
+fn escape_closes_the_notices_over_a_text_before_it_lets_go_of_what_is_selected() {
+    let content = Id::Region(Region::Conversation);
+    for size in SIZES {
+        for selects in [false, true] {
+            let it = text(Kind::Markdown, "some words", true, None);
+            let mut window = holding(answer::<0>, size, it);
+            window.click(place(&window, &content).center());
+            rest(&mut window);
+            if selects {
+                let control = Modifiers {
+                    control: true,
+                    ..Modifiers::NONE
+                };
+                window.press(Key::Char('a'), control);
+                rest(&mut window);
+            }
+            window.press(Key::Char('n'), Modifiers::NONE);
+            rest(&mut window);
+            assert!(window.app().app.state().shows_notices());
+            assert_eq!(window.app().focus(), Some(&content));
+            let selected = |window: &Shown| window.app().app.transcript().selected();
+            for (presses, is_selected) in [(1, selects), (2, false)] {
+                window.press(Key::Escape, Modifiers::NONE);
+                rest(&mut window);
+                let case = format!("{size:?}, selected: {selects}, press {presses}");
+                assert!(!window.app().app.state().shows_notices(), "{case}");
+                assert_eq!(selected(&window).is_some(), is_selected, "{case}");
+            }
+        }
+    }
+}

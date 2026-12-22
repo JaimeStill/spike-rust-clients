@@ -18,8 +18,8 @@ use eframe::egui::{
 use native_toolkit::adapter::{Update, accesskit_id};
 use native_toolkit::controls::aria::NodeId;
 use native_toolkit::{
-    Backend, Color, Doing, Field, Job, Laid, Paint, Path, Picture, Point, Rect, Shape, WebAddress,
-    caret_after, text_place,
+    Backend, Color, Doing, Edited, Field, Job, Laid, Paint, Path, Picture, Point, Rect, Shape,
+    WebAddress, caret_after, text_place,
 };
 use std::rc::Rc;
 use std::sync::Arc;
@@ -206,7 +206,7 @@ impl Backend for Frame<'_> {
         }
     }
 
-    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> bool {
+    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> Edited {
         let typed = doing.typed;
         let id = Id::unique(("field", node.0));
         self.ui.memory_mut(|memory| {
@@ -239,6 +239,15 @@ impl Backend for Frame<'_> {
             state.store(self.ui.ctx(), id);
         }
         let is_typed = typed.is_some();
+        let has_keys = typed.is_some_and(|typed| {
+            let is_key = |it: &native_toolkit::Event| {
+                use native_toolkit::Event::{Key, Own, Text};
+                matches!(it, Key(_) | Own(_) | Text(_))
+            };
+            typed.iter().any(is_key)
+        });
+        let caret = |ui: &Ui| selected(ui.ctx(), id).map(|it| it.primary.index.0);
+        let stood = caret(self.ui);
         let mut before = None;
         if let Some(typed) = typed {
             let mut typed: Vec<_> = typed.iter().filter_map(theirs).collect();
@@ -342,7 +351,10 @@ impl Backend for Frame<'_> {
             }
         });
         note(self.ui.ctx(), id, field.text);
-        shown.inner
+        Edited {
+            is_changed: shown.inner,
+            has_caret_moved: has_keys && caret(self.ui) != stood,
+        }
     }
 
     fn point(&mut self, shape: Shape) {

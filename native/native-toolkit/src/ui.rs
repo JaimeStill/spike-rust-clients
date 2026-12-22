@@ -200,7 +200,9 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
             text: &mut *text,
             ..field
         };
-        if self.backend.edit(node, field, doing) {
+        let edited = self.backend.edit(node, field, doing);
+        self.toolkit.has_caret_moved |= edited.has_caret_moved;
+        if edited.is_changed {
             self.toolkit.edits.push((id.clone(), text.clone()));
         }
     }

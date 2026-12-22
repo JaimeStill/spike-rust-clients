@@ -4,7 +4,8 @@
 //! controls, and a control's command is sent as the focus lands on it.
 
 use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::{App, Backend, Control, Effect, Page, Ui};
+use native_toolkit::controls::{Key, Modifiers};
+use native_toolkit::{App, Backend, Control, Effect, Page, Point, Ui};
 
 on_each_backend!(
     a_request_is_done_at_once_or_not_at_all,
@@ -13,6 +14,7 @@ on_each_backend!(
     a_region_of_a_new_generation_has_new_controls,
     a_view_that_comes_back_gives_the_focus_back_and_is_not_scrolled_to_it,
     a_focus_that_is_given_back_scrolls_nothing,
+    a_focus_whose_control_is_gone_comes_into_view_after_a_key_alone,
     a_control_sends_its_command_as_the_focus_lands_on_it_once,
     a_cycle_of_controls_that_ask_for_the_next_moves_the_focus_a_few_times_and_stops,
 );
@@ -51,6 +53,10 @@ struct Focusing {
     chases: bool,
     /// Whether the last frame was to bring what has the focus into view.
     is_revealed: bool,
+    /// Whether what has the focus is marked.
+    is_marked: bool,
+    /// Whether any frame since it was last looked at was to.
+    was_revealed: bool,
     asked: Vec<Effect<Id>>,
     landed: Vec<Id>,
 }
@@ -124,6 +130,8 @@ impl App for Focusing {
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
         self.is_revealed = ui.has_gone();
+        self.is_marked = ui.focus().cloned().is_some_and(|id| ui.is_marked(&id));
+        self.was_revealed |= self.is_revealed;
     }
 
     fn events(&mut self) -> Vec<Effect<Id>> {
@@ -272,8 +280,8 @@ fn a_cycle_of_controls_that_ask_for_the_next_moves_the_focus_a_few_times_and_sto
     assert_eq!(window.app().focus(), Some(&Id::Row(0)));
 }
 
-/// A layer that closes gives the focus back to what opened it, and a program to what had it before it asked for another; or
-/// to where it says, once a person has moved it since. Nobody moved it, so nothing scrolls. The next key that moves it does.
+/// A layer that closes gives the focus back to the control that had it, and a program to the one it came from, by the
+/// program or by a person. Nobody moved it, so nothing scrolls. The next key that moves it does.
 fn a_focus_that_is_given_back_scrolls_nothing<D: Driver<Focusing>>() {
     let mut window: D = open();
     ask(&mut window, Id::In('b'));
@@ -282,41 +290,76 @@ fn a_focus_that_is_given_back_scrolls_nothing<D: Driver<Focusing>>() {
     assert_eq!(window.app().focus(), Some(&Id::First));
     assert!(window.app().app.is_revealed, "what a layer opens on");
     window.app_mut().app.is_open = false;
+    window.press(Key::Escape, Modifiers::NONE);
     window.frame();
     assert_eq!(window.app().focus(), Some(&Id::In('b')));
     assert!(!window.app().app.is_revealed, "from the layer");
 
-    let give_back = |window: &mut D| {
-        let back = Effect::Return(Id::Row(2));
-        window.app_mut().app.asked.push(back);
-        window.frame();
-        assert!(!window.app().app.is_revealed);
-        window.app().focus().copied()
-    };
+    let back = Effect::Return(Id::Row(2));
     ask(&mut window, Id::Other);
-    assert_eq!(give_back(&mut window), Some(Id::In('b')));
-    assert_eq!(give_back(&mut window), Some(Id::Row(2)), "nothing took it");
-    ask(&mut window, Id::In('a'));
-    ask(&mut window, Id::Other);
-    window.tab(false);
+    window.app_mut().app.asked.push(back.clone());
     window.frame();
-    window.tab(true);
-    window.frame();
-    assert_eq!(window.app().focus(), Some(&Id::Other));
-    assert_eq!(
-        give_back(&mut window),
-        Some(Id::Row(2)),
-        "a person moved it"
-    );
-    ask(&mut window, Id::In('a'));
-    ask(&mut window, Id::Other);
-    // Another view stands there, with a control of the same name.
-    window.app_mut().app.generation += 1;
-    assert_eq!(give_back(&mut window), Some(Id::Row(2)), "it is gone");
+    assert_eq!(window.app().focus(), Some(&Id::In('b')));
+    assert!(!window.app().app.is_revealed, "from the program");
 
     window.tab(true);
     window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::In('a')));
     assert!(window.app().app.is_revealed, "a person moves it");
+    window.app_mut().app.asked.push(back);
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::In('b')));
+    assert!(!window.app().app.is_revealed, "where they came from");
+}
+
+/// Where the control that had it is gone, the focus lands on another, where the person never was: after a key it comes into
+/// view, marked, and after a tap the view stays. So it does from a layer that closes as its opener goes, from a program that
+/// gives it back, and from a control that goes alone.
+fn a_focus_whose_control_is_gone_comes_into_view_after_a_key_alone<D: Driver<Focusing>>() {
+    let to_row = Effect::Return(Id::Row(2));
+    for by_key in [true, false] {
+        for (how, lands) in [
+            ("a layer", Id::Other),
+            ("a layer, another view", Id::Other),
+            ("a program", Id::Row(2)),
+            ("alone", Id::Other),
+        ] {
+            let mut window: D = open();
+            ask(&mut window, Id::In('b'));
+            match how {
+                "a program" => ask(&mut window, Id::Other),
+                "alone" => {}
+                _ => {
+                    window.app_mut().app.is_open = true;
+                    window.frame();
+                }
+            }
+            if by_key {
+                window.press(Key::Escape, Modifiers::NONE);
+            } else {
+                // Beneath all that the page has.
+                window.click(Point::new(290.0, 390.0));
+            }
+            window.frame();
+            // The service answers later, and all of it goes in one frame.
+            let app = &mut window.app_mut().app;
+            app.is_open = false;
+            app.was_revealed = false;
+            if how == "a layer, another view" {
+                app.generation += 1;
+            } else {
+                app.shown = vec!['a'];
+            }
+            if how == "a program" {
+                app.asked.push(to_row.clone());
+            }
+            window.frame();
+            let case = format!("{how}, by key: {by_key}");
+            assert_eq!(window.app().focus(), Some(&lands), "{case}");
+            assert_eq!(window.app().app.was_revealed, by_key, "{case}");
+            assert_eq!(window.app().app.is_marked, by_key, "{case}");
+        }
+    }
 }
 
 /// The view that comes back has a new generation, so that a control in it is another than the one that had the focus as

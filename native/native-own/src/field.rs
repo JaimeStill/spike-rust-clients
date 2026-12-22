@@ -5,7 +5,7 @@ use crate::text::Fonts;
 use accesskit::{Action, Node, NodeId, Role, TextPosition, TextSelection as Selected};
 use native_toolkit::adapter::accesskit_id;
 use native_toolkit::controls::{Key, Press};
-use native_toolkit::{Drag, Event, Field, Line, Point, Rect, Style, node_id, text_place};
+use native_toolkit::{Drag, Edited, Event, Field, Line, Point, Rect, Style, node_id, text_place};
 
 /// AccessKit's box for a rectangle.
 fn bounds(rect: Rect) -> accesskit::Rect {
@@ -59,7 +59,7 @@ impl Kept {
         field: &mut Field<'_>,
         (typed, drags, is_whole): (Option<&[Event]>, &[Drag], bool),
         copy: &mut dyn FnMut(String),
-    ) -> bool {
+    ) -> Edited {
         if self.style != field.style {
             let text = std::mem::take(&mut self.text);
             self.editor = Editor::new(fonts, &text, &field.style);
@@ -78,6 +78,7 @@ impl Kept {
         if is_whole {
             self.editor.select_all(fonts);
         }
+        let stood = self.editor.selection().1;
         for event in typed.unwrap_or_default() {
             match event {
                 Event::Text(text) => {
@@ -95,6 +96,7 @@ impl Kept {
                 _ => {}
             }
         }
+        let has_caret_moved = self.editor.selection().1 != stood;
         if typed.is_none() && self.editor.is_composing() {
             // The keyboard has left. What was typed stays, as it looks.
             self.editor.accept(fonts);
@@ -106,7 +108,10 @@ impl Kept {
         self.text = self.editor.text();
         let is_changed = self.text != *field.text;
         field.text.clone_from(&self.text);
-        is_changed
+        Edited {
+            is_changed,
+            has_caret_moved,
+        }
     }
 
     /// Moves where the text shows to the middle of its field, where it is to stand there and has room.

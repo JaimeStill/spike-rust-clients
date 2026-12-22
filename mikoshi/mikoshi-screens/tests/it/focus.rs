@@ -139,6 +139,10 @@ fn the_pane_that_closes_gives_its_focus_to_the_button_that_closed_it() {
             continue;
         };
         if !in_pane(&from) {
+            if seen > 0 {
+                // Past the pane.
+                break;
+            }
             continue;
         }
         press(&mut window, Key::Char('t'));
@@ -146,7 +150,7 @@ fn the_pane_that_closes_gives_its_focus_to_the_button_that_closed_it() {
         press(&mut window, Key::Char('t'));
         seen += 1;
     }
-    assert!(seen >= 1, "nothing in the pane has the focus");
+    assert!(seen > 1, "only {seen} in the pane had the focus");
 }
 
 #[test]
