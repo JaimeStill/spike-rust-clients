@@ -1,6 +1,6 @@
 //! The page the toolkit asks for before each frame and key: every control in order, by region, with what covers it.
 
-use super::body::{BODY, LISTED, VIEW};
+use super::body::{BODY, LISTED, TEXT, VIEW};
 use super::dialog::{KEYBOARD, THEME};
 use super::names::{asked, field_of, is_below, name, offered, rows};
 use super::{Command, Id, Region, Screen, TITLE};
@@ -248,7 +248,7 @@ impl<F: Feed> Screen<F> {
             if scrolls && !std::mem::replace(&mut has_rows, true) {
                 let listed = Region::Listed;
                 page.open(Id::Region(listed), self.region(listed), Vec::new());
-                page.scrolls(LISTED);
+                page.scrolls(if self.has_text() { TEXT } else { LISTED });
             }
             if scrolls && !matches!(id, Id::View(InView::Delete | InView::Reload)) {
                 if std::mem::take(&mut has_facts) {

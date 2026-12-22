@@ -64,7 +64,7 @@ impl Describing<'_> {
                 node.children = self.links(marked, words);
                 node
             }
-            Kind::Code { lines, .. } => {
+            Kind::Code { lines, .. } | Kind::Lines(lines) => {
                 let lines: Vec<&str> = lines.iter().map(Text::as_str).collect();
                 let mut node = Node::new(Role::Code);
                 node.children = vec![self.text(0, &lines.join("\n"))];

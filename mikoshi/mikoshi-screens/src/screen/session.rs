@@ -13,10 +13,10 @@ use mikoshi_state::focus::InView;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::{
-    Theme, area_height, busy, flow, glyph_button, glyph_button_size, link, mark_button, ring,
+    Sheet, Theme, area_height, busy, flow, glyph_button, glyph_button_size, link, mark_button, ring,
 };
 use native_toolkit::controls::Kind as Does;
-use native_toolkit::{Job, Laid, Picture, Point, Rect, Segment, Ui};
+use native_toolkit::{Job, Laid, List, Picture, Point, Rect, Segment, Ui};
 use std::rc::Rc;
 
 /// How many lines of a message show at the most. The rest scrolls.
@@ -65,8 +65,10 @@ pub(super) struct Placed {
     pub rule: f32,
     /// The line over what stands beneath the list.
     pub line: Option<f32>,
-    /// The conversation, and the line that says how the session stands; an item's text has none.
-    pub talk: Option<(Rect, Option<Rect>)>,
+    /// The conversation, and the line that says how the session stands.
+    pub talk: Option<(Rect, Rect)>,
+    /// What scrolls with an item's text, over it and under it, and the place of all three.
+    pub around: Option<(Rect, Rc<[Self; 2]>)>,
     /// A picture.
     pub picture: Option<(Rect, Picture)>,
     /// The edges of boxes around what is said.
@@ -116,6 +118,11 @@ impl Placed {
         let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
         self.place(id)
             .or_else(|| self.listed.as_ref().and_then(within))
+            .or_else(|| {
+                let (place, parts) = self.around.as_ref()?;
+                let is_in = *id == TALK || parts.iter().any(|it| it.place(id).is_some());
+                is_in.then_some(*place)
+            })
             .or_else(|| self.items.filter(|_| is_row(id)))
     }
 }
@@ -154,6 +161,9 @@ impl<F: Feed> Screen<F> {
         ui.within(shown, |ui| {
             self.show_session(ui, &theme, &placed, (inside, top));
             self.show_listed(ui, &theme, &placed, (inside.left, top));
+            if let Some((place, parts)) = &placed.around {
+                self.show_text(ui, &theme, place.moved(inside.left, top), parts);
+            }
             if let Some(place) = placed.items {
                 self.show_items(ui, &theme, place.moved(inside.left, top));
             }
@@ -262,7 +272,7 @@ impl<F: Feed> Screen<F> {
         let room = inside.height() - top - below;
         let talk = Rect::new(0.0, top, width, top + room.max(least).floor());
         top = talk.bottom + close;
-        placed.talk = Some((talk, Some(Rect::new(0.0, top, width, top + status))));
+        placed.talk = Some((talk, Rect::new(0.0, top, width, top + status)));
         top += status + close;
         if let Some(words) = failure {
             let height = words.height;
@@ -417,9 +427,7 @@ impl<F: Feed> Screen<F> {
             let corner = talk.corner().moved(theme.space.s, theme.space.xs);
             ui.within(talk, |ui| ui.backend.text(corner, &words, None));
         }
-        if let Some(status) = status {
-            self.show_standing(ui, theme, at(status));
-        }
+        self.show_standing(ui, theme, at(status));
     }
 
     /// Shows how the session stands on its one line, with the mark of what is under way.
@@ -433,6 +441,48 @@ impl<F: Feed> Screen<F> {
             _ => false,
         };
         say(ui, theme, line, (Region::Standing, is_busy));
+    }
+
+    /// Shows the text of an item in its box, with the rest of the item over it and under it.
+    fn show_text(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        view: Rect,
+        [over, under]: &[Placed; 2],
+    ) {
+        ui.place(&Id::Region(Region::Listed), view);
+        let reach = theme.focus_reach;
+        let (top, bottom) = self.here.transcript.span();
+        let focus = ui.focus().and_then(|id| {
+            if *id == TALK {
+                // Its first lines are enough.
+                return Some((over.bottom, over.bottom + FIRST));
+            }
+            let under = || Some(under.place(id)?.moved(0.0, over.bottom + bottom - top));
+            over.place(id)
+                .or_else(under)
+                .map(|it| (it.top - reach, it.bottom + reach))
+        });
+        let (_, wanted) = self
+            .here
+            .listed
+            .wanted(ui, over.bottom + under.bottom, focus);
+        let sheet = Sheet {
+            over: over.bottom,
+            under: under.bottom,
+            inset: reach,
+            wanted,
+        };
+        let (top, bottom) = self.here.transcript.show_in(ui, theme, view, sheet);
+        let (within, _) = List::<u8, ()>::divide(view);
+        ui.within(view, |ui| {
+            let place = Rect::new(view.left + reach, top, within.right - reach, bottom);
+            let (round, thin) = (theme.radius.s, theme.width.thin);
+            ui.backend.edge(place, round, thin, theme.rule);
+            self.show_session(ui, theme, over, (view, top - over.bottom));
+            self.show_session(ui, theme, under, (view, bottom));
+        });
     }
 
     /// Shows the sessions, or what else scrolls by itself, where they have scrolled to.

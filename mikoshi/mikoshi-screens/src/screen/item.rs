@@ -1,6 +1,6 @@
 //! An item as it shows: its name, what there is to say of it, and what is in it, in the web client's order. All of it
-//! scrolls beneath the context's path and tabs; a text scrolls by itself, since only what is in view of a long one is
-//! laid out.
+//! scrolls beneath the context's path and tabs. A text scrolls it all, since only what is in view of a long one is laid
+//! out.
 
 use super::session::Placed;
 use super::{Command, Id, Region, Screen};
@@ -15,8 +15,6 @@ use native_toolkit::controls::aria::Role;
 use native_toolkit::{Job, Level, List, Page, Picture, Point, Rect, Ui};
 use std::rc::Rc;
 
-/// How much of the room beneath the tabs a text has at the least. Where less is left, all of it scrolls.
-const LEAST: f32 = 0.6;
 /// The place of how the ingest stands among what is said of an item, which is told when it changes.
 const INGEST: usize = 4;
 
@@ -123,7 +121,7 @@ impl<F: Feed> Screen<F> {
         self.item()?.content()?.shown().shown()
     }
 
-    fn has_text(&self) -> bool {
+    pub(super) fn has_text(&self) -> bool {
         matches!(self.preview(), Some(Preview::Text(_)))
     }
 
@@ -240,20 +238,25 @@ impl<F: Feed> Screen<F> {
         let least = 6.0 * theme.reading(theme.ink).line;
         let room = (inside.height() - top).max(least).floor();
         let place = Rect::new(0.0, top, width, top + room);
-        let own = self.arrange_own(ui, theme, (width, room), &tools);
-        placed.listed = Some((place, Rc::new(own)));
+        let (own, under) = self.arrange_own(ui, theme, width, &tools);
+        if self.has_text() {
+            placed.around = Some((place, Rc::new([own, under])));
+        } else {
+            placed.listed = Some((place, Rc::new(own)));
+        }
         placed.bottom = place.bottom;
         placed
     }
 
-    /// Finds the place of what scrolls: all of the item's own.
+    /// Finds the place of what scrolls, all of the item's own, but for a text, which stands between the two parts it
+    /// returns then: the second is empty otherwise.
     fn arrange_own(
         &self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
-        (width, room): (f32, f32),
+        width: f32,
         tools: &[Id],
-    ) -> Placed {
+    ) -> (Placed, Placed) {
         let (space, reach) = (theme.space, theme.focus_reach);
         let has = |id: InView| Some(Id::View(id)).filter(|id| tools.contains(id));
         let (within, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
@@ -320,27 +323,27 @@ impl<F: Feed> Screen<F> {
             own.boxes.push(place);
             top = place.bottom + space.s;
         }
-        if self.has_text() {
-            let height = (room - top - reach).max(room * LEAST).floor();
-            let place = Rect::new(left, top, right, top + height);
-            own.talk = Some((place, None));
-            top = place.bottom + space.s;
+        let mut under = Placed::default();
+        let has_text = self.has_text();
+        if has_text {
+            own.bottom = top;
+            top = space.s;
         }
+        let last = if has_text { &mut under } else { &mut own };
         for id in tools {
             if matches!(id, Id::View(InView::Origin(_))) {
                 let (wide, high) = link_size(ui, theme, id, across);
                 let place = Rect::sized(Point::new(left, top), wide, high);
-                own.links.push((id.clone(), place));
+                last.links.push((id.clone(), place));
                 top = place.bottom + space.xs3;
             }
         }
-        own.bottom = if self.has_text() && own.links.len() < 2 {
-            // It ends where the region does.
-            top - space.s + reach
+        last.bottom = if last.links.is_empty() && has_text {
+            reach
         } else {
             top + reach
         };
-        own
+        (own, under)
     }
 
     /// Finds the place of what there is to say of the item, each under its name, side by side in as many rows as they

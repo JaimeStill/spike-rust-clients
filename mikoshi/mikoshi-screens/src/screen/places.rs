@@ -3,7 +3,7 @@
 //! places those are ([`State::steps`](mikoshi_state::state::State::steps)), as a browser's says which pages it keeps
 //! whole for Back; this follows it, and never goes anywhere itself.
 
-use super::body::{Body, ITEMS, LISTED, VIEW};
+use super::body::{Body, ITEMS, LISTED, TEXT, VIEW};
 use super::{Id, Region, Screen};
 use crate::Feed;
 use crate::follow::Shown;
@@ -49,7 +49,7 @@ impl Place {
         Self {
             step,
             transcript: match content {
-                Some(told) => Transcript::document("content", names, told),
+                Some(told) => Transcript::document(TEXT, names, told),
                 None => Transcript::new("conversation", names),
             },
             shown: None,

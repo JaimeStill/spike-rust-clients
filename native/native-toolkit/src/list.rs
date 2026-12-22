@@ -59,6 +59,8 @@ pub struct Row<K, T> {
 /// What the view holds on to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Anchor {
+    /// The start, whatever comes to stand there.
+    Start,
     /// The end, however much arrives.
     End,
     /// A row, and how far its top is above the view's.
@@ -92,6 +94,8 @@ pub struct List<K, T> {
     version: Option<u64>,
     /// The row to bring into view once it is there.
     due: Option<K>,
+    /// How high what scrolls with the rows is, over them and under them.
+    lead: (f32, f32),
     pub(crate) teller: Teller,
 }
 
@@ -102,11 +106,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         Self {
             name,
             rows: Vec::new(),
-            anchor: if follows {
-                Anchor::End
-            } else {
-                Anchor::Row(0, 0.0)
-            },
+            anchor: if follows { Anchor::End } else { Anchor::Start },
             follows,
             look: None,
             measure: 0,
@@ -122,6 +122,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             glide: 0.0,
             version: None,
             due: None,
+            lead: (0.0, 0.0),
             teller: Teller::default(),
         }
     }
@@ -327,13 +328,13 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             return;
         }
         let scale = self.look.map_or(1.0, |(look, _)| look.scale);
-        let mut y = 0.0;
+        let mut y = f64::from(self.lead.0);
         for row in &mut self.rows {
             y += f64::from((row.around.0 * scale).round());
             row.top = y;
             y += f64::from(row.height + (row.around.1 * scale).round());
         }
-        self.height = y;
+        self.height = y + f64::from(self.lead.1);
     }
 
     /// How far there is to scroll. What fits but for how a place is rounded has nowhere to go.
@@ -344,6 +345,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
 
     fn anchored(&self) -> f64 {
         let offset = match self.anchor {
+            Anchor::Start => 0.0,
             Anchor::End => self.length(),
             Anchor::Row(row, shift) => {
                 let row = self.rows.get(row);
@@ -438,6 +440,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     pub fn scroll_to(&mut self, offset: f64) {
         if self.follows && offset >= self.length() - 1.0 {
             self.anchor = Anchor::End;
+        } else if !self.follows && offset <= 0.0 {
+            self.anchor = Anchor::Start;
         } else {
             self.hold_at(offset.clamp(0.0, self.length()));
         }
@@ -477,6 +481,30 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         let row = self.rows.partition_point(above);
         if let Some(own) = self.rows.get(row) {
             self.anchor = Anchor::Row(row, (offset - own.top) as f32);
+        }
+    }
+
+    /// Gives what isn't a row, and scrolls with them all, room over and under them. What shows it paints it, by
+    /// [`Self::span`].
+    pub fn set_lead(&mut self, lead: (f32, f32)) {
+        self.moved |= std::mem::replace(&mut self.lead, lead) != lead;
+    }
+
+    /// Where the rows start and end on the screen, with the space around them.
+    pub fn span(&self) -> (f32, f32) {
+        let end = self.height - f64::from(self.lead.1);
+        (self.on_screen(f64::from(self.lead.0)), self.on_screen(end))
+    }
+
+    /// Brings a part of everything into view, by how far its top and bottom are from the top, with some space around it:
+    /// one over the rows or under them.
+    pub fn reveal_part(&mut self, (top, bottom): (f64, f64)) {
+        let space = f64::from(self.space());
+        let last = bottom + space - f64::from(self.view.height());
+        if top - space < self.anchored() {
+            self.scroll_to(top - space);
+        } else if last > self.anchored() {
+            self.scroll_to(last);
         }
     }
 

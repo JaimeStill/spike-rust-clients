@@ -40,5 +40,7 @@ pub use table::{Cell, Table, TableLaid};
 pub use theme::{
     Durations, Families, Leading, Radii, Scale, Sizes, Spaces, Surfaces, Theme, Widths,
 };
-pub use transcript::{Command, Destination, Inside, Lead, LinkKey, Names, Scroll, Transcript};
+pub use transcript::{
+    Command, Destination, Inside, Lead, LinkKey, Names, Scroll, Sheet, Transcript,
+};
 pub use tree::{Rows, Tone, Tree, Words};

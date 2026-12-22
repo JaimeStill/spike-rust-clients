@@ -5,7 +5,7 @@
 use crate::support::{Bare, open};
 use mikoshi_domain::content::{Preview, Text};
 use mikoshi_domain::error::Error;
-use mikoshi_domain::items::ItemDetail;
+use mikoshi_domain::items::{ItemDetail, Making, Origin, Provenance};
 use mikoshi_fixture::answers::{SHARE, item};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
@@ -18,7 +18,8 @@ use native_core::error::Error as ServiceError;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::aria::Role;
-use native_toolkit::{App, Rect};
+use native_toolkit::controls::{Key, Modifiers};
+use native_toolkit::{App, Rect, Wheel};
 
 type Shown = Window<Screen<Bare>>;
 
@@ -165,6 +166,87 @@ fn the_text_in_an_item_is_read_as_what_it_is_in_a_region_of_its_own() {
         let window = holding(answer::<4>, size, it);
         assert!(painted(&window, "\"a\": 1").is_some());
     }
+}
+
+/// An analysis, which links to the context that it was made in.
+fn analysis(request: &Request) -> Option<Answer> {
+    let Some(Answer::Item(detail)) = answer::<4>(request) else {
+        return None;
+    };
+    let mut detail = detail.unwrap();
+    detail.origin = Provenance::Known(Box::new(Origin {
+        context: SHARE.parse().unwrap(),
+        session: ITEM.parse().unwrap(),
+        model: "a model".to_owned(),
+        citations: Vec::new(),
+        making: Making::Extraction {
+            instruction: "Find it.".to_owned(),
+            schema: "{}".to_owned(),
+        },
+    }));
+    Some(Answer::Item(Box::new(Ok(detail))))
+}
+
+#[test]
+fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
+    let lines: Vec<_> = (0..300).map(|line| format!("  \"{line}\": 1")).collect();
+    let long = format!("{{\n{}\n}}", lines.join(",\n"));
+    for size in SIZES {
+        let it = text(Kind::Json, &long, true, None);
+        let mut window = holding(analysis, size, it);
+        let first = painted(&window, "\"0\": 1").unwrap();
+        let heads = |window: &Shown| {
+            [painted(window, "\"4\": 1"), painted(window, "Media type")].map(|it| it.unwrap().top)
+        };
+        let before = heads(&window);
+        let boxed = window.app().marks().iter();
+        let around = boxed.filter(|mark| match mark {
+            Mark::Edge(at, ..) => at.top < first.top && at.bottom > size.1 && at.left < first.left,
+            _ => false,
+        });
+        assert_eq!(around.count(), 1, "{size:?}");
+        window.point(first.center());
+        window.frame();
+        window.wheel(Wheel {
+            points: -20.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        for (now, before) in heads(&window).into_iter().zip(before) {
+            assert!(
+                (now - before + 20.0).abs() < 0.1,
+                "{now}, not {before} less 20"
+            );
+        }
+
+        // Its end is reached by the keyboard, and so is what follows it, and what stands over it again.
+        let content = Id::Region(Region::Conversation);
+        go_to(&mut window, &content);
+        window.press(Key::End, Modifiers::NONE);
+        rest(&mut window);
+        let last = painted(&window, "\"299\": 1").unwrap();
+        let link = place(&window, &Id::View(InView::Origin(0)));
+        assert!(link.top > last.bottom && link.bottom <= size.1, "{link:?}");
+        let shows = |window: &Shown, words| {
+            painted(window, words).is_some_and(|it| it.top > 60.0 && it.bottom <= size.1)
+        };
+        assert!(!shows(&window, "Media type"), "{size:?}");
+        go_to(&mut window, &Id::View(InView::Save));
+        assert!(shows(&window, "Media type"), "{size:?}");
+        go_to(&mut window, &Id::View(InView::Origin(0)));
+        assert!(shows(&window, "\"299\": 1"), "{size:?}");
+    }
+}
+
+fn go_to(window: &mut Shown, id: &Id) {
+    for _ in 0..40 {
+        if window.app().focus() == Some(id) {
+            return;
+        }
+        window.tab(false);
+        rest(window);
+    }
+    panic!("Tab doesn't come to {id:?}");
 }
 
 #[test]

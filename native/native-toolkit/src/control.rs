@@ -173,18 +173,19 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         }
     }
 
-    /// Where the region begins that a list shows.
+    /// Where the region begins that a list shows: the last of them, where one that it shows is in another.
     fn region_of(&self, list: &str) -> Option<usize> {
         let mut open = Vec::new();
+        let mut found = None;
         for (index, (_, item)) in self.items.iter().enumerate() {
             match item {
                 Item::Open(..) => open.push(index),
                 Item::Close => _ = open.pop(),
-                Item::Scrolls(own) if *own == list => return open.last().copied(),
+                Item::Scrolls(own) if *own == list => found = open.last().copied(),
                 _ => {}
             }
         }
-        None
+        found
     }
 
     /// Of the lists that have more than they show, each with how low a stop has to end for a person who goes there to

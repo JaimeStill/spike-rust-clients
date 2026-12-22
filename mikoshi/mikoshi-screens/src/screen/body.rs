@@ -17,6 +17,8 @@ pub(super) struct Body {
 pub(super) const BODY: &str = "dialog";
 /// The main view's controls, which scroll as one where they are taller than the window.
 pub(super) const VIEW: &str = "view";
+/// The text of an item, with all that is said of the item over it and under it.
+pub(super) const TEXT: &str = "content";
 /// The items of a context.
 pub(super) const ITEMS: &str = "items";
 /// The sessions of a context, beneath the message that starts one.
@@ -57,9 +59,8 @@ impl Body {
         height: f32,
         focus: Option<(f32, f32)>,
     ) -> f32 {
-        let has_grown = self.height.to_bits() != height.to_bits();
+        let (has_grown, wanted) = self.wanted(ui, height, focus);
         if has_grown {
-            self.height = height;
             let old = self.list.rows().len();
             self.list.replace(0..old, vec![(0, height, (0.0, 0.0))], 0);
         }
@@ -67,17 +68,33 @@ impl Body {
         let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;
         self.list.settle(ui.budget(), view, &look, &mut lay);
         self.list.scroll(ui, view);
+        if let Some(part) = wanted {
+            self.list.reveal(ui.budget(), 0, &mut lay, |()| Some(part));
+        }
+        self.list.settle(ui.budget(), view, &look, &mut lay);
+        self.list.top(0)
+    }
+}
+
+impl Body {
+    /// Whether what scrolls, this high now, has another height than in the last frame, and the place of the focus where it
+    /// comes into view.
+    pub(super) fn wanted(
+        &mut self,
+        ui: &Ui<'_, Id>,
+        height: f32,
+        focus: Option<(f32, f32)>,
+    ) -> (bool, Option<(f32, f32)>) {
+        let has_grown = self.height.to_bits() != height.to_bits();
+        self.height = height;
         let now = ui.focus().cloned().zip(focus);
         let has_moved = match (&self.focus, &now) {
             (Some((old, before)), Some((own, now))) => old == own && bits(*before) != bits(*now),
             _ => false,
         };
         self.focus = now;
-        if let Some(part) = focus.filter(|_| ui.has_gone() || has_moved || has_grown) {
-            self.list.reveal(ui.budget(), 0, &mut lay, |()| Some(part));
-        }
-        self.list.settle(ui.budget(), view, &look, &mut lay);
-        self.list.top(0)
+        let wanted = focus.filter(|_| ui.has_gone() || has_moved || has_grown);
+        (has_grown, wanted)
     }
 }
 

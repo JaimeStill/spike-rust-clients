@@ -190,7 +190,7 @@ fn show_text<I: Clone + PartialEq + Hash>(view: &ItemView, transcript: &mut Tran
     };
     let form = match text.kind {
         Kind::Markdown => Form::Markdown,
-        _ => Form::Code,
+        _ => Form::File,
     };
     if transcript.conversation().messages().is_empty() {
         transcript.add(Speaker::Answer);

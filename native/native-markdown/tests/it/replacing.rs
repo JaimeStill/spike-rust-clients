@@ -243,3 +243,27 @@ fn a_persons_lines_end_where_they_ended_them() {
     let copied = conversation.copy(conversation.ends().unwrap());
     assert_eq!(copied, "one\ntwo\n\n• three");
 }
+
+#[test]
+fn a_file_s_lines_come_in_parts_and_are_copied_as_they_were() {
+    let none = Citations::default();
+    let lines = (0..101).map(|line| match line % 3 {
+        0 => String::new(),
+        _ => format!("{}# {line} ``` | *is* |", " ".repeat(line % 5)),
+    });
+    let file = lines.collect::<Vec<_>>().join("\n");
+    let mut conversation = Conversation::default();
+    conversation.add(Speaker::Answer);
+    let content = Content {
+        speaker: Speaker::Answer,
+        title: None,
+        text: (Form::File, &file),
+        citations: &none,
+    };
+    conversation.set(0, &content);
+    let blocks = conversation.messages()[0].blocks();
+    let most = blocks.iter().map(|block| block.texts().count()).max();
+    assert!(most.is_some_and(|most| most < 50), "{most:?}");
+    // The first line is blank, and all of it is selected from its start.
+    assert_eq!(conversation.copy(conversation.ends().unwrap()), file);
+}
