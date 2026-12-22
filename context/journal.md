@@ -13,7 +13,14 @@ a merge keeps both sides' lines (`.gitattributes`).
     one rule for a body and an item's text now, with a test in a view and one in a dialog.
   - Two of the new tests were weak at first, and a planted fault showed the second: what had the focus before and the
     fallback were one control, so either answer passed.
-  - Typing brings its field into view, as in a browser. Text still being composed by an input method doesn't.
+  - The first mend went too far: a layer that closed after its opener was gone put the focus on a heading out of view, also
+    after a key. Only the very control that had it is given it unscrolled now; for any other, the one rule for a control
+    that is gone decides. The search gives it back to where a person came from by themselves too.
+  - What moves the caret brings its field into view, as in a browser: letters, keys, and text still being composed.
+  - Escape cleared a selection before it closed what was open, and did so where nothing was selected, so an empty Notices
+    stayed. It is heard last now, and only where something is selected.
+- **Two tests failed on Windows alone** (m3-find): they read files while a `Disk` still locked one, which Windows refuses.
+  The helper that reads them asks for each file's lock first now, so that Linux fails there too.
 - **What a check by use of finding and reading found** (m3-find, on the next entry; [parity](parity.md) S4, C1, C5, I6). Four
   rows failed where every test passed.
   - A download into a missing folder saved nothing and said so only behind the bell; one that worked said so only to a tool.
