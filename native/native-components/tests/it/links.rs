@@ -141,6 +141,10 @@ fn what_is_told_of_a_link_is_the_address_as_it_is_opened<D: Driver<Window>>() {
         let hint = hint(&mut reading, "the p|age").unwrap();
         assert_eq!(hint.0, says);
         assert!(shown(&reading).opened.is_empty(), "nobody followed it");
+        let at = painted(&reading).find("the p|age");
+        reading.click(at);
+        reading.frame();
+        assert_eq!(shown(&reading).opened, [url], "what opens is what was told");
     }
 }
 

@@ -131,8 +131,8 @@ impl Describing<'_> {
         let id = (self.link)(source);
         let mut node = Node::new(Role::Link);
         node.label = Some(text.as_str()[range.clone()].to_owned());
-        node.description = lead.about;
-        node.url = Some(lead.url);
+        node.description = lead.about().map(str::to_owned);
+        node.url = Some(lead.url().to_owned());
         node.actions = vec![Action::Click, Action::Focus];
         if let Some(shaped) = self.shaped {
             let rects = shaped.rects(index, &range);

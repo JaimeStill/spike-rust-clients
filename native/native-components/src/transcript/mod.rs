@@ -2,6 +2,7 @@
 //!
 //! The selection, its highlight, and what is copied are in [`native_markdown::Selection`].
 
+mod command;
 mod describe;
 mod lead;
 mod pointer;
@@ -10,10 +11,12 @@ mod shaped;
 mod title;
 
 use crate::{Grip, Theme, declare_grips, ring, show_grips};
+pub use command::{Command, Scroll};
 use describe::Describing;
 use lead::lead;
+pub use lead::{Destination, Lead};
 use native_markdown::{
-    At, Block, Change, Command, Content, Conversation, Reference, Scroll, Selection, Speaker, Title,
+    At, Block, Change, Content, Conversation, Reference, Selection, Speaker, Title,
 };
 use native_toolkit::controls::aria::{Node, NodeId, Role};
 use native_toolkit::controls::{Key, Kind, Modifiers, Press};
@@ -51,14 +54,15 @@ pub enum Inside {
 
 /// Something to use in it, as it stands now.
 enum Held {
-    Link(Reference),
+    /// A link that can be followed, and where it leads.
+    Link(Reference, Box<Lead>),
     Fold(usize),
 }
 
 impl Held {
     fn at(&self) -> At {
         match self {
-            Self::Link(link) => link.at,
+            Self::Link(link, _) => link.at,
             Self::Fold(message) => At {
                 message: *message,
                 block: 0,
@@ -72,7 +76,7 @@ impl Held {
     fn key(&self, conversation: &Conversation) -> Inside {
         let message = conversation.messages()[self.at().message].key;
         match self {
-            Self::Link(link) => Inside::Link(LinkKey {
+            Self::Link(link, _) => Inside::Link(LinkKey {
                 message,
                 source: link.source,
             }),
@@ -220,10 +224,13 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         self.is_touched &= self.selection.is_some();
         let next = self.held.partition_point(|it| it.at().message < at + gone);
         for held in &mut self.held[next..] {
-            let (Held::Link(Reference {
-                at: At { message, .. },
-                ..
-            })
+            let (Held::Link(
+                Reference {
+                    at: At { message, .. },
+                    ..
+                },
+                _,
+            )
             | Held::Fold(message)) = held;
             *message = *message - gone + came;
         }
@@ -322,9 +329,11 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         let folds = self.conversation.messages()[message].is_open().is_some();
         let fold = (folds && from == 0).then_some(Held::Fold(message));
         let links = self.conversation.links(message, from).into_iter();
-        let links =
-            links.filter(|link| lead(&link.words, &link.target, link.about.as_deref()).is_some());
-        let more: Vec<_> = fold.into_iter().chain(links.map(Held::Link)).collect();
+        let links = links.filter_map(|link| {
+            let lead = lead(&link.words, &link.target, link.about.as_deref())?;
+            Some(Held::Link(link, Box::new(lead)))
+        });
+        let more: Vec<_> = fold.into_iter().chain(links).collect();
         self.held.splice(start..end, more);
         self.version += 1;
     }
@@ -537,7 +546,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             let held = &self.held[held];
             let at = held.at();
             let part = match held {
-                Held::Link(link) => Some((at.text, at.offset..link.end)),
+                Held::Link(link, _) => Some((at.text, at.offset..link.end)),
                 Held::Fold(_) => None,
             };
             (self.starts[at.message] + at.block, part)
@@ -624,7 +633,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         let origin = self.origin(view, row);
         let shaped = &self.list.rows()[row].laid;
         let rects = match held {
-            Held::Link(link) => shaped.rects(at.text, &(at.offset..link.end)),
+            Held::Link(link, _) => shaped.rects(at.text, &(at.offset..link.end)),
             Held::Fold(_) => vec![Rect::new(0.0, 0.0, shaped.reach, shaped.height)],
         };
         let rects = rects.into_iter();
@@ -676,13 +685,12 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             let held = &self.held[held];
             let id = self.name_of(held);
             let rects = self.rects_of(view, held);
-            if let (Held::Link(link), Some(around)) =
+            if let (Held::Link(_, lead), Some(around)) =
                 (held, rects.iter().copied().reduce(Rect::join))
                 && !is_dragging
                 && (ui.pointer_on(&id).is_some() || ui.is_marked(&id))
-                && let Some(lead) = lead(&link.words, &link.target, link.about.as_deref())
             {
-                tell_where(ui, theme, view, &id, around, &lead.shown);
+                tell_where(ui, theme, view, &id, around, &lead.shown());
             }
             for rect in rects {
                 ui.place(&id, rect);
@@ -839,8 +847,8 @@ impl<I: Clone + PartialEq + Hash, C> Many<I, C> for Inner<'_, I, C> {
 
     fn control(&self, index: usize) -> Control<C> {
         match &self.transcript.held[index] {
-            Held::Link(link) => {
-                let open = (self.wrap)(Command::Open(link.target.clone()));
+            Held::Link(link, lead) => {
+                let open = (self.wrap)(Command::Open(Lead::clone(lead)));
                 Control::new(link.words.as_str(), Kind::Link(open))
             }
             Held::Fold(message) => {

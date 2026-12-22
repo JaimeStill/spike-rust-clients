@@ -4,8 +4,8 @@
 
 use crate::reading;
 use crate::reading::{Transcript, Window, fingers, open, painted, shown, usual};
-use native_components::{Kind, LinkKey, button};
-use native_markdown::{Command, Speaker};
+use native_components::{Command, Kind, LinkKey, button};
+use native_markdown::Speaker;
 use native_toolkit::contract::{Driver, Watched};
 use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
 
