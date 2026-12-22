@@ -2,7 +2,7 @@
 
 use egui::Modifiers as Held;
 use egui::{Color32, Mesh, Shape, Theme, ViewportId};
-use native_egui::testing::{Contract, Window, open};
+use native_egui::testing::{Contract, Shown as _, Window, open};
 use native_toolkit::contract::{Driver, Watched};
 use native_toolkit::controls::{Key, Modifiers, Shortcut};
 use native_toolkit::{
@@ -151,6 +151,71 @@ fn a_key_held_with_meta_is_no_command_and_meta_let_go_of_elsewhere_isn_t_held_he
     press(&mut window);
     window.frame();
     assert_eq!(window.app().app.0, 2, "after another window had the focus");
+}
+
+/// How often each way back and forward was asked for.
+#[derive(Default)]
+struct Ways(Vec<bool>);
+
+impl App for Ways {
+    type Id = u8;
+    type Command = bool;
+
+    fn page(&self) -> Page<'_, u8, bool> {
+        let mut page = Page::default();
+        (page.back, page.forward) = (Some(true), Some(false));
+        page
+    }
+
+    fn run(&mut self, back: bool, _backend: &mut dyn Backend) {
+        self.0.push(back);
+    }
+
+    fn show(&mut self, _ui: &mut Ui<'_, u8>) {}
+}
+
+/// Which keys go back and forward is the system's: Alt with an arrow is a word's on a Mac. A key held down is one step.
+#[test]
+fn each_system_s_own_keys_go_back_and_forward() {
+    use egui::{Key, os::OperatingSystem::Mac, os::OperatingSystem::Nix};
+    let known = [
+        (Nix, Key::ArrowLeft, Held::ALT, vec![true]),
+        (Nix, Key::ArrowRight, Held::ALT, vec![false]),
+        (Nix, Key::ArrowLeft, Held::ALT | Held::SHIFT, vec![]),
+        (Nix, Key::ArrowLeft, Held::CTRL, vec![]),
+        (Nix, Key::OpenBracket, Held::CTRL | Held::COMMAND, vec![]),
+        (Nix, Key::BrowserBack, Held::NONE, vec![true]),
+        (Nix, Key::BrowserForward, Held::NONE, vec![false]),
+        (Mac, Key::ArrowLeft, Held::ALT, vec![]),
+        (
+            Mac,
+            Key::OpenBracket,
+            Held::MAC_CMD | Held::COMMAND,
+            vec![true],
+        ),
+        (
+            Mac,
+            Key::CloseBracket,
+            Held::MAC_CMD | Held::COMMAND,
+            vec![false],
+        ),
+    ];
+    for (system, key, modifiers, went) in known {
+        let mut window = open((200.0, 100.0), Ways::default());
+        window.ctx.set_os(system);
+        for pressed in [true, true, false] {
+            window.input_mut().events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            });
+        }
+        window.step();
+        let ways = &window.app().0;
+        assert_eq!(*ways, went, "{key:?} with {modifiers:?} on {system:?}");
+    }
 }
 
 /// Paths, each painted in its way, and what of the window shows them.

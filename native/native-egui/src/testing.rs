@@ -262,6 +262,41 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         }
     }
 
+    fn travel(&mut self, back: bool, by_key: bool) {
+        let (key, button, modifiers) = match (MAC, back) {
+            (true, true) => (
+                egui::Key::OpenBracket,
+                PointerButton::Extra1,
+                Modifiers::COMMAND,
+            ),
+            (true, false) => (
+                egui::Key::CloseBracket,
+                PointerButton::Extra2,
+                Modifiers::COMMAND,
+            ),
+            (false, true) => (egui::Key::ArrowLeft, PointerButton::Extra1, Modifiers::ALT),
+            (false, false) => (egui::Key::ArrowRight, PointerButton::Extra2, Modifiers::ALT),
+        };
+        for pressed in [true, false] {
+            self.event(if by_key {
+                Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                }
+            } else {
+                Event::PointerButton {
+                    pos: Pos2::new(1.0, 1.0),
+                    button,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }
+            });
+        }
+    }
+
     fn text(&mut self, text: &str) {
         self.event(Event::Text(text.to_owned()));
     }

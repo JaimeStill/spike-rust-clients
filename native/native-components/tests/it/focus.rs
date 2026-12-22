@@ -11,6 +11,7 @@ on_each_backend!(
     a_layer_opens_on_its_first_control_and_gives_the_focus_back_as_it_closes,
     a_control_that_is_gone_gives_the_focus_to_its_first_fallback_that_is_there,
     a_region_of_a_new_generation_has_new_controls,
+    a_view_that_comes_back_gives_the_focus_back_and_is_not_scrolled_to_it,
     a_control_sends_its_command_as_the_focus_lands_on_it_once,
     a_cycle_of_controls_that_ask_for_the_next_moves_the_focus_a_few_times_and_stops,
 );
@@ -47,6 +48,8 @@ struct Focusing {
     has_missing: bool,
     /// Whether each row asks for the next as the focus lands on it, the last for the first.
     chases: bool,
+    /// Whether the last frame was to bring what has the focus into view.
+    is_revealed: bool,
     asked: Vec<Effect<Id>>,
     landed: Vec<Id>,
 }
@@ -118,7 +121,9 @@ impl App for Focusing {
         }
     }
 
-    fn show(&mut self, _ui: &mut Ui<'_, Id>) {}
+    fn show(&mut self, ui: &mut Ui<'_, Id>) {
+        self.is_revealed = ui.has_gone();
+    }
 
     fn events(&mut self) -> Vec<Effect<Id>> {
         std::mem::take(&mut self.asked)
@@ -264,4 +269,23 @@ fn a_cycle_of_controls_that_ask_for_the_next_moves_the_focus_a_few_times_and_sto
         "nothing moves without input"
     );
     assert_eq!(window.app().focus(), Some(&Id::Row(0)));
+}
+
+/// The view that comes back has a new generation, so that a control in it is another than the one that had the focus as
+/// it was left, though both have the same name: Back between two views of one kind.
+fn a_view_that_comes_back_gives_the_focus_back_and_is_not_scrolled_to_it<D: Driver<Focusing>>() {
+    let mut window: D = open();
+    for from in [Id::Other, Id::In('b')] {
+        ask(&mut window, Id::In('a'));
+        ask(&mut window, from);
+        assert!(window.app().app.is_revealed, "{from:?} is asked for");
+        window.app_mut().app.generation += 1;
+        let back = Effect::Restore(Id::In('b'));
+        window.app_mut().app.asked.push(back);
+        window.frame();
+        assert_eq!(window.app().focus(), Some(&Id::In('b')), "from {from:?}");
+        assert!(!window.app().app.is_revealed, "from {from:?}");
+    }
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::In('b')), "it stays there");
 }

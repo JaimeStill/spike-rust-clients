@@ -5,6 +5,7 @@ mod focus;
 mod literals;
 mod live;
 mod page;
+mod places;
 mod session;
 mod sessions;
 mod settings;

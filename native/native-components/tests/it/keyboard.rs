@@ -19,6 +19,7 @@ on_each_backend!(
     enter_sends_a_draft_and_shift_with_it_starts_a_line,
     the_click_that_goes_to_a_field_puts_the_caret_there,
     a_field_with_keys_of_its_own_is_told_by_the_backend_alone,
+    the_systems_ways_back_and_forward_work_in_a_field_once_it_has_what_was_typed,
 );
 
 /// What a person can do in the form.
@@ -26,12 +27,16 @@ on_each_backend!(
 enum Act {
     Write(String),
     Send,
+    Back,
+    Forward,
 }
 
 #[derive(Default)]
 struct Form {
     draft: String,
     sent: usize,
+    /// What the draft was at each step back, and forward.
+    travelled: Vec<(bool, String)>,
     /// Whether the draft is a region with a key of its own, as a search field that Escape leaves is.
     has_keys: bool,
 }
@@ -63,6 +68,7 @@ impl App for Form {
         }
         page.add(Id::Send, Control::button("Send", Act::Send));
         page.write = Some(|_, text| Some(Act::Write(text)));
+        (page.back, page.forward) = (Some(Act::Back), Some(Act::Forward));
         page
     }
 
@@ -70,6 +76,10 @@ impl App for Form {
         match act {
             Act::Write(text) => self.draft = text,
             Act::Send => self.sent += 1,
+            Act::Back | Act::Forward => {
+                let step = (act == Act::Back, self.draft.clone());
+                self.travelled.push(step);
+            }
         }
     }
 
@@ -244,6 +254,25 @@ fn tab_goes_past_a_control_that_was_added_twice() {
         for next in way.chars().skip(1) {
             at = page.next(&at, back).unwrap();
             assert_eq!(at, next, "back: {back}");
+        }
+    }
+}
+
+fn the_systems_ways_back_and_forward_work_in_a_field_once_it_has_what_was_typed<D: Driver<Form>>() {
+    for by_key in [true, false] {
+        for back in [true, false] {
+            let mut page: D = page();
+            page.text("half a thought");
+            page.travel(back, by_key);
+            page.frame();
+            page.rest();
+            let step = (back, "half a thought".to_owned());
+            assert_eq!(form(&page).travelled, [step], "by a key: {by_key}");
+            // The key was no word's for the field, whose caret stays.
+            page.text("s");
+            page.frame();
+            page.rest();
+            assert_eq!(form(&page).draft, "half a thoughts", "by a key: {by_key}");
         }
     }
 }

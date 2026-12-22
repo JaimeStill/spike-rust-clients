@@ -118,7 +118,11 @@ impl Bridge {
     }
 
     /// Takes over what the toolkit decides. Returns whether egui sees the event too.
-    fn take(&mut self, event: &mut egui::Event, has_meta: bool, is_composed: bool) -> bool {
+    fn take(
+        &mut self,
+        event: &mut egui::Event,
+        (has_meta, is_composed, is_mac): (bool, bool, bool),
+    ) -> bool {
         match event {
             egui::Event::Key {
                 key,
@@ -138,6 +142,13 @@ impl Bridge {
                     let back = modifiers.shift;
                     if !modifiers.command && !modifiers.ctrl && !modifiers.alt && !has_meta {
                         self.events.push(Event::Tab { back });
+                    }
+                    return false;
+                }
+                if let Some(back) = travels(*key, *modifiers, is_mac).filter(|_| !has_meta) {
+                    // One press is one step, however long it's held.
+                    if !self.last.2 {
+                        self.events.push(Event::Travel { back, by_key: true });
                     }
                     return false;
                 }
@@ -206,6 +217,19 @@ impl Bridge {
                 } else {
                     Event::Up(at)
                 })
+            }
+            // The buttons on a mouse's side.
+            egui::Event::PointerButton {
+                button: button @ (PointerButton::Extra1 | PointerButton::Extra2),
+                pressed,
+                ..
+            } => {
+                if *pressed {
+                    let back = *button == PointerButton::Extra1;
+                    let by_key = false;
+                    self.events.push(Event::Travel { back, by_key });
+                }
+                false
             }
             egui::Event::PointerGone => self.pass(Event::Left),
             egui::Event::Touch { phase, .. } => {
@@ -300,6 +324,25 @@ fn meant(key: Pressed, modifiers: Modifiers) -> Option<Key> {
     })
 }
 
+/// Whether a key goes back or forward among the places a person has been, as the system's browsers have it, and whether
+/// it goes back: Alt with an arrow, but on a Mac, where that is a field's and Command with a bracket goes.
+fn travels(key: Pressed, held: Modifiers, is_mac: bool) -> Option<bool> {
+    let is_held = if is_mac {
+        held.command && !held.ctrl && !held.alt && !held.shift
+    } else {
+        held.alt && !held.ctrl && !held.shift
+    };
+    match key {
+        Pressed::BrowserBack => Some(true),
+        Pressed::BrowserForward => Some(false),
+        Pressed::ArrowLeft if is_held && !is_mac => Some(true),
+        Pressed::ArrowRight if is_held && !is_mac => Some(false),
+        Pressed::OpenBracket if is_held && is_mac => Some(true),
+        Pressed::CloseBracket if is_held && is_mac => Some(false),
+        _ => None,
+    }
+}
+
 impl Plugin for Bridge {
     fn debug_name(&self) -> &'static str {
         "the toolkit's bridge"
@@ -309,6 +352,7 @@ impl Plugin for Bridge {
         let mut events = std::mem::take(&mut self.later);
         events.extend(self.with_meta(std::mem::take(&mut input.events)));
         let mut events = events.into_iter();
+        let is_mac = ctx.os().is_mac();
         let mut is_typed = false;
         let mut is_composed = self.is_composing;
         let mut at = ctx.input(|input| input.pointer.latest_pos());
@@ -332,7 +376,7 @@ impl Plugin for Bridge {
                 _ => {}
             }
             let is_lost = matches!(event, egui::Event::WindowFocused(false));
-            if self.take(&mut event, has_meta, is_composed) {
+            if self.take(&mut event, (has_meta, is_composed, is_mac)) {
                 input.events.push(event);
             }
             if is_lost && let Some(pos) = at {

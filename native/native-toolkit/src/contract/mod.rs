@@ -54,6 +54,9 @@ pub trait Driver<A: App>: Sized {
     fn key(&mut self, key: Key, modifiers: Modifiers, is_down: bool);
     /// Tab is pressed, or with Shift.
     fn tab(&mut self, back: bool);
+    /// The person goes back or forward among the places they have been, by the keys that the system has for it or by
+    /// a mouse's button.
+    fn travel(&mut self, back: bool, by_key: bool);
     /// Letters are typed.
     fn text(&mut self, text: &str);
     /// An input method composes a text, and Enter accepts it. The system passes that Enter on after the text.

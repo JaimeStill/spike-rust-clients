@@ -53,6 +53,11 @@ pub struct Page<'a, I, C> {
     pub shortcuts: Vec<Shortcut<C>>,
     /// What Escape does.
     pub leave: Option<C>,
+    /// What the system's own ways to go back do, wherever the focus is, a field too: see
+    /// [`Event::Travel`](crate::Event::Travel).
+    pub back: Option<C>,
+    /// What those that go forward do.
+    pub forward: Option<C>,
     /// The command that says what is now in a field, whenever a person has changed that.
     pub write: Option<Write<I, C>>,
     /// What the window is called, which a tool reads as the name of its frame.
@@ -87,6 +92,8 @@ impl<I, C> Default for Page<'_, I, C> {
             keys: Vec::new(),
             shortcuts: Vec::new(),
             leave: None,
+            back: None,
+            forward: None,
             write: None,
             title: String::new(),
             on_focus: None,

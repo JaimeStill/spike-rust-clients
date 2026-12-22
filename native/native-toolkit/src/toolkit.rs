@@ -47,6 +47,9 @@ pub enum Effect<I> {
     /// Moves the focus to a control, as the DOM's `focus()` does: at once where it can have it, and otherwise
     /// not at all. Nothing waits.
     Focus(I),
+    /// Moves the focus back to what had it when a person left a view that now comes back, which stands as they left it:
+    /// as [`Focus`](Self::Focus), but the view doesn't scroll to it, as the DOM's `focus({ preventScroll: true })`.
+    Restore(I),
 }
 
 /// Where a control was drawn, and what a click there does.
@@ -365,6 +368,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             let before = self.focus.clone();
             self.is_by_keyboard = match event {
                 Event::Key(_) | Event::Tab { .. } | Event::Asked(..) => true,
+                Event::Travel { by_key, .. } => *by_key,
                 Event::Down { .. } => false,
                 _ => self.is_by_keyboard,
             };
@@ -523,10 +527,15 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             let asked = app.events();
             let page = self.page(app);
             self.follow_layers(&page);
-            for Effect::Focus(id) in asked {
-                // As the DOM's `focus()`, it does nothing on what has the focus already, nor brings it into view.
-                if self.focus.as_ref() != Some(&id) && page.place(&id).is_some() {
+            for effect in asked {
+                let is_restored = matches!(effect, Effect::Restore(_));
+                let (Effect::Focus(id) | Effect::Restore(id)) = effect;
+                // As the DOM's `focus()`, it does nothing on what has the focus already, nor brings it into view. One
+                // in a region of a new generation is another control by the same name.
+                let has_it = self.focus.as_ref() == Some(&id) && page.has_keys(&self.keys);
+                if !has_it && page.place(&id).is_some() {
                     self.send(id);
+                    self.has_gone = !is_restored;
                 }
             }
             self.fall_back(&page);
@@ -543,7 +552,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             app.landed(command, backend);
         }
         // What the last landing asked for is dropped, as `HEARD` says.
-        for Effect::Focus(_) in app.events() {}
+        app.events();
     }
 
     /// Takes the focus into each layer that has opened, and back out of each that has closed.
@@ -637,6 +646,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 let id = self.focus.as_ref();
                 let next = id.and_then(|id| self.next(page, id, back));
                 next.map(|id| Outcome::Focus(id, true))
+            }
+            Event::Travel { back, .. } => {
+                let command = if back { &page.back } else { &page.forward };
+                command.clone().map(Outcome::Command)
             }
             Event::Moved(at) => {
                 self.pointer = Some(at);
@@ -1084,7 +1097,7 @@ fn ends_typing(event: &Event) -> bool {
             let is_held = modifiers.control || modifiers.alt || modifiers.meta;
             is_held || matches!(key, Key::Enter | Key::Escape)
         }
-        Event::Tab { .. } | Event::Down { .. } | Event::Asked(..) => true,
+        Event::Tab { .. } | Event::Travel { .. } | Event::Down { .. } | Event::Asked(..) => true,
         _ => false,
     }
 }

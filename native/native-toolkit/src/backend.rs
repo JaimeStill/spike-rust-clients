@@ -141,6 +141,14 @@ pub enum Event {
         /// Whether it goes back.
         back: bool,
     },
+    /// The system's own way to go back or forward among the places a person has been, as a browser has it: Alt with an
+    /// arrow, a key or a mouse's button made for that, or a gesture.
+    Travel {
+        /// Whether it goes back.
+        back: bool,
+        /// Whether a key asked for it.
+        by_key: bool,
+    },
     /// The pointer moved.
     Moved(Point),
     /// The pointer's main button went down, or a finger.
