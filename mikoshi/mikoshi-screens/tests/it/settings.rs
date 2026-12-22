@@ -10,12 +10,13 @@ use mikoshi_state::state::Start;
 use native_catalog::Themes;
 use native_own::Window;
 use native_toolkit::Rect;
+use native_toolkit::adapter::HeardNode;
 use native_toolkit::contract::{Driver, Ink};
-use native_toolkit::controls::aria::{Node, Role};
+use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Modifiers};
 
 /// The node a tool is told has the focus, and the radio group it is in.
-fn heard_focus(window: &Window<Screen<Bare>>) -> (Node, Option<Node>) {
+fn heard_focus(window: &Window<Screen<Bare>>) -> (HeardNode, Option<HeardNode>) {
     window.told(|heard| {
         let focus = heard.focus.unwrap_or_else(|| panic!("no focus told"));
         let node = heard.nodes.get(&focus).cloned();

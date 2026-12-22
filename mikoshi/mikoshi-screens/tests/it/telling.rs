@@ -12,13 +12,14 @@ use mikoshi_state::state::Start;
 use native_own::Window;
 use native_sdk::error::Error as ServiceError;
 use native_toolkit::App as _;
+use native_toolkit::adapter::HeardNode;
 use native_toolkit::contract::{Driver, Heard};
-use native_toolkit::controls::aria::{Live, Node, Role};
+use native_toolkit::controls::aria::{Live, Role};
 use native_toolkit::controls::{Key, Modifiers};
 
 /// The nodes an accessibility tool knows, of a role, now in the tree.
-fn of_role(heard: &Heard, role: Role) -> Vec<Node> {
-    let mut nodes: Vec<Node> = heard
+fn of_role(heard: &Heard, role: Role) -> Vec<HeardNode> {
+    let mut nodes: Vec<HeardNode> = heard
         .nodes
         .values()
         .filter(|node| node.role == role)
@@ -28,7 +29,7 @@ fn of_role(heard: &Heard, role: Role) -> Vec<Node> {
     nodes
 }
 
-fn labels(nodes: &[Node]) -> Vec<String> {
+fn labels(nodes: &[HeardNode]) -> Vec<String> {
     nodes
         .iter()
         .map(|node| node.label.as_deref().unwrap_or_default().to_owned())
