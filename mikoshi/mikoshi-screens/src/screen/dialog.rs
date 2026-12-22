@@ -330,9 +330,5 @@ pub(super) const KEYBOARD: &str = "Keyboard";
 
 /// Whether a control is a row of the settings, one value between arrows.
 pub(super) fn is_row(id: &Id) -> bool {
-    use InDialog::{CodeLines, Letters, Palette, Scheme, Space, TextSize};
-    matches!(
-        id,
-        Id::Dialog(Palette | Scheme | Space | Letters | CodeLines | TextSize)
-    )
+    matches!(id, Id::Dialog(control) if control.is_setting())
 }

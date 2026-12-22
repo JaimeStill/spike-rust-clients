@@ -5,7 +5,7 @@ use mikoshi_domain::content::Preview;
 use super::{Control, InDialog, InView, Offer};
 use crate::command::{Command, Pick, Refusal, Task};
 use crate::dialog::Dialog;
-use crate::kit::controls::{Key, Kind};
+use crate::kit::controls::{Key, Kind, OwnKey};
 use crate::kit::load::Load;
 use crate::location::Location;
 use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
@@ -23,6 +23,13 @@ const ROWS: [InDialog; 6] = [
     InDialog::CodeLines,
     InDialog::TextSize,
 ];
+
+impl InDialog {
+    /// Whether it is a row of the settings, one value of a few.
+    pub fn is_setting(&self) -> bool {
+        ROWS.contains(self)
+    }
+}
 
 impl State {
     /// How many uploads are under way.
@@ -172,8 +179,8 @@ impl State {
     }
 
     /// A row of the settings: a radio group whose Left and Right choose, and which has the keys of the web client's
-    /// rows besides: H and L choose as Left and Right do, and Up and Down, or K and J, go to the row before and after,
-    /// where a radio group's would choose. They stop at the first row and the last.
+    /// rows besides: Up and Down go to the row before and after, where a radio group's would choose, and H, J, K and L
+    /// stand for the arrows. They stop at the first row and the last.
     fn row(
         &self,
         control: InDialog,
@@ -184,18 +191,14 @@ impl State {
         let at = ROWS.iter().position(|it| *it == control).unwrap_or(0);
         let before = self.offer(Command::GoToSetting(ROWS[at.saturating_sub(1)]));
         let after = self.offer(Command::GoToSetting(ROWS[(at + 1).min(ROWS.len() - 1)]));
-        let mut keys = vec![
-            (Key::Up, before.clone()),
-            (Key::Char('k'), before),
-            (Key::Down, after.clone()),
-            (Key::Char('j'), after),
+        let keys = vec![
+            (Key::Up, OwnKey::Sends(before)),
+            (Key::Down, OwnKey::Sends(after)),
+            (Key::Char('k'), OwnKey::Is(Key::Up)),
+            (Key::Char('j'), OwnKey::Is(Key::Down)),
+            (Key::Char('h'), OwnKey::Is(Key::Left)),
+            (Key::Char('l'), OwnKey::Is(Key::Right)),
         ];
-        let count = options.len();
-        if let Some(chosen) = chosen.filter(|_| count > 1) {
-            let of = |index: usize| options[index % count].1.clone();
-            keys.push((Key::Char('h'), of(chosen + count - 1)));
-            keys.push((Key::Char('l'), of(chosen + 1)));
-        }
         Control {
             label: label.to_owned(),
             kind: Kind::Choice {
@@ -208,7 +211,7 @@ impl State {
 
     /// Whether `control` is a row of the settings, and they are open.
     pub(crate) fn check_setting(&self, control: InDialog) -> Result<(), Refusal> {
-        let is_there = self.dialog() == Some(&Dialog::Settings) && ROWS.contains(&control);
+        let is_there = self.dialog() == Some(&Dialog::Settings) && control.is_setting();
         is_there.then_some(()).ok_or(Refusal::NotThere)
     }
 

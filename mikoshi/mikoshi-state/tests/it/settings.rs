@@ -356,6 +356,14 @@ fn the_keys_of_a_settings_row_choose_round_and_go_to_its_neighbours_and_stop_at_
     let stops = state.stops();
     let of = |row| stops.iter().position(|it| *it == Focus::Dialog(row));
     assert!(ROWS.is_sorted_by_key(|row| of(*row)), "{stops:?}");
+    // Each choice in the dialog is a row, and nothing else is.
+    for stop in &stops {
+        let Focus::Dialog(control) = stop else {
+            continue;
+        };
+        let is_choice = matches!(state.place(stop).kind, Kind::Choice { .. });
+        assert_eq!(control.is_setting(), is_choice, "{stop:?}");
+    }
     for (at, &row) in ROWS.iter().enumerate() {
         let before = Some(Command::GoToSetting(ROWS[at.saturating_sub(1)]));
         let after = Some(Command::GoToSetting(ROWS[(at + 1).min(ROWS.len() - 1)]));

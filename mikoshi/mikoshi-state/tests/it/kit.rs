@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::kit::bell::Bell;
-use mikoshi_state::kit::controls::{Key, Kind, Modifiers, Place, Press, Shortcut, route};
+use mikoshi_state::kit::controls::{Key, Kind, Modifiers, OwnKey, Place, Press, Shortcut, route};
 use mikoshi_state::kit::history::History;
 use mikoshi_state::kit::jobs::{Ended, Jobs};
 use mikoshi_state::kit::known::Known;
@@ -23,7 +23,7 @@ use native_core::error::Error as ServiceError;
 use native_core::page::{At, Page, PageRequest};
 use native_http::runtime::{Runtime, pause};
 
-const KEYS: [Key; 15] = [
+const KEYS: [Key; 17] = [
     Key::Enter,
     Key::Space,
     Key::Escape,
@@ -39,6 +39,8 @@ const KEYS: [Key; 15] = [
     Key::Char('/'),
     Key::Char('x'),
     Key::Char('é'),
+    Key::Char('h'),
+    Key::Char('k'),
 ];
 
 type Word = &'static str;
@@ -80,9 +82,31 @@ fn roles() -> Vec<(Kind<Word>, Means)> {
         chosen: Some(0),
         options: vec![("only".to_owned(), "only")],
     };
+    // Up is this one's own, and letters stand for it and for Left.
+    let steered = |chosen| Kind::Choice {
+        keys: vec![
+            (Key::Up, OwnKey::Sends("above")),
+            (Key::Char('k'), OwnKey::Is(Key::Up)),
+            (Key::Char('h'), OwnKey::Is(Key::Left)),
+        ],
+        chosen,
+        options: options.clone(),
+    };
+    let steers = |down, left| {
+        vec![
+            (Key::Up, "above"),
+            (Key::Char('k'), "above"),
+            (Key::Down, down),
+            (Key::Right, down),
+            (Key::Left, left),
+            (Key::Char('h'), left),
+        ]
+    };
     vec![
         (Kind::Inert, vec![]),
         (alone, vec![]),
+        (steered(None), steers("one", "three")),
+        (steered(Some(1)), steers("three", "one")),
         (
             Kind::Button("press"),
             vec![(Key::Enter, "press"), (Key::Space, "press")],
@@ -237,7 +261,7 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
             }
         }
     }
-    assert_eq!(tried, 12 * 4 * 15 * 16 * 4);
+    assert_eq!(tried, 14 * 4 * 17 * 16 * 4);
 }
 
 #[test]
