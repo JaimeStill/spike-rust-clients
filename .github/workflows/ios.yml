@@ -6,8 +6,9 @@ on:
   push:
     branches: [m2-ios]
     paths: ["bakeoff/egui-ios/**", "native/native-egui/Cargo.toml", ".github/workflows/ios.yml"]
+  # Every pull request, so that its gate, the job named ios, always reports and can be required; the simulator runs
+  # only when the pull request changes a path it depends on.
   pull_request:
-    paths: ["bakeoff/egui-ios/**", "native/native-egui/Cargo.toml", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +19,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: diff
+        run: >-
+          scripts/changed.sh '^bakeoff/egui-ios/|^native/native-egui/Cargo\.toml$|^\.github/workflows/ios\.yml$|^scripts/changed\.sh$'
+          >>"$GITHUB_OUTPUT"
+
   simulator:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -42,3 +58,14 @@ jobs:
           name: shots
           path: shots
           retention-days: 14
+
+  # The required check: it fails when any job above failed or was cancelled, and passes when they passed or had
+  # nothing to do.
+  ios:
+    if: always()
+    needs: [changes, simulator]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"

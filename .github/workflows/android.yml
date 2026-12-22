@@ -2,17 +2,10 @@
 # See bakeoff/egui-android/README.md
 name: android
 
+# It runs on every pull request, so that its gate, the job named android, always reports and can be required; the
+# build and the emulator run only when the pull request changes a path they depend on.
 on:
   pull_request:
-    paths:
-      - bakeoff/egui-android/**
-      - bakeoff/fixture/**
-      - native/native-components/**
-      - native/native-markdown/**
-      - native/native-router/**
-      - native/native-toolkit/**
-      - native/native-egui/**
-      - .github/workflows/android.yml
   workflow_dispatch:
 
 permissions:
@@ -23,7 +16,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: diff
+        run: >-
+          scripts/changed.sh '^(bakeoff/(egui-android|fixture)|native/native-(components|markdown|router|toolkit|egui))/|^\.github/workflows/android\.yml$|^scripts/changed\.sh$'
+          >>"$GITHUB_OUTPUT"
+
   apk:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -64,3 +72,14 @@ jobs:
           name: shots
           path: shots
           retention-days: 14
+
+  # The required check: it fails when any job above failed or was cancelled, and passes when they passed or had
+  # nothing to do.
+  android:
+    if: always()
+    needs: [changes, apk, emulator]
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"
