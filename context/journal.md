@@ -5,6 +5,19 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **Ask a question, the round after use** (m3-ask; [parity](parity.md) L2, H2, H7, and S4 for the sessions).
+  - Text given back had the caret at its start, on both backends, so "hello" and "more" made "morehello". The contract says
+    now where a caret goes when the program changes a text: it stays where only what stands before it came, and goes to the
+    end otherwise.
+  - After a cut, the question stood under its answer. What was taken but not kept says now where it stood.
+  - Escape hides a hint until the person has left its control and come back, and closes nothing else (issue 104). A hint
+    stands clear of the page's other controls where there is room. At Largest at 390 there is none by Upload: Help is
+    below it and the pane's button above, so it still covers Help until Escape or leaving.
+  - A lost connection was told as "client error (SendRequest)". It is told in plain words now, with the library's in
+    brackets after them.
+  - One real answer in `multilingual` was stopped by the button on its first words, and the next message answered. `look`
+    has a step for that, `until`, which waits for words in the accessibility tree, up to a limit.
+  - A test of the bubble passed while it never saw the title it was about; its planted fault showed that.
 - **A message that may have arrived could go twice** (m3-doubt), found by reading and then by
   `chat::a_message_with_no_answer_stays_in_doubt_whatever_is_sent_from_another_draft`. The doubt was one for a session, and
   a message from the main side ended that of a sub-agent's. It is the draft's now; `state/drafts.rs` says what ends it and
