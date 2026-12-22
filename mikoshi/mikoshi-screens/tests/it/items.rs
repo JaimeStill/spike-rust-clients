@@ -233,6 +233,8 @@ fn the_head_and_the_foot_stay_while_the_items_scroll() {
 
 #[test]
 fn a_low_window_scrolls_as_one_and_each_control_comes_into_view() {
+    // Where a control is told of only as much as shows, so its height says that all of it does.
+    let whole = list(many, (390.0, 844.0));
     let mut window = list(many, (390.0, 400.0));
     for id in [
         row(3),
@@ -241,10 +243,15 @@ fn a_low_window_scrolls_as_one_and_each_control_comes_into_view() {
     ] {
         go_to(&mut window, &id);
         rest(&mut window);
-        let place = place(&window, &id);
+        let shown = place(&window, &id);
+        let high = place(&whole, &id).height();
         assert!(
-            place.top > 100.0 && place.bottom <= 400.0,
-            "{id:?}: {place:?}"
+            shown.top > 100.0 && shown.bottom <= 400.0,
+            "{id:?}: {shown:?}"
+        );
+        assert!(
+            (shown.height() - high).abs() < 0.5,
+            "{id:?}: {shown:?}, not {high}"
         );
     }
 }

@@ -187,12 +187,7 @@ fn each_system_s_own_keys_go_back_and_forward() {
         (Nix, Key::BrowserBack, Held::NONE, vec![true]),
         (Nix, Key::BrowserForward, Held::NONE, vec![false]),
         (Mac, Key::ArrowLeft, Held::ALT, vec![]),
-        (
-            Mac,
-            Key::ArrowLeft,
-            Held::MAC_CMD | Held::COMMAND,
-            vec![],
-        ),
+        (Mac, Key::ArrowLeft, Held::MAC_CMD | Held::COMMAND, vec![]),
         (
             Mac,
             Key::OpenBracket,
