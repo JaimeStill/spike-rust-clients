@@ -26,7 +26,12 @@ impl<A: App> Program<A> {
             options.max_passes = NonZeroUsize::MIN;
             options.input_options.surrender_focus_on = egui::SurrenderFocusOn::Never;
         });
-        ctx.all_styles_mut(|style| style.visuals.text_cursor.blink = !is_still);
+        ctx.all_styles_mut(|style| {
+            style.visuals.text_cursor.blink = !is_still;
+            // The toolkit says what the pointer is on, by where it is placed and no farther: egui would show a field's
+            // pointer from 5 pixels beside it.
+            style.interaction.interact_radius = 0.0;
+        });
         Self {
             app,
             toolkit: Toolkit::default(),
