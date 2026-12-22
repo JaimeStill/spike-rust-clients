@@ -1,5 +1,6 @@
-//! The toolkit's one module that names AccessKit: it turns the toolkit's WAI-ARIA vocabulary ([`aria`](crate::controls::aria))
-//! into the accessibility tree update that every backend hands to the system, and reads one back.
+//! The toolkit's one module that names AccessKit: it turns the toolkit's WAI-ARIA vocabulary
+//! ([`aria`](crate::controls::aria)) into the accessibility tree update that every backend hands to the system, and
+//! reads one back.
 //!
 //! AccessKit counts places in a set, rows, and columns from 0, where ARIA counts them from 1; its adapters add the
 //! 1 again. This module alone knows that.
