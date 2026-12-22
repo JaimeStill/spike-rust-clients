@@ -6,9 +6,9 @@
 //! window's scale changes.
 //!
 //! It costs by the pixels in the box of the path that shows, the window's at most, four bytes each while it's counted,
-//! and by its curves. Fifty icons take a millisecond of each frame at a scale of 2, and a path as large as a 4K window
-//! five for its fill and as much for its line (this crate's stress tests): one that large, in every frame, would call
-//! for keeping its mesh.
+//! and by its curves. Fifty icons take a millisecond of each frame at a scale of 2, and one path as high as a 4K
+//! window eleven, filled and stroked (this crate's stress tests): one that large, in every frame, would call for
+//! keeping its mesh.
 
 use crate::shaped::color;
 use eframe::egui::epaint::Mesh;
