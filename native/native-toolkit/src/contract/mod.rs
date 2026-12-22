@@ -963,7 +963,8 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
         }
         let refused = app.drawn.iter().filter(|it| {
             let control = page.find(&it.id);
-            control.is_some_and(|control| control.refused.is_some())
+            // What a person wrote in a field is theirs to read, whether or not they can change it now.
+            control.is_some_and(|it| it.refused.is_some() && !is_text(&it.kind))
         });
         let refused: Vec<Rect> = refused.map(|it| it.rect).collect();
         drop(page);
@@ -1359,15 +1360,15 @@ impl<'a> Eyes<'a> {
             shape: None,
         }
     }
+}
 
-    /// The color at a place, with all that was filled there so far.
-    fn behind(&self, at: Point) -> Option<Color> {
-        let fills = self.marks.iter().filter_map(|mark| match mark {
-            Mark::Fill(rect, color) if rect.contains(at) => Some(*color),
-            _ => None,
-        });
-        fills.reduce(|behind, color| over(color, behind))
-    }
+/// The color at a place, with all that was filled there by these.
+fn behind(marks: &[Mark], at: Point) -> Option<Color> {
+    let fills = marks.iter().filter_map(|mark| match mark {
+        Mark::Fill(rect, color) if rect.contains(at) => Some(*color),
+        _ => None,
+    });
+    fills.reduce(|behind, color| over(color, behind))
 }
 
 /// A color as it looks with another behind it.
@@ -1412,7 +1413,7 @@ impl Backend for Eyes<'_> {
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {
         let rect = Rect::sized(at, laid.width, laid.height);
         let first = Point::new(at.x + 1.0, at.y + laid.height.min(16.0) / 2.0);
-        let behind = self.behind(first);
+        let behind = behind(&self.marks, first);
         let styles = laid.job.styles.iter();
         let inks = styles.map(|(_, style)| color.unwrap_or(style.color));
         self.marks.push(Mark::Text(Painted {

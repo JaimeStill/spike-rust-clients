@@ -4,7 +4,7 @@ use super::{Id, Screen, TITLE, WIDE};
 use crate::Feed;
 use mikoshi_state::focus::{BINDINGS, InHeader};
 use native_components::glyph::octicons;
-use native_components::{Theme, field_height, glyph_button, glyph_button_size, kbd, kbd_size};
+use native_components::{Theme, field_height, glyph_button_size, kbd, kbd_size};
 use native_toolkit::{Point, Rect, Segment, Style, Ui};
 
 /// The icon of each control that has one.
@@ -141,8 +141,7 @@ impl<F: Feed> Screen<F> {
         place: Rect,
     ) {
         let id = Id::Header(*control);
-        glyph_button(ui, theme, &id, (icon, key), place);
-        self.glyphs.push((id, place));
+        self.hints.glyph_button(ui, theme, &id, (icon, key), place);
         let count = self.feed.state().notices().len();
         if *control != InHeader::Notices || count == 0 {
             return;

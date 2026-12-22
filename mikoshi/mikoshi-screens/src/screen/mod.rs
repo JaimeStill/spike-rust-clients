@@ -168,8 +168,6 @@ pub struct Screen<F> {
     /// Where the palette of this name fails the check, as the settings list it. Kept, since the check resolves the
     /// palette in each scheme, about 2 ms; out of date when the palette chosen or the sets read change.
     warnings: Option<(String, Option<String>)>,
-    /// Each button of a glyph the frame has shown so far, and where, for its hint.
-    glyphs: Vec<(Id, Rect)>,
     hints: Hints<Id>,
 }
 
@@ -217,7 +215,6 @@ impl<F: Feed> Screen<F> {
             refusal: Told::default(),
             said: Told::default(),
             warnings: None,
-            glyphs: Vec::new(),
             hints: Hints::default(),
         };
         client.settle();
@@ -335,7 +332,6 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         self.restyle(window.width());
         let theme = self.theme.clone();
         ui.backend.fill(window, 0.0, theme.bg.base);
-        self.glyphs.clear();
         let header = self.header(ui, window);
         let mut view = Rect {
             top: header,
@@ -372,6 +368,6 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             self.dialog(ui, window);
         }
         self.refusal(ui, window);
-        self.hints.show(ui, &theme, &self.glyphs);
+        self.hints.show(ui, &theme);
     }
 }

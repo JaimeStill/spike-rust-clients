@@ -141,9 +141,9 @@ pub fn glyph_button_size<I: Clone + PartialEq + Hash>(
     )
 }
 
-/// Shows a control of the page as a glyph and the key that does the same. Its name shows as a [hint](crate::Hints),
-/// and an accessibility tool is told it.
-pub fn glyph_button<I: Clone + PartialEq + Hash>(
+/// Shows a control of the page as a glyph and the key that does the same, for [`Hints`](crate::Hints), which shows its
+/// name.
+pub(crate) fn glyph_button<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,

@@ -1,8 +1,8 @@
 //! The name of a glyph's control, shown under it while the pointer or the keyboard rests there, as the web's
 //! `interestfor` shows a `popover="hint"`.
 
-use crate::Theme;
-use native_toolkit::{Point, Rect, Style, Ui};
+use crate::{Theme, button};
+use native_toolkit::{Point, Rect, Segment, Style, Ui};
 use std::hash::Hash;
 use std::time::Duration;
 
@@ -10,24 +10,45 @@ use std::time::Duration;
 /// `interest-delay`.
 const DELAY: f64 = 0.5;
 
-/// Which control's hint is on its way or shows.
+/// Buttons that a glyph and a key stand on, and the hint that names each: the one way to show such a button, so that
+/// none is without its name.
 ///
-/// It keeps the control and the time interest in it began. An accessibility tool isn't told: the control has its name.
+/// It keeps where the frame has shown each so far, and the control whose hint is on its way or shows, with the time
+/// interest in it began. An accessibility tool isn't told: the control has its name.
 #[derive(Debug)]
 pub struct Hints<I> {
     over: Option<(I, f64)>,
+    shown: Vec<(I, Rect)>,
 }
 
 impl<I> Default for Hints<I> {
     fn default() -> Self {
-        Self { over: None }
+        Self {
+            over: None,
+            shown: Vec::new(),
+        }
     }
 }
 
 impl<I: Clone + PartialEq + Hash> Hints<I> {
-    /// Shows the hint of the one of these controls, each with where it was drawn, that the pointer is on, or else that
-    /// has the keyboard. It is called last in a frame, since a hint lies over everything.
-    pub fn show(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, glyphs: &[(I, Rect)]) {
+    /// Shows a control of the page as a glyph and the key that does the same, in a place of
+    /// [`glyph_button_size`](crate::glyph_button_size). An accessibility tool is told its name.
+    pub fn glyph_button(
+        &mut self,
+        ui: &mut Ui<'_, I>,
+        theme: &Theme,
+        id: &I,
+        face: (&[Segment], &str),
+        rect: Rect,
+    ) {
+        button::glyph_button(ui, theme, id, face, rect);
+        self.shown.push((id.clone(), rect));
+    }
+
+    /// Shows the hint of the one of the frame's buttons that the pointer is on, or else that has the keyboard. It is
+    /// called last in a frame, since a hint lies over everything.
+    pub fn show(&mut self, ui: &mut Ui<'_, I>, theme: &Theme) {
+        let glyphs = std::mem::take(&mut self.shown);
         let pointed = glyphs.iter().find(|(id, _)| ui.pointer_on(id).is_some());
         let found = pointed.or_else(|| glyphs.iter().find(|(id, _)| ui.is_marked(id)));
         let Some((id, around)) = found else {

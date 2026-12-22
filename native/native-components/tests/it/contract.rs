@@ -2,12 +2,16 @@
 
 use crate::desk::Desk;
 use crate::reading::{ANSWER, Window, transcript, usual};
-use native_components::{Kind, Theme, button};
+use native_components::glyph::octicons;
+use native_components::{
+    Hints, Kind, Theme, button, field, field_height, glyph, glyph_button_size, kbd,
+};
 use native_markdown::Speaker;
 use native_toolkit::contract::{
-    Driver, Form, Look, Mark, WIDTH, Watched, keep, keep_backend, keep_pace,
+    Driver, Form, Look, Mark, WIDTH, Watched, keep, keep_backend, keep_drawn, keep_pace,
 };
-use native_toolkit::{App, Backend, Control, Page, Point, Ui};
+use native_toolkit::controls::Kind as Does;
+use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
 
 fn worn(look: Look) -> Theme {
     let theme = usual(look.dark);
@@ -89,6 +93,122 @@ fn what_a_dialog_covers_keeps_the_contract<D: Driver<Desk>>() {
     let (used, _) = keep::<D, _>(|look| Desk::new(worn(look), true));
     // Its one button is all that a click does something on.
     assert_eq!(used.alike, 1);
+}
+
+/// What is wrong with a [`Faulty`] page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Fault {
+    None,
+    /// The glyph of a button is in the color it stands on, beside a key that begins the button's name.
+    GlyphInItsFill,
+    /// The glyph is cut in half, and the button isn't.
+    GlyphCut,
+    /// The name of a button that can be used is as faint as that of one that can't.
+    FaintName,
+    /// So is what a person wrote in a field that can't be changed now.
+    FaintWords,
+}
+
+/// A page with one fault of what is seen, for the contract to refuse, or with none.
+struct Faulty(Theme, Fault, Hints<u8>);
+
+impl App for Faulty {
+    type Id = u8;
+    type Command = u8;
+
+    fn page(&self) -> Page<'_, u8, u8> {
+        let mut page = Page::default();
+        page.add(0, Control::button("Settings", 0));
+        page.add(1, Control::button("Save", 1));
+        let mut control = Control::button("Delete", 2);
+        control.refused = Some("There is nothing to delete".to_owned());
+        page.add(2, control);
+        let mut control = Control::new("Name", Does::Field { submit: 3 });
+        control.refused = Some("It is being saved".to_owned());
+        page.add(3, control);
+        page.write = Some(|id, _| Some(*id));
+        page
+    }
+
+    fn run(&mut self, _command: u8, _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let Self(theme, fault, hints) = self;
+        let window = ui.window();
+        ui.backend.fill(window, 0.0, theme.bg.base);
+        let (wide, high) = glyph_button_size(ui, theme, "S");
+        let gear = Rect::sized(Point::new(12.0, 12.0), wide, high);
+        if matches!(fault, Fault::GlyphInItsFill | Fault::GlyphCut) {
+            ui.place(&0, gear);
+            ui.backend.fill(gear, 0.0, theme.bg.control);
+            let (at, size) = (gear.corner().moved(4.0, 4.0), theme.size.m);
+            let (ink, right) = if *fault == Fault::GlyphCut {
+                (theme.ink, at.x + size / 2.0)
+            } else {
+                (theme.bg.control, gear.right)
+            };
+            ui.within(Rect { right, ..gear }, |ui| {
+                glyph(ui, octicons::GEAR, at, size, ink);
+            });
+            kbd(ui, theme, "S", at.moved(size + 4.0, 0.0), theme.ink);
+            if ui.is_marked(&0) {
+                native_components::ring(ui, theme, gear);
+            }
+        } else {
+            hints.glyph_button(ui, theme, &0, (octicons::GEAR, "S"), gear);
+        }
+        let mut look = theme.clone();
+        if *fault == Fault::FaintName {
+            look.ink = theme.faint;
+        }
+        let mut top = gear.bottom + 12.0;
+        for id in 1..3 {
+            let at = |_, _| Point::new(12.0, top);
+            top = button(ui, &look, Kind::Plain, &id, at).bottom + 12.0;
+        }
+        let high = field_height(theme, 1, true);
+        let place = Rect::new(12.0, top, window.right - 12.0, top + high);
+        field(ui, theme, &3, place, ("", None));
+        let ink = if *fault == Fault::FaintWords {
+            theme.faint
+        } else {
+            theme.ink
+        };
+        let words = ui.words("Mine", theme.words(ink));
+        let at = Point::new(20.0, place.bottom - words.height - 4.0);
+        ui.backend.text(at, &words, None);
+        hints.show(ui, theme);
+    }
+}
+
+#[test]
+fn a_page_whose_glyph_or_words_can_t_be_seen_is_refused_and_one_without_the_fault_is_not() {
+    for (fault, said) in [
+        (Fault::None, None),
+        (
+            Fault::GlyphInItsFill,
+            Some("isn't painted there to be seen"),
+        ),
+        (Fault::GlyphCut, Some("isn't painted there to be seen")),
+        (Fault::FaintName, Some("\"Save\" has a contrast of")),
+        (Fault::FaintWords, Some("\"Mine\" has a contrast of")),
+    ] {
+        let kept = std::panic::catch_unwind(|| {
+            let page = |look| Faulty(worn(look), fault, Hints::default());
+            keep_drawn::<native_own::Window<_>, _>(WIDTH, page);
+        });
+        let told = kept.err().map(|panic| {
+            let told = panic.downcast_ref::<String>().cloned();
+            told.unwrap_or_else(|| format!("{panic:?}"))
+        });
+        match said {
+            None => assert_eq!(told, None),
+            Some(said) => {
+                let is_it = told.as_ref().is_some_and(|told| told.contains(said));
+                assert!(is_it, "{fault:?}: {told:?}");
+            }
+        }
+    }
 }
 
 fn the_button_keeps_the_contract<D: Driver<Buttons>>() {

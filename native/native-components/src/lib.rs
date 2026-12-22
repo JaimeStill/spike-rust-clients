@@ -19,8 +19,8 @@ mod transcript;
 mod tree;
 
 pub use button::{
-    Kind, button, button_size, button_size_within, button_within, glyph_button, glyph_button_size,
-    label_size, ring,
+    Kind, button, button_size, button_size_within, button_within, glyph_button_size, label_size,
+    ring,
 };
 pub use choice::{check, check_size, choice, choice_height, chosen_place};
 pub use field::{field, field_height};

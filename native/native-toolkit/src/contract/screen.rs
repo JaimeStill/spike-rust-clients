@@ -1,6 +1,6 @@
 //! What came out on the screen, against what was asked for.
 
-use super::{Mark, Painted, Seen, Watched};
+use super::{Mark, Painted, Seen, Watched, behind, contrast, over};
 use crate::toolkit::Part;
 use crate::{App, Color, Family, Generic, Paint, Path, Point, Rect, Style};
 use native_controls::Kind;
@@ -370,19 +370,42 @@ fn is_like(one: Color, other: Color) -> bool {
     both.all(|(one, other)| one.abs_diff(other) <= 2)
 }
 
+/// The least contrast of a glyph that names a button with what is behind it (WCAG 1.4.11).
+const GLYPH: f32 = 3.0;
 /// How far a text may reach out of the place of what it names.
 const SLACK: f32 = 2.0;
 
+/// What is painted at a place in a control's own way: a glyph that lies in its place, as whether a person sees it. It
+/// is cut off by nothing but what cuts off the control, and has the least contrast of a glyph (WCAG 1.4.11) with what
+/// was painted there before it. One of which nothing shows, as in a list scrolled part out of view, is `None`.
+fn glyph(marks: &[Mark], (index, mark): (usize, &Mark), rect: &Rect, shown: &Rect) -> Option<bool> {
+    let Mark::Path(path, paint, clip) = mark else {
+        return None;
+    };
+    let whole = path.bounds().filter(|own| is_in(own, rect))?;
+    let own = whole.cut(shown);
+    if !is_there(&own) {
+        return None;
+    }
+    let ink = paint.fill.or(paint.stroke.map(|it| it.color));
+    let ground = behind(&marks[..index], own.center());
+    let is_told = ink
+        .zip(ground)
+        .is_some_and(|(ink, ground)| contrast(over(ink, ground), ground) >= GLYPH);
+    Some(is_told && is_same(&own.cut(clip), &own))
+}
+
+fn is_in(inner: &Rect, outer: &Rect) -> bool {
+    inner.left >= outer.left - SLACK
+        && inner.top >= outer.top - SLACK
+        && inner.right <= outer.right + SLACK
+        && inner.bottom <= outer.bottom + SLACK
+}
+
 /// A control that a person uses somewhere else than where they see it. Its name, or what of it is painted, has to
-/// lie in its place, and a field has its edge there.
+/// lie in its place, and a field has its edge there. A glyph of a button is seen, whatever words stand beside it.
 pub(super) fn apart<A: App<Id: Debug>>(app: &Watched<A>) -> Option<String> {
     let page = app.page();
-    let is_in = |inner: &Rect, outer: &Rect| {
-        inner.left >= outer.left - SLACK
-            && inner.top >= outer.top - SLACK
-            && inner.right <= outer.right + SLACK
-            && inner.bottom <= outer.bottom + SLACK
-    };
     let is_away = |it: &&Seen<A::Id>| {
         let Some(control) = page.find(&it.id) else {
             return false;
@@ -402,20 +425,28 @@ pub(super) fn apart<A: App<Id: Debug>>(app: &Watched<A>) -> Option<String> {
             _ => None,
         });
         // A button may show a glyph instead, and is told by its name.
-        let is_glyph = matches!(
+        let is_button = matches!(
             (&it.part, &control.kind),
             (Part::Whole, Kind::Button(_) | Kind::Link(_))
-        ) && app.marks.iter().any(|mark| match mark {
-            Mark::Path(path, ..) => path.bounds().is_some_and(|own| is_in(&own, &it.rect)),
-            _ => false,
-        });
-        !is_glyph && !texts.any(|text| named(text, name).iter().any(|own| is_in(own, &it.rect)))
+        );
+        let marks = app.marks.iter().enumerate().filter(|_| is_button);
+        let glyphs = marks.filter_map(|mark| glyph(&app.marks, mark, &it.rect, &it.shown));
+        let glyphs: Vec<bool> = glyphs.collect();
+        // Over one that a dialog covers lie the dialog's own, so of those it is enough that one is seen.
+        if page.covers(&it.id) {
+            if glyphs.contains(&true) {
+                return false;
+            }
+        } else if !glyphs.is_empty() {
+            return glyphs.contains(&false);
+        }
+        !texts.any(|text| named(text, name).iter().any(|own| is_in(own, &it.rect)))
     };
     let seen = app.drawn.iter().filter(|it| it.shown.height() > 1.0);
     let away = seen.into_iter().find(is_away)?;
     let (id, rect) = (&away.id, away.rect);
     Some(format!(
-        "{id:?} is used at {rect:?}, and isn't painted there"
+        "{id:?} is used at {rect:?}, and isn't painted there to be seen"
     ))
 }
 
