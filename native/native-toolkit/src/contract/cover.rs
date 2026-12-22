@@ -109,7 +109,7 @@ fn covered(area: &Area, ink: Color, place: &Rect, shown: &Rect) -> Vec<f32> {
 }
 
 /// The box around an area.
-fn around(area: &Area) -> Option<Rect> {
+pub(super) fn around(area: &Area) -> Option<Rect> {
     let places = area.triangles.iter().flat_map(|(corners, _)| corners);
     let boxes = places.map(|it| Rect::new(it.x, it.y, it.x, it.y));
     boxes.reduce(|all, it| all.join(it))

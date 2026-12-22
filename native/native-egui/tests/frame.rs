@@ -131,7 +131,7 @@ fn drawn(size: (f32, f32), scale: f32, paths: Paths) -> Vec<std::sync::Arc<Mesh>
 fn ink(mesh: &Mesh, scale: f32) -> f32 {
     let mut taken = std::collections::HashSet::new();
     let mut total = 0.0;
-    for corners in mesh.vertices.chunks_exact(4) {
+    for corners in mesh.vertices.as_chunks::<4>().0 {
         let place = egui::Rect::from_points(&[corners[0].pos, corners[3].pos]) * scale;
         let near = |it: f32| (it - it.round()).abs() < 0.01;
         assert!(

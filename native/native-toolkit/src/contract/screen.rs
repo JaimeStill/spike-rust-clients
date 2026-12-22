@@ -239,14 +239,12 @@ fn path_from(
 
 /// Refuses a path among what came out unasked.
 fn no_stray(besides: &[Out], window: &Rect) -> Result<(), String> {
-    let stray = besides.iter().find(|out| {
-        matches!(&out.what, Ink::Path(area) if cover::stray(area, &out.clip.cut(window)) > STRAY)
+    let stray = besides.iter().find_map(|out| match &out.what {
+        Ink::Path(area) if cover::stray(area, &out.clip.cut(window)) > STRAY => cover::around(area),
+        _ => None,
     });
-    stray.map_or(Ok(()), |out| {
-        Err(format!(
-            "a path came out unasked in {:?}: {:?}",
-            out.clip, out.what
-        ))
+    stray.map_or(Ok(()), |place| {
+        Err(format!("a path came out unasked at {place:?}"))
     })
 }
 
