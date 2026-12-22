@@ -65,6 +65,12 @@ What came up on the way:
   250 pixels to show it. Copy now never takes the focus, and `touch.rs` checks that the view stays.
 - **A text's box in the tree reaches the window's bottom**, so `select.py` finds where the paragraph ends from
   the next heading.
+- **A long press of 1.2 s sometimes made no selection**, in about one run in three at the end of 2026-12
+  (runs 50727422586, 50731871560, 50936833109, 50946792747): the toolkit knows a press is long only by a frame drawn
+  while the finger is down, and this emulator's frames take up to 1.4 s (logcat's Davey lines), most after a dump of
+  the tree. `select.py` lets the app settle, holds for 2 s, and presses once more where no selection came, with a
+  `RETRY` note. Timing a press by its events' own times, as Android's `GestureDetector` does, needs times egui's
+  events don't carry.
 
 **Not shown:** a real phone's thumb on handles 48 points wide, the system's own long-press time (ours is a fixed
 0.5 s), menus of other makers over ours, dragging at a real frame rate, TalkBack, and the arm64 APK. The handles

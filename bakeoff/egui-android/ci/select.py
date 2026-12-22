@@ -89,6 +89,23 @@ def swipe(start, end, millis):
     time.sleep(2.5)
 
 
+def long_press(at, keep):
+    """Holds a finger still at a place, and returns the tree once the selection's menu is named in it. The toolkit
+    knows a press is long only by a frame drawn while the finger is still down, and a frame of the emulator's
+    software renderer can take longer than a press of 1.2 seconds (logcat's Davey lines say 1.2 to 1.4), most after
+    a dump of the tree, which makes the app send all of it. So it lets the app settle, holds for two seconds, and
+    presses once more where that made no selection, saying so in the notes."""
+    for attempt in range(2):
+        time.sleep(2)
+        swipe(at, at, 2000)
+        shot(keep if attempt == 0 else f"{keep}-retried")
+        found = boxes(f"{keep}-selected")
+        if any("Copy" in name for name, _ in found):
+            return found
+        note("RETRY the long press made no selection:", keep)
+    return found
+
+
 def clipboard():
     shell("logcat -c")
     shell("am broadcast -n dev.bakeoff.ime/.ClipReader")
@@ -109,8 +126,7 @@ def expect(what, value, wanted):
         failures.append(what)
 
 
-def copy(name, wanted):
-    found = boxes(f"{name}-menu")
+def copy(name, wanted, found):
     note(f"{name}: the clipboard before", repr(clipboard()))
     tap = middle(box(found, "Copy"))
     shell(f"input tap {tap[0]} {tap[1]}")
@@ -143,17 +159,13 @@ def main():
     word = (paragraph[0] + 20, paragraph[1] + 25)
 
     # A long press selects a word, and the menu copies it.
-    swipe(word, word, 1200)
-    shot("word")
-    copy("word", "The")
+    copy("word", "The", long_press(word, "word"))
 
     # Again, and each handle moves its end: the end past the paragraph's last letter, the start to the heading's
     # first.
     found = boxes("again")
     expect("the view after copying: the heading's box", box(found, HEADING), heading)
-    swipe(word, word, 1200)
-    shot("again")
-    found = boxes("again-selected")
+    found = long_press(word, "again")
     handle = box(found, "Selection end")
     # A handle hangs below the line it points at, and points there wherever it's dragged: its middle is below
     # its top by half of it, and that is below the middle of the line by about half a line.
@@ -166,7 +178,7 @@ def main():
     # Above the heading's line: the start of the answer.
     swipe(start, (heading[0] + 2, heading[1] - 10 + below), 1500)
     shot("start-moved")
-    copy("both", HEADING + "\n\n" + PARAGRAPH)
+    copy("both", HEADING + "\n\n" + PARAGRAPH, boxes("both-menu"))
     note(shell("logcat -d -s bakeoff | tail -5"))
 
 
