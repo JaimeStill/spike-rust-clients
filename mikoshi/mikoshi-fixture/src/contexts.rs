@@ -348,12 +348,12 @@ impl Part {
         }
     }
 
-    /// The answer that holds `here`, the part of a list of `total`. A read by cursor isn't counted.
+    /// The answer that holds `here`, the part of a list of `total`. A read by cursor is counted too, and has no number.
     pub fn page(&self, here: &[String], total: usize) -> String {
         let (size, next) = (self.size, self.from + here.len());
-        let counted = self.page.map_or(String::new(), |page| {
-            format!(r#","page":{page},"total":{total}"#)
-        });
+        let number = self
+            .page
+            .map_or(String::new(), |page| format!(r#","page":{page}"#));
         let more = next < total;
         let next = if more {
             format!(r#","next":"{next}""#)
@@ -361,6 +361,6 @@ impl Part {
             String::new()
         };
         let here = here.join(",");
-        format!(r#"{{"items":[{here}],"size":{size},"more":{more}{counted}{next}}}"#)
+        format!(r#"{{"items":[{here}],"size":{size},"total":{total},"more":{more}{number}{next}}}"#)
     }
 }

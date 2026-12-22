@@ -55,7 +55,7 @@ pub async fn keeps_its_rules(contexts: &Contexts, top: ContextId) {
     let rest = contexts.children(top, &sized(rest)).await.unwrap();
     let here: Vec<_> = ids(&rest.items);
     assert_eq!(here.iter().collect::<Vec<_>>(), [&c]);
-    assert_eq!((rest.more, rest.next, rest.total), (false, None, None));
+    assert_eq!((rest.more, rest.next, rest.total), (false, None, Some(3)));
     let path = contexts.path(below.id()).await.unwrap();
     assert!(path.passes(top) && path.passes(b.id()));
     assert_eq!(path.contexts().last(), Some(&below));
