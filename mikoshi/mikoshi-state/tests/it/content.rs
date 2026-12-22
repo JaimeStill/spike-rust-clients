@@ -11,7 +11,7 @@ use crate::support::{ANALYSIS, FAILED, PLAIN, PSYOPS, World, detail, item, silen
 use crate::support::{Frame, finished};
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::events::Heard as Told;
-use mikoshi_domain::items::{IngestState, ItemDetail};
+use mikoshi_domain::items::{IngestState, Item, ItemDetail};
 use mikoshi_domain::stages::{Standing, Step};
 use mikoshi_fixture::answers::SHARE as SHARED;
 use mikoshi_fixture::server::SOON;
@@ -179,15 +179,6 @@ fn a_save_goes_on_elsewhere_and_its_failure_leads_back() {
     assert!(state.notices().is_empty(), "the person knows");
 }
 
-/// An item like another, by a number of its own.
-fn like(of: &mikoshi_domain::items::Item, number: usize) -> Box<mikoshi_domain::items::Item> {
-    let id = format!("01a28f30-0000-7000-8000-{number:012}");
-    Box::new(mikoshi_domain::items::Item {
-        id: id.parse().unwrap(),
-        ..of.clone()
-    })
-}
-
 /// What is said of a download that failed is one thing, in the notices and where it was asked for: dismissing the notice
 /// leaves it said there, and what is forgotten is forgotten in both.
 #[test]
@@ -195,12 +186,19 @@ fn a_failed_download_says_the_same_in_its_notice_and_in_its_place() {
     let world = World::new();
     let mut state = world.open(&of_item(PLAIN));
     let own = shown(&state).detail().shown().unwrap().item.clone();
-    let fails = |state: &mut State, item: &mikoshi_domain::items::Item| {
+    // The same by a number of its own.
+    let like = |number: usize| Item {
+        id: format!("01a28f30-0000-7000-8000-{number:012}")
+            .parse()
+            .unwrap(),
+        ..own.clone()
+    };
+    let fails = |state: &mut State, item: &Item| {
         run(state, [Command::Save(Box::new(item.clone()), "a".into())]);
         let listen = save(state).unwrap();
         hear(state, &listen, [Heard::Failed(silence())]);
     };
-    let first = like(&own, 1);
+    let first = like(1);
     fails(&mut state, &first);
     let key = NoticeKey::Save(first.id);
     let said = state.notices().get(&key).unwrap().text.clone();
@@ -218,19 +216,19 @@ fn a_failed_download_says_the_same_in_its_notice_and_in_its_place() {
         Err(Refusal::NotThere)
     );
     // Another fails, and then it does again, which is news again.
-    fails(&mut state, &like(&own, 2));
+    fails(&mut state, &like(2));
     fails(&mut state, &first);
     assert!(state.notices().get(&key).is_some());
     run(&mut state, [Command::Dismiss(key)]);
 
     // Fifty are remembered: the one that was seen goes first, though one is older, and then the oldest with its notice.
     for number in 3..=51 {
-        fails(&mut state, &like(&own, number));
+        fails(&mut state, &like(number));
     }
     assert_eq!(state.saving_of(first.id), None);
     assert_eq!(state.notices().len(), 50);
-    fails(&mut state, &like(&own, 52));
-    let second = like(&own, 2).id;
+    fails(&mut state, &like(52));
+    let second = like(2).id;
     assert_eq!(state.saving_of(second), None);
     assert_eq!(state.notices().get(&NoticeKey::Save(second)), None);
     assert_eq!(state.notices().len(), 50);
