@@ -299,6 +299,48 @@ fn a_dialog_s_body_scrolls_by_the_wheel_over_it_and_by_nothing_over_or_on_its_ti
 }
 
 #[test]
+fn each_dialog_opens_at_its_top_or_where_it_was_left_whatever_another_was_scrolled_to() {
+    let mut window = open(Start::default(), silent, 390.0);
+    window.resize((390.0, 420.0));
+    // How far the first of the open dialog's parts is above the top of what shows them.
+    let above = |window: &Window<Screen<Bare>>, first: &str| {
+        let body = place(window, &Id::Region(Region::Body));
+        let body = body.unwrap_or_else(|| panic!("no body"));
+        let mut marks = window.app().marks().iter();
+        let top = marks.find_map(|mark| match mark {
+            Mark::Text(it) if it.text == first => Some(it.rect.top),
+            _ => None,
+        });
+        body.top - top.unwrap_or_else(|| panic!("no {first}"))
+    };
+    // Each dialog, by its key and its first words, opened as the other was left at its end.
+    for ((one, _), (other, words)) in [
+        (('s', "Theme"), ('?', "Keys")),
+        (('?', "Keys"), ('s', "Theme")),
+    ] {
+        let mut window = open(Start::default(), silent, 390.0);
+        window.resize((390.0, 420.0));
+        press(&mut window, Key::Char(one));
+        // The last stop, which the body scrolls to, or End, where that is the body itself.
+        window.tab(true);
+        press(&mut window, Key::End);
+        press(&mut window, Key::Escape);
+        press(&mut window, Key::Char(other));
+        let above = above(&window, words);
+        assert!(above < 0.0, "{other} opens {above} down after {one}");
+    }
+    // The same one opens where it was left.
+    press(&mut window, Key::Char('?'));
+    window.tab(true);
+    press(&mut window, Key::End);
+    let left = above(&window, "Keys");
+    assert!(left > 20.0, "{left}");
+    press(&mut window, Key::Escape);
+    press(&mut window, Key::Char('?'));
+    assert!((above(&window, "Keys") - left).abs() < 0.5);
+}
+
+#[test]
 fn the_settings_whose_last_control_is_at_their_end_have_no_stop_of_their_own() {
     let mut window = open(Start::default(), silent, 390.0);
     window.resize((390.0, 420.0));

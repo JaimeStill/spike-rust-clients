@@ -520,10 +520,13 @@ fn the_keyboard_alone_scrolls_the_warnings_to_their_last_line_at_the_largest_tex
     let mut window = open_with(start, silent, 390.0, themes_in(folder));
     press(&mut window, Key::Char('s'));
     let warnings = Id::Dialog(InDialog::Warnings);
-    while window.app().focus() != Some(&warnings) {
+    for tabs in 0.. {
+        if window.app().focus() == Some(&warnings) {
+            break;
+        }
         assert!(
-            matches!(window.app().focus(), Some(Id::Dialog(_))),
-            "Tab left the dialog"
+            matches!(window.app().focus(), Some(Id::Dialog(_))) && tabs < 20,
+            "Tab never comes to the warnings, or leaves the dialog"
         );
         window.tab(false);
         window.frame();

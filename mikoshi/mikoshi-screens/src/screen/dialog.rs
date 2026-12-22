@@ -3,6 +3,7 @@
 //! A header row holds the title and Close; the body scrolls between it and the button that goes ahead. What the body
 //! holds is laid out once a frame, from its top at zero ([`Inside`]), and shown where it has scrolled to.
 
+use super::body::{BODY, Body};
 use super::help::{NOTE, table};
 use super::{DIALOG, Id, Region, Screen};
 use crate::Feed;
@@ -13,6 +14,7 @@ use native_components::{
     preview_height, ring,
 };
 use native_toolkit::{Job, Laid, Point, Rect, Style, Ui};
+use std::mem::discriminant;
 use std::rc::Rc;
 
 /// How wide the body is at least, in em, for the settings' preview to stand beside their rows.
@@ -141,7 +143,16 @@ impl<F: Feed> Screen<F> {
         ui.place(&body, view);
         self.show_inside(ui, &theme, &inside, (view, within.left, reach));
         let edges = theme.width.thin + theme.focus_reach;
-        self.body.frame(ui, &theme, &body, (view, edges));
+        if let Some(own) = self.body() {
+            own.frame(ui, &theme, &body, (view, edges));
+        }
+    }
+
+    /// What scrolls of the open dialog, which starts at its top the first time that dialog opens.
+    fn body(&mut self) -> Option<&mut Body> {
+        let which = discriminant(self.feed.state().dialog()?);
+        let own = self.bodies.entry(which);
+        Some(own.or_insert_with(|| Body::new(BODY)))
     }
 
     /// Shows a dialog's body in its view, scrolled to what has the focus.
@@ -168,7 +179,10 @@ impl<F: Feed> Screen<F> {
         });
         let is_warnings = |id: &Id| *id == Id::Dialog(InDialog::Warnings);
         let warnings = inside.controls.iter().find(|(id, _)| is_warnings(id));
-        let top = self.body.settle(ui, theme, view, height, focus) + reach;
+        let Some(body) = self.body() else {
+            return;
+        };
+        let top = body.settle(ui, theme, view, height, focus) + reach;
         ui.within(view, |ui| {
             for (place, part) in &inside.parts {
                 let place = place.moved(left, top);
