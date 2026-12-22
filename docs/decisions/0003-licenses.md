@@ -9,6 +9,7 @@ Settled with Jaime on 2026-12-19. Replaces the license line of
 | MPL-2.0 | Allowed for any crate | Its terms stay with its own files; the app keeps its own license |
 | OFL-1.1 | Allowed for bundled fonts only | It covers the font, not the code beside it |
 | LGPL | Refused | Static linking, Rust's default, means letting people relink the app |
+| LGPL, for ALSA alone | Allowed | On Linux it is the system's own library, linked dynamically and never shipped with the app (Jaime, 2026-12-22) |
 | GPL, AGPL | Refused | They would reach the whole app |
 | Royalty-bearing or commercial-only | Refused | Slint stays out |
 

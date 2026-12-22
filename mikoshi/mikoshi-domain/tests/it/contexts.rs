@@ -3,6 +3,7 @@
 use native_fixture::server::once;
 use std::num::{NonZeroU16, NonZeroU64};
 
+use crate::support::tree::{keeps_its_rules, lists_keep_their_rules};
 use crate::support::{
     ROOT, SHARE, Service, TOUR, condition, context, context_id, name, page, problem, root,
 };
@@ -12,6 +13,10 @@ use mikoshi_domain::contexts::{
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::{Filter, Op, Value};
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::items::Items;
+use mikoshi_fixture::pages::USUAL;
+use mikoshi_fixture::server::Received;
+use mikoshi_fixture::store::Store;
 use native_core::error::Error as ServiceError;
 use native_core::page::{At, PageRequest};
 use native_core::request::Access;
@@ -486,4 +491,59 @@ fn every_operation_is_send(contexts: &Contexts, new: &NewContext, to: &Move, pag
     send(contexts.rename(id, &new.name, &once()));
     send(contexts.relocate(id, to, &once()));
     send(contexts.delete(id, 0, &once()));
+}
+
+#[test]
+fn the_stand_in_keeps_the_rules_of_the_tree() {
+    let service = Store::new(1, |it| it).serve(|_, _| false);
+    let contexts = Contexts::new(service.client());
+    service.wait(keeps_its_rules(&contexts, context_id(TOUR)));
+}
+
+#[test]
+fn the_stand_in_keeps_the_rules_of_its_lists() {
+    // The first item made has the last id.
+    let store = Store::usual();
+    store.add("c.txt", "text/plain", b"c", &[TOUR]);
+    let item = store.add("d.txt", "text/plain", b"d", &[]).id;
+    let contexts = store.contexts.clone();
+    let top = contexts.create(ROOT, "top", None).unwrap().id;
+    let service = store.serve(|_, _| false);
+    let covering = context_id(SHARE);
+    let item = item.parse().unwrap();
+    service.wait(lists_keep_their_rules(
+        &service.client(),
+        context_id(&top),
+        covering,
+        item,
+    ));
+}
+
+#[test]
+fn the_stand_in_never_gives_an_id_twice() {
+    let store = Store::new(1, |it| it);
+    let first = store.contexts.create(ROOT, "a", None).unwrap();
+    let last = store.contexts.create(ROOT, "b", None).unwrap();
+    store.contexts.delete(&first.id, 0).unwrap();
+    let next = store.contexts.create(ROOT, "c", None).unwrap();
+    assert_ne!(next.id, last.id);
+
+    let service = store.serve(|_, _| false);
+    let items = Items::new(service.client());
+    let first = store.add("a", "text/plain", b"a", &[]).id.parse().unwrap();
+    let last = store.add("b", "text/plain", b"b", &[]).id;
+    service.wait(items.delete(first, &once())).unwrap();
+    assert_ne!(store.add("c", "text/plain", b"c", &[]).id, last);
+}
+
+#[test]
+#[should_panic(expected = "names no parent_id")]
+fn the_stand_in_fails_a_test_whose_request_lacks_a_field() {
+    let request = Received {
+        line: "POST /api/contexts".to_owned(),
+        headers: Vec::new(),
+        body: r#"{"name":"a"}"#.to_owned(),
+        bytes: Vec::new(),
+    };
+    _ = Store::new(1, |it| it).contexts.answer(&request, USUAL);
 }

@@ -147,7 +147,7 @@ fn a_message_that_got_no_answer_is_looked_for_and_never_sent_again() {
         let desk = Desk::new(vec![(SESSION, first())]);
         let mut app = desk.open(&path(SESSION), false);
         desk.messages();
-        desk.holds.lock().unwrap().replies = vec![Reply::Silence];
+        *desk.replies.lock().unwrap() = vec![Reply::Silence];
         if arrived {
             let kept = turn(2, &[asked("go"), answered("gone")]);
             desk.keeps(SESSION, |held| held.turns.push(kept));
@@ -179,7 +179,7 @@ fn a_message_sent_while_an_answer_streams_waits_in_the_service() {
     line.say("message_started", took(&numbered(8), "go"));
     says(&mut app, SESSION, "go");
     let replies = vec![Reply::Queues(9), Reply::Refuses(422, "too long")];
-    desk.holds.lock().unwrap().replies = replies;
+    *desk.replies.lock().unwrap() = replies;
     go(&mut app, say(SESSION, "next"));
     let queue = |state: &State| {
         let thread = state.shown_chat().unwrap().thread().shown().unwrap();

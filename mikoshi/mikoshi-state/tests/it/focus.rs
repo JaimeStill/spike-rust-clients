@@ -533,9 +533,8 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
         let has_session = match &listen.source {
             Source::Message(Address::New(_), _) => {
                 // The state tells it apart by where the post goes now.
-                let of_it = |id: &SessionId| state.sent_to(here(*id)).is_some();
-                let chats = world.chats.borrow();
-                let mut made = chats.sessions.iter().map(|(id, ..)| id);
+                let of_it = |id: SessionId| state.sent_to(here(id)).is_some();
+                let mut made = world.chats.borrow().ids().into_iter();
                 made.any(of_it) || state.sent_to(Address::New(context(PSYOPS))).is_none()
             }
             _ => true,
@@ -658,9 +657,10 @@ fn write(disk: &mut Vec<(UploadId, Noted)>, kept: &mut Settings, request: &Reque
 #[test]
 fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction() {
     let mut heard_in_all = 0;
+    let mut world = World::new();
     for seed in 1..=400 {
         let mut dice = Dice(seed * 0x9e37_79b9);
-        let world = World::new();
+        world.fill();
         let mut state = State::default();
         let mut late: Vec<(Wait, Answer)> = Vec::new();
         let mut over: Vec<Listen> = Vec::new();
