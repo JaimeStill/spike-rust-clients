@@ -2,6 +2,7 @@
 
 use crate::Program;
 use crate::fonts::{self, Families};
+use crate::lines;
 use crate::shaped::Text;
 use crate::window::note_meta;
 use eframe::egui::accesskit::{ActionRequest, TreeId};
@@ -491,19 +492,17 @@ fn read(shape: &Shape, families: &Families, add: &mut impl FnMut(Ink)) {
 /// laid out.
 fn letters(it: &TextShape, families: &Families, add: &mut impl FnMut(Ink)) {
     let sections = &it.galley.job.sections;
-    let mut at = 0;
     let mut section = 0;
     let mut all: Vec<Letters> = Vec::new();
-    for placed in &it.galley.rows {
+    for (from, text, placed) in lines::rows(&it.galley) {
         let vertices = &placed.row.visuals.mesh.vertices;
-        for glyph in &placed.row.glyphs {
+        for (at, letter, glyph) in lines::letters(text, placed) {
             while sections
                 .get(section)
-                .is_some_and(|own| own.byte_range.end.0 <= at)
+                .is_some_and(|own| own.byte_range.end.0 <= from + at)
             {
                 section += 1;
             }
-            at += glyph.chr.len_utf8();
             let Some(format) = sections.get(section).map(|own| &own.format) else {
                 continue;
             };
@@ -524,7 +523,7 @@ fn letters(it: &TextShape, families: &Families, add: &mut impl FnMut(Ink)) {
                 .iter()
                 .find(|(tag, _)| *tag == "wght");
             let own = Letters {
-                all: vec![(Some(glyph.chr), Point::new(start.x, start.y))],
+                all: vec![(Some(letter), Point::new(start.x, start.y))],
                 size: format.font_id.size,
                 color: ink(color),
                 family,
@@ -536,7 +535,6 @@ fn letters(it: &TextShape, families: &Families, add: &mut impl FnMut(Ink)) {
                 _ => all.push(own),
             }
         }
-        at += usize::from(placed.ends_with_newline);
     }
     for letters in all {
         add(Ink::Letters(letters));

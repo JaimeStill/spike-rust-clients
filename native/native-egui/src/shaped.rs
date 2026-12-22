@@ -56,7 +56,7 @@ fn whole(job: &Job, families: &Families) -> LayoutJob {
 /// Lays a text out, with its lines broken to fit.
 pub fn lay(ctx: &Context, job: Job) -> Laid {
     let whole = whole(&job, &fonts::families(ctx));
-    let whole = ctx.fonts_mut(|fonts| fonts.layout_job(whole));
+    let whole = lines::whole(ctx, whole);
     let (galley, width) = lines::broken(ctx, &whole, job.width);
     let size = (width, galley.size().y);
     let count = galley.rows.len();
@@ -67,29 +67,21 @@ impl Shaped for Text {
     /// egui lays out characters; a letter can be several.
     fn lines(&self, text: &str) -> Vec<Line> {
         let mut starts = text.grapheme_indices(true).map(|(at, _)| at).peekable();
-        let mut letters = text.char_indices().peekable();
         let mut lines: Vec<Line> = Vec::with_capacity(self.galley.rows.len());
-        for placed in &self.galley.rows {
+        for (from, own, placed) in lines::rows(&self.galley) {
             let mut stops = Vec::with_capacity(placed.row.glyphs.len() + 1);
             let mut end = placed.pos.x;
-            for glyph in &placed.row.glyphs {
+            for (at, _, glyph) in lines::letters(own, placed) {
                 let x = placed.pos.x + glyph.pos.x;
                 end = end.max(x + glyph.advance_width);
-                // A glyph that stands for no character of its own belongs to the one before.
-                let Some((at, _)) = letters.next_if(|(_, letter)| *letter == glyph.chr) else {
-                    continue;
-                };
+                let at = from + at;
+                while starts.next_if(|start| *start < at).is_some() {}
                 if starts.next_if_eq(&at).is_some() {
                     stops.push((at, x));
                 }
             }
-            let at = letters.peek().map_or(text.len(), |(at, _)| *at);
-            stops.push((at, end));
+            stops.push((from + own.len(), end));
             let hard = placed.ends_with_newline;
-            if hard {
-                letters.next();
-                starts.next();
-            }
             let y = placed.rect().y_range();
             lines.push(Line {
                 top: y.min,

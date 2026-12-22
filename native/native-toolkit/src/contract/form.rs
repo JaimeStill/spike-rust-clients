@@ -113,6 +113,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     a_field_that_opens_anew_starts_at_its_end::<D>();
     a_field_shows_its_text::<D>();
     a_field_s_lines_break_between_words::<D>();
+    a_caret_goes_by_whole_letters::<D>();
     what_is_asked_for_comes_out::<D>();
     lines_break_between_words::<D>();
     styles_come_out::<D>();
@@ -395,6 +396,73 @@ fn a_field_s_lines_break_between_words<D: Driver<Form>>() {
     assert!(has_caret, "screen: the caret left the field after spaces");
 }
 
+/// The arrows go over a letter as a person counts them, however many code points it has, and with Shift take all of it.
+fn a_caret_goes_by_whole_letters<D: Driver<Form>>() {
+    const NONE: Modifiers = Modifiers::NONE;
+    let Keys { command, .. } = Keys::of(D::MAC);
+    for own in CLUSTERS {
+        // The bar is typed after the keys, and stands where the caret was.
+        let cases: [(&[(Key, usize)], String); 4] = [
+            (&[(Key::Left, 2)], format!("ab{own}|cd")),
+            (&[(Key::Left, 3)], format!("ab|{own}cd")),
+            (&[(Key::Home, 1), (Key::Right, 3)], format!("ab{own}|cd")),
+            (&[(Key::Left, 3), (Key::Right, 1)], format!("ab{own}|cd")),
+        ];
+        for (keys, due) in cases {
+            let mut window = form::<D>(None);
+            window.text(&format!("ab{own}cd"));
+            settle(&mut window);
+            for (key, count) in keys {
+                for _ in 0..*count {
+                    window.press(*key, NONE);
+                }
+            }
+            window.text("|");
+            settle(&mut window);
+            let draft = &window.app().app.draft;
+            assert!(*draft == due, "keys: {keys:?} left {draft:?}, not {due:?}");
+        }
+        // A click puts it before a letter or after one, wherever in the letter it is.
+        let text = format!("ab{own}cd");
+        for x in 0_u8..30 {
+            // Several clicks in one window would take a word, or all of it.
+            let mut window = form::<D>(None);
+            window.text(&text);
+            settle(&mut window);
+            window.click(Point::new(
+                2.0_f32.mul_add(f32::from(x), FIELD.left),
+                FIELD.top + 18.0,
+            ));
+            window.text("|");
+            settle(&mut window);
+            let draft = &window.app().app.draft;
+            let at = draft.find('|');
+            assert!(
+                at.is_some_and(|at| !is_within(&text, at)) && draft.len() == text.len() + 1,
+                "pointer: a click {x} steps across left {draft:?}"
+            );
+        }
+        for (first, count) in [(Key::Left, 2), (Key::Left, 3)] {
+            let mut window = form::<D>(None);
+            window.text(&format!("ab{own}cd"));
+            settle(&mut window);
+            for _ in 0..count {
+                window.press(first, NONE);
+                settle(&mut window);
+            }
+            let back = if count == 2 { Key::Left } else { Key::Right };
+            window.press(back, SHIFT);
+            settle(&mut window);
+            window.press(Key::Char('c'), command);
+            let copied = window.copied();
+            assert!(
+                copied.as_deref() == Some(own),
+                "clipboard: a letter taken with Shift is {copied:?}, not {own:?}"
+            );
+        }
+    }
+}
+
 /// The clipboard, the next frame, the pointer's shape, and the window's end are asked of the system.
 fn what_is_asked_for_comes_out<D: Driver<Form>>() {
     let said = |say: fn(&mut dyn Backend)| {
@@ -437,8 +505,41 @@ fn what_is_asked_for_comes_out<D: Driver<Form>>() {
     );
 }
 
+/// Letters of several code points, each one letter to a person: a mark that a font composes with its letter, one that
+/// none does, three marks that a font may draw in more parts than the letter has code points, a thumb with a tone of
+/// skin, a family that is joined, and a flag.
+const CLUSTERS: [&str; 6] = [
+    "e\u{301}",
+    "x\u{301}",
+    "\u{1D6}\u{301}\u{323}",
+    "\u{1F44D}\u{1F3FD}",
+    "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+    "\u{1F1EB}\u{1F1F7}",
+];
+
+/// Whether an offset is within one of those letters of a text.
+fn is_within(text: &str, at: usize) -> bool {
+    CLUSTERS.iter().any(|own| {
+        let mut all = text.match_indices(own);
+        all.any(|(start, _)| start < at && at < start + own.len())
+    })
+}
+
 /// Texts in the parts that no line breaks within (UAX #14), each with the spaces after it.
-const PARTS: [&[&str]; 10] = [
+const PARTS: [&[&str]; 14] = [
+    &[
+        "Some ",
+        "l\u{1D6}\u{301}\u{323} ",
+        "and ",
+        "n\u{1D6}\u{301}\u{323} ",
+        "are ",
+        "words ",
+        "that ",
+        "break ",
+        "as ",
+        "others ",
+        "do",
+    ],
     &[
         "Text ",
         "size ",
@@ -510,6 +611,36 @@ const PARTS: [&[&str]; 10] = [
         "in ",
         "it",
     ],
+    &[
+        "The ",
+        "cafe\u{301} ",
+        "with ",
+        "one ",
+        "re\u{301}sume\u{301} ",
+        "or ",
+        "two",
+    ],
+    &[
+        "The ",
+        "keybox\u{301}rd ",
+        "and ",
+        "its ",
+        "long ",
+        "shortcuts, ",
+        "x\u{301} ",
+        "x\u{301} ",
+        "too",
+    ],
+    &[
+        "A ",
+        "\u{1F44D}\u{1F3FD} ",
+        "for ",
+        "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} ",
+        "in ",
+        "\u{1F1EB}\u{1F1F7} ",
+        "and ",
+        "elsewhere",
+    ],
     &["Text ", "size  \n", "of ", "the  \n", "\n", "keyboard"],
 ];
 
@@ -546,13 +677,19 @@ fn lines_break_between_words<D: Driver<Form>>() {
                         "text: a line of {text:?} starts elsewhere in {width}"
                     );
                     from = last + usize::from(line.hard);
+                    let within = line.stops.iter().find(|(at, _)| is_within(&text, *at));
+                    assert!(
+                        within.is_none(),
+                        "{}, within a letter: {within:?}",
+                        told(from)
+                    );
                     // What hangs keeps its width, so that a selection that ends before it isn't one that ends after it.
                     let is_apart = |pair: &[(usize, f32)]| pair[1].1 > pair[0].1;
                     let is_apart = line.stops.windows(2).all(is_apart);
                     assert!(is_apart, "{}, with a letter of no width", told(from));
                     let mut wide = |text: &str| backend.lay(Job::new(seen(text), INK)).width;
                     let own = &text[first..last];
-                    let is_one = own.chars().count() == 1;
+                    let is_one = own.chars().count() == 1 || CLUSTERS.contains(&seen(own).as_str());
                     assert!(
                         is_one || wide(own) <= width + 1.0,
                         "{}, too late",
