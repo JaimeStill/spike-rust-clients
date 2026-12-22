@@ -16,8 +16,9 @@ The foundation holds: its layers, its state, and what protects a person's work. 
    of egui was untried.
 4. **Nothing said what proves a rule or ends M3,** so no rule of the draft standard was promoted.
 
-The same morning a mutant that sent empty pieces for ever took all the machine's memory, and the system closed every
-terminal: the second cause, since heavy work started from a dozen places and none bounded its memory.
+The same morning a mutant that sent empty pieces for ever took all the machine's memory, and the system closed the
+person's open programs. That was the second cause again: heavy work started from a dozen places, and none bounded its
+memory.
 
 ## The plan
 
