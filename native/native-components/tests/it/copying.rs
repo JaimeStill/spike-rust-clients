@@ -18,6 +18,7 @@ on_each_backend!(
     fifty_drags_in_a_narrow_window,
     everything_copies_as_it_reads,
     a_selection_starts_and_ends_at_the_letters_pointed_at,
+    a_selection_after_letters_of_several_code_points_is_what_is_pointed_at,
     a_click_and_a_copy_take_the_passage_clicked_and_show_it,
     a_drag_past_the_edge_scrolls_while_the_answer_grows,
     a_program_sends_the_commands_that_keys_do,
@@ -346,6 +347,41 @@ fn a_selection_starts_and_ends_at_the_letters_pointed_at<D: Driver<Window>>() {
                 text.starts_with("mum period") && text.ends_with("1. The carr"),
                 "{text}"
             );
+        }
+    }
+}
+
+/// Letters of several code points, some of which no font composes, move nothing after them.
+fn a_selection_after_letters_of_several_code_points_is_what_is_pointed_at<D: Driver<Window>>() {
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    let marks =
+        "A keybox\u{301}rd and a cafe\u{301} are named here, at such a length that it wraps";
+    let emoji = format!(
+        "then \u{1F44D}\u{1F3FD} goes before {family} and a \u{1F1EB}\u{1F1F7} flag before the end"
+    );
+    let text = format!("{marks}, {emoji}.");
+    for width in [820.0, 300.0] {
+        for (from, to) in [
+            ("keyb", "ox\u{301}rd"),
+            ("keybox\u{301}", "rd and"),
+            ("a cafe\u{301}", " are named"),
+            ("then \u{1F44D}\u{1F3FD}", " goes before"),
+            (family, " and a "),
+            ("\u{1F1EB}\u{1F1F7}", " flag before"),
+        ] {
+            let mut transcript = reading::transcript();
+            let message = transcript.add(Speaker::Answer);
+            transcript.push(message, &text);
+            let mut reading = open::<D>((width, 600.0), transcript);
+            let joined = format!("{from}{to}");
+            let start = text.find(&joined).unwrap() + from.len();
+            let place = |at: usize| painted(&reading).stop(&text, at);
+            // From there to the end, and from the start to there.
+            let (first, here, last) = (place(0), place(start), place(text.len() - 1));
+            reading.drag(here, last);
+            assert_eq!(copied(&mut reading), text[start..text.len() - 1], "{width}");
+            reading.drag(first, here);
+            assert_eq!(copied(&mut reading), text[..start], "{width}");
         }
     }
 }

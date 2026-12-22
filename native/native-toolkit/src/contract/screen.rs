@@ -174,11 +174,15 @@ fn wanted(text: &Painted) -> Vec<Wanted> {
         if bottom <= text.clip.top || top >= text.clip.bottom {
             continue;
         }
-        // The last stop is the line's end.
         let even = evenness(text, &line.stops);
-        let stops = line.stops.split_last().map_or(&[][..], |(_, stops)| stops);
-        for (offset, x) in stops {
-            let Some(letter) = text.text[*offset..].chars().next() else {
+        // The last stop is the line's end.
+        for ends in line.stops.windows(2) {
+            let [(offset, x), (end, _)] = ends else {
+                continue;
+            };
+            // A letter with a mark may be drawn as one shape, which a font names as it likes.
+            let mut own = text.text[*offset..*end].chars();
+            let (Some(letter), None) = (own.next(), own.next()) else {
                 continue;
             };
             let mut styles = text.styles.iter();
