@@ -4,7 +4,9 @@
 //! A made-up service holds two sessions, one with a sub-agent, and makes a third. Every order of what a person does and
 //! what the service answers is walked to a depth of two steps from each of eleven beginnings, and 600 walks of 50
 //! steps go on from those at random. After each step, what is written is looked for in every draft, on its way, and at the
-//! service, and a draft that holds what the service has says so.
+//! service, and a draft that holds what the service has says so. The same words are written to several agents, and each
+//! time they were counts apart: what never arrived is in the draft it was written in, whatever arrived beside it. The
+//! orders in which one of those is given up and another is lost are longer, and are walked by themselves.
 //!
 //! What it leaves out:
 //!
@@ -99,6 +101,8 @@ enum Step {
         of: usize,
         keeps: bool,
     },
+    /// It answers what waits, and nobody hears: those messages are nowhere to be seen until it notices.
+    Unheard(usize),
     /// Another window says something, of which this client hears, or misses it.
     Other {
         of: usize,
@@ -150,6 +154,27 @@ struct Home {
     asked: Vec<(Wait, Shown)>,
 }
 
+/// One time that the same words were written, until the person clears them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Echo {
+    of: Side,
+    is: Whereabouts,
+}
+
+/// A session, by its number, and one of its agents.
+type Side = (usize, Agent);
+
+/// The list where a session is started, which has a draft of its own.
+const LIST: Side = (usize::MAX, None);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Whereabouts {
+    Written,
+    Sent,
+    /// In one copy or more.
+    Arrived,
+}
+
 /// The client, and the service it can't see into.
 #[derive(Clone)]
 struct Life {
@@ -164,11 +189,14 @@ struct Life {
     risked: Vec<String>,
     /// Those whose doubt no read ends: changed since, or sent to an agent whose turns weren't read.
     open: Vec<String>,
-    echoes: usize,
-    /// Whether one of these was sent again though it may have arrived, or was cleared.
-    has_open_echo: bool,
-    /// What was cleared last, and where, until something else is written.
-    cleared: Option<(String, String)>,
+    echoes: Vec<Echo>,
+    /// Where an echo that arrived can stay in a draft, and is told: they were sent again or given up while in doubt, were
+    /// changed, or went while it wasn't known how often the agent had them.
+    unsure: Vec<Side>,
+    /// Where they were sent again after that was told, so that a draft may hold them with no word of it.
+    dared: Vec<Side>,
+    /// What each draft held when it was cleared, with how many of its echoes had not arrived, until it holds something.
+    cleared: Vec<(Side, String, usize)>,
     next: u32,
     trail: Vec<Step>,
 }
@@ -302,9 +330,10 @@ impl Life {
             kept: Vec::new(),
             risked: Vec::new(),
             open: Vec::new(),
-            echoes: 0,
-            has_open_echo: false,
-            cleared: None,
+            echoes: Vec::new(),
+            unsure: Vec::new(),
+            dared: Vec::new(),
+            cleared: Vec::new(),
             next: 1,
             trail: Vec::new(),
         };
@@ -319,6 +348,16 @@ impl Life {
             self.check();
         }
         self
+    }
+
+    /// A life after these steps, and after what they left to read if that is said.
+    fn settled(self, steps: &[Step], settles: bool) -> Self {
+        let mut life = self.after(steps);
+        if settles {
+            life.settle();
+            life.check();
+        }
+        life
     }
 
     /// The main agent's side, the sub-agent's, the other session, the list that starts one, another context's, and what
@@ -423,6 +462,35 @@ impl Life {
         sent.map(|it| message_of(&it)).collect()
     }
 
+    /// Where what is written now goes.
+    fn side(&self) -> Side {
+        match self.state.view() {
+            View::Session(view) => (self.here().unwrap(), view.agent),
+            _ => LIST,
+        }
+    }
+
+    /// Notes what became of the echoes that are somewhere.
+    fn moves(&mut self, of: Side, from: Whereabouts, to: Whereabouts) {
+        let mut echoes = self.echoes.iter_mut();
+        while let Some(echo) = echoes.find(|it| it.of == of && it.is == from) {
+            echo.is = to;
+        }
+    }
+
+    fn echoes(&self, of: Side, is: Whereabouts) -> usize {
+        let echoes = self.echoes.iter();
+        echoes.filter(|it| **it == Echo { of, is }).count()
+    }
+
+    fn writes_echoes(&mut self, count: usize) {
+        let echo = Echo {
+            of: self.side(),
+            is: Whereabouts::Written,
+        };
+        self.echoes.extend(vec![echo; count]);
+    }
+
     /// The session that shows.
     fn here(&self) -> Option<usize> {
         let View::Session(view) = self.state.view() else {
@@ -445,7 +513,7 @@ impl Life {
             steps.push(Write);
             if draft.is_empty() {
                 steps.push(Echo);
-                if self.cleared.as_ref().is_some_and(|(at, _)| *at == here) {
+                if self.cleared.iter().any(|(of, ..)| *of == self.side()) {
                     steps.push(Undo);
                 }
             } else {
@@ -506,6 +574,9 @@ impl Life {
                 steps.extend([false, true].map(|keeps| Notice { of, keeps }));
             } else if !is_gone {
                 steps.push(Vanish(of));
+                if !home.shown.queued.is_empty() {
+                    steps.push(Unheard(of));
+                }
             }
             if !is_gone && !home.lingers {
                 steps.extend([false, true].map(|told| Other { of, told }));
@@ -543,6 +614,7 @@ impl Life {
 
     /// The message on its way arrives, and nobody hears of it.
     fn arrives(&mut self, of: usize, message: Message) {
+        self.moves((of, message.to), Whereabouts::Sent, Whereabouts::Arrived);
         let id = self.number();
         let message = Message { id, ..message };
         self.homes[of].shown.queued.push(message);
@@ -561,30 +633,49 @@ impl Life {
                 };
                 self.write(text);
                 self.written.push(word);
-                self.cleared = None;
+                self.is_filled();
             }
             Step::Echo => {
+                let side = self.side();
+                let mut cleared = self.cleared.iter();
+                // The same words again are no others: that is an undo, by hand.
+                let again = cleared.find(|(of, text, _)| *of == side && text == ECHO);
+                let count = again.map_or(1, |(_, _, count)| *count);
                 self.write(ECHO.to_owned());
-                self.echoes += 1;
-                self.cleared = None;
+                self.writes_echoes(count);
+                self.is_filled();
             }
             Step::Edit => {
                 let draft = self.state.draft().to_owned();
                 self.write(format!("E{draft}"));
+                self.unsure.push(self.side());
                 let changed = self.written.iter().filter(|word| draft.contains(*word));
                 self.open.extend(changed.cloned());
             }
             Step::Clear => {
                 let draft = self.state.draft().to_owned();
+                let side = self.side();
+                if self.state.returned().is_some_and(is_told) {
+                    self.unsure.push(side);
+                }
                 self.write(String::new());
-                self.echoes -= draft.matches(ECHO).count();
-                self.has_open_echo |= draft.contains(ECHO);
+                let mine = Echo {
+                    of: side,
+                    is: Whereabouts::Written,
+                };
+                let count = self.echoes(side, mine.is);
+                self.echoes.retain(|echo| *echo != mine);
                 self.written.retain(|word| !draft.contains(word));
-                self.cleared = Some((self.state.location().to_string(), draft));
+                self.is_filled();
+                self.cleared.push((side, draft, count));
             }
             Step::Undo => {
-                let (_, draft) = self.cleared.take().unwrap();
-                self.echoes += draft.matches(ECHO).count();
+                let side = self.side();
+                let mut cleared = self.cleared.iter();
+                let cleared = cleared.find(|(of, ..)| *of == side);
+                let (_, draft, count) = cleared.unwrap().clone();
+                self.writes_echoes(count);
+                self.is_filled();
                 let words = draft.split("\n\n").filter(|word| !word.ends_with(ECHO));
                 let words: Vec<_> = words.map(|it| it.trim_matches('E').to_owned()).collect();
                 self.open.extend(words.iter().cloned());
@@ -600,8 +691,12 @@ impl Life {
                 assert_eq!(self.state.run(Command::Stop(id)), Ok(()));
                 self.homes[of].cut();
                 assert!(self.on_its_way(of).is_none(), "it hangs up");
-                if let Some((_, message)) = on_its_way.filter(|_| arrived) {
-                    self.arrives(of, message);
+                if let Some((_, message)) = on_its_way {
+                    let side = (of, message.to);
+                    if arrived {
+                        self.arrives(of, message);
+                    }
+                    self.comes_back(side);
                 }
                 if was_answering {
                     let standing = self.state.standing(id);
@@ -619,11 +714,19 @@ impl Life {
                 self.homes
                     .push(Home::new(id.parse().unwrap(), Vec::new(), None));
                 hear(&mut self.state, &post, [Heard::Made(made)]);
+                // What was written since goes along where the new session opens.
+                let goes_along = self.here() == Some(2);
+                for echo in self.echoes.iter_mut().filter(|it| it.of == LIST) {
+                    if goes_along || echo.is == Whereabouts::Sent {
+                        echo.of = (2, None);
+                    }
+                }
             }
             Step::LoseMade => {
                 let post = self.starts().unwrap();
                 let lost = Heard::Refused(Trouble::NotMade(silence()));
                 hear(&mut self.state, &post, [lost]);
+                self.comes_back(LIST);
             }
             Step::Refuse(of) | Step::Lose { of, .. } => {
                 let (post, message) = self.on_its_way(of).unwrap();
@@ -632,9 +735,11 @@ impl Life {
                     Step::Refuse(_) => refusal(422, "too long"),
                     _ => silence(),
                 };
+                let side = (of, message.to);
                 if matches!(step, Step::Lose { arrived: true, .. }) {
                     self.arrives(of, message);
                 }
+                self.comes_back(side);
                 let refused = Heard::Refused(Trouble::Failed(trouble));
                 hear(&mut self.state, &post, [refused]);
             }
@@ -643,11 +748,13 @@ impl Life {
                 let id = self.number();
                 let waits = waits(id, &message.text);
                 hear(&mut self.state, &post, [Heard::Queued(waits)]);
+                self.moves((of, message.to), Whereabouts::Sent, Whereabouts::Arrived);
                 self.homes[of].shown.queued.push(Message { id, ..message });
             }
             Step::Start(of) => {
                 let (post, message) = self.on_its_way(of).unwrap();
                 hear(&mut self.state, &post, [Heard::Started]);
+                self.moves((of, message.to), Whereabouts::Sent, Whereabouts::Arrived);
                 self.homes[of].answer = Some(post);
                 for waited in std::mem::take(&mut self.homes[of].shown.queued) {
                     self.take(of, waited);
@@ -664,6 +771,18 @@ impl Life {
         self.answers_others();
     }
 
+    /// What was cleared where the person writes is past undoing.
+    fn is_filled(&mut self) {
+        let side = self.side();
+        self.cleared.retain(|(of, ..)| *of != side);
+    }
+
+    /// A message is in its draft again.
+    fn comes_back(&mut self, side: Side) {
+        self.moves(side, Whereabouts::Sent, Whereabouts::Written);
+        self.cleared.retain(|(of, ..)| *of != side);
+    }
+
     fn sends(&mut self, interrupts: bool) {
         let Some(Ok(send)) = self.offer(interrupts) else {
             panic!("{:?}", self.trail);
@@ -674,16 +793,23 @@ impl Life {
         let draft = self.state.draft().to_owned();
         let sent = self.written.iter().filter(|word| draft.contains(*word));
         let sent: Vec<String> = sent.cloned().collect();
+        let side = self.side();
         if let Address::Session(_, session) = address {
             let thread = self.state.chat(*session).unwrap().thread();
-            if !thread.shown().unwrap().told(message).is_all {
+            let told = thread.shown().unwrap().told(message);
+            if !told.is_all {
                 self.open.extend(sent.iter().cloned());
             }
+            if !told.is_all || told.unclear > 0 {
+                self.unsure.push(side);
+            }
         }
-        if self.state.returned().is_some_and(Trouble::may_be_done) {
+        if self.state.returned().is_some_and(is_told) {
             self.risked.extend(sent);
-            self.has_open_echo |= draft.contains(ECHO);
+            self.unsure.push(side);
+            self.dared.push(side);
         }
+        self.moves(side, Whereabouts::Written, Whereabouts::Sent);
         let count = posts(&self.state).len();
         assert_eq!(self.state.run(send.clone()), Ok(()));
         assert_eq!(self.state.draft(), "", "it goes with its message");
@@ -746,6 +872,11 @@ impl Life {
                     }
                 }
                 home.give_back();
+            }
+            Step::Unheard(of) => {
+                let home = &mut self.homes[of];
+                home.taken = std::mem::take(&mut home.shown.queued);
+                home.lingers = true;
             }
             Step::Other { of, told } => {
                 let (id, word) = (self.number(), format!("o{};", self.next));
@@ -816,19 +947,13 @@ impl Life {
             }
             for (_, told) in drafts.iter().filter(|(text, _)| text.contains(word)) {
                 assert!(
-                    told.as_ref().is_some_and(Trouble::may_be_done),
+                    told.as_ref().is_some_and(is_told),
                     "{word} would go twice, and nobody says so: {:?}",
                     self.trail
                 );
             }
         }
-        let echoes = in_drafts(ECHO) + is_sent(ECHO) + self.holds(ECHO);
-        assert!(
-            echoes >= self.echoes,
-            "{echoes} are left of {}: {:?}",
-            self.echoes,
-            self.trail
-        );
+        self.check_echoes(&drafts, false);
         for (session, agent, words) in &self.committed {
             let thread = self.state.chat(*session).and_then(|it| it.thread().shown());
             // What a sub-agent did shows once its turns are read.
@@ -839,6 +964,47 @@ impl Life {
                 assert_eq!(times, 1, "{words}: {said} {:?}", self.trail);
             }
         }
+    }
+
+    /// Each echo that didn't arrive is in its draft, or on its way from there. One that did arrive is told of where it is
+    /// in a draft too, and once everything was read there is none, but for where nobody can know.
+    fn check_echoes(&self, drafts: &[(String, Option<Trouble>)], is_over: bool) {
+        let sides = [
+            (0, (0, None)),
+            (1, (0, Some(paused()))),
+            (2, (1, None)),
+            (3, LIST),
+            (5, (2, None)),
+        ];
+        for (place, side) in sides {
+            let Some((text, told)) = drafts.get(place) else {
+                continue;
+            };
+            let written = text.matches(ECHO).count();
+            let own = self.echoes(side, Whereabouts::Written);
+            assert!(
+                own <= written,
+                "{own} never arrived, and {written} are in the draft of {side:?}: {:?}",
+                self.trail
+            );
+            let is_known = told.as_ref().is_some_and(is_told);
+            assert!(
+                own == written || is_known || self.dared.contains(&side),
+                "{side:?} would go twice, and nobody says so: {:?}",
+                self.trail
+            );
+            let is_gone = self.homes.get(side.0).is_some_and(|it| it.shown.is_gone);
+            assert!(
+                !is_over || own == written || is_gone || self.unsure.contains(&side),
+                "the doubt of {side:?} doesn't end: {:?}",
+                self.trail
+            );
+        }
+        let sent = self.sent();
+        let sent = sent.iter().map(|it| it.text.matches(ECHO).count());
+        let echoes = self.echoes.iter();
+        let own = echoes.filter(|it| it.is == Whereabouts::Sent).count();
+        assert!(own <= sent.sum(), "{own} were sent: {:?}", self.trail);
     }
 
     /// Ends all that is under way, reads every session, and looks where each word came to be.
@@ -857,14 +1023,16 @@ impl Life {
                 self.does(Step::Notice { of, keeps: false });
             }
         }
-        // Whoever comes back to one reads it again, whatever was missed.
-        self.does(Step::Go(4));
-        for place in 0..self.places().len() {
-            self.does(Step::Go(place));
-            self.settle();
-            self.shows_all();
+        self.goes_about();
+        // Only a turn tells for whom a message was.
+        for of in 0..self.homes.len() {
+            let shown = &self.homes[of].shown;
+            if !shown.is_gone && !shown.queued.is_empty() {
+                self.does(Step::Unheard(of));
+                self.does(Step::Notice { of, keeps: true });
+            }
         }
-        self.check();
+        self.goes_about();
         let drafts = self.drafts();
         for word in &self.written {
             let written = drafts.iter().map(|(text, _)| text.matches(word).count());
@@ -882,14 +1050,18 @@ impl Life {
                 self.trail
             );
         }
-        let has_doubt = drafts.iter().any(|(text, told)| {
-            text.contains(ECHO) && told.as_ref().is_some_and(Trouble::may_be_done)
-        });
-        if !self.has_open_echo && !has_doubt {
-            let written = drafts.iter().map(|(text, _)| text.matches(ECHO).count());
-            let echoes = self.holds(ECHO) + written.sum::<usize>();
-            assert_eq!(echoes, self.echoes, "{:?}", self.trail);
+        self.check_echoes(&drafts, true);
+    }
+
+    /// Whoever comes back to a place reads it again, whatever was missed.
+    fn goes_about(&mut self) {
+        self.does(Step::Go(4));
+        for place in 0..self.places().len() {
+            self.does(Step::Go(place));
+            self.settle();
+            self.shows_all();
         }
+        self.check();
     }
 
     /// Once the session that shows is read, each message that waits shows once, and so does what was kept while the
@@ -924,6 +1096,11 @@ impl Life {
             }
         }
     }
+}
+
+/// Whether a person is told that what came back to a draft may have arrived, or did.
+fn is_told(trouble: &Trouble) -> bool {
+    trouble.may_be_done() || *trouble == Trouble::Arrived
 }
 
 fn said_by(state: &State, session: SessionId, agent: Agent) -> String {
@@ -1020,7 +1197,77 @@ fn nothing_written_is_lost_or_sent_twice_in_any_order_of_what_happens() {
     assert!(count > 3_000, "only {count} were walked");
 }
 
-/// Longer ones than can all be walked. 20,000 of them passed on 2026-12-22, in three minutes.
+/// The same words are lost on one side and given up there, and then lost on a side again. Each may have arrived, and be
+/// seen at once, late, or not for a while.
+#[test]
+fn what_was_given_up_is_no_sign_of_what_is_lost_after_it() {
+    use Step::*;
+    let ways: [&[Step]; 4] = [
+        // It never arrived, waits, is taken by an answer that nobody hears, or was taken by one.
+        &[Lose {
+            of: 0,
+            arrived: false,
+        }],
+        &[LOST],
+        &[LOST, Unheard(0)],
+        &[LOST, Unheard(0), Notice { of: 0, keeps: true }],
+    ];
+    let forgets: [&[Step]; 4] = [
+        &[Clear, Write],
+        &[Clear, Write, Clear],
+        &[Clear, Write, SEND, Queue(0)],
+        &[SEND, Queue(0)],
+    ];
+    let mut count = 0;
+    for (first, then) in [(0, 1), (1, 0), (0, 0), (1, 1)] {
+        for (way, forget, last) in orders(&ways, &forgets) {
+            for settles in 0..8 {
+                let mut life = Life::new().settled(&[SIDE], true).settled(&[Go(0)], true);
+                if first == 1 {
+                    life = life.settled(&[SIDE], true);
+                }
+                life = life.settled(&[Echo, SEND], false);
+                life = life.settled(way, settles & 1 > 0);
+                if life.state.draft().is_empty() {
+                    // It was seen to arrive, so there is nothing to give up.
+                    continue;
+                }
+                life = life.settled(forget, settles & 2 > 0);
+                if first != then {
+                    life = life.settled(&[Go(then)], settles & 4 > 0);
+                }
+                if !life.state.draft().is_empty() {
+                    continue;
+                }
+                life = life.settled(&[Echo, SEND], false);
+                // An answer that lingers takes nothing more.
+                let last = if life.homes[0].lingers {
+                    &last[..1]
+                } else {
+                    last
+                };
+                life = life.settled(last, true);
+                life.end();
+                count += 1;
+            }
+        }
+    }
+    assert!(count > 800, "only {count} were walked");
+}
+
+type Order<'a> = (&'a [Step], &'a [Step], &'a [Step]);
+
+fn orders<'a>(ways: &[&'a [Step]], forgets: &[&'a [Step]]) -> Vec<Order<'a>> {
+    let mut orders = Vec::new();
+    for way in ways {
+        for forget in forgets {
+            orders.extend(ways.iter().map(|last| (*way, *forget, *last)));
+        }
+    }
+    orders
+}
+
+/// Longer ones than can all be walked. 20,000 of them passed on 2026-12-22, in four minutes.
 #[test]
 fn nothing_written_is_lost_or_sent_twice_in_a_long_walk() {
     let beginnings = beginnings();

@@ -26,7 +26,7 @@ pub(super) struct Post {
     pub(super) address: Address,
     /// Whether its answer has started.
     pub(super) has_started: bool,
-    /// How often its agent was told the same words without it, where that is known.
+    /// The most often that its agent can have been told the same words before it, where that is known.
     known: Option<usize>,
 }
 
@@ -74,32 +74,17 @@ impl State {
         let from = (address, message.agent());
         self.take_away(from, message.text());
         self.forget_returned(from);
+        if let Address::Session(_, session) = address
+            && let Some(chat) = self.chat_mut(session)
+        {
+            chat.trouble = None;
+        }
+        // What starts a session is noted once that is made.
         let known = match address {
-            Address::New(_) => Some(0),
-            Address::Session(_, session) => {
-                if let Some(chat) = self.chat_mut(session) {
-                    chat.trouble = None;
-                }
-                self.count_known(session, &message)
-            }
+            Address::New(_) => None,
+            Address::Session(..) => self.note_said(from, &message),
         };
         self.post(address, Source::Message(address, message), known);
-    }
-
-    /// How often the agent a message is for was told its words, those included that were sent to it and that its
-    /// answer is still to take. Nobody knows while its turns haven't all been read.
-    fn count_known(&self, session: SessionId, message: &NewMessage) -> Option<usize> {
-        let thread = self.chat(session)?.thread.shown()?;
-        let told = thread.told(message);
-        let held = told.sure + told.unclear;
-        let posts = self.posts.iter().filter(|post| post.is_in(session));
-        let is_same = |post: &&Post| {
-            let same = post.message().filter(|it| it.text() == message.text());
-            same.is_some_and(|it| it.agent() == message.agent())
-        };
-        let to_be_taken = posts.filter(is_same);
-        let to_be_taken = to_be_taken.filter(|it| it.known.is_none_or(|known| known >= held));
-        told.is_all.then(|| held + to_be_taken.count())
     }
 
     fn post(&mut self, address: Address, source: Source, known: Option<usize>) {
@@ -262,6 +247,10 @@ impl State {
         let mut chat = Chat::new(context, id, thread);
         chat.origin = self.next_turn();
         self.chats.push(chat);
+        if let Some(message) = self.posts[index].message().cloned() {
+            let from = (Address::Session(context, id), message.agent());
+            self.posts[index].known = self.note_said(from, &message);
+        }
         let is_there = matches!(self.view, View::Sessions(_)) && self.selected == context;
         if !is_there || self.has_modal() || self.shows_notices() {
             return self.touch(&[Topic::View]);
@@ -352,6 +341,9 @@ impl State {
             let to = (post.address, agent);
             self.give_back(to, message.text());
             let known = post.known;
+            if matches!(to.0, Address::Session(..)) && !trouble.may_be_done() {
+                self.note_unsaid(to, &message, known);
+            }
             self.note_returned(
                 to,
                 Returned {

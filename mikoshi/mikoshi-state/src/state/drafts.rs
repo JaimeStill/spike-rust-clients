@@ -5,19 +5,27 @@
 //! # A message that nobody knows of
 //!
 //! The service gives a message no id that this client could ask about, and takes the same words twice. So one whose
-//! send got no answer goes back to its draft and is in doubt there. The doubt is the draft's: what is sent from
-//! another draft doesn't touch it. It ends in one of three ways:
+//! send got no answer goes back to its draft and is in doubt there. Words leave their draft only when it is certain that
+//! they arrived. The doubt ends in one of three ways:
 //!
-//! - A read shows that the agent it was for was told its words more often than before the send. Then it arrived, and
-//!   the draft gives it up. Where the person has changed its words since, theirs stay, and they are told.
+//! - The very agent that the message was for is seen to have been told its words more often than it can have been
+//!   without it. Where the person has changed its words since, theirs stay, and they are told.
 //! - The person sends from that draft, knowing of the doubt.
 //! - The person clears the draft and writes something else.
 //!
-//! What stays in doubt until one of the last two:
+//! What is certain is what an agent's turns hold, and what waits for it: the service's queue doesn't say for whom a
+//! message is, so one there counts only where this client sent it and heard so, or where the session has no sub-agent.
+//! Any other ends no doubt until an agent takes it.
 //!
-//! - a message to an agent whose turns weren't all read when it was sent, since nobody knows how often they held it;
-//! - one that waits at the service while the same words to another agent of the session are in doubt too, until an
-//!   agent takes it, since the service's queue doesn't say for whom a message is.
+//! What an agent can have been told is counted the other way, at each send, as the most it can be: what it was seen to
+//! be told, every message that waits for nobody known, and every one sent to it from here before, seen or not and given
+//! up or not ([`Said`]). So whichever of them shows later, or is taken later, was counted, and is no sign of this one.
+//!
+//! The price is that a doubt can stay though the message arrived, until the person sends or clears:
+//!
+//! - where the agent's turns weren't all read when it was sent, or when the same words were sent to it before;
+//! - where the same words were sent to it before and never arrived, as after a second try;
+//! - where the same words waited for nobody known when it was sent, and another agent took those.
 //!
 //! The same words sent from another window can't be told from one's own, and end the doubt.
 
@@ -38,16 +46,19 @@ pub(super) struct Returned {
     pub(super) message: NewMessage,
     /// Why it did.
     pub(super) trouble: Trouble,
-    /// How often its agent had been told the same words before, where that was known.
+    /// The most often that its agent can have been told the same words before, where that was known.
     pub(super) known: Option<usize>,
     /// What the draft held when the person cleared it, while it is empty.
     pub(super) cleared: Option<String>,
 }
 
-impl Returned {
-    fn is_in_doubt(&self) -> bool {
-        self.trouble.may_be_done() && self.trouble != Trouble::Arrived
-    }
+/// The same words, sent from one draft. It is kept for as long as the client runs, since a message can show late.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Said {
+    from: Draft,
+    text: String,
+    /// The most often that the agent can have been told them, or nothing where its turns hadn't all been read.
+    most: Option<usize>,
 }
 
 impl State {
@@ -77,24 +88,43 @@ impl State {
 
     fn doubts(&self, session: SessionId) -> impl Iterator<Item = &(Draft, Returned)> {
         let returned = self.returned.iter();
-        returned.filter(move |(to, it)| is_in(*to, session) && it.is_in_doubt())
+        returned.filter(move |(to, it)| is_in(*to, session) && it.trouble.may_be_done())
     }
 
-    /// Ends what is told of a draft, since the person goes on from there. What was in doubt may still arrive, and
-    /// then it is no sign of the same words from another draft.
+    /// Ends what is told of a draft, since the person goes on from there.
     pub(super) fn forget_returned(&mut self, to: Draft) {
-        let Some(place) = self.returned.iter().position(|(known, _)| *known == to) else {
-            return;
-        };
-        let (_, ended) = self.returned.remove(place);
+        self.returned.retain(|(known, _)| *known != to);
         self.clear_unsent(to);
-        if ended.is_in_doubt() {
-            for (_, other) in self.returned.iter_mut().filter(|(it, _)| it.0 == to.0) {
-                if other.message.text() == ended.message.text() {
-                    other.known = other.known.map(|known| known + 1);
-                }
-            }
-        }
+    }
+
+    /// Notes a message that goes to a session, and says how often its agent can have been told its words before.
+    pub(super) fn note_said(&mut self, from: Draft, message: &NewMessage) -> Option<usize> {
+        let before = self.most_said(from, message);
+        self.set_said(from, message.text(), before.map(|before| before + 1));
+        before
+    }
+
+    /// Notes that a message is known not to have arrived, `before` being what [`note_said`](Self::note_said) said of it.
+    /// Nothing else is sent to a session while one is on its way, so no later one was counted.
+    pub(super) fn note_unsaid(&mut self, from: Draft, message: &NewMessage, before: Option<usize>) {
+        self.set_said(from, message.text(), before);
+    }
+
+    fn most_said(&self, from: Draft, message: &NewMessage) -> Option<usize> {
+        let mut said = self.said.iter();
+        let said = said.find(|it| it.from == from && it.text == message.text());
+        let sent = said.map_or(Some(0), |it| it.most)?;
+        let (Address::Session(_, session), _) = from else {
+            return None;
+        };
+        let told = self.chat(session)?.thread.shown()?.told(message);
+        told.is_all.then(|| sent.max(told.sure + told.unclear))
+    }
+
+    fn set_said(&mut self, from: Draft, text: &str, most: Option<usize>) {
+        self.said.retain(|it| it.from != from || it.text != text);
+        let text = text.to_owned();
+        self.said.push(Said { from, text, most });
     }
 
     fn clear_unsent(&mut self, (address, agent): Draft) {
@@ -109,11 +139,8 @@ impl State {
         let Some(thread) = thread else {
             return;
         };
-        let has_arrived = |(to, it): &&(Draft, Returned)| {
-            let mut others = self.doubts(session).filter(|(other, _)| other != to);
-            let has_rival = others.any(|(_, other)| other.message.text() == it.message.text());
-            let told = thread.told(&it.message);
-            let now = told.sure + if has_rival { 0 } else { told.unclear };
+        let has_arrived = |(_, it): &&(Draft, Returned)| {
+            let now = thread.told(&it.message).sure;
             it.known.is_some_and(|known| now > known)
         };
         let arrived = self.doubts(session).filter(has_arrived);
