@@ -1,9 +1,9 @@
 //! What lies beneath the toolkit: the one interface that a backend has to fill.
 
-use crate::{Color, Drag, Job, Laid, Paint, Path, Point, Rect, Style};
 use crate::adapter::Update;
-use native_controls::aria::{Action, NodeId};
+use crate::{Color, Drag, Job, Laid, Paint, Path, Point, Rect, Style};
 use native_controls::Press;
+use native_controls::aria::{Action, NodeId};
 use std::any::Any;
 use std::fmt;
 use std::rc::Rc;

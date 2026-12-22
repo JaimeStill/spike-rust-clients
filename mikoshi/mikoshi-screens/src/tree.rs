@@ -8,7 +8,7 @@ use mikoshi_state::focus::Offer;
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{Rest, RowKey, Shows, Tree, TreeId};
 use native_components::{Rows, Tone, Words};
-use native_toolkit::controls::{Key, Place, Kind, route};
+use native_toolkit::controls::{Key, Kind, Place, route};
 use native_toolkit::{Branch, Control, Many, node_id};
 use std::borrow::Cow;
 

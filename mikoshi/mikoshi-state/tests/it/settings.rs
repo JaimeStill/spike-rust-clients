@@ -13,7 +13,7 @@ use mikoshi_fixture::store::Store;
 use mikoshi_state::command::{Command, NoticeKey, Refusal};
 use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::{Focus, InDialog, InView};
-use mikoshi_state::kit::controls::{Key, Press, Kind, route};
+use mikoshi_state::kit::controls::{Key, Kind, Press, route};
 use mikoshi_state::request::{Answer, Request, Wait};
 use mikoshi_state::settings::{
     self, CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize,

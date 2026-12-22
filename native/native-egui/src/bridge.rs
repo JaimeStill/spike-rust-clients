@@ -6,8 +6,8 @@ use eframe::egui::{
     self, Color32, Context, FontId, FullOutput, Galley, Id, ImeEvent, Key as Pressed, Modifiers,
     MouseWheelUnit, Plugin, PointerButton, Pos2, RawInput, TouchPhase,
 };
-use native_toolkit::controls::{self, Key, Press};
 use native_toolkit::adapter::{Update, accesskit_id, aria_action, aria_id};
+use native_toolkit::controls::{self, Key, Press};
 use native_toolkit::{Event, Own, Point, Wheel};
 use std::collections::BTreeMap;
 use std::sync::Arc;

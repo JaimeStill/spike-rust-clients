@@ -3,8 +3,6 @@
 use crate::Program;
 use crate::fonts::{self, Families};
 use eframe::egui::accesskit::{ActionRequest, TreeId};
-use native_toolkit::adapter::{Update, accesskit_action, accesskit_id};
-use native_toolkit::controls::aria::{Action, NodeId};
 use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
     self, Color32, Context, CursorIcon, Event, FullOutput, ImeEvent, Modifiers, MouseWheelSource,
@@ -13,7 +11,9 @@ use eframe::egui::{
 };
 use egui_kittest::Harness;
 use native_catalog::{Feed, Fonts};
+use native_toolkit::adapter::{Update, accesskit_action, accesskit_id};
 use native_toolkit::contract::{self, Area, Driver, Heard, Ink, Letters, Out, Watched};
+use native_toolkit::controls::aria::{Action, NodeId};
 use native_toolkit::controls::{self, Key};
 use native_toolkit::{App, Budget, Color, Point, Rect, Wheel};
 use std::sync::LazyLock;
@@ -102,7 +102,8 @@ impl Plugin for Ears {
 
     fn output_hook(&mut self, _ctx: &Context, output: &mut FullOutput) {
         if let Some(update) = &output.platform_output.accesskit_update {
-            self.0.hear(&Update::from_accesskit(update.nodes.clone(), update.focus));
+            self.0
+                .hear(&Update::from_accesskit(update.nodes.clone(), update.focus));
         }
     }
 }

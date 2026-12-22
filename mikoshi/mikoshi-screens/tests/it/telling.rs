@@ -12,8 +12,8 @@ use mikoshi_state::state::Start;
 use native_own::Window;
 use native_sdk::error::Error as ServiceError;
 use native_toolkit::App as _;
-use native_toolkit::controls::aria::{Live, Node, Role};
 use native_toolkit::contract::{Driver, Heard};
+use native_toolkit::controls::aria::{Live, Node, Role};
 use native_toolkit::controls::{Key, Modifiers};
 
 /// The nodes an accessibility tool knows, of a role, now in the tree.
@@ -110,7 +110,10 @@ fn notices_heard(window: &Window<Screen<Bare>>) -> Option<(String, Vec<(Role, St
             .find(|(_, node)| node.role == Role::Region)?;
         let children = region.children.iter().filter_map(|id| {
             let node = heard.nodes.get(id)?;
-            Some((node.role, node.label.as_deref().unwrap_or_default().to_owned()))
+            Some((
+                node.role,
+                node.label.as_deref().unwrap_or_default().to_owned(),
+            ))
         });
         Some((
             region.label.as_deref().unwrap_or_default().to_owned(),
@@ -291,10 +294,7 @@ fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
         // Trying again, and failing for another reason, tells the reason and doesn't say it all again.
         let ids = |window: &Window<Screen<Bare>>| {
             window.told(|heard| {
-                let alerts = heard
-                    .nodes
-                    .iter()
-                    .filter(|(_, it)| it.role == Role::Alert);
+                let alerts = heard.nodes.iter().filter(|(_, it)| it.role == Role::Alert);
                 let alerts = alerts.map(|(id, node)| {
                     let about = node.description.as_deref().map(str::to_owned);
                     ((*id, node.label.as_deref().map(str::to_owned)), about)
@@ -392,11 +392,9 @@ fn the_same_refusal_twice_is_heard_twice() {
     let mut window = open(start, silent, 1280.0);
     let refusals = |window: &Window<Screen<Bare>>| {
         window.told(|heard| {
-            let alerts = heard
-                .nodes
-                .iter()
-                .filter(|(_, it)| it.role == Role::Alert);
-            let alerts = alerts.map(|(id, it)| (*id, it.label.as_deref().map(str::to_owned), it.live));
+            let alerts = heard.nodes.iter().filter(|(_, it)| it.role == Role::Alert);
+            let alerts =
+                alerts.map(|(id, it)| (*id, it.label.as_deref().map(str::to_owned), it.live));
             alerts.collect::<Vec<_>>()
         })
     };

@@ -10,15 +10,15 @@ mod screen;
 pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out, is_painted};
 
+use crate::adapter::Update;
 use crate::control::Entry;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page,
     Paint, Path, Point, ROOT, Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
 };
-use crate::adapter::Update;
 use native_controls::aria::{Action, Node, NodeId};
-use native_controls::{Key, Modifiers, Place, Press, Kind, route};
+use native_controls::{Key, Kind, Modifiers, Place, Press, route};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -655,7 +655,10 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
                 "text: {text:?} in {id:?} sent something"
             );
             window.told(|heard| {
-                let said = heard.nodes.get(&node_id(id)).and_then(|node| node.value.as_deref());
+                let said = heard
+                    .nodes
+                    .get(&node_id(id))
+                    .and_then(|node| node.value.as_deref());
                 assert!(
                     said.is_some_and(|said| said.contains(text)),
                     "accessibility: {text:?} is in {id:?}, and a tool is told {said:?}"

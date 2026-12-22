@@ -9,7 +9,7 @@ use mikoshi_state::focus::{Focus, InDialog, InHeader, InNotices, InPane, Offer};
 use mikoshi_state::view::View;
 use native_markdown as markdown;
 use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Modifiers, Press, Kind, Shortcut};
+use native_toolkit::controls::{Key, Kind, Modifiers, Press, Shortcut};
 use native_toolkit::{Control, Page, Stop};
 
 /// What a banner says while the service can't be reached. It stays the same while that holds, so that it is told
@@ -277,10 +277,7 @@ impl<F: Feed> Screen<F> {
                 (title.to_owned(), Role::Dialog)
             }
             Region::Subject => (self.subject().unwrap_or_default(), Role::Text),
-            Region::Trouble => (
-                self.feed.state().trouble().unwrap_or_default(),
-                Role::Alert,
-            ),
+            Region::Trouble => (self.feed.state().trouble().unwrap_or_default(), Role::Alert),
             Region::Unreachable => {
                 let why = self.feed.state().unreachable().map(ToString::to_string);
                 return Control {

@@ -10,8 +10,8 @@ use mikoshi_state::state::Start;
 use native_catalog::Themes;
 use native_own::Window;
 use native_toolkit::Rect;
-use native_toolkit::controls::aria::{Node, Role};
 use native_toolkit::contract::{Driver, Ink};
+use native_toolkit::controls::aria::{Node, Role};
 use native_toolkit::controls::{Key, Modifiers};
 
 /// The node a tool is told has the focus, and the radio group it is in.
@@ -96,10 +96,7 @@ fn zen_is_offered_once_as_the_default() {
         let palette =
             nodes.find(|it| it.role == Role::RadioGroup && it.label.as_deref() == Some("Palette"));
         let palette = palette.unwrap_or_else(|| panic!("no palette group"));
-        let options = palette
-            .children
-            .iter()
-            .filter_map(|id| heard.nodes.get(id));
+        let options = palette.children.iter().filter_map(|id| heard.nodes.get(id));
         let labels = options.filter_map(|it| it.label.as_deref().map(str::to_owned));
         labels.collect::<Vec<_>>()
     });
@@ -405,10 +402,7 @@ fn a_palette_that_only_extends_zen_adds_no_warnings_and_lists_zen_s_apart() {
         let palette =
             nodes.find(|it| it.role == Role::RadioGroup && it.label.as_deref() == Some("Palette"));
         let palette = palette.unwrap_or_else(|| panic!("no palette group"));
-        let options = palette
-            .children
-            .iter()
-            .filter_map(|id| heard.nodes.get(id));
+        let options = palette.children.iter().filter_map(|id| heard.nodes.get(id));
         (
             options
                 .filter_map(|it| it.label.as_deref().map(str::to_owned))
@@ -588,7 +582,11 @@ fn a_palette_s_label_its_list_and_its_notice_count_the_same_warnings_and_a_missi
     // The label counts the warnings the list does; the missing parent is a notice of its own.
     let label = window.told(|heard| {
         let mut nodes = heard.nodes.values();
-        let label = nodes.find_map(|it| it.label.as_deref().filter(|label| label.starts_with("orphan (")));
+        let label = nodes.find_map(|it| {
+            it.label
+                .as_deref()
+                .filter(|label| label.starts_with("orphan ("))
+        });
         label.map(str::to_owned)
     });
     assert_eq!(

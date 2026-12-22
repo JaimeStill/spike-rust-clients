@@ -104,7 +104,10 @@ impl Backend for Frame<'_> {
             }
         });
         bridge::with(self.ui.ctx(), |bridge| {
-            bridge.shows((accesskit_id(node), id, field.name.to_owned()), typed.is_some());
+            bridge.shows(
+                (accesskit_id(node), id, field.name.to_owned()),
+                typed.is_some(),
+            );
         });
         if doing.is_new {
             // egui keeps what it knew of a field by its name, which another may have had.

@@ -11,7 +11,7 @@ use crate::{Grip, Theme, declare_grips, ring, show_grips};
 use describe::Describing;
 use native_markdown::{At, Command, Conversation, Reference, Scroll, Selection, Speaker};
 use native_toolkit::controls::aria::{Node, Role};
-use native_toolkit::controls::{Key, Modifiers, Press, Kind};
+use native_toolkit::controls::{Key, Kind, Modifiers, Press};
 use native_toolkit::{
     Backend, Control, Groups, List, Many, Page, Point, Rect, Shape, Stop, Ui, node_id,
 };

@@ -23,8 +23,8 @@ use mikoshi_state::command::{
 use mikoshi_state::dialog::{Dialog, RuleDraft};
 use mikoshi_state::disk::Noted;
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
+use mikoshi_state::kit::controls::{Key, Kind as Does, Modifiers, Press, route};
 use mikoshi_state::kit::load::Load;
-use mikoshi_state::kit::controls::{Key, Modifiers, Press, route, Kind as Does};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
 use mikoshi_state::settings::{self, SetName, Setting, Settings};

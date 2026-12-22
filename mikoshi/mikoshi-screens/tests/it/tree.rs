@@ -15,10 +15,10 @@ use mikoshi_state::state::Start;
 use mikoshi_state::tree::{RowKey, TreeId};
 use native_own::Window;
 use native_sdk::page::{At, Page};
-use native_toolkit::controls::aria::{Action, Role};
 use native_toolkit::contract::Driver;
-use native_toolkit::node_id;
+use native_toolkit::controls::aria::{Action, Role};
 use native_toolkit::controls::{Key, Modifiers};
+use native_toolkit::node_id;
 use native_toolkit::{Point, Wheel};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -179,13 +179,36 @@ fn each_row_is_heard_with_its_place_among_its_siblings_and_carries_its_level_and
             window.frame();
             window.rest();
         }
-        assert_eq!(place(&window, 0), (1, (1, 1), Some(true)), "root at {width}");
-        assert_eq!(place(&window, SHARE), (2, (1, 3), Some(true)), "share at {width}");
-        assert_eq!(place(&window, PSYOPS), (3, (1, 1), Some(false)), "psyops at {width}");
-        assert_eq!(place(&window, TOUR), (2, (2, 3), Some(false)), "tour at {width}");
-        assert_eq!(place(&window, VIEWS), (2, (3, 3), Some(false)), "views at {width}");
+        assert_eq!(
+            place(&window, 0),
+            (1, (1, 1), Some(true)),
+            "root at {width}"
+        );
+        assert_eq!(
+            place(&window, SHARE),
+            (2, (1, 3), Some(true)),
+            "share at {width}"
+        );
+        assert_eq!(
+            place(&window, PSYOPS),
+            (3, (1, 1), Some(false)),
+            "psyops at {width}"
+        );
+        assert_eq!(
+            place(&window, TOUR),
+            (2, (2, 3), Some(false)),
+            "tour at {width}"
+        );
+        assert_eq!(
+            place(&window, VIEWS),
+            (2, (3, 3), Some(false)),
+            "views at {width}"
+        );
         let tapes = window.told(|heard| read(heard, node_id(&row(TAPES))));
-        assert_eq!(tapes, None, "a closed branch's rows aren't there at {width}");
+        assert_eq!(
+            tapes, None,
+            "a closed branch's rows aren't there at {width}"
+        );
     }
 }
 

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::kit::bell::Bell;
+use mikoshi_state::kit::controls::{Key, Kind, Modifiers, Place, Press, Shortcut, route};
 use mikoshi_state::kit::history::History;
 use mikoshi_state::kit::jobs::{Ended, Jobs};
 use mikoshi_state::kit::known::Known;
@@ -17,7 +18,6 @@ use mikoshi_state::kit::list::{Growing, Rest, again};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::kit::notices::{Notice, Notices};
 use mikoshi_state::kit::resend::resend;
-use mikoshi_state::kit::controls::{Key, Modifiers, Place, Press, Kind, Shortcut, route};
 use mikoshi_state::kit::streams::{End, Piece, Sink, Streams, Taken};
 use native_sdk::error::Error as ServiceError;
 use native_sdk::page::{At, Page, PageRequest};

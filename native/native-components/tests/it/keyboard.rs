@@ -111,12 +111,7 @@ fn a_field_with_keys_of_its_own_is_told_by_the_backend_alone<D: Driver<Form>>() 
     for width in [400.0, 360.0] {
         page.resize((width, 200.0));
         page.frame();
-        let value = page.told(|heard| {
-            heard
-                .nodes
-                .get(&draft)
-                .and_then(|it| it.value.clone())
-        });
+        let value = page.told(|heard| heard.nodes.get(&draft).and_then(|it| it.value.clone()));
         assert_eq!(value.as_deref(), Some("in one"), "at {width}");
     }
 }

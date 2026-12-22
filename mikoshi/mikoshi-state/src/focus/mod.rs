@@ -16,7 +16,7 @@ use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, SubagentId};
 
 use crate::command::{Command, NoticeKey, Refusal, Task};
-use crate::kit::controls::{Place, Kind, Shortcut};
+use crate::kit::controls::{Kind, Place, Shortcut};
 use crate::location::{Location, Terms};
 use crate::state::State;
 use crate::tree::{RowKey, Tree, TreeId};

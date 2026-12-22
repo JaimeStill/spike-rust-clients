@@ -9,8 +9,8 @@ use crate::reading::{
 use egui::{Context, FullOutput, Plugin};
 use native_egui::testing::Contract;
 use native_markdown::Speaker;
-use native_toolkit::controls::aria::{Bounds, NodeId, Role};
 use native_toolkit::contract::{Driver, Heard};
+use native_toolkit::controls::aria::{Bounds, NodeId, Role};
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{Point, ROOT, Rect};
 
@@ -63,7 +63,11 @@ fn walk(heard: &Heard, id: NodeId, around: (f64, f64), depth: Option<usize>, rea
     let (x, y) = node.offset.unwrap_or_default();
     let within = (around.0 + x, around.1 + y);
     if let Some(depth) = depth {
-        let words = node.label.as_deref().or(node.value.as_deref()).unwrap_or_default();
+        let words = node
+            .label
+            .as_deref()
+            .or(node.value.as_deref())
+            .unwrap_or_default();
         let place = node.bounds.map(|it| Bounds {
             left: it.left + within.0,
             top: it.top + within.1,
@@ -199,7 +203,12 @@ fn a_tree_told_in_parts_is_the_one_told_whole() {
         // A part of a block has a place once it was in view; a block always has one.
         if (1..4).contains(&a.0) {
             let (a, b) = (a.3.unwrap(), b.3.unwrap());
-            let off = [a.left - b.left, a.top - b.top, a.right - b.right, a.bottom - b.bottom];
+            let off = [
+                a.left - b.left,
+                a.top - b.top,
+                a.right - b.right,
+                a.bottom - b.bottom,
+            ];
             assert!(off.iter().all(|off| off.abs() < 0.6), "{a:?} {b:?}");
         }
     }

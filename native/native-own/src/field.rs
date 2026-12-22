@@ -2,17 +2,20 @@
 
 use crate::editor::{Editor, Step};
 use crate::text::Fonts;
-use accesskit::{
-    Action, Node, NodeId, Role, TextPosition, TextSelection as Selected,
-};
-use native_toolkit::controls::{Key, Press};
+use accesskit::{Action, Node, NodeId, Role, TextPosition, TextSelection as Selected};
 use native_toolkit::adapter::accesskit_id;
+use native_toolkit::controls::{Key, Press};
 use native_toolkit::{Drag, Event, Field, Line, Point, Rect, Style, node_id};
 
 /// AccessKit's box for a rectangle.
 fn bounds(rect: Rect) -> accesskit::Rect {
     let edge = f64::from;
-    accesskit::Rect::new(edge(rect.left), edge(rect.top), edge(rect.right), edge(rect.bottom))
+    accesskit::Rect::new(
+        edge(rect.left),
+        edge(rect.top),
+        edge(rect.right),
+        edge(rect.bottom),
+    )
 }
 
 /// Between the field's edge and its text.

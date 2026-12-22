@@ -5,7 +5,7 @@ use crate::{
     App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Page, Paint, Path, Point,
     Rect, Shape, Style, Ui, Weight,
 };
-use native_controls::{Key, Modifiers, Kind};
+use native_controls::{Key, Kind, Modifiers};
 use std::time::{Duration, Instant};
 
 /// A field and a button, to keep [`keep_backend`] with.

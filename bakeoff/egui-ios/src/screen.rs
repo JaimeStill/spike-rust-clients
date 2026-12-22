@@ -4,8 +4,8 @@ use eframe::egui::Context;
 use eframe::egui_wgpu::WgpuSetup;
 use eframe::wgpu::DeviceDescriptor;
 use native_components::{Grip, LinkKey, Names, Theme, Transcript};
-use native_markdown::{Command, Speaker};
 use native_controls::Kind;
+use native_markdown::{Command, Speaker};
 use native_toolkit::{App, Backend, Control, Effect, Field, Page, Rect, Style, Ui};
 use std::sync::Arc;
 
@@ -71,7 +71,10 @@ impl App for Screen {
 
     fn events(&mut self) -> Vec<Effect<Id>> {
         let is_new = std::mem::take(&mut self.is_new);
-        is_new.then_some(Effect::Focus(Id::Draft)).into_iter().collect()
+        is_new
+            .then_some(Effect::Focus(Id::Draft))
+            .into_iter()
+            .collect()
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {

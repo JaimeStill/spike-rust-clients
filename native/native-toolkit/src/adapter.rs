@@ -210,7 +210,13 @@ fn accesskit_node(node: &Node) -> ak::Node {
         it.add_action(accesskit_action(*action));
     }
     if !node.children.is_empty() {
-        it.set_children(node.children.iter().copied().map(accesskit_id).collect::<Vec<_>>());
+        it.set_children(
+            node.children
+                .iter()
+                .copied()
+                .map(accesskit_id)
+                .collect::<Vec<_>>(),
+        );
     }
     if let Some(Bounds {
         left,
@@ -357,7 +363,10 @@ mod tests {
             accesskit_role(Role::Textbox, true),
             ak::Role::MultilineTextInput
         );
-        assert_eq!(aria_role(ak::Role::MultilineTextInput), (Role::Textbox, true));
+        assert_eq!(
+            aria_role(ak::Role::MultilineTextInput),
+            (Role::Textbox, true)
+        );
     }
 
     /// ARIA counts a place in a set, a row, and a column from 1, and AccessKit from 0; a node comes back as it went.

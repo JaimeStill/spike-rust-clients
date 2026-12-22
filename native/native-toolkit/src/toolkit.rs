@@ -1,11 +1,11 @@
 //! What outlives the frames: the focus, what was drawn where, and what an accessibility tool knows.
 
 use crate::access::content_id;
+use crate::adapter::Update;
 use crate::control::{Entry, focus_node, option_id};
 use crate::{Backend, Budget, Control, Event, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id};
-use crate::adapter::Update;
 use native_controls::aria::{Action, Bounds, Node, NodeId, Role};
-use native_controls::{Key, Place, Press, Kind, route};
+use native_controls::{Key, Kind, Place, Press, route};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::time::Duration;
@@ -758,7 +758,12 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// Sends an accessibility tool the tree update: every control, drawn or not, and the nodes the components
     /// described, where they have changed since it was last sent them.
-    fn update<C: Clone>(&mut self, page: &Page<'_, I, C>, input: &Input, backend: &mut dyn Backend) {
+    fn update<C: Clone>(
+        &mut self,
+        page: &Page<'_, I, C>,
+        input: &Input,
+        backend: &mut dyn Backend,
+    ) {
         let is_new = self.listener(input);
         self.listener = input.listener;
         let mut nodes = std::mem::take(&mut self.nodes);

@@ -5,7 +5,7 @@ use super::{Driver, Heard, LINES, Open, Seen, controls, focus, settle, start};
 use crate::toolkit::Part;
 use crate::{App, Point, ROOT, Stop, Wheel, node_id};
 use native_controls::aria::{Action, Node, NodeId, Role};
-use native_controls::{Key, Modifiers, Kind};
+use native_controls::{Key, Kind, Modifiers};
 use std::collections::HashSet;
 use std::fmt::Debug;
 

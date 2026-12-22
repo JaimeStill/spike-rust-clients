@@ -4,8 +4,8 @@ use crate::field::Edit;
 use crate::frame::{Frame, Kit};
 use crate::text::Fonts;
 use native_toolkit::adapter::Update;
-use native_toolkit::controls::aria::{Action, NodeId};
 use native_toolkit::contract::{self, Driver, Heard, Out, Watched};
+use native_toolkit::controls::aria::{Action, NodeId};
 use native_toolkit::controls::{Key, Modifiers, Press};
 use native_toolkit::{App, Budget, Event, Input, Own, Point, ROOT, Rect, Shape, Toolkit, Wheel};
 use std::collections::HashMap;
@@ -74,8 +74,9 @@ impl<A: App> Driver<A> for Window<A> {
             kit: &mut self.kit,
         };
         self.toolkit.frame(&mut self.app, input, &mut frame);
-        let nodes = self.kit.nodes.drain(..).collect();
-        self.heard.hear(&Update::from_accesskit(nodes, self.kit.focus));
+        let nodes = std::mem::take(&mut self.kit.nodes);
+        self.heard
+            .hear(&Update::from_accesskit(nodes, self.kit.focus));
     }
 
     fn resize(&mut self, size: (f32, f32)) {
