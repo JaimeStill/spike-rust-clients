@@ -1,9 +1,0 @@
-# From the bottom up past the top edge, scrolling; and double and triple clicks
-click 1000 300
-key End
-drag 1100 590 900 10
-wait 3
-shot 1-past-top
-key ctrl+c
-click 900 670
-key ctrl+v Return

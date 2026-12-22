@@ -515,7 +515,7 @@ Newest first. Failures and dead ends stay in.
   outside moved, choose which process was killed, and read the home directory. All are fixed, and
   `mise run look:test` tries them again. The network is still shared, so a program can reach local
   listeners. The review also found the samples' spec too loose to compare by, and it was tightened.
-- Built the GPUI sample (`bakeoff/gpui/README.md`). Its builder said every row worked; an
+- Built the GPUI sample ([`bakeoff/gpui/README.md`](https://github.com/JaimeStill/spike-rust-clients/tree/bakeoff-samples/bakeoff/gpui/README.md)). Its builder said every row worked; an
   independent check found that Space did nothing in the dialog, Enter on Cancel created the context,
   and the answer was crushed at 720px. Those are fixed. Its tree and list needed most of their keys
   written. `live` and scrolling hold 50 to 60 frames a second.

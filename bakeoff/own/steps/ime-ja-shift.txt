@@ -1,9 +1,0 @@
-click 640 645
-text toukyou
-key space
-key shift+Return
-shot after-shift-enter
-key Return
-shot after-enter
-key Return
-shot sent

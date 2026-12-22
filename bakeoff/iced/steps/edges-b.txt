@@ -1,6 +1,0 @@
-# Upward, from inside a table cell to inside the first list item
-drag 975 492 800 252
-shot 1-upward
-key ctrl+c
-click 900 670
-key ctrl+v Return

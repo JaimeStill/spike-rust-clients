@@ -164,7 +164,7 @@ focus, text, and five platforms better than it does, and our own sample had focu
 3. **Input becomes commands** (N7; Jaime, 2026-12-19, after this was settled). Controls declare the command they
    send, and the page component's router turns a key, with where focus is, into at most one command. This
    takes activation and shortcuts away from drawing order. Focus and Tab order still need the page component.
-4. **Modules worth their own crates:** Markdown, from `bakeoff/own`; selection over our own paragraphs;
+4. **Modules worth their own crates:** Markdown, from [`bakeoff/own`](https://github.com/JaimeStill/spike-rust-clients/tree/bakeoff-samples/bakeoff/own); selection over our own paragraphs;
    keyboard and composing text; each platform's shell. A crate is made when it's needed.
 5. **N6 holds for those, and not for egui.** Jaime wanted each community crate behind an interface of ours.
    egui is window, drawing, text, focus, and accessibility in one, and can't be swapped a piece at a time.
