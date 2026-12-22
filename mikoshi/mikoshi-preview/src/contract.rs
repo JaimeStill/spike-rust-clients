@@ -58,7 +58,6 @@ impl State {
             open: self.open,
             dark: look.dark,
             settings: Settings::default().with(Setting::TextSize(size)),
-            // WIDTH_NOTE
             is_wide: self.is_home || self.width >= WIDE,
             ..client::Options::default()
         };
@@ -108,7 +107,6 @@ macro_rules! each_state {
 
 each_state! {
     a_tree: tree(Stock::Some), |it| it.sent > 0, |it| it.controls > 0;
-    a_long_tree: tree(Stock::Many(200)), |it| it.sent > 0, |it| it.undrawn > 150;
     a_tree_that_is_empty: tree(Stock::Empty), |it| it.sent > 0, |it| it.controls > 0;
     a_tree_that_is_loading: tree(Stock::Silent), |it| it.sent > 0, |it| it.controls > 0;
     a_tree_that_failed: tree(Stock::Broken), |it| it.sent > 0, |it| it.controls > 0;
@@ -121,13 +119,26 @@ each_state! {
     a_dialog_on_a_phone: screen(PHONE, Open::Dialog), |it| it.sent > 0, |it| it.controls > 0;
 }
 
+on_each_backend!(a_long_tree_is_drawn_and_told);
+
+/// A long tree is the same page as a short one, so only what is drawn of it is kept here: rows out of view are told,
+/// and the window rests once they are measured. `stress` keeps its page's rules, at scale.
+fn a_long_tree_is_drawn_and_told<D: Driver<Client>>() {
+    let told = tree(Stock::Many(200)).drawn::<D>();
+    assert!(told.undrawn > 150, "{told:?}");
+}
+
 /// Speed and scale: stress tests (STANDARDS C10), run in release by `mise run stress`.
 mod stress {
-    use super::{Client, Driver, Open, State, Stock, WIDE, screen, tree};
+    use super::{Client, Driver, Open, PHONE, State, Stock, WIDE, screen, tree};
     use native_toolkit::contract::keep_pace;
 
     /// The tree at scale.
     const LONG: State = tree(Stock::Many(5000));
+
+    /// Where frames cost most, of all the states above: at the median the dialog with a filter, 0.27 ms, and in the
+    /// slowest of twenty the long tree and the drawer, 0.9 ms (2026-12-22, the development laptop, in release).
+    const COSTLY: [State; 3] = [LONG, screen(WIDE, Open::Query), screen(PHONE, Open::Drawer)];
 
     #[test]
     fn a_tree_of_five_thousand_keeps_the_page_s_rules() {
@@ -146,7 +157,7 @@ mod stress {
     }
 
     fn frames_keep_their_pace_where_they_cost_most<D: Driver<Client>>() {
-        for state in [LONG, tree(Stock::Many(200)), tree(Stock::Some), tree(Stock::Broken), screen(WIDE, Open::Nothing), screen(WIDE, Open::Notices), screen(WIDE, Open::Dialog), screen(WIDE, Open::Query), screen(super::PHONE, Open::Nothing), screen(super::PHONE, Open::Drawer), screen(super::PHONE, Open::Dialog)] {
+        for state in COSTLY {
             let pace = keep_pace::<D, _>(state.width, |look| state.client(look));
             eprintln!("{state:?} {pace:?}");
         }

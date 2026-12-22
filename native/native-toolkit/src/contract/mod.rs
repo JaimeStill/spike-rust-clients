@@ -416,9 +416,14 @@ fn start<D: Driver<A>, A: App>(open: &Open<'_, A>) -> D {
     window
 }
 
+/// Shows a frame, and those the window asks for by itself after it, a few at most: a list goes on for longer with what
+/// can wait. That it asks for all it needs is [`rest_is_rest`]'s to show, and what is asserted after this sees it too.
 fn settle<A: App>(window: &mut impl Driver<A>) {
     for _ in 0..4 {
         window.frame();
+        if window.wakes().is_none_or(|time| time >= LONG) {
+            return;
+        }
     }
 }
 
