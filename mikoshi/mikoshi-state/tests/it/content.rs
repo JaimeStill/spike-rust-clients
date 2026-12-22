@@ -232,6 +232,19 @@ fn a_failed_download_says_the_same_in_its_notice_and_in_its_place() {
     assert_eq!(state.saving_of(second), None);
     assert_eq!(state.notices().get(&NoticeKey::Save(second)), None);
     assert_eq!(state.notices().len(), 50);
+
+    // One that ends well has no notice, and is said all the same: it takes the place of the oldest.
+    let last = like(53);
+    run(
+        &mut state,
+        [Command::Save(Box::new(last.clone()), "a".into())],
+    );
+    let listen = save(&state).unwrap();
+    hear(&mut state, &listen, [Heard::Saved("/x/a.txt".into())]);
+    let saved = Saving::Done("Saved a.txt in x.".to_owned());
+    assert_eq!(state.saving_of(last.id), Some(saved));
+    assert_eq!(state.saving_of(like(3).id), None);
+    assert_eq!(state.notices().len(), 49);
 }
 
 #[test]

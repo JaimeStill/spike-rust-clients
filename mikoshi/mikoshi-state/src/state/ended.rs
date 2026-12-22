@@ -46,14 +46,14 @@ impl Ended {
     pub(super) fn set(&mut self, item: ItemId, how: How, said: Notice<Location>) {
         self.forget(item);
         let key = NoticeKey::Save(item);
-        self.held.push(End { key, how, said });
-        self.version += u64::from(how != How::Done);
-        if self.held.len() > LIMIT {
-            // One that still has a notice goes last.
+        if self.held.len() >= LIMIT {
+            // One of those before it, and one that still has a notice last.
             let oldest = self.held.iter().position(|it| !it.is_notice());
             let gone = self.held.remove(oldest.unwrap_or(0));
             self.version += u64::from(gone.is_notice());
         }
+        self.held.push(End { key, how, said });
+        self.version += u64::from(how != How::Done);
     }
 
     /// Another download of it begins.
