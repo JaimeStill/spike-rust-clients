@@ -1,7 +1,8 @@
 # Runs the check's own steps, scripts/check/, as `mise run check` does: the policy on Linux, the build and tests on
 # every desktop system. On a pull request the plan job says, by scripts/check/touched.py, what the diff touches, and
 # each job checks that alone: Clippy, docs and tests on the crates that changed and those that depend on them. A job
-# with nothing to check passes at once, so that every required check reports. A push to main checks everything.
+# with nothing to check passes at once, so that every required check reports; a job whose plan failed or is empty
+# fails. A push to main checks everything.
 # See docs/decisions/0001-scope-and-licensing.md
 name: ci
 on:
@@ -14,7 +15,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A pull request's newer push replaces its run; each push to main is checked whole, to its end.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -23,6 +25,7 @@ defaults:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
       rust: ${{ steps.plan.outputs.rust }}
@@ -36,10 +39,16 @@ jobs:
 
   policy:
     needs: plan
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       WORK: ${{ needs.plan.outputs.policy }}
     steps:
+      # The plan must have run and said yes or no: a job that read a failed or empty plan as nothing to do would pass.
+      - env:
+          PLANNED: ${{ needs.plan.result }}
+        run: '[ "$PLANNED" = success ] && [[ "$WORK" =~ ^(true|false)$ ]] || { echo "no plan: $PLANNED, work [$WORK]" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: scripts/check/private.sh
       - if: env.WORK == 'true'
@@ -55,6 +64,8 @@ jobs:
 
   test:
     needs: plan
+    if: ${{ !cancelled() }}
+    timeout-minutes: 45
     env:
       WORK: ${{ needs.plan.outputs.rust }}
       PLAN: ${{ needs.plan.outputs.plan }}
@@ -64,6 +75,10 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
+      # The plan must have run and said yes or no: a job that read a failed or empty plan as nothing to do would pass.
+      - env:
+          PLANNED: ${{ needs.plan.result }}
+        run: '[ "$PLANNED" = success ] && [[ "$WORK" =~ ^(true|false)$ ]] || { echo "no plan: $PLANNED, work [$WORK]" >&2; exit 1; }'
       - if: env.WORK == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - if: env.WORK == 'true'
@@ -90,6 +105,7 @@ jobs:
   stress:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2

@@ -2,11 +2,14 @@
 # Runs one step of the check, lint, docs or test, on what a plan names: the lines scripts/check/touched.py prints, in
 # a file. A plan that says `all` runs the step whole, by its own script. Otherwise, in each workspace: Clippy and docs
 # on the crates that changed; the tests of those and of the crates that depend on them; and a test file that changed
-# alone, Clippy and its own binary's tests. CI's jobs and the agent's check:fast both run it.
+# while its crate didn't, Clippy and, unless its crate's tests run already as a dependent's, its own binary's tests.
+# Each package is built with the features the full check gives it, where every member's dev-dependencies unify
+# theirs, so that a target with required-features builds as it does there. CI's jobs and the agent's check:fast both
+# run it.
 #
 # usage: scripts/check/layered.sh lint|docs|test PLAN [ARGS...]   ARGS go to nextest, for test
 set -euo pipefail
-[ $# -ge 2 ] || { sed -n '7p' "$0" >&2; exit 2; }
+[ $# -ge 2 ] || { sed -n '10p' "$0" >&2; exit 2; }
 step=$1 plan=$(cat "$2")
 shift 2
 # shellcheck source=scripts/check/workspaces.sh
@@ -16,12 +19,38 @@ config="$top/.config/nextest.toml"
 if grep -qx all <<<"$plan"; then
   exec "scripts/check/$step.sh" "$@"
 fi
+
+# The packages of the workspace at hand whose lines are of the kinds given, one each.
+named() {
+  awk -v w="$workspace" -v kinds="$1" 'index(" " kinds " ", " " $1 " ") && $2 == w && !seen[$3]++ { print $3 }' <<<"$plan"
+}
+
+# The arguments that select the packages given, with the features the whole workspace's resolve enables on each.
+select_packages() {
+  [ $# -gt 0 ] || return 0
+  printf -- '-p\n%s\n' "$@"
+  # jq, which every runner has; tr, since jq on Windows ends its lines with CRLF.
+  cargo metadata --format-version 1 --locked | jq -r --args '
+    (.workspace_members as $members | [.packages[] | select(.id as $id | $members | index($id)) | {key: .id, value: .name}]
+      | from_entries) as $names
+    | [.resolve.nodes[] | ($names[.id]) as $name | select($name != null and ($ARGS.positional | index($name)))
+      | .features[] | "\($name)/\(.)"]
+    | sort | select(length > 0) | "--features=" + join(",")' "$@" | tr -d '\r'
+}
+
 for workspace in native mikoshi; do
-  # read -a, not mapfile: macOS's own bash is 3.2.
-  read -r -a crates <<<"$(awk -v w="$workspace" '$1 == "crate" && $2 == w { printf "-p %s ", $3 }' <<<"$plan")"
-  read -r -a reached <<<"$(awk -v w="$workspace" '($1 == "crate" || $1 == "dependent") && $2 == w { printf "-p %s ", $3 }' <<<"$plan")"
-  files=$(awk -v w="$workspace" '$1 == "testfile" && $2 == w { print $3, $4 }' <<<"$plan")
   cd "$top/$workspace"
+  # read -r, a line at a time, not mapfile: macOS's own bash is 3.2.
+  # Assigned first, so that a failure in one stops the step: package names hold no space.
+  # shellcheck disable=SC2046
+  changed=$(select_packages $(named crate))
+  # shellcheck disable=SC2046
+  either=$(select_packages $(named "crate dependent"))
+  crates=() reached=()
+  while read -r arg; do [ -z "$arg" ] || crates+=("$arg"); done <<<"$changed"
+  while read -r arg; do [ -z "$arg" ] || reached+=("$arg"); done <<<"$either"
+  dependents=" $(named dependent | tr '\n' ' ') "
+  files=$(awk -v w="$workspace" '$1 == "testfile" && $2 == w { print $3, $4 }' <<<"$plan")
   case "$step" in
     lint)
       if [ ${#crates[@]} -gt 0 ]; then
@@ -30,8 +59,10 @@ for workspace in native mikoshi; do
       fi
       while read -r package name; do
         [ -n "$package" ] || continue
-        echo "== $workspace: clippy on $package's tests/$name.rs" >&2
-        cargo clippy --locked -p "$package" --test "$name" -- -D warnings
+        echo "== $workspace: clippy on $package's test $name" >&2
+        one=$(select_packages "$package")
+        # shellcheck disable=SC2086 # one argument a line, none with a space
+        cargo clippy --locked $one --test "$name" -- -D warnings
       done <<<"$files"
       ;;
     docs)
@@ -47,8 +78,11 @@ for workspace in native mikoshi; do
       fi
       while read -r package name; do
         [ -n "$package" ] || continue
-        echo "== $workspace: tests of $package's tests/$name.rs" >&2
-        cargo nextest run --locked --config-file "$config" -p "$package" --test "$name" "$@"
+        case "$dependents" in *" $package "*) continue ;; esac
+        echo "== $workspace: tests of $package's test $name" >&2
+        one=$(select_packages "$package")
+        # shellcheck disable=SC2086 # one argument a line, none with a space
+        cargo nextest run --locked --config-file "$config" $one --test "$name" "$@"
       done <<<"$files"
       ;;
     *) echo "layered: no step $step" >&2; exit 2 ;;

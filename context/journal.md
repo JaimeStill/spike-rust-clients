@@ -4,6 +4,19 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **The plan's gaps closed (m3-plan-fix).** A review after PR 48's merge found seven ways a broken change merged green.
+  `scripts/check/test_plan.py`, in the scripts step, holds a table of 18 diffs on a fixture repository against
+  `touched.py`'s lines and `plan.sh`'s outputs; the rows for findings 1 to 4 failed first. Mended: renames read as a
+  deletion and an addition (`--no-renames`); Clippy's and rustfmt's settings check every crate, and every build
+  setting reaches the policy job; a dependent's test file keeps its `testfile` line; a deleted test file or one whose
+  target has required-features is a change to its crate; `layered.sh` builds each package with the features the
+  whole workspace unifies (native-egui's `frame` ran 0 tests, now 3); `plan.sh` refuses a line outside its grammar, the
+  bakeoff, android and ios workflows run bash with pipefail, and every gate fails on a failed or empty plan; main's
+  runs are no longer cancelled by the next merge, and every job has a time limit; who reads a file outside its package
+  is read from the sources' `include_str!`s (an include by other than a literal stops the plan), and which workflow
+  builds which sample is held by `touched.py` alone, as `build WORKFLOW SAMPLE` lines. `fast.sh` and `mutants.sh` bound
+  the lock wait apart from the run, `mutants.sh`'s copy drops removed files, and keeps the worst exit. Ten faults,
+  one per guard, each failed its rows.
 - **The factory's pace (PR 48).** Jaime accepted six changes and delegated the pace to the lead; then asked that
   validation run only what a change touches, CI included, and that stress tests stand apart from the suite. Measured
   first (warm check: tests are most of it; two families were 1,510 of 1,830 test-seconds; each app test binary links
