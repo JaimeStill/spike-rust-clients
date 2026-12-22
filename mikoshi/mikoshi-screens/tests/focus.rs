@@ -4,9 +4,12 @@
 
 mod support;
 
+use mikoshi_domain::id::ContextId;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::Id;
-use mikoshi_state::focus::{Focus, InDialog, InHeader};
+use mikoshi_state::command::Command;
+use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
+use mikoshi_state::location::Location;
 use mikoshi_state::state::Start;
 use native_own::Window;
 use native_toolkit::contract::Driver;
@@ -118,4 +121,38 @@ fn a_dialog_opens_on_its_first_control_and_gives_the_focus_back_to_what_had_it()
     assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Top)));
     press(&mut window, Key::Escape);
     assert_eq!(window.app().focus(), Some(&help));
+}
+
+#[test]
+fn a_new_view_has_new_controls_and_the_focus_in_the_old_one_goes_to_its_heading() {
+    let start = Start {
+        location: Location::Sessions(ContextId::ROOT),
+        ..Start::default()
+    };
+    let mut window = open(start, silent, 1280.0);
+    let composer = Id::View(InView::Message);
+    window.ask(
+        native_toolkit::accesskit::Action::Focus,
+        native_toolkit::node_id(&composer),
+    );
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().focus(), Some(&composer));
+    // Opened anew, the view mounts anew, as the web's outlet does: its composer is another one, though it has the same
+    // name, as when the first message of a new chat opens its session (proposal 27 in docs/interface.md).
+    window
+        .app_mut()
+        .app
+        .ask(Command::Open(Location::Sessions(ContextId::ROOT)));
+    window.frame();
+    window.rest();
+    assert!(
+        window
+            .app()
+            .app
+            .state()
+            .order()
+            .contains(&Focus::View(InView::Message))
+    );
+    assert_eq!(window.app().focus(), Some(&Id::View(InView::Top)));
 }

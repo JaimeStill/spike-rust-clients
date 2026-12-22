@@ -8,18 +8,19 @@ use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, Path};
 use mikoshi_domain::id::ContextId;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::Id;
-use mikoshi_state::focus::InPane;
+use mikoshi_state::focus::{InHeader, InPane};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::state::Start;
 use mikoshi_state::tree::{RowKey, TreeId};
 use native_own::Window;
-use native_sdk::page::Page;
+use native_sdk::page::{At, Page};
 use native_toolkit::accesskit::{Action, Role};
 use native_toolkit::contract::Driver;
 use native_toolkit::node_id;
 use native_toolkit::router::{Key, Modifiers};
 use native_toolkit::{Point, Wheel};
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 use support::reader::{Reading, read};
 use support::{Bare, open, opening, themes};
@@ -567,4 +568,85 @@ fn the_chosen_row_is_on_the_palettes_cyan_from_its_groups_inset_to_the_panes_edg
         [(inset, 0.0, at.top, at.bottom)],
         "the tinted boxes against the row at {at:?}"
     );
+}
+
+thread_local! {
+    /// Whether the second page of the root's children is held back.
+    static HELD: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Answers as [`answer`] does, but the root's children come in two pages, and the second only when it isn't
+/// [held](HELD).
+fn answer_in_pages(request: &Request) -> Option<Answer> {
+    let Request::Children(_, parent, page) = request else {
+        return answer(request);
+    };
+    if *parent != ContextId::ROOT {
+        return answer(request);
+    }
+    let is_first = page.at == At::First;
+    if !is_first && HELD.get() {
+        return None;
+    }
+    let numbers: &[u32] = if is_first { &[SHARE, TOUR] } else { &[VIEWS] };
+    Some(Answer::Children(Ok(Page {
+        items: numbers.iter().map(|own| Ok(context(*own))).collect(),
+        size: 2,
+        more: is_first,
+        next: is_first.then(|| "second".to_owned()),
+        page: None,
+        total: None,
+    })))
+}
+
+/// A wide window on the root, whose children's second page is read from the "more" row and held back, with the focus
+/// on that row; then `meanwhile`, and the page comes.
+fn read_more_held(meanwhile: impl FnOnce(&mut Window<Screen<Bare>>)) -> Window<Screen<Bare>> {
+    let start = Start {
+        location: Location::Context(ContextId::ROOT),
+        ..Start::default()
+    };
+    let mut window = open(start, answer_in_pages, 1280.0);
+    let more = Id::Pane(InPane::Row(RowKey::More(ContextId::ROOT)));
+    window.ask(Action::Focus, node_id(&more));
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().focus(), Some(&more));
+    HELD.set(true);
+    press(&mut window, Key::Enter);
+    assert_eq!(window.app().focus(), Some(&more), "the page is read yet");
+    meanwhile(&mut window);
+    HELD.set(false);
+    window.frame();
+    window.rest();
+    assert!(
+        placed(&window, &row(VIEWS)).is_some(),
+        "the second page has come"
+    );
+    window
+}
+
+#[test]
+fn a_page_of_rows_that_comes_late_leaves_the_focus_where_the_person_has_taken_it() {
+    let search = Id::Header(InHeader::Search);
+    let window = read_more_held(|window| {
+        window.ask(Action::Focus, node_id(&search));
+        window.frame();
+        window.rest();
+        assert_eq!(window.app().focus(), Some(&search));
+    });
+    assert_eq!(window.app().focus(), Some(&search));
+}
+
+#[test]
+fn a_page_of_rows_that_comes_on_the_more_row_takes_the_focus_to_its_first_row() {
+    let window = read_more_held(|_| {});
+    assert_eq!(window.app().focus(), Some(&row(VIEWS)));
+    let current = window
+        .app()
+        .app
+        .state()
+        .tree(TreeId::Side)
+        .map(|tree| tree.current());
+    assert_eq!(current, Some(RowKey::Context(id(VIEWS))));
 }

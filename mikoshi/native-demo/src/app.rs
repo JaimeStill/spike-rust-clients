@@ -414,11 +414,11 @@ impl native_toolkit::App for App {
             Id::Row(_) | Id::Message => Some(Command::Focused(*id)),
             _ => None,
         });
-        page.fallback = Some(Box::new(|id| match id {
+        page.fallback = Some(|id| match id {
             // A row that is gone gives the focus to the tree's current one.
             Id::Row(_) => vec![Id::Contexts],
             _ => Vec::new(),
-        }));
+        });
         page
     }
 

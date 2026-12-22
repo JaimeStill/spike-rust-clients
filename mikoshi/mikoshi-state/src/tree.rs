@@ -458,17 +458,16 @@ impl Tree {
         self.goal.clear();
     }
 
-    /// Takes a page of `parent`'s children, when that page is the one being read. Returns the row that took
-    /// the place of a "more" row the person was on.
+    /// Takes a page of `parent`'s children, when that page is the one being read. Where the "more" row was the
+    /// current one, the first of them is now.
     pub(crate) fn answer(
         &mut self,
         parent: ContextId,
         page: &PageRequest,
         answer: Result<Page<Entry<Context, ContextId>>, Error>,
-    ) -> Option<RowKey> {
-        let went_to = self.take(parent, page, answer);
+    ) {
+        self.take(parent, page, answer);
         self.lay_out();
-        went_to
     }
 
     fn take(
@@ -476,7 +475,7 @@ impl Tree {
         parent: ContextId,
         page: &PageRequest,
         answer: Result<Page<Entry<Context, ContextId>>, Error>,
-    ) -> Option<RowKey> {
+    ) -> Option<()> {
         let branch = self.branches.get_mut(&parent)?;
         if branch.rest != Rest::Reading(page.clone()) {
             return None;
@@ -521,7 +520,7 @@ impl Tree {
         self.advance();
         let first = first.filter(|_| self.current == RowKey::More(parent))?;
         self.current = first;
-        Some(first)
+        Some(())
     }
 
     fn add(&mut self, parent: ContextId, entry: Entry<Context, ContextId>) {

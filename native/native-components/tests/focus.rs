@@ -14,6 +14,7 @@ on_each_backend!(
     a_control_that_is_gone_gives_the_focus_to_its_first_fallback_that_is_there,
     a_region_of_a_new_generation_has_new_controls,
     a_control_sends_its_command_as_the_focus_lands_on_it_once,
+    a_cycle_of_controls_that_ask_for_the_next_moves_the_focus_a_few_times_and_stops,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -25,6 +26,7 @@ enum Id {
     In(char),
     Layer,
     First,
+    Second,
     Row(u8),
 }
 
@@ -41,6 +43,12 @@ struct Focusing {
     shown: Vec<char>,
     generation: u64,
     is_open: bool,
+    /// Which layer is open, where one is.
+    layer: u64,
+    /// Whether the control asked for and not there is.
+    has_missing: bool,
+    /// Whether each row asks for the next as the focus lands on it, the last for the first.
+    chases: bool,
     asked: Vec<Effect<Id>>,
     landed: Vec<Id>,
 }
@@ -56,6 +64,9 @@ impl App for Focusing {
         }
         page.add(Id::Opener, Control::button("Open", Command::Open));
         page.add(Id::Other, Control::button("Other", Command::Nothing));
+        if self.has_missing {
+            page.add(Id::Missing, Control::button("Missing", Command::Nothing));
+        }
         page.open(
             Id::View,
             Control::inert("View", native_toolkit::accesskit::Role::Main),
@@ -83,14 +94,15 @@ impl App for Focusing {
                 Vec::new(),
             );
             page.add(Id::First, Control::button("Close", Command::Close));
+            page.add(Id::Second, Control::button("Second", Command::Nothing));
             page.close();
-            page.layers.push((Id::Layer, Some(Id::First)));
+            page.layer(Id::Layer, self.layer, Some(Id::First));
         }
         page.on_focus = Some(|id| matches!(id, Id::Row(_)).then_some(Command::Landed(*id)));
-        page.fallback = Some(Box::new(|id| match id {
+        page.fallback = Some(|id| match id {
             Id::In(_) => vec![Id::Missing, Id::Other],
             _ => Vec::new(),
-        }));
+        });
         page
     }
 
@@ -98,7 +110,12 @@ impl App for Focusing {
         match command {
             Command::Open => self.is_open = true,
             Command::Close => self.is_open = false,
-            Command::Landed(id) => self.landed.push(id),
+            Command::Landed(id) => {
+                self.landed.push(id);
+                if let (true, Id::Row(row)) = (self.chases, id) {
+                    self.asked.push(Effect::Focus(Id::Row((row + 1) % 3)));
+                }
+            }
             Command::Nothing => {}
         }
     }
@@ -129,16 +146,25 @@ fn a_request_is_done_at_once_or_not_at_all<D: Driver<Focusing>>() {
     let mut window: D = open();
     ask(&mut window, Id::Other);
     assert_eq!(window.app().focus(), Some(&Id::Other));
-    // What isn't there is no ask that waits: it never comes to be done.
+    // What isn't there is no ask that waits: it never comes to be done, nor moves the focus to where the control that
+    // has it falls back to, though that would be another control here.
+    ask(&mut window, Id::In('a'));
     ask(&mut window, Id::Missing);
-    assert_eq!(window.app().focus(), Some(&Id::Other));
+    assert_eq!(window.app().focus(), Some(&Id::In('a')));
+    window.app_mut().app.has_missing = true;
     window.frame();
-    assert_eq!(window.app().focus(), Some(&Id::Other));
-    // What is covered isn't asked for either.
+    assert_eq!(
+        window.app().focus(),
+        Some(&Id::In('a')),
+        "nor the next frame"
+    );
+    // What is covered isn't asked for either, nor moves the focus to the layer's first control.
     window.app_mut().app.is_open = true;
     window.frame();
+    ask(&mut window, Id::Second);
+    assert_eq!(window.app().focus(), Some(&Id::Second));
     ask(&mut window, Id::Other);
-    assert_eq!(window.app().focus(), Some(&Id::First));
+    assert_eq!(window.app().focus(), Some(&Id::Second));
 }
 
 fn a_layer_opens_on_its_first_control_and_gives_the_focus_back_as_it_closes<D: Driver<Focusing>>() {
@@ -161,6 +187,22 @@ fn a_layer_opens_on_its_first_control_and_gives_the_focus_back_as_it_closes<D: D
     window.app_mut().app.is_open = false;
     window.frame();
     assert_eq!(window.app().focus(), Some(&Id::Other));
+    // A layer that stays keeps the focus where it is in it; another in its place, by its key, opens on its first.
+    window.app_mut().app.is_open = true;
+    window.frame();
+    ask(&mut window, Id::Second);
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::Second));
+    window.app_mut().app.layer += 1;
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::First), "another layer");
+    window.app_mut().app.is_open = false;
+    window.frame();
+    assert_eq!(
+        window.app().focus(),
+        Some(&Id::Other),
+        "back to what had it before the first"
+    );
 }
 
 fn a_control_that_is_gone_gives_the_focus_to_its_first_fallback_that_is_there<
@@ -203,4 +245,25 @@ fn a_control_sends_its_command_as_the_focus_lands_on_it_once<D: Driver<Focusing>
     window.frame();
     assert_eq!(window.app().focus(), Some(&Id::Row(1)));
     assert_eq!(window.app().app.landed, [Id::Row(0), Id::Row(1)]);
+}
+
+fn a_cycle_of_controls_that_ask_for_the_next_moves_the_focus_a_few_times_and_stops<
+    D: Driver<Focusing>,
+>() {
+    let mut window: D = open();
+    window.app_mut().app.chases = true;
+    ask(&mut window, Id::Row(0));
+    // Each landing is a move: the first by the ask, and three by what the rows asked, the toolkit's cap of four.
+    let moves = window.app().app.landed.clone();
+    assert_eq!(moves, [Id::Row(0), Id::Row(1), Id::Row(2), Id::Row(0)]);
+    assert_eq!(window.app().focus(), Some(&Id::Row(0)));
+    for _ in 0..3 {
+        window.frame();
+    }
+    assert_eq!(
+        window.app().app.landed,
+        moves,
+        "nothing moves without input"
+    );
+    assert_eq!(window.app().focus(), Some(&Id::Row(0)));
 }

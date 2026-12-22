@@ -235,12 +235,9 @@ pub struct Page<'a, I, C> {
     /// Where the focus goes from a control once it is gone or covered, in order: the first of them that can have it,
     /// or the first control in it where one is a region. It is asked of the control that has the focus, in each
     /// frame that has it, so that it may name what stood around it then.
-    pub fallback: Option<Fallback<'a, I>>,
-    /// The layers that are open over the rest, the outermost first, each with the control it focuses as it opens.
-    /// As HTML's modal dialog does, a layer that opens takes the focus there, and gives it back to what had it
-    /// before as it closes, where the focus was inside it. A layer whose [generation](Self::generation) changes is
-    /// another that takes the first one's place.
-    pub layers: Vec<(I, Option<I>)>,
+    pub fallback: Option<Fallback<I>>,
+    /// The layers that are open over the rest, the outermost first: see [`Page::layer`].
+    pub(crate) layers: Vec<(I, u64, Option<I>)>,
     /// Regions whose controls are new ones whenever their generation changes: see [`Page::generation`].
     pub(crate) generations: Vec<(I, u64)>,
 }
@@ -249,7 +246,7 @@ pub struct Page<'a, I, C> {
 pub type Write<I, C> = fn(&I, String) -> Option<C>;
 
 /// Where the focus goes from a control once it is gone or covered: see [`Page::fallback`].
-pub type Fallback<'a, I> = Box<dyn Fn(&I) -> Vec<I> + 'a>;
+pub type Fallback<I> = fn(&I) -> Vec<I>;
 
 impl<I, C> Default for Page<'_, I, C> {
     fn default() -> Self {
@@ -326,6 +323,14 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         self.push(Item::Many(list, Box::new(many)));
     }
 
+    /// Says that a layer is open over the rest, over those declared before it, and the control it focuses as it
+    /// opens. As HTML's modal dialog does, a layer that opens takes the focus there, and gives it back to what had it
+    /// before as it closes, where the focus was inside it. `key` says which layer it is: one whose key changes is
+    /// another that takes the first one's place, as a dialog that follows another, even where its `id` is the same.
+    pub fn layer(&mut self, id: I, key: u64, first: Option<I>) {
+        self.layers.push((id, key, first));
+    }
+
     /// Says that the controls of a region are new ones whenever `generation` changes, as what an outlet shows is
     /// new after a navigation: the focus on a control in it is gone then, even where a control of the same name
     /// stands there.
@@ -344,12 +349,6 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
             .iter()
             .filter(|(region, _)| around.contains(region));
         keyed.cloned().collect()
-    }
-
-    /// The generation of a region, where it has one.
-    pub(crate) fn generation_of(&self, region: &I) -> Option<u64> {
-        let found = self.generations.iter().find(|(own, _)| own == region);
-        found.map(|(_, generation)| *generation)
     }
 
     /// Whether the regions that had these keys still have them.

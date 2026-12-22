@@ -231,12 +231,15 @@ impl<I> Default for Toolkit<I> {
 /// A layer that is open, and what to give the focus back to as it closes.
 struct Layer<I> {
     id: I,
-    generation: Option<u64>,
+    key: u64,
     opener: Option<I>,
     fallbacks: Vec<I>,
 }
 
-/// How often in a row the focus may move by what its control's command asked, before it stays where it is.
+/// How often in a row the focus may move by what its control's command asked, before it stays where it is. What
+/// the command of the last landing asks for then is dropped, not left for the next frame: a cycle of controls that
+/// each ask for the next would otherwise move the focus in every frame without end, and a request would wait a frame,
+/// which [`Effect::Focus`] says none does.
 const HEARD: usize = 4;
 
 /// What came of an event.
@@ -464,30 +467,29 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             };
             app.landed(command, backend);
         }
+        // What the last landing asked for is dropped, as `HEARD` says.
+        for Effect::Focus(_) in app.events() {}
     }
 
     /// Takes the focus into each layer that has opened, and back out of each that has closed.
     fn follow_layers<C: Clone>(&mut self, page: &Page<'_, I, C>) {
         let kept = self.layers.iter().zip(&page.layers);
-        let is_same = |layer: &Layer<I>, id: &I| {
-            layer.id == *id && layer.generation == page.generation_of(id)
-        };
         let kept = kept
-            .take_while(|(layer, (id, _))| is_same(layer, id))
+            .take_while(|(layer, (id, key, _))| layer.id == *id && layer.key == *key)
             .count();
         let mut closed = self.layers.split_off(kept).into_iter();
         let outermost = closed.next();
         let mut gives_back = outermost
             .as_ref()
             .map(|it| (it.opener.clone(), it.fallbacks.clone()));
-        for (id, first) in &page.layers[kept..] {
+        for (id, key, first) in &page.layers[kept..] {
             // A layer that takes another's place gives the focus back where that one would have.
             let (opener, fallbacks) = gives_back
                 .take()
                 .unwrap_or_else(|| (self.focus.clone(), self.fallbacks.clone()));
             self.layers.push(Layer {
                 id: id.clone(),
-                generation: page.generation_of(id),
+                key: *key,
                 opener,
                 fallbacks,
             });
@@ -518,7 +520,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             let fallbacks = self.fallbacks.iter().find_map(|id| page.resolve(id));
             let first = || {
                 let top = self.layers.last()?;
-                let (_, first) = page.layers.iter().find(|(id, _)| *id == top.id)?;
+                let (.., first) = page
+                    .layers
+                    .iter()
+                    .find(|(id, key, _)| *id == top.id && *key == top.key)?;
                 page.resolve(first.as_ref()?)
             };
             let nearest = || page.stop(self.place.min(page.stops().saturating_sub(1)));
@@ -537,8 +542,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         self.fallbacks = page
             .fallback
-            .as_ref()
-            .map(|it| it(focus))
+            .map(|fallback| fallback(focus))
             .unwrap_or_default();
         self.keys = page.keys_of(focus);
     }

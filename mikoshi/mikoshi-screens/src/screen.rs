@@ -642,17 +642,17 @@ impl<F: Feed> Screen<F> {
         page.generation(Id::Region(Region::Notices), state.notices().version());
         if state.has_drawer() && state.shows_contexts() {
             let tree = Id::Region(Region::Contexts);
-            page.layers.push((Id::Region(Region::Pane), Some(tree)));
+            page.layer(Id::Region(Region::Pane), 0, Some(tree));
         }
         let first = state.first_control().and_then(|first| name(state, &first));
         if state.dialog().is_some() {
-            page.layers.push((Id::Region(Region::Dialog), first));
+            // Each dialog is a layer of its own, even where it takes another's place.
+            page.layer(Id::Region(Region::Dialog), state.dialogs(), first);
         } else if state.shows_notices() {
-            // Named by its button, since the list's own region is another whenever a notice comes or goes, and the
-            // list stays open then.
-            page.layers.push((Id::Header(InHeader::Notices), first));
+            // The list stays the same layer while notices come and go, though its controls are new ones then.
+            page.layer(Id::Region(Region::Notices), 0, first);
         }
-        page.fallback = Some(Box::new(fallbacks));
+        page.fallback = Some(fallbacks);
         page.on_focus = Some(|id| {
             let is_row = matches!(id, Id::Pane(InPane::Row(_)) | Id::Dialog(InDialog::Row(_)));
             (is_row || field_of(id).is_some()).then(|| Command::Focused(id.clone()))
