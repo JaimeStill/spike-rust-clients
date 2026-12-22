@@ -28,7 +28,7 @@ pub enum RowKey {
     /// A context.
     Context(ContextId),
     /// The end of what was read of a context's children, while there is more, by how many were read before it. Each
-    /// page read makes another, as the web makes its "more" button anew, so that the focus on it goes to the row
+    /// page read makes another, where the web keeps one key and moves the focus to the first row read, so that the focus on it goes to the row
     /// that is current then.
     More(ContextId, usize),
     /// A child that can't be read, by its place among the context's children.
