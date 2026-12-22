@@ -186,13 +186,9 @@ fn blank() -> Transcript<Id> {
 }
 
 impl<F: Feed> Screen<F> {
-    /// The screen over `feed`, with the sets of `themes`; `dark` is the system's scheme.
-    pub fn new(feed: F, themes: Themes, dark: bool) -> Self {
-        let system = if dark { Scheme::Dark } else { Scheme::Light };
-        Self::with(feed, themes, system)
-    }
-
-    fn with(feed: F, themes: Themes, system: Scheme) -> Self {
+    /// The screen over `feed`, with the sets of `themes`; `system` is the scheme the system prefers, as far as is
+    /// known by then, and [`Self::prefer`] says it anew.
+    pub fn new(feed: F, themes: Themes, system: Scheme) -> Self {
         let (mut feed, mut themes) = (feed, themes);
         themes.state(ROLES);
         let _ = feed.run(offer(offered_sets(themes.catalog())));

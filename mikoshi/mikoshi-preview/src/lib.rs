@@ -51,9 +51,11 @@ mod session;
 use bench::Measure;
 use client::{Open, Options};
 use contexts::{DEEP, Stock, name_of};
+use mikoshi_screens::scheme_named;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{SetName, Setting, TextSize};
 use native_catalog::Themes;
+use native_components::tokens::Scheme;
 use session::Talk;
 use std::env;
 use std::process::ExitCode;
@@ -80,7 +82,7 @@ pub fn main() -> ExitCode {
 /// What is open over the screen, or how the service is, as `LOOK_SCREEN` names it.
 fn options() -> Result<Options, String> {
     let mut options = Options {
-        dark: is_dark()?,
+        system: scheme_named(env::var("LOOK_THEME").ok().as_deref())?.unwrap_or(Scheme::Light),
         measure: measure()?,
         ..Options::default()
     };
@@ -169,14 +171,6 @@ fn measure() -> Result<Option<Measure>, String> {
         return Err("this system has no clock that says what a program used".to_owned());
     }
     Ok(Some(measure))
-}
-
-fn is_dark() -> Result<bool, String> {
-    match env::var("LOOK_THEME").as_deref() {
-        Ok("light") | Err(_) => Ok(false),
-        Ok("dark") => Ok(true),
-        Ok(name) => Err(format!("no theme '{name}'")),
-    }
 }
 
 fn number(name: &str) -> Result<Option<usize>, String> {

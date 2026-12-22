@@ -10,6 +10,7 @@ use crate::client::{self, Client, Open};
 use crate::contexts::Stock;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
+use native_components::tokens::Scheme;
 use native_toolkit::contract::{Driver, Look, Told, Used, WIDTH, keep_drawn, keep_page};
 
 /// The backend that the page's rules are kept on.
@@ -57,7 +58,11 @@ impl State {
         let mut options = client::Options {
             stock: self.stock,
             open: self.open,
-            dark: look.dark,
+            system: if look.dark {
+                Scheme::Dark
+            } else {
+                Scheme::Light
+            },
             settings: Settings::default().with(Setting::TextSize(size)),
             is_wide: self.is_home || self.width >= WIDE,
             ..client::Options::default()

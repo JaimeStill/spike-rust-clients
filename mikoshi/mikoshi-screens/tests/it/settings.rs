@@ -2,7 +2,7 @@
 //! checked option, which a tool reads with the row's name; Left and Right that wrap; and Up, Down and Tab from row to
 //! row, as in the web client.
 
-use crate::support::{Bare, folder, open, open_with, silent, themes, themes_in};
+use crate::support::{Bare, folder, open, open_with, opening_in, silent, themes, themes_in};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::InDialog;
@@ -695,5 +695,21 @@ fn the_system_s_scheme_shows_at_once_where_it_is_chosen_and_changes_nothing_wher
             let theme = window.app().app.theme();
             assert_eq!(theme.dark, is_dark, "{chosen:?} under {scheme:?}");
         }
+    }
+}
+
+#[test]
+fn a_named_scheme_stands_in_for_the_system_s_from_the_first_frame_and_no_other_name_does() {
+    use mikoshi_screens::scheme_named;
+    use native_components::tokens::Scheme;
+    assert_eq!(scheme_named(None), Ok(None));
+    assert!(scheme_named(Some("dusk")).is_err());
+    for (name, scheme, is_dark) in [
+        ("light", Scheme::Light, false),
+        ("dark", Scheme::Dark, true),
+    ] {
+        assert_eq!(scheme_named(Some(name)), Ok(Some(scheme)));
+        let window = opening_in(Start::default(), silent, 1280.0, themes(), scheme);
+        assert_eq!(window.app().app.theme().dark, is_dark, "{name}");
     }
 }

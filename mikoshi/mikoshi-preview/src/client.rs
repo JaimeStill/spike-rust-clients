@@ -51,7 +51,7 @@ impl Default for Options {
             open: Open::default(),
             location: session::location().unwrap_or(Location::HOME),
             is_wide: true,
-            dark: false,
+            system: native_components::tokens::Scheme::Light,
             settings: Settings::default(),
             measure: None,
         }
@@ -67,8 +67,8 @@ pub(crate) struct Options {
     /// Where it opens.
     pub location: Location,
     pub is_wide: bool,
-    /// Whether the system's scheme is dark.
-    pub dark: bool,
+    /// The scheme the system prefers.
+    pub system: native_components::tokens::Scheme,
     /// What the person chose before.
     pub settings: Settings,
     pub measure: Option<Measure>,
@@ -122,7 +122,7 @@ impl Client {
             service: Service::talking(options.stock, options.talk),
         };
         let mut client = Self {
-            screen: mikoshi_screens::Screen::new(feed, themes, options.dark),
+            screen: mikoshi_screens::Screen::new(feed, themes, options.system),
             bench: options.measure.map(|measure| Bench::new(measure, adapter)),
             answer: Vec::new().into_iter(),
         };
