@@ -105,7 +105,10 @@ person can do in the app. Every parity row belongs to one; they replace the orde
 **One ends** when its rows are Pass, or Differs as Jaime accepts, its pull requests are merged, and Jaime can run it. Then
 Jaime gets a few lines: pictures beside the web client's, the count out of 94, one thing learned, and how to try it. A row
 that can't be shown yet moves to the checkpoint that can, and is said: S7, every dialog's focus, waits in 9 for the last
-dialog, and each checkpoint checks its own. The written report stays M3's, at its end.
+dialog, and each checkpoint checks its own. So with X1 to X5, which every checkpoint holds for its screens, and 9 for the whole.
+
+**Two probes come before their checkpoint:** dropping and picking files (issue 82) opens 6, and playing media
+([0010](../docs/decisions/0010-system-libraries.md)) comes before 4, since it decides the most of what is left. The written report stays M3's, at its end.
 
 **Before the first slice, the web client's interface is assessed** (Jaime, 2026-12-20), so that its weak spots aren't
 copied into every native screen. An agent uses each of its screens on demo data, with mouse and keyboard, wide and

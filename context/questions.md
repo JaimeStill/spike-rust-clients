@@ -4,6 +4,7 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 
 | # | Question | Default | Asked |
 |---|----------|---------|-------|
+| Q2 | On Linux, may the app use a GPL plugin that a person's own GStreamer has, such as one for H.264? We ship none of it, and it would run in a helper program apart from the app | No: the helper names the plugins it may use, by license, and a video that needs another is saved or opened in the system's player. Nothing is built on it before the media probe | 2026-12-22 |
 
 
 ## Answered

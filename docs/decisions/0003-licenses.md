@@ -17,10 +17,13 @@ A crate that offers a choice passes on its allowed option.
 
 ## What follows
 
-- `deny.toml` still refuses LGPL, since what it reads is crates, which are built in. A C library that a crate binds isn't
-  seen by it: who adds one says so here, with how it is kept apart. ALSA is the first. Such libraries are optional
-  ([0010](0010-system-libraries.md)).
-- A license isn't a patent's royalty. FFmpeg would be shipped by us, with its decoders' royalties: it stays out.
+- `deny.toml` still refuses LGPL, since what it reads is crates, and a crate is built in. **It can't see a C library that a
+  crate binds or builds:** a `-sys` crate under MIT may build LGPL code into the app. So whoever reviews a new `-sys`
+  crate, direct or not, says in the pull request which library it binds, by what license, and whether it is kept apart.
+- Such a library is optional where a system may lack it ([0010](0010-system-libraries.md)).
+- **An LGPL file that we ship** beside the app brings its license's text and the offer of its source, in the notices below.
+- **FFmpeg stays out of what we ship:** its decoders carry royalties, whatever its license. A system's own copy, reached
+  through GStreamer, isn't shipped by us.
 - `deny.toml` allows MPL-2.0 everywhere. OFL-1.1 is never in its general list: each crate that
   bundles a font gets its own exception there.
 - Each package carries a generated third-party notices file, which says where to get the source of
