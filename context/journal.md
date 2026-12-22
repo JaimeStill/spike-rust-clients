@@ -5,6 +5,16 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **Checkpoint 3, Find and read, is done** (m3-find and m3-kept; pull request 116; [parity](parity.md)). 37 of 94 rows pass, from
+  23. Jaime ran checkpoint 2's build that day: "Checkpoint 2 looks good on my machine".
+  - What a person can do: walk the tree, open a context and its items, read Markdown, JSON, text and pictures, download the
+    rest, go back and forward to a place as it was left, and open the app where it was left.
+  - **Use and review found different faults, again.** Use found the missing Downloads folder, the foot that went with a
+    failed page, and the reader's place lost after a search. Review found a search's words on disk, files fetched to be
+    shown to nobody, and tests that passed with their rule taken out. Neither found the other's.
+  - **The lead's brief caused one of them:** it asked for the last place to be kept, and not what may be written to disk.
+  - **Two tests failed on Windows alone,** where a locked file can't be read, and the lead saw it two pushes late.
+  - Jaime's decision: a document over a threshold offers to be shown whole in the app (issue 120).
 - **Whose move a focus is decides whether the view scrolls** (m3-find, on the next entry; [parity](parity.md) S4).
   - An item jumped to its top after a search or Settings, since the focus went back to its heading and the view went after it.
     One that is given back scrolls nothing now, by the toolkit alone: from a layer, the search, and Back. The search had

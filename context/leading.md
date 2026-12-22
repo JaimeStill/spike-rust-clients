@@ -13,6 +13,8 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
    [parity](parity.md) by using it.
 4. CI runs beside the review, on a draft. When both accept a commit, `mise run pr -- ready SHA` marks that commit
    `reviewed`, which the ruleset requires, and GitHub merges it once CI passes. No person approves a pull request.
+   Read each run's result when the next report comes: a failure on one system alone shows nowhere else.
+   Close the last round by name; what comes after is an issue, unless it loses a person's work or place.
 5. With every slice, update README, the parity matrix and the journal, and commit them. Work that isn't recorded there
    is lost at the next compaction or handoff.
 6. After a merge, see that `main`'s own run is green, the stress tests above all, which no pull request waits for: a
