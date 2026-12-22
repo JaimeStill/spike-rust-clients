@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-#MISE description="The check while working: fmt, clippy and the tests of the crates the diff against origin/main touches; --dependents adds the tests of the crates that depend on them: check:fast -- [--dependents] [BASE]"
+#MISE description="The check while working: each step of the check on what its inputs changed against origin/main; a changed crate's tests and its dependents', or with --own its own alone: check:fast -- [--own] [BASE]"
 set -euo pipefail
 exec .agent/scripts/fast.sh "$@"
