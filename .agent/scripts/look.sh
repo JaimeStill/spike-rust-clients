@@ -36,7 +36,8 @@
 #
 # The sandbox shares the network, to reach the stack at 127.0.0.1:18080. So a target can also reach
 # every other service listening on this machine, its abstract Unix sockets, and the internet.
-# BUILD runs with the person's own files and environment, like any other build.
+# BUILD runs outside it, with the person's own files and environment, like any other build, and by
+# bounded.sh, which bounds it and ends all of it when look ends, however look ends.
 #
 # `session` and the functions above it run inside the sandbox, and those below it outside.
 #
@@ -304,7 +305,7 @@ session() {
   check_health
 }
 
-work='' child=''
+work='' child='' builder=''
 
 ended() {
   local i
@@ -318,6 +319,10 @@ ended() {
 stop() {
   trap '' INT TERM HUP
   local first
+  if [ -n "$builder" ]; then
+    kill -TERM "$builder" 2>/dev/null || true
+    wait "$builder" || true
+  fi
   if [ -n "$child" ]; then
     first="$(jq -r '."child-pid" // empty' "$work/bwrap.json" 2>/dev/null || true)"
     if [ -n "$first" ] && [ "$(ps -o ppid= -p "$first" | tr -d ' ')" = "$child" ]; then
@@ -343,6 +348,17 @@ supervise() {
   child=$!
   wait "$child" || status=$?
   child=''
+  return "$status"
+}
+
+# bounded.sh asks systemd for a scope, which it can't from a sandbox's own process ids. It ends what it started on
+# SIGTERM, which it is sent by `stop`, or by the kernel when look is killed.
+run_build() {
+  local status=0
+  setpriv --pdeathsig TERM "$root/.agent/scripts/bounded.sh" bash -c "$build" >&2 8>&- 9>&- </dev/null &
+  builder=$!
+  wait "$builder" || status=$?
+  builder=''
   return "$status"
 }
 
@@ -482,7 +498,7 @@ check_options() {
     ! [ -f "/usr/share/fcitx5/inputmethod/$ime.conf" ]; then
     die "fcitx5 has no engine '$ime' installed"
   fi
-  local -a tools=(bwrap sway swaymsg grim wtype dbus-daemon jq magick python3)
+  local -a tools=(bwrap setpriv sway swaymsg grim wtype dbus-daemon jq magick python3)
   if [ -n "$ime" ]; then tools+=(fcitx5); fi
   if [ "$tree" = yes ]; then tools+=(gdbus); fi
   for item in "${tools[@]}"; do
@@ -578,7 +594,7 @@ main() {
   rm -rf "$out"
   system_view
   if [ -n "$build" ]; then
-    supervise --dev-bind / / --proc /proc bash -c "$build" >&2 || die "the build failed"
+    run_build || die "the build failed"
   fi
   for width in "${widths[@]}"; do
     for theme in "${themes[@]}"; do
