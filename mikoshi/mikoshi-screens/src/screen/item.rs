@@ -177,16 +177,13 @@ impl<F: Feed> Screen<F> {
             Some(Preview::Picture(_)) => return None,
             Some(Preview::Text(text)) => {
                 let note = text.note.as_ref().map(|why| {
-                    let why = format!("{why}.");
+                    let why = format!("{}.", why.trim_end_matches('.'));
                     ("Invalid JSON, shown as text.", why)
                 });
                 let cut = (!text.is_whole).then(|| {
-                    let (shown, all) = (text.text.len() as u64, item.size);
-                    let shown = size_in_words(shown);
-                    let all = size_in_words(all);
-                    let more = format!(
-                        "The first {shown} show. The file has {all}: download it for all of them."
-                    );
+                    // How much shows isn't said: laid out or decoded, a text has another size than its file.
+                    let all = size_in_words(item.size);
+                    let more = format!("The file has {all}: download it for all of it.");
                     ("Only the beginning shows.", more)
                 });
                 let (strong, more) = note.or(cut)?;
@@ -200,7 +197,10 @@ impl<F: Feed> Screen<F> {
             }
             Some(Preview::Unshown(why)) => {
                 let more = match why {
-                    Some(why) => format!("{} can't be shown: {why}.", item.media_type),
+                    Some(why) => {
+                        let why = why.trim_end_matches('.');
+                        format!("{} can't be shown: {why}.", item.media_type)
+                    }
                     None => format!("{} isn't text.", item.media_type),
                 };
                 says("This content type can't be shown.", more)

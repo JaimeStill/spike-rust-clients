@@ -18,6 +18,7 @@ use mikoshi_state::view::{ContextView, View};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Kind, Modifiers, Press, Shortcut};
 use native_toolkit::{Control, Page, Stop};
+use std::num::NonZeroU64;
 
 /// What a banner says while the service can't be reached. It stays the same while that holds, so that it is told
 /// once; why is its description.
@@ -43,6 +44,8 @@ const READING_ITEMS: &str = "Loading documents\u{2026}";
 /// What a tool is told the part of an item's view is called that scrolls.
 const ITEM: &str = "Details";
 const NO_ITEMS: &str = "No documents.";
+/// What is said of a page that has none, where it isn't known that there are none at all.
+const NO_ITEMS_HERE: &str = "No documents on this page.";
 pub(super) const UNREAD: &str = "Couldn't load the documents.";
 /// What the heading over the sessions says.
 const SESSIONS: &str = "Sessions";
@@ -105,17 +108,22 @@ pub(super) fn place_of(at: &Occurrence) -> String {
 }
 
 /// What stands over the items: which of how many show, where the service says so, and that they are read, or that there
-/// are none.
+/// are none, at all or on this page.
 fn counted(view: &ContextView) -> String {
     let covered = view.covered();
     let shown = covered.shown();
     let range = shown.and_then(Covered::range);
     let range = range.map(|(first, last, all)| format!("Showing {first}\u{2013}{last} of {all}"));
     let is_empty = shown.is_some_and(|shown| shown.page.items.is_empty());
+    let is_none = shown.is_some_and(|shown| match shown.page.total {
+        Some(total) => total == 0,
+        None => shown.number() == NonZeroU64::MIN,
+    });
     let standing = match covered {
         // The same page read again behind what shows is no news.
         _ if view.is_turning() => Some(READING_ITEMS.to_owned()),
-        _ if is_empty => Some(NO_ITEMS.to_owned()),
+        _ if is_empty && is_none => Some(NO_ITEMS.to_owned()),
+        _ if is_empty => Some(NO_ITEMS_HERE.to_owned()),
         _ => None,
     };
     let said: Vec<String> = [range, standing].into_iter().flatten().collect();

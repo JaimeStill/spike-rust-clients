@@ -244,7 +244,13 @@ fn a_name_is_claimed_beside_what_is_there_and_let_go_unless_it_is_kept() {
         assert_eq!(second.keep(), folder.join("a tape (2).txt"));
         assert!(!folder.join("a tape (1).txt").exists());
         assert!(folder.join("a tape (2).txt").exists());
-        assert!(Claim::of(folder.join("no").join("a.txt")).await.is_err());
+        // A folder that is missing is made, and none around it.
+        let made = Claim::of(folder.join("no").join("a.txt")).await.unwrap();
+        assert!(made.keep().exists());
+        let nowhere = folder.join("none").join("such").join("a.txt");
+        let error = Claim::of(nowhere).await.unwrap_err().to_string();
+        assert!(error.contains("can't make the folder"), "{error}");
+        assert!(!folder.join("none").exists());
     });
     assert_eq!(fs::read(&path).unwrap(), b"mine");
 }

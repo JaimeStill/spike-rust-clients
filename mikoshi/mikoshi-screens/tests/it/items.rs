@@ -349,11 +349,23 @@ fn an_item_cut_off_by_the_list_s_edge_opens_at_the_first_click() {
 
 #[test]
 fn what_there_is_to_say_of_the_list_is_said_over_it() {
-    let cases: [(Service, Option<&str>, Option<&str>); 4] = [
+    let cases: [(Service, Option<&str>, Option<&str>); 5] = [
         (|_| None, Some("Loading documents\u{2026}"), None),
         (
             |request| matches!(request, Request::Covered(..)).then(|| covered(Vec::new(), 1, 0)),
             Some("No documents."),
+            None,
+        ),
+        (
+            // The service doesn't say how many there are, and this is the third page.
+            |request| {
+                let Answer::Covered(Ok(mut list)) = covered(Vec::new(), 3, 45) else {
+                    return None;
+                };
+                list.page.total = None;
+                matches!(request, Request::Covered(..)).then(|| Answer::Covered(Ok(list)))
+            },
+            Some("No documents on this page."),
             None,
         ),
         (many, Some("Showing 1\u{2013}20 of 45"), None),

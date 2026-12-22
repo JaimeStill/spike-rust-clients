@@ -259,10 +259,10 @@ fn what_shows_of_a_text_that_isn_t_whole_says_so_over_it() {
     let over = painted(&window, "Only the beginning shows.").unwrap();
     assert!(over.bottom <= painted(&window, "the start").unwrap().top);
 
-    let it = text(Kind::Json, "{oops", true, Some("line 1"));
+    let it = text(Kind::Json, "{oops", true, Some("It isn't JSON: line 1."));
     let window = holding(answer::<4>, SIZES[0], it);
     let said = told(&window, Region::Standing).unwrap();
-    assert_eq!(said, "Invalid JSON, shown as text. line 1.");
+    assert_eq!(said, "Invalid JSON, shown as text. It isn't JSON: line 1.");
     assert!(painted(&window, "{oops").is_some());
 }
 
@@ -281,6 +281,32 @@ fn a_picture_shows_no_larger_than_it_is_and_no_wider_than_there_is_room() {
         let marks = window.app().marks();
         let drawn = marks.iter().any(|it| matches!(it, Mark::Picture(..)));
         assert!(drawn, "{size:?}");
+    }
+}
+
+#[test]
+fn a_picture_wider_than_the_window_is_as_wide_as_there_is_room() {
+    // The same picture on a canvas of 3,000 by 1,500.
+    let mut wide = DOT.to_vec();
+    wide[6..10].copy_from_slice(&[0xb8, 0x0b, 0xdc, 0x05]);
+    let picture = native_picture::read(&wide).unwrap();
+    assert_eq!(picture.size(), (3000, 1500));
+    for size in SIZES {
+        let it = Heard::Preview(Preview::Picture(picture.clone()));
+        let window = holding(answer::<1>, size, it);
+        let at = place(&window, &Id::Region(Region::Picture));
+        let drawn = window.app().marks().iter().find_map(|mark| match mark {
+            Mark::Picture(at, _) => Some(*at),
+            _ => None,
+        });
+        let drawn = drawn.unwrap();
+        assert!(drawn.left >= 0.0 && drawn.right <= size.0, "{drawn:?}");
+        assert!(drawn.width() > 0.6 * size.0, "{drawn:?}");
+        assert!(
+            (drawn.width() - 2.0 * drawn.height()).abs() < 2.0,
+            "{drawn:?}"
+        );
+        assert!((at.left, at.width()) == (drawn.left, drawn.width()));
     }
 }
 

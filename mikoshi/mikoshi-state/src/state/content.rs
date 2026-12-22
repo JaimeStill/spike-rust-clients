@@ -1,6 +1,6 @@
 //! What is in the item that shows, how its ingest goes, and saving it to the disk.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::error::Error;
@@ -36,7 +36,7 @@ impl Save {
     }
 
     /// Where it goes.
-    pub fn to(&self) -> &std::path::Path {
+    pub fn to(&self) -> &Path {
         &self.to
     }
 
@@ -274,7 +274,9 @@ impl State {
             Heard::Saved(to) => {
                 self.saves.remove(index);
                 let name = to.file_name().unwrap_or_default().to_string_lossy();
-                self.tell(format!("Saved {name}."));
+                let folder = to.parent().and_then(Path::file_name);
+                let place = folder.map(|it| format!(" in {}", it.display()));
+                self.tell(format!("Saved {name}{}.", place.unwrap_or_default()));
             }
             Heard::Failed(error) => self.save_failed(index, &error),
             Heard::Lost => {
@@ -287,7 +289,8 @@ impl State {
 
     fn save_failed(&mut self, index: usize, error: &Error) {
         let save = self.saves.remove(index);
-        let text = format!("{} wasn't saved: {error}.", save.item.name);
+        let text = format!("{} wasn't saved: {error}", save.item.name);
+        let text = format!("{}.", text.trim_end_matches('.'));
         let to = Location::Item {
             context: save.context,
             item: save.item.id,

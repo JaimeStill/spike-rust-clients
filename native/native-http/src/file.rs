@@ -145,10 +145,18 @@ pub struct Claim {
 
 impl Claim {
     /// Claims `path`, or where something is there already, the first beside it with a number that isn't taken: "a (1).txt".
+    /// The folder for it is made where it isn't there, as a browser makes the one it downloads into, but none around that:
+    /// what is missing then is a disk, more likely.
     pub async fn of(path: PathBuf) -> Result<Self, Error> {
         /// How many names are tried. After those it is told as a folder that is full.
         const MOST: u32 = 1000;
         blocking(move || {
+            if let Some(folder) = path.parent().filter(|it| !it.is_dir())
+                && let Err(error) = fs::create_dir(folder)
+                && error.kind() != io::ErrorKind::AlreadyExists
+            {
+                return Err(failed("make the folder", folder, &error));
+            }
             let stem = path.file_stem().unwrap_or_default().to_string_lossy();
             let ending = path.extension().map(|it| format!(".{}", it.display()));
             let ending = ending.unwrap_or_default();

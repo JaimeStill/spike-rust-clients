@@ -20,7 +20,7 @@ use crate::tree::RowKey;
 use crate::view::{SearchView, View};
 
 /// How many steps away, each way, a place is kept whole for coming back to: with what was read of it, the session it shows,
-/// and what the UI keeps of it. What is further is kept as the person had set it, and is read anew.
+/// and what the UI keeps of it, unless it was further once. What is or was further is kept as the person had set it, and is read anew.
 const NEAR: usize = 5;
 
 /// A step of the history, as a browser's history entry: a place as it was left, by a number that no other step has had.

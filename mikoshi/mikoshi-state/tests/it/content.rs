@@ -213,13 +213,20 @@ fn an_item_shows_and_is_saved_whole_or_not_at_all() {
     assert_eq!((text.kind, &*text.text), (Kind::Text, "a ghost"));
     let item = Box::new(view.detail().shown().unwrap().item.clone());
     let to = place.folder.join("chosen.txt");
+    let folder = place.folder.file_name().unwrap().display();
     assert_eq!(app.run(Command::Save(item.clone(), to.clone())), Ok(()));
-    assert_eq!(finished(&mut app, SOON).told, ["Saved chosen.txt."]);
+    assert_eq!(
+        finished(&mut app, SOON).told,
+        [format!("Saved chosen.txt in {folder}.")]
+    );
     assert_eq!(fs::read(&to).unwrap(), b"a ghost");
     // As a browser does, it never writes over what is there.
     fs::write(&to, b"mine").unwrap();
     assert_eq!(app.run(Command::Save(item.clone(), to.clone())), Ok(()));
-    assert_eq!(finished(&mut app, SOON).told, ["Saved chosen (1).txt."]);
+    assert_eq!(
+        finished(&mut app, SOON).told,
+        [format!("Saved chosen (1).txt in {folder}.")]
+    );
     assert_eq!(fs::read(&to).unwrap(), b"mine");
     assert_eq!(
         fs::read(place.folder.join("chosen (1).txt")).unwrap(),
@@ -232,6 +239,7 @@ fn an_item_shows_and_is_saved_whole_or_not_at_all() {
         panic!("it is told once");
     };
     assert!(told.contains("evil.txt wasn't saved"), "{told}");
+    assert!(told.contains("can't make the folder"), "{told}");
 }
 
 /// A client that ended in the middle of a save noted what it was writing.
@@ -255,7 +263,11 @@ fn what_a_crash_left_of_a_save_goes_when_a_client_opens() {
 
     finished(&mut app, SOON);
     let item = Box::new(shown(app.state()).detail().shown().unwrap().item.clone());
-    let away = place.folder.join("unplugged").join("tape.txt");
+    let away = place
+        .folder
+        .join("unplugged")
+        .join("tapes")
+        .join("tape.txt");
     assert_eq!(app.run(Command::Save(item, away)), Ok(()));
     let told = finished(&mut app, SOON).told;
     assert!(told[0].contains("tape.txt wasn't saved"), "{told:?}");
