@@ -8,7 +8,7 @@ Settled with Jaime during planning, December 2026.
 - **Platforms:** Linux, macOS, and Windows are primary. Android and iOS are wanted but don't block
   completion.
 - **Licenses:** permissive only, transitively, held by `deny.toml`. Slint is out. Replaced by
-  [0003](0003-licenses.md), which also allows MPL-2.0.
+  [0003](0003-licenses.md), which also allows MPL-2.0, and LGPL kept apart from the app.
 - **Test data:** writes go to a local stack only.
 - **Hardware:** one Linux laptop. macOS, Windows, and iOS run on GitHub's runners, and Android in
   an emulator, so feel, real GPU behavior, and store signing stay unproven there. The report says

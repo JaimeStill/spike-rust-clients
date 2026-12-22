@@ -5,10 +5,10 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** [0009](../docs/decisions/0009-tighten-then-screens.md), in its order. A, B and C are done
-([media](../docs/media.md)), but for dropping and picking files, which open the uploads slice (issue 82). D, the
-screens, has begun: settings and the web client's chrome, on the branch `m3-chrome`. One heavy job at a time, by
-`.agent/scripts/bounded.sh`. Carried items are [issues](https://github.com/JaimeStill/spike-rust-clients/issues).
+**Next action:** checkpoint 1 of M3's nine ([milestones](milestones.md)), Make it yours, is done: 14 of 94 rows pass. Next is
+checkpoint 2, Ask a question: L1, L2, H1 to H5, H7 and H8 of [parity](parity.md), with issues 84, 96, 99 and 102, and the
+code span's fill in 101. One heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items are
+[issues](https://github.com/JaimeStill/spike-rust-clients/issues).
 
 **Blockers:** none.
 
