@@ -5,6 +5,14 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **Only a refusal shows that a change wasn't done** (m3-doubt), found by reading. A 502 or 504 was told as a refusal,
+  though a proxy sends one after it has passed the change on, and the message went twice untold.
+  - The service's own 5xx was read in its handlers and its SDK. It answers 500 to whatever it didn't expect, and a
+    bare 503 to a lost database, which can be at the commit. Its 503 that says why, that no agent is configured, comes
+    before it begins. So that one is a refusal, a 4xx is, and every other 5xx may have been done:
+    `service::only_a_refusal_shows_that_a_change_was_not_done`.
+  - In the model of `kept::*`, half the lost messages end with a proxy's 504 now, and a second try excuses an untold
+    repeat only until its draft is empty.
 - **Ask a question, the round after use** (m3-ask; [parity](parity.md) L2, H2, H7, and S4 for the sessions).
   - Text given back had the caret at its start, on both backends, so "hello" and "more" made "morehello". The contract says
     now where a caret goes when the program changes a text: it stays where only what stands before it came, and goes to the

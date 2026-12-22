@@ -40,7 +40,7 @@ use crate::support::chat::{
     chat_path, ended, happened, hear, parse, paused, plain, posts, quiet, said, the_events, waits,
 };
 use crate::support::states::{Dice, at};
-use crate::support::{PSYOPS, TOUR, World, context, gone, refusal, silence};
+use crate::support::{PSYOPS, TOUR, World, context, gave_up, gone, refusal, silence};
 
 /// The main agent, or the sub-agent.
 type Agent = Option<SubagentId>;
@@ -167,6 +167,17 @@ type Side = (usize, Agent);
 /// The list where a session is started, which has a draft of its own.
 const LIST: Side = (usize::MAX, None);
 
+/// The places where words are written, with whose they are.
+fn sides() -> [(usize, Side); 5] {
+    [
+        (0, (0, None)),
+        (1, (0, Some(paused()))),
+        (2, (1, None)),
+        (3, LIST),
+        (5, (2, None)),
+    ]
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Whereabouts {
     Written,
@@ -193,7 +204,8 @@ struct Life {
     /// Where an echo that arrived can stay in a draft, and is told: they were sent again or given up while in doubt, were
     /// changed, or went while it wasn't known how often the agent had them.
     unsure: Vec<Side>,
-    /// Where they were sent again after that was told, so that a draft may hold them with no word of it.
+    /// Where they were sent again after that was told, so that a draft may hold them with no word of it, until it holds
+    /// none and none is on its way there.
     dared: Vec<Side>,
     /// What each draft held when it was cleared, with how many of its echoes had not arrived, until it holds something.
     cleared: Vec<(Side, String, usize)>,
@@ -733,6 +745,8 @@ impl Life {
                 let trouble = match step {
                     Step::Refuse(_) if self.homes[of].shown.is_gone => gone(),
                     Step::Refuse(_) => refusal(422, "too long"),
+                    // A proxy says that it got no answer, or nobody says anything.
+                    _ if self.next.is_multiple_of(2) => gave_up(),
                     _ => silence(),
                 };
                 let side = (of, message.to);
@@ -769,6 +783,32 @@ impl Life {
             _ => self.answers(step),
         }
         self.answers_others();
+        self.forgets_dared();
+    }
+
+    fn forgets_dared(&mut self) {
+        if self.dared.is_empty() {
+            return;
+        }
+        let drafts = self.drafts();
+        let written = sides().map(|(place, side)| {
+            let draft = drafts.get(place);
+            (side, draft.is_some_and(|(text, _)| text.contains(ECHO)))
+        });
+        let on_its_way = (0..self.homes.len()).filter_map(|of| {
+            let (_, message) = self.on_its_way(of)?;
+            message.text.contains(ECHO).then_some((of, message.to))
+        });
+        let on_its_way: Vec<Side> = on_its_way.collect();
+        let undone = |side| {
+            let mut cleared = self.cleared.iter();
+            cleared.any(|(of, text, _)| *of == side && text.contains(ECHO))
+        };
+        let is_held = |side: &Side| {
+            written.contains(&(*side, true)) || on_its_way.contains(side) || undone(*side)
+        };
+        let dared = std::mem::take(&mut self.dared);
+        self.dared = dared.into_iter().filter(is_held).collect();
     }
 
     /// What was cleared where the person writes is past undoing.
@@ -969,14 +1009,7 @@ impl Life {
     /// Each echo that didn't arrive is in its draft, or on its way from there. One that did arrive is told of where it is
     /// in a draft too, and once everything was read there is none, but for where nobody can know.
     fn check_echoes(&self, drafts: &[(String, Option<Trouble>)], is_over: bool) {
-        let sides = [
-            (0, (0, None)),
-            (1, (0, Some(paused()))),
-            (2, (1, None)),
-            (3, LIST),
-            (5, (2, None)),
-        ];
-        for (place, side) in sides {
+        for (place, side) in sides() {
             let Some((text, told)) = drafts.get(place) else {
                 continue;
             };

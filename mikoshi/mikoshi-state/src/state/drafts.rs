@@ -52,7 +52,9 @@ pub(super) struct Returned {
     pub(super) cleared: Option<String>,
 }
 
-/// The same words, sent from one draft. It is kept for as long as the client runs, since a message can show late.
+/// The same words, sent from one draft. It is kept for as long as the client runs, since a message can show late. There
+/// is one for each distinct text that a person sends from a draft, so what a person writes bounds them, and they are
+/// walked only at a send and at a refusal.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Said {
     from: Draft,

@@ -32,6 +32,7 @@ use mikoshi_state::settings::{self, Offered};
 use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::{Rest, Row, Shows, TreeId};
 use native_core::error::Error as ServiceError;
+use native_core::problem::Problem;
 
 use chat::{Chats, parse};
 
@@ -371,6 +372,12 @@ pub fn refusal(status: u16, detail: &str) -> Error {
 
 pub fn silence() -> Error {
     Error::Service(ServiceError::Timeout)
+}
+
+/// What a proxy says once it has passed a request on and waited long enough.
+pub fn gave_up() -> Error {
+    let page = Problem::from_answer(504, "Gateway Timeout", "text/html", b"<html>");
+    Error::Service(ServiceError::Refused(page))
 }
 
 /// An item as the store holds it. A search finds [`PLAIN`] alone, by any word of what it says.

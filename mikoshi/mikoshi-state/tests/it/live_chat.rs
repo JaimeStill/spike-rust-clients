@@ -217,6 +217,10 @@ fn a_first_message_whose_session_isn_t_made_comes_back_with_why() {
     for (reply, why) in [
         (Reply::Refuses(422, refused), refused),
         (Reply::Silence, "Your message wasn't sent. No answer came"),
+        (
+            Reply::Refuses(500, "it broke"),
+            "Your message wasn't sent, but an empty session may have been made: it broke",
+        ),
     ] {
         let desk = Desk::new(vec![]);
         *desk.unmade.lock().unwrap() = vec![reply];

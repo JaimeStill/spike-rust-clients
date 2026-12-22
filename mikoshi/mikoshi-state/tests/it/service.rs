@@ -3,13 +3,13 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use crate::support::service::{id, lines, moving, name};
+use crate::support::service::{create, id, lines, moving, name};
 use mikoshi_domain::contexts::{Move, Name};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_fixture::answers::{SHARE, TOUR, problem};
 use mikoshi_fixture::chat::numbered;
-use mikoshi_fixture::server::{Service as Server, respond, runtime};
+use mikoshi_fixture::server::{Service as Server, answer, respond, runtime};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::command::Change;
 use mikoshi_state::disk::Disk;
@@ -123,6 +123,57 @@ fn a_refusal_of_a_change_sent_again_says_only_what_it_shows_of_the_first() {
     // With no answer to any, nobody was refused.
     let silent = after_no_answer(&delete, None);
     assert!(matches!(silent, Err(Trouble::Failed(_))), "{silent:?}");
+}
+
+/// What stands before the service, such as a proxy, may have passed a change on. And the service's own failure can come
+/// after it has stored one: it answers 500 to whatever it didn't expect, and 503 to a connection lost while it stored.
+#[test]
+fn only_a_refusal_shows_that_a_change_was_not_done() {
+    let page = || "<html>Bad Gateway</html>".to_owned();
+    let own = |status, detail| problem(status, detail, "").1;
+    let answers = [
+        (502, page(), true),
+        (504, page(), true),
+        (503, page(), true),
+        (502, own(502, "upstream").replace("instance", "at"), true),
+        (503, own(503, "upstream").replace("instance", "at"), true),
+        (500, own(500, ""), true),
+        (503, own(503, ""), true),
+        // It says why it won't, so it hasn't begun.
+        (503, own(503, "no agent is configured"), false),
+        (422, own(422, "too long"), false),
+        (429, page(), false),
+        (403, page(), false),
+    ];
+    let changes = [
+        Change::SaveSession(id(TOUR), numbered(1).parse().unwrap(), true),
+        Change::RemoveRule(id(TOUR), numbered(2).parse().unwrap()),
+        Change::DeleteItem(numbered(3).parse().unwrap()),
+        Change::RenameContext(id(TOUR), name("b")),
+        create("new"),
+    ];
+    for (status, body, may_be_done) in answers {
+        let media_type = match body.starts_with('{') {
+            true => "application/problem+json",
+            false => "text/html",
+        };
+        for change in &changes {
+            let sent = body.clone();
+            let server = Store::usual().serve(move |request, stream| {
+                let is_write = !request.line.starts_with("GET");
+                if is_write {
+                    answer(stream, &format!("{status} T"), media_type, &sent);
+                }
+                is_write
+            });
+            let failed = runtime().block_on(service(&server).change(change, None));
+            let failed = failed.unwrap_err();
+            assert!(matches!(failed, Trouble::Failed(_)), "{failed:?}");
+            assert_eq!(failed.may_be_done(), may_be_done, "{status} {body}");
+            let says_so = failed.to_string().starts_with("It may have been done: ");
+            assert_eq!(says_so, may_be_done, "{failed}");
+        }
+    }
 }
 
 #[test]

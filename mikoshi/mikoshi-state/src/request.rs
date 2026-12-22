@@ -19,6 +19,7 @@ use mikoshi_domain::stages::Progress;
 use mikoshi_domain::uploads::{Cancelled, Now, Order, Placed};
 use native_core::error::Error as ServiceError;
 use native_core::page::{Page, PageRequest};
+use native_core::problem::Problem;
 
 use crate::command::{Address, Change};
 use crate::disk::Noted;
@@ -341,7 +342,8 @@ impl fmt::Display for Report {
 /// Why a change wasn't done, or may not have been.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Trouble {
-    /// The service refused it, or gave no answer that can be read, and then it may have been done.
+    /// The service refused it, or no answer came that shows that, and then it [may have been
+    /// done](Self::may_be_done).
     Failed(Error),
     /// No answer came, and trying again was refused, either the change itself or the read before it. The first
     /// may have been done.
@@ -376,6 +378,11 @@ impl Trouble {
     }
 
     /// Whether nobody knows if the change was done. It is known of one that [arrived](Self::Arrived).
+    ///
+    /// Only a refusal shows that a change wasn't done: a status of 400 to 499, which says so whoever sends it, and the
+    /// service's own 503 that says why, since it does so before it begins. Any other failure may come after the change.
+    /// What stands before the service sends 502 and 504 once it has passed a request on. The service answers 500 to
+    /// what it didn't expect, and a bare 503 to a lost database, and either can happen as it stores the change.
     pub fn may_be_done(&self) -> bool {
         match self {
             Self::Failed(error) => {
@@ -388,7 +395,9 @@ impl Trouble {
                         } | ServiceError::TooLarge { .. }
                     )
                 );
-                is_unread || is_unanswered(error)
+                let has_failed = matches!(error, Error::Service(ServiceError::Refused(problem))
+                    if problem.status >= 500 && !says_why(problem));
+                is_unread || has_failed || is_unanswered(error)
             }
             Self::Unsure(_) | Self::Died => true,
             Self::NotSent(_) | Self::NotMade(_) | Self::Changed { .. } | Self::Arrived => false,
@@ -419,6 +428,10 @@ impl fmt::Display for Trouble {
                 )
             }
             Self::NotSent(error) => write!(f, "Nothing was changed: {error}."),
+            Self::NotMade(error) if !is_unanswered(error) => write!(
+                f,
+                "Your message wasn't sent, but an empty session may have been made: {error}."
+            ),
             Self::NotMade(error) => write!(
                 f,
                 "Your message wasn't sent. No answer came, so an empty session may have been made: {error}."
@@ -436,6 +449,12 @@ impl fmt::Display for Trouble {
             Self::Died => f.write_str("The work for it ended early, so it may have been done."),
         }
     }
+}
+
+/// Whether the service itself says why it won't do anything now. Its own problems name their `instance`.
+fn says_why(problem: &Problem) -> bool {
+    let is_own = problem.member::<String>("instance").is_some();
+    problem.status == 503 && is_own && problem.detail.is_some()
 }
 
 /// Whether nothing came back.
