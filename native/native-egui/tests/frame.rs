@@ -121,15 +121,18 @@ impl App for Letter {
 /// egui says nothing of Meta on Linux and Windows, so the window's loop does. What it says holds from there on in what
 /// one slow frame hands on at once, and no longer than the window has the keyboard.
 #[test]
-fn a_letter_held_with_meta_is_no_command_and_meta_let_go_of_elsewhere_isn_t_held_here() {
-    let press = |window: &mut Contract<Letter, false>| {
+fn a_key_held_with_meta_is_no_command_and_meta_let_go_of_elsewhere_isn_t_held_here() {
+    let press_key = |window: &mut Contract<Letter, false>, key| {
         for is_down in [true, false] {
-            window.key(Key::Char('s'), Modifiers::NONE, is_down);
+            window.key(key, Modifiers::NONE, is_down);
         }
     };
+    let press = |window: &mut Contract<Letter, false>| press_key(window, Key::Char('s'));
     let mut window = Contract::<Letter, false>::open((200.0, 100.0), Watched::new(Letter(0)));
     window.hold_meta(true, Held::NONE);
     press(&mut window);
+    // The button's own, which types nothing.
+    press_key(&mut window, Key::Enter);
     window.hold_meta(false, Held::NONE);
     window.frame();
     assert_eq!(window.app().app.0, 0, "with Meta held");
