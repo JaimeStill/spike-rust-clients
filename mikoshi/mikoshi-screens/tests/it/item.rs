@@ -422,6 +422,13 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                 let ended = hear(heard);
                 assert!(ended.starts_with(said), "{ended}");
             }
+            for _ in 0..2 {
+                window.click(place(&window, &Id::View(InView::Save)).center());
+                rest(&mut window);
+            }
+            let stopped = told(&window, Region::Saved);
+            assert_eq!(stopped.as_deref(), Some("Stopped saving notes.md."));
+            assert!(painted(&window, "Stopped saving notes.md.").is_some());
         }
     }
 }

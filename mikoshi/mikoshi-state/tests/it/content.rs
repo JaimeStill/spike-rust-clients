@@ -174,6 +174,66 @@ fn a_save_goes_on_elsewhere_and_its_failure_leads_back() {
     assert!(state.notices().is_empty());
     run(&mut state, [stop]);
     assert_eq!(save(&state), None);
+    let stopped = Saving::Done("Stopped saving item 3.".to_owned());
+    assert_eq!(state.saving_of(item(PLAIN)), Some(stopped));
+    assert!(state.notices().is_empty(), "the person knows");
+}
+
+/// An item like another, by a number of its own.
+fn like(of: &mikoshi_domain::items::Item, number: usize) -> Box<mikoshi_domain::items::Item> {
+    let id = format!("01a28f30-0000-7000-8000-{number:012}");
+    Box::new(mikoshi_domain::items::Item {
+        id: id.parse().unwrap(),
+        ..of.clone()
+    })
+}
+
+/// What is said of a download that failed is one thing, in the notices and where it was asked for: dismissing the notice
+/// leaves it said there, and what is forgotten is forgotten in both.
+#[test]
+fn a_failed_download_says_the_same_in_its_notice_and_in_its_place() {
+    let world = World::new();
+    let mut state = world.open(&of_item(PLAIN));
+    let own = shown(&state).detail().shown().unwrap().item.clone();
+    let fails = |state: &mut State, item: &mikoshi_domain::items::Item| {
+        run(state, [Command::Save(Box::new(item.clone()), "a".into())]);
+        let listen = save(state).unwrap();
+        hear(state, &listen, [Heard::Failed(silence())]);
+    };
+    let first = like(&own, 1);
+    fails(&mut state, &first);
+    let key = NoticeKey::Save(first.id);
+    let said = state.notices().get(&key).unwrap().text.clone();
+    assert_eq!(
+        state.saving_of(first.id),
+        Some(Saving::Failed(said.clone()))
+    );
+    let version = state.notices().version();
+    run(&mut state, [Command::Dismiss(key.clone())]);
+    assert_eq!(state.notices().get(&key), None);
+    assert_eq!(state.notices().version(), version + 1);
+    assert_eq!(state.saving_of(first.id), Some(Saving::Failed(said)));
+    assert_eq!(
+        state.run(Command::Dismiss(key.clone())),
+        Err(Refusal::NotThere)
+    );
+    // Another fails, and then it does again, which is news again.
+    fails(&mut state, &like(&own, 2));
+    fails(&mut state, &first);
+    assert!(state.notices().get(&key).is_some());
+    run(&mut state, [Command::Dismiss(key)]);
+
+    // Fifty are remembered: the one that was seen goes first, though one is older, and then the oldest with its notice.
+    for number in 3..=51 {
+        fails(&mut state, &like(&own, number));
+    }
+    assert_eq!(state.saving_of(first.id), None);
+    assert_eq!(state.notices().len(), 50);
+    fails(&mut state, &like(&own, 52));
+    let second = like(&own, 2).id;
+    assert_eq!(state.saving_of(second), None);
+    assert_eq!(state.notices().get(&NoticeKey::Save(second)), None);
+    assert_eq!(state.notices().len(), 50);
 }
 
 #[test]
