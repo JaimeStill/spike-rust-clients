@@ -109,6 +109,9 @@ pub enum Event {
     /// The UI is to move the focus here, at once where the control is there and can have it, and otherwise not at
     /// all, as the DOM's `focus()` does. The UI owns the focus; the state keeps none.
     FocusRequested(Focus),
+    /// The UI is to give the focus back to what had it before the state last asked for it, or else to this, and to leave
+    /// everything where it is scrolled.
+    FocusReturned(Focus),
 }
 
 impl std::fmt::Display for Event {
@@ -117,7 +120,7 @@ impl std::fmt::Display for Event {
         match self {
             Self::Reported(report) => report.fmt(f),
             Self::Told(text) => f.write_str(text),
-            Self::PickWanted(_) | Self::FocusRequested(_) => Ok(()),
+            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned(_) => Ok(()),
         }
     }
 }
@@ -127,7 +130,7 @@ impl Event {
     pub fn told(&self) -> Option<String> {
         match self {
             Self::Reported(_) | Self::Told(_) => Some(self.to_string()),
-            Self::PickWanted(_) | Self::FocusRequested(_) => None,
+            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned(_) => None,
         }
     }
 }
@@ -488,7 +491,10 @@ impl State {
                 self.overlay = None;
                 self.request_focus(Focus::Header(InHeader::Search));
             }
-            Command::LeaveSearch => self.request_focus(Focus::View(InView::Top)),
+            Command::LeaveSearch => {
+                self.outbox
+                    .push(Event::FocusReturned(Focus::View(InView::Top)));
+            }
             Command::Expand(tree, id) => self.with_tree(tree, |tree| tree.open(id)),
             Command::Collapse(tree, id) => self.with_tree(tree, |tree| tree.close(id)),
             Command::ReadMore(tree, id) => self.with_tree(tree, |tree| tree.read_more(id)),

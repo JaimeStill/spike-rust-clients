@@ -9,6 +9,7 @@ use mikoshi_domain::items::{ItemDetail, Making, Origin, Provenance};
 use mikoshi_fixture::answers::{SHARE, item};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::command::Command;
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
@@ -564,6 +565,85 @@ fn a_link_that_shows_stays_in_view_as_what_is_over_it_grows_and_one_scrolled_awa
         assert_eq!(is_shown(&window), !goes_away, "{:?}", place(&window, &link));
         if goes_away {
             assert_eq!(painted(&window, "failed.json"), name, "nothing moves");
+        }
+    }
+}
+
+/// Every line of the text that shows, each with where it is.
+fn read(window: &Shown) -> Vec<(String, Rect)> {
+    let marks = window.app().marks().iter();
+    let lines = marks.filter_map(|mark| match mark {
+        Mark::Text(text) if text.text.starts_with("line ") => Some((text.text.clone(), text.rect)),
+        _ => None,
+    });
+    lines.collect()
+}
+
+/// A person who has scrolled down a text looks at something else and comes back: the search, a dialog, the notices, the side
+/// pane that they close, or the drawer.
+#[test]
+fn a_person_who_comes_back_from_what_opens_over_a_text_finds_their_place() {
+    let long: Vec<_> = (0..200).map(|at| format!("line {at}\n\n")).collect();
+    for size in SIZES {
+        for clicks in [false, true] {
+            for keys in [
+                [Key::Char('/'), Key::Escape],
+                [Key::Char('s'), Key::Escape],
+                [Key::Char('n'), Key::Escape],
+                [Key::Char('?'), Key::Escape],
+                // The pane at the side closes and opens; the drawer opens, and closes as a dialog does.
+                [
+                    Key::Char('t'),
+                    if size.0 > 700.0 {
+                        Key::Char('t')
+                    } else {
+                        Key::Escape
+                    },
+                ],
+            ] {
+                let it = text(Kind::Markdown, &long.concat(), true, None);
+                let mut window = holding(answer::<0>, size, it);
+                let content = place(&window, &Id::Region(Region::Conversation));
+                if clicks {
+                    window.click(content.center());
+                } else {
+                    // Where a person arrives.
+                    window.app_mut().app.ask(Command::LeaveSearch);
+                }
+                rest(&mut window);
+                window.point(content.center());
+                window.frame();
+                window.wheel(Wheel {
+                    points: -2000.0,
+                    ..Wheel::default()
+                });
+                rest(&mut window);
+                let before = read(&window);
+                let focus = window.app().focus().cloned();
+                let from = if clicks {
+                    Id::Region(Region::Conversation)
+                } else {
+                    Id::View(InView::Top)
+                };
+                assert_eq!(focus, Some(from));
+                assert!(before.iter().all(|(line, _)| line != "line 0") && before.len() > 5);
+                for key in keys {
+                    window.press(key, Modifiers::NONE);
+                    rest(&mut window);
+                }
+                let case = format!("{keys:?} at {size:?}, clicked: {clicks}");
+                assert_eq!(read(&window), before, "{case}");
+                assert_eq!(window.app().focus().cloned(), focus, "{case}");
+                // The next key that moves the focus to what is out of view shows it. From the heading, the tabs come
+                // first, which are in view.
+                for _ in 0..12 {
+                    if read(&window) == before {
+                        window.tab(clicks);
+                        rest(&mut window);
+                    }
+                }
+                assert_ne!(read(&window), before, "{case}");
+            }
         }
     }
 }

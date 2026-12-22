@@ -50,6 +50,9 @@ pub enum Effect<I> {
     /// Moves the focus back to what had it when a person left a view that now comes back, which stands as they left it:
     /// as [`Focus`](Self::Focus), but the view doesn't scroll to it, as the DOM's `focus({ preventScroll: true })`.
     Restore(I),
+    /// Gives the focus back to what had it before the last [`Focus`](Self::Focus) took it to where it is, or to this
+    /// control where that is gone, or a person has moved it since. The view doesn't scroll to it either.
+    Return(I),
 }
 
 /// Where a control was drawn, and what a click there does.
@@ -161,6 +164,8 @@ pub struct Toolkit<I> {
     is_by_keyboard: bool,
     /// Whether it has just gone somewhere that may be out of view, or was typed in there.
     pub(crate) has_gone: bool,
+    /// Where the program last took it, and from what, with the generations that this was in.
+    taken: Option<(I, I, Vec<(I, u64)>)>,
     /// What was drawn last, the topmost last.
     pub(crate) drawn: Vec<Drawn<I>>,
     pressed: Option<Pressed<I>>,
@@ -234,6 +239,7 @@ impl<I> Default for Toolkit<I> {
             is_marked: false,
             is_by_keyboard: false,
             has_gone: false,
+            taken: None,
             drawn: Vec::new(),
             pressed: None,
             held: None,
@@ -512,14 +518,23 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.focus = Some(id);
         self.is_marked = by_keyboard;
         self.has_gone = by_keyboard;
+        self.taken = None;
         self.keys.clear();
     }
 
-    /// Moves the focus where the program or a layer sends it, which may be out of view.
-    fn send(&mut self, id: I) {
+    /// What had the focus before the program took it to where it is.
+    fn taken_from<C: Clone>(&self, page: &Page<'_, I, C>) -> Option<I> {
+        let (to, from, keys) = self.taken.as_ref()?;
+        let is_there = self.focus.as_ref() == Some(to) && page.has_keys(keys);
+        (is_there && page.place(from).is_some()).then(|| from.clone())
+    }
+
+    /// Moves the focus where the program or a layer sends it, which may be out of view. One that `is_back` is given back,
+    /// and nobody moved it: it leaves everything where it was scrolled, as a browser does when it closes a dialog.
+    fn send(&mut self, id: I, is_back: bool) {
         self.focus = Some(id);
         self.is_marked = self.is_by_keyboard;
-        self.has_gone = true;
+        self.has_gone = !is_back;
         self.keys.clear();
     }
 
@@ -532,14 +547,19 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             let page = self.page(app);
             self.follow_layers(&page);
             for effect in asked {
-                let is_restored = matches!(effect, Effect::Restore(_));
-                let (Effect::Focus(id) | Effect::Restore(id)) = effect;
+                let (id, is_back) = match effect {
+                    Effect::Focus(id) => (id, false),
+                    Effect::Restore(id) => (id, true),
+                    Effect::Return(id) => (self.taken_from(&page).unwrap_or(id), true),
+                };
                 // As the DOM's `focus()`, it does nothing on what has the focus already, nor brings it into view. One
                 // in a region of a new generation is another control by the same name.
                 let has_it = self.focus.as_ref() == Some(&id) && page.has_keys(&self.keys);
                 if !has_it && page.place(&id).is_some() {
-                    self.send(id);
-                    self.has_gone = !is_restored;
+                    let from = (self.focus.clone(), std::mem::take(&mut self.keys));
+                    self.send(id, is_back);
+                    let to = self.focus.clone().filter(|_| !is_back);
+                    self.taken = to.zip(from.0).map(|(to, id)| (to, id, from.1));
                 }
             }
             self.fall_back(&page);
@@ -582,7 +602,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 fallbacks,
             });
             if let Some(first) = first.as_ref().and_then(|first| page.resolve(first)) {
-                self.send(first);
+                self.send(first, false);
             }
         }
         let is_lost = self
@@ -595,7 +615,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 .chain(&fallbacks)
                 .find_map(|id| page.resolve(id));
             if let Some(back) = back {
-                self.send(back);
+                self.send(back, true);
             }
         }
     }

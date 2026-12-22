@@ -449,7 +449,7 @@ fn each_ask_for_the_focus_is_handed_out_once_in_order() {
     let top = Focus::View(InView::Top);
     assert_eq!(
         state.events(),
-        [Event::FocusRequested(search), Event::FocusRequested(top)]
+        [Event::FocusRequested(search), Event::FocusReturned(top)]
     );
     assert_eq!(state.events(), [], "each is handed out once");
 }

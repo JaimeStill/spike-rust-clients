@@ -6,7 +6,7 @@ use crate::support::{Bare, open};
 use mikoshi_fixture::answers::{SHARE, item, occurrence};
 use mikoshi_fixture::chat::{self as fixture, Held, SESSION, answered, asked, numbered};
 use mikoshi_screens::Screen;
-use mikoshi_screens::screen::Id;
+use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Command, Field};
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
@@ -147,4 +147,67 @@ fn a_session_comes_back_as_it_was_left_with_what_is_written_there() {
         assert_eq!(picture(&window), left, "through another: {through_another}");
         assert_eq!(window.app().focus(), had.as_ref());
     }
+}
+
+/// A person who has scrolled up a conversation searches or looks at the settings, and comes back to where they were, whether
+/// the focus was on the path, where they arrived, on the conversation, or on a link of it that has scrolled away.
+#[test]
+fn a_person_who_comes_back_to_a_conversation_finds_their_place() {
+    let talk = Id::Region(Region::Conversation);
+    for width in [1280.0, 390.0] {
+        for (on, moves) in [("path", 0), ("talk", 0), ("link", 60)] {
+            for key in ['/', 's', '?'] {
+                let mut window = at(session(SESSION), width);
+                // To the path, as nothing took the focus from another.
+                run(&mut window, Command::LeaveSearch);
+                let mut places = window.app().places();
+                let place = places.find(|(id, ..)| **id == talk).unwrap().1;
+                drop(places);
+                if on == "talk" {
+                    window.click(Point::new(place.right - 40.0, place.center().y));
+                    rest(&mut window);
+                }
+                for _ in 0..moves {
+                    if !matches!(window.app().focus(), Some(Id::Link(_))) {
+                        window.tab(false);
+                        rest(&mut window);
+                    }
+                }
+                window.point(place.center());
+                rest(&mut window);
+                window.wheel(Wheel {
+                    points: 1500.0,
+                    ..Wheel::default()
+                });
+                rest(&mut window);
+                let (left, had) = (said(&window), window.app().focus().cloned());
+                let is_there = match on {
+                    "path" => had == Some(Id::View(InView::Top)),
+                    "talk" => had.as_ref() == Some(&talk),
+                    _ => matches!(had, Some(Id::Link(_))),
+                };
+                let case = format!("{key} from the {on} at {width}");
+                assert!(is_there, "{case}: {had:?}");
+                assert!(left.len() > 3, "{case}: {left:?}");
+                for key in [Key::Char(key), Key::Escape] {
+                    window.press(key, Modifiers::NONE);
+                    rest(&mut window);
+                }
+                assert_eq!(said(&window), left, "{case}");
+                assert_eq!(window.app().focus(), had.as_ref(), "{case}");
+            }
+        }
+    }
+}
+
+/// The questions and answers that show, each with its place.
+fn said(window: &Shown) -> Vec<(String, Rect)> {
+    let marks = window.app().marks().iter();
+    let words = marks.filter_map(|mark| match mark {
+        Mark::Text(text) if text.text.contains("Question ") || text.text.contains("Answer ") => {
+            Some((text.text.clone(), text.rect))
+        }
+        _ => None,
+    });
+    words.collect()
 }

@@ -9,11 +9,15 @@ use mikoshi_state::tree::TreeId;
 use native_toolkit::Page;
 
 /// Where the focus goes from a control once it is gone or covered, in order. A row goes to its tree's current
-/// one; what acts on a call or an answer to the message being written, which comes next; a notice to the list,
-/// else to the bell; and everything else to the heading of the dialog or the view it was in.
+/// one, and from the pane that is closed to the button that closed it; what acts on a call or an answer to the message
+/// being written, which comes next; a notice to the list, else to the bell; and everything else to the heading of the
+/// dialog or the view it was in.
 fn fallbacks(id: &Id) -> Vec<Id> {
     let mut hints = match id {
-        Id::Pane(InPane::Row(_)) => vec![Id::Region(Region::Contexts)],
+        Id::Pane(InPane::Row(_)) => {
+            vec![Id::Region(Region::Contexts), Id::Header(InHeader::Contexts)]
+        }
+        Id::Pane(_) => vec![Id::Header(InHeader::Contexts)],
         Id::View(
             InView::Send
             | InView::Stop

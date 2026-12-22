@@ -12,6 +12,7 @@ on_each_backend!(
     a_control_that_is_gone_gives_the_focus_to_its_first_fallback_that_is_there,
     a_region_of_a_new_generation_has_new_controls,
     a_view_that_comes_back_gives_the_focus_back_and_is_not_scrolled_to_it,
+    a_focus_that_is_given_back_scrolls_nothing,
     a_control_sends_its_command_as_the_focus_lands_on_it_once,
     a_cycle_of_controls_that_ask_for_the_next_moves_the_focus_a_few_times_and_stops,
 );
@@ -269,6 +270,53 @@ fn a_cycle_of_controls_that_ask_for_the_next_moves_the_focus_a_few_times_and_sto
         "nothing moves without input"
     );
     assert_eq!(window.app().focus(), Some(&Id::Row(0)));
+}
+
+/// A layer that closes gives the focus back to what opened it, and a program to what had it before it asked for another; or
+/// to where it says, once a person has moved it since. Nobody moved it, so nothing scrolls. The next key that moves it does.
+fn a_focus_that_is_given_back_scrolls_nothing<D: Driver<Focusing>>() {
+    let mut window: D = open();
+    ask(&mut window, Id::In('b'));
+    window.app_mut().app.is_open = true;
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::First));
+    assert!(window.app().app.is_revealed, "what a layer opens on");
+    window.app_mut().app.is_open = false;
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::In('b')));
+    assert!(!window.app().app.is_revealed, "from the layer");
+
+    let give_back = |window: &mut D| {
+        let back = Effect::Return(Id::Row(2));
+        window.app_mut().app.asked.push(back);
+        window.frame();
+        assert!(!window.app().app.is_revealed);
+        window.app().focus().copied()
+    };
+    ask(&mut window, Id::Other);
+    assert_eq!(give_back(&mut window), Some(Id::In('b')));
+    assert_eq!(give_back(&mut window), Some(Id::Row(2)), "nothing took it");
+    ask(&mut window, Id::In('a'));
+    ask(&mut window, Id::Other);
+    window.tab(false);
+    window.frame();
+    window.tab(true);
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::Other));
+    assert_eq!(
+        give_back(&mut window),
+        Some(Id::Row(2)),
+        "a person moved it"
+    );
+    ask(&mut window, Id::In('a'));
+    ask(&mut window, Id::Other);
+    // Another view stands there, with a control of the same name.
+    window.app_mut().app.generation += 1;
+    assert_eq!(give_back(&mut window), Some(Id::Row(2)), "it is gone");
+
+    window.tab(true);
+    window.frame();
+    assert!(window.app().app.is_revealed, "a person moves it");
 }
 
 /// The view that comes back has a new generation, so that a control in it is another than the one that had the focus as

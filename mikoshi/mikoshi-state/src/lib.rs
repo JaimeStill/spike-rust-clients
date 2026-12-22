@@ -42,6 +42,7 @@
 //! for event in app.events() {
 //!     match event {
 //!         Event::FocusRequested(focus) => toolkit.focus(focus),
+//!         Event::FocusReturned(focus) => toolkit.give_back(focus),
 //!         Event::PickWanted(pick) => ask_the_system(pick),
 //!         told => announce(told.to_string()),
 //!     }
