@@ -13,12 +13,13 @@
 //! program that has every kind of control, so a small one keeps both kinds on each backend, by [`keep`], beside what
 //! [`keep_backend`] asks.
 
+mod cover;
 mod covered;
 mod form;
 mod screen;
 
 pub use form::{Act, Form, keep_backend};
-pub use screen::{Area, Ink, Letters, Out, is_painted};
+pub use screen::{Area, Ink, Letters, Out};
 
 use crate::adapter::{HeardNode, Update};
 use crate::control::Entry;
@@ -1021,7 +1022,7 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
 /// If one didn't come out, or not in its turn, or otherwise than it was asked for.
 pub fn look<A: App>(window: &impl Driver<A>, when: &str) -> Vec<usize> {
     let app = window.app();
-    let places = screen::placed(app.marks(), &window.screen());
+    let places = screen::placed(app.marks(), &window.screen(), &app.window);
     let places = places.unwrap_or_else(|fault| panic!("screen: {when}, {fault}"));
     let (asked, shape) = (app.shape, window.shape());
     assert!(
@@ -1231,6 +1232,8 @@ pub struct Watched<A: App> {
     is_marked: bool,
     drawn: Vec<Seen<A::Id>>,
     marks: Vec<Mark>,
+    /// The window, when they were painted.
+    window: Rect,
     shape: Option<Shape>,
     started: Instant,
     took: Duration,
@@ -1251,6 +1254,7 @@ impl<A: App> Watched<A> {
             is_marked: false,
             drawn: Vec::new(),
             marks: Vec::new(),
+            window: Rect::sized(Point::ZERO, 0.0, 0.0),
             shape: None,
             started: Instant::now(),
             took: Duration::ZERO,
@@ -1314,6 +1318,7 @@ impl<A: App> App for Watched<A> {
         let mut own = Ui::new(&mut *ui.toolkit, ui.input, &mut eyes);
         self.app.show(&mut own);
         self.marks = eyes.marks;
+        self.window = window;
         self.shape = eyes.shape;
         let toolkit = &mut *ui.toolkit;
         self.due = toolkit.edits.len();

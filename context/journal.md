@@ -1,6 +1,7 @@
 # Journal
 
-Newest first. Failures and dead ends stay in.
+Newest first. Failures and dead ends stay in. An entry once on `main` is never reworded: a new entry corrects it, since
+a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
@@ -17,6 +18,33 @@ Newest first. Failures and dead ends stay in.
   - 16 px text also moved a point of the contract onto the edge of a field, and showed that egui hovers a field from
     5 px beside it. Its radius is 0 now.
   - Icons at 16 px are bold (issue 45), mended apart.
+- **Icons as thin as the web's** (issue 45). `native-egui` filled a path by lyon and then drew a line around it to smooth
+  its edge, so each stroke grew by about a pixel at 16 px. It now draws a path as a letter is drawn, by how much of each
+  pixel it covers, with `vello_cpu`, which egui already carries; lyon left the tree. Over five icons the ink is within
+  0.8% of Chrome's at scale 1 and 0.3% at scale 2. A list's 80
+  icons add this to every frame, egui's own tessellation included: the medians of 100 frames, over five runs or more, on
+  a performance core (on an efficiency core in brackets).
+
+  | | Scale 1 | Scale 2 |
+  |---|---|---|
+  | lyon's, before | 1.30 to 1.37 ms (1.62 to 1.78) | 1.32 to 1.35 ms (1.58 to 1.75) |
+  | `vello_cpu`, a context for each path | 1.17 to 1.51 (1.96 to 2.17) | 1.77 to 1.86 (2.52 to 2.77) |
+  | `vello_cpu`, one context a frame, as kept | 1.07 to 1.38 (1.55 to 1.98) | 1.66 to 1.72 (2.37 to 2.73) |
+
+  The worst single frames on a performance core were 3.7 ms with lyon, 4.0 with a context for each path, and 4.0 as kept.
+  **80 icons cost more than gate 2's worst frame leaves,** 0.23 to 0.36 ms of 4, as they did with lyon. So the first
+  screen with many icons is to be measured, by issue 92, which holds the idea of a small texture for each icon. No cache
+  is built. A path as high as a 4K window takes 13.5 to 19 ms, a median measured likewise (the 10.8 first
+  written here was the least of ten frames, without tessellation): nothing draws one.
+
+  What is out of sight is now cut away before it is counted: a cubic with the largest coordinates there are took all the
+  memory before. No one time limits these stress tests on both a fast core and a slow machine, so they compare with the
+  rasterizer's own time for the same paths in the same run: once is 3.7 to 4.2 times it, twice 7.9 or more, and 6 is the
+  limit. The cut first gave a closed outline an askew join where it ended, a rounding away from its start; a second
+  review found it, and a comparison of 400 paths, cut and whole, now holds it.
+
+  `native-own` now leaves an open outline open and draws a line of two points. The contract counts coverage by itself,
+  pixel by pixel; the old one passed over the very line that made icons bold.
 - **One stand-in Mikoshi for the tests** ([0009](../docs/decisions/0009-tighten-then-screens.md), B). The tree of contexts
   was held five times and sessions twice, each copy answering a little otherwise; `mikoshi_fixture::store::Store` now
   holds them, with the items and uploads, and a test scripts only what differs. Two conversations,

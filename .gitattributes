@@ -1,4 +1,4 @@
 # Windows checkouts keep the same bytes, which fixtures and their tests count on.
 * text=auto eol=lf
-# Every slice adds an entry at the top: a merge keeps both.
+# Every slice adds an entry at the top: a merge keeps both. Sound only while an entry on main is never reworded.
 context/journal.md merge=union
