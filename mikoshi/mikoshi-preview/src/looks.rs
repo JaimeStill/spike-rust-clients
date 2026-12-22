@@ -5,7 +5,7 @@
 use crate::client::{Client, Options, shipped};
 use mikoshi_state::command::Command;
 use mikoshi_state::focus::{Focus, InDialog};
-use mikoshi_state::kit::router::Role as Does;
+use mikoshi_state::kit::controls::Kind as Does;
 use mikoshi_state::settings::Scheme as Chosen;
 use mikoshi_state::settings::{self, SetName, Setting, Settings, TextSize};
 use native_catalog::Themes;
@@ -232,7 +232,7 @@ fn a_set_added_to_the_folder_is_offered_when_the_settings_open<D: Driver<Client>
     window.frame();
     let palette = Focus::Dialog(InDialog::Palette);
     let control = window.app().app.state().control(&palette);
-    let Some(Does::Choice { options, .. }) = control.map(|it| it.role) else {
+    let Some(Does::Choice { options, .. }) = control.map(|it| it.kind) else {
         panic!("the settings show no palette");
     };
     let labels: Vec<_> = options.into_iter().map(|(label, _)| label).collect();

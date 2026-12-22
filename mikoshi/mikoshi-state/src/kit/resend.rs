@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use native_sdk::runtime::pause;
+use native_http::runtime::pause;
 
 /// Sends until an answer comes, at most once more for each of `pauses`, after waiting that long. With none,
 /// which is what something unsafe to send twice gets, it is sent once.

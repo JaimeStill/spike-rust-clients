@@ -12,7 +12,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request};
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{RowKey, Shows, TreeId};
-use native_sdk::page::{Page, PageRequest};
+use native_core::page::{Page, PageRequest};
 
 const SIDE: TreeId = TreeId::Side;
 
@@ -239,7 +239,7 @@ fn choosing_a_row_opens_the_context() {
     let world = World::new();
     let mut state = world.open("/");
     let row = Focus::row(SIDE, RowKey::Context(context(TOUR)));
-    let chosen = state.place(&row).role.click().cloned().unwrap().unwrap();
+    let chosen = state.place(&row).kind.click().cloned().unwrap().unwrap();
     assert_eq!(chosen, Command::Open(Location::Context(context(TOUR))));
     world.run(&mut state, chosen);
     assert_eq!(state.selected(), context(TOUR));

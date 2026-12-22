@@ -1,12 +1,12 @@
 //! What a client keeps on this machine, and what it finds there when it opens.
 
 use mikoshi_domain::uploads::Order;
-use native_sdk::cache::Cache;
-use native_sdk::client::Client;
-use native_sdk::folders::Folders;
-use native_sdk::leftovers::Leftovers;
-use native_sdk::records::Records;
-use native_sdk::settings::SettingsFile;
+use native_http::cache::Cache;
+use native_http::client::Client;
+use native_http::folders::Folders;
+use native_http::leftovers::Leftovers;
+use native_http::records::Records;
+use native_http::settings::SettingsFile;
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{Settings, kept_in};

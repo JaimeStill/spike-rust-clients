@@ -10,7 +10,7 @@ use crate::reading::{
 use native_markdown::{Command, Speaker};
 use native_toolkit::Point;
 use native_toolkit::contract::Driver;
-use native_toolkit::router::Key;
+use native_toolkit::controls::Key;
 
 on_each_backend!(
     fifty_drags_in_a_wide_window,

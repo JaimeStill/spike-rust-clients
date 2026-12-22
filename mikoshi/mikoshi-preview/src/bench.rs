@@ -5,7 +5,7 @@
 use crate::client::Client;
 use mikoshi_state::settings::TextSize;
 use native_markdown::Scroll;
-use native_toolkit::router::Key;
+use native_toolkit::controls::Key;
 use native_toolkit::{Backend, Input};
 use std::process::Command;
 use std::time::{Duration, Instant};

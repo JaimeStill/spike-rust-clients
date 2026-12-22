@@ -6,7 +6,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::Condition;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::search::{Conditions, Query, SEARCH_FIELDS};
-use native_sdk::escape::{escape, unescape};
+use native_core::escape::{escape, unescape};
 
 /// One place in the client. It shows as the web client's path for the same place, and
 /// [`read`](Self::read) reads that back.

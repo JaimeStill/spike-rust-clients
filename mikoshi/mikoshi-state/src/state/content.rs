@@ -8,7 +8,7 @@ use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::ItemId;
 use mikoshi_domain::items::{Item, ItemType};
 use mikoshi_domain::stages::{Progress, Stages};
-use native_sdk::error::Error as ServiceError;
+use native_core::error::Error as ServiceError;
 
 use super::{Live, State};
 use crate::command::{NoticeKey, Refusal};

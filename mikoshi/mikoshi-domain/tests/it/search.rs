@@ -10,7 +10,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::occurrence::SourceKind;
 use mikoshi_domain::search::{Conditions, Query, Reason, Search, Searches, Semantic};
-use native_sdk::error::Error as ServiceError;
+use native_core::error::Error as ServiceError;
 
 const OTHER: &str = "01a28f0b-4c9b-7a07-a0f3-a64b98984d88";
 

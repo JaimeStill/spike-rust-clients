@@ -9,9 +9,9 @@ use crate::reading::{
 use egui::{Context, FullOutput, Plugin};
 use native_egui::testing::Contract;
 use native_markdown::Speaker;
-use native_toolkit::accesskit::{Affine, NodeId, Rect as Bounds, Role};
 use native_toolkit::contract::{Driver, Heard};
-use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::controls::aria::{Bounds, NodeId, Role};
+use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{Point, ROOT, Rect};
 
 on_each_backend!(
@@ -53,24 +53,34 @@ type Read = (usize, Role, String, Option<Bounds>);
 /// The messages' parts, in order.
 fn read(heard: &Heard) -> Vec<Read> {
     let mut read = Vec::new();
-    walk(heard, ROOT, Affine::IDENTITY, None, &mut read);
+    walk(heard, ROOT, (0.0, 0.0), None, &mut read);
     read
 }
 
 /// Reads what is in a node, with its depth in the messages where it's in them.
-fn walk(heard: &Heard, id: NodeId, around: Affine, depth: Option<usize>, read: &mut Vec<Read>) {
+fn walk(heard: &Heard, id: NodeId, around: (f64, f64), depth: Option<usize>, read: &mut Vec<Read>) {
     let node = &heard.nodes[&id];
-    let within = around * node.transform().copied().unwrap_or(Affine::IDENTITY);
+    let (x, y) = node.offset.unwrap_or_default();
+    let within = (around.0 + x, around.1 + y);
     if let Some(depth) = depth {
-        let words = node.label().or_else(|| node.value()).unwrap_or_default();
-        let place = node.bounds().map(|it| within.transform_rect_bbox(it));
-        read.push((depth, node.role(), words.to_owned(), place));
+        let words = node
+            .label
+            .as_deref()
+            .or(node.value.as_deref())
+            .unwrap_or_default();
+        let place = node.bounds.map(|it| Bounds {
+            left: it.left + within.0,
+            top: it.top + within.1,
+            right: it.right + within.0,
+            bottom: it.bottom + within.1,
+        });
+        read.push((depth, node.role, words.to_owned(), place));
     }
     let inner = match depth {
         Some(depth) => Some(depth + 1),
-        None => (node.role() == Role::Log).then_some(0),
+        None => (node.role == Role::Log).then_some(0),
     };
-    for child in node.children() {
+    for child in &node.children {
         walk(heard, *child, within, inner, read);
     }
 }
@@ -112,18 +122,18 @@ fn every_block_of_two_hundred_answers_is_in_the_tree<D: Driver<Window>>() {
 
 const TREE: &str = "Heading Retention of shipment records
 Paragraph
-  Label The three contracts agree on the minimum period but differ on when it starts. The short version: keep every record for seven years, counted from the date of delivery.
+  Text The three contracts agree on the minimum period but differ on when it starts. The short version: keep every record for seven years, counted from the date of delivery.
 Heading What each contract says
 ListItem
-  Label 1. The carrier agreement counts from the date of delivery.
+  Text 1. The carrier agreement counts from the date of delivery.
 ListItem
-  Label 2. The warehouse agreement counts from the date of invoice, which is usually later.
+  Text 2. The warehouse agreement counts from the date of invoice, which is usually later.
 ListItem
-  Label • It excludes damaged goods.
+  Text • It excludes damaged goods.
 ListItem
-  Label • It includes returns, see section 4.2.
+  Text • It includes returns, see section 4.2.
 ListItem
-  Label 3. The customs agreement names no starting date.
+  Text 3. The customs agreement names no starting date.
 Table
   Row
     ColumnHeader Contract
@@ -142,18 +152,18 @@ Table
     Cell 5 years
     Cell Not stated
 Blockquote
-  Label Records shall be retained in a form that permits their reproduction without loss.
+  Text Records shall be retained in a form that permits their reproduction without loss.
 Paragraph
-  Label A query that finds the affected records:
+  Text A query that finds the affected records:
 Code
-  Label SELECT id, delivered_at
+  Text SELECT id, delivered_at
 FROM shipments
 WHERE delivered_at < now() - interval '7 years'
 ORDER BY delivered_at; -- the oldest first, with a comment long enough that this line must wrap or scroll
 Paragraph
-  Label The warehouse text also covers accented and non-Latin names, such as Müller, Øresund, 東京倉庫, and Владивосток. See
+  Text The warehouse text also covers accented and non-Latin names, such as Müller, Øresund, 東京倉庫, and Владивосток. See
   Link the carrier agreement
-  Label  for the full wording.";
+  Text  for the full wording.";
 
 #[test]
 fn a_tree_told_in_parts_is_the_one_told_whole() {
@@ -193,7 +203,12 @@ fn a_tree_told_in_parts_is_the_one_told_whole() {
         // A part of a block has a place once it was in view; a block always has one.
         if (1..4).contains(&a.0) {
             let (a, b) = (a.3.unwrap(), b.3.unwrap());
-            let off = [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1];
+            let off = [
+                a.left - b.left,
+                a.top - b.top,
+                a.right - b.right,
+                a.bottom - b.bottom,
+            ];
             assert!(off.iter().all(|off| off.abs() < 0.6), "{a:?} {b:?}");
         }
     }
@@ -219,8 +234,8 @@ fn what_arrives_while_much_has_moved_is_told_too<D: Driver<Window>>() {
 fn focused(reading: &impl Driver<Window>) -> (String, Option<String>) {
     reading.told(|heard| {
         let node = &heard.nodes[&heard.focus.unwrap()];
-        let name = node.label().unwrap_or_default().to_owned();
-        (name, node.url().map(str::to_owned))
+        let name = node.label.clone().unwrap_or_default();
+        (name, node.url.clone())
     })
 }
 

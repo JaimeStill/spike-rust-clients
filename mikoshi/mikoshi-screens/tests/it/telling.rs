@@ -9,29 +9,30 @@ use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::request::{Heard as Listened, Request, Source};
 use mikoshi_state::state::Start;
+use native_core::error::Error as ServiceError;
 use native_own::Window;
-use native_sdk::error::Error as ServiceError;
 use native_toolkit::App as _;
-use native_toolkit::accesskit::{Live, Node, Role};
+use native_toolkit::adapter::HeardNode;
 use native_toolkit::contract::{Driver, Heard};
-use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::controls::aria::{Live, Role};
+use native_toolkit::controls::{Key, Modifiers};
 
 /// The nodes an accessibility tool knows, of a role, now in the tree.
-fn of_role(heard: &Heard, role: Role) -> Vec<Node> {
-    let mut nodes: Vec<Node> = heard
+fn of_role(heard: &Heard, role: Role) -> Vec<HeardNode> {
+    let mut nodes: Vec<HeardNode> = heard
         .nodes
         .values()
-        .filter(|node| node.role() == role)
+        .filter(|node| node.role == role)
         .cloned()
         .collect();
-    nodes.sort_by_key(|node| node.label().map(str::to_owned));
+    nodes.sort_by_key(|node| node.label.as_deref().map(str::to_owned));
     nodes
 }
 
-fn labels(nodes: &[Node]) -> Vec<String> {
+fn labels(nodes: &[HeardNode]) -> Vec<String> {
     nodes
         .iter()
-        .map(|node| node.label().unwrap_or_default().to_owned())
+        .map(|node| node.label.as_deref().unwrap_or_default().to_owned())
         .collect()
 }
 
@@ -44,12 +45,12 @@ fn what_happened_is_told_politely_and_the_same_told_again_is_heard_again() {
             let ids: Vec<_> = heard
                 .nodes
                 .iter()
-                .filter(|(_, node)| node.role() == Role::Status)
+                .filter(|(_, node)| node.role == Role::Status)
                 .map(|(id, _)| *id)
                 .collect();
             (
                 labels(&nodes),
-                nodes.iter().map(Node::live).collect::<Vec<_>>(),
+                nodes.iter().map(|node| node.live).collect::<Vec<_>>(),
                 ids,
             )
         })
@@ -107,13 +108,16 @@ fn notices_heard(window: &Window<Screen<Bare>>) -> Option<(String, Vec<(Role, St
         let (_, region) = heard
             .nodes
             .iter()
-            .find(|(_, node)| node.role() == Role::Region)?;
-        let children = region.children().iter().filter_map(|id| {
+            .find(|(_, node)| node.role == Role::Region)?;
+        let children = region.children.iter().filter_map(|id| {
             let node = heard.nodes.get(id)?;
-            Some((node.role(), node.label().unwrap_or_default().to_owned()))
+            Some((
+                node.role,
+                node.label.as_deref().unwrap_or_default().to_owned(),
+            ))
         });
         Some((
-            region.label().unwrap_or_default().to_owned(),
+            region.label.as_deref().unwrap_or_default().to_owned(),
             children.collect(),
         ))
     })
@@ -259,10 +263,10 @@ fn told_of(
     window.told(|heard| {
         let nodes = of_role(heard, role);
         let told = nodes.iter().map(|node| {
-            let about = node.description().map(str::to_owned);
+            let about = node.description.as_deref().map(str::to_owned);
             (
-                node.label().unwrap_or_default().to_owned(),
-                node.live(),
+                node.label.as_deref().unwrap_or_default().to_owned(),
+                node.live,
                 about,
             )
         });
@@ -291,13 +295,10 @@ fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
         // Trying again, and failing for another reason, tells the reason and doesn't say it all again.
         let ids = |window: &Window<Screen<Bare>>| {
             window.told(|heard| {
-                let alerts = heard
-                    .nodes
-                    .iter()
-                    .filter(|(_, it)| it.role() == Role::Alert);
+                let alerts = heard.nodes.iter().filter(|(_, it)| it.role == Role::Alert);
                 let alerts = alerts.map(|(id, node)| {
-                    let about = node.description().map(str::to_owned);
-                    ((*id, node.label().map(str::to_owned)), about)
+                    let about = node.description.as_deref().map(str::to_owned);
+                    ((*id, node.label.as_deref().map(str::to_owned)), about)
                 });
                 alerts.collect::<Vec<_>>()
             })
@@ -341,11 +342,11 @@ fn a_client_that_only_reads_says_so_at_launch_and_its_writes_say_why() {
     }
     let window = open(start, silent, 1280.0);
     let create = window.told(|heard| {
-        let buttons = heard.nodes.values().filter(|it| it.role() == Role::Button);
-        let mut found = buttons.filter(|it| it.label() == Some("New context"));
+        let buttons = heard.nodes.values().filter(|it| it.role == Role::Button);
+        let mut found = buttons.filter(|it| it.label.as_deref() == Some("New context"));
         found
             .next()
-            .map(|it| (it.is_disabled(), it.description().map(str::to_owned)))
+            .map(|it| (it.disabled, it.description.as_deref().map(str::to_owned)))
     });
     let why = Refusal::ReadOnly.to_string();
     assert_eq!(create, Some((true, Some(why))));
@@ -356,11 +357,11 @@ fn each_dismiss_says_which_notice_it_takes_away() {
     let mut window = with_a_notice(1280.0);
     window.rest();
     let dismiss = window.told(|heard| {
-        let buttons = heard.nodes.values().filter(|it| it.role() == Role::Button);
-        let mut found = buttons.filter(|it| it.label() == Some("Dismiss"));
+        let buttons = heard.nodes.values().filter(|it| it.role == Role::Button);
+        let mut found = buttons.filter(|it| it.label.as_deref() == Some("Dismiss"));
         found
             .next()
-            .and_then(|it| it.description().map(str::to_owned))
+            .and_then(|it| it.description.as_deref().map(str::to_owned))
     });
     assert_eq!(dismiss.as_deref(), Some(SAID));
 }
@@ -392,11 +393,9 @@ fn the_same_refusal_twice_is_heard_twice() {
     let mut window = open(start, silent, 1280.0);
     let refusals = |window: &Window<Screen<Bare>>| {
         window.told(|heard| {
-            let alerts = heard
-                .nodes
-                .iter()
-                .filter(|(_, it)| it.role() == Role::Alert);
-            let alerts = alerts.map(|(id, it)| (*id, it.label().map(str::to_owned), it.live()));
+            let alerts = heard.nodes.iter().filter(|(_, it)| it.role == Role::Alert);
+            let alerts =
+                alerts.map(|(id, it)| (*id, it.label.as_deref().map(str::to_owned), it.live));
             alerts.collect::<Vec<_>>()
         })
     };

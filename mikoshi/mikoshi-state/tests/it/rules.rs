@@ -9,7 +9,7 @@ use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_state::command::{Change, Command, Refusal, RuleEdit, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, rule_label};
-use mikoshi_state::kit::router::Role;
+use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::request::Request;
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{RowKey, TreeId};
@@ -27,7 +27,7 @@ fn own(state: &State) -> Vec<String> {
 
 fn confirm(state: &State) -> Result<Command, Refusal> {
     let confirm = state.place(&Focus::Dialog(InDialog::Confirm));
-    let offer = confirm.role.click().cloned();
+    let offer = confirm.kind.click().cloned();
     offer.unwrap_or(Err(Refusal::NotThere))
 }
 
@@ -68,7 +68,7 @@ fn rules_are_added_one_after_another_in_one_dialog() {
     world.run(&mut state, tool("start_subagent"));
     assert_eq!(confirm(&state), missing("Choose a context."));
     let row = Focus::row(TreeId::Target, RowKey::Context(context(TOUR)));
-    let Role::Row { activate, .. } = state.place(&row).role else {
+    let Kind::Row { activate, .. } = state.place(&row).kind else {
         panic!("{:?}", state.place(&row));
     };
     world.run(&mut state, activate.unwrap().unwrap());
@@ -90,7 +90,7 @@ fn a_rule_is_removed_by_the_context_it_is_on() {
     let button = Focus::Dialog(InDialog::RemoveRule(rules[0].id));
     let control = state.control(&button).unwrap();
     assert_eq!(control.label, "Remove ask extract");
-    let offer = control.role.click().cloned().unwrap().unwrap();
+    let offer = control.kind.click().cloned().unwrap().unwrap();
     run(&mut state, [offer.clone()]);
     state.settle_with(|request| match request {
         Request::Change(..) => Some(request.failed(refusal(403, "no"))),

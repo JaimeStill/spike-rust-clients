@@ -1,5 +1,6 @@
 //! The operations on contexts, and what they make of the service's answers.
 
+use native_fixture::server::once;
 use std::num::{NonZeroU16, NonZeroU64};
 
 use crate::support::{
@@ -11,9 +12,10 @@ use mikoshi_domain::contexts::{
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::{Filter, Op, Value};
 use mikoshi_domain::id::ContextId;
-use native_sdk::client::{Access, Options};
-use native_sdk::error::Error as ServiceError;
-use native_sdk::page::{At, PageRequest};
+use native_core::error::Error as ServiceError;
+use native_core::page::{At, PageRequest};
+use native_core::request::Access;
+use native_http::client::Options;
 
 fn query_context(kind: &str, filter: &str) -> String {
     context(SHARE, ROOT, "q").replace(
@@ -243,7 +245,7 @@ fn what_is_gone_is_told_from_other_refusals() {
     let contexts = Contexts::new(service.client());
     let refused = || {
         service
-            .wait(contexts.rename(context_id(SHARE), &name("b")))
+            .wait(contexts.rename(context_id(SHARE), &name("b"), &once()))
             .unwrap_err()
     };
     let told = [(); 5]
@@ -300,7 +302,7 @@ fn a_filter_is_what_makes_a_query_context() {
         name: name("a"),
         filter: None,
     };
-    let made: Context = service.wait(contexts.create(&explicit)).unwrap();
+    let made: Context = service.wait(contexts.create(&explicit, &once())).unwrap();
     assert_eq!(made.id(), context_id(SHARE));
     let request = service.received();
     assert_eq!(request.line, "POST /api/contexts");
@@ -318,7 +320,7 @@ fn a_filter_is_what_makes_a_query_context() {
         filter: Some(filter.unwrap()),
         ..explicit
     };
-    service.wait(contexts.create(&query)).unwrap();
+    service.wait(contexts.create(&query, &once())).unwrap();
     assert_eq!(
         service.received().body,
         format!(
@@ -339,7 +341,7 @@ fn a_create_says_which_conditions_were_refused() {
         name: name("a"),
         filter,
     };
-    let refused = service.wait(contexts.create(&new)).unwrap_err();
+    let refused = service.wait(contexts.create(&new, &once())).unwrap_err();
     assert_eq!(
         refused,
         Error::Conditions {
@@ -347,7 +349,7 @@ fn a_create_says_which_conditions_were_refused() {
             detail: detail.into()
         }
     );
-    let refused = service.wait(contexts.create(&new)).unwrap_err();
+    let refused = service.wait(contexts.create(&new, &once())).unwrap_err();
     assert!(
         matches!(refused, Error::Service(ServiceError::Refused(_))),
         "{refused:?}"
@@ -359,7 +361,9 @@ fn a_rename_and_a_move_answer_with_the_context_as_it_is_now() {
     let service = Service::answering([(200, context(SHARE, TOUR, "b"))]);
     let contexts = Contexts::new(service.client());
     let share = context_id(SHARE);
-    let renamed = service.wait(contexts.rename(share, &name("b"))).unwrap();
+    let renamed = service
+        .wait(contexts.rename(share, &name("b"), &once()))
+        .unwrap();
     assert_eq!(renamed.name(), &name("b"));
     let request = service.received();
     assert_eq!(
@@ -371,7 +375,9 @@ fn a_rename_and_a_move_answer_with_the_context_as_it_is_now() {
             parent: context_id(TOUR),
             name: new_name,
         };
-        let moved = service.wait(contexts.relocate(share, &to)).unwrap();
+        let moved = service
+            .wait(contexts.relocate(share, &to, &once()))
+            .unwrap();
         assert_eq!(moved.parent(), Some(context_id(TOUR)));
         let request = service.received();
         assert_eq!(request.line, format!("POST /api/contexts/{SHARE}/move"));
@@ -392,11 +398,11 @@ fn a_delete_asks_again_when_the_count_is_another() {
     ]);
     let contexts = Contexts::new(service.client());
     let share = context_id(SHARE);
-    let first = service.wait(contexts.delete(share, 0));
+    let first = service.wait(contexts.delete(share, 0, &once()));
     assert_eq!(first, Err(Error::Unconfirmed { descendants: 3 }));
-    assert_eq!(service.wait(contexts.delete(share, 3)), Ok(()));
+    assert_eq!(service.wait(contexts.delete(share, 3, &once())), Ok(()));
     let fixed = service
-        .wait(contexts.delete(ContextId::ROOT, 0))
+        .wait(contexts.delete(ContextId::ROOT, 0, &once()))
         .unwrap_err();
     assert_eq!(fixed.to_string(), "the root context is fixed");
     for sent in [format!("{SHARE}?confirm=0"), format!("{SHARE}?confirm=3")] {
@@ -419,19 +425,26 @@ fn a_read_only_client_sends_no_command() {
         name: None,
     };
     let read_only = Error::Service(ServiceError::ReadOnly);
-    assert_eq!(service.wait(contexts.create(&new)).unwrap_err(), read_only);
+    assert_eq!(
+        service.wait(contexts.create(&new, &once())).unwrap_err(),
+        read_only
+    );
     assert_eq!(
         service
-            .wait(contexts.rename(share, &name("b")))
+            .wait(contexts.rename(share, &name("b"), &once()))
             .unwrap_err(),
         read_only
     );
     assert_eq!(
-        service.wait(contexts.relocate(share, &to)).unwrap_err(),
+        service
+            .wait(contexts.relocate(share, &to, &once()))
+            .unwrap_err(),
         read_only
     );
     assert_eq!(
-        service.wait(contexts.delete(share, 0)).unwrap_err(),
+        service
+            .wait(contexts.delete(share, 0, &once()))
+            .unwrap_err(),
         read_only
     );
     assert!(service.is_done());
@@ -469,8 +482,8 @@ fn every_operation_is_send(contexts: &Contexts, new: &NewContext, to: &Move, pag
     send(contexts.find(id));
     send(contexts.path(id));
     send(contexts.children(id, page));
-    send(contexts.create(new));
-    send(contexts.rename(id, &new.name));
-    send(contexts.relocate(id, to));
-    send(contexts.delete(id, 0));
+    send(contexts.create(new, &once()));
+    send(contexts.rename(id, &new.name, &once()));
+    send(contexts.relocate(id, to, &once()));
+    send(contexts.delete(id, 0, &once()));
 }

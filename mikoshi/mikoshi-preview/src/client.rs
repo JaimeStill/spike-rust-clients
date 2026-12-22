@@ -19,7 +19,7 @@ use native_catalog::Themes;
 #[cfg(test)]
 use native_components::{Theme, Transcript};
 use native_markdown::Scroll;
-use native_toolkit::router::Key;
+use native_toolkit::controls::Key;
 use native_toolkit::{Backend, Effect, Input, Many as _, Page, Ui};
 
 /// What is open when it starts.
@@ -198,7 +198,7 @@ impl Client {
         let Some(post) = post else {
             self.ask(Asked::Write(Field::Message, QUESTION.to_owned()));
             let send = self.state().control(&Focus::View(InView::Send));
-            let send = send.and_then(|it| it.role.click().cloned());
+            let send = send.and_then(|it| it.kind.click().cloned());
             if let Some(Ok(send)) = send {
                 self.ask(send);
             }
@@ -306,13 +306,13 @@ fn answer() -> String {
 /// Where a person's sets and the system's are read from, from the lowest precedence up.
 /// `PREVIEW_THEMES` names the person's folder in place of the data folder, for captures and tests.
 pub(crate) fn folders() -> Vec<(Whose, std::path::PathBuf)> {
-    let mut folders: Vec<_> = native_sdk::folders::system_data("mikoshi")
+    let mut folders: Vec<_> = native_http::folders::system_data("mikoshi")
         .into_iter()
         .map(|it| (Whose::System, it.join("themes")))
         .collect();
     let person = std::env::var_os("PREVIEW_THEMES")
         .map(std::path::PathBuf::from)
-        .or_else(|| native_sdk::folders::Folders::of("mikoshi").map(|it| it.data.join("themes")));
+        .or_else(|| native_http::folders::Folders::of("mikoshi").map(|it| it.data.join("themes")));
     folders.extend(person.map(|it| (Whose::Person, it)));
     folders
 }

@@ -21,11 +21,11 @@ native-egui = { path = "../native/native-egui" }
 native-fixture = { path = "../native/native-fixture" }
 native-markdown = { path = "../native/native-markdown" }
 native-own = { path = "../native/native-own" }
-native-router = { path = "../native/native-router" }
-native-sdk = { path = "../native/native-sdk" }
+native-controls = { path = "../native/native-controls" }
+native-core = { path = "../native/native-core" }
+native-http = { path = "../native/native-http" }
 native-toolkit = { path = "../native/native-toolkit" }
 # How AccessKit's own adapters read a tree, for tests that hear what a screen reader hears. The adapters bring it.
-accesskit_consumer = "0.39.3"
 # Windows has no time zone database of its own, so jiff builds `jiff-tzdb` in and its rules are fixed
 # until the app is built again: `cargo update -p jiff-tzdb` takes new ones. The third-party notices
 # file that M4 generates lists it.

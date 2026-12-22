@@ -8,7 +8,7 @@ use crate::reading::usual;
 use native_components::{Kind, button};
 use native_markdown::Speaker;
 use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::router::{Key, Modifiers, Role};
+use native_toolkit::controls::{self, Key, Modifiers};
 use native_toolkit::{App, Backend, Control, Field, Page, Point, Rect, Ui};
 
 on_each_backend!(
@@ -50,7 +50,7 @@ impl App for Form {
         let mut page = Page::default();
         let draft = Control::new(
             "Draft",
-            Role::Area {
+            controls::Kind::Area {
                 submit: Act::Send,
                 urgent: Act::Send,
             },
@@ -111,12 +111,7 @@ fn a_field_with_keys_of_its_own_is_told_by_the_backend_alone<D: Driver<Form>>() 
     for width in [400.0, 360.0] {
         page.resize((width, 200.0));
         page.frame();
-        let value = page.told(|heard| {
-            heard
-                .nodes
-                .get(&draft)
-                .and_then(|it| it.value().map(str::to_owned))
-        });
+        let value = page.told(|heard| heard.nodes.get(&draft).and_then(|it| it.value.clone()));
         assert_eq!(value.as_deref(), Some("in one"), "at {width}");
     }
 }

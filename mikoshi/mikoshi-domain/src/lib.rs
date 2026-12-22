@@ -1,6 +1,6 @@
 //! Mikoshi's entities, and the operations over them, for any native client.
 //!
-//! Each domain is one service over a [`Client`](native_sdk::client::Client):
+//! Each domain is one service over a [`Client`](native_http::client::Client):
 //! [`contexts::Contexts`], [`items::Items`], [`search::Searches`], [`chat::Sessions`], [`rules::Rules`],
 //! [`events::Events`], and [`uploads::Uploads`]. Each of their methods is one
 //! operation. It takes and returns plain data, holds no state, and knows nothing of who called it, so
@@ -23,12 +23,12 @@
 //! An event of an answer, or of the service, is read the same way: one that breaks a promise is named in
 //! its place, and the ones after it still come.
 //!
-//! The client's [`Options`](native_sdk::client::Options) bound every read in bytes and in time.
+//! The client's [`Options`](native_http::client::Options) bound every read in bytes and in time.
 //!
 //! # What it shares
 //!
-//! `native-sdk`'s [`Client`](native_sdk::client::Client), [`Page`](native_sdk::page::Page),
-//! [`PageRequest`](native_sdk::page::PageRequest), and [`Error`](native_sdk::error::Error) are in this interface
+//! `native-http`'s [`Client`](native_http::client::Client), [`Page`](native_core::page::Page),
+//! [`PageRequest`](native_core::page::PageRequest), and [`Error`](native_core::error::Error) are in this interface
 //! by design: they are what every client's crates share. The crates for ids, times, and JSON aren't.
 
 pub mod chat;

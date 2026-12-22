@@ -302,7 +302,7 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
   `accesskit_atspi_common` (about fifteen lines) against contributing to 665; the lead chose neither on `m3-tree`, since
   accessibility is scored and a fork is paid at every upgrade. A group's `setsize` is heard as its parent row's: the
   consumer reads every node's from its nearest sized ancestor, never its own (`accesskit_consumer` 0.39.3,
-  `size_of_set_from_container`), though our group carries its own rows' count; the rows' sizes are right.
+  `size_of_set_from_container`), though our group carries its own rows' count; the rows' sizes are right. Since step 5's accessibility slice the reader that reads as the adapters do is the toolkit's own, `native_toolkit::adapter::read`; `mikoshi-screens`' test `each_row_is_heard_with_its_place_among_its_siblings_and_carries_its_level_and_open_state` holds that both reach the tree, at 1280 and 390.
 
 **Keeping state current without reading too much** (Jaime, 2026-12-20). `mikoshi-state/src/state/fresh.rs` decides it for
 the whole client: an event is a hint, what it concerns is read again if it shows, and bursts become one read. The slice

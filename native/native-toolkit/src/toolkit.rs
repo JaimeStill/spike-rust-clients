@@ -1,10 +1,11 @@
 //! What outlives the frames: the focus, what was drawn where, and what an accessibility tool knows.
 
 use crate::access::content_id;
-use crate::control::{Told, focus_node, option_id};
+use crate::adapter::Update;
+use crate::control::{Entry, focus_node, option_id};
 use crate::{Backend, Budget, Control, Event, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id};
-use accesskit::{Action, Node, NodeId, Role as Access};
-use native_router::{Key, Place, Press, Role, route};
+use native_controls::aria::{Action, Bounds, Node, NodeId, Role};
+use native_controls::{Key, Kind, Place, Press, route};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::time::Duration;
@@ -167,7 +168,8 @@ pub struct Toolkit<I> {
     /// The frame's number, and how often a tool had asked for everything by the last.
     pub(crate) frame: u64,
     listener: Option<u64>,
-    pub(crate) told: HashMap<NodeId, Node>,
+    /// What the tool was last sent of each node.
+    pub(crate) sent: HashMap<NodeId, Node>,
     /// What the frame's components told of themselves.
     pub(crate) nodes: Vec<(NodeId, Node)>,
     pub(crate) lists: HashSet<&'static str>,
@@ -214,7 +216,7 @@ impl<I> Default for Toolkit<I> {
             budget: Budget::default(),
             frame: 0,
             listener: None,
-            told: HashMap::new(),
+            sent: HashMap::new(),
             nodes: Vec::new(),
             lists: HashSet::new(),
             fields: HashSet::new(),
@@ -369,7 +371,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             // Something else has come under the pointer, and shows it in the next frame.
             backend.wake();
         }
-        self.tell(&page, &input, backend);
+        self.update(&page, &input, backend);
     }
 
     /// Whether an event is what a key types that has just been a command. The command may have moved the focus to a
@@ -429,7 +431,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     fn is_in_field<C: Clone>(&self, page: &Page<'_, I, C>) -> bool {
         let control = self.focus.as_ref().and_then(|id| page.find(id));
-        control.is_some_and(|control| is_text(&control.role))
+        control.is_some_and(|control| is_text(&control.kind))
     }
 
     pub(crate) fn go(&mut self, id: I, by_keyboard: bool) {
@@ -602,7 +604,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                         Part::Key(key) => press_at(page, &id, &Press::from(key)),
                         Part::Option(index) => {
                             let control = page.find(&id)?;
-                            let picked = control.role.pick(index);
+                            let picked = control.kind.pick(index);
                             picked.filter(|_| control.refused.is_none()).cloned()
                         }
                     })
@@ -754,8 +756,14 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         input.listener.map(|_| input.listener != self.listener)
     }
 
-    /// Tells an accessibility tool of every control, drawn or not, and of what the components told.
-    fn tell<C: Clone>(&mut self, page: &Page<'_, I, C>, input: &Input, backend: &mut dyn Backend) {
+    /// Sends an accessibility tool the tree update: every control, drawn or not, and the nodes the components
+    /// described, where they have changed since it was last sent them.
+    fn update<C: Clone>(
+        &mut self,
+        page: &Page<'_, I, C>,
+        input: &Input,
+        backend: &mut dyn Backend,
+    ) {
         let is_new = self.listener(input);
         self.listener = input.listener;
         let mut nodes = std::mem::take(&mut self.nodes);
@@ -766,13 +774,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             return;
         };
         if is_new {
-            self.told.clear();
+            self.sent.clear();
         }
         // A tool's library ends the program over a node in two places, and names may come from a service.
         let mut seen = HashSet::from([ROOT]);
-        let mut window = Node::new(Access::Window);
+        let mut window = Node::new(Role::Window);
         if !page.title.is_empty() {
-            window.set_label(page.title.as_str());
+            window.label = Some(page.title.clone());
         }
         let mut open = vec![(ROOT, window, Vec::new(), true)];
         // Whether each open node, or one around it, is hidden: only the outermost is marked.
@@ -780,8 +788,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let mut there = HashSet::new();
         let mut add = |id, node| {
             there.insert(id);
-            if self.told.get(&id) != Some(&node) {
-                self.told.insert(id, node.clone());
+            if self.sent.get(&id) != Some(&node) {
+                self.sent.insert(id, node.clone());
                 nodes.push((id, node));
             }
         };
@@ -794,54 +802,54 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             };
             // The backend tells of a field itself, with the text in it, even where the field is a region.
             if is_first && !fields.contains(&id) {
-                node.set_children(children);
+                node.children = children;
                 add(id, node);
             } else if let Some((_, _, around, _)) = open.last_mut() {
                 around.extend(children);
             }
         };
         let mut focus = None;
-        for told in page.told() {
+        for entry in page.entries() {
             let Some((_, _, around, _)) = open.last_mut() else {
                 break;
             };
             let is_hidden = hiding.last().copied().unwrap_or_default();
-            match told {
-                Told::Open(id, control) => {
+            match entry {
+                Entry::Open(id, control) => {
                     let is_first = seen.insert(node_id(id));
                     if is_first {
                         around.push(node_id(id));
                     }
                     let mut node = node_of(&self.drawn, id, control);
                     beneath(page, id, &mut node, is_hidden);
-                    hiding.push(is_hidden || node.is_hidden());
+                    hiding.push(is_hidden || node.hidden);
                     open.push((node_id(id), node, Vec::new(), is_first));
                 }
-                Told::One(id, _) if !seen.insert(node_id(id)) => {}
-                Told::One(id, control) => {
+                Entry::One(id, _) if !seen.insert(node_id(id)) => {}
+                Entry::One(id, control) => {
                     around.push(node_id(id));
                     let mut node = node_of(&self.drawn, id, control);
                     beneath(page, id, &mut node, is_hidden);
                     let mut inside = Vec::new();
-                    for (option, told) in options(&self.drawn, id, control) {
+                    for (option, node) in options(&self.drawn, id, control) {
                         inside.push(option);
-                        add(option, told);
+                        add(option, node);
                     }
                     // A control alone is a region with only its options in it, so that one place tells it.
                     open.push((node_id(id), node, inside, true));
                     shut(&mut open, &mut add);
                 }
-                Told::List(list, many) => {
+                Entry::List(list, many) => {
                     if lists.contains(list) {
                         around.push(content_id(list));
                         // The rows at a tree's top are a set too, whose size a tool reads from the tree.
                         let top =
                             (many.nests() && many.count() > 0).then(|| many.control(0).branch);
                         if let Some((_, node, ..)) = open.last_mut()
-                            && node.role() == Access::Tree
+                            && node.role == Role::Tree
                             && let Some(Some(first)) = top
                         {
-                            node.set_size_of_set(first.siblings);
+                            node.size = Some(first.siblings);
                         }
                     } else if self
                         .focus
@@ -852,7 +860,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                         focus = Some(ROOT);
                     }
                 }
-                Told::Close => {
+                Entry::Close => {
                     if open.len() > 1 {
                         hiding.pop();
                         shut(&mut open, &mut add);
@@ -864,11 +872,11 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             shut(&mut open, &mut add);
         }
         // What is gone is told anew if it comes back, since a tool has forgotten it.
-        self.told.retain(|id, _| there.contains(id));
+        self.sent.retain(|id, _| there.contains(id));
         let focused = self.focus.as_ref();
         let focused = focused.map(|id| focus_node(id, page.find(id).as_ref()));
         let focus = focus.or(focused).unwrap_or(ROOT);
-        backend.tell(nodes, focus);
+        backend.update(Update::new(nodes, focus));
     }
 }
 
@@ -883,7 +891,7 @@ fn beneath<I: Clone + PartialEq + Hash, C: Clone>(
     is_around_hidden: bool,
 ) {
     if !is_around_hidden && page.covers(id) {
-        node.set_hidden();
+        node.hidden = true;
     }
 }
 
@@ -913,9 +921,9 @@ where
     C: Clone,
 {
     let control = page.find(id)?;
-    let is_text = is_text(&control.role);
+    let is_text = is_text(&control.kind);
     let mut place = Place {
-        role: control.role,
+        kind: control.kind,
         leave: None,
         hears_shortcuts: false,
     };
@@ -938,8 +946,8 @@ where
     route(press, &place, &page.shortcuts)
 }
 
-pub(crate) fn is_text<C>(role: &Role<C>) -> bool {
-    matches!(role, Role::Field { .. } | Role::Area { .. })
+pub(crate) fn is_text<C>(kind: &Kind<C>) -> bool {
+    matches!(kind, Kind::Field { .. } | Kind::Area { .. })
 }
 
 /// Whether a person who presses this uses the keyboard to get about, and has to see where the focus is. Escape and
@@ -970,7 +978,7 @@ fn is_for_text(press: &Press) -> bool {
 
 fn click<C: Clone>(control: Control<C>) -> Option<C> {
     let is_usable = control.refused.is_none();
-    control.role.click().filter(|_| is_usable).cloned()
+    control.kind.click().filter(|_| is_usable).cloned()
 }
 
 /// The options of a choice, as an accessibility tool reads them.
@@ -979,26 +987,26 @@ fn options<I: PartialEq + Hash, C>(
     id: &I,
     control: &Control<C>,
 ) -> Vec<(NodeId, Node)> {
-    let Role::Choice { chosen, options } = &control.role else {
+    let Kind::Choice { chosen, options } = &control.kind else {
         return Vec::new();
     };
     let options = options.iter().enumerate().map(|(index, (name, _))| {
-        let mut node = Node::new(Access::RadioButton);
-        node.set_label(name.as_str());
-        node.set_toggled((*chosen == Some(index)).into());
-        // Counted from 0, as AccessKit does: its adapters add the 1 ARIA counts from. The size is the group's.
-        node.set_position_in_set(index);
+        let mut node = Node::new(Role::Radio);
+        node.label = Some(name.clone());
+        node.checked = Some(*chosen == Some(index));
+        // Counted from 1, as ARIA counts. The size is the group's.
+        node.position = Some(index + 1);
         if control.refused.is_some() {
-            node.set_disabled();
+            node.disabled = true;
         } else {
-            node.add_action(Action::Click);
+            node.actions.push(Action::Click);
             if control.stop != Stop::Never {
-                node.add_action(Action::Focus);
+                node.actions.push(Action::Focus);
             }
         }
         let mut drawn = drawn.iter();
         if let Some(own) = drawn.find(|it| it.id == *id && it.part == Part::Option(index)) {
-            node.set_bounds(own.rect.into());
+            node.bounds = Some(Bounds::from(own.rect));
         }
         (option_id(id, index), node)
     });
@@ -1009,7 +1017,7 @@ fn node_of<I: PartialEq, C>(drawn: &[Drawn<I>], id: &I, control: &Control<C>) ->
     let mut node = control.node();
     let mut own = drawn.iter().filter(|it| it.part == Part::Whole);
     if let Some(own) = own.find(|it| it.id == *id) {
-        node.set_bounds(own.rect.into());
+        node.bounds = Some(Bounds::from(own.rect));
     }
     node
 }

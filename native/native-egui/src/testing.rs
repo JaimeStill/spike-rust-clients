@@ -2,7 +2,7 @@
 
 use crate::Program;
 use crate::fonts::{self, Families};
-use eframe::egui::accesskit::{Action, ActionRequest, NodeId, TreeId};
+use eframe::egui::accesskit::{ActionRequest, TreeId};
 use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
     self, Color32, Context, CursorIcon, Event, FullOutput, ImeEvent, Modifiers, MouseWheelSource,
@@ -11,8 +11,10 @@ use eframe::egui::{
 };
 use egui_kittest::Harness;
 use native_catalog::{Feed, Fonts};
+use native_toolkit::adapter::{Update, accesskit_action, accesskit_id};
 use native_toolkit::contract::{self, Area, Driver, Heard, Ink, Letters, Out, Watched};
-use native_toolkit::router::{self, Key};
+use native_toolkit::controls::aria::{Action, NodeId};
+use native_toolkit::controls::{self, Key};
 use native_toolkit::{App, Budget, Color, Point, Rect, Wheel};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -100,7 +102,8 @@ impl Plugin for Ears {
 
     fn output_hook(&mut self, _ctx: &Context, output: &mut FullOutput) {
         if let Some(update) = &output.platform_output.accesskit_update {
-            self.0.hear(update.nodes.iter().cloned(), update.focus);
+            self.0
+                .hear(&Update::from_accesskit(update.nodes.clone(), update.focus));
         }
     }
 }
@@ -168,7 +171,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         self.window.set_size(size.into());
     }
 
-    fn key(&mut self, key: Key, held: router::Modifiers, is_down: bool) {
+    fn key(&mut self, key: Key, held: controls::Modifiers, is_down: bool) {
         // As egui-winit says it.
         let is_command = if MAC { held.meta } else { held.control };
         let modifiers = Modifiers {
@@ -241,7 +244,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         }
         self.event(Event::Ime(ImeEvent::Commit(text.to_owned())));
         for is_down in [true, false] {
-            self.key(Key::Enter, router::Modifiers::NONE, is_down);
+            self.key(Key::Enter, controls::Modifiers::NONE, is_down);
         }
     }
 
@@ -305,9 +308,9 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
 
     fn ask(&mut self, action: Action, node: NodeId) {
         self.event(Event::AccessKitActionRequest(ActionRequest {
-            action,
+            action: accesskit_action(action),
             target_tree: TreeId::ROOT,
-            target_node: node,
+            target_node: accesskit_id(node),
             data: None,
         }));
     }

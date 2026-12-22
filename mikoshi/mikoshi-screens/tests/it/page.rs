@@ -8,9 +8,9 @@ use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::state::Start;
 use native_own::Window;
-use native_toolkit::accesskit::Role;
 use native_toolkit::contract::Driver;
-use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::controls::aria::Role;
+use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{ROOT, node_id};
 
 fn heard(window: &Window<Screen<Bare>>, id: &Id) -> Reading {

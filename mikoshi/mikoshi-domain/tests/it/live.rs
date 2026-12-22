@@ -8,6 +8,7 @@
 //! The commands act only on what the test makes, which it removes again. It needs the demo tree.
 
 use crate::support;
+use native_fixture::server::once;
 
 use std::num::{NonZeroU16, NonZeroU64};
 
@@ -20,8 +21,8 @@ use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::{IngestState, Item, ItemType, Items};
 use mikoshi_domain::operation::Operation;
 use mikoshi_domain::search::{SEARCH_FIELDS, Searches};
-use native_sdk::client::Access;
-use native_sdk::page::{At, PageRequest};
+use native_core::page::{At, PageRequest};
+use native_core::request::Access;
 
 fn sized(at: At, size: u16) -> PageRequest {
     let size = NonZeroU16::new(size);
@@ -149,12 +150,18 @@ fn every_command_works_on_what_the_test_makes() {
     };
     runtime.block_on(async {
         let top = contexts
-            .create(&make(ContextId::ROOT, &own, None))
+            .create(&make(ContextId::ROOT, &own, None), &once())
             .await
             .unwrap();
         cleanup.context(top.id());
-        let a = contexts.create(&make(top.id(), "a", None)).await.unwrap();
-        let b = contexts.create(&make(top.id(), "b/é", None)).await.unwrap();
+        let a = contexts
+            .create(&make(top.id(), "a", None), &once())
+            .await
+            .unwrap();
+        let b = contexts
+            .create(&make(top.id(), "b/é", None), &once())
+            .await
+            .unwrap();
 
         let filter = |params: &[(&str, &str)]| {
             let conditions = params
@@ -169,11 +176,11 @@ fn every_command_works_on_what_the_test_makes() {
             .collect();
         let every: Vec<(&str, &str)> = every.iter().map(|(p, text)| (&**p, *text)).collect();
         let query = make(a.id(), "q", filter(&every));
-        let query = contexts.create(&query).await.unwrap();
+        let query = contexts.create(&query, &once()).await.unwrap();
         assert_eq!(query.contents(), &Contents::Query(filter(&every)));
 
         let taken = contexts
-            .create(&make(top.id(), "a", None))
+            .create(&make(top.id(), "a", None), &once())
             .await
             .unwrap_err();
         assert!(
@@ -181,7 +188,7 @@ fn every_command_works_on_what_the_test_makes() {
             "{taken}"
         );
         let leaf = contexts
-            .create(&make(query.id(), "c", None))
+            .create(&make(query.id(), "c", None), &once())
             .await
             .unwrap_err();
         assert!(leaf.to_string().contains("leaf"), "{leaf}");
@@ -191,7 +198,10 @@ fn every_command_works_on_what_the_test_makes() {
             condition(SEARCH_FIELDS, "type[eq]", "file"),
         ];
         let misplaced = Some(Filter::new(misplaced.to_vec()).unwrap());
-        match contexts.create(&make(top.id(), "d", misplaced)).await {
+        match contexts
+            .create(&make(top.id(), "d", misplaced), &once())
+            .await
+        {
             Err(Error::Conditions { refused, .. }) => assert_eq!(refused, [1]),
             other => panic!("{other:?}"),
         }
@@ -202,51 +212,51 @@ fn every_command_works_on_what_the_test_makes() {
             other => panic!("{other:?}"),
         }
 
-        contexts.rename(b.id(), &name("b")).await.unwrap();
-        let renamed = contexts.rename(b.id(), &name("b")).await.unwrap();
+        contexts.rename(b.id(), &name("b"), &once()).await.unwrap();
+        let renamed = contexts.rename(b.id(), &name("b"), &once()).await.unwrap();
         assert_eq!(renamed.name(), &name("b"));
         let to = Move {
             parent: b.id(),
             name: Some(name("a2")),
         };
-        contexts.relocate(a.id(), &to).await.unwrap();
-        let moved = contexts.relocate(a.id(), &to).await.unwrap();
+        contexts.relocate(a.id(), &to, &once()).await.unwrap();
+        let moved = contexts.relocate(a.id(), &to, &once()).await.unwrap();
         assert_eq!((moved.parent(), moved.name()), (Some(b.id()), &name("a2")));
         let back = Move {
             parent: a.id(),
             name: None,
         };
-        let cycle = contexts.relocate(b.id(), &back).await.unwrap_err();
+        let cycle = contexts.relocate(b.id(), &back, &once()).await.unwrap_err();
         assert!(cycle.to_string().contains("own subtree"), "{cycle}");
 
         let item = create_record(&own);
         cleanup.item(item);
-        items.place(item, a.id()).await.unwrap();
-        items.place(item, a.id()).await.unwrap();
+        items.place(item, a.id(), &once()).await.unwrap();
+        items.place(item, a.id(), &once()).await.unwrap();
         assert!(items.is_placed(item, a.id()).await.unwrap());
         let found = items.find(item).await.unwrap().item;
         assert_eq!(
             (found.item_type, found.placements),
             (ItemType::Record, vec![a.id()])
         );
-        let refused = items.place(item, query.id()).await.unwrap_err();
+        let refused = items.place(item, query.id(), &once()).await.unwrap_err();
         assert!(refused.to_string().contains("query context"), "{refused}");
-        items.withdraw(item, a.id()).await.unwrap();
-        items.withdraw(item, a.id()).await.unwrap();
+        items.withdraw(item, a.id(), &once()).await.unwrap();
+        items.withdraw(item, a.id(), &once()).await.unwrap();
         assert!(!items.is_placed(item, a.id()).await.unwrap());
-        let retried = items.retry(item).await.unwrap_err();
+        let retried = items.retry(item, &once()).await.unwrap_err();
         println!("a retry at once: {retried:?}");
 
         assert_eq!(
-            contexts.delete(top.id(), 0).await,
+            contexts.delete(top.id(), 0, &once()).await,
             Err(Error::Unconfirmed { descendants: 3 })
         );
-        contexts.delete(top.id(), 3).await.unwrap();
-        let again = contexts.delete(top.id(), 3).await.unwrap_err();
+        contexts.delete(top.id(), 3, &once()).await.unwrap();
+        let again = contexts.delete(top.id(), 3, &once()).await.unwrap_err();
         assert!(Operation::DeleteContext.was_done(&again), "{again}");
         assert!(contexts.find(query.id()).await.unwrap_err().is_gone());
-        items.delete(item).await.unwrap();
-        let again = items.delete(item).await.unwrap_err();
+        items.delete(item, &once()).await.unwrap();
+        let again = items.delete(item, &once()).await.unwrap_err();
         assert!(Operation::DeleteItem.was_done(&again), "{again}");
     });
 }

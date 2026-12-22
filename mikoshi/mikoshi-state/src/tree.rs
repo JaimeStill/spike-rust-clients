@@ -8,7 +8,7 @@ use mikoshi_domain::contexts::{Contents, Context, Path};
 use mikoshi_domain::entry::{Entry, Unreadable};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
-use native_sdk::page::{Page, PageRequest};
+use native_core::page::{Page, PageRequest};
 
 use crate::kit::list::{self, again, gather};
 use crate::view::PAGE_SIZES;

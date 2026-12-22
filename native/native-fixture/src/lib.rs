@@ -1,7 +1,8 @@
 //! A service on loopback that tests script, knowing no particular service.
 //!
 //! [`server`] answers what a test scripts and keeps what it was asked, and [`uploads`] serves resumable uploads as
-//! every service built on go-web-sdk does. It is for tests alone: what goes wrong in it panics, and so fails the test
+//! every service built on go-web-sdk does. [`ledger`] keeps a list whose writes are safe to send again, by
+//! idempotency keys and entity tags. It is for tests alone: what goes wrong in it panics, and so fails the test
 //! that uses it.
 
 #![allow(
@@ -9,5 +10,6 @@
     reason = "this crate is the support module of several crates' tests, and a panic fails the test"
 )]
 
+pub mod ledger;
 pub mod server;
 pub mod uploads;

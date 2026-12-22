@@ -20,7 +20,7 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Poll, Waker};
 
-use native_sdk::runtime::{Runtime, Task};
+use native_http::runtime::{Runtime, Task};
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 

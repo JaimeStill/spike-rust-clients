@@ -10,7 +10,7 @@ use mikoshi_domain::chat::{NewMessage, Session, SubagentTranscript, Transcript};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
-use native_sdk::page::{Page, PageRequest};
+use native_core::page::{Page, PageRequest};
 
 use super::State;
 use super::fresh::Topic;

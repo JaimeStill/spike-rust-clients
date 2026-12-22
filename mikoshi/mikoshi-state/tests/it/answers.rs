@@ -72,7 +72,7 @@ fn every_place_that_is_cited_is_listed_by_its_handle() {
         assert!(label.starts_with(&start), "{label}");
     }
     let link = state.control(&Focus::Dialog(InDialog::Occurrence(1)));
-    let open = link.unwrap().role.click().cloned().unwrap().unwrap();
+    let open = link.unwrap().kind.click().cloned().unwrap().unwrap();
     world.run(&mut state, open);
     let item = format!("{}/items/{}", at(PSYOPS), item(PLAIN));
     assert_eq!(state.location(), Location::read(&item));

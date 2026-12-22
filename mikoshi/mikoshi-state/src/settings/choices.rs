@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use native_sdk::settings::{Format, SettingsFile, Values};
+use native_http::settings::{Format, SettingsFile, Values};
 use serde::{Deserialize, Serialize};
 
 /// Declares the options of one choice, by the word each is kept as and the words a person reads.

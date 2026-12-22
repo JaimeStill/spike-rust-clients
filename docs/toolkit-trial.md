@@ -21,7 +21,7 @@ Each has a test that failed first, on the path the real app takes.
 
 ## Step 1: the toolkit, with egui behind one trait
 
-`native-toolkit` names no egui. `native-egui` fills its `Backend` trait, and `native-router` holds what keys mean,
+`native-toolkit` names no egui. `native-egui` fills its `Backend` trait, and `native-controls` holds what keys mean,
 moved out of `mikoshi-state` so that both can use it without the one needing the other.
 
 - **The transcript and the button moved onto it.** Compared pixel by pixel in `look` with the proof's binary, the
@@ -213,7 +213,7 @@ caret.
 |---|---|---|
 | `native-toolkit`, without the contract | 2,601 | 1,995 |
 | Its contract | 1,034 | 868 |
-| `native-router` | 328 | 237 |
+| `native-controls` | 328 | 237 |
 | `native-egui`, with 264 of its test window | 1,130 | 949 |
 | `native-own`, with 175 of its test window | 1,004 | 824 |
 

@@ -18,7 +18,7 @@ literal stops the plan. Each line is one of:
   dependent WORKSPACE PACKAGE       a package that didn't change but depends on one that did, in either workspace
   policy                            something the policy steps check changed: a script, a workflow, a manifest, code,
                                     .gitattributes
-  wasm                              native-tokens changed or depends on what did: its check for the web
+  wasm                              native-tokens or native-core changed or depends on what did: their check for the web
   build WORKFLOW SAMPLE             the workflow builds bakeoff/SAMPLE, which changed, depends on what did, or which
                                     the workflow's own file changed
 A change to what the workspaces build or are checked with (the toolchain, .cargo/, nextest's, Clippy's and rustfmt's
@@ -224,7 +224,7 @@ def main():
                 reached.add(folder)
                 left.append(folder)
 
-    if "native/native-tokens" in reached:
+    if reached & {"native/native-tokens", "native/native-core"}:
         flags.add("wasm")
     for name in samples:
         if "all" in flags or reached & set(roots[f"bakeoff/{name}"]):

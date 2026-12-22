@@ -1,7 +1,7 @@
 //! What is chosen: one of a few options, or whether something is so.
 
 use crate::{Theme, flow, ring};
-use native_toolkit::router::Role;
+use native_toolkit::controls::Kind;
 use native_toolkit::{Job, Laid, Point, Rect, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -48,8 +48,8 @@ pub fn chosen_place<I: Clone + PartialEq + Hash>(
     id: &I,
     width: f32,
 ) -> Option<Rect> {
-    let role = ui.control(id).map(|control| control.role);
-    let Some(Role::Choice {
+    let role = ui.control(id).map(|control| control.kind);
+    let Some(Kind::Choice {
         chosen: Some(chosen),
         options: names,
     }) = role
@@ -67,8 +67,8 @@ pub fn choice_height<I: Clone + PartialEq + Hash>(
     id: &I,
     width: f32,
 ) -> f32 {
-    let role = ui.control(id).map(|control| control.role);
-    let Some(Role::Choice { options: names, .. }) = role else {
+    let role = ui.control(id).map(|control| control.kind);
+    let Some(Kind::Choice { options: names, .. }) = role else {
         return 0.0;
     };
     options(ui, theme, &names, Rect::sized(Point::ZERO, width, 0.0)).1
@@ -79,10 +79,10 @@ pub fn choice<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id
     let Some(control) = ui.control(id) else {
         return;
     };
-    let Role::Choice {
+    let Kind::Choice {
         chosen,
         options: names,
-    } = control.role
+    } = control.kind
     else {
         return;
     };
@@ -136,7 +136,7 @@ pub fn check<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id:
     let Some(control) = ui.control(id) else {
         return;
     };
-    let is_checked = matches!(control.role, Role::Check { checked: true, .. });
+    let is_checked = matches!(control.kind, Kind::Check { checked: true, .. });
     let size = mark(theme);
     let square = Rect::sized(first_line(theme, rect, size), size, size);
     ui.place(id, rect);

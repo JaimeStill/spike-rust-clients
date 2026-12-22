@@ -1,0 +1,161 @@
+//! A control declared as plain data: its name, its kind and the commands it sends, whether it can be used, and what
+//! an accessibility tool reads of it.
+
+use crate::Kind;
+use crate::aria::{Action, Node, Role};
+
+/// A control as it is now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Control<C> {
+    /// Its name, for an accessibility tool, and for its text where it has no other.
+    pub name: String,
+    /// What it is, and the command each way of using it sends.
+    pub kind: Kind<C>,
+    /// Why it can't be used now.
+    pub refused: Option<String>,
+    /// What can take the focus there.
+    pub stop: Stop,
+    /// Its WAI-ARIA role, where `kind` doesn't say it.
+    pub role: Option<Role>,
+    /// Its place, where it's a row of a tree.
+    pub branch: Option<Branch>,
+    /// What more a tool reads of it, after its name and after why it can't be used: a live region's detail,
+    /// which may change without its being told again.
+    pub about: Option<String>,
+}
+
+/// What can take the focus to a control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// Tab, a click, and the program.
+    Tab,
+    /// The program alone, as to a heading where reading starts. Tab goes on from there.
+    Program,
+    /// Nothing.
+    Never,
+}
+
+/// Where a row stands in its tree: WAI-ARIA's `aria-level`, `aria-posinset`, `aria-setsize`, `aria-expanded`, and
+/// `aria-selected`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Branch {
+    /// How deep it is, counted from 1.
+    pub level: usize,
+    /// Its place among its siblings, counted from 1.
+    pub position: usize,
+    /// How many siblings there are, itself included.
+    pub siblings: usize,
+    /// Whether it is open, where there is something to open.
+    pub is_open: Option<bool>,
+    /// Whether it is the chosen one.
+    pub is_chosen: bool,
+}
+
+impl<C> Control<C> {
+    /// A control where Tab stops.
+    pub fn new(name: impl Into<String>, kind: Kind<C>) -> Self {
+        Self {
+            name: name.into(),
+            kind,
+            refused: None,
+            stop: Stop::Tab,
+            role: None,
+            branch: None,
+            about: None,
+        }
+    }
+
+    /// A button.
+    pub fn button(name: impl Into<String>, command: C) -> Self {
+        Self::new(name, Kind::Button(command))
+    }
+
+    /// Something to read, or a region around others, which Tab passes by.
+    pub fn inert(name: impl Into<String>, role: Role) -> Self {
+        Self {
+            stop: Stop::Never,
+            role: Some(role),
+            ..Self::new(name, Kind::Inert)
+        }
+    }
+
+    /// Whether a click gives it the focus.
+    pub fn takes_focus(&self) -> bool {
+        self.stop == Stop::Tab
+    }
+
+    /// Its WAI-ARIA role: the one it is given, or its kind's.
+    pub fn aria_role(&self) -> Role {
+        self.role.unwrap_or(match &self.kind {
+            Kind::Inert => Role::Group,
+            Kind::Button(_) => Role::Button,
+            Kind::Link(_) => Role::Link,
+            Kind::Check { .. } => Role::Checkbox,
+            Kind::Field { .. } | Kind::Area { .. } => Role::Textbox,
+            Kind::Choice { .. } => Role::RadioGroup,
+            Kind::Row { .. } => Role::TreeItem,
+        })
+    }
+
+    /// What an accessibility tool is told of it.
+    pub fn node(&self) -> Node {
+        let role = self.aria_role();
+        let mut node = Node::new(role);
+        if role == Role::Text {
+            node.value = Some(self.name.clone());
+        } else if !self.name.is_empty() {
+            node.label = Some(self.name.clone());
+        }
+        node.multiline = matches!(self.kind, Kind::Area { .. });
+        if let Kind::Check { checked, .. } = self.kind {
+            node.checked = Some(checked);
+        }
+        if let Kind::Choice { options, .. } = &self.kind {
+            node.size = Some(options.len());
+        }
+        node.modal = role == Role::Dialog;
+        if self.stop != Stop::Never {
+            node.actions.push(Action::Focus);
+        }
+        node.description = match (&self.refused, &self.about) {
+            (Some(reason), Some(about)) => Some(format!("{reason} {about}")),
+            (Some(said), None) | (None, Some(said)) => Some(said.clone()),
+            (None, None) => None,
+        };
+        if self.refused.is_some() {
+            node.disabled = true;
+        } else if self.kind.click().is_some() {
+            node.actions.push(Action::Click);
+        }
+        if let Some(branch) = self.branch {
+            node.level = Some(branch.level);
+            node.position = Some(branch.position);
+            node.size = Some(branch.siblings);
+            node.selected = Some(branch.is_chosen);
+            if let Some(is_open) = branch.is_open {
+                node.expanded = Some(is_open);
+                node.actions.push(if is_open {
+                    Action::Collapse
+                } else {
+                    Action::Expand
+                });
+            }
+        }
+        node
+    }
+}
+
+impl<C: Clone> Control<C> {
+    /// The same without its commands.
+    pub fn plain(&self) -> Control<()> {
+        Control {
+            name: self.name.clone(),
+            kind: self.kind.clone().map(|_| ()),
+            refused: self.refused.clone(),
+            stop: self.stop,
+            role: self.role,
+            branch: self.branch,
+            about: self.about.clone(),
+        }
+    }
+}

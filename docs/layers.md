@@ -5,16 +5,16 @@ Every crate stands in one layer and depends only on layers beneath it. The check
 crate allowed to depend on it, from this table, and for egui, eframe, hyper, tokio and AccessKit the layers they may
 sit beneath; a dev-dependency that crosses is marked as a test edge, with the step of
 [0008](decisions/0008-foundation-corrections.md) that removes it, and may not cross as a normal one. Beside the bans,
-the toolkit may depend on accesskit and `native-router` alone, and no platform crate reaches `mikoshi/`, by a
-dependency or a file. `mikoshi-app` and `mikoshi-preview`, which nothing depends on, are held by no ban. Each crate's documentation says what it owns, derives, and keeps (C14). The layers are a draft from the crates as they
+the toolkit may depend on accesskit, its consumer (for the contract's reader), and `native-controls` alone, a crate that re-exports a banned one is banned beneath the same layers ([issue 42](https://github.com/JaimeStill/spike-rust-clients/issues/42)), and no platform crate reaches `mikoshi/`, by a
+dependency or a file. `mikoshi-app` and `mikoshi-preview` are held by a metadata check that nothing depends on them, since cargo-deny refuses a banned crate with no parent. Each crate's documentation says what it owns, derives, and keeps (C14). The layers are a draft from the crates as they
 are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them into the standard.
 
 ## The layers, from the ground up
 
 | # | Layer | What belongs | No dependency on | Crates |
 |---|---|---|---|---|
-| 1 | Foundations | Arithmetic and data with no input or output and no platform; compiles anywhere, WebAssembly included | anything above, any I/O | `native-tokens`, `native-markdown`, `native-router` |
-| 2 | Platform services | The network, files and the catalog's folders, secrets, the clock | domain, state, UI | `native-sdk`; `native-catalog`, the fonts a token set names, resolved from the shipped faces, the system's and the person's; `native-fixture`, a scripted test service |
+| 1 | Foundations | Arithmetic and data with no input or output and no platform; compiles anywhere, WebAssembly included | anything above, any I/O | `native-tokens`, `native-markdown`, `native-controls`: keys, what a key means, a control as plain data, and WAI-ARIA's roles, states, and properties; `native-core`, a client's requests and answers as plain data (the sans-I/O half of the client) |
+| 2 | Platform services | The network, files and the catalog's folders, secrets, the clock | domain, state, UI | `native-http`, which sends `native-core`'s requests over hyper, Tokio and rustls, and keeps the client's files; `native-catalog`, the fonts a token set names, resolved from the shipped faces, the system's and the person's; `native-fixture`, a scripted test service |
 | 3 | Domain | Mikoshi's own concepts and its service's language | state, UI | `mikoshi-domain`; `mikoshi-fixture`, a stand-in Mikoshi for tests |
 | 4 | State | What the app holds and decides: the facts, the commands (N7), settings by name | any UI crate | `mikoshi-state` |
 | 5 | Toolkit contract | Controls, focus, accessibility, what a backend must provide | any backend, any app | `native-toolkit` |
@@ -45,7 +45,10 @@ says of every proven pattern. It graduates when:
 A graduated crate is documented and versioned on its own, so the next app starts from it instead of copying it.
 `native-tokens` was the first, from the components' `Theme`, to layer 1. `native-catalog` followed at step 3 of [0008](decisions/0008-foundation-corrections.md): the
 sets' catalog and the theme state, from `native-tokens` and `native-components`, joined the fonts in layer 2, which
-icons are to share. `native-tokens` keeps no input or output: its `clippy.toml` denies `std::fs`, `std::net`,
+icons are to share. `native-core` left `native-sdk` at step 5, which became `native-http`: what a request and its answer are, with no
+transport, so that a WebAssembly client or another transport can stand on it; the check builds it for
+`wasm32-unknown-unknown`, and its `clippy.toml` holds the same denylist as `native-tokens`'. `native-tokens` keeps no
+input or output: its `clippy.toml` denies `std::fs`, `std::net`,
 `std::process::Command` and `std::env::var` (a denylist, not a structural bar, since WebAssembly's `std::fs` compiles
 as a stub, so its WebAssembly check alone wouldn't catch a file read).
 
@@ -54,7 +57,7 @@ as a stub, so its WebAssembly check alone wouldn't catch a file read).
 | What | Lives in | Would graduate to |
 |---|---|---|
 | Lengths: the fluid range, space steps, type scale | `native-components`' theme | layer 1, in `native-tokens`, so the web gets them ([tokens](tokens.md) §6) |
-| Accessibility tree updates, and which parts are inert under a modal | `native-toolkit` | stays in layer 5 until a second backend ships |
+| Accessibility tree updates, and which parts are inert under a modal | `native-toolkit`, its vocabulary in `native-controls` | stays in layer 5 until a second backend ships |
 | Selection by touch: handles and the copy menu | `native-components`' grips | stays in layer 7; its arithmetic (`move_end`, `ends`) to layer 1 when a second thing selects text |
 | The settings store | `mikoshi-state` | layer 2 or 4, once a second app has settings |
 | A control's settle time | not built | layer 5 |

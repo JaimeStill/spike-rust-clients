@@ -4,7 +4,7 @@
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 
-use native_sdk::digest::Digest;
+use native_http::digest::Digest;
 
 use crate::answers::{DIGEST, SHARE, item, page, problem};
 use crate::server::{Received, Service, reply, respond};

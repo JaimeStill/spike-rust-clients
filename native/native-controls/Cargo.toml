@@ -1,0 +1,12 @@
+# See STANDARDS.md
+[package]
+name = "native-controls"
+version = "0.1.0"
+description = "What a control is to a person, and what a key means where the focus is, without a UI"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

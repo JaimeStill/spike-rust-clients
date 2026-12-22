@@ -7,8 +7,8 @@ use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 use super::{Control, InView, Offer};
 use crate::chat::{Chat, Standing};
 use crate::command::{Address, Change, Choice, Command, Refusal, Task};
+use crate::kit::controls::Kind;
 use crate::kit::list::Rest;
-use crate::kit::router::Role;
 use crate::location::Location;
 use crate::state::{State, is_savable};
 use crate::view::{SessionView, SessionsView, View};
@@ -100,7 +100,7 @@ impl State {
                 let change = Change::SaveSession(chat.context(), chat.id(), !is_saved);
                 Control {
                     label: "Save session".to_owned(),
-                    role: Role::Check {
+                    kind: Kind::Check {
                         checked: is_saved,
                         toggle: self.offer(Command::Change(change)),
                     },
@@ -162,12 +162,12 @@ impl State {
                 thread.asks().next()?;
                 Control {
                     label: "Send decisions".to_owned(),
-                    role: Role::Button(self.decide_offer(chat)),
+                    kind: Kind::Button(self.decide_offer(chat)),
                 }
             }
             InView::Stop => Control {
                 label: "Stop".to_owned(),
-                role: Role::Button(self.stop_offer().filter(Result::is_ok)?),
+                kind: Kind::Button(self.stop_offer().filter(Result::is_ok)?),
             },
             _ => self.composer_control(control)?,
         })
@@ -196,7 +196,7 @@ impl State {
         };
         Control {
             label: "Agent".to_owned(),
-            role: Role::Choice {
+            kind: Kind::Choice {
                 chosen: agents.iter().position(|agent| *agent == view.agent),
                 options: agents.iter().map(option).collect(),
             },
@@ -218,7 +218,7 @@ impl State {
         Some(match control {
             InView::Verdict(_) => Control {
                 label: format!("Decision on {name}"),
-                role: Role::Choice {
+                kind: Kind::Choice {
                     chosen: chosen.approves.map(|approves| usize::from(!approves)),
                     options: vec![
                         ("Approve".to_owned(), choose(Choice::Approve)),
@@ -228,14 +228,14 @@ impl State {
             },
             InView::Always(_) if chosen.approves == Some(true) => Control {
                 label: format!("Always allow {}", self.allowance(ask)),
-                role: Role::Check {
+                kind: Kind::Check {
                     checked: chosen.always,
                     toggle: choose(Choice::Always(!chosen.always)),
                 },
             },
             InView::Note(_) if chosen.approves == Some(false) => Control {
                 label: format!("Note on {name}"),
-                role: Role::Field {
+                kind: Kind::Field {
                     submit: self.decide_offer(chat),
                 },
             },
@@ -268,18 +268,18 @@ impl State {
         Some(match control {
             InView::Message => Control {
                 label: "Message".to_owned(),
-                role: Role::Area {
+                kind: Kind::Area {
                     submit: self.say_draft(false),
                     urgent: self.say_draft(is_answering),
                 },
             },
             InView::Send => Control {
                 label: if is_answering { "Queue" } else { "Send" }.to_owned(),
-                role: Role::Button(self.say_draft(false)),
+                kind: Kind::Button(self.say_draft(false)),
             },
             InView::Interrupt if is_answering => Control {
                 label: "Interrupt".to_owned(),
-                role: Role::Button(self.say_draft(true)),
+                kind: Kind::Button(self.say_draft(true)),
             },
             _ => return None,
         })

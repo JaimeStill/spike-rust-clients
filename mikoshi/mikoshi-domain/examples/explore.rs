@@ -15,9 +15,10 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::Items;
 use mikoshi_domain::search::{Search, Searches, Semantic};
-use native_sdk::client::{Access, Client, Options};
-use native_sdk::page::PageRequest;
-use native_sdk::runtime::Runtime;
+use native_core::page::PageRequest;
+use native_core::request::Access;
+use native_http::client::{Client, Options};
+use native_http::runtime::Runtime;
 
 const OWN: &str = "http://127.0.0.1:18080/api";
 const MOST_CONTEXTS: usize = 1000;

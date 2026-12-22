@@ -4,7 +4,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
-use native_sdk::page::{At, PageRequest};
+use native_core::page::{At, PageRequest};
 
 use super::{Live, State};
 use crate::command::Refusal;

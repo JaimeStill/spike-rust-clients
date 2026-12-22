@@ -2,11 +2,21 @@
 
 use crate::editor::{Editor, Step};
 use crate::text::Fonts;
-use native_toolkit::accesskit::{
-    Action, Node, NodeId, Role, TextPosition, TextSelection as Selected,
-};
-use native_toolkit::router::{Key, Press};
+use accesskit::{Action, Node, NodeId, Role, TextPosition, TextSelection as Selected};
+use native_toolkit::adapter::accesskit_id;
+use native_toolkit::controls::{Key, Press};
 use native_toolkit::{Drag, Event, Field, Line, Point, Rect, Style, node_id};
+
+/// AccessKit's box for a rectangle.
+fn bounds(rect: Rect) -> accesskit::Rect {
+    let edge = f64::from;
+    accesskit::Rect::new(
+        edge(rect.left),
+        edge(rect.top),
+        edge(rect.right),
+        edge(rect.bottom),
+    )
+}
 
 /// Between the field's edge and its text.
 const PADDING: (f32, f32) = (8.0, 6.0);
@@ -189,9 +199,9 @@ impl Kept {
         let (text, lines) = (self.editor.shown(), self.editor.lines());
         own.set_label(name);
         own.set_value(text);
-        own.set_bounds(self.rect.into());
+        own.set_bounds(bounds(self.rect));
         own.add_action(Action::Focus);
-        let line_id = |line: usize| node_id(&(node.0, "line", line));
+        let line_id = |line: usize| accesskit_id(node_id(&(node.0, "line", line)));
         own.set_children((0..lines.len()).map(line_id).collect::<Vec<_>>());
         let position = |offset: usize| {
             let starts = |line: &Line| line.stops.first().is_some_and(|stop| stop.0 <= offset);
@@ -222,7 +232,7 @@ fn run(text: &str, line: &Line, origin: Point) -> Node {
     let to = end.0 + usize::from(line.hard);
     run.set_value(text.get(start.0..to).unwrap_or_default());
     let rect = Rect::new(start.1, line.top, end.1, line.bottom);
-    run.set_bounds(rect.moved(origin.x, origin.y).into());
+    run.set_bounds(bounds(rect.moved(origin.x, origin.y)));
     let mut letters: Vec<(usize, f32, f32)> = line
         .stops
         .windows(2)

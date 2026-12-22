@@ -2,9 +2,10 @@
 
 use std::fmt;
 
-use native_sdk::client::Client;
-use native_sdk::error::Error as ServiceError;
-use native_sdk::page::{Page, PageRequest};
+use native_core::error::Error as ServiceError;
+use native_core::page::{Page, PageRequest};
+use native_core::request::Write;
+use native_http::client::Client;
 use serde::{Deserialize, Serialize};
 
 use crate::entry::{Entry, Listed, entries};
@@ -285,7 +286,7 @@ impl Contexts {
     /// Makes a context. [`Error::Conditions`] says which of a filter's conditions the service refuses.
     ///
     /// It isn't safe to send twice. When the first did happen, the second is refused for its name.
-    pub async fn create(&self, new: &NewContext) -> Result<Context, Error> {
+    pub async fn create(&self, new: &NewContext, write: &Write) -> Result<Context, Error> {
         #[derive(Serialize)]
         struct Body<'a> {
             parent_id: ContextId,
@@ -304,7 +305,7 @@ impl Contexts {
             filter: new.filter.as_ref(),
         };
         let count = new.filter.as_ref().map_or(0, |f| f.conditions().len());
-        let created = self.client.post(&["contexts"], &body).await;
+        let created = self.client.post(&["contexts"], &body, write).await;
         created.map_err(|error| {
             Error::from(error)
                 .or_conditions(|index| (index < count).then_some(index).into_iter().collect())
@@ -315,20 +316,33 @@ impl Contexts {
     ///
     /// It is safe to send twice. Undoing it needs the name the context had, which the answer doesn't
     /// give, so a caller keeps it from before.
-    pub async fn rename(&self, id: ContextId, name: &Name) -> Result<Context, Error> {
+    pub async fn rename(
+        &self,
+        id: ContextId,
+        name: &Name,
+        write: &Write,
+    ) -> Result<Context, Error> {
         #[derive(Serialize)]
         struct Body<'a> {
             name: &'a Name,
         }
         let id = id.to_string();
-        Ok(self.client.put(&["contexts", &id], &Body { name }).await?)
+        Ok(self
+            .client
+            .put(&["contexts", &id], &Body { name }, write)
+            .await?)
     }
 
     /// Moves a context, and everything below it, into another.
     ///
     /// It is safe to send twice. Undoing it needs the parent the context had, and its name if it took
     /// another, which the answer doesn't give, so a caller keeps them from before.
-    pub async fn relocate(&self, id: ContextId, to: &Move) -> Result<Context, Error> {
+    pub async fn relocate(
+        &self,
+        id: ContextId,
+        to: &Move,
+        write: &Write,
+    ) -> Result<Context, Error> {
         #[derive(Serialize)]
         struct Body<'a> {
             parent_id: ContextId,
@@ -339,7 +353,10 @@ impl Contexts {
             parent_id: to.parent,
             name: to.name.as_ref(),
         };
-        Ok(self.client.post(&["contexts", &id, "move"], &body).await?)
+        Ok(self
+            .client
+            .post(&["contexts", &id, "move"], &body, write)
+            .await?)
     }
 
     /// Deletes a context and the `descendants` contexts below it. When it has another number of them,
@@ -349,10 +366,18 @@ impl Contexts {
     ///
     /// It can't be undone. It is safe to send twice: the second is refused, and
     /// [`Operation::was_done`](crate::operation::Operation::was_done) says that it was done.
-    pub async fn delete(&self, id: ContextId, descendants: u64) -> Result<(), Error> {
+    pub async fn delete(
+        &self,
+        id: ContextId,
+        descendants: u64,
+        write: &Write,
+    ) -> Result<(), Error> {
         let (id, confirm) = (id.to_string(), descendants.to_string());
         let path = ["contexts", &id];
-        let deleted = self.client.delete(&path, &[("confirm", &confirm)]).await;
+        let deleted = self
+            .client
+            .delete(&path, &[("confirm", &confirm)], write)
+            .await;
         deleted.map_err(|error| {
             let count = match &error {
                 ServiceError::Refused(problem) if problem.status == 409 => {

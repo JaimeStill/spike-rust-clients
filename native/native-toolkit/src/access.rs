@@ -5,7 +5,7 @@
 
 use crate::list::Row;
 use crate::{List, Many, Rect, Ui, node_id};
-use accesskit::{Affine, Node, NodeId, Rect as Bounds, Role};
+use native_controls::aria::{Bounds, Node, NodeId, Role};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
@@ -20,7 +20,7 @@ const CONTROLS: usize = 32;
 
 /// Where a row was when a tool was last told of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Told {
+pub(crate) struct Placed {
     top: f64,
     height: f32,
     width: f32,
@@ -77,10 +77,10 @@ pub(crate) fn content_id(list: &str) -> NodeId {
 }
 
 impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
-    /// Tells accessibility tools of every row. `describe` gives a row's node and how far it's set in, and
+    /// Describes every row to accessibility tools. `describe` gives a row's node and how far it's set in, and
     /// adds the nodes inside it, with places from the row's corner where it is given what was laid out.
     /// Rows start at `left`.
-    pub fn tell<I: Clone + PartialEq + Hash>(
+    pub fn describe<I: Clone + PartialEq + Hash>(
         &mut self,
         ui: &mut Ui<'_, I>,
         left: f32,
@@ -97,7 +97,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         if is_new || teller.last.is_none_or(|last| last + 1 != frame) {
             *teller = Teller::default();
             for row in &mut self.rows {
-                row.told = None;
+                row.placed = None;
             }
         }
         teller.last = Some(frame);
@@ -111,20 +111,20 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         if self.teller.content != content {
             self.teller.content = content;
             let mut node = Node::new(groups.part);
-            node.set_transform(Affine::translate((f64::from(left), origin)));
+            node.offset = Some((f64::from(left), origin));
             let ids = (0..groups.starts.len()).map(|group| self.group_id(group));
-            node.set_children(ids.collect::<Vec<_>>());
+            node.children = ids.collect::<Vec<_>>();
             nodes.push((content_id(self.name), node));
         }
-        let are_left = self.tell_rows(groups.moving, &id, &mut describe, &mut nodes);
-        if self.tell_groups(groups, &id, &mut nodes) || are_left {
+        let are_left = self.describe_rows(groups.moving, &id, &mut describe, &mut nodes);
+        if self.describe_groups(groups, &id, &mut nodes) || are_left {
             ui.backend.wake();
         }
-        ui.tell(self.name, nodes);
+        ui.add_nodes(self.name, nodes);
     }
 
     /// Returns whether some have moved and weren't told of.
-    fn tell_rows(
+    fn describe_rows(
         &mut self,
         moving: usize,
         id: &impl Fn(&K) -> NodeId,
@@ -141,19 +141,19 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             let is_seen = shown.contains(&index);
             let row = &mut self.rows[index];
             // Whether what is in it stands where it did, which is told from the row's own corner.
-            let is_same = row.told.is_some_and(|told| {
-                !told.is_stale
-                    && told.height.to_bits() == row.height.to_bits()
-                    && told.width.to_bits() == width.to_bits()
-                    && (told.has_parts || !is_seen)
+            let is_same = row.placed.is_some_and(|placed| {
+                !placed.is_stale
+                    && placed.height.to_bits() == row.height.to_bits()
+                    && placed.width.to_bits() == width.to_bits()
+                    && (placed.has_parts || !is_seen)
             });
-            let is_there = |told: Told| told.top.to_bits() == row.top.to_bits();
-            if is_same && row.told.is_some_and(is_there) {
+            let is_there = |placed: Placed| placed.top.to_bits() == row.top.to_bits();
+            if is_same && row.placed.is_some_and(is_there) {
                 continue;
             }
-            if let Some(told) = row.told {
+            if let Some(placed) = row.placed {
                 // What it says can't wait while it's in view.
-                let can_wait = !is_seen || is_waiting && !told.is_stale;
+                let can_wait = !is_seen || is_waiting && !placed.is_stale;
                 if others == 0 && can_wait {
                     are_left = true;
                     continue;
@@ -166,15 +166,20 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             if is_same {
                 nodes.truncate(before);
             }
-            node.set_transform(Affine::translate((f64::from(inset), row.top)));
+            node.offset = Some((f64::from(inset), row.top));
             let size = (f64::from(width - 2.0 * inset), f64::from(row.height));
-            node.set_bounds(Bounds::from_origin_size((0.0, 0.0), size));
+            node.bounds = Some(Bounds {
+                left: 0.0,
+                top: 0.0,
+                right: size.0,
+                bottom: size.1,
+            });
             nodes.push((id(&row.key), node));
-            row.told = Some(Told {
+            row.placed = Some(Placed {
                 top: row.top,
                 height: row.height,
                 width,
-                has_parts: is_seen || is_same && row.told.is_some_and(|told| told.has_parts),
+                has_parts: is_seen || is_same && row.placed.is_some_and(|placed| placed.has_parts),
                 is_stale: false,
             });
         }
@@ -182,7 +187,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     }
 
     /// Returns whether some have moved and weren't told of.
-    fn tell_groups(
+    fn describe_groups(
         &mut self,
         groups: &Groups<'_>,
         id: &impl Fn(&K) -> NodeId,
@@ -216,14 +221,19 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                     None => known.push(now),
                 }
                 let (id, mut node): (NodeId, Node) = node();
-                node.set_bounds(Bounds::new(0.0, now.top, width, now.bottom));
+                node.bounds = Some(Bounds {
+                    left: 0.0,
+                    top: now.top,
+                    right: width,
+                    bottom: now.bottom,
+                });
                 nodes.push((id, node));
             };
             let whole = span(parts, &self.rows[own.clone()]);
             tell(0, whole, false, &|| {
                 let mut node = (groups.node)(group);
                 let ids = (0..parts).map(|part| self.part_id(group, part));
-                node.set_children(ids.collect::<Vec<_>>());
+                node.children = ids.collect::<Vec<_>>();
                 (self.group_id(group), node)
             });
             for part in 0..parts {
@@ -237,7 +247,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                     &|| {
                         let mut node = Node::new(groups.part);
                         let ids = rows.iter().map(|row| id(&row.key));
-                        node.set_children(ids.collect::<Vec<_>>());
+                        node.children = ids.collect::<Vec<_>>();
                         (self.part_id(group, part), node)
                     },
                 );
@@ -259,19 +269,19 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
 
 impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
     /// Tells of a list whose every row is a control.
-    pub(crate) fn tell_controls<C>(&mut self, ui: &mut Ui<'_, K>, many: &dyn Many<K, C>) {
+    pub(crate) fn describe_controls<C>(&mut self, ui: &mut Ui<'_, K>, many: &dyn Many<K, C>) {
         if many.nests() {
-            self.tell_tree(ui, many);
+            self.describe_tree(ui, many);
             return;
         }
         let groups = Groups {
             starts: &[0],
-            node: &|_| Node::new(Role::GenericContainer),
-            part: Role::GenericContainer,
+            node: &|_| Node::new(Role::Generic),
+            part: Role::Generic,
             moving: CONTROLS,
         };
         let left = self.view.left;
-        self.tell(ui, left, &groups, node_id, |key, _, _| {
+        self.describe(ui, left, &groups, node_id, |key, _, _| {
             let index = many.index(key);
             let node = index.map(|index| many.control(index).node());
             (node.unwrap_or_default(), 0.0)
@@ -295,7 +305,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
     /// members. The whole tree is told again when its rows change, or a row in view moves, or a row out of view has
     /// moved once the list is at rest, so that no row is ever told without the group it is in; scrolling tells the
     /// content node alone.
-    fn tell_tree<C>(&mut self, ui: &mut Ui<'_, K>, many: &dyn Many<K, C>) {
+    fn describe_tree<C>(&mut self, ui: &mut Ui<'_, K>, many: &dyn Many<K, C>) {
         let (frame, listener) = ui.listener();
         let Some(is_new) = listener else {
             return;
@@ -311,9 +321,9 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         let shape = hasher.finish();
         // A row has moved since it was told where it stands.
         let has_moved = |row: &Row<K, Option<Rc<T>>>| {
-            row.told.is_none_or(|told| {
-                told.top.to_bits() != row.top.to_bits()
-                    || told.height.to_bits() != row.height.to_bits()
+            row.placed.is_none_or(|placed| {
+                placed.top.to_bits() != row.top.to_bits()
+                    || placed.height.to_bits() != row.height.to_bits()
             })
         };
         let rows = &self.rows;
@@ -333,18 +343,18 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
             let mut nodes = Vec::new();
             if self.teller.placed != Some(placed) {
                 self.teller.placed = Some(placed);
-                let mut content = Node::new(Role::GenericContainer);
-                content.set_transform(Affine::translate((f64::from(left), origin)));
-                content.set_children(self.teller.top.clone());
+                let mut content = Node::new(Role::Generic);
+                content.offset = Some((f64::from(left), origin));
+                content.children = self.teller.top.clone();
                 nodes.push((content_id(self.name), content));
             }
-            ui.tell(self.name, nodes);
+            ui.add_nodes(self.name, nodes);
             return;
         }
         self.teller.tree = Some(shape);
         self.teller.placed = Some(placed);
         for row in &mut self.rows {
-            row.told = Some(Told {
+            row.placed = Some(Placed {
                 top: row.top,
                 height: row.height,
                 width,
@@ -368,12 +378,12 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
                 let group = node_id(&(name, "children", id.0));
                 let mut inside = Node::new(Role::Group);
                 // The group stands where the list does, so that its rows are placed as all the others are.
-                inside.set_transform(Affine::translate((0.0, -top)));
-                inside.set_children(children);
+                inside.offset = Some((0.0, -top));
+                inside.children = children;
                 if let Some(size) = size {
-                    inside.set_size_of_set(size);
+                    inside.size = Some(size);
                 }
-                node.push_child(group);
+                node.children.push(group);
                 nodes.push((group, inside));
             }
             nodes.push((id, node));
@@ -399,9 +409,14 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
                 None => top.push(id),
             }
             let mut node = control.node();
-            node.set_transform(Affine::translate((0.0, row.top)));
+            node.offset = Some((0.0, row.top));
             let size = (f64::from(width), f64::from(row.height));
-            node.set_bounds(Bounds::from_origin_size((0.0, 0.0), size));
+            node.bounds = Some(Bounds {
+                left: 0.0,
+                top: 0.0,
+                right: size.0,
+                bottom: size.1,
+            });
             open.push(Parent {
                 id,
                 node,
@@ -413,12 +428,12 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         while let Some(parent) = open.pop() {
             finish(parent, &mut nodes);
         }
-        let mut content = Node::new(Role::GenericContainer);
-        content.set_transform(Affine::translate((f64::from(left), origin)));
-        content.set_children(top.clone());
+        let mut content = Node::new(Role::Generic);
+        content.offset = Some((f64::from(left), origin));
+        content.children = top.clone();
         self.teller.top = top;
         nodes.push((content_id(self.name), content));
-        ui.tell(self.name, nodes);
+        ui.add_nodes(self.name, nodes);
     }
 }
 
@@ -433,11 +448,11 @@ fn span<K, T>(count: usize, rows: &[Row<K, T>]) -> Span {
 
 impl From<Rect> for Bounds {
     fn from(rect: Rect) -> Self {
-        Self::new(
-            f64::from(rect.left),
-            f64::from(rect.top),
-            f64::from(rect.right),
-            f64::from(rect.bottom),
-        )
+        Self {
+            left: f64::from(rect.left),
+            top: f64::from(rect.top),
+            right: f64::from(rect.right),
+            bottom: f64::from(rect.bottom),
+        }
     }
 }
