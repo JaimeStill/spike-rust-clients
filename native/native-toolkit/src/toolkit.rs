@@ -3,7 +3,10 @@
 use crate::access::content_id;
 use crate::adapter::Update;
 use crate::control::{Entry, focus_node, option_id};
-use crate::{Backend, Budget, Control, Event, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id};
+use crate::hint::Rested;
+use crate::{
+    Backend, Budget, Control, Event, Hint, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id,
+};
 use native_controls::aria::{Action, Bounds, Node, NodeId, Role};
 use native_controls::{Key, Kind, Modifiers, Place, Press, route};
 use std::collections::{HashMap, HashSet};
@@ -195,6 +198,9 @@ pub struct Toolkit<I> {
     pub(crate) asked: Vec<(Action, NodeId)>,
     /// What happened after something was typed, and waits until the field has it.
     later: Vec<Event>,
+    /// The hints of the frame's controls, each with where its control stands, and the control that a person rests on.
+    pub(crate) hints: Vec<(I, Rect, Hint)>,
+    pub(crate) rested: Option<Rested<I>>,
     /// How far the keys turn lists in this frame, in order.
     pub(crate) turns: Vec<(&'static str, Turn)>,
     /// The frame's lists that have more than they show, each with how low a stop has to end for its reveal to show the
@@ -244,6 +250,8 @@ impl<I> Default for Toolkit<I> {
             edits: Vec::new(),
             asked: Vec::new(),
             later: Vec::new(),
+            hints: Vec::new(),
+            rested: None,
             turns: Vec::new(),
             ends: Vec::new(),
             unreached: Vec::new(),
@@ -395,7 +403,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         drop(page);
         self.drawn.clear();
         self.cramped.clear();
-        app.show(&mut Ui::new(self, &input, backend));
+        let mut ui = Ui::new(self, &input, backend);
+        app.show(&mut ui);
+        ui.show_hint();
         self.has_gone = false;
         let edits = std::mem::take(&mut self.edits);
         let is_edited = !edits.is_empty();

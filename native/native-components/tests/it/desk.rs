@@ -3,9 +3,9 @@
 //! that a client's own screens needn't look for that again in each of their states.
 
 use native_components::{
-    Cell, Hints, Kind as Look, Rows, Table, Theme, Tone, Tree, Words, button, check, check_size,
-    choice, choice_height, field, field_height, glyph, glyph_button_size, preview, preview_height,
-    stepper, stepper_height,
+    Cell, Kind as Look, Rows, Table, Theme, Tone, Tree, Words, button, check, check_size, choice,
+    choice_height, field, field_height, glyph, glyph_button, glyph_button_size, preview,
+    preview_height, stepper, stepper_height,
 };
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Kind, OwnKey, Shortcut};
@@ -60,7 +60,6 @@ pub struct Desk {
     row: usize,
     is_open: bool,
     tree: Tree<Id>,
-    hints: Hints<Id>,
     asked: Vec<Effect<Id>>,
 }
 
@@ -135,7 +134,6 @@ impl Desk {
             row: 1,
             is_open,
             tree: Tree::new("things"),
-            hints: Hints::default(),
             asked: Vec::new(),
         }
     }
@@ -264,7 +262,7 @@ impl App for Desk {
         let (wide, high) = glyph_button_size(ui, &theme, GEAR);
         let gear = Rect::sized(beside, wide, high);
         let face = (glyph::octicons::GEAR, GEAR);
-        self.hints.glyph_button(ui, &theme, &Id::Gear, face, gear);
+        glyph_button(ui, &theme, &Id::Gear, face, gear);
         let wide = left + width - beside.x;
         let high = stepper_height(ui, &theme, &Id::Pace, wide);
         let pace = Rect::sized(Point::new(beside.x, gear.bottom + gap), wide, high);
@@ -286,7 +284,6 @@ impl App for Desk {
             let at = Point::new(inside.left, name.bottom + gap);
             button(ui, &theme, Look::Plain, &Id::Close, |_, _| at);
         }
-        self.hints.show(ui, &theme);
     }
 
     fn events(&mut self) -> Vec<Effect<Id>> {
@@ -298,7 +295,6 @@ impl App for Desk {
 /// where there is room, under a glyph to close it, which stays while they are moved up.
 pub struct Wall {
     theme: Theme,
-    hints: Hints<Id>,
     /// How far they are moved up.
     up: f32,
     /// Where they would end in the last frame, not moved.
@@ -309,7 +305,6 @@ impl Wall {
     pub fn new(theme: Theme, up: f32) -> Self {
         Self {
             theme,
-            hints: Hints::default(),
             up,
             bottom: 0.0,
         }
@@ -337,7 +332,7 @@ impl App for Wall {
         let (wide, high) = glyph_button_size(ui, &theme, "Esc");
         let close = Rect::sized(inside.corner(), wide, high);
         let face = (glyph::octicons::X, "Esc");
-        self.hints.glyph_button(ui, &theme, &Id::Close, face, close);
+        glyph_button(ui, &theme, &Id::Close, face, close);
         let row = |key, does: &str| vec![key, Cell::Words(does.to_owned())];
         let table = Table {
             head: vec!["Keys".to_owned(), "Action".to_owned()],
@@ -363,6 +358,5 @@ impl App for Wall {
         let card = Rect::sized(at, wide, high);
         ui.within(view, |ui| preview(ui, &theme, card));
         self.bottom = card.bottom + self.up;
-        self.hints.show(ui, &theme);
     }
 }

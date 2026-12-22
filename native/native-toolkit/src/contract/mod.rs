@@ -1366,6 +1366,8 @@ impl<A: App> App for Watched<A> {
         let mut eyes = Eyes::new(&mut *ui.backend, window);
         let mut own = Ui::new(&mut *ui.toolkit, ui.input, &mut eyes);
         self.app.show(&mut own);
+        // Over all of it, as the toolkit does for a program with no eyes on it.
+        own.show_hint();
         self.marks = eyes.marks;
         self.window = window;
         self.shape = eyes.shape;

@@ -4,7 +4,7 @@ use crate::desk::{Desk, Wall};
 use crate::reading::{ANSWER, Window, transcript, usual};
 use native_components::glyph::octicons;
 use native_components::{
-    Hints, Kind, Theme, button, field, field_height, glyph, glyph_button_size, kbd,
+    Kind, Theme, button, field, field_height, glyph, glyph_button, glyph_button_size, kbd,
 };
 use native_markdown::Speaker;
 use native_toolkit::contract::{
@@ -127,7 +127,7 @@ enum Fault {
 }
 
 /// A page with one fault of what is seen, for the contract to refuse, or with none.
-struct Faulty(Theme, Fault, Hints<u8>);
+struct Faulty(Theme, Fault);
 
 impl App for Faulty {
     type Id = u8;
@@ -150,7 +150,7 @@ impl App for Faulty {
     fn run(&mut self, _command: u8, _backend: &mut dyn Backend) {}
 
     fn show(&mut self, ui: &mut Ui<'_, u8>) {
-        let Self(theme, fault, hints) = self;
+        let Self(theme, fault) = self;
         let window = ui.window();
         ui.backend.fill(window, 0.0, theme.bg.base);
         let (wide, high) = glyph_button_size(ui, theme, "S");
@@ -172,7 +172,7 @@ impl App for Faulty {
                 native_components::ring(ui, theme, gear);
             }
         } else {
-            hints.glyph_button(ui, theme, &0, (octicons::GEAR, "S"), gear);
+            glyph_button(ui, theme, &0, (octicons::GEAR, "S"), gear);
         }
         let mut look = theme.clone();
         if *fault == Fault::FaintName {
@@ -194,7 +194,6 @@ impl App for Faulty {
         let words = ui.words("Mine", theme.words(ink));
         let at = Point::new(20.0, place.bottom - words.height - 4.0);
         ui.backend.text(at, &words, None);
-        hints.show(ui, theme);
     }
 }
 
@@ -211,7 +210,7 @@ fn a_page_whose_glyph_or_words_can_t_be_seen_is_refused_and_one_without_the_faul
         (Fault::FaintWords, Some("\"Mine\" has a contrast of")),
     ] {
         let kept = std::panic::catch_unwind(|| {
-            let page = |look| Faulty(worn(look), fault, Hints::default());
+            let page = |look| Faulty(worn(look), fault);
             keep_drawn::<native_own::Window<_>, _>(WIDTH, page);
         });
         let told = kept.err().map(|panic| {

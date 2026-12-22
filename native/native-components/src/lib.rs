@@ -9,7 +9,6 @@ mod field;
 mod flow;
 pub mod glyph;
 mod grips;
-mod hint;
 mod kbd;
 mod preview;
 mod stepper;
@@ -19,15 +18,14 @@ mod transcript;
 mod tree;
 
 pub use button::{
-    Kind, button, button_size, button_size_within, button_within, glyph_button_size, label_size,
-    ring,
+    Kind, button, button_size, button_size_within, button_within, glyph_button, glyph_button_size,
+    label_size, ring,
 };
 pub use choice::{check, check_size, choice, choice_height, chosen_place};
 pub use field::{Prompt, field, field_height};
 pub use flow::flow;
 pub use glyph::glyph;
 pub use grips::{Grip, declare_grips, show_grips};
-pub use hint::Hints;
 pub use kbd::{kbd, kbd_size};
 pub use native_tokens as tokens;
 pub use preview::{preview, preview_height};

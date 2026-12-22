@@ -1,7 +1,7 @@
 //! A button.
 
 use crate::{Theme, glyph, kbd, kbd_size};
-use native_toolkit::{Color, Job, Laid, Point, Rect, Segment, Ui};
+use native_toolkit::{Color, Hint, Job, Laid, Point, Rect, Segment, Style, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -141,9 +141,9 @@ pub fn glyph_button_size<I: Clone + PartialEq + Hash>(
     )
 }
 
-/// Shows a control of the page as a glyph and the key that does the same, for [`Hints`](crate::Hints), which shows its
-/// name.
-pub(crate) fn glyph_button<I: Clone + PartialEq + Hash>(
+/// Shows a control of the page as a glyph and the key that does the same, in a place of [`glyph_button_size`]. Its name
+/// is its hint, which shows under it while a person rests on it, and an accessibility tool is told it.
+pub fn glyph_button<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,
@@ -172,6 +172,21 @@ pub(crate) fn glyph_button<I: Clone + PartialEq + Hash>(
     kbd(ui, theme, key, at, ink);
     if ui.is_marked(id) {
         ring(ui, theme, rect);
+    }
+    if is_under || ui.is_marked(id) {
+        let size = theme.size.s;
+        let style = Style {
+            size,
+            line: (size * theme.leading.ui).round(),
+            ..theme.words(theme.bg.base)
+        };
+        let hint = Hint {
+            words: ui.words(&control.name, style),
+            ground: theme.ink,
+            pad: (theme.space.xs2, theme.space.xs3),
+            gap: theme.space.xs3,
+        };
+        ui.hint(id, rect, hint);
     }
 }
 

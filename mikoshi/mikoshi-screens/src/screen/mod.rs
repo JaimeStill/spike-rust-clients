@@ -37,7 +37,7 @@ use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::state::State;
 use native_catalog::{Event, Themes};
 use native_components::tokens::Scheme;
-use native_components::{Grip, Hints, LinkKey, Names, Theme, Transcript, Tree};
+use native_components::{Grip, LinkKey, Names, Theme, Transcript, Tree};
 use native_markdown as markdown;
 use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui};
 
@@ -170,7 +170,6 @@ pub struct Screen<F> {
     /// Where the palette of this name fails the check, as the settings list it. Kept, since the check resolves the
     /// palette in each scheme, about 2 ms; out of date when the palette chosen or the sets read change.
     warnings: Option<(String, Option<String>)>,
-    hints: Hints<Id>,
 }
 
 /// A conversation with nothing in it.
@@ -213,7 +212,6 @@ impl<F: Feed> Screen<F> {
             refusal: Told::default(),
             said: Told::default(),
             warnings: None,
-            hints: Hints::default(),
         };
         client.settle();
         client
@@ -366,6 +364,5 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             self.dialog(ui, window);
         }
         self.refusal(ui, window);
-        self.hints.show(ui, &theme);
     }
 }

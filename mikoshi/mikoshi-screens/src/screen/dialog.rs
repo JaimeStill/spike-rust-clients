@@ -9,8 +9,8 @@ use crate::Feed;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{BINDINGS, InDialog};
 use native_components::{
-    Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button_size, preview, preview_height,
-    ring,
+    Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button, glyph_button_size, preview,
+    preview_height, ring,
 };
 use native_toolkit::{Job, Laid, Point, Rect, Style, Ui};
 use std::rc::Rc;
@@ -128,7 +128,7 @@ impl<F: Feed> Screen<F> {
         let place = Rect::sized(at, close.0, close.1);
         let id = of(InDialog::Close);
         let face = (glyph::octicons::X, ESCAPE);
-        self.hints.glyph_button(ui, &theme, &id, face, place);
+        glyph_button(ui, &theme, &id, face, place);
         if foot > 0.0 {
             let (wide, high) = self.size(ui, &confirm, 0.0);
             let corner = Point::new(within.right - wide, within.bottom - high);

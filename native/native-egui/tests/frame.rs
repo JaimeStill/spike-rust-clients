@@ -6,7 +6,8 @@ use native_egui::testing::{Contract, Window, open};
 use native_toolkit::contract::{Driver, Watched};
 use native_toolkit::controls::{Key, Modifiers, Shortcut};
 use native_toolkit::{
-    App, Backend, Color, Control, FillRule, Page, Paint, Path, Point, Rect, Stroke, Ui,
+    App, Backend, Color, Control, Family, FillRule, Generic, Hint, Page, Paint, Path, Point, Rect,
+    Stroke, Style, Ui, Weight,
 };
 use std::f32::consts::{PI, SQRT_2};
 use std::time::Duration;
@@ -511,4 +512,63 @@ mod stress {
         let share = share("a 4K path", (3840.0, 2160.0), 1.0, &[(rings, paint)]);
         assert!(share < MOST, "{share}");
     }
+}
+
+/// A control with a hint, and a box over all of the window that the program shows after it.
+struct Hinted;
+
+impl App for Hinted {
+    type Id = u8;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        let mut page = Page::default();
+        page.add(0, Control::button("Settings", ()));
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let place = Rect::new(20.0, 20.0, 80.0, 50.0);
+        ui.place(&0, place);
+        let words = ui.words("Settings", WORDS);
+        let hint = Hint {
+            words,
+            ground: DARK,
+            pad: (4.0, 2.0),
+            gap: 4.0,
+        };
+        ui.hint(&0, place, hint);
+        ui.backend.fill(ui.window(), 0.0, HALF);
+    }
+}
+
+const WORDS: Style = Style {
+    size: 15.0,
+    line: 22.0,
+    color: Color::new(255, 255, 255),
+    family: Family::Generic(Generic::SansSerif),
+    weight: Weight::NORMAL,
+    italic: false,
+    underline: false,
+    strikethrough: false,
+};
+
+/// A program is shown its hints by the toolkit itself, with none of the contract's eyes on it, over all it paints.
+#[test]
+fn a_hint_shows_over_all_that_a_program_paints_with_nothing_said_at_the_end_of_its_frame() {
+    let mut window = open((200.0, 100.0), Hinted);
+    window.run_steps(2);
+    let is_shown = |window: &Window<Hinted>| {
+        let last = window.output().shapes.last();
+        last.is_some_and(
+            |it| matches!(&it.shape, Shape::Text(it) if it.galley.text() == "Settings"),
+        )
+    };
+    window.hover_at(egui::pos2(50.0, 35.0));
+    window.run_steps(2);
+    assert!(!is_shown(&window), "at once");
+    window.run_steps(60);
+    assert!(is_shown(&window));
 }
