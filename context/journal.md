@@ -15,7 +15,9 @@ a merge keeps both sides' lines (`.gitattributes`).
     words, as text.
   - The hint shows the host in ASCII and whole, and at most 200 letters. A test of it found that a hint with room neither
     below nor above its control started over the window's top, where the host is.
-  - Not mended: a tap, or a click within the hint's half second, follows a link before a person has seen where it leads.
+  - A link's hint shows at once, as a browser's status line does, and a button's after half a second still; none shows
+    while a person selects, where it would cover the text. Words that name the site with or without `www.` stay a link.
+  - Not mended: a tap follows a link before a person has seen where it leads, since touch has nothing that rests (M4).
 - **A session as the web client shows it** (m3-ask, the first of two rounds; [parity](parity.md) H1 to H4, part of H8).
   - A message of the conversation changes in one way, `Transcript::set`, whether a word comes, a turn is kept, a citation
     resolves or a call opens. The reader's place, the focus and what is open stay. A selection stays on the letters a

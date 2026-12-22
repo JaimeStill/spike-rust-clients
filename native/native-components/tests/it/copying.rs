@@ -140,6 +140,8 @@ fn drags<D: Driver<Window>>(size: (f32, f32), seed: u64, rounds: usize) {
                 }
             }
             let what = drag(&mut random, &mut reading, &mut arriving, size);
+            // Off any link, whose hint would cover what is read.
+            reading.point(Point::new(1.0, 1.0));
             let text = copied(&mut reading);
             let told = format!("round {round}: {what}");
             let (read, lit) = highlighted(&mut reading, size, &told);

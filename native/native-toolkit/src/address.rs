@@ -66,11 +66,17 @@ impl WebAddress {
         }
     }
 
+    /// Its host, without a leading `www.`.
+    fn site(&self) -> Option<&str> {
+        let host = self.0.host_str()?;
+        Some(host.strip_prefix("www.").unwrap_or(host))
+    }
+
     /// Whether a link's words can stand for this address: they name no address of another host's, nor one that can't
-    /// be read.
+    /// be read. A leading `www.` makes no other host, since a site is commonly reached with it and without.
     pub fn fits(&self, words: &str) -> bool {
         let mut named = words.split_whitespace().filter_map(named);
-        named.all(|it| it.is_some_and(|it| it.0.host() == self.0.host()))
+        named.all(|it| it.is_some_and(|it| it.site() == self.site()))
     }
 }
 

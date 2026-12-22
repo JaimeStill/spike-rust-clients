@@ -155,6 +155,8 @@ fn words_that_claim_another_address_are_told_from_the_others() {
         "See (http://evil.example).",
         "https://EVIL.example/a…",
         "www.",
+        "https://www.evil.example",
+        "www.evil.example/b",
     ] {
         assert!(page.fits(words), "{words:?}");
     }
@@ -167,7 +169,16 @@ fn words_that_claim_another_address_are_told_from_the_others() {
         "https://ba\u{200B}nk.example",
         "https://evil.example or https://bank.example",
         "at:https://bank.example",
+        "https://www.www.evil.example",
+        "https://www2.evil.example",
+        "https://wwwevil.example",
+        "https://m.evil.example",
+        "https://example",
     ] {
         assert!(!page.fits(words), "{words:?}");
     }
+    let page = WebAddress::read("https://www.evil.example/a").unwrap();
+    assert!(page.fits("https://evil.example"));
+    assert!(page.fits("https://www.evil.example"));
+    assert!(!page.fits("https://www.bank.example"));
 }

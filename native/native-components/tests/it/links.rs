@@ -12,6 +12,8 @@ on_each_backend!(
     a_link_that_can_t_be_followed_is_its_words_as_text,
     what_is_told_of_a_link_is_the_address_as_it_is_opened,
     a_long_host_is_told_whole_and_in_sight,
+    where_a_link_leads_shows_at_once_by_pointer_and_by_keyboard,
+    a_link_around_an_image_is_one_link_or_none_to_everyone,
 );
 
 /// An answer that holds a link with these words, in a window of this size.
@@ -67,6 +69,8 @@ fn a_link_that_can_t_be_followed_is_its_words_as_text<D: Driver<Window>>() {
         ("the page", "https://a.example/", true),
         ("the page", "/doc/1", true),
         ("https://a.example/b", "https://a.example/", true),
+        ("https://a.example", "https://www.a.example/", true),
+        ("https://www.a.example", "https://a.example/", true),
         ("the page", "https://[zz]/../../etc/passwd", false),
         ("the page", "file:///etc/passwd", false),
         ("the page", "javascript:alert(1)", false),
@@ -151,4 +155,76 @@ fn a_long_host_is_told_whole_and_in_sight<D: Driver<Window>>() {
     assert!(rect.height() > high / 2.0, "{rect:?} has room by the link");
     let window = Rect::new(0.0, 0.0, wide, high);
     assert_eq!(rect.cut(&window), rect, "it shows whole");
+}
+
+fn where_a_link_leads_shows_at_once_by_pointer_and_by_keyboard<D: Driver<Window>>() {
+    let page = "https://a.example/";
+    let is_shown = |reading: &D| texts(reading).iter().any(|it| it.text == page);
+    // The few frames in which a window takes in where the pointer or the focus is, far from half a second.
+    let shows = |reading: &mut D| {
+        (0..4).any(|_| {
+            reading.frame();
+            is_shown(reading)
+        })
+    };
+    let mut reading: D = answer((820.0, 500.0), "", "the page", page);
+    assert!(!is_shown(&reading));
+    let at = painted(&reading).find("the p|age");
+    reading.point(at);
+    assert!(shows(&mut reading), "by the pointer");
+    // One who selects across it reads what is beneath.
+    let from = painted(&reading).find("S|ee");
+    reading.point(from);
+    reading.button(from, false, true);
+    reading.frame();
+    reading.point(at);
+    assert!(!shows(&mut reading), "in a drag");
+    reading.button(at, false, false);
+    assert!(shows(&mut reading), "after it");
+    let mut reading: D = answer((820.0, 500.0), "", "the page", page);
+    reading.tab(false);
+    assert!(shows(&mut reading), "by the keyboard");
+    assert!(matches!(reading.app().focus(), Some(Id::Link(_))));
+}
+
+/// Drawn, given to the keyboard, told to a tool and shown its target, or none of them.
+fn a_link_around_an_image_is_one_link_or_none_to_everyone<D: Driver<Window>>() {
+    // Its words name the address in the text, in the image, or half in each.
+    let shapes = [
+        ("[ADDRESS ![red door](p.png) more](<TARGET>)", "red| door"),
+        ("[red ![ADDRESS](p.png) door](<TARGET>)", "r|ed"),
+        ("[![red ADDRESS door](p.png)](<TARGET>)", "r|ed"),
+        (
+            "[https://![a.example](p.png)/ red door](<TARGET>)",
+            "red| door",
+        ),
+        ("[red ![https://a](p.png).example/ door](<TARGET>)", "door|"),
+        ("- [red ![ADDRESS](p.png) door](<TARGET>)", "r|ed"),
+        ("# [red ![ADDRESS](p.png) door](<TARGET>)", "r|ed"),
+        ("| [red ![ADDRESS](p.png) door](<TARGET>) |\n|--|", "r|ed"),
+        ("[red\\\n![ADDRESS](p.png)\\\ndoor](<TARGET>)", "r|ed"),
+    ];
+    for (shape, letters) in shapes {
+        for (target, is_link) in [
+            ("https://a.example/", true),
+            ("https://evil.example/", false),
+        ] {
+            let text = shape.replace("ADDRESS", "https://a.example/");
+            let text = text.replace("TARGET", target);
+            let mut transcript = reading::transcript();
+            let message = transcript.add(Speaker::Answer);
+            transcript.push(message, &text);
+            let mut reading: D = open((820.0, 500.0), transcript);
+            frames(&mut reading, 3);
+            assert_eq!(told(&reading).len(), usize::from(is_link), "{text}: told");
+            assert_eq!(is_colored(&reading), is_link, "{text}: drawn");
+            let hint = hint(&mut reading, letters);
+            let hint = hint.map(|it| it.0);
+            assert_eq!(hint.as_deref(), is_link.then_some(target), "{text}: shown");
+            let at = painted(&reading).find(letters);
+            reading.click(at);
+            reading.frame();
+            assert_eq!(shown(&reading).opened.len(), usize::from(is_link), "{text}");
+        }
+    }
 }

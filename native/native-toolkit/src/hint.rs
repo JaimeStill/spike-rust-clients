@@ -9,7 +9,7 @@ use std::hash::Hash;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// How long the pointer or the keyboard rests on a control before its hint shows, in seconds: a browser's own
+/// How long the pointer or the keyboard rests on a control before a hint that waits shows, in seconds: a browser's own
 /// `interest-delay`.
 const DELAY: f64 = 0.5;
 
@@ -24,6 +24,9 @@ pub struct Hint {
     pub pad: (f32, f32),
     /// How far it stands from its control.
     pub gap: f32,
+    /// Whether it waits until a person has rested on its control for half a second, as a control's name does. What a
+    /// person has to see before they use the control doesn't wait, such as where a link leads.
+    pub waits: bool,
 }
 
 /// The control that a person rests on.
@@ -37,8 +40,8 @@ pub(crate) struct Rested<I> {
 }
 
 impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
-    /// Gives a control that stands here a hint. It shows over everything once the pointer, or else the keyboard, has
-    /// rested on the control for half a second. An accessibility tool isn't told: the control has its name.
+    /// Gives a control that stands here a hint. It shows over everything while the pointer, or else the keyboard, is on
+    /// the control: at once, or after half a second where it [waits](Hint::waits). An accessibility tool isn't told: the control has its name.
     pub fn hint(&mut self, id: &I, around: Rect, hint: Hint) {
         self.toolkit.hints.push((id.clone(), around, hint));
     }
@@ -61,7 +64,7 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
             frame,
         });
         let left = DELAY - (now - since);
-        if left > 0.0 {
+        if hint.waits && left > 0.0 {
             self.backend.wake_after(Duration::from_secs_f64(left));
             return;
         }

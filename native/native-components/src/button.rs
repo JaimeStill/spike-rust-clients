@@ -187,6 +187,7 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
             ground: theme.ink,
             pad: (theme.space.xs2, theme.space.xs3),
             gap: theme.space.xs3,
+            waits: true,
         };
         ui.hint(id, rect, hint);
     }

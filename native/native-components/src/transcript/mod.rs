@@ -612,6 +612,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             let rects = self.rects_of(view, held);
             if let (Held::Link(link), Some(around)) =
                 (held, rects.iter().copied().reduce(Rect::join))
+                && !is_dragging
                 && (ui.pointer_on(&id).is_some() || ui.is_marked(&id))
                 && let Some(lead) = lead(&link.words, &link.target)
             {
@@ -714,7 +715,8 @@ fn lay<'a>(
     }
 }
 
-/// Shows where a link leads while a person rests on it, as a browser's status line does before it is followed.
+/// Shows where a link leads as soon as a person is on it, as a browser's status line does, so that they have seen it
+/// before they follow it.
 fn tell_where<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
@@ -736,6 +738,7 @@ fn tell_where<I: Clone + PartialEq + Hash>(
         ground: theme.ink,
         pad: (theme.space.xs2, theme.space.xs3),
         gap: theme.space.xs3,
+        waits: false,
     };
     ui.hint(id, around, hint);
 }
