@@ -11,13 +11,20 @@ on:
 permissions:
   contents: read
 
+# bash with pipefail: a step whose first command fails fails, whatever follows it in the pipe.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  # A pull request's newer push replaces its run; each push to main is checked whole, to its end.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       run: ${{ steps.plan.outputs.android }}
     steps:
@@ -71,13 +78,16 @@ jobs:
           path: shots
           retention-days: 14
 
-  # The required check: it fails when any job above failed or was cancelled, and passes when they passed or had
-  # nothing to do.
+  # The required check: it fails when any job above failed or was cancelled, or the plan said neither yes nor no,
+  # and passes when they passed or had nothing to do.
   android:
     if: always()
     needs: [plan, apk, emulator]
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
-        run: jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"
+        run: |
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"
+          jq -e '.plan.outputs.run == "true" or .plan.outputs.run == "false"' <<<"$NEEDS"

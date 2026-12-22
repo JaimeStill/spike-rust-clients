@@ -26,8 +26,18 @@ sed 's/^/plan: /' "$plan" >&2
 for step in private scripts format; do
   "scripts/check/$step.sh"
 done
-timeout 900 flock "$lock" scripts/check/targets.sh
-timeout 600 flock "$lock" scripts/check/deps.sh
-timeout 1200 flock "$lock" scripts/check/layered.sh lint "$plan"
-timeout 600 flock "$lock" scripts/check/layered.sh docs "$plan"
-timeout 1800 flock "$lock" scripts/check/layered.sh test "$plan"
+# Runs "$@" under the build lock, within LIMIT seconds once the lock is held; the wait for it is bounded apart.
+locked() {
+  local limit=$1
+  shift
+  flock -w 3600 -E 75 "$lock" timeout "$limit" "$@" || {
+    local status=$?
+    [ "$status" -ne 75 ] || echo "fast: the build lock stayed held for an hour; $* didn't run" >&2
+    return "$status"
+  }
+}
+locked 900 scripts/check/targets.sh
+locked 600 scripts/check/deps.sh
+locked 1200 scripts/check/layered.sh lint "$plan"
+locked 600 scripts/check/layered.sh docs "$plan"
+locked 1800 scripts/check/layered.sh test "$plan"

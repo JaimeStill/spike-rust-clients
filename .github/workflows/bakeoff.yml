@@ -11,26 +11,34 @@ on:
 permissions:
   contents: read
 
+# bash with pipefail: a step whose first command fails fails, whatever follows it in the pipe.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: bakeoff-${{ github.ref }}
-  cancel-in-progress: true
+  # A pull request's newer push replaces its run; each push to main is checked whole, to its end.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   samples:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
-      names: ${{ steps.list.outputs.names }}
+      names: ${{ steps.plan.outputs.samples }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
       # The samples the pull request touches, or depend on what it touches; android.yml builds the Android one.
-      - id: list
-        run: scripts/check/plan.sh | sed -n 's/^samples=/names=/p' >>"$GITHUB_OUTPUT"
+      - id: plan
+        run: scripts/check/plan.sh >>"$GITHUB_OUTPUT"
 
   build:
     needs: samples
-    if: needs.samples.outputs.names != '' && needs.samples.outputs.names != '[]'
+    if: needs.samples.outputs.names != '[]'
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -58,13 +66,16 @@ jobs:
       - if: runner.os == 'Linux'
         run: cargo deny --locked --all-features check
 
-  # The required check: it fails when any job above failed or was cancelled, and passes when they passed or had
-  # nothing to do.
+  # The required check: it fails when any job above failed or was cancelled, or the plan's list isn't a list of
+  # names, and passes when they passed or had nothing to do.
   bakeoff:
     if: always()
     needs: [samples, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
-        run: jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"
+        run: |
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"
+          jq -e '.samples.outputs.names | fromjson | type == "array" and all(.[]; type == "string")' <<<"$NEEDS"

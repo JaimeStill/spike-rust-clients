@@ -29,14 +29,28 @@ mkdir -p "$state" "$top/.agent/tmp"
 exec 9>"$state/busy"
 flock -n 9 || { echo "mutants: another run is under way" >&2; exit 1; }
 
-git ls-files -z --cached --others --exclude-standard |
-  rsync -a --delete --from0 --files-from=- ./ "$state/work/"
+# The copy holds the work's files and nothing else: rsync's --files-from deletes nothing, so a file the work no
+# longer has is removed from the copy here.
+files="$state/files"
+git ls-files -z --cached --others --exclude-standard | while IFS= read -r -d '' path; do
+  if [ -e "$path" ] || [ -L "$path" ]; then printf '%s\0' "$path"; fi
+done | sort -z >"$files"
+mkdir -p "$state/work"
+rsync -a --from0 --files-from="$files" ./ "$state/work/"
+(cd "$state/work" && find . -type f -printf '%P\0' | sort -z | comm -z -23 - "$files" | xargs -0r rm -f --)
 
 export CARGO_TARGET_DIR="$state/t" TMPDIR="$top/.agent/tmp" NEXTEST_NO_TESTS=pass
 summary="$state/summary.txt"
 : >"$summary"
+# The worst of the workspaces' outcomes, from best to worst: 0, 2 missed, 3 timed out, 4 the tests fail, 1 failed.
 worst=0
+worse() {
+  local rank=" 0 2 3 4 1 "
+  local now=${rank%% "$worst" *} new=${rank%% "$1" *}
+  [ "${#new}" -le "${#now}" ] || worst=$1
+}
 deadline=$((SECONDS + limit))
+exec 8>"$lock"
 for workspace in native mikoshi; do
   diff="$state/$workspace.diff"
   # cargo-mutants reads the a/ and b/ prefixes alone, whatever diff.mnemonicPrefix says.
@@ -47,20 +61,30 @@ for workspace in native mikoshi; do
   left=$((deadline - SECONDS))
   if [ "$left" -le 0 ]; then
     echo "mutants: the time ran out before $workspace" >>"$summary"
-    worst=1
+    worse 1
     continue
   fi
   echo "== $workspace: mutants of the lines in $diff, for up to ${left}s" >&2
   status=0
-  timeout "$left" flock "$lock" cargo mutants -d "$state/work/$workspace" --in-diff "$diff" --in-place \
+  # The wait for the build lock is bounded apart, and doesn't count against the run's time.
+  waited=$SECONDS
+  if ! flock -w 3600 8; then
+    echo "mutants: the build lock stayed held for an hour before $workspace" >>"$summary"
+    worse 1
+    continue
+  fi
+  deadline=$((deadline + SECONDS - waited))
+  left=$((deadline - SECONDS))
+  timeout "$left" cargo mutants -d "$state/work/$workspace" --in-diff "$diff" --in-place \
     --test-workspace true --test-tool nextest --timeout 300 --no-shuffle -o "$out" || status=$?
+  flock -u 8
   results="$out/mutants.out"
   if [ ! -f "$results/caught.txt" ] && [ "$status" -eq 0 ]; then
     echo "$workspace: no mutant in the changed lines" >>"$summary"
     continue
   elif [ ! -f "$results/caught.txt" ]; then
     echo "mutants: $workspace ended without results, exit $status" >>"$summary"
-    worst=1
+    worse 1
     continue
   fi
   {
@@ -71,7 +95,7 @@ for workspace in native mikoshi; do
     sed 's/^/  MISSED /' "$results/missed.txt"
     sed 's/^/  TIMEOUT /' "$results/timeout.txt"
   } >>"$summary"
-  case "$status" in 0 | 2 | 3 | 4) [ "$status" -le "$worst" ] || worst=$status ;; *) worst=1 ;; esac
+  case "$status" in 0 | 2 | 3 | 4) worse "$status" ;; *) worse 1 ;; esac
 done
 [ -s "$summary" ] || echo "mutants: no crate's lines changed against $base" >"$summary"
 cat "$summary"
