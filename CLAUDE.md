@@ -78,6 +78,9 @@ or could change what is done next.
   the required checks pass and the review and acceptance test accept.
 - **Carried items are GitHub issues,** one each, labelled with the slice that will mend it and closed by its pull
   request; the records link them and don't restate them.
+- **Validate only what a change touches** (Jaime, 2026-12-21): tests, checks and scripts are small modules, each run
+  when its own inputs change, so a layer is validated by what that layer needs and no more; the time each step costs is
+  measured and kept in view, since small overheads add up.
 - **Two slices at once** when they touch different crates, each in its own worktree; builds still queue on the lock.
 
 **Improve this as the work goes on** (Jaime, 2026-12-20). The lead is to its agents what Jaime is to the lead: it gives
