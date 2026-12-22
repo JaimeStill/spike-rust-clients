@@ -8,6 +8,7 @@ use mikoshi_state::request::{Answer, Request};
 use mikoshi_state::settings;
 use mikoshi_state::state::{Event, Start, State};
 use native_catalog::Themes;
+use native_components::tokens::Scheme;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Watched};
 
@@ -89,6 +90,17 @@ pub fn opening(
     width: f32,
     themes: Themes,
 ) -> Window<Screen<Bare>> {
+    opening_in(start, answer, width, themes, Scheme::Light)
+}
+
+/// The same, where the system prefers this scheme.
+pub fn opening_in(
+    start: Start,
+    answer: fn(&Request) -> Option<Answer>,
+    width: f32,
+    themes: Themes,
+    scheme: Scheme,
+) -> Window<Screen<Bare>> {
     let feed = Bare {
         state: State::new(start),
         answer,
@@ -96,7 +108,7 @@ pub fn opening(
     };
     let mut window = Window::open(
         (width, 720.0),
-        Watched::new(Screen::new(feed, themes, false)),
+        Watched::new(Screen::new(feed, themes, scheme)),
     );
     window.frame();
     window

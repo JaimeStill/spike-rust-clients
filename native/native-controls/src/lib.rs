@@ -108,6 +108,17 @@ pub struct Place<C> {
     pub hears_shortcuts: bool,
 }
 
+/// What a key of a choice's own means.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OwnKey<C> {
+    /// It sends this.
+    Sends(C),
+    /// It stands for this key, and means whatever that does here, as a letter that a person chose to steer by does.
+    /// It goes one hop: it means nothing where this key stands for another in turn, so that no two keys can stand for
+    /// each other without end.
+    Is(Key),
+}
+
 /// What a control is to a person, and the command each way of using it sends.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind<C> {
@@ -147,7 +158,7 @@ pub enum Kind<C> {
         options: Vec<(String, C)>,
         /// Keys of this one's own, asked before the arrows, such as the Up and Down that go from one row of settings
         /// to the next. Held down, they go on. Most have none.
-        keys: Vec<(Key, C)>,
+        keys: Vec<(Key, OwnKey<C>)>,
     },
     /// One row of a tree or list that has one place in the Tab order.
     Row {
@@ -207,7 +218,13 @@ impl<C> Kind<C> {
                 keys,
             } => Kind::Choice {
                 chosen,
-                keys: keyed(keys),
+                keys: keys
+                    .into_iter()
+                    .map(|(key, own)| match own {
+                        OwnKey::Sends(command) => (key, OwnKey::Sends(change(command))),
+                        OwnKey::Is(other) => (key, OwnKey::Is(other)),
+                    })
+                    .collect(),
                 options: options
                     .into_iter()
                     .map(|(name, command)| (name, change(command)))
@@ -233,8 +250,16 @@ impl<C> Kind<C> {
                 options,
                 keys,
             } => {
-                if let Some(own) = keyed(keys, key) {
-                    return Some(own);
+                let own = |key| keys.iter().find(|(known, _)| *known == key);
+                let key = match own(key) {
+                    Some((_, OwnKey::Is(other))) => *other,
+                    _ => key,
+                };
+                match own(key) {
+                    Some((_, OwnKey::Sends(command))) => return Some(command),
+                    // It stands for another, and was reached by one that stands for it, or for itself.
+                    Some((_, OwnKey::Is(_))) => return None,
+                    None => {}
                 }
                 // As a radio group does (WAI-ARIA APG): past the last comes the first, and before the first the last.
                 let count = options.len();

@@ -145,17 +145,14 @@ impl Shutdown for CatalogWatcher {
 /// Follows whether the system prefers light or dark, and tells the window each time it changes, the first time as it
 /// is.
 pub struct SchemeWatcher {
-    /// What stands in for the system's, which is then not asked, as for a capture.
-    stand_in: Option<Scheme>,
     orders: Orders,
     following: Option<Following>,
 }
 
 impl SchemeWatcher {
-    /// One that sends to `orders` what the system prefers, or `stand_in` once in its place.
-    pub fn new(stand_in: Option<Scheme>, orders: Orders) -> Self {
+    /// One that sends to `orders` what the system prefers.
+    pub fn new(orders: Orders) -> Self {
         Self {
-            stand_in,
             orders,
             following: None,
         }
@@ -166,13 +163,8 @@ impl Start for SchemeWatcher {
     /// It never waits for the desktop: the window opens light where that hasn't answered by then.
     fn start(&mut self) -> Result<(), Failure> {
         let orders = self.orders.clone();
-        match self.stand_in {
-            Some(scheme) => _ = orders.send(Order::Prefer(scheme)),
-            None => {
-                let tell = move |scheme| orders.send(Order::Prefer(scheme));
-                self.following = Some(follow_scheme(tell));
-            }
-        }
+        let tell = move |scheme| orders.send(Order::Prefer(scheme));
+        self.following = Some(follow_scheme(tell));
         Ok(())
     }
 }

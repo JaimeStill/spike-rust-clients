@@ -3,9 +3,10 @@
 use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
 use crate::{
     App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Laid, Page, Paint, Path,
-    Point, Rect, Shape, Style, Ui, Weight,
+    Point, Rect, Segment, Shape, Stroke, Style, Ui, Weight,
 };
 use native_controls::{Key, Kind, Modifiers};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -111,7 +112,9 @@ pub fn keep_backend<D: Driver<Form>>() {
     keys_work_in_a_field::<D>();
     a_field_that_opens_anew_starts_at_its_end::<D>();
     a_field_shows_its_text::<D>();
+    a_field_s_lines_break_between_words::<D>();
     what_is_asked_for_comes_out::<D>();
+    lines_break_between_words::<D>();
     styles_come_out::<D>();
     paths_come_out::<D>();
 }
@@ -348,6 +351,50 @@ fn a_field_shows_its_text<D: Driver<Form>>() {
     );
 }
 
+/// A field of several lines breaks them as any text's: none starts with the spaces between two words, whatever
+/// letters are in it, and the caret stays in the field after spaces that have no room.
+fn a_field_s_lines_break_between_words<D: Driver<Form>>() {
+    // Moved on by a little each time, so that each letter and each space comes to a line's end.
+    let mut last = None;
+    for more in 0..14 {
+        let mut window = form::<D>(None);
+        let words = "mmmmm  \u{1F600}  mmmmm  mmmmm  mmmmm  mmmmm  mmmmm  mmmmm  mmmmm";
+        window.text(&format!("{}{words}", "i".repeat(more)));
+        settle(&mut window);
+        let mut lines: BTreeMap<i32, f32> = BTreeMap::new();
+        for out in window.screen() {
+            if let Ink::Letters(some) = &out.what
+                && out.clip.cut(&FIELD) == out.clip
+            {
+                let seen = some.all.iter().filter(|(letter, _)| *letter != Some(' '));
+                for (_, at) in seen {
+                    let left = lines.entry(at.y as i32).or_insert(at.x);
+                    *left = left.min(at.x);
+                }
+            }
+        }
+        let lefts: Vec<f32> = lines.into_values().collect();
+        let are_same = lefts.iter().all(|it| (it - lefts[0]).abs() < 2.0);
+        assert!(
+            lefts.len() > 1 && are_same,
+            "text: a field's lines start at {lefts:?}"
+        );
+        last = Some(window);
+    }
+    let Some(mut window) = last else {
+        return;
+    };
+    window.text(&" ".repeat(90));
+    settle(&mut window);
+    let screen = window.screen();
+    let mut fills = screen.iter().filter_map(|out| match out.what {
+        Ink::Fill(rect, color) if color == INK.color && rect.width() < 4.0 => Some(rect),
+        _ => None,
+    });
+    let has_caret = fills.any(|it| FIELD.contains(it.center()));
+    assert!(has_caret, "screen: the caret left the field after spaces");
+}
+
 /// The clipboard, the next frame, the pointer's shape, and the window's end are asked of the system.
 fn what_is_asked_for_comes_out<D: Driver<Form>>() {
     let said = |say: fn(&mut dyn Backend)| {
@@ -388,6 +435,154 @@ fn what_is_asked_for_comes_out<D: Driver<Form>>() {
         said(|backend| backend.close()).is_closed(),
         "close: it goes on"
     );
+}
+
+/// Texts in the parts that no line breaks within (UAX #14), each with the spaces after it.
+const PARTS: [&[&str]; 10] = [
+    &[
+        "Text ",
+        "size ",
+        "of ",
+        "the ",
+        "keyboard ",
+        "shortcuts, ",
+        "one ",
+        "by ",
+        "one",
+    ],
+    &[
+        "Text ",
+        "size ",
+        "\u{1F600} ",
+        "of ",
+        "the ",
+        "keyboard ",
+        "shortcuts",
+    ],
+    &[
+        "Text ",
+        "size.  ",
+        "Of ",
+        "the ",
+        "keyboard  ",
+        "shortcuts,   ",
+        "one  ",
+        "by  ",
+        "one",
+    ],
+    &[
+        "Text ",
+        "10\u{a0}px ",
+        "wide ",
+        "or ",
+        "20\u{a0}px ",
+        "wide",
+    ],
+    &[
+        "A ", "well-", "known ", "and ", "up-", "to-", "date ", "list",
+    ],
+    &["Name\t", "size\t", "kind\t", "of\t", "it"],
+    &[
+        "\u{65e5}",
+        "\u{672c}",
+        "\u{8a9e}",
+        "\u{306e}",
+        "\u{6587}",
+        "\u{7ae0}\u{3002}",
+        "\u{77ed}",
+        "\u{3044}\u{3002}",
+    ],
+    &[
+        "See ",
+        "\u{6771}",
+        "\u{4eac} ",
+        "and ",
+        "\u{d55c}",
+        "\u{ad6d} ",
+        "\u{1F600} ",
+        "on ",
+        "it",
+    ],
+    &[
+        "A ",
+        "Donaudampfschifffahrtsgesellschaft ",
+        "is ",
+        "in ",
+        "it",
+    ],
+    &["Text ", "size  \n", "of ", "the  \n", "\n", "keyboard"],
+];
+
+/// A line breaks where the next part has no room, as CSS breaks it: the spaces between them hang, whether they have
+/// room or not. A part breaks only where it alone is wider than its line, between any two letters.
+fn lines_break_between_words<D: Driver<Form>>() {
+    let mut window = form::<D>(None);
+    window.app_mut().app.say = Some(|backend| {
+        let seen = |text: &str| text.trim_end_matches([' ', '\t', '\n']).to_owned();
+        for parts in PARTS {
+            let text = parts.concat();
+            let mut wide = |text: &str| backend.lay(Job::new(seen(text), INK)).width;
+            // Where each part starts, and the text's end.
+            let mut starts = vec![0];
+            for part in parts {
+                starts.push(starts[starts.len() - 1] + part.len());
+            }
+            // As wide as each part, and as each run of parts from the first: where the spaces have no room.
+            let runs = starts.iter().skip(1).map(|it| &text[..*it]);
+            let runs = runs.filter(|it| !it.trim_end().contains('\n'));
+            let widths = parts.iter().copied().chain(runs).map(&mut wide);
+            let widths: Vec<f32> = widths.map(|it| it.ceil() + 1.0).collect();
+            for width in widths.into_iter().filter(|it| *it > 10.0) {
+                let mut job = Job::new(text.as_str(), INK);
+                job.width = width;
+                let laid = backend.lay(job);
+                let lines = laid.lines();
+                let told = |at: usize| format!("text: {text:?} is broken at {at} in {width}");
+                let mut from = 0;
+                for (index, line) in lines.iter().enumerate() {
+                    let (first, last) = (line.stops[0].0, line.stops[line.stops.len() - 1].0);
+                    assert_eq!(
+                        first, from,
+                        "text: a line of {text:?} starts elsewhere in {width}"
+                    );
+                    from = last + usize::from(line.hard);
+                    // What hangs keeps its width, so that a selection that ends before it isn't one that ends after it.
+                    let is_apart = |pair: &[(usize, f32)]| pair[1].1 > pair[0].1;
+                    let is_apart = line.stops.windows(2).all(is_apart);
+                    assert!(is_apart, "{}, with a letter of no width", told(from));
+                    let mut wide = |text: &str| backend.lay(Job::new(seen(text), INK)).width;
+                    let own = &text[first..last];
+                    let is_one = own.chars().count() == 1;
+                    assert!(
+                        is_one || wide(own) <= width + 1.0,
+                        "{}, too late",
+                        told(from)
+                    );
+                    if index + 1 == lines.len() {
+                        assert_eq!(from, text.len(), "text: the end of {text:?} is lost");
+                    } else if line.hard {
+                        assert_eq!(&text[last..from], "\n");
+                    } else {
+                        let next = starts.partition_point(|it| *it <= from);
+                        let part = &text[starts[next - 1]..starts[next]];
+                        let is_between = starts[next - 1] == from;
+                        assert!(
+                            is_between || wide(part) > width - 1.0,
+                            "{}, in {part:?}",
+                            told(from)
+                        );
+                        let more = &text[first..starts[next]];
+                        assert!(
+                            !is_between || wide(more) > width - 1.0,
+                            "{}, too early",
+                            told(from)
+                        );
+                    }
+                }
+            }
+        }
+    });
+    window.frame();
 }
 
 /// Letters come out as large, heavy, and slanted as they were asked for, where the backend says they are, also
@@ -496,8 +691,8 @@ fn circle(middle: Point, radius: f32) -> Path {
 }
 
 /// A path is filled by the rule it names, its curves followed, and stroked along its outline, inside the clip: what
-/// comes out covers every place the rule says is inside and none it says is outside, away from the edges, which a
-/// backend smooths.
+/// comes out covers each pixel by as much as the path does. A line is as wide as it says and goes back to its start
+/// only where the outline is closed, a hole is as large, and an edge between two pixels shows as half of one.
 fn paths_come_out<D: Driver<Form>>() {
     let mut window = form::<D>(None);
     window.app_mut().app.say = Some(|backend| {
@@ -519,6 +714,51 @@ fn paths_come_out<D: Driver<Form>>() {
             .line_to(Point::new(360.0, 190.0))
             .close();
         backend.path(&triangle, Paint::stroke(3.0, INK.color));
+        // An icon's size: a ring with a line's width between its edges, and a box between pixels.
+        let ring = circle(Point::new(120.5, 290.0), 7.5);
+        let ring = circle(Point::new(120.5, 290.0), 6.0)
+            .segments()
+            .iter()
+            .fold(ring, |ring, segment| match *segment {
+                Segment::Move(at) => ring.move_to(at),
+                Segment::Line(at) => ring.line_to(at),
+                Segment::Cubic(one, two, to) => ring.cubic_to(one, two, to),
+                Segment::Close => ring.close(),
+            });
+        backend.path(&ring, Paint::fill(red, FillRule::EvenOdd));
+        let p = Point::new;
+        let between = Path::new()
+            .move_to(p(140.5, 280.5))
+            .line_to(p(150.5, 280.5))
+            .line_to(p(150.5, 290.5))
+            .line_to(p(140.5, 290.5))
+            .close();
+        backend.path(&between, Paint::fill(blue, FillRule::NonZero));
+        // Open: a chevron, a line of two places, level and so without a height, and a fill, which closes it.
+        let chevron = Path::new()
+            .move_to(p(170.0, 280.0))
+            .line_to(p(180.0, 292.0))
+            .line_to(p(190.0, 280.0));
+        backend.path(&chevron, Paint::stroke(3.0, INK.color));
+        let level = Path::new()
+            .move_to(p(200.0, 285.0))
+            .line_to(p(225.0, 285.0));
+        backend.path(&level, Paint::stroke(2.0, INK.color));
+        backend.path(
+            &chevron.placed(1.0, p(65.0, 0.0)),
+            Paint::fill(green, FillRule::NonZero),
+        );
+        // Closed, its line goes on from where it started. The line lies over the fill, and both let through what is
+        // behind.
+        let closed = chevron.placed(1.0, p(100.0, 0.0)).close();
+        let both = Paint {
+            stroke: Some(Stroke {
+                width: 4.0,
+                color: Color::rgba(20, 40, 170, 120),
+            }),
+            ..Paint::fill(Color::rgba(170, 20, 20, 120), FillRule::NonZero)
+        };
+        backend.path(&closed.line_to(p(262.0, 292.0)), both);
         // Half of a filled circle is clipped away.
         backend.clip(Rect::new(0.0, 0.0, 400.0, 270.0));
         backend.path(

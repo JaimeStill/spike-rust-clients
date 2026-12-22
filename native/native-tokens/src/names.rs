@@ -6,10 +6,12 @@
 
 use std::fmt;
 
-/// Light or dark: each palette states both.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Light or dark: each palette states both. It is light until the system says otherwise, as in a browser, which takes no
+/// preference as light.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Scheme {
     /// Dark text on light surfaces; searches move colors darker.
+    #[default]
     Light,
     /// Light text on dark surfaces; searches move colors lighter.
     Dark,

@@ -16,7 +16,7 @@
 //! | `disk` | reads `client` and `instance` | opening the folders for the client's service | |
 //! | `state` | reads `disk`, `runtime` | opening the state's app on them | writing the person's last choices |
 //! | `catalog` | `instance` | watching the sets' folders (a Reactor) | stopping |
-//! | `scheme` | `instance` | following the scheme the system prefers (a Reactor) | stopping |
+//! | `scheme` | `instance` | following the scheme the system prefers (a Reactor), where nothing stands in for it | stopping |
 //!
 //! The window is the edge, called `window`, run once all have started: it reads the state's app and the themes, and gives the app
 //! back when it closes, so that `state` shuts down first and writes what the person chose. Where the app needs the
@@ -219,15 +219,17 @@ pub fn run(entry: Entry) -> Outcome {
     add("state", &[], Part::both(keeper));
     let watcher = CatalogWatcher::new(watched, WATCHING, to.clone());
     add("catalog", &["instance"], Part::both(watcher));
-    let watcher = SchemeWatcher::new(entry.scheme, to);
-    add("scheme", &["instance"], Part::both(watcher));
+    if entry.scheme.is_none() {
+        add("scheme", &["instance"], Part::both(SchemeWatcher::new(to)));
+    }
+    let scheme = entry.scheme.unwrap_or_default();
     let (lent, sets) = (state.for_("window"), themes.for_("window"));
     let front = Front {
         waker,
         is_open,
         stop: entry.stop.clone(),
     };
-    let window = || open(&lent, &state, &sets, &entry.fonts, &front, inbox);
+    let window = || open(&lent, &state, (&sets, scheme), &entry.fonts, &front, inbox);
     match lifecycle.run("window", window) {
         Ended::Ran(Ok(()), failures) if failures.is_empty() => Outcome::Closed,
         Ended::Ran(Ok(()), failures) => Outcome::Failed(said(&failures)),
@@ -409,12 +411,13 @@ impl Shutdown for Keeper {
     }
 }
 
-/// The edge: opens the window on the state's app and the themes. The window's [`Shell`] gives the app back when
+/// The edge: opens the window on the state's app and the themes, in the scheme the system is taken to prefer until it
+/// says. The window's [`Shell`] gives the app back when
 /// it is dropped, however the window ends.
 fn open(
     lent: &Need<App>,
     state: &Late<App>,
-    themes: &Need<Themes>,
+    (themes, scheme): (&Need<Themes>, Scheme),
     fonts: &[PathBuf],
     front: &Front,
     inbox: Inbox,
@@ -439,7 +442,7 @@ fn open(
         _ = kept.set(waker.clone());
         stop.opened(waker);
         is_open.store(true, Ordering::Release);
-        Shell::new(Screen::new(app, themes, false), inbox, home)
+        Shell::new(Screen::new(app, themes, scheme), inbox, home)
     });
     front.is_open.store(false, Ordering::Release);
     drop(shell.map_err(|it| it.to_string())?);

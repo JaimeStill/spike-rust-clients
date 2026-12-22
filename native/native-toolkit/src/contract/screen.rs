@@ -1,8 +1,9 @@
 //! What came out on the screen, against what was asked for.
 
-use super::{Mark, Painted, Seen, Watched};
+use super::cover::{self, STRAY};
+use super::{Mark, Painted, Seen, Watched, behind, contrast, over};
 use crate::toolkit::Part;
-use crate::{App, Color, Family, Generic, Paint, Path, Point, Rect, Style};
+use crate::{App, Color, Family, Generic, Path, Point, Rect, Style};
 use native_controls::Kind;
 use std::collections::HashMap;
 use std::fmt::Debug;
@@ -29,24 +30,12 @@ pub enum Ink {
     Path(Area),
 }
 
-/// What a path covers, as whatever draws it is told: triangles in one color.
+/// What a path covers, as whatever draws it is told: triangles, each in the path's color, let through by how much of
+/// its pixels the path covers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Area {
-    /// The triangles.
-    pub triangles: Vec<[Point; 3]>,
-    /// Their color.
-    pub color: Color,
-}
-
-impl Area {
-    /// Whether a place is inside one of its triangles.
-    pub fn covers(&self, at: Point) -> bool {
-        let side = |a: Point, b: Point| (b.x - a.x) * (at.y - a.y) - (b.y - a.y) * (at.x - a.x);
-        self.triangles.iter().any(|&[a, b, c]| {
-            let sides = [side(a, b), side(b, c), side(c, a)];
-            sides.iter().all(|it| *it >= 0.0) || sides.iter().all(|it| *it <= 0.0)
-        })
-    }
+    /// The triangles. Where two in one color lie over each other, they cover once.
+    pub triangles: Vec<([Point; 3], Color)>,
 }
 
 /// Letters that look alike.
@@ -71,11 +60,18 @@ pub struct Letters {
 const NEAR: f32 = 0.6;
 
 /// Finds each mark on the screen, in order, and returns which of what came out it is. What came out besides is let
-/// be: a field is the backend's own, and so is the line under a text.
-pub fn placed(marks: &[Mark], screen: &[Out]) -> Result<Vec<usize>, String> {
+/// be, but for a path: a field is the backend's own, and so is the line under a text. Of a path that has a fill and a
+/// line, it's the last that is returned.
+pub fn placed(marks: &[Mark], screen: &[Out], window: &Rect) -> Result<Vec<usize>, String> {
     let mut next = 0;
     let mut places = Vec::with_capacity(marks.len());
     for mark in marks {
+        if let Mark::Path(path, paint, clip) = mark {
+            let parts = (path, cover::parts(paint));
+            next = path_from(next, parts, clip, (screen, window))?;
+            places.push(next.saturating_sub(1));
+            continue;
+        }
         let mut left = match mark {
             Mark::Text(text) => wanted(text),
             _ => Vec::new(),
@@ -84,7 +80,7 @@ pub fn placed(marks: &[Mark], screen: &[Out]) -> Result<Vec<usize>, String> {
             Mark::Fill(rect, _) => is_there(rect),
             Mark::Edge(rect, _, _, clip) => is_there(&rect.cut(clip)),
             Mark::Text(_) => !left.is_empty(),
-            Mark::Path(path, _, clip) => path.bounds().is_some_and(|it| is_there(&it.cut(clip))),
+            Mark::Path(..) => false,
         };
         if !is_seen {
             places.push(next);
@@ -108,10 +104,7 @@ pub fn placed(marks: &[Mark], screen: &[Out]) -> Result<Vec<usize>, String> {
                 }
                 left.is_empty()
             }
-            Mark::Path(path, paint, clip) => {
-                matches!(&out.what, Ink::Path(area)
-                    if is_same(&out.clip, clip) && is_painted(area, path, paint, clip))
-            }
+            Mark::Path(..) => false,
         });
         let Some(found) = found else {
             return Err(match (mark, left.first()) {
@@ -122,16 +115,15 @@ pub fn placed(marks: &[Mark], screen: &[Out]) -> Result<Vec<usize>, String> {
                     letter.letter
                 ),
                 (Mark::Fill(rect, color), _) => format!("{color:?} at {rect:?} didn't come out"),
-                (Mark::Path(path, paint, _), _) => {
-                    format!("{paint:?} of a path in {:?} didn't come out", path.bounds())
-                }
                 _ => "an edge didn't come out".to_owned(),
             });
         };
+        no_stray(&screen[next..next + found], window)?;
         next += found;
         places.push(next);
         next += 1;
     }
+    no_stray(&screen[next..], window)?;
     Ok(places)
 }
 
@@ -219,80 +211,43 @@ fn wanted(text: &Painted) -> Vec<Wanted> {
     all
 }
 
-/// How far from an outline a place has to be for a fill to say surely whether it is in or out: a backend smooths
-/// an edge over a pixel.
-const EDGE: f32 = 0.75;
-
-/// Whether an area is the first part of how a path is painted: its fill where it has one, covering every place the
-/// rule says is inside and none it says is outside, away from the edges; else its stroke, covering the outline. Only
-/// what the clip shows is asked about.
-pub fn is_painted(area: &Area, path: &Path, paint: &Paint, clip: &Rect) -> bool {
-    let outlines = path.outlines(0.05);
-    let edges = || {
-        let each = outlines
-            .iter()
-            .map(|it| it.iter().zip(it.iter().cycle().skip(1)));
-        each.flatten()
-    };
-    if let Some(color) = paint.fill {
-        let Some(bounds) = path.bounds() else {
-            return false;
+/// Finds each part of a painted path on the screen from a place on, in turn and with no other path before it, and
+/// returns the place after the last.
+fn path_from(
+    next: usize,
+    (path, parts): (&Path, impl Iterator<Item = cover::Part>),
+    clip: &Rect,
+    (screen, window): (&[Out], &Rect),
+) -> Result<usize, String> {
+    let shown = clip.cut(window);
+    let mut next = next;
+    for part in parts {
+        let found = screen[next..].iter().position(|out| {
+            matches!(&out.what, Ink::Path(area)
+                if is_same(&out.clip, clip) && part.is_painted(area, path, &shown))
+        });
+        let Some(found) = found else {
+            if part.shows(path, &shown) <= STRAY {
+                continue;
+            }
+            let (color, place) = (part.color, path.bounds());
+            return Err(format!("{color:?} of a path in {place:?} didn't come out"));
         };
-        let far =
-            |at: Point| clip.contains(at) && edges().all(|(a, b)| distance(at, *a, *b) > EDGE);
-        let steps = 12;
-        let at = |i: usize, j: usize| {
-            let (x, y) = (i as f32 / steps as f32, j as f32 / steps as f32);
-            let across = bounds.left + (bounds.right - bounds.left) * x;
-            Point::new(across, bounds.top + (bounds.bottom - bounds.top) * y)
-        };
-        let grid = (0..=steps).flat_map(|i| (0..=steps).map(move |j| (i, j)));
-        let mut places = grid.map(|(i, j)| at(i, j)).filter(|it| far(*it));
-        return is_like(area.color, color)
-            && places.all(|it| area.covers(it) == path.covers(it, paint.rule));
+        no_stray(&screen[next..next + found], window)?;
+        next += found + 1;
     }
-    let Some(stroke) = paint.stroke else {
-        return false;
-    };
-    // Across the middle of each edge: covered within half the width, and not beyond it, where no other edge is near.
-    let half = stroke.width / 2.0;
-    let is_seen = |at: Point| clip.contains(at);
-    let is_alone = |at: Point| edges().all(|(a, b)| distance(at, *a, *b) > half + 1.0);
-    let across = edges().filter_map(|(a, b)| {
-        let (dx, dy) = (b.x - a.x, b.y - a.y);
-        let long = (dx * dx + dy * dy).sqrt();
-        (long > 0.0).then(|| {
-            let middle = Point::new(f32::midpoint(a.x, b.x), f32::midpoint(a.y, b.y));
-            let off = |by: f32| Point::new(middle.x - dy / long * by, middle.y + dx / long * by);
-            let inside = (half - EDGE).max(0.0);
-            let outside = half + 2.0 * EDGE;
-            (
-                [middle, off(inside), off(-inside)],
-                [off(outside), off(-outside)],
-            )
-        })
-    });
-    let mut across = across.collect::<Vec<_>>().into_iter();
-    is_like(area.color, stroke.color)
-        && across.all(|(within, beyond)| {
-            within.iter().all(|it| !is_seen(*it) || area.covers(*it))
-                && beyond
-                    .iter()
-                    .all(|it| !is_seen(*it) || !is_alone(*it) || !area.covers(*it))
-        })
+    Ok(next)
 }
 
-/// How far a place is from a line between two others.
-fn distance(at: Point, a: Point, b: Point) -> f32 {
-    let (dx, dy) = (b.x - a.x, b.y - a.y);
-    let long = dx * dx + dy * dy;
-    let t = if long > 0.0 {
-        (((at.x - a.x) * dx + (at.y - a.y) * dy) / long).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let (x, y) = (a.x + t * dx - at.x, a.y + t * dy - at.y);
-    (x * x + y * y).sqrt()
+/// Refuses a path among what came out unasked.
+fn no_stray(besides: &[Out], window: &Rect) -> Result<(), String> {
+    let stray = besides.iter().find_map(|out| match &out.what {
+        Ink::Path(area) if cover::stray(area, &out.clip.cut(window)) > STRAY => cover::around(area),
+        _ => None,
+    });
+    stray.map_or(Ok(()), |place| {
+        Err(format!("a path came out unasked at {place:?}"))
+    })
 }
 
 /// Whether a face's family is one a style asks for: one its stack names, or any where the stack ends in a generic,
@@ -370,19 +325,42 @@ fn is_like(one: Color, other: Color) -> bool {
     both.all(|(one, other)| one.abs_diff(other) <= 2)
 }
 
+/// The least contrast of a glyph that names a button with what is behind it (WCAG 1.4.11).
+const GLYPH: f32 = 3.0;
 /// How far a text may reach out of the place of what it names.
 const SLACK: f32 = 2.0;
 
+/// What is painted at a place in a control's own way: a glyph that lies in its place, as whether a person sees it. It
+/// is cut off by nothing but what cuts off the control, and has the least contrast of a glyph (WCAG 1.4.11) with what
+/// was painted there before it. One of which nothing shows, as in a list scrolled part out of view, is `None`.
+fn glyph(marks: &[Mark], (index, mark): (usize, &Mark), rect: &Rect, shown: &Rect) -> Option<bool> {
+    let Mark::Path(path, paint, clip) = mark else {
+        return None;
+    };
+    let whole = path.bounds().filter(|own| is_in(own, rect))?;
+    let own = whole.cut(shown);
+    if !is_there(&own) {
+        return None;
+    }
+    let ink = paint.fill.or(paint.stroke.map(|it| it.color));
+    let ground = behind(&marks[..index], own.center());
+    let is_told = ink
+        .zip(ground)
+        .is_some_and(|(ink, ground)| contrast(over(ink, ground), ground) >= GLYPH);
+    Some(is_told && is_same(&own.cut(clip), &own))
+}
+
+fn is_in(inner: &Rect, outer: &Rect) -> bool {
+    inner.left >= outer.left - SLACK
+        && inner.top >= outer.top - SLACK
+        && inner.right <= outer.right + SLACK
+        && inner.bottom <= outer.bottom + SLACK
+}
+
 /// A control that a person uses somewhere else than where they see it. Its name, or what of it is painted, has to
-/// lie in its place, and a field has its edge there.
+/// lie in its place, and a field has its edge there. A glyph of a button is seen, whatever words stand beside it.
 pub(super) fn apart<A: App<Id: Debug>>(app: &Watched<A>) -> Option<String> {
     let page = app.page();
-    let is_in = |inner: &Rect, outer: &Rect| {
-        inner.left >= outer.left - SLACK
-            && inner.top >= outer.top - SLACK
-            && inner.right <= outer.right + SLACK
-            && inner.bottom <= outer.bottom + SLACK
-    };
     let is_away = |it: &&Seen<A::Id>| {
         let Some(control) = page.find(&it.id) else {
             return false;
@@ -402,20 +380,28 @@ pub(super) fn apart<A: App<Id: Debug>>(app: &Watched<A>) -> Option<String> {
             _ => None,
         });
         // A button may show a glyph instead, and is told by its name.
-        let is_glyph = matches!(
+        let is_button = matches!(
             (&it.part, &control.kind),
             (Part::Whole, Kind::Button(_) | Kind::Link(_))
-        ) && app.marks.iter().any(|mark| match mark {
-            Mark::Path(path, ..) => path.bounds().is_some_and(|own| is_in(&own, &it.rect)),
-            _ => false,
-        });
-        !is_glyph && !texts.any(|text| named(text, name).iter().any(|own| is_in(own, &it.rect)))
+        );
+        let marks = app.marks.iter().enumerate().filter(|_| is_button);
+        let glyphs = marks.filter_map(|mark| glyph(&app.marks, mark, &it.rect, &it.shown));
+        let glyphs: Vec<bool> = glyphs.collect();
+        // Over one that a dialog covers lie the dialog's own, so of those it is enough that one is seen.
+        if page.covers(&it.id) {
+            if glyphs.contains(&true) {
+                return false;
+            }
+        } else if !glyphs.is_empty() {
+            return glyphs.contains(&false);
+        }
+        !texts.any(|text| named(text, name).iter().any(|own| is_in(own, &it.rect)))
     };
     let seen = app.drawn.iter().filter(|it| it.shown.height() > 1.0);
     let away = seen.into_iter().find(is_away)?;
     let (id, rect) = (&away.id, away.rect);
     Some(format!(
-        "{id:?} is used at {rect:?}, and isn't painted there"
+        "{id:?} is used at {rect:?}, and isn't painted there to be seen"
     ))
 }
 

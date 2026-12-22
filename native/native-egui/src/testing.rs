@@ -3,12 +3,14 @@
 use crate::Program;
 use crate::fonts::{self, Families};
 use crate::shaped::Text;
+use crate::window::note_meta;
 use eframe::egui::accesskit::{ActionRequest, TreeId};
 use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
     self, Color32, Context, CursorIcon, Event, FullOutput, ImeEvent, Modifiers, MouseWheelSource,
     MouseWheelUnit, OutputCommand, Plugin, PointerButton, Pos2, Shape, TouchDeviceId, TouchId,
-    TouchPhase, Ui, Vec2, ViewportCommand, ViewportId, epaint::TextShape,
+    TouchPhase, Ui, Vec2, ViewportCommand, ViewportId,
+    epaint::{TextShape, Vertex},
 };
 use egui_kittest::Harness;
 use native_catalog::{Feed, Fonts};
@@ -19,6 +21,8 @@ use native_toolkit::controls::{self, Key};
 use native_toolkit::{App, Budget, Color, Laid, Point, Rect, Wheel};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
+use winit::event::WindowEvent;
+use winit::keyboard::ModifiersState;
 
 /// The shipped faces alone, the same on every machine; a stack is drawn in the shipped face of its kind.
 fn shipped() -> Feed {
@@ -136,6 +140,20 @@ impl<A: App, const MAC: bool> Contract<A, MAC> {
     fn event(&mut self, event: Event) {
         self.window.input_mut().events.push(event);
     }
+
+    /// Meta goes down or up, as the window's own loop is told of it and then egui.
+    pub fn hold_meta(&mut self, is_held: bool, modifiers: Modifiers) {
+        let state = if is_held {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::empty()
+        };
+        note_meta(
+            &self.window.ctx,
+            &WindowEvent::ModifiersChanged(state.into()),
+        );
+        self.event(Event::ModifiersChanged(modifiers));
+    }
 }
 
 impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
@@ -194,6 +212,10 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
             }
             return;
         }
+        let has_meta = held.meta && !MAC;
+        if has_meta {
+            self.hold_meta(true, modifiers);
+        }
         if let Some(key) = known(key) {
             self.event(Event::Key {
                 key,
@@ -212,6 +234,9 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         let is_typing = is_down && !held.control && !held.alt && !is_command;
         if let Some(typed) = typed.filter(|_| is_typing) {
             self.event(Event::Text(typed.to_string()));
+        }
+        if has_meta {
+            self.hold_meta(false, Modifiers::NONE);
         }
     }
 
@@ -370,7 +395,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         // What it hands on is made anew each time, around the galley that egui keeps.
         let galley = |laid: &Laid| {
             let text = laid.shaped().downcast_ref::<Text>();
-            text.map(|text| Arc::as_ptr(&text.0))
+            text.map(|text| Arc::as_ptr(&text.galley))
         };
         galley(one).is_some() && galley(one) == galley(other)
     }
@@ -408,31 +433,33 @@ fn ink(color: Color32) -> Color {
     Color::rgba(red, green, blue, alpha)
 }
 
+/// Whether a box of a mesh, as a path's are, is all in one color.
+fn is_one_color(corners: &[Vertex]) -> bool {
+    corners
+        .windows(2)
+        .all(|pair| pair[0].color == pair[1].color)
+}
+
 /// Says what one of egui's shapes is.
 fn read(shape: &Shape, families: &Families, add: &mut impl FnMut(Ink)) {
     match shape {
         Shape::Vec(all) => all.iter().for_each(|shape| read(shape, families, add)),
-        // A path, filled or stroked: its triangles. Its smoothed edge is a line of its own, which is let be.
+        // The shade at the end of what a field scrolls: egui's own, and no path, whose triangles have one color each.
+        Shape::Mesh(mesh) if !mesh.vertices.chunks(4).all(is_one_color) => {}
+        // A path, filled or stroked: its triangles.
         Shape::Mesh(mesh) => {
             let at = |index: u32| {
-                let place = mesh
-                    .vertices
-                    .get(index as usize)
-                    .map_or(Pos2::ZERO, |it| it.pos);
-                Point::new(place.x, place.y)
+                let vertex = mesh.vertices.get(index as usize);
+                let (place, color) = vertex.map_or_else(Default::default, |it| (it.pos, it.color));
+                (Point::new(place.x, place.y), ink(color))
             };
             let (triangles, _) = mesh.indices.as_chunks::<3>();
-            let triangles = triangles
-                .iter()
-                .map(|[a, b, c]| [at(*a), at(*b), at(*c)])
-                .collect();
-            let color = mesh
-                .vertices
-                .first()
-                .map_or(Color32::TRANSPARENT, |it| it.color);
+            let triangles = triangles.iter().map(|corners| {
+                let [(a, color), (b, _), (c, _)] = corners.map(at);
+                ([a, b, c], color)
+            });
             add(Ink::Path(Area {
-                triangles,
-                color: ink(color),
+                triangles: triangles.collect(),
             }));
         }
         Shape::Rect(it) => {
@@ -454,7 +481,9 @@ fn read(shape: &Shape, families: &Families, add: &mut impl FnMut(Ink)) {
             add(Ink::Fill(rect(line), ink(stroke.color)));
         }
         Shape::Text(it) => letters(it, families, add),
-        _ => {}
+        Shape::Noop => {}
+        // Let be, it would hide what the contract asks about.
+        other => panic!("the contract can't tell what this is: {other:?}"),
     }
 }
 

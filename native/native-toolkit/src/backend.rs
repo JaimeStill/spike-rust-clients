@@ -24,7 +24,10 @@ pub trait Backend {
     fn fill(&mut self, rect: Rect, round: f32, color: Color);
     /// Draws a box's edge, inside it.
     fn edge(&mut self, rect: Rect, round: f32, width: f32, color: Color);
-    /// Fills a vector path by its rule and strokes it, the stroke over the fill, smoothed at its edges as text is.
+    /// Fills a vector path by its rule, then strokes it, over the fill. Each of the two colors a physical pixel once,
+    /// by its color's opacity times how much of that pixel it covers, as a browser draws SVG: a line keeps its width and
+    /// a hole its size, and where an outline crosses or joins itself, translucent ink is no darker. An open outline is
+    /// filled as if closed, and stroked as it is.
     fn path(&mut self, path: &Path, paint: Paint);
     /// Paints a text with its top left corner at a place, all in one color where one is given.
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>);

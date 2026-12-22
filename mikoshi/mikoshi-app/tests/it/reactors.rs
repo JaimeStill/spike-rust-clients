@@ -7,8 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mikoshi_app::lifecycle::{Shutdown, Start};
-use mikoshi_app::reactors::{CatalogWatcher, Order, SchemeWatcher, orders};
-use native_components::tokens::Scheme;
+use mikoshi_app::reactors::{CatalogWatcher, Order, orders};
 
 /// Far longer than a look takes.
 const BOUND: Duration = Duration::from_secs(10);
@@ -45,15 +44,4 @@ fn a_set_added_to_a_folder_asks_for_the_sets_to_be_read_again() {
     assert_eq!(wakes.recv_timeout(BOUND), Ok(()), "a set removed");
     assert_eq!(inbox.take(), [Order::ReadSets]);
     assert_eq!(watcher.shutdown(), Ok(()));
-}
-
-#[test]
-fn what_stands_in_for_the_system_s_scheme_is_told_once_as_the_system_would_tell_it() {
-    for scheme in [Scheme::Dark, Scheme::Light] {
-        let (to, inbox) = orders(Arc::new(|| {}));
-        let mut watcher = SchemeWatcher::new(Some(scheme), to);
-        assert_eq!(watcher.start(), Ok(()));
-        assert_eq!(inbox.take(), [Order::Prefer(scheme)]);
-        assert_eq!(watcher.shutdown(), Ok(()));
-    }
 }

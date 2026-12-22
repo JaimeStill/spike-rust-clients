@@ -1,8 +1,8 @@
 //! A field of text with its name above it.
 
-use crate::Theme;
+use crate::{Theme, kbd, kbd_size};
 use native_toolkit::controls::Kind;
-use native_toolkit::{Field, Laid, Rect, Style, Ui};
+use native_toolkit::{Field, Laid, Point, Rect, Style, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -40,20 +40,29 @@ fn cut<I: Clone + PartialEq + Hash>(
     ui.words(&format!("{}\u{2026}", text[..end].trim_end()), style)
 }
 
+/// What a field says of itself while there is no text in it, in place of a name above it.
+#[derive(Clone, Copy, Debug)]
+pub struct Prompt<'a> {
+    /// What it is for. Where it has no room, it ends in an ellipsis.
+    pub words: &'a str,
+    /// The key that goes to the field, which stands at its end while the keyboard is elsewhere.
+    pub key: Option<&'a str>,
+}
+
 /// Shows a control of the page as a field with this text in it. What a person makes of that is the page's command.
-/// Its name shows above it, or with `hint`, which shows while there is no text, only to accessibility tools.
+/// Its name shows above it, or with a `prompt` only to accessibility tools.
 pub fn field<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,
     rect: Rect,
-    (text, hint): (&str, Option<&str>),
+    (text, prompt): (&str, Option<Prompt<'_>>),
 ) {
     let Some(control) = ui.control(id) else {
         return;
     };
     let mut place = rect;
-    if hint.is_none() {
+    if prompt.is_none() {
         let name = ui.words(&control.name, theme.notes());
         ui.backend.text(rect.corner(), &name, Some(theme.ink));
         place.top += theme.notes().line + theme.space.xs3;
@@ -71,13 +80,26 @@ pub fn field<I: Clone + PartialEq + Hash>(
     } else {
         theme.control(theme.ink)
     };
-    if let Some(hint) = hint.filter(|_| text.is_empty()) {
-        let inside = place.inset(theme.space.xs2 + 1.0, theme.width.thin);
-        let hint = cut(ui, hint, theme.words(theme.muted), inside.width());
+    let prompt = prompt.filter(|_| text.is_empty());
+    let key = prompt.and_then(|it| it.key);
+    let key = key.filter(|_| ui.focus() != Some(id)).map(|key| {
+        let (wide, high) = kbd_size(ui, theme, key);
+        let left = place.right - theme.space.xs2 - wide;
+        (
+            key,
+            Point::new(left, (place.center().y - high / 2.0).round()),
+        )
+    });
+    if let Some(Prompt { words, .. }) = prompt {
+        let mut inside = place.inset(theme.space.xs2 + 1.0, theme.width.thin);
+        if let Some((_, at)) = key {
+            inside.right = (at.x - theme.space.xs3).max(inside.left);
+        }
+        let words = cut(ui, words, theme.words(theme.muted), inside.width());
         let at = inside
             .corner()
-            .moved(0.0, (inside.height() - hint.height) / 2.0);
-        ui.within(inside, |ui| ui.backend.text(at, &hint, None));
+            .moved(0.0, (inside.height() - words.height) / 2.0);
+        ui.within(inside, |ui| ui.backend.text(at, &words, None));
     }
     let field = Field {
         name: &control.name,
@@ -88,4 +110,7 @@ pub fn field<I: Clone + PartialEq + Hash>(
         lines,
     };
     ui.edit(id, field);
+    if let Some((key, at)) = key {
+        kbd(ui, theme, key, at, theme.ink);
+    }
 }

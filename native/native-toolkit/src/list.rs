@@ -5,6 +5,7 @@
 //! replaces. The view holds on to a row, so it doesn't move meanwhile.
 
 use crate::access::{Placed, Teller};
+use crate::toolkit::Turn;
 use crate::{Backend, Budget, Color, Event, Laid, Many, Point, Rect, Ui, node_id};
 use std::hash::Hash;
 use std::ops::Range;
@@ -447,6 +448,11 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         self.offset >= self.length() - 1.0
     }
 
+    /// The space around what is brought into view.
+    fn space(&self) -> f32 {
+        SPACE.min(self.view.height() / 4.0)
+    }
+
     /// Brings a part of a row into view, from its own top, with some space around it. `None` is all of it.
     pub fn reveal(
         &mut self,
@@ -457,7 +463,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     ) {
         budget.spend(|| self.lay(backend, row, lay));
         self.place();
-        let space = SPACE.min(self.view.height() / 4.0);
+        let space = self.space();
         let own = &self.rows[row];
         let (top, bottom) = part(&own.laid).unwrap_or((0.0, own.height));
         let (first, last) = (top - space, bottom + space - self.view.height());
@@ -490,8 +496,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         )
     }
 
-    /// Follows the wheel, a finger on the view, and a drag of the scroll bar. The keyboard moves the view
-    /// with the focus, or by commands.
+    /// Follows the wheel, a finger on the view, a drag of the scroll bar, and the keys that scroll the region it shows
+    /// ([`Page::scrolls`](crate::Page::scrolls)). The keyboard moves the view with the focus too, or by commands.
     pub fn scroll<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) {
         let (view, track) = Self::divide(rect);
         if view.height() < 1.0 || view.width() < 1.0 {
@@ -502,6 +508,16 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             return;
         }
         self.turn(ui, rect);
+        let name = self.name;
+        for (_, turn) in ui.toolkit.turns.iter().filter(|(own, _)| *own == name) {
+            self.glide = 0.0;
+            match turn {
+                Turn::Lines(count) => self.scroll_lines(*count),
+                Turn::Pages(count) => self.scroll_pages(*count),
+                Turn::Start => self.scroll_to(0.0),
+                Turn::End => self.scroll_to(f64::MAX),
+            }
+        }
         for event in &ui.input.events {
             match *event {
                 Event::Down { at, touch, .. } if rect.contains(at) && ui.reaches(self.name) => {
@@ -576,11 +592,15 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         (handle, travel)
     }
 
-    /// Paints the scroll bar, where there is something to scroll.
+    /// Paints the scroll bar, where there is something to scroll, and says how far that goes, for the toolkit to know
+    /// whether the focus can reach its end.
     pub fn paint_bar<I: Clone + PartialEq + Hash>(&self, ui: &mut Ui<'_, I>, track: Rect) {
         let Some((look, _)) = self.look.filter(|_| self.length() > 0.0) else {
             return;
         };
+        // A stop is revealed with some space around it, which may show the end as well.
+        let least = self.on_screen(self.height) - self.space() - 1.0;
+        ui.toolkit.ends.push((self.name, least));
         let is_hot =
             self.held.is_some() || ui.pointer_in(track).is_some() && ui.points_at(self.name);
         let color = if is_hot { look.bar.1 } else { look.bar.0 };

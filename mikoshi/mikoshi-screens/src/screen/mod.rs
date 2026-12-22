@@ -27,19 +27,22 @@ mod view;
 
 pub use names::rows;
 
-use self::body::{BODY, Body, VIEW};
+use self::body::{Body, VIEW};
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::Told;
 use crate::Feed;
 use crate::follow::{self, Shown};
 use mikoshi_state::command::Command as Asked;
+use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::state::State;
 use native_catalog::{Event, Themes};
 use native_components::tokens::Scheme;
-use native_components::{Grip, Hints, LinkKey, Names, Theme, Transcript, Tree};
+use native_components::{Grip, LinkKey, Names, Theme, Transcript, Tree};
 use native_markdown as markdown;
 use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui};
+use std::collections::HashMap;
+use std::mem::Discriminant;
 
 /// What the client is called: the window's title, its frame's name for a tool, and the header's name.
 pub const TITLE: &str = "Mikoshi";
@@ -110,6 +113,8 @@ pub enum Region {
     ReadOnly,
     /// The open dialog.
     Dialog,
+    /// The part of the open dialog between its header and its foot, which scrolls.
+    Body,
     /// What the open dialog is about, and why it couldn't go ahead.
     Subject,
     /// Why the open dialog's last attempt failed.
@@ -137,9 +142,6 @@ pub enum Command {
     ReadSets,
     /// Notes the scheme the system prefers now, which shows where a person chose the system's. Sending it twice is safe.
     Prefer(Scheme),
-    /// Moves the open dialog's body, as the keys of a region that scrolls do: the warnings' arrows, Page keys, Home
-    /// and End. Home goes to the warnings' first line.
-    Scroll(markdown::Scroll),
     /// What a control does as the focus lands on it: a tree's row becomes the current one (selection follows focus),
     /// and a field leaves no text selected elsewhere.
     Focused(Id),
@@ -158,7 +160,9 @@ pub struct Screen<F> {
     transcript: Transcript<Id>,
     /// What the transcript shows.
     shown: Option<Shown>,
-    body: Body,
+    /// What scrolls of each dialog that was open, by which dialog it is: one stays where it was left, and none has
+    /// another's place.
+    bodies: HashMap<Discriminant<Dialog>, Body>,
     /// What of the main view scrolls, where it shows no conversation.
     scrolled: Body,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for.
@@ -168,9 +172,6 @@ pub struct Screen<F> {
     /// Where the palette of this name fails the check, as the settings list it. Kept, since the check resolves the
     /// palette in each scheme, about 2 ms; out of date when the palette chosen or the sets read change.
     warnings: Option<(String, Option<String>)>,
-    /// Each button of a glyph the frame has shown so far, and where, for its hint.
-    glyphs: Vec<(Id, Rect)>,
-    hints: Hints<Id>,
 }
 
 /// A conversation with nothing in it.
@@ -188,13 +189,9 @@ fn blank() -> Transcript<Id> {
 }
 
 impl<F: Feed> Screen<F> {
-    /// The screen over `feed`, with the sets of `themes`; `dark` is the system's scheme.
-    pub fn new(feed: F, themes: Themes, dark: bool) -> Self {
-        let system = if dark { Scheme::Dark } else { Scheme::Light };
-        Self::with(feed, themes, system)
-    }
-
-    fn with(feed: F, themes: Themes, system: Scheme) -> Self {
+    /// The screen over `feed`, with the sets of `themes`; `system` is the scheme the system prefers, as far as is
+    /// known by then, and [`Self::prefer`] says it anew.
+    pub fn new(feed: F, themes: Themes, system: Scheme) -> Self {
         let (mut feed, mut themes) = (feed, themes);
         themes.state(ROLES);
         let _ = feed.run(offer(offered_sets(themes.catalog())));
@@ -212,13 +209,11 @@ impl<F: Feed> Screen<F> {
             tree: Tree::new("contexts"),
             transcript: blank(),
             shown: None,
-            body: Body::new(BODY),
+            bodies: HashMap::new(),
             scrolled: Body::new(VIEW),
             refusal: Told::default(),
             said: Told::default(),
             warnings: None,
-            glyphs: Vec::new(),
-            hints: Hints::default(),
         };
         client.settle();
         client
@@ -320,7 +315,6 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),
-            Command::Scroll(scroll) => self.body.scroll(scroll),
             Command::Focused(id) => self.focused(&id),
         }
         backend.wake();
@@ -335,7 +329,6 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         self.restyle(window.width());
         let theme = self.theme.clone();
         ui.backend.fill(window, 0.0, theme.bg.base);
-        self.glyphs.clear();
         let header = self.header(ui, window);
         let mut view = Rect {
             top: header,
@@ -372,6 +365,5 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             self.dialog(ui, window);
         }
         self.refusal(ui, window);
-        self.hints.show(ui, &theme, &self.glyphs);
     }
 }

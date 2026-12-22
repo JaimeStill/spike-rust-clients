@@ -5,10 +5,10 @@ use super::names::field_of;
 use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
-use mikoshi_state::focus::{InDialog, InView};
+use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
 use native_components::{
-    Kind, button_size, button_size_within, button_within, check, check_size, choice, choice_height,
-    field, field_height, flow, stepper, stepper_height,
+    Kind, Prompt, button_size, button_size_within, button_within, check, check_size, choice,
+    choice_height, field, field_height, flow, stepper, stepper_height,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Rect, Style, Ui};
@@ -118,7 +118,13 @@ impl<F: Feed> Screen<F> {
         let Some(which) = field_of(id) else {
             return;
         };
-        let hint = (which == Field::Search).then(|| self.feed.state().search_prompt());
+        let words = (which == Field::Search).then(|| self.feed.state().search_prompt());
+        let key = BINDINGS.iter().find(|it| it.control == InHeader::Search);
+        let key = key.map(|it| it.key());
+        let prompt = words.as_deref().map(|words| Prompt {
+            words,
+            key: key.as_deref(),
+        });
         let text = match which {
             Field::Search => self.feed.state().query(),
             Field::Message => self.feed.state().draft(),
@@ -129,6 +135,6 @@ impl<F: Feed> Screen<F> {
                 .and_then(|dialog| dialog.text(which))
                 .unwrap_or(""),
         };
-        field(ui, &self.theme, id, rect, (text, hint.as_deref()));
+        field(ui, &self.theme, id, rect, (text, prompt));
     }
 }

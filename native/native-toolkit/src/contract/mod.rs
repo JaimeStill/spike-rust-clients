@@ -13,12 +13,13 @@
 //! program that has every kind of control, so a small one keeps both kinds on each backend, by [`keep`], beside what
 //! [`keep_backend`] asks.
 
+mod cover;
 mod covered;
 mod form;
 mod screen;
 
 pub use form::{Act, Form, keep_backend};
-pub use screen::{Area, Ink, Letters, Out, is_painted};
+pub use screen::{Area, Ink, Letters, Out};
 
 use crate::adapter::{HeardNode, Update};
 use crate::control::Entry;
@@ -702,6 +703,7 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
             window.tab(true);
             settle(&mut window);
         }
+        held_with_another_key_a_letter_is_no_command(&mut window, letter);
         let before = window.app().ran;
         for _ in 0..3 {
             window.key(Key::Char(letter), Modifiers::NONE, true);
@@ -718,6 +720,38 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
     }
 }
 
+/// A letter that means a command means none with Control, Alt, or Meta held, and types nothing.
+fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>(
+    window: &mut D,
+    letter: char,
+) {
+    let (control, alt, meta) = (true, true, true);
+    let none = Modifiers::NONE;
+    for modifiers in [
+        Modifiers { control, ..none },
+        Modifiers { alt, ..none },
+        Modifiers { meta, ..none },
+    ] {
+        let key = Key::Char(letter);
+        let press = Press {
+            modifiers,
+            ..key.into()
+        };
+        if window.app().page().around().any(|known| *known == press) {
+            continue;
+        }
+        let app = window.app();
+        let before = (app.ran, app.edits);
+        window.press(key, modifiers);
+        settle(window);
+        let app = window.app();
+        assert!(
+            (app.ran, app.edits) == before,
+            "keys: {letter:?} did something with {modifiers:?} held"
+        );
+    }
+}
+
 /// A field says what is typed into it by a command, sends nothing else for the Enter that accepts composed
 /// text, and sends once for an Enter that comes with letters before it. See [`keep_backend`] for what it sends.
 fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
@@ -729,6 +763,17 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     });
     for id in &fields {
         let mut window = start_at::<D, A>(open, id);
+        let meta = Modifiers {
+            meta: true,
+            ..Modifiers::NONE
+        };
+        window.press(Key::Char('j'), meta);
+        settle(&mut window);
+        assert_eq!(
+            window.app().edits,
+            0,
+            "text: a letter with Meta held is typed in {id:?}"
+        );
         for (text, is_composed) in [("typed", false), ("composed", true)] {
             if is_composed {
                 window.compose(text);
@@ -963,7 +1008,8 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
         }
         let refused = app.drawn.iter().filter(|it| {
             let control = page.find(&it.id);
-            control.is_some_and(|control| control.refused.is_some())
+            // What a person wrote in a field is theirs to read, whether or not they can change it now.
+            control.is_some_and(|it| it.refused.is_some() && !is_text(&it.kind))
         });
         let refused: Vec<Rect> = refused.map(|it| it.rect).collect();
         drop(page);
@@ -1020,7 +1066,7 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
 /// If one didn't come out, or not in its turn, or otherwise than it was asked for.
 pub fn look<A: App>(window: &impl Driver<A>, when: &str) -> Vec<usize> {
     let app = window.app();
-    let places = screen::placed(app.marks(), &window.screen());
+    let places = screen::placed(app.marks(), &window.screen(), &app.window);
     let places = places.unwrap_or_else(|fault| panic!("screen: {when}, {fault}"));
     let (asked, shape) = (app.shape, window.shape());
     assert!(
@@ -1228,8 +1274,12 @@ pub struct Watched<A: App> {
     wants: usize,
     focus: Option<A::Id>,
     is_marked: bool,
+    /// The lists whose regions the toolkit makes stops, which a rule asks the page for.
+    unreached: Vec<&'static str>,
     drawn: Vec<Seen<A::Id>>,
     marks: Vec<Mark>,
+    /// The window, when they were painted.
+    window: Rect,
     shape: Option<Shape>,
     started: Instant,
     took: Duration,
@@ -1248,8 +1298,10 @@ impl<A: App> Watched<A> {
             wants: 0,
             focus: None,
             is_marked: false,
+            unreached: Vec::new(),
             drawn: Vec::new(),
             marks: Vec::new(),
+            window: Rect::sized(Point::ZERO, 0.0, 0.0),
             shape: None,
             started: Instant::now(),
             took: Duration::ZERO,
@@ -1293,7 +1345,9 @@ impl<A: App> App for Watched<A> {
     }
 
     fn page(&self) -> Page<'_, A::Id, A::Command> {
-        self.app.page()
+        let mut page = self.app.page();
+        page.stop_at(&self.unreached);
+        page
     }
 
     fn run(&mut self, command: A::Command, backend: &mut dyn Backend) {
@@ -1312,13 +1366,17 @@ impl<A: App> App for Watched<A> {
         let mut eyes = Eyes::new(&mut *ui.backend, window);
         let mut own = Ui::new(&mut *ui.toolkit, ui.input, &mut eyes);
         self.app.show(&mut own);
+        // Over all of it, as the toolkit does for a program with no eyes on it.
+        own.show_hint();
         self.marks = eyes.marks;
+        self.window = window;
         self.shape = eyes.shape;
         let toolkit = &mut *ui.toolkit;
         self.due = toolkit.edits.len();
         self.took = self.started.elapsed();
         self.focus.clone_from(&toolkit.focus);
         self.is_marked = toolkit.is_marked;
+        self.unreached.clone_from(&toolkit.unreached);
         let place = |it: &Drawn<A::Id>| Seen {
             id: it.id.clone(),
             rect: it.rect,
@@ -1359,15 +1417,15 @@ impl<'a> Eyes<'a> {
             shape: None,
         }
     }
+}
 
-    /// The color at a place, with all that was filled there so far.
-    fn behind(&self, at: Point) -> Option<Color> {
-        let fills = self.marks.iter().filter_map(|mark| match mark {
-            Mark::Fill(rect, color) if rect.contains(at) => Some(*color),
-            _ => None,
-        });
-        fills.reduce(|behind, color| over(color, behind))
-    }
+/// The color at a place, with all that was filled there by these.
+fn behind(marks: &[Mark], at: Point) -> Option<Color> {
+    let fills = marks.iter().filter_map(|mark| match mark {
+        Mark::Fill(rect, color) if rect.contains(at) => Some(*color),
+        _ => None,
+    });
+    fills.reduce(|behind, color| over(color, behind))
 }
 
 /// A color as it looks with another behind it.
@@ -1412,7 +1470,7 @@ impl Backend for Eyes<'_> {
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {
         let rect = Rect::sized(at, laid.width, laid.height);
         let first = Point::new(at.x + 1.0, at.y + laid.height.min(16.0) / 2.0);
-        let behind = self.behind(first);
+        let behind = behind(&self.marks, first);
         let styles = laid.job.styles.iter();
         let inks = styles.map(|(_, style)| color.unwrap_or(style.color));
         self.marks.push(Mark::Text(Painted {

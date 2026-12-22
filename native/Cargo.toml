@@ -35,9 +35,12 @@ egui_kittest = { version = "0.38.1", features = ["eframe"] }
 # Not parley's choice: it opens the system's font configuration at run time, so that Linux needs no library to build.
 # The desktop portal's settings, for the desktop's own faces; in the tree through AccessKit, with its blocking calls.
 zbus = { version = "5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
-# Fills and strokes a vector path by its rule, for egui, whose own tessellator fills only convex shapes.
-lyon_tessellation = "1.0.23"
+# How much of each pixel a vector path covers, for egui, whose own tessellator fills only convex shapes. In the tree
+# through epaint, which draws its letters with it.
+vello_cpu = { version = "0.4.0", default-features = false, features = ["std", "u8_pipeline"] }
 fontique = { version = "0.12.0", features = ["fontconfig-dlopen"] }
+# Where a line of text may break (UAX #14), for egui, with its tables built in. In the tree through parley.
+icu_segmenter = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 parley = "0.12.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 # The window's own handles, kept for activating it from the event loop; in the tree through eframe.

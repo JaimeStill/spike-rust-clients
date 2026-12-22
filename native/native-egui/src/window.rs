@@ -3,7 +3,7 @@
 //! eframe doesn't tell its app when an accessibility tool asks for the tree anew, and an app that isn't told
 //! sends only what changed since, on which AccessKit panics. So this notes it.
 
-use crate::Program;
+use crate::{Program, bridge};
 use eframe::egui::{Context, Id, ViewportBuilder};
 use eframe::{CreationContext, EframeWinitApplication, NativeOptions, UserEvent};
 use native_catalog::Resolving;
@@ -225,6 +225,15 @@ pub fn note_request(context: &Context, event: &UserEvent) {
     }
 }
 
+/// Notes whether Meta is held where the modifiers change, before egui is told, which has no word for it but on a Mac,
+/// where it's the command key; for a loop that isn't [`open`]'s too.
+pub fn note_meta(context: &Context, event: &WindowEvent) {
+    if let WindowEvent::ModifiersChanged(held) = event {
+        let is_held = held.state().super_key() && !context.os().is_mac();
+        bridge::with(context, |bridge| bridge.note_meta(is_held));
+    }
+}
+
 impl ApplicationHandler<UserEvent> for Loop<'_> {
     fn user_event(&mut self, events: &ActiveEventLoop, event: UserEvent) {
         if let Some(context) = self.context.get() {
@@ -251,6 +260,9 @@ impl ApplicationHandler<UserEvent> for Loop<'_> {
         // Its surface may go with the next event, so nothing activates it after this.
         if matches!(event, WindowEvent::CloseRequested | WindowEvent::Destroyed) {
             self.handles.set(None);
+        }
+        if let Some(context) = self.context.get() {
+            note_meta(context, &event);
         }
         self.inner.window_event(events, window, event);
     }

@@ -26,7 +26,8 @@ pub enum FillRule {
     EvenOdd,
 }
 
-/// A line along a path: SVG's `stroke` and `stroke-width`, with round joins.
+/// A line along a path, half its width to each side: SVG's `stroke` and `stroke-width`, with round joins, and with
+/// SVG's own `butt` ends, which stop where an open outline does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stroke {
     /// How wide, in window units.
@@ -70,6 +71,25 @@ impl Paint {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Path {
     segments: Vec<Segment>,
+}
+
+/// One outline of a path, its curves cut into lines.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outline {
+    /// The places its lines go through, two at least.
+    pub points: Vec<Point>,
+    /// Whether it was closed, so that a stroke goes back to where it started. A fill does so either way.
+    pub is_closed: bool,
+}
+
+impl Outline {
+    /// Its lines, each from one place to the next, and the one back to the start where it is closed.
+    pub fn lines(&self) -> impl Iterator<Item = (Point, Point)> {
+        let back = self.points.last().zip(self.points.first());
+        let back = back.filter(|_| self.is_closed);
+        let ends = self.points.iter().zip(self.points.iter().skip(1));
+        ends.chain(back).map(|(from, to)| (*from, *to))
+    }
 }
 
 impl Path {
@@ -140,22 +160,21 @@ impl Path {
         }
     }
 
-    /// Its outlines as polygons, each curve cut into straight lines no farther than `tolerance` from it, and each
-    /// outline closed, as a fill takes it. An outline of fewer than three places is left out.
-    pub fn outlines(&self, tolerance: f32) -> Vec<Vec<Point>> {
+    /// Its outlines, each curve cut into straight lines no farther than `tolerance` from it. An outline of fewer than
+    /// two places is left out: it covers nothing, filled or stroked.
+    pub fn outlines(&self, tolerance: f32) -> Vec<Outline> {
         let mut all = Vec::new();
         let mut now: Vec<Point> = Vec::new();
-        let mut end = |now: &mut Vec<Point>| {
-            if now.len() >= 3 {
-                all.push(std::mem::take(now));
-            } else {
-                now.clear();
+        let mut end = |now: &mut Vec<Point>, is_closed| {
+            let points = std::mem::take(now);
+            if points.len() >= 2 {
+                all.push(Outline { points, is_closed });
             }
         };
         for segment in &self.segments {
             match *segment {
                 Segment::Move(at) => {
-                    end(&mut now);
+                    end(&mut now, false);
                     now.push(at);
                 }
                 Segment::Line(at) => now.push(at),
@@ -165,13 +184,13 @@ impl Path {
                 }
                 Segment::Close => {
                     let start = now.first().copied();
-                    end(&mut now);
+                    end(&mut now, true);
                     // A segment after a close goes on from where the outline started, as SVG's does.
                     now.extend(start);
                 }
             }
         }
-        end(&mut now);
+        end(&mut now, false);
         all
     }
 
@@ -217,27 +236,6 @@ fn flatten(from: Point, one: Point, two: Point, to: Point, tolerance: f32, into:
 }
 
 impl Path {
-    /// Whether a fill by `rule` covers a place: the reference a backend's fill is held to. Counts how the outlines
-    /// wind around it, by a ray to its right.
-    pub fn covers(&self, at: Point, rule: FillRule) -> bool {
-        let mut winding = 0_i32;
-        for outline in self.outlines(0.05) {
-            let ends = outline.iter().zip(outline.iter().cycle().skip(1));
-            for (a, b) in ends {
-                if (a.y <= at.y) != (b.y <= at.y) {
-                    let x = a.x + (at.y - a.y) / (b.y - a.y) * (b.x - a.x);
-                    if x > at.x {
-                        winding += if b.y > a.y { 1 } else { -1 };
-                    }
-                }
-            }
-        }
-        match rule {
-            FillRule::NonZero => winding != 0,
-            FillRule::EvenOdd => winding % 2 != 0,
-        }
-    }
-
     fn starts(&mut self, at: Point) {
         if self.segments.is_empty() {
             self.segments.push(Segment::Move(at));

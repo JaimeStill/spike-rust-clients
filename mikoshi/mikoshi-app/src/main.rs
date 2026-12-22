@@ -13,8 +13,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use mikoshi_app::root::{self, Entry, OWN, Outcome, access_to};
+use mikoshi_screens::scheme_named;
 use native_catalog::Source;
-use native_components::tokens::Scheme;
 use native_http::folders::{Folders, system_data};
 
 const NAME: &str = "mikoshi";
@@ -53,14 +53,17 @@ fn main() -> ExitCode {
     let stop = root::Stop::default();
     trap(&stop);
     let service = std::env::var("MIKOSHI_URL").unwrap_or_else(|_| OWN.to_owned());
+    let scheme = match scheme_named(std::env::var("LOOK_THEME").ok().as_deref()) {
+        Ok(scheme) => scheme,
+        Err(why) => {
+            eprintln!("mikoshi: {why}");
+            return ExitCode::FAILURE;
+        }
+    };
     let entry = Entry {
         access: access_to(&service),
         service,
-        scheme: match std::env::var("LOOK_THEME").as_deref() {
-            Ok("dark") => Some(Scheme::Dark),
-            Ok(_) => Some(Scheme::Light),
-            Err(_) => None,
-        },
+        scheme,
         folders,
         sets,
         fonts,

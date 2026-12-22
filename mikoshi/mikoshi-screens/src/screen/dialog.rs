@@ -3,6 +3,7 @@
 //! A header row holds the title and Close; the body scrolls between it and the button that goes ahead. What the body
 //! holds is laid out once a frame, from its top at zero ([`Inside`]), and shown where it has scrolled to.
 
+use super::body::{BODY, Body};
 use super::help::{NOTE, table};
 use super::{DIALOG, Id, Region, Screen};
 use crate::Feed;
@@ -12,7 +13,8 @@ use native_components::{
     Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button, glyph_button_size, preview,
     preview_height, ring,
 };
-use native_toolkit::{Job, Laid, List, Point, Rect, Style, Ui};
+use native_toolkit::{Job, Laid, Point, Rect, Style, Ui};
+use std::mem::discriminant;
 use std::rc::Rc;
 
 /// How wide the body is at least, in em, for the settings' preview to stand beside their rows.
@@ -72,9 +74,30 @@ impl<F: Feed> Screen<F> {
             most
         };
         let inner = (width - 2.0 * edge).max(1.0);
-        title.width = (inner - close.0 - theme.space.s).max(1.0);
+        // The ring around what has the keyboard needs some room.
+        let reach = theme.focus_reach + theme.width.thick;
+        // Close stands beside the title where the title's longest word has room, for which it may go into the sheet's
+        // edge, as in the web client; else the title has a row of its own under it.
+        let longest = ui.backend.lay(title.clone()).longest_word();
+        let far = (edge - theme.width.thin - reach).max(0.0);
+        let beside = inner - close.0 - theme.space.s;
+        let most_beside = inner + far - close.0 - theme.space.xs2;
+        let is_beside = longest <= most_beside;
+        let (wide, over) = if is_beside {
+            (beside.max(longest), (longest - beside).clamp(0.0, far))
+        } else {
+            (inner, 0.0)
+        };
+        title.width = wide.max(1.0);
         let title = ui.backend.lay(title);
-        let head = title.height.max(close.1);
+        // The row that Close is in, how far down the title stands, and how high both are.
+        let (row, down) = if is_beside {
+            let row = title.height.max(close.1);
+            (row, ((row - title.height) / 2.0).round())
+        } else {
+            (close.1, close.1 + theme.space.xs2)
+        };
+        let head = row.max(down + title.height);
 
         let confirm = of(InDialog::Confirm);
         let foot = if ui.control(&confirm).is_some() {
@@ -83,8 +106,6 @@ impl<F: Feed> Screen<F> {
             0.0
         };
         let inside = self.inside(ui, inner);
-        // The ring around what has the keyboard needs some room.
-        let reach = theme.focus_reach + theme.width.thick;
         let height = inside.height + 2.0 * reach;
         let around = 2.0 * (edge - reach) + head + theme.space.m + foot;
         // As a browser caps a modal dialog: by the window less 2em and 6 pixels.
@@ -99,17 +120,17 @@ impl<F: Feed> Screen<F> {
         let within = sheet.inset(edge, edge);
 
         let place = Rect::sized(within.corner(), title.width.ceil(), title.height);
-        let place = place.moved(0.0, ((head - title.height) / 2.0).round());
+        let place = place.moved(0.0, down);
         ui.place(&of(InDialog::Top), place);
         ui.backend.text(place.corner(), &title, None);
         let at = Point::new(
-            within.right - close.0,
-            within.top + ((head - close.1) / 2.0).round(),
+            within.right + over - close.0,
+            within.top + ((row - close.1) / 2.0).round(),
         );
         let place = Rect::sized(at, close.0, close.1);
         let id = of(InDialog::Close);
-        glyph_button(ui, &theme, &id, (glyph::octicons::X, ESCAPE), place);
-        self.glyphs.push((id, place));
+        let face = (glyph::octicons::X, ESCAPE);
+        glyph_button(ui, &theme, &id, face, place);
         if foot > 0.0 {
             let (wide, high) = self.size(ui, &confirm, 0.0);
             let corner = Point::new(within.right - wide, within.bottom - high);
@@ -118,9 +139,20 @@ impl<F: Feed> Screen<F> {
 
         let top = within.top + head + theme.space.m - reach;
         let view = Rect::sized(Point::new(sheet.left, top), width, shown);
+        let body = Id::Region(Region::Body);
+        ui.place(&body, view);
         self.show_inside(ui, &theme, &inside, (view, within.left, reach));
-        let (_, track) = List::<u8, ()>::divide(view);
-        self.body.list.paint_bar(ui, track);
+        let edges = theme.width.thin + theme.focus_reach;
+        if let Some(own) = self.body() {
+            own.frame(ui, &theme, &body, (view, edges));
+        }
+    }
+
+    /// What scrolls of the open dialog, which starts at its top the first time that dialog opens.
+    fn body(&mut self) -> Option<&mut Body> {
+        let which = discriminant(self.feed.state().dialog()?);
+        let own = self.bodies.entry(which);
+        Some(own.or_insert_with(|| Body::new(BODY)))
     }
 
     /// Shows a dialog's body in its view, scrolled to what has the focus.
@@ -147,10 +179,10 @@ impl<F: Feed> Screen<F> {
         });
         let is_warnings = |id: &Id| *id == Id::Dialog(InDialog::Warnings);
         let warnings = inside.controls.iter().find(|(id, _)| is_warnings(id));
-        if let Some((_, place)) = warnings {
-            self.body.warnings = place.top;
-        }
-        let top = self.body.settle(ui, theme, view, height, focus) + reach;
+        let Some(body) = self.body() else {
+            return;
+        };
+        let top = body.settle(ui, theme, view, height, focus) + reach;
         ui.within(view, |ui| {
             for (place, part) in &inside.parts {
                 let place = place.moved(left, top);
@@ -330,9 +362,5 @@ pub(super) const KEYBOARD: &str = "Keyboard";
 
 /// Whether a control is a row of the settings, one value between arrows.
 pub(super) fn is_row(id: &Id) -> bool {
-    use InDialog::{CodeLines, Letters, Palette, Scheme, Space, TextSize};
-    matches!(
-        id,
-        Id::Dialog(Palette | Scheme | Space | Letters | CodeLines | TextSize)
-    )
+    matches!(id, Id::Dialog(control) if control.is_setting())
 }

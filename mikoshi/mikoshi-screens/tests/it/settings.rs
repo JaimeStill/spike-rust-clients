@@ -2,7 +2,7 @@
 //! checked option, which a tool reads with the row's name; Left and Right that wrap; and Up, Down and Tab from row to
 //! row, as in the web client.
 
-use crate::support::{Bare, folder, open, open_with, silent, themes, themes_in};
+use crate::support::{Bare, folder, open, open_with, opening_in, silent, themes, themes_in};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::InDialog;
@@ -520,10 +520,13 @@ fn the_keyboard_alone_scrolls_the_warnings_to_their_last_line_at_the_largest_tex
     let mut window = open_with(start, silent, 390.0, themes_in(folder));
     press(&mut window, Key::Char('s'));
     let warnings = Id::Dialog(InDialog::Warnings);
-    while window.app().focus() != Some(&warnings) {
+    for tabs in 0.. {
+        if window.app().focus() == Some(&warnings) {
+            break;
+        }
         assert!(
-            matches!(window.app().focus(), Some(Id::Dialog(_))),
-            "Tab left the dialog"
+            matches!(window.app().focus(), Some(Id::Dialog(_))) && tabs < 20,
+            "Tab never comes to the warnings, or leaves the dialog"
         );
         window.tab(false);
         window.frame();
@@ -554,13 +557,25 @@ fn the_keyboard_alone_scrolls_the_warnings_to_their_last_line_at_the_largest_tex
         Some(&warnings),
         "the focus stays on the warnings"
     );
-    // Home goes back to their first line, and End to their last.
+    // Home goes back to the settings' top, as in any part that scrolls, and End to the warnings' last line. Space goes
+    // on by a page, and with Shift back.
+    let theme = |window: &Window<Screen<Bare>>| {
+        let mut places = window.app().places();
+        let heading = places.find(|(id, ..)| **id == Id::Region(Region::Theme));
+        heading.map(|(_, rect, _)| rect.top)
+    };
     press(&mut window, Key::Home);
-    assert!(
-        warning_lines(&window, "pale")
-            .first()
-            .is_some_and(|it| it.1)
-    );
+    let top = theme(&window);
+    assert!(top.is_some_and(|it| it > 0.0), "{top:?}");
+    press(&mut window, Key::Space);
+    assert!(theme(&window) < top);
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    };
+    window.press(Key::Space, shift);
+    window.rest();
+    assert_eq!(theme(&window), top);
     assert!(!is_at_end(&window));
     press(&mut window, Key::End);
     assert!(is_at_end(&window));
@@ -695,5 +710,69 @@ fn the_system_s_scheme_shows_at_once_where_it_is_chosen_and_changes_nothing_wher
             let theme = window.app().app.theme();
             assert_eq!(theme.dark, is_dark, "{chosen:?} under {scheme:?}");
         }
+    }
+}
+
+#[test]
+fn a_named_scheme_stands_in_for_the_system_s_from_the_first_frame_and_no_other_name_does() {
+    use mikoshi_screens::scheme_named;
+    use native_components::tokens::Scheme;
+    assert_eq!(scheme_named(None), Ok(None));
+    assert!(scheme_named(Some("dusk")).is_err());
+    for (name, scheme, is_dark) in [
+        ("light", Scheme::Light, false),
+        ("dark", Scheme::Dark, true),
+    ] {
+        assert_eq!(scheme_named(Some(name)), Ok(Some(scheme)));
+        let window = opening_in(Start::default(), silent, 1280.0, themes(), scheme);
+        assert_eq!(window.app().app.theme().dark, is_dark, "{name}");
+    }
+}
+
+/// Where a text on the screen breaks within a word, of every text there is.
+fn broken_words(window: &Window<Screen<Bare>>) -> Vec<(String, usize)> {
+    let texts = window.app().marks().iter().filter_map(|mark| match mark {
+        Mark::Text(it) => Some(it),
+        _ => None,
+    });
+    let mut broken = Vec::new();
+    for text in texts {
+        let starts = text.lines.iter().skip(1);
+        for start in starts.filter_map(|line| Some(line.stops.first()?.0)) {
+            let before = text.text[..start].chars().next_back();
+            // After a hyphen or a slash in running words is a place to break too; no name or cell here has one.
+            if before.is_some_and(char::is_alphanumeric) {
+                broken.push((text.text.clone(), start));
+            }
+        }
+    }
+    broken
+}
+
+#[test]
+fn no_word_of_the_settings_or_the_help_is_broken_at_the_largest_text_and_390_px() {
+    // At 320 px the settings' picture has no room for the longest word of each column of its table.
+    for (width, key) in [(390.0, 's'), (390.0, '?'), (320.0, '?')] {
+        let mut window = sized(width, TextSize::Largest);
+        // All that is in the dialog's body shows, so that all of it is looked at.
+        window.resize((width, 2400.0));
+        press(&mut window, Key::Char(key));
+        assert_eq!(broken_words(&window), [], "{key} at {width}");
+        // The title makes that room without going under Close, or taking it off the sheet.
+        let place = |id| {
+            let mut places = window.app().places();
+            let found = places
+                .find(|(own, ..)| **own == id)
+                .map(|(_, rect, _)| rect);
+            found.unwrap_or_else(|| panic!("no {id:?}"))
+        };
+        let (title, close) = (InDialog::Top, InDialog::Close);
+        let (title, close) = (place(Id::Dialog(title)), place(Id::Dialog(close)));
+        let both = title.cut(&close);
+        assert!(
+            both.width() < 0.5 || both.height() < 0.5,
+            "{title:?} {close:?}"
+        );
+        assert!(close.right < sheet(&window).right, "{close:?}");
     }
 }
