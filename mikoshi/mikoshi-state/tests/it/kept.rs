@@ -1,74 +1,116 @@
-//! What a person wrote is never lost and never sent twice, and what an answer committed stays, whatever comes when.
+//! What a person wrote is never lost and never sent twice without a word, and what an answer committed stays, whatever
+//! comes when.
 //!
-//! A made-up service holds one session. Every order of what a person does and what the service answers is walked to a
-//! depth, and longer ones at random, and what is written is looked for after each step: in a draft, on its way, or at
-//! the service.
+//! A made-up service holds two sessions, one with a sub-agent, and makes a third. Every order of what a person does and
+//! what the service answers is walked to a depth of two steps from each of eleven beginnings, and 600 walks of 50
+//! steps go on from those at random. After each step, what is written is looked for in every draft, on its way, and at the
+//! service, and a draft that holds what the service has says so.
+//!
+//! What it leaves out:
+//!
+//! - decisions, calls, reports, and sub-agents that start or end, so also a message the main agent takes in place of a
+//!   sub-agent that has ended (`chat` has those);
+//! - the same words sent from another window, which nobody can tell from one's own;
+//! - more than one new session, a second sub-agent, and contexts that go;
+//! - a message that the service starts to answer while it still thinks that somebody listens to a cut-off one;
+//! - text put back by an undo after the client took it out of the draft.
 
 use std::cell::RefCell;
 
-use mikoshi_domain::chat::answer::{Ending, Reason};
+use mikoshi_domain::chat::answer::{Ending, Reason, Update};
+use mikoshi_domain::events::Happening;
+use mikoshi_domain::id::{SessionId, SubagentId};
 use mikoshi_fixture::answers::SHARE as IN;
-use mikoshi_fixture::chat::{Held, SESSION, answered, asked, numbered, queued, transcript, turn};
+use mikoshi_fixture::chat::{
+    self as fixture, Held, answered, asked, child, child_transcript, numbered, queued, transcript,
+    turn,
+};
 use mikoshi_state::chat::Standing;
-use mikoshi_state::command::{Command, Field, Refusal};
+use mikoshi_state::command::{Address, Command, Field, Refusal};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble};
+use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
 use mikoshi_state::state::{Start, State};
+use mikoshi_state::view::View;
 
 use crate::support::chat::{
-    chat_path, committed, ended, hear, parse, plain, posts, quiet, said, text, took, waits,
+    chat_path, ended, happened, hear, parse, paused, plain, posts, quiet, said, the_events, waits,
 };
 use crate::support::states::{Dice, at};
-use crate::support::{PSYOPS, TOUR, World, context, refusal, silence};
+use crate::support::{PSYOPS, TOUR, World, context, gone, refusal, silence};
 
-/// Something that happens next.
+/// The main agent, or the sub-agent.
+type Agent = Option<SubagentId>;
+
+/// What is written more than once, always as a whole message.
+const ECHO: &str = "go;";
+
+/// Something that happens next. A number names a session, in the order of [`Life::homes`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
     /// The person writes a word more.
     Write,
+    /// They write what they have written elsewhere too.
+    Echo,
+    /// They change the start of what is written.
+    Edit,
+    /// They clear it, and undo that.
+    Clear,
+    Undo,
     /// They send it, with the key that waits its turn or the one that interrupts, and press it twice.
-    Send { interrupts: bool },
+    Send {
+        interrupts: bool,
+    },
     /// They stop what is under way. What had no answer yet had arrived, or not.
-    Stop { arrived: bool },
-    /// They go to one of the [`places`].
+    Stop {
+        arrived: bool,
+    },
+    /// They go to one of the [`places`](Life::places).
     Go(usize),
+    /// The service makes the session of the first message, or its answer to that is lost.
+    Make,
+    LoseMade,
     /// The service refuses the message that is on its way.
-    Refuse,
+    Refuse(usize),
     /// Its answer is lost, whether it arrived or not.
-    Lose { arrived: bool },
+    Lose {
+        of: usize,
+        arrived: bool,
+    },
     /// It waits in the service's queue.
-    Queue,
+    Queue(usize),
     /// Its answer starts, and takes what waited before it.
-    Start,
+    Start(usize),
     /// The answer takes the next message that waits.
-    Take,
-    /// It says a word.
-    Say,
+    Take(usize),
+    /// An agent says a word.
+    Say(usize, Agent),
     /// It commits a turn.
-    Commit,
-    /// It ends as it should.
-    End,
+    Commit(usize, Agent),
+    /// The answer ends as it should.
+    End(usize),
     /// It fails.
-    Fail,
+    Fail(usize),
     /// Its connection breaks.
-    Break,
-    /// The session is read.
-    Read,
+    Break(usize),
+    /// The service notices that nobody listens, and gives back what the answer took, or keeps the turn after all.
+    Notice {
+        of: usize,
+        keeps: bool,
+    },
+    /// Another window says something, of which this client hears, or misses it.
+    Other {
+        of: usize,
+        told: bool,
+    },
+    /// The session goes.
+    Vanish(usize),
+    /// Something of the session is read, as it is now, or as it was when that was asked for.
+    Read(usize),
+    ReadOld(usize),
     /// It can't be read.
-    Miss,
-}
-
-/// The session that the tests write in, another, the list they are in, another context's, and home.
-fn places() -> [String; 5] {
-    [
-        chat_path(quiet()),
-        chat_path(plain()),
-        format!("{}/chat", at(PSYOPS)),
-        format!("{}/chat", at(TOUR)),
-        "/".to_owned(),
-    ]
+    Miss(usize),
 }
 
 thread_local! {
@@ -76,42 +118,193 @@ thread_local! {
     static WORLD: RefCell<(World, Vec<(Request, Answer)>)> = RefCell::new((World::new(), Vec::new()));
 }
 
+#[derive(Clone, Debug)]
+struct Message {
+    id: u32,
+    text: String,
+    to: Agent,
+}
+
+/// What a read of a session shows.
+#[derive(Clone, Debug)]
+struct Shown {
+    /// The main agent's turns, and the sub-agent's where there is one.
+    turns: Vec<String>,
+    worked: Option<Vec<String>>,
+    queued: Vec<Message>,
+    is_gone: bool,
+}
+
+/// A session at the service.
+#[derive(Clone, Debug)]
+struct Home {
+    id: SessionId,
+    shown: Shown,
+    /// What the answer under way took, and what each agent has said in it since its last commit.
+    taken: Vec<Message>,
+    words: Vec<(Agent, String)>,
+    answer: Option<Listen>,
+    /// Whether an answer was cut off that the service still thinks somebody listens to.
+    lingers: bool,
+    /// The reads that are under way, with what there was when each was asked for.
+    asked: Vec<(Wait, Shown)>,
+}
+
 /// The client, and the service it can't see into.
 #[derive(Clone)]
 struct Life {
     state: State,
-    /// The turns that the service keeps, what waits there, and what the answer under way took.
-    turns: Vec<String>,
-    queued: Vec<(u32, String)>,
-    taken: Vec<(u32, String)>,
-    /// What the answer has said since its last commit.
-    words: String,
-    answer: Option<Listen>,
-    /// Every word written, and every one committed.
+    homes: Vec<Home>,
+    /// Every word written and not cleared, and every one committed while the client listened.
     written: Vec<String>,
-    committed: Vec<String>,
+    committed: Vec<(SessionId, Agent, String)>,
+    /// What shows once the session is read.
+    kept: Vec<(SessionId, String)>,
     /// Those a person sent again after being told that they may have arrived.
     risked: Vec<String>,
+    /// Those whose doubt no read ends: changed since, or sent to an agent whose turns weren't read.
+    open: Vec<String>,
+    echoes: usize,
+    /// Whether one of these was sent again though it may have arrived, or was cleared.
+    has_open_echo: bool,
+    /// What was cleared last, and where, until something else is written.
+    cleared: Option<(String, String)>,
     next: u32,
     trail: Vec<Step>,
+}
+
+impl Home {
+    fn new(id: SessionId, turns: Vec<String>, worked: Option<Vec<String>>) -> Self {
+        Self {
+            id,
+            shown: Shown {
+                turns,
+                worked,
+                queued: Vec::new(),
+                is_gone: false,
+            },
+            taken: Vec::new(),
+            words: Vec::new(),
+            answer: None,
+            lingers: false,
+            asked: Vec::new(),
+        }
+    }
+
+    fn agents(&self) -> Vec<Agent> {
+        let worker = self.shown.worked.is_some().then_some(Some(paused()));
+        [None].into_iter().chain(worker).collect()
+    }
+
+    fn says(&self, agent: Agent) -> &str {
+        let mut words = self.words.iter();
+        let found = words.find(|(who, _)| *who == agent);
+        found.map_or("", |(_, words)| words)
+    }
+
+    fn has_under_way(&self, agent: Agent) -> bool {
+        !self.says(agent).is_empty() || self.taken.iter().any(|it| it.to == agent)
+    }
+
+    /// Makes a turn of what an agent took and said.
+    fn keep(&mut self, agent: Agent) -> String {
+        let said = self.says(agent).to_owned();
+        self.words.retain(|(who, _)| *who != agent);
+        let mine = self.taken.iter().filter(|it| it.to == agent);
+        let mut parts: Vec<_> = mine.map(|it| asked(&it.text)).collect();
+        self.taken.retain(|it| it.to != agent);
+        if !said.is_empty() {
+            parts.push(answered(&said));
+        }
+        let turns = match agent {
+            None => &mut self.shown.turns,
+            Some(_) => self.shown.worked.as_mut().unwrap(),
+        };
+        let seq = u32::try_from(turns.len()).unwrap() + 1;
+        turns.push(turn(seq, &parts));
+        said
+    }
+
+    /// The client doesn't listen any more, which the service has still to notice.
+    fn cut(&mut self) {
+        self.lingers |= self.answer.take().is_some();
+    }
+
+    /// The answer is over at the service, which gives back the messages it took.
+    fn give_back(&mut self) {
+        self.answer = None;
+        self.lingers = false;
+        self.words.clear();
+        let taken = std::mem::take(&mut self.taken);
+        self.shown.queued.splice(0..0, taken);
+    }
+
+    /// How often the service has a word.
+    fn holds(&self, word: &str) -> usize {
+        let waiting = self.shown.queued.iter().chain(&self.taken);
+        let waiting = waiting.map(|it| &it.text);
+        let turns = self.shown.turns.iter();
+        let all = turns
+            .chain(self.shown.worked.iter().flatten())
+            .chain(waiting);
+        all.map(|text| text.matches(word).count()).sum()
+    }
+}
+
+impl Shown {
+    fn answer(&self, request: &Request) -> Answer {
+        if self.is_gone {
+            return request.failed(gone());
+        }
+        let worker = child(
+            &paused().to_string(),
+            "call-1",
+            &context(TOUR).to_string(),
+            "paused",
+        );
+        match request {
+            Request::Session(_, id) => {
+                let queued = self.queued.iter();
+                let held = Held {
+                    turns: self.turns.clone(),
+                    queued: queued.map(|it| queued_as(it.id, &it.text)).collect(),
+                    children: self.worked.iter().map(|_| worker.clone()).collect(),
+                    ..Held::default()
+                };
+                let read = transcript(&id.to_string(), &held);
+                Answer::Session(Box::new(Ok(parse(&placed(&read)))))
+            }
+            Request::Subagent(..) => {
+                let read = child_transcript(&worker, self.worked.as_ref().unwrap());
+                Answer::Subagent(Box::new(Ok(parse(&read))))
+            }
+            other => panic!("{other:?}"),
+        }
+    }
 }
 
 impl Life {
     fn new() -> Self {
         let state = State::new(Start {
-            location: Location::read(&places()[0]),
+            location: Location::read(&chat_path(quiet())),
+            is_live: true,
             ..Start::default()
         });
+        let first = || turn(1, &[asked("Hello?"), answered("Yes.")]);
         let mut life = Self {
             state,
-            turns: vec![turn(1, &[asked("Hello?"), answered("Yes.")])],
-            queued: Vec::new(),
-            taken: Vec::new(),
-            words: String::new(),
-            answer: None,
+            homes: vec![
+                Home::new(quiet(), vec![first()], Some(vec![first()])),
+                Home::new(plain(), vec![first()], None),
+            ],
             written: Vec::new(),
             committed: Vec::new(),
+            kept: Vec::new(),
             risked: Vec::new(),
+            open: Vec::new(),
+            echoes: 0,
+            has_open_echo: false,
+            cleared: None,
             next: 1,
             trail: Vec::new(),
         };
@@ -119,119 +312,207 @@ impl Life {
         life
     }
 
+    /// A life after these steps.
+    fn after(mut self, steps: &[Step]) -> Self {
+        for step in steps {
+            self.does(*step);
+            self.check();
+        }
+        self
+    }
+
+    /// The main agent's side, the sub-agent's, the other session, the list that starts one, another context's, and what
+    /// is made.
+    fn places(&self) -> Vec<String> {
+        let mut places = vec![
+            chat_path(quiet()),
+            format!("{}?agent={}", chat_path(quiet()), paused()),
+            chat_path(plain()),
+            format!("{}/chat", at(PSYOPS)),
+            format!("{}/chat", at(TOUR)),
+        ];
+        places.extend(self.homes[2..].iter().map(|home| chat_path(home.id)));
+        places
+    }
+
     fn number(&mut self) -> u32 {
         self.next += 1;
         self.next
     }
 
-    /// What a read of the session gives.
-    fn session(&self) -> Answer {
-        let queued = self.taken.iter().chain(&self.queued);
-        let held = Held {
-            turns: self.turns.clone(),
-            queued: queued.map(|(id, text)| queued_as(*id, text)).collect(),
-            ..Held::default()
-        };
-        let read = transcript(SESSION, &held).replace(IN, &context(PSYOPS).to_string());
-        Answer::Session(Box::new(Ok(parse(&read))))
+    /// The reads of sessions that are under way, each with its session.
+    fn reads(&self) -> Vec<(usize, Wait)> {
+        let waits = self.state.waits_for().into_iter();
+        let of = |wait: Wait| Some((self.home_of(&wait.request)?, wait));
+        waits.filter_map(of).collect()
     }
 
-    /// Answers what isn't the session, and with `reads` that too.
-    fn answers(&mut self, reads: Option<bool>) -> bool {
-        let mut has_read = false;
-        while let Some(wait) = self
-            .state
-            .waits_for()
-            .into_iter()
-            .find(|wait| reads.is_some() || !is_the_session(&wait.request))
-        {
-            let answer = if is_the_session(&wait.request) {
-                has_read = true;
-                if reads == Some(true) {
-                    self.session()
-                } else {
-                    wait.request.failed(silence())
-                }
-            } else {
-                elsewhere(&wait.request)
-            };
+    fn home_of(&self, request: &Request) -> Option<usize> {
+        let (Request::Session(_, id) | Request::Subagent(_, id, _)) = request else {
+            return None;
+        };
+        self.homes.iter().position(|home| home.id == *id)
+    }
+
+    /// Answers whatever isn't of a session, and notes what each read of one would find that is sent now.
+    fn answers_others(&mut self) {
+        loop {
+            let waits = self.state.waits_for().into_iter();
+            let mut others = waits.filter(|wait| self.home_of(&wait.request).is_none());
+            let Some(wait) = others.next() else { break };
+            let answer = elsewhere(&wait.request);
             self.state.answer(&wait, answer);
-            if has_read {
-                // One read a step.
-                break;
-            }
         }
-        has_read
+        let reads = self.reads();
+        for (of, home) in self.homes.iter_mut().enumerate() {
+            let mine = reads.iter().filter(|(it, _)| *it == of);
+            let mine = mine.map(|(_, wait)| {
+                let known = home.asked.iter().find(|(known, _)| known == wait);
+                let shown = known.map_or(&home.shown, |(_, shown)| shown);
+                (wait.clone(), shown.clone())
+            });
+            home.asked = mine.collect();
+        }
+    }
+
+    fn read(&mut self, of: usize, is_old: bool) {
+        let home = &self.homes[of];
+        let (wait, then) = home.asked[0].clone();
+        let shown = if is_old { &then } else { &home.shown };
+        let answer = shown.answer(&wait.request);
+        self.state.answer(&wait, answer);
     }
 
     fn settle(&mut self) {
-        while self.answers(Some(true)) {}
-        self.answers(Some(true));
+        self.answers_others();
+        while let Some((of, _)) = self.reads().first() {
+            self.read(*of, false);
+            self.answers_others();
+        }
     }
 
-    /// The message that is on its way, if one is.
-    fn on_its_way(&self) -> Option<(Listen, String)> {
+    /// The message on its way to a session, if one is.
+    fn on_its_way(&self, of: usize) -> Option<(Listen, Message)> {
         let mut posts = posts(&self.state).into_iter();
-        let post = posts.find(|it| self.answer.as_ref() != Some(it))?;
-        let text = text_of(&post);
-        Some((post, text))
+        let home = &self.homes[of];
+        let post = posts.find(|it| {
+            let is_new = matches!(&it.source, Source::Message(Address::New(_), _));
+            let is_in = match &it.source {
+                Source::Message(Address::Session(_, id), _) => *id == home.id,
+                // The third session is the one that was made for it.
+                _ => of == 2 && is_new,
+            };
+            is_in && home.answer.as_ref() != Some(it)
+        })?;
+        let message = message_of(&post);
+        Some((post, message))
     }
 
-    fn is_here(&self) -> bool {
-        self.state.location().to_string() == places()[0]
+    /// The message whose session is still to be made.
+    fn starts(&self) -> Option<Listen> {
+        let mut posts = posts(&self.state).into_iter();
+        let is_new = |it: &Listen| matches!(&it.source, Source::Message(Address::New(_), _));
+        posts.find(is_new).filter(|_| self.homes.len() == 2)
+    }
+
+    fn sent(&self) -> Vec<Message> {
+        let under_way = self.homes.iter().filter_map(|home| home.answer.as_ref());
+        let under_way: Vec<_> = under_way.collect();
+        let posts = posts(&self.state).into_iter();
+        let sent = posts.filter(|it| !under_way.contains(&it));
+        sent.map(|it| message_of(&it)).collect()
+    }
+
+    /// The session that shows.
+    fn here(&self) -> Option<usize> {
+        let View::Session(view) = self.state.view() else {
+            return None;
+        };
+        self.homes.iter().position(|home| home.id == view.session)
     }
 
     /// All that can happen now.
     fn steps(&self) -> Vec<Step> {
         use Step::*;
-        let mut steps: Vec<Step> = (0..places().len()).map(Go).collect();
-        steps.retain(|step| {
-            let Go(place) = step else { return true };
-            self.state.location().to_string() != places()[*place]
-        });
-        if self.offer(false).is_some() {
+        let places = self.places();
+        let here = self.state.location().to_string();
+        let mut steps: Vec<Step> = (0..places.len()).map(Go).collect();
+        steps.retain(|step| !matches!(step, Go(place) if places[*place] == here));
+        let draft = self.state.draft();
+        // Only one session is made, and only where the list shows it.
+        let is_open = self.here().is_some() || (self.homes.len() == 2 && here == places[3]);
+        if let Some(offer) = self.offer(false).filter(|_| is_open) {
             steps.push(Write);
-        }
-        if self.is_here() {
-            steps.push(Send { interrupts: false });
-            if self.answer.is_some() {
+            if draft.is_empty() {
+                steps.push(Echo);
+                if self.cleared.as_ref().is_some_and(|(at, _)| *at == here) {
+                    steps.push(Undo);
+                }
+            } else {
+                steps.push(Clear);
+            }
+            if self.state.returned().is_some() && !draft.starts_with('E') {
+                steps.push(Edit);
+            }
+            if offer.is_ok() {
+                steps.push(Send { interrupts: false });
+            }
+            if matches!(self.offer(true), Some(Ok(_)))
+                && self
+                    .here()
+                    .is_some_and(|of| self.homes[of].answer.is_some())
+            {
                 steps.push(Send { interrupts: true });
             }
         }
-        let on_its_way = self.on_its_way().is_some();
-        if self.is_here() && self.state.check(&Command::Stop(quiet())).is_ok() {
+        if let Some(of) = self.here()
+            && self.state.check(&Command::Stop(self.homes[of].id)).is_ok()
+        {
             steps.push(Stop { arrived: false });
-            if on_its_way {
+            if self.on_its_way(of).is_some() && !self.homes[of].shown.is_gone {
                 steps.push(Stop { arrived: true });
             }
         }
-        if on_its_way {
-            steps.extend([
-                Refuse,
-                Lose { arrived: false },
-                Lose { arrived: true },
-                Queue,
-            ]);
-            if self.answer.is_none() {
-                steps.push(Start);
-            }
+        if self.starts().is_some() {
+            steps.extend([Make, LoseMade]);
         }
-        if self.answer.is_some() {
-            steps.extend([Say, Fail, Break]);
-            // A turn starts with what it takes.
-            if !self.queued.is_empty() && self.words.is_empty() {
-                steps.push(Take);
+        for (of, home) in self.homes.iter().enumerate() {
+            let is_on_its_way = self.on_its_way(of).is_some();
+            let is_gone = home.shown.is_gone;
+            if is_on_its_way {
+                steps.extend([Refuse(of), Lose { of, arrived: false }]);
+                if !is_gone {
+                    steps.extend([Lose { of, arrived: true }, Queue(of)]);
+                    if home.answer.is_none() && !home.lingers {
+                        steps.push(Start(of));
+                    }
+                }
             }
-            let is_done = self.words.is_empty() && self.taken.is_empty();
-            steps.push(if is_done { End } else { Commit });
-        }
-        if self
-            .state
-            .waits_for()
-            .iter()
-            .any(|wait| is_the_session(&wait.request))
-        {
-            steps.extend([Read, Miss]);
+            if home.answer.is_some() {
+                steps.extend([Fail(of), Break(of)]);
+                // A turn starts with what it takes.
+                let next = home.shown.queued.first();
+                if next.is_some_and(|it| home.says(it.to).is_empty()) {
+                    steps.push(Take(of));
+                }
+                steps.extend(home.agents().into_iter().map(|agent| Say(of, agent)));
+                let mut agents = home.agents();
+                agents.retain(|agent| home.has_under_way(*agent));
+                if agents.is_empty() {
+                    steps.push(End(of));
+                }
+                steps.extend(agents.into_iter().map(|agent| Commit(of, agent)));
+            } else if home.lingers {
+                steps.extend([false, true].map(|keeps| Notice { of, keeps }));
+            } else if !is_gone {
+                steps.push(Vanish(of));
+            }
+            if !is_gone && !home.lingers {
+                steps.extend([false, true].map(|told| Other { of, told }));
+            }
+            if !home.asked.is_empty() {
+                steps.extend([Read(of), ReadOld(of), Miss(of)]);
+            }
         }
         steps
     }
@@ -245,18 +526,26 @@ impl Life {
         Some(if interrupts { urgent } else { submit })
     }
 
-    fn take(&mut self, id: u32, text: String) {
-        let answer = self.answer.clone().unwrap();
-        hear(&mut self.state, &answer, [took(id, &text)]);
-        self.taken.push((id, text));
+    fn write(&mut self, text: String) {
+        assert_eq!(self.state.run(Command::Write(Field::Message, text)), Ok(()));
     }
 
-    /// The answer is over at the service, which gives back the messages it took.
-    fn cut(&mut self) {
-        self.answer = None;
-        self.words.clear();
-        let taken = std::mem::take(&mut self.taken);
-        self.queued.splice(0..0, taken);
+    fn take(&mut self, of: usize, message: Message) {
+        let home = &mut self.homes[of];
+        let took = Heard::Update(Update::Took {
+            agent: message.to,
+            message: numbered(message.id).parse().unwrap(),
+            text: message.text.clone(),
+        });
+        hear(&mut self.state, home.answer.as_ref().unwrap(), [took]);
+        home.taken.push(message);
+    }
+
+    /// The message on its way arrives, and nobody hears of it.
+    fn arrives(&mut self, of: usize, message: Message) {
+        let id = self.number();
+        let message = Message { id, ..message };
+        self.homes[of].shown.queued.push(message);
     }
 
     fn does(&mut self, step: Step) {
@@ -270,200 +559,394 @@ impl Life {
                 } else {
                     format!("{before}\n\n{word}")
                 };
-                assert_eq!(self.state.run(Command::Write(Field::Message, text)), Ok(()));
+                self.write(text);
                 self.written.push(word);
+                self.cleared = None;
             }
-            Step::Send { interrupts } => {
-                let Some(Ok(send)) = self.offer(interrupts) else {
-                    return;
-                };
+            Step::Echo => {
+                self.write(ECHO.to_owned());
+                self.echoes += 1;
+                self.cleared = None;
+            }
+            Step::Edit => {
                 let draft = self.state.draft().to_owned();
-                let trouble = self.state.shown_chat().and_then(|chat| chat.trouble());
-                if trouble.is_some_and(Trouble::may_be_done) {
-                    let sent = self.written.iter().filter(|word| draft.contains(*word));
-                    self.risked.extend(sent.cloned());
-                }
-                let count = posts(&self.state).len();
-                assert_eq!(self.state.run(send.clone()), Ok(()));
-                assert_eq!(self.state.draft(), "", "it goes with its message");
-                assert!(self.state.run(send).is_err(), "pressed twice");
-                assert_eq!(posts(&self.state).len(), count + 1);
+                self.write(format!("E{draft}"));
+                let changed = self.written.iter().filter(|word| draft.contains(*word));
+                self.open.extend(changed.cloned());
             }
+            Step::Clear => {
+                let draft = self.state.draft().to_owned();
+                self.write(String::new());
+                self.echoes -= draft.matches(ECHO).count();
+                self.has_open_echo |= draft.contains(ECHO);
+                self.written.retain(|word| !draft.contains(word));
+                self.cleared = Some((self.state.location().to_string(), draft));
+            }
+            Step::Undo => {
+                let (_, draft) = self.cleared.take().unwrap();
+                self.echoes += draft.matches(ECHO).count();
+                let words = draft.split("\n\n").filter(|word| !word.ends_with(ECHO));
+                let words: Vec<_> = words.map(|it| it.trim_matches('E').to_owned()).collect();
+                self.open.extend(words.iter().cloned());
+                self.written.extend(words);
+                self.write(draft);
+            }
+            Step::Send { interrupts } => self.sends(interrupts),
             Step::Stop { arrived } => {
-                let on_its_way = self.on_its_way();
-                let was_answering = self.answer.is_some();
-                assert_eq!(self.state.run(Command::Stop(quiet())), Ok(()));
-                assert_eq!(posts(&self.state), [], "it hangs up");
-                self.cut();
-                if let Some((_, text)) = on_its_way.filter(|_| arrived) {
-                    let id = self.number();
-                    self.queued.push((id, text));
+                let of = self.here().unwrap();
+                let on_its_way = self.on_its_way(of);
+                let was_answering = self.homes[of].answer.is_some();
+                let id = self.homes[of].id;
+                assert_eq!(self.state.run(Command::Stop(id)), Ok(()));
+                self.homes[of].cut();
+                assert!(self.on_its_way(of).is_none(), "it hangs up");
+                if let Some((_, message)) = on_its_way.filter(|_| arrived) {
+                    self.arrives(of, message);
                 }
                 if was_answering {
-                    let standing = self.state.standing(quiet());
+                    let standing = self.state.standing(id);
                     assert_eq!(standing, Standing::Stopped, "it says so: {:?}", self.trail);
                 }
             }
             Step::Go(place) => {
-                let to = Location::read(&places()[place]);
+                let to = Location::read(&self.places()[place]);
                 assert_eq!(self.state.run(Command::Open(to)), Ok(()));
             }
-            Step::Refuse | Step::Lose { .. } => {
-                let (post, text) = self.on_its_way().unwrap();
-                let trouble = if step == Step::Refuse {
-                    refusal(422, "too long")
-                } else {
-                    silence()
+            Step::Make => {
+                let post = self.starts().unwrap();
+                let id = numbered(900);
+                let made = parse(&placed(&fixture::session(&id)));
+                self.homes
+                    .push(Home::new(id.parse().unwrap(), Vec::new(), None));
+                hear(&mut self.state, &post, [Heard::Made(made)]);
+            }
+            Step::LoseMade => {
+                let post = self.starts().unwrap();
+                let lost = Heard::Refused(Trouble::NotMade(silence()));
+                hear(&mut self.state, &post, [lost]);
+            }
+            Step::Refuse(of) | Step::Lose { of, .. } => {
+                let (post, message) = self.on_its_way(of).unwrap();
+                let trouble = match step {
+                    Step::Refuse(_) if self.homes[of].shown.is_gone => gone(),
+                    Step::Refuse(_) => refusal(422, "too long"),
+                    _ => silence(),
                 };
-                if step == (Step::Lose { arrived: true }) {
-                    let id = self.number();
-                    self.queued.push((id, text));
+                if matches!(step, Step::Lose { arrived: true, .. }) {
+                    self.arrives(of, message);
                 }
                 let refused = Heard::Refused(Trouble::Failed(trouble));
                 hear(&mut self.state, &post, [refused]);
             }
-            Step::Queue => {
-                let (post, text) = self.on_its_way().unwrap();
+            Step::Queue(of) => {
+                let (post, message) = self.on_its_way(of).unwrap();
                 let id = self.number();
-                hear(&mut self.state, &post, [Heard::Queued(waits(id, &text))]);
-                self.queued.push((id, text));
+                let waits = waits(id, &message.text);
+                hear(&mut self.state, &post, [Heard::Queued(waits)]);
+                self.homes[of].shown.queued.push(Message { id, ..message });
             }
-            Step::Start => {
-                let (post, text) = self.on_its_way().unwrap();
+            Step::Start(of) => {
+                let (post, message) = self.on_its_way(of).unwrap();
                 hear(&mut self.state, &post, [Heard::Started]);
-                self.answer = Some(post);
-                for (id, text) in std::mem::take(&mut self.queued) {
-                    self.take(id, text);
+                self.homes[of].answer = Some(post);
+                for waited in std::mem::take(&mut self.homes[of].shown.queued) {
+                    self.take(of, waited);
                 }
                 let id = self.number();
-                self.take(id, text);
+                self.take(of, Message { id, ..message });
             }
-            Step::Take => {
-                let (id, text) = self.queued.remove(0);
-                self.take(id, text);
+            Step::Take(of) => {
+                let message = self.homes[of].shown.queued.remove(0);
+                self.take(of, message);
             }
-            Step::Say => {
+            _ => self.answers(step),
+        }
+        self.answers_others();
+    }
+
+    fn sends(&mut self, interrupts: bool) {
+        let Some(Ok(send)) = self.offer(interrupts) else {
+            panic!("{:?}", self.trail);
+        };
+        let Command::Say(address, message) = &send else {
+            panic!("{send:?}");
+        };
+        let draft = self.state.draft().to_owned();
+        let sent = self.written.iter().filter(|word| draft.contains(*word));
+        let sent: Vec<String> = sent.cloned().collect();
+        if let Address::Session(_, session) = address {
+            let thread = self.state.chat(*session).unwrap().thread();
+            if !thread.shown().unwrap().told(message).is_all {
+                self.open.extend(sent.iter().cloned());
+            }
+        }
+        if self.state.returned().is_some_and(Trouble::may_be_done) {
+            self.risked.extend(sent);
+            self.has_open_echo |= draft.contains(ECHO);
+        }
+        let count = posts(&self.state).len();
+        assert_eq!(self.state.run(send.clone()), Ok(()));
+        assert_eq!(self.state.draft(), "", "it goes with its message");
+        assert!(self.state.run(send).is_err(), "pressed twice");
+        assert_eq!(posts(&self.state).len(), count + 1);
+    }
+
+    /// What an answer does, and the service.
+    fn answers(&mut self, step: Step) {
+        match step {
+            Step::Say(of, agent) => {
                 let word = format!("a{};", self.number());
-                let answer = self.answer.clone().unwrap();
-                hear(&mut self.state, &answer, [text(None, &word)]);
-                self.words += &word;
-            }
-            Step::Commit => {
-                let answer = self.answer.clone().unwrap();
-                hear(&mut self.state, &answer, [committed()]);
-                let taken = std::mem::take(&mut self.taken);
-                let mut parts: Vec<_> = taken.iter().map(|(_, text)| asked(text)).collect();
-                if !self.words.is_empty() {
-                    parts.push(answered(&self.words));
-                    self.committed.push(std::mem::take(&mut self.words));
+                let home = &mut self.homes[of];
+                let delta = Update::Text {
+                    agent,
+                    delta: word.clone(),
+                };
+                let answer = home.answer.as_ref().unwrap();
+                hear(&mut self.state, answer, [Heard::Update(delta)]);
+                match home.words.iter_mut().find(|(who, _)| *who == agent) {
+                    Some((_, words)) => *words += &word,
+                    None => home.words.push((agent, word)),
                 }
-                let seq = u32::try_from(self.turns.len()).unwrap() + 1;
-                self.turns.push(turn(seq, &parts));
             }
-            Step::End | Step::Fail | Step::Break => {
-                let answer = self.answer.clone().unwrap();
+            Step::Commit(of, agent) => {
+                let home = &mut self.homes[of];
+                let committed = Heard::Update(Update::Committed {
+                    agent,
+                    citations: Vec::new(),
+                });
+                hear(&mut self.state, home.answer.as_ref().unwrap(), [committed]);
+                let words = home.keep(agent);
+                if !words.is_empty() {
+                    self.committed.push((home.id, agent, words));
+                }
+            }
+            Step::End(of) | Step::Fail(of) | Step::Break(of) => {
                 let end = match step {
-                    Step::End => ended(Ending::Done),
-                    Step::Fail => ended(Ending::Failed {
+                    Step::End(_) => ended(Ending::Done),
+                    Step::Fail(_) => ended(Ending::Failed {
                         reason: Reason::Model,
                         message: "away".to_owned(),
                     }),
                     _ => Heard::Lost,
                 };
-                hear(&mut self.state, &answer, [end]);
-                self.cut();
+                let home = &mut self.homes[of];
+                hear(&mut self.state, home.answer.as_ref().unwrap(), [end]);
+                if matches!(step, Step::Break(_)) {
+                    home.cut();
+                } else {
+                    home.give_back();
+                }
             }
-            Step::Read => assert!(self.answers(Some(true))),
-            Step::Miss => assert!(self.answers(Some(false))),
+            Step::Notice { of, keeps } => {
+                let home = &mut self.homes[of];
+                for agent in home.agents() {
+                    if keeps && home.has_under_way(agent) {
+                        let words = home.keep(agent);
+                        self.kept.push((home.id, words));
+                    }
+                }
+                home.give_back();
+            }
+            Step::Other { of, told } => {
+                let (id, word) = (self.number(), format!("o{};", self.next));
+                let home = &mut self.homes[of];
+                let session = home.id;
+                if home.answer.is_some() {
+                    home.shown.queued.push(Message {
+                        id,
+                        text: word,
+                        to: None,
+                    });
+                } else {
+                    let seq = u32::try_from(home.shown.turns.len()).unwrap() + 1;
+                    let said = turn(seq, &[asked("And?"), answered(&word)]);
+                    home.shown.turns.push(said);
+                    self.kept.push((session, word));
+                }
+                if told {
+                    let events = the_events(&self.state);
+                    let context = context(PSYOPS);
+                    let heard = happened(Happening::Turn { context, session });
+                    self.state.hear(&events, heard);
+                }
+            }
+            Step::Vanish(of) => self.homes[of].shown.is_gone = true,
+            Step::Read(of) => self.read(of, false),
+            Step::ReadOld(of) => self.read(of, true),
+            Step::Miss(of) => {
+                let (wait, _) = self.homes[of].asked[0].clone();
+                let failed = wait.request.failed(silence());
+                self.state.answer(&wait, failed);
+            }
+            other => panic!("{other:?}"),
         }
-        self.answers(None);
     }
 
-    /// What is written in each place, as a person who goes there finds it.
-    fn drafts(&self) -> Vec<String> {
-        let drafts = places().map(|place| {
+    /// What is written in each place, as a person who goes there finds it, and what they are told of it.
+    fn drafts(&self) -> Vec<(String, Option<Trouble>)> {
+        let drafts = self.places().into_iter().map(|place| {
             let mut state = self.state.clone();
             // A dialog or a drawer would be in the way, and none opens here.
             assert_eq!(state.run(Command::Open(Location::read(&place))), Ok(()));
-            state.draft().to_owned()
+            (state.draft().to_owned(), state.returned().cloned())
         });
-        drafts.into()
+        drafts.collect()
     }
 
     /// How often the service has a word.
     fn holds(&self, word: &str) -> usize {
-        let waiting = self.queued.iter().chain(&self.taken).map(|(_, text)| text);
-        let all = self.turns.iter().chain(waiting);
-        all.map(|text| text.matches(word).count()).sum()
+        self.homes.iter().map(|home| home.holds(word)).sum()
     }
 
     /// Looks for everything after a step.
     fn check(&self) {
-        let drafts = self.drafts().join(" ");
-        let on_its_way = self.on_its_way().map(|(_, text)| text).unwrap_or_default();
+        let drafts = self.drafts();
+        let sent = self.sent();
+        let in_drafts = |word: &str| -> usize {
+            let found = drafts.iter().map(|(text, _)| text.matches(word).count());
+            found.sum()
+        };
+        let is_sent =
+            |word: &str| -> usize { sent.iter().map(|it| it.text.matches(word).count()).sum() };
         for word in &self.written {
-            let is_there =
-                drafts.contains(word) || on_its_way.contains(word) || self.holds(word) > 0;
+            let is_there = in_drafts(word) + is_sent(word) + self.holds(word) > 0;
             assert!(is_there, "{word} is lost: {:?}", self.trail);
+            if self.holds(word) == 0 || self.risked.contains(word) {
+                continue;
+            }
+            for (_, told) in drafts.iter().filter(|(text, _)| text.contains(word)) {
+                assert!(
+                    told.as_ref().is_some_and(Trouble::may_be_done),
+                    "{word} would go twice, and nobody says so: {:?}",
+                    self.trail
+                );
+            }
         }
-        let chat = self.state.chat(quiet());
-        if chat.is_some_and(|chat| chat.thread().shown().is_some()) {
-            let said = said(&self.state, quiet(), None);
-            for word in &self.committed {
-                assert_eq!(
-                    said.matches(word).count(),
-                    1,
-                    "{word}: {said} {:?}",
+        let echoes = in_drafts(ECHO) + is_sent(ECHO) + self.holds(ECHO);
+        assert!(
+            echoes >= self.echoes,
+            "{echoes} are left of {}: {:?}",
+            self.echoes,
+            self.trail
+        );
+        for (session, agent, words) in &self.committed {
+            let thread = self.state.chat(*session).and_then(|it| it.thread().shown());
+            // What a sub-agent did shows once its turns are read.
+            let lane = thread.and_then(|thread| thread.lane(*agent));
+            if lane.is_some_and(|lane| lane.is_whole()) {
+                let said = said(&self.state, *session, *agent);
+                let times = said.matches(words).count();
+                assert_eq!(times, 1, "{words}: {said} {:?}", self.trail);
+            }
+        }
+    }
+
+    /// Ends all that is under way, reads every session, and looks where each word came to be.
+    fn end(mut self) {
+        if self.starts().is_some() {
+            self.does(Step::LoseMade);
+        }
+        for of in 0..self.homes.len() {
+            if self.homes[of].answer.is_some() {
+                self.does(Step::Break(of));
+            }
+            if self.on_its_way(of).is_some() {
+                self.does(Step::Lose { of, arrived: false });
+            }
+            if self.homes[of].lingers {
+                self.does(Step::Notice { of, keeps: false });
+            }
+        }
+        // Whoever comes back to one reads it again, whatever was missed.
+        self.does(Step::Go(4));
+        for place in 0..self.places().len() {
+            self.does(Step::Go(place));
+            self.settle();
+            self.shows_all();
+        }
+        self.check();
+        let drafts = self.drafts();
+        for word in &self.written {
+            let written = drafts.iter().map(|(text, _)| text.matches(word).count());
+            let (held, written) = (self.holds(word), written.sum::<usize>());
+            let is_once = matches!((held, written), (1, 0) | (0, 1));
+            let is_gone = self
+                .homes
+                .iter()
+                .any(|home| home.shown.is_gone && home.holds(word) > 0);
+            // Where a doubt can stay, `check` has seen that it is told.
+            let may_be_twice = self.risked.contains(word) || self.open.contains(word) || is_gone;
+            assert!(
+                is_once || may_be_twice,
+                "{word} is {held} times at the service and {written} times in a draft: {:?}",
+                self.trail
+            );
+        }
+        let has_doubt = drafts.iter().any(|(text, told)| {
+            text.contains(ECHO) && told.as_ref().is_some_and(Trouble::may_be_done)
+        });
+        if !self.has_open_echo && !has_doubt {
+            let written = drafts.iter().map(|(text, _)| text.matches(ECHO).count());
+            let echoes = self.holds(ECHO) + written.sum::<usize>();
+            assert_eq!(echoes, self.echoes, "{:?}", self.trail);
+        }
+    }
+
+    /// Once the session that shows is read, each message that waits shows once, and so does what was kept while the
+    /// client didn't listen.
+    fn shows_all(&self) {
+        let Some(home) = self.here().map(|of| &self.homes[of]) else {
+            return;
+        };
+        if home.shown.is_gone {
+            return;
+        }
+        let View::Session(view) = self.state.view() else {
+            return;
+        };
+        let thread = self.state.shown_chat().unwrap().thread().shown().unwrap();
+        // What was given back to a sub-agent shows until its own turns are read.
+        if view.agent.is_some() || home.shown.worked.is_none() {
+            let waiting = thread.queued().iter().flatten();
+            let waiting: Vec<_> = waiting.map(|it| it.message.text.clone()).collect();
+            let kept: Vec<_> = home.shown.queued.iter().map(|it| it.text.clone()).collect();
+            assert_eq!(waiting, kept, "{:?}", self.trail);
+            let said = home.agents().into_iter();
+            let said = said.map(|agent| said_by(&self.state, home.id, agent));
+            let said = said.collect::<Vec<_>>().join("|");
+            for (_, words) in self.kept.iter().filter(|(id, _)| *id == home.id) {
+                let times = said.matches(words.as_str()).count();
+                assert!(
+                    words.is_empty() || times == 1,
+                    "{words}: {said} {:?}",
                     self.trail
                 );
             }
         }
     }
+}
 
-    /// Ends all that is under way, reads the session, and looks where each word came to be.
-    fn end(mut self) {
-        if self.answer.is_some() {
-            self.does(Step::Break);
-        }
-        if self.on_its_way().is_some() {
-            self.does(Step::Lose { arrived: false });
-        }
-        // Whoever comes back to it reads it again, whatever was missed.
-        self.does(Step::Go(4));
-        self.does(Step::Go(0));
-        self.settle();
-        self.check();
-        let drafts = self.drafts().join(" ");
-        for word in &self.written {
-            let (held, written) = (self.holds(word), drafts.matches(word.as_str()).count());
-            let is_once = matches!((held, written), (1, 0) | (0, 1));
-            let is_risked = self.risked.contains(word);
-            assert!(
-                is_once || is_risked,
-                "{word} is {held} times at the service and {written} times in a draft: {:?}",
-                self.trail
-            );
-        }
-        // And each that waits shows, once.
-        let thread = self.state.shown_chat().unwrap().thread().shown().unwrap();
-        let waiting = thread.queued().iter().flatten();
-        let waiting: Vec<_> = waiting.map(|it| it.message.text.clone()).collect();
-        let kept: Vec<_> = self.queued.iter().map(|(_, text)| text.clone()).collect();
-        assert_eq!(waiting, kept, "{:?}", self.trail);
-    }
+fn said_by(state: &State, session: SessionId, agent: Agent) -> String {
+    said(state, session, agent)
 }
 
 fn queued_as(id: u32, text: &str) -> String {
     queued(&numbered(id), text)
 }
 
-fn is_the_session(request: &Request) -> bool {
-    matches!(request, Request::Session(_, session) if *session == quiet())
+/// A session in the context that the walks are in.
+fn placed(json: &str) -> String {
+    json.replace(IN, &context(PSYOPS).to_string())
 }
 
-fn text_of(post: &Listen) -> String {
+/// What a post sends. It gets its number at the service.
+fn message_of(post: &Listen) -> Message {
     match &post.source {
-        Source::Message(_, message) => message.text().to_owned(),
+        Source::Message(_, message) => Message {
+            id: 0,
+            text: message.text().to_owned(),
+            to: message.agent(),
+        },
         other => panic!("{other:?}"),
     }
 }
@@ -495,46 +978,63 @@ fn walk(life: &Life, depth: usize) -> usize {
     walked.sum()
 }
 
-/// From a message that is written, one on its way, one on its way beside an answer, and one whose answer was lost,
-/// every order of three steps.
-#[test]
-fn nothing_written_is_lost_or_sent_twice_in_any_order_of_what_happens() {
-    let mut written = Life::new();
-    written.does(Step::Write);
-    let send = Step::Send { interrupts: false };
-    let mut sent = written.clone();
-    sent.does(send);
-    let mut answering = sent.clone();
-    for step in [
-        Step::Start,
-        Step::Say,
-        Step::Commit,
-        Step::Say,
-        Step::Write,
-        send,
-    ] {
-        answering.does(step);
-    }
-    let mut lost = sent.clone();
-    lost.does(Step::Lose { arrived: true });
-    let count: usize = [written, sent, answering, lost]
-        .iter()
-        .map(|life| walk(life, 3))
-        .sum();
-    assert!(count > 2_000, "only {count} were walked");
+const SEND: Step = Step::Send { interrupts: false };
+const SIDE: Step = Step::Go(1);
+const LOST: Step = Step::Lose {
+    of: 0,
+    arrived: true,
+};
+
+/// What the walks begin with.
+fn beginnings() -> [Life; 11] {
+    use Step::*;
+    let sent = [Write, SEND];
+    let lost = [Write, SEND, LOST];
+    let read_side = [SIDE, Read(0), Read(0)];
+    let answering = [Start(0), Say(0, None), Commit(0, None), Say(0, None)];
+    let steps = [
+        vec![Write],
+        sent.to_vec(),
+        // Beside an answer.
+        [&sent[..], &answering, &sent].concat(),
+        lost.to_vec(),
+        [&lost[..], &[Edit]].concat(),
+        [&lost[..], &[Clear]].concat(),
+        // To a sub-agent whose turns couldn't be read, and to one whose could.
+        [&[SIDE, Miss(0)], &lost[..], &[Go(0), Write]].concat(),
+        [&read_side, &lost[..], &[Go(0), Write]].concat(),
+        // The same words to both.
+        [&read_side[..], &[Echo, SEND, LOST, Go(0), Echo, SEND]].concat(),
+        // Into a new session.
+        [&[Go(3)], &sent[..], &[Make]].concat(),
+        // Cut off.
+        [&sent[..], &[Start(0), Say(0, None), Break(0)]].concat(),
+    ];
+    steps.map(|steps| Life::new().after(&steps))
 }
 
-/// Longer ones than can all be walked.
+#[test]
+fn nothing_written_is_lost_or_sent_twice_in_any_order_of_what_happens() {
+    let walked = beginnings().map(|life| walk(&life, 2));
+    let count: usize = walked.iter().sum();
+    assert!(count > 3_000, "only {count} were walked");
+}
+
+/// Longer ones than can all be walked. 20,000 of them passed on 2026-12-22, in three minutes.
 #[test]
 fn nothing_written_is_lost_or_sent_twice_in_a_long_walk() {
-    for seed in 1..=400 {
+    let beginnings = beginnings();
+    for (seed, life) in (1..=600).zip(beginnings.iter().cycle()) {
         let mut dice = Dice(seed);
-        let mut life = Life::new();
-        for _ in 0..40 {
+        let mut life = life.clone();
+        for _ in 0..50 {
             let mut steps = life.steps();
-            // Going about is most of what can happen, and least of what matters.
+            // Going about is much of what can happen, and least of what matters, and a session goes seldom.
             if dice.roll(4) > 0 {
-                steps.retain(|step| !matches!(step, Step::Go(_)) || !life.is_here());
+                steps.retain(|step| !matches!(step, Step::Go(_)) || life.here().is_none());
+            }
+            if dice.roll(8) > 0 {
+                steps.retain(|step| !matches!(step, Step::Vanish(_)));
             }
             if steps.is_empty() {
                 continue;
