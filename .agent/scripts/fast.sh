@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
-# The check while working: what the work's diff against origin/main touches, and nothing else. Formatting and Clippy
-# on the crates that changed, the tests of those and of every crate that depends on them, in whichever workspace each
-# is, and the scripts step when a script, a task or a workflow changed. The full check, `mise run check`, still runs
-# once before a push.
+# The check while working: what the work's diff against origin/main touches, and nothing else. Formatting, Clippy and
+# the tests of the crates that changed, in whichever workspace each is, and the scripts step when a script, a task or
+# a workflow changed. With --dependents, the tests of every crate that depends on one that changed, in either
+# workspace, run too: for a low crate such as native-router that is nearly every test, and as long as the full check
+# (6 minutes, measured). The full check, `mise run check`, still runs once before a push.
 #
-# usage: .agent/scripts/fast.sh [BASE]   BASE defaults to origin/main; the diff is from where the work left it.
+# usage: .agent/scripts/fast.sh [--dependents] [BASE]   BASE defaults to origin/main.
 set -euo pipefail
+kinds=crate
+if [ "${1:-}" = --dependents ]; then
+  kinds="crate|dependent"
+  shift
+fi
 top=$(git rev-parse --show-toplevel)
 cd "$top"
 base=$(git merge-base "${1:-origin/main}" HEAD)
@@ -28,7 +34,7 @@ fi
 ran=0
 for workspace in native mikoshi; do
   mapfile -t crates < <(awk -v w="$workspace" '$1 == "crate" && $2 == w { print "-p"; print $3 }' <<<"$touched")
-  mapfile -t tests < <(awk -v w="$workspace" '$1 == "test" && $2 == w { print "-p"; print $3 }' <<<"$touched")
+  mapfile -t tests < <(awk -v w="$workspace" -v k="$kinds" '$1 ~ "^(" k ")$" && $2 == w { print "-p"; print $3 }' <<<"$touched")
   [ ${#crates[@]} -gt 0 ] || [ ${#tests[@]} -gt 0 ] || continue
   ran=1
   cd "$top/$workspace"

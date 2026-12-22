@@ -5,13 +5,13 @@ usage: python3 -I .agent/scripts/touched.py BASE
 The diff is the work as it stands, with what isn't committed yet and new files not ignored, against BASE. Each line it
 prints is one of:
   crate WORKSPACE PACKAGE      a package of the workspace whose own files changed
-  test WORKSPACE PACKAGE       a package whose tests run: one that changed, or one that depends on one that did,
-                               normally or for its tests alone, in this workspace or across from the other
+  dependent WORKSPACE PACKAGE  a package that didn't change but depends on one that did, normally or for its tests
+                               alone, in this workspace or across from the other
   scripts                      a script, a task or a workflow changed
   deps                         a manifest, a lock or a deny.toml changed
   other PATH                   a file of a sample in bakeoff/, which no fast check covers
 A change to what both workspaces build with (the toolchain, .cargo/, nextest's settings) or to a workspace's own
-manifest or lock makes every package of the workspaces it reaches a crate and a test.
+manifest or lock makes every package of the workspaces it reaches a crate.
 """
 
 import json
@@ -78,7 +78,6 @@ def main():
         if workspace in whole:
             for member in sorted(members, key=name.get):
                 print("crate", workspace, name[member])
-                print("test", workspace, name[member])
             continue
         dependents = {}
         for node in graph["resolve"]["nodes"]:
@@ -94,8 +93,8 @@ def main():
         for member in sorted(members, key=name.get):
             if folder[member] in changed[workspace]:
                 print("crate", workspace, name[member])
-            if member in seen:
-                print("test", workspace, name[member])
+            elif member in seen:
+                print("dependent", workspace, name[member])
 
 
 main()

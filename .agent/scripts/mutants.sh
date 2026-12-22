@@ -39,7 +39,8 @@ worst=0
 deadline=$((SECONDS + limit))
 for workspace in native mikoshi; do
   diff="$state/$workspace.diff"
-  git diff --relative="$workspace" "$base" -- "$workspace" >"$diff"
+  # cargo-mutants reads the a/ and b/ prefixes alone, whatever diff.mnemonicPrefix says.
+  git diff --src-prefix=a/ --dst-prefix=b/ --relative="$workspace" "$base" -- "$workspace" >"$diff"
   [ -s "$diff" ] || continue
   out="$state/$workspace"
   rm -rf "$out"
@@ -54,7 +55,10 @@ for workspace in native mikoshi; do
   timeout "$left" flock "$lock" cargo mutants -d "$state/work/$workspace" --in-diff "$diff" --in-place \
     --test-workspace true --test-tool nextest --timeout 300 --no-shuffle -o "$out" || status=$?
   results="$out/mutants.out"
-  if [ ! -f "$results/caught.txt" ]; then
+  if [ ! -f "$results/caught.txt" ] && [ "$status" -eq 0 ]; then
+    echo "$workspace: no mutant in the changed lines" >>"$summary"
+    continue
+  elif [ ! -f "$results/caught.txt" ]; then
     echo "mutants: $workspace ended without results, exit $status" >>"$summary"
     worst=1
     continue
