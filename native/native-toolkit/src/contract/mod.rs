@@ -763,6 +763,17 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     });
     for id in &fields {
         let mut window = start_at::<D, A>(open, id);
+        let meta = Modifiers {
+            meta: true,
+            ..Modifiers::NONE
+        };
+        window.press(Key::Char('j'), meta);
+        settle(&mut window);
+        assert_eq!(
+            window.app().edits,
+            0,
+            "text: a letter with Meta held is typed in {id:?}"
+        );
         for (text, is_composed) in [("typed", false), ("composed", true)] {
             if is_composed {
                 window.compose(text);
