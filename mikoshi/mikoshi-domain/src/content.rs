@@ -38,13 +38,8 @@ pub enum Preview {
     Text(Text),
     /// A picture.
     Picture(Picture),
-    /// A file that a decoder or a player opens. The cache may remove it once something else shows.
-    File {
-        /// What opens it.
-        kind: Kind,
-        /// Where it is.
-        path: PathBuf,
-    },
+    /// A kind that this client doesn't show yet, though it will. Nothing of it is fetched. It can be saved.
+    NotYet(Kind),
     /// Too large to fetch without being asked to.
     Large(Kind),
     /// Nothing this client can show, and why where there is more to say than that. It can be saved.
@@ -77,7 +72,8 @@ impl Item {
 /// Queries of content, which change nothing in the service.
 impl Items {
     /// Reads `item`'s content to show it. What is no text is fetched into `cache`, unless it is there, when it
-    /// is at most `most` bytes long. Without a cache it fails. `read` is told how many have come.
+    /// is at most `most` bytes long. Without a cache it fails. `read` is told how many have come. What wouldn't show
+    /// isn't fetched at any length.
     pub async fn preview(
         &self,
         item: &Item,
@@ -92,6 +88,9 @@ impl Items {
         if kind.is_text() || kind == Kind::Unknown {
             return self.read_text(item, kind).await;
         }
+        if matches!(kind, Kind::Pdf | Kind::Audio | Kind::Video) {
+            return Ok(Preview::NotYet(kind));
+        }
         let Some(cache) = cache else {
             let detail = "there is no folder to fetch it into".to_owned();
             return Err(ServiceError::File(detail).into());
@@ -103,20 +102,17 @@ impl Items {
         }
         let promise = item.promise();
         if let Some(path) = cache.find(&promise).await? {
-            return self.opened(kind, path).await;
+            return self.decoded(path).await;
         }
         if item.size > most {
             return Ok(Preview::Large(kind));
         }
         let path = cache.put(self.open(item).await?, promise, read).await?;
-        self.opened(kind, path).await
+        self.decoded(path).await
     }
 
-    /// The file as it is shown: a picture is decoded, and what is played is opened by its player.
-    async fn opened(&self, kind: Kind, path: PathBuf) -> Result<Preview, Error> {
-        if kind != Kind::Image {
-            return Ok(Preview::File { kind, path });
-        }
+    /// The picture in the file.
+    async fn decoded(&self, path: PathBuf) -> Result<Preview, Error> {
         let decode = move || {
             let mut bytes = Vec::new();
             File::open(&path)

@@ -71,10 +71,22 @@ fn what_is_large_is_read_only_when_it_is_asked_for() {
     };
     assert!(limit(&state) < 1 << 30);
     let listen = content(&state).unwrap();
-    let large = Heard::Preview(Preview::Large(Kind::Video));
+    let large = Heard::Preview(Preview::Large(Kind::Image));
     hear(&mut state, &listen, [large]);
     run(&mut state, [Command::Fetch]);
     assert_eq!(limit(&state), u64::MAX);
+}
+
+#[test]
+fn what_is_not_shown_yet_cannot_be_asked_for_and_can_be_saved() {
+    let mut state = World::new().open(&of_item(PLAIN));
+    let listen = content(&state).unwrap();
+    let not_yet = Heard::Preview(Preview::NotYet(Kind::Video));
+    hear(&mut state, &listen, [not_yet]);
+    assert_eq!(state.check(&Command::Fetch), Err(Refusal::NotThere));
+    assert_eq!(state.control(&Focus::View(InView::Fetch)), None);
+    let save = state.control(&Focus::View(InView::Save)).unwrap();
+    assert!(save.kind.click().unwrap().is_ok(), "{save:?}");
 }
 
 #[test]

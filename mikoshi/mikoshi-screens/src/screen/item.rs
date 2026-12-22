@@ -38,7 +38,7 @@ fn unbuilt(kind: Kind) -> &'static str {
         Kind::Pdf => "This client doesn't show PDFs yet.",
         Kind::Audio => "This client doesn't play audio yet.",
         Kind::Video => "This client doesn't play video yet.",
-        _ => "This is large, and isn't read until you ask for it.",
+        _ => "This client doesn't show this yet.",
     }
 }
 
@@ -139,12 +139,6 @@ impl<F: Feed> Screen<F> {
         Picture::new(picture.size(), levels)
     }
 
-    /// Whether the item holds what this client doesn't show yet, though it will.
-    pub(super) fn is_unbuilt(&self) -> bool {
-        let kind = self.detail().map(|it| Kind::of(&it.item.media_type));
-        matches!(kind, Some(Kind::Pdf | Kind::Audio | Kind::Video))
-    }
-
     /// What is said of the content, in the web client's words where it has the same to say.
     fn says(&self) -> Option<Says> {
         let view = self.item()?;
@@ -165,10 +159,6 @@ impl<F: Feed> Screen<F> {
             return Some(says("", "Loading\u{2026}".to_owned()));
         };
         let item = &detail.item;
-        let kind = Kind::of(&item.media_type);
-        if self.is_unbuilt() && item.size > 0 {
-            return Some(says(unbuilt(kind), String::new()));
-        }
         let content = view.content()?.shown();
         if let Some(error) = content.error() {
             return Some(failed(error.to_string()));
@@ -197,9 +187,11 @@ impl<F: Feed> Screen<F> {
                     ..says(strong, more)
                 }
             }
-            Some(Preview::Large(kind) | Preview::File { kind, .. }) => {
-                says(unbuilt(*kind), size_in_words(item.size))
-            }
+            Some(Preview::NotYet(kind)) => says(unbuilt(*kind), String::new()),
+            Some(Preview::Large(_)) => says(
+                "This is large, and isn't read until you ask for it.",
+                size_in_words(item.size),
+            ),
             Some(Preview::Unshown(why)) => {
                 let more = match why {
                     Some(why) => format!("{} can't be shown: {why}.", item.media_type),

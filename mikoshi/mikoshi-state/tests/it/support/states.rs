@@ -124,7 +124,7 @@ fn files(world: &World) -> Vec<(&'static str, State)> {
         hear(&mut state, &listen, [preview]);
         state
     };
-    let large = Heard::Preview(Preview::Large(Shown::Video));
+    let large = Heard::Preview(Preview::Large(Shown::Image));
     let mut failing = shown(FAILED, large);
     let stages = stages(&failing).unwrap();
     hear(&mut failing, &stages, ingest());
