@@ -94,12 +94,6 @@ impl Placed {
         all.find(|(own, _)| *own == id)
             .or_else(|| marks.find(|(own, _)| *own == id))
             .map(|(_, place)| *place)
-            .or_else(|| {
-                // Of what scrolls by itself, its first lines are enough.
-                let (talk, _) = self.talk.filter(|_| *id == TALK)?;
-                let bottom = talk.bottom.min(talk.top + FIRST);
-                Some(Rect { bottom, ..talk })
-            })
     }
 
     /// Takes in what `other` has of controls, words and its line, moved down by `down`.
@@ -115,8 +109,17 @@ impl Placed {
         self.line = other.line.map(|line| line + down).or(self.line);
     }
 
-    /// Where the part of the view is that has to be in it for a control to be: what scrolls by itself, as a whole.
+    /// Where the part of the view is that has to be in it for a control to be: what scrolls by itself, as a whole. With the
+    /// path over a conversation, where a person arrives, that comes too.
     fn part(&self, id: &Id) -> Option<Rect> {
+        if let Some((talk, _)) = self.talk {
+            if *id == TALK || matches!(id, Id::Link(_) | Id::Fold(_)) {
+                return Some(talk);
+            }
+            if *id == Id::View(InView::Top) {
+                return self.place(id).map(|it| it.join(talk));
+            }
+        }
         let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
         self.place(id)
             .or_else(|| self.listed.as_ref().and_then(within))
@@ -157,7 +160,11 @@ impl<F: Feed> Screen<F> {
             self.arrange(ui, &theme, inside, tools)
         };
         let focus = ui.focus().and_then(|id| placed.part(id));
-        let focus = focus.map(|it| (over + it.top, over + it.bottom + 2.0 * reach));
+        let focus = focus.map(|it| {
+            // What is higher than the view shows from its top.
+            let bottom = (it.bottom + 2.0 * reach).min(it.top + shown.height());
+            (over + it.top, over + bottom)
+        });
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
         let height = over + placed.bottom + 2.0 * reach;

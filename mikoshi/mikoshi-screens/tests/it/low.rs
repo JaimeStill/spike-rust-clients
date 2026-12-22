@@ -4,8 +4,8 @@
 
 use crate::support::{Bare, open};
 use mikoshi_domain::items::ItemDetail;
-use mikoshi_fixture::answers::{SHARE, item};
-use mikoshi_fixture::chat::{numbered as chat, session};
+use mikoshi_fixture::answers::{SHARE, item, occurrence};
+use mikoshi_fixture::chat::{Held, answered, asked, numbered as chat, session, transcript, turn};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::InView;
@@ -16,6 +16,7 @@ use mikoshi_state::state::Start;
 use native_core::page::Page;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Ink};
+use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{Rect, Wheel};
 
 type Shown = Window<Screen<Bare>>;
@@ -52,6 +53,20 @@ fn service(request: &Request) -> Option<Answer> {
         Request::Sessions(..) => {
             let rows = (1..=6).map(|it| Ok(serde_json::from_str(&session(&chat(it))).unwrap()));
             Answer::Sessions(Ok(page(rows.collect())))
+        }
+        Request::Session(..) => {
+            let place = occurrence(&numbered(1), "output");
+            let cites = format!(r#""citations":[{{"handle":"h1","occurrences":[{place}]}}]"#);
+            let turn = |seq| {
+                let said = [asked("What?"), answered("As the source has it [h1].")];
+                turn(seq, &said).replace(r#""citations":[]"#, &cites)
+            };
+            let held = Held {
+                turns: (1..=8).map(turn).collect(),
+                ..Held::default()
+            };
+            let read = serde_json::from_str(&transcript(&chat(1), &held)).unwrap();
+            Answer::Session(Box::new(Ok(read)))
         }
         _ => return None,
     })
@@ -203,5 +218,66 @@ fn what_is_typed_brings_the_field_into_view_and_the_wheel_alone_does_not() {
                 "{caret:?}"
             );
         }
+    }
+}
+
+/// Every citation of a conversation that the focus comes to shows with all of the ring around it.
+#[test]
+fn a_citation_that_the_focus_comes_to_shows_with_all_of_its_ring() {
+    let path = format!("/contexts/{SHARE}/chat/{}", chat(1));
+    for height in [620.0, 560.0, 500.0, 440.0] {
+        let mut window = at(&path, height);
+        let mut seen = 0;
+        for back in [false, true] {
+            for _ in 0..20 {
+                window.tab(back);
+                window.frame();
+                window.rest();
+                if !matches!(window.app().focus(), Some(Id::Link(_))) {
+                    continue;
+                }
+                seen += 1;
+                let link = place(&window, window.app().focus().unwrap());
+                let screen = window.screen();
+                // The one edge that is around it, and near.
+                let mut rings = screen.iter().filter_map(|out| match out.what {
+                    Ink::Edge(at, _, _)
+                        if at.contains(link.center()) && at.height() < link.height() + 20.0 =>
+                    {
+                        Some((at, at.cut(&out.clip)))
+                    }
+                    _ => None,
+                });
+                let (ring, shown) = rings.next().unwrap_or_else(|| panic!("no ring: {link:?}"));
+                assert_eq!(ring, shown, "at {height}, back: {back}");
+                assert!(ring.bottom <= height, "at {height}, back: {back}: {ring:?}");
+            }
+        }
+        assert!(seen >= 8, "at {height}: only {seen}");
+    }
+}
+
+/// A person who opens a session by the keyboard arrives at its path, and sees the beginning of what was said, or the end of it, under it.
+#[test]
+fn a_session_opened_from_the_list_arrives_with_its_conversation() {
+    let talk = Id::Region(Region::Conversation);
+    for height in [620.0, 500.0] {
+        let mut window = at(&format!("/contexts/{SHARE}/chat"), height);
+        let first = Id::View(InView::Session(chat(1).parse().unwrap()));
+        for _ in 0..60 {
+            if window.app().focus() == Some(&first) {
+                break;
+            }
+            window.tab(false);
+            window.frame();
+            window.rest();
+        }
+        window.press(Key::Enter, Modifiers::NONE);
+        window.frame();
+        window.rest();
+        assert_eq!(window.app().focus(), Some(&Id::View(InView::Top)));
+        let shown = place(&window, &talk);
+        // Of the lowest, the path, the tabs and the tools take all but two lines.
+        assert!(shown.height() > 50.0, "at {height}: {shown:?}");
     }
 }
