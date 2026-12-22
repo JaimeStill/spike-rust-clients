@@ -460,7 +460,9 @@ fn only_an_ingest_that_ended_unfinished_is_retried() {
     // Retry is gone, and the UI takes the focus from it to the view's heading, as the page declares: the state
     // asks for nothing.
     assert_eq!(failed.control(&Focus::View(InView::Retry)), None);
-    let asked = events.iter().any(|event| matches!(event, Event::FocusRequested(_)));
+    let asked = events
+        .iter()
+        .any(|event| matches!(event, Event::FocusRequested(_)));
     assert!(!asked, "{events:?}");
 }
 

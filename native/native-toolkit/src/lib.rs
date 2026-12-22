@@ -39,7 +39,9 @@ pub use native_router as router;
 pub use access::Groups;
 pub use backend::{Backend, Doing, Event, Field, Input, Own, Shape, Wheel};
 pub use budget::Budget;
-pub use control::{Branch, Control, Fallback, Many, Page, Stop, Write, focus_node, node_id, politeness};
+pub use control::{
+    Branch, Control, Fallback, Many, Page, Stop, Write, focus_node, node_id, politeness,
+};
 pub use geometry::{Color, Point, Rect};
 pub use list::{List, Look, Painter, Row};
 pub use path::{FillRule, Paint, Path, Segment, Stroke};

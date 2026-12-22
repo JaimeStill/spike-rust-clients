@@ -13,8 +13,8 @@ pub use screen::{Area, Ink, Letters, Out, is_painted};
 use crate::control::Told;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
-    App, Backend, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page, Paint, Path,
-    Point, ROOT, Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
+    App, Backend, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page, Paint,
+    Path, Point, ROOT, Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
 };
 use accesskit::{Action, Node, NodeId};
 use native_router::{Key, Modifiers, Place, Press, Role, route};
@@ -721,9 +721,8 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         let now = focus(&window, &format!("a click on {:?}", hit.id));
         let app = window.app();
         let page = app.page();
-        let is_moved = app.wants != before.1
-            || page.place(&hit.id).is_none()
-            || !page.has_keys(&generations);
+        let is_moved =
+            app.wants != before.1 || page.place(&hit.id).is_none() || !page.has_keys(&generations);
         drop(page);
         let due = if takes_focus { &hit.id } else { &before.2 };
         assert!(

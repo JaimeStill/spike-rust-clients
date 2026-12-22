@@ -374,7 +374,11 @@ fn a_dismissal_makes_the_list_anew_and_asks_nothing_of_the_focus() {
     assert_eq!(held, keys);
     assert_eq!(state.run(Command::ToggleNotices), Ok(()));
     let first = Focus::Notices(InNotices::Follow(keys[0].clone()));
-    assert_eq!(state.first_control(), Some(first), "the list opens on its first");
+    assert_eq!(
+        state.first_control(),
+        Some(first),
+        "the list opens on its first"
+    );
     state.take();
     let version = state.notices().version();
     assert_eq!(state.run(Command::Dismiss(keys[0].clone())), Ok(()));
@@ -427,8 +431,7 @@ fn every_event_leaves_by_the_outbox_once_in_order() {
     let target = state.marked(TreeId::Target).unwrap();
     assert_eq!(state.run(Command::Pick(Pick::Files(target))), Ok(()));
     let events = state.events();
-    let [Event::Told(told), Event::PickWanted(Pick::Files(picked))] = &events[..]
-    else {
+    let [Event::Told(told), Event::PickWanted(Pick::Files(picked))] = &events[..] else {
         panic!("{events:?}");
     };
     assert_eq!((told.as_str(), *picked), ("a.toml: not TOML", target));

@@ -449,7 +449,10 @@ impl native_toolkit::App for App {
             Command::Write(text) => self.draft = text,
             Command::Focused(Id::Row(key)) => {
                 if let Some(side) = &mut self.side {
-                    side.run(Ok(mikoshi_state::command::Command::GoToRow(TreeId::Side, key)));
+                    side.run(Ok(mikoshi_state::command::Command::GoToRow(
+                        TreeId::Side,
+                        key,
+                    )));
                 }
             }
             Command::Focused(Id::Message) => self.transcript.deselect(),

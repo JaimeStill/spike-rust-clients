@@ -452,7 +452,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 }
             }
             self.fall_back(&page);
-            let landed = self.focus.clone().filter(|focus| self.heard.as_ref() != Some(focus));
+            let landed = self
+                .focus
+                .clone()
+                .filter(|focus| self.heard.as_ref() != Some(focus));
             self.heard.clone_from(&self.focus);
             let command = landed.and_then(|id| page.on_focus.and_then(|on| on(&id)));
             drop(page);
@@ -469,10 +472,14 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let is_same = |layer: &Layer<I>, id: &I| {
             layer.id == *id && layer.generation == page.generation_of(id)
         };
-        let kept = kept.take_while(|(layer, (id, _))| is_same(layer, id)).count();
+        let kept = kept
+            .take_while(|(layer, (id, _))| is_same(layer, id))
+            .count();
         let mut closed = self.layers.split_off(kept).into_iter();
         let outermost = closed.next();
-        let mut gives_back = outermost.as_ref().map(|it| (it.opener.clone(), it.fallbacks.clone()));
+        let mut gives_back = outermost
+            .as_ref()
+            .map(|it| (it.opener.clone(), it.fallbacks.clone()));
         for (id, first) in &page.layers[kept..] {
             // A layer that takes another's place gives the focus back where that one would have.
             let (opener, fallbacks) = gives_back
@@ -488,9 +495,15 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 self.send(first);
             }
         }
-        let is_lost = self.focus.as_ref().is_none_or(|id| page.place(id).is_none());
+        let is_lost = self
+            .focus
+            .as_ref()
+            .is_none_or(|id| page.place(id).is_none());
         if let Some((opener, fallbacks)) = gives_back.filter(|_| is_lost) {
-            let back = opener.iter().chain(&fallbacks).find_map(|id| page.resolve(id));
+            let back = opener
+                .iter()
+                .chain(&fallbacks)
+                .find_map(|id| page.resolve(id));
             if let Some(back) = back {
                 self.send(back);
             }
@@ -522,7 +535,11 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         if let Some(place) = page.place(focus) {
             self.place = place;
         }
-        self.fallbacks = page.fallback.as_ref().map(|it| it(focus)).unwrap_or_default();
+        self.fallbacks = page
+            .fallback
+            .as_ref()
+            .map(|it| it(focus))
+            .unwrap_or_default();
         self.keys = page.keys_of(focus);
     }
 

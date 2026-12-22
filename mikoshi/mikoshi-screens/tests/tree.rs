@@ -245,10 +245,19 @@ fn a_screen_reader_moving_the_focus_moves_the_toolkits_and_the_row_becomes_the_c
     let mut window = on_psyops();
     // The tool asks; the toolkit moves its own focus, and the state hears the row's command as it lands.
     focus_on(&mut window, TOUR);
-    let current = window.app().app.state().tree(TreeId::Side).map(|tree| tree.current());
+    let current = window
+        .app()
+        .app
+        .state()
+        .tree(TreeId::Side)
+        .map(|tree| tree.current());
     assert_eq!(current, Some(RowKey::Context(id(TOUR))));
     let told = window.told(|heard| heard.focus);
-    assert_eq!(told, Some(node_id(&row(TOUR))), "the tool is told where it went");
+    assert_eq!(
+        told,
+        Some(node_id(&row(TOUR))),
+        "the tool is told where it went"
+    );
     // Tab comes back to it as the tree's one stop.
     window.tab(false);
     window.frame();
@@ -270,7 +279,12 @@ fn a_row_that_goes_gives_the_focus_to_the_trees_current_one() {
     window.frame();
     window.rest();
     assert_eq!(window.app().focus(), Some(&row(SHARE)));
-    let current = window.app().app.state().tree(TreeId::Side).map(|tree| tree.current());
+    let current = window
+        .app()
+        .app
+        .state()
+        .tree(TreeId::Side)
+        .map(|tree| tree.current());
     assert_eq!(current, Some(RowKey::Context(id(SHARE))));
 }
 

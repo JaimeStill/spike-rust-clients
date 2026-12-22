@@ -778,7 +778,10 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
                     page.close();
                     continue;
                 }
-                let leave = state.place(&at).leave.filter(|leave| Some(leave) != left.as_ref());
+                let leave = state
+                    .place(&at)
+                    .leave
+                    .filter(|leave| Some(leave) != left.as_ref());
                 if let Some(leave) = leave {
                     // Escape leaves this control otherwise than the page, as the search field does.
                     page.open(id, control, vec![(Key::Escape.into(), offered(leave))]);

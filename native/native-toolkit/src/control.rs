@@ -339,7 +339,10 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
             return Vec::new();
         }
         let (around, _) = self.reach(id);
-        let keyed = self.generations.iter().filter(|(region, _)| around.contains(region));
+        let keyed = self
+            .generations
+            .iter()
+            .filter(|(region, _)| around.contains(region));
         keyed.cloned().collect()
     }
 

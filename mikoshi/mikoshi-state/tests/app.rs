@@ -296,7 +296,10 @@ fn a_held_or_second_enter_creates_once() {
     let service = service(|_| None);
     let mut app = opened(&service, &format!("/contexts/{SHARE}"));
     assert_eq!(app.run(Command::Begin(Task::CreateContext)), Ok(()));
-    assert_eq!(app.state().first_control(), Some(Focus::Dialog(InDialog::Name)));
+    assert_eq!(
+        app.state().first_control(),
+        Some(Focus::Dialog(InDialog::Name))
+    );
     assert_eq!(app.run(Command::Write(Field::Name, "tour".into())), Ok(()));
     let enter = Press::from(Key::Enter);
     let held = Press {

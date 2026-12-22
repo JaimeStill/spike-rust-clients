@@ -56,18 +56,32 @@ impl App for Focusing {
         }
         page.add(Id::Opener, Control::button("Open", Command::Open));
         page.add(Id::Other, Control::button("Other", Command::Nothing));
-        page.open(Id::View, Control::inert("View", native_toolkit::accesskit::Role::Main), Vec::new());
+        page.open(
+            Id::View,
+            Control::inert("View", native_toolkit::accesskit::Role::Main),
+            Vec::new(),
+        );
         for &it in &self.shown {
-            page.add(Id::In(it), Control::button(it.to_string(), Command::Nothing));
+            page.add(
+                Id::In(it),
+                Control::button(it.to_string(), Command::Nothing),
+            );
         }
         page.close();
         for row in 0..3 {
-            page.add(Id::Row(row), Control::button(format!("Row {row}"), Command::Nothing));
+            page.add(
+                Id::Row(row),
+                Control::button(format!("Row {row}"), Command::Nothing),
+            );
         }
         page.cover(None);
         page.generation(Id::View, self.generation);
         if self.is_open {
-            page.open(Id::Layer, Control::inert("Layer", native_toolkit::accesskit::Role::Dialog), Vec::new());
+            page.open(
+                Id::Layer,
+                Control::inert("Layer", native_toolkit::accesskit::Role::Dialog),
+                Vec::new(),
+            );
             page.add(Id::First, Control::button("Close", Command::Close));
             page.close();
             page.layers.push((Id::Layer, Some(Id::First)));
@@ -135,7 +149,11 @@ fn a_layer_opens_on_its_first_control_and_gives_the_focus_back_as_it_closes<D: D
     assert_eq!(window.app().focus(), Some(&Id::First));
     window.app_mut().app.is_open = false;
     window.frame();
-    assert_eq!(window.app().focus(), Some(&Id::In('b')), "back to what had it");
+    assert_eq!(
+        window.app().focus(),
+        Some(&Id::In('b')),
+        "back to what had it"
+    );
     // Where that is gone, to its fallback.
     window.app_mut().app.is_open = true;
     window.frame();
@@ -145,7 +163,9 @@ fn a_layer_opens_on_its_first_control_and_gives_the_focus_back_as_it_closes<D: D
     assert_eq!(window.app().focus(), Some(&Id::Other));
 }
 
-fn a_control_that_is_gone_gives_the_focus_to_its_first_fallback_that_is_there<D: Driver<Focusing>>() {
+fn a_control_that_is_gone_gives_the_focus_to_its_first_fallback_that_is_there<
+    D: Driver<Focusing>,
+>() {
     let mut window: D = open();
     ask(&mut window, Id::In('b'));
     window.app_mut().app.shown = vec!['a'];
@@ -157,10 +177,18 @@ fn a_region_of_a_new_generation_has_new_controls<D: Driver<Focusing>>() {
     let mut window: D = open();
     ask(&mut window, Id::In('a'));
     window.frame();
-    assert_eq!(window.app().focus(), Some(&Id::In('a')), "the same generation keeps it");
+    assert_eq!(
+        window.app().focus(),
+        Some(&Id::In('a')),
+        "the same generation keeps it"
+    );
     window.app_mut().app.generation += 1;
     window.frame();
-    assert_eq!(window.app().focus(), Some(&Id::Other), "a new one has another 'a'");
+    assert_eq!(
+        window.app().focus(),
+        Some(&Id::Other),
+        "a new one has another 'a'"
+    );
     // What isn't in it keeps it.
     window.app_mut().app.generation += 1;
     window.frame();

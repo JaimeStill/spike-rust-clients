@@ -51,17 +51,34 @@ fn named(focus: Focus) -> Option<Id> {
 fn tab_goes_through_the_page_in_the_states_order_and_comes_round() {
     for width in [1280.0, 390.0] {
         let mut window = open(Start::default(), silent, width);
-        let stops: Vec<Id> = window.app().app.state().stops().into_iter().filter_map(named).collect();
+        let stops: Vec<Id> = window
+            .app()
+            .app
+            .state()
+            .stops()
+            .into_iter()
+            .filter_map(named)
+            .collect();
         assert!(stops.len() > 3, "at {width}: {stops:?}");
         tab_to(&mut window, &stops[0]);
         let mut seen = vec![stops[0].clone()];
         for _ in 1..stops.len() {
             tab(&mut window, false);
-            seen.push(window.app().focus().cloned().unwrap_or_else(|| panic!("nowhere")));
+            seen.push(
+                window
+                    .app()
+                    .focus()
+                    .cloned()
+                    .unwrap_or_else(|| panic!("nowhere")),
+            );
         }
         assert_eq!(seen, stops, "at {width}");
         tab(&mut window, false);
-        assert_eq!(window.app().focus(), Some(&stops[0]), "at {width}: it comes round");
+        assert_eq!(
+            window.app().focus(),
+            Some(&stops[0]),
+            "at {width}: it comes round"
+        );
         tab(&mut window, true);
         assert_eq!(window.app().focus(), stops.last(), "at {width}: and back");
     }
@@ -75,7 +92,11 @@ fn a_dialog_opens_on_its_first_control_and_gives_the_focus_back_to_what_had_it()
     // From its button.
     tab_to(&mut window, &settings);
     press(&mut window, Key::Enter);
-    assert_eq!(window.app().focus(), Some(&palette), "it opens on its first choice");
+    assert_eq!(
+        window.app().focus(),
+        Some(&palette),
+        "it opens on its first choice"
+    );
     press(&mut window, Key::Escape);
     assert!(window.app().app.state().dialog().is_none());
     assert_eq!(window.app().focus(), Some(&settings), "back to its button");

@@ -707,11 +707,14 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                 3 => state.set_wide(dice.roll(2) == 0),
                 4 => {
                     // The focus lands on a row, which becomes its tree's current one.
-                    let rows = state.controls().into_iter().filter_map(|focus| match focus {
-                        Focus::Pane(InPane::Row(key)) => Some((TreeId::Side, key)),
-                        Focus::Dialog(InDialog::Row(key)) => Some((TreeId::Target, key)),
-                        _ => None,
-                    });
+                    let rows = state
+                        .controls()
+                        .into_iter()
+                        .filter_map(|focus| match focus {
+                            Focus::Pane(InPane::Row(key)) => Some((TreeId::Side, key)),
+                            Focus::Dialog(InDialog::Row(key)) => Some((TreeId::Target, key)),
+                            _ => None,
+                        });
                     let rows: Vec<_> = rows.collect();
                     if !rows.is_empty() {
                         let (tree, key) = rows[dice.roll(rows.len())];
