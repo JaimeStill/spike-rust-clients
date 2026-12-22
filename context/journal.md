@@ -5,6 +5,14 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **The items are the toolkit's list, and a text stands in one box** (m3-find, on the next entry; [parity](parity.md) S4, I2, I3;
+  [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)).
+  - The list lays out only the items that show; laying out all of them is gone. The first frame of 100 fell from 8.0 to
+    3.4 ms on the test window. In the demonstration the first opening still misses 4 ms, by 0.1 to 3.2; the later ones meet it.
+  - Going back was measured wrong before: that went to the conversation by its address, a new step whose answers are parsed
+    anew, and takes 6.6 to 8.2 ms. By Back it takes 3.1 to 3.6.
+  - A test held a picture to the window's width with one 2 pixels wide, which no window is narrower than. The review found it.
+  - The longest text opens within 100 ms in each of eight shapes; the worst, a table of 29,000 cells, takes 68.
 - **An item shows what is in it, and the side pane has the web's head** (m3-find, on its first entry below;
   [parity](parity.md) T2, T5, I1 to I3, I6; [0011](../docs/decisions/0011-pictures.md)).
   - A try by use that writes nothing can't write now: `look`'s targets run with writes refused by the client

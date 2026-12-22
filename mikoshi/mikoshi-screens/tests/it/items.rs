@@ -256,6 +256,21 @@ fn a_low_window_scrolls_as_one_and_each_control_comes_into_view() {
     }
 }
 
+#[test]
+fn the_foot_follows_a_short_list() {
+    let three = |request: &Request| {
+        let items = (1..=3).map(|it| item(&numbered(it), &format!("file-{it}.pdf")));
+        matches!(request, Request::Covered(..)).then(|| covered(items.collect(), 1, 3))
+    };
+    for size in [(1280.0, 720.0), (390.0, 844.0)] {
+        let window = list(three, size);
+        let last = place(&window, &row(3));
+        let foot = place(&window, &Id::View(InView::PageSize));
+        assert!(foot.top >= last.bottom, "{size:?}: {last:?} {foot:?}");
+        assert!(foot.top < last.bottom + 60.0, "{size:?}: {last:?} {foot:?}");
+    }
+}
+
 /// Forty items, each third with a name of many lines on a phone, each seventh unreadable, and the last too.
 fn uneven(request: &Request) -> Option<Answer> {
     let Request::Covered(..) = request else {

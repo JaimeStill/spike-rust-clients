@@ -150,6 +150,12 @@ fn an_ingest_that_failed_offers_to_run_again_beside_what_it_says() {
         let retry = place(&window, &Id::View(InView::Retry));
         assert!(retry.left > said.right - 1.0 || size.0 < 700.0, "{size:?}");
         assert!(retry.right <= size.0);
+        let beside = retry.top < said.bottom && said.top < retry.bottom;
+        let under = retry.top >= said.bottom - 1.0 && retry.top < said.bottom + 40.0;
+        assert!(
+            beside && retry.left > said.right - 1.0 || under,
+            "{size:?}: {said:?} {retry:?}"
+        );
     }
 }
 
