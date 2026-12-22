@@ -27,8 +27,10 @@ pub enum TreeId {
 pub enum RowKey {
     /// A context.
     Context(ContextId),
-    /// The end of what was read of a context's children, while there is more.
-    More(ContextId),
+    /// The end of what was read of a context's children, while there is more, by how many were read before it. Each
+    /// page read makes another, as the web makes its "more" button anew, so that the focus on it goes to the row
+    /// that is current then.
+    More(ContextId, usize),
     /// A child that can't be read, by its place among the context's children.
     Unreadable(ContextId, usize),
 }
@@ -217,7 +219,7 @@ impl Tree {
                     is_open: branch.can_open().then_some(branch.is_open),
                 }
             }
-            RowKey::More(id) => Shows::More(&self.branches.get(&id)?.rest),
+            RowKey::More(id, _) => Shows::More(&self.branches.get(&id)?.rest),
             RowKey::Unreadable(id, index) => match self.branches.get(&id)?.children.get(index)? {
                 Child::Unreadable(unreadable) => Shows::Unreadable(unreadable),
                 Child::Context(_) => return None,
@@ -255,7 +257,7 @@ impl Tree {
                     Child::Context(child) => RowKey::Context(*child),
                     Child::Unreadable(_) => RowKey::Unreadable(id, index),
                 });
-                let keys = keys.chain(has_more.then_some(RowKey::More(id)));
+                let keys = keys.chain(has_more.then_some(RowKey::More(id, branch.children.len())));
                 let from = waiting.len();
                 waiting.extend(keys.enumerate().map(|(index, key)| Place {
                     key,
@@ -283,7 +285,7 @@ impl Tree {
                     Some(branch) => branch.parent,
                     None => return RowKey::Context(ContextId::ROOT),
                 },
-                RowKey::More(id) | RowKey::Unreadable(id, _) => Some(id),
+                RowKey::More(id, _) | RowKey::Unreadable(id, _) => Some(id),
             };
             if self.shows(key) {
                 return key;
@@ -518,7 +520,8 @@ impl Tree {
             self.goal.clear();
         }
         self.advance();
-        let first = first.filter(|_| self.current == RowKey::More(parent))?;
+        let was_on_more = matches!(self.current, RowKey::More(id, _) if id == parent);
+        let first = first.filter(|_| was_on_more)?;
         self.current = first;
         Some(())
     }

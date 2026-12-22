@@ -14,7 +14,7 @@ use mikoshi_state::tree::{RowKey, Shows, TreeId};
 use native_sdk::page::{Page, PageRequest};
 use support::Frame;
 use support::{
-    PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, ZULU, context, drawn, make, name, refusal,
+    PAGE, PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, ZULU, context, drawn, make, name, refusal,
 };
 
 const SIDE: TreeId = TreeId::Side;
@@ -222,7 +222,7 @@ fn the_current_row_goes_from_the_more_row_to_the_first_it_read_and_never_stays_o
     // row is where the focus goes.
     let world = World::new();
     let mut state = world.open("/");
-    let more = RowKey::More(ROOT);
+    let more = RowKey::More(ROOT, PAGE.get());
     assert_eq!(state.run(Command::GoToRow(SIDE, more)), Ok(()));
     world.run(&mut state, Command::ReadMore(SIDE, ROOT));
     let views = Focus::Pane(InPane::Row(RowKey::Context(context(VIEWS))));

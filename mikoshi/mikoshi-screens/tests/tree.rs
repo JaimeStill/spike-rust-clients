@@ -575,8 +575,8 @@ thread_local! {
     static HELD: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Answers as [`answer`] does, but the root's children come in two pages, and the second only when it isn't
-/// [held](HELD).
+/// Answers as [`answer`] does, but the root's children come a page at a time, the second only when it isn't
+/// [held](HELD), and the list goes on after it, so that another "more" row follows it.
 fn answer_in_pages(request: &Request) -> Option<Answer> {
     let Request::Children(_, parent, page) = request else {
         return answer(request);
@@ -592,8 +592,8 @@ fn answer_in_pages(request: &Request) -> Option<Answer> {
     Some(Answer::Children(Ok(Page {
         items: numbers.iter().map(|own| Ok(context(*own))).collect(),
         size: 2,
-        more: is_first,
-        next: is_first.then(|| "second".to_owned()),
+        more: true,
+        next: Some(if is_first { "second" } else { "third" }.to_owned()),
         page: None,
         total: None,
     })))
@@ -607,7 +607,7 @@ fn read_more_held(meanwhile: impl FnOnce(&mut Window<Screen<Bare>>)) -> Window<S
         ..Start::default()
     };
     let mut window = open(start, answer_in_pages, 1280.0);
-    let more = Id::Pane(InPane::Row(RowKey::More(ContextId::ROOT)));
+    let more = Id::Pane(InPane::Row(RowKey::More(ContextId::ROOT, 2)));
     window.ask(Action::Focus, node_id(&more));
     window.frame();
     window.rest();

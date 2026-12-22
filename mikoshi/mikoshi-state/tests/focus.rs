@@ -29,7 +29,9 @@ use support::chat::{
 };
 use support::files::{placed, sending, step as stage};
 use support::states::{Dice, at, run, states};
-use support::{PLAIN, PSYOPS, ROOT, SHARE, TOUR, World, context, detail, gone, item, silence};
+use support::{
+    PAGE, PLAIN, PSYOPS, ROOT, SHARE, TOUR, World, context, detail, gone, item, silence,
+};
 
 const KEYS: [Key; 17] = [
     Key::Enter,
@@ -391,7 +393,7 @@ fn the_arrows_go_through_a_tree_as_a_tree_view_does() {
         (root, Key::Up, None),
         (root, Key::Down, to(key(SHARE))),
         (root, Key::Right, to(key(SHARE))),
-        (root, Key::End, to(RowKey::More(ROOT))),
+        (root, Key::End, to(RowKey::More(ROOT, PAGE.get()))),
         (key(SHARE), Key::Right, to(key(PSYOPS))),
         (
             key(SHARE),
@@ -407,9 +409,9 @@ fn the_arrows_go_through_a_tree_as_a_tree_view_does() {
         (key(TOUR), Key::Up, to(key(PSYOPS))),
         (key(TOUR), Key::Left, to(root)),
         (key(TOUR), Key::Home, to(root)),
-        (RowKey::More(ROOT), Key::Down, None),
+        (RowKey::More(ROOT, PAGE.get()), Key::Down, None),
         (
-            RowKey::More(ROOT),
+            RowKey::More(ROOT, PAGE.get()),
             Key::Enter,
             Some(Ok(Command::ReadMore(TreeId::Side, ROOT))),
         ),

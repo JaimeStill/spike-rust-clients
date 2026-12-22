@@ -52,7 +52,7 @@ fn the_demo_tree_is_walked_listed_and_searched() {
                 }
                 seen += 1;
             }
-            RowKey::More(id) => _ = run(&mut app, Command::ReadMore(TreeId::Side, id)),
+            RowKey::More(id, _) => _ = run(&mut app, Command::ReadMore(TreeId::Side, id)),
             RowKey::Unreadable(..) => panic!("{next:?}"),
         }
     }
