@@ -1,0 +1,207 @@
+//! The header, its keys, and the help that lists them.
+
+use crate::support::{Bare, open, silent};
+use mikoshi_screens::Screen;
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::command::Command;
+use mikoshi_state::focus::{BINDINGS, InDialog, InHeader};
+use mikoshi_state::location::Location;
+use mikoshi_state::settings::{Command as Settle, Setting};
+use mikoshi_state::state::Start;
+use native_own::Window;
+use native_toolkit::Rect;
+use native_toolkit::contract::{Driver, Mark};
+use native_toolkit::controls::aria::Role;
+use native_toolkit::controls::{Key, Modifiers};
+
+fn press(window: &mut Window<Screen<Bare>>, key: Key) {
+    window.press(key, Modifiers::NONE);
+    window.frame();
+    window.rest();
+}
+
+fn place(window: &Window<Screen<Bare>>, id: &Id) -> Option<Rect> {
+    let mut places = window.app().places();
+    places.find(|(it, ..)| *it == id).map(|(_, rect, _)| rect)
+}
+
+/// What a person finds after using a control: where they are, what is open, and what has the keyboard.
+#[derive(Debug, PartialEq)]
+struct Found {
+    location: Location,
+    dialog: Option<&'static str>,
+    has_notices: bool,
+    has_contexts: bool,
+    is_searching: bool,
+}
+
+fn found(window: &Window<Screen<Bare>>) -> Found {
+    let state = window.app().app.state();
+    let title = state.dialog().map(|it| it.title().to_owned());
+    Found {
+        location: state.location(),
+        dialog: title.map(|it| match it.as_str() {
+            "Settings" => "Settings",
+            "Keyboard shortcuts" => "Keyboard shortcuts",
+            other => panic!("{other}"),
+        }),
+        has_notices: state.shows_notices(),
+        has_contexts: state.shows_contexts(),
+        is_searching: window.app().focus() == Some(&Id::Header(InHeader::Search)),
+    }
+}
+
+/// Gives the focus to a control as a tool does.
+fn focus(window: &mut Window<Screen<Bare>>, id: &Id) {
+    window.ask(
+        native_toolkit::controls::aria::Action::Focus,
+        native_toolkit::node_id(id),
+    );
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().focus(), Some(id));
+}
+
+#[test]
+fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_or_under_a_dialog() {
+    for width in [1280.0, 390.0] {
+        let start = || open(Start::default(), silent, width);
+        let before = found(&start());
+        for binding in BINDINGS {
+            let key = Key::Char(binding.character);
+            let id = Id::Header(binding.control);
+            let mut clicked = start();
+            let at = place(&clicked, &id).unwrap_or_else(|| panic!("{id:?} isn't drawn"));
+            clicked.click(at.center());
+            clicked.rest();
+            let expected = found(&clicked);
+            // Upload's dialog isn't drawn yet: its key and its button both change nothing.
+            let is_missing = binding.control == InHeader::Upload;
+            assert_eq!(expected == before, is_missing, "{binding:?} at {width}");
+            for from in [InHeader::Contexts, InHeader::Settings] {
+                let mut pressed = start();
+                focus(&mut pressed, &Id::Header(from));
+                press(&mut pressed, key);
+                assert_eq!(found(&pressed), expected, "{binding:?} at {width}");
+            }
+            // In a field it is a letter.
+            let mut writing = start();
+            focus(&mut writing, &Id::Header(InHeader::Search));
+            let there = found(&writing);
+            press(&mut writing, key);
+            assert_eq!(found(&writing), there, "{binding:?} at {width}");
+            let query = writing.app().app.state().query().to_owned();
+            assert_eq!(query, binding.character.to_string());
+            // Under a dialog it isn't heard.
+            let mut covered = start();
+            press(&mut covered, Key::Char('?'));
+            let there = found(&covered);
+            press(&mut covered, key);
+            assert_eq!(found(&covered), there, "{binding:?} at {width}");
+            press(&mut covered, Key::Escape);
+            assert_eq!(found(&covered), before, "Escape closes it, at {width}");
+        }
+    }
+}
+
+/// The help's rows as a tool is told them, each by its cells.
+fn table(window: &Window<Screen<Bare>>) -> Vec<Vec<String>> {
+    window.told(|heard| {
+        let mut nodes = heard.nodes.values();
+        let table = nodes.find(|it| it.role == Role::Table);
+        let table = table.unwrap_or_else(|| panic!("no table"));
+        let rows = table.children.iter().map(|id| {
+            let row = &heard.nodes[id];
+            assert_eq!(row.role, Role::Row);
+            let cells = row.children.iter().map(|id| {
+                let label = heard.nodes[id].label.as_deref();
+                label.unwrap_or_default().to_owned()
+            });
+            cells.collect()
+        });
+        rows.collect()
+    })
+}
+
+#[test]
+fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off() {
+    let web = [
+        ["Keys", "Action"],
+        ["T", "Contexts"],
+        ["/", "Search"],
+        ["U", "Upload"],
+        ["N", "Notices"],
+        ["F", "Signals"],
+        ["?", "Help"],
+        ["S", "Settings"],
+    ];
+    let mut window = open(Start::default(), silent, 1280.0);
+    let heard = window.app().app.state().shortcuts();
+    press(&mut window, Key::Char('?'));
+    assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Top)));
+    let listed = table(&window);
+    assert_eq!(listed, web);
+    let keys = heard
+        .iter()
+        .map(|it| it.character.to_uppercase().to_string());
+    assert!(keys.eq(listed[1..].iter().map(|it| it[0].clone())));
+    // Turned off, they are listed still, each with the word that says so, drawn too.
+    press(&mut window, Key::Escape);
+    let off = Command::Settings(Settle::Set(Setting::Shortcuts(false)));
+    window.app_mut().app.ask(off);
+    window.app_mut().app.ask(Command::ShowHelp);
+    window.frame();
+    window.rest();
+    let listed = table(&window);
+    let keys: Vec<_> = listed[1..].iter().map(|it| it[0].as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "T, off", "/, off", "U, off", "N, off", "F, off", "?, off", "S, off"
+        ]
+    );
+    assert_eq!(drawn(&window, "off"), 7);
+    assert!(place(&window, &Id::Region(Region::Note)).is_some());
+}
+
+/// How often a text is painted.
+fn drawn(window: &Window<Screen<Bare>>, text: &str) -> usize {
+    let marks = window.app().marks().iter();
+    let texts = marks.filter(|mark| matches!(mark, Mark::Text(it) if it.text == text));
+    texts.count()
+}
+
+/// Frames for this long; a window's frame here is a sixtieth of a second.
+fn wait(window: &mut Window<Screen<Bare>>, seconds: f32) {
+    for _ in 0..(seconds * 60.0) as usize {
+        window.frame();
+    }
+}
+
+#[test]
+fn a_glyph_s_name_shows_after_half_a_second_of_the_pointer_or_the_keyboard_and_goes_with_it() {
+    for width in [1280.0, 390.0] {
+        let mut window = open(Start::default(), silent, width);
+        let settings = Id::Header(InHeader::Settings);
+        let at = place(&window, &settings).unwrap_or_else(|| panic!("no Settings"));
+        window.point(at.center());
+        wait(&mut window, 0.3);
+        assert_eq!(drawn(&window, "Settings"), 0, "at once, at {width}");
+        assert!(window.wakes().is_some(), "nothing wakes it to show");
+        wait(&mut window, 0.4);
+        assert_eq!(drawn(&window, "Settings"), 1, "at {width}");
+        window.point(at.center().moved(0.0, 300.0));
+        window.frame();
+        assert_eq!(drawn(&window, "Settings"), 0, "it stays, at {width}");
+        // By the keyboard, and gone once the focus is.
+        while window.app().focus() != Some(&Id::Header(InHeader::Help)) {
+            window.tab(false);
+            window.frame();
+        }
+        wait(&mut window, 0.7);
+        assert_eq!(drawn(&window, "Help"), 1, "at {width}");
+        window.tab(false);
+        window.frame();
+        assert_eq!(drawn(&window, "Help"), 0, "at {width}");
+    }
+}

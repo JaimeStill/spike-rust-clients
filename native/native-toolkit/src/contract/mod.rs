@@ -265,6 +265,8 @@ const WIDTHS: [f32; 6] = [320.0, 390.0, 768.0, 420.0, 1280.0, 2560.0];
 const HEIGHT: f32 = 700.0;
 /// The least contrast of a text with what is behind it.
 const CONTRAST: f32 = 4.5;
+/// The least of a control's that can't be used now, which WCAG 1.4.3 asks nothing of: enough to be read still.
+const REFUSED: f32 = 3.0;
 /// The most time that nineteen frames in twenty take, in release: what a person feels.
 const FRAME: Duration = Duration::from_millis(4);
 /// The most frames in which an accessibility tool is told of everything, and the window comes to rest.
@@ -959,6 +961,11 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
                 it.id, it.rect
             );
         }
+        let refused = app.drawn.iter().filter(|it| {
+            let control = page.find(&it.id);
+            control.is_some_and(|control| control.refused.is_some())
+        });
+        let refused: Vec<Rect> = refused.map(|it| it.rect).collect();
         drop(page);
         if let Some(fault) = screen::apart(app) {
             panic!("{worn:?} at {width}: {fault}");
@@ -985,10 +992,12 @@ fn everything_fits<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, worn: Lo
                 is_inside,
                 "{worn:?} at {width}: {text:?} at {rect:?} is cut off by {clip:?}"
             );
+            let is_refused = refused.iter().any(|it| it.cut(rect) == *rect);
+            let least = if is_refused { REFUSED } else { CONTRAST };
             for (ink, behind) in inks {
                 let found = contrast(*ink, *behind);
                 assert!(
-                    found >= CONTRAST,
+                    found >= least,
                     "{worn:?}: {text:?} has a contrast of {found:.1}, {ink:?} on {behind:?}"
                 );
             }

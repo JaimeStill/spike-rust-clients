@@ -109,7 +109,7 @@ fn a_button_says_what_was_declared_and_whether_it_can_be_used<D: Driver<Buttons>
     let expected = [
         ("Cancel", Some(theme.ink)),
         ("Save", Some(theme.primary.on)),
-        ("Delete", Some(theme.muted)),
+        ("Delete", Some(theme.faint)),
     ];
     assert_eq!(texts.collect::<Vec<_>>(), expected);
 }

@@ -321,7 +321,7 @@ fn tab_passes_by_headings_and_what_has_no_room<D: Driver<Client>>() {
         crate::client::shipped(),
         "none",
     );
-    let mut window = D::open((320.0, 720.0), Watched::new(client));
+    let mut window = D::open((320.0, 640.0), Watched::new(client));
     window.rest();
     let whole = Id::Region(Region::Conversation);
     assert!(place(&window, &whole).is_none(), "there is room for it");

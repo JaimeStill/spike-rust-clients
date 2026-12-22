@@ -241,12 +241,13 @@ fn a_set_added_to_the_folder_is_offered_when_the_settings_open<D: Driver<Client>
         "{labels:?}"
     );
     assert_eq!(
-        labels[0], "zen (default)",
-        "the default named by the palette it is"
+        &labels[..4],
+        ["zen", "github", "catppuccin", "everforest"],
+        "the shipped ones first, in the web client's order"
     );
     let zen = labels
         .iter()
-        .filter(|it| it.contains("zen") || it.contains("Default"));
+        .filter(|it| it.contains("zen") || it.contains("default"));
     assert_eq!(zen.count(), 1, "zen is offered once: {labels:?}");
     choose(&mut window, Setting::Palette(SetName::new("harbor")));
     assert_eq!(ground(&window), Some(Color::new(0xe8, 0xee, 0xf2)));

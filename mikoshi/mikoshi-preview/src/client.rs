@@ -36,6 +36,10 @@ pub(crate) enum Open {
     Query,
     /// The list of notices.
     Notices,
+    /// What a person can choose about the client.
+    Settings,
+    /// The keys.
+    Help,
 }
 
 impl Default for Options {
@@ -131,6 +135,8 @@ impl Client {
                 Asked::ChooseKind(mikoshi_state::command::Kind::Query),
             ],
             Open::Notices => &[Asked::ToggleNotices],
+            Open::Settings => &[Asked::ShowSettings],
+            Open::Help => &[Asked::ShowHelp],
         };
         for command in opening {
             client.ask(command.clone());

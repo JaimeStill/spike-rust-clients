@@ -156,8 +156,10 @@ struct Wanted {
 impl Wanted {
     fn is_in(&self, letters: &Letters) -> bool {
         let is_here = |(letter, at): &(Option<char>, Point)| {
-            // Some fonts have other shapes for signs, by what stands beside them.
-            let is_it = letter.map_or(!self.letter.is_ascii_alphanumeric(), |it| it == self.letter);
+            // Some fonts have other shapes for signs, by what stands beside them, and some name those by a private
+            // character, as Inter does the plus between capitals.
+            let known = letter.filter(|it| !('\u{e000}'..='\u{f8ff}').contains(it));
+            let is_it = known.map_or(!self.letter.is_ascii_alphanumeric(), |it| it == self.letter);
             let is_near = (at.x - self.left).abs() < NEAR;
             is_it && is_near && at.y > self.line.0 && at.y < self.line.1
         };
@@ -399,7 +401,15 @@ pub(super) fn apart<A: App<Id: Debug>>(app: &Watched<A>) -> Option<String> {
             Mark::Text(text) => Some(text),
             _ => None,
         });
-        !texts.any(|text| named(text, name).iter().any(|own| is_in(own, &it.rect)))
+        // A button may show a glyph instead, and is told by its name.
+        let is_glyph = matches!(
+            (&it.part, &control.kind),
+            (Part::Whole, Kind::Button(_) | Kind::Link(_))
+        ) && app.marks.iter().any(|mark| match mark {
+            Mark::Path(path, ..) => path.bounds().is_some_and(|own| is_in(&own, &it.rect)),
+            _ => false,
+        });
+        !is_glyph && !texts.any(|text| named(text, name).iter().any(|own| is_in(own, &it.rect)))
     };
     let seen = app.drawn.iter().filter(|it| it.shown.height() > 1.0);
     let away = seen.into_iter().find(is_away)?;

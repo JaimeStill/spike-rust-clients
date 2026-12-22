@@ -117,6 +117,8 @@ fn options() -> Result<Options, String> {
         "dialog" => options.open = Open::Dialog,
         "query" => options.open = Open::Query,
         "notices" => options.open = Open::Notices,
+        "settings" => options.open = Open::Settings,
+        "help" => options.open = Open::Help,
         "long" => options.talk = Talk::Long,
         "empty" => (options.stock, options.talk) = (Stock::Empty, Talk::Empty),
         "loading" => (options.stock, options.talk) = (Stock::Silent, Talk::Silent),
