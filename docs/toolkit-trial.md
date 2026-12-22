@@ -44,7 +44,7 @@ moved out of `mikoshi-state` so that both can use it without the one needing the
 in the demo, which is the only place that knows both. `mikoshi-state` got `State::stops()`, one for each tree, and
 `Tree::version()`.
 
-| Row | Test in `mikoshi/native-demo/src/parity.rs` |
+| Row | Test in `mikoshi/mikoshi-preview/src/parity.rs` (then `native-demo`) |
 |---|---|
 | T1 | `t1_the_root_is_open_and_children_come_a_page_at_a_time` |
 | T2 | `t2_a_click_opens_closes_chooses_and_reads_on` |
@@ -60,8 +60,10 @@ is in the node, but AccessKit's Linux adapter (`accesskit_atspi_common`) has no 
 ## One contract
 
 `native_toolkit::contract::keep` opens any program through a `Driver`, which a backend fills. The button, the
-transcript, and the tree beside the transcript keep it: some contexts, 200, 5,000 (only with optimizations, so CI
-skips it: `cargo nextest run --release -p native-demo`, 2.7 s), none, loading, and failed. Each rule was seen to fail:
+transcript, and the tree beside the transcript keep it: some contexts, 200, 5,000 (only with optimizations, so the
+suite skips it and `mise run stress` runs it: 2.7 s on the demo's own screen, then `native-demo`, and 8.5 s on own and
+25 s on egui on the real screen, [issue 65](https://github.com/JaimeStill/spike-rust-clients/issues/65)), none, loading,
+and failed. Each rule was seen to fail:
 
 | Rule | Broken by | What failed |
 |---|---|---|
@@ -264,9 +266,9 @@ paints.
 
 ## Check 3: a whole screen
 
-`mikoshi/native-demo/src/client.rs` shows the header, the context tree, the conversation, the message field, the drawer at 390,
+`mikoshi/mikoshi-preview/src/client.rs` (then `native-demo`) shows the header, the context tree, the conversation, the message field, the drawer at 390,
 and a dialog that makes a context. All of it comes from `mikoshi-state`, on fixture data: the controls, their order,
-what each sends or why not, what is inert under what, and where the focus goes. `mise run look -- demo client`, and
+what each sends or why not, what is inert under what, and where the focus goes. `mise run look -- demo client` at the time, and
 `client-dialog`, `-query`, `-drawer`, `-notices`, `-long`, `-empty`, `-loading`, `-failed`.
 
 | 0002 asks | Evidence, on both backends |

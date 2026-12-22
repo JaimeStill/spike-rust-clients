@@ -8,6 +8,15 @@ use mikoshi_fixture::chat::{Held, SESSION, answered, asked, transcript, turn};
 use mikoshi_state::location::Location;
 use native_sdk::error::Error as ServiceError;
 
+/// The answer the made-up conversation gives, which the bench streams too.
+pub const ANSWER: &str = include_str!("../../../bakeoff/fixture/answer.md");
+/// The question asked in it.
+pub const QUESTION: &str = "How long must we keep shipment records?\n\nCompare the carrier, warehouse, and customs agreements, and say when the period starts in\neach.";
+/// A question and an answer with words longer than a phone is wide.
+pub const LONG: &str = "# Retention-of-shipment-records-for-every-carrier-warehouse-and-customs-agreement-in-the-archive\n\nSee `an_identifier_that_goes_on_and_on_and_on_and_on_and_on_and_on_and_on_and_on_and_on_and_on` and [a-link-with-no-place-to-break-it-that-is-longer-than-a-phone-is-wide-and-then-some-more](mikoshi://documents/7).\n\n| A column with a long name | Another | https://example.com/a/very/long/path/without/spaces |\n|:--|:-:|--:|\n| one | two words | 3 |\n\n> A quote\n>\n> - with a list\n> - and `code`\n\n![A drawing of the warehouse](drawing.png)\n\n东京的仓库协议。 Ångström, e\u{301}tude.";
+/// How much of an answer the bench gives at once.
+pub const PIECE: usize = 12;
+
 /// The context it's in, by its number.
 const IN: u64 = 7;
 
@@ -39,7 +48,6 @@ pub fn location() -> Option<Location> {
 
 /// What the service answers when the session is read, or `None` while it doesn't.
 pub fn read(talk: Talk) -> Option<Result<Read, Error>> {
-    use crate::app::{ANSWER, LONG, QUESTION, numbered};
     let many: Vec<String> = match talk {
         Talk::Many(count) => (0..count).map(numbered).collect(),
         _ => Vec::new(),
@@ -81,4 +89,24 @@ pub fn refused(status: u16, detail: &str) -> Error {
         Ok(problem) => ServiceError::Refused(problem),
         Err(error) => ServiceError::Network(error.to_string()),
     })
+}
+
+/// The answer, with a number in each block.
+pub fn numbered(copy: usize) -> String {
+    let mut text = ANSWER.trim_end().replace("the ", &format!("the {copy} "));
+    for word in [
+        "Contract",
+        "Carrier",
+        "Warehouse",
+        "Customs",
+        "SELECT",
+        "FROM",
+        "WHERE",
+        "Retention",
+        "What",
+        "It ",
+    ] {
+        text = text.replace(word, &format!("{word}{copy} ").replace(" | ", "|"));
+    }
+    text + "\n\n"
 }

@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-#MISE description="Measure the demonstration app on the Intel GPU, with and without an accessibility tool: measure-demo -- [RUNS] [WHAT] [CORES] [NAMES]"
+#MISE description="Measure the client's screen on a made-up service (mikoshi-preview) on the Intel GPU, with and without an accessibility tool: measure-demo -- [RUNS] [WHAT] [CORES] [NAMES]"
 set -euo pipefail
 exec .agent/scripts/measure-demo.sh "$@"

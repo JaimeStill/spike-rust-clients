@@ -1,10 +1,9 @@
 //! The client's own screen, [`mikoshi_screens::Screen`], on made-up answers given at once, with what a
 //! measurement does to it. Only the fixture and the bench are the demonstration's; the screen is the client's.
 
-use crate::app::{ANSWER, PIECE, QUESTION};
 use crate::bench::{Bench, Measure};
 use crate::contexts::{Service, Stock};
-use crate::session::{self, Talk};
+use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
 use mikoshi_domain::chat::answer::Update;
 use mikoshi_screens::Feed;
 use mikoshi_screens::screen::rows;
@@ -13,7 +12,7 @@ use mikoshi_state::command::{Command as Asked, Field, Refusal, Task};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Listen, Source};
-use mikoshi_state::settings::Settings;
+use mikoshi_state::settings::{self, Scheme, Setting, Settings, TextSize};
 use mikoshi_state::state::{Event as Happened, Start, State};
 use native_catalog::Source as Whose;
 use native_catalog::Themes;
@@ -40,12 +39,13 @@ pub(crate) enum Open {
 }
 
 impl Default for Options {
-    /// A wide, light window with nothing open.
+    /// A wide, light window on the made-up conversation, with nothing open.
     fn default() -> Self {
         Self {
             stock: Stock::Some,
             talk: Talk::default(),
             open: Open::default(),
+            location: session::location().unwrap_or(Location::HOME),
             is_wide: true,
             dark: false,
             settings: Settings::default(),
@@ -60,6 +60,8 @@ pub(crate) struct Options {
     pub stock: Stock,
     pub talk: Talk,
     pub open: Open,
+    /// Where it opens.
+    pub location: Location,
     pub is_wide: bool,
     /// Whether the system's scheme is dark.
     pub dark: bool,
@@ -106,7 +108,7 @@ pub struct Client {
 impl Client {
     pub(crate) fn new(options: Options, themes: Themes, adapter: &str) -> Self {
         let mut start = Start {
-            location: session::location().unwrap_or(Location::HOME),
+            location: options.location,
             is_wide: options.is_wide,
             ..Start::default()
         };
@@ -213,8 +215,7 @@ impl Client {
                     self.hear(post, Heard::Update(took));
                 }
             }
-            let letters = [ANSWER.trim_end(); 5].join("\n\n");
-            self.answer = letters.chars().collect::<Vec<_>>().into_iter();
+            self.answer = answer().chars().collect::<Vec<_>>().into_iter();
             return post.is_some();
         };
         let delta: String = self.answer.by_ref().take(PIECE).collect();
@@ -222,6 +223,31 @@ impl Client {
         let heard = Heard::Update(Update::Text { agent: None, delta });
         self.hear(&post, heard);
         !is_over
+    }
+
+    /// Keeps an answer streaming, for a bench: once one is over, another follows.
+    pub(crate) fn stream_on(&mut self) {
+        if !self.answer_on() {
+            self.answer = answer().chars().collect::<Vec<_>>().into_iter();
+        }
+    }
+
+    /// Chooses this text size, for a bench.
+    pub(crate) fn size_text(&mut self, size: TextSize) {
+        self.ask(Asked::Settings(settings::Command::Set(Setting::TextSize(
+            size,
+        ))));
+    }
+
+    /// Chooses the dark scheme where it is light, and the light one where it is dark, for a bench.
+    pub(crate) fn turn_scheme(&mut self) {
+        let scheme = match self.state().settings().scheme {
+            Scheme::Dark => Scheme::Light,
+            Scheme::Light | Scheme::System => Scheme::Dark,
+        };
+        self.ask(Asked::Settings(settings::Command::Set(Setting::Scheme(
+            scheme,
+        ))));
     }
 
     /// How many rows the tree has, for a bench.
@@ -272,14 +298,19 @@ impl native_toolkit::App for Client {
     }
 }
 
+/// What a bench streams: the answer, five times over.
+fn answer() -> String {
+    [ANSWER.trim_end(); 5].join("\n\n")
+}
+
 /// Where a person's sets and the system's are read from, from the lowest precedence up.
-/// `DEMO_THEMES` names the person's folder in place of the data folder, for captures and tests.
+/// `PREVIEW_THEMES` names the person's folder in place of the data folder, for captures and tests.
 pub(crate) fn folders() -> Vec<(Whose, std::path::PathBuf)> {
     let mut folders: Vec<_> = native_sdk::folders::system_data("mikoshi")
         .into_iter()
         .map(|it| (Whose::System, it.join("themes")))
         .collect();
-    let person = std::env::var_os("DEMO_THEMES")
+    let person = std::env::var_os("PREVIEW_THEMES")
         .map(std::path::PathBuf::from)
         .or_else(|| native_sdk::folders::Folders::of("mikoshi").map(|it| it.data.join("themes")));
     folders.extend(person.map(|it| (Whose::Person, it)));

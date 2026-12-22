@@ -6,7 +6,7 @@ crate allowed to depend on it, from this table, and for egui, eframe, hyper, tok
 sit beneath; a dev-dependency that crosses is marked as a test edge, with the step of
 [0008](decisions/0008-foundation-corrections.md) that removes it, and may not cross as a normal one. Beside the bans,
 the toolkit may depend on accesskit and `native-router` alone, and no platform crate reaches `mikoshi/`, by a
-dependency or a file. `mikoshi-app` and `native-demo`, which nothing depends on, are held by no ban. Each crate's documentation says what it owns, derives, and keeps (C14). The layers are a draft from the crates as they
+dependency or a file. `mikoshi-app` and `mikoshi-preview`, which nothing depends on, are held by no ban. Each crate's documentation says what it owns, derives, and keeps (C14). The layers are a draft from the crates as they
 are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them into the standard.
 
 ## The layers, from the ground up
@@ -20,8 +20,8 @@ are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them 
 | 5 | Toolkit contract | Controls, focus, accessibility, what a backend must provide | any backend, any app | `native-toolkit` |
 | 6 | Backends | Drawing and input on a UI framework | components, apps | `native-egui`; `native-own`, frozen |
 | 7 | Components | Reusable pieces of screen, built on the contract alone, reading the theme's tokens | domain, state, backends, apps | `native-components` |
-| 8 | An app's screens | One app's views, composed of components over its state, so each of the app's entrypoints (desktop, demonstration, phones) composes the same screen | backends, apps | `mikoshi-screens`, over a `Feed` of its state |
-| 9 | Apps | Composition only: which state, which screens, which backend | (nothing above) | `mikoshi-app`, `native-demo` |
+| 8 | An app's screens | One app's views, composed of components over its state, so each of the app's entrypoints (desktop, preview, phones) composes the same screen | backends, apps | `mikoshi-screens`, over a `Feed` of its state |
+| 9 | Apps | Composition only: which state, which screens, which backend | (nothing above) | `mikoshi-app`, `mikoshi-preview` |
 
 `native/` holds layers 1, 2, and 5 to 7; `mikoshi/` holds the rest, so no platform crate can name an app crate
 ([0008](decisions/0008-foundation-corrections.md), decision 1).

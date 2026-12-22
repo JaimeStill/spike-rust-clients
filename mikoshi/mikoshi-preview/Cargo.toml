@@ -1,8 +1,8 @@
 # See STANDARDS.md
 [package]
-name = "native-demo"
+name = "mikoshi-preview"
 version = "0.1.0"
-description = "Shows the components on fixture data, for `mise run look`"
+description = "The client's own screen on a made-up service, for look, the bench, and the parity tests"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

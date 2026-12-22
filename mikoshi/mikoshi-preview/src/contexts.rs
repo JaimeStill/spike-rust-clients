@@ -1,5 +1,4 @@
-//! The tree of contexts: what `mikoshi-state` has of it, as the toolkit's controls, and made-up answers for
-//! what it asks the service.
+//! The made-up service's contexts, and its answers to what the state asks of them.
 
 use crate::session::{self, Talk};
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, NewContext, Path};
@@ -23,7 +22,7 @@ type Children = Result<Page<Entry<Context, ContextId>>, Error>;
 pub enum Stock {
     /// A tree as a person would have it, with one context that is slow to read and one that fails.
     Some,
-    /// The same, opened on a context three pages down.
+    /// The same, opened on a context three pages down, [`DEEP`].
     Deep,
     /// This many contexts in all, read at once.
     Many(u64),
@@ -65,6 +64,8 @@ const SOME: [(u64, u64, &str); 17] = [
 ];
 /// The one with more children than a page.
 const LONG: u64 = 2;
+/// The context [`Stock::Deep`] opens on, among the children of [`LONG`], past its first pages.
+pub const DEEP: u64 = 220;
 const SLOW: u64 = 4;
 const FAILS: u64 = 5;
 /// The number of the first one that is made here.
@@ -80,11 +81,7 @@ pub struct Service {
 }
 
 impl Service {
-    pub fn new(stock: Stock) -> Self {
-        Self::talking(stock, Talk::default())
-    }
-
-    /// One with a session too.
+    /// One with this stock of contexts, and this conversation in its session.
     pub fn talking(stock: Stock, talk: Talk) -> Self {
         Self {
             stock,
@@ -244,6 +241,7 @@ impl Service {
     }
 }
 
+/// The id of the made-up context with this number.
 pub fn name_of(id: u64) -> Option<ContextId> {
     format!("00000000-0000-0000-0000-{id:012}").parse().ok()
 }

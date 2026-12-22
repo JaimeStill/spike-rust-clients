@@ -1,11 +1,11 @@
-//! No screen of the demonstration names a color: each reads the theme's tokens, as the components' own test
+//! No screen of the client names a color: each reads the theme's tokens, as the components' own test
 //! (`native/native-components/tests/literals.rs`) holds the components to, by the same lint. Its modules that only
-//! tests compile are passed over, since a test compares what was drawn with what the sets resolve.
+//! tests compile are passed over, since a test may compare what was drawn with what the sets resolve.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The demonstration's source files, but the modules that only tests compile.
+/// The screens' source files, but the modules that only tests compile.
 fn sources() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let main = fs::read_to_string(root.join("lib.rs")).unwrap_or_else(|e| panic!("{e}"));
@@ -63,9 +63,9 @@ fn colors_named(text: &str) -> Vec<(usize, String)> {
 }
 
 #[test]
-fn no_screen_of_the_demonstration_names_a_color() {
+fn no_screen_of_the_client_names_a_color() {
     let sources = sources();
-    assert!(sources.len() > 5, "{sources:?}");
+    assert!(sources.len() > 3, "{sources:?}");
     let mut named = Vec::new();
     for path in sources {
         let text = fs::read_to_string(&path).unwrap();

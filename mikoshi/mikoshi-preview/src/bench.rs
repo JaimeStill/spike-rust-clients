@@ -2,10 +2,9 @@
 //! one to the start of the next, so that drawing, accessibility, and every thread are in it. Beside it
 //! they print the time of the thread that draws alone.
 
-use crate::app::App;
 use crate::client::Client;
-use native_components::tokens::Scheme;
-use native_markdown::{self as markdown, Scroll};
+use mikoshi_state::settings::TextSize;
+use native_markdown::Scroll;
 use native_toolkit::router::Key;
 use native_toolkit::{Backend, Input};
 use std::process::Command;
@@ -51,47 +50,18 @@ pub trait Subject {
     fn press(&mut self, key: Key, backend: &mut dyn Backend);
 }
 
-impl Subject for App {
-    fn wait(&mut self, measure: Measure) {
-        if measure == Measure::Changes {
-            self.stream_on();
-        } else {
-            self.rest();
-        }
-    }
-
-    fn step(&mut self, bench: &mut Bench, is_resized: bool, backend: &mut dyn Backend) -> bool {
-        match bench.measure {
-            Measure::Live => self.stream.as_ref().is_some_and(|stream| !stream.done()),
-            Measure::Scroll => bench.scroll(|way| {
-                self.transcript.run(markdown::Command::Scroll(way), backend);
-            }),
-            Measure::Changes => bench.change(self, is_resized),
-            Measure::Tree => bench.walk(self, backend),
-            Measure::Dialog | Measure::Drawer | Measure::Connect => bench.lacks(),
-        }
-    }
-
-    fn rows(&self) -> usize {
-        self.rows_in_tree()
-    }
-
-    fn press(&mut self, key: Key, backend: &mut dyn Backend) {
-        self.press_in_tree(key, backend);
-    }
-}
-
 impl Subject for Client {
     fn wait(&mut self, _measure: Measure) {}
 
-    fn step(&mut self, bench: &mut Bench, _is_resized: bool, backend: &mut dyn Backend) -> bool {
+    fn step(&mut self, bench: &mut Bench, is_resized: bool, backend: &mut dyn Backend) -> bool {
         match bench.measure {
             Measure::Live => self.answer_on(),
             Measure::Tree => bench.walk(self, backend),
             Measure::Dialog => bench.open_and_close(|is_open| self.open_dialog(is_open)),
             Measure::Drawer => bench.open_and_close(|is_open| self.open_drawer(is_open)),
             Measure::Scroll => bench.scroll(|way| self.scroll(way, backend)),
-            Measure::Changes | Measure::Connect => bench.lacks(),
+            Measure::Changes => bench.change(self, is_resized),
+            Measure::Connect => bench.lacks(),
         }
     }
 
@@ -312,7 +282,7 @@ impl Bench {
     }
 
     /// Makes one change after another. Returns whether there are more to come.
-    fn change(&mut self, app: &mut App, resized: bool) -> bool {
+    fn change(&mut self, app: &mut Client, resized: bool) -> bool {
         app.stream_on();
         let frame = self.frames.len();
         match self.change {
@@ -355,15 +325,15 @@ impl Bench {
                 self.change = Some((Change::Width, frame, None));
             }
             1 => {
-                app.look.text = if odd { 15.0 } else { 18.0 };
+                app.size_text(if odd {
+                    TextSize::Regular
+                } else {
+                    TextSize::Large
+                });
                 self.change = Some((Change::Size, frame, Some(frame)));
             }
             _ => {
-                app.look.scheme = if app.theme.dark {
-                    Scheme::Light
-                } else {
-                    Scheme::Dark
-                };
+                app.turn_scheme();
                 self.change = Some((Change::Theme, frame, Some(frame)));
             }
         }

@@ -199,7 +199,7 @@ the choices, and `native-components` has one `Theme`, light or dark, with a text
 - **C14 written down, in M3's first slice:** each crate's documentation says what it owns, what it derives and from
   what, and what it keeps. The M2 report's map had to be pieced together from the code.
 - **The demonstration never reaches the network:** it answers from a made-up service through `State::settle_with`
-  (`mikoshi/native-demo/src/client.rs`). The real path, through `Client`, `Runtime`, and `mikoshi_state::App`, runs only in
+  (`mikoshi/mikoshi-preview/src/client.rs`, then `native-demo`). The real path, through `Client`, `Runtime`, and `mikoshi_state::App`, runs only in
   `mikoshi-state`'s tests. M3's first slice drives the screen through it, against the experiment's own Mikoshi.
 - `scripts/lint-private.sh` takes a file that Git doesn't track, for reports.
 - **From the acceptance test of the app shell** (`.agent/review/shell-use.md`, for the client's own screens): a second launch
