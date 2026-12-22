@@ -3,6 +3,7 @@
 use crate::Program;
 use crate::fonts::{self, Families};
 use crate::shaped::Text;
+use crate::window::note_meta;
 use eframe::egui::accesskit::{ActionRequest, TreeId};
 use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
@@ -20,6 +21,8 @@ use native_toolkit::controls::{self, Key};
 use native_toolkit::{App, Budget, Color, Laid, Point, Rect, Wheel};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
+use winit::event::WindowEvent;
+use winit::keyboard::ModifiersState;
 
 /// The shipped faces alone, the same on every machine; a stack is drawn in the shipped face of its kind.
 fn shipped() -> Feed {
@@ -137,6 +140,20 @@ impl<A: App, const MAC: bool> Contract<A, MAC> {
     fn event(&mut self, event: Event) {
         self.window.input_mut().events.push(event);
     }
+
+    /// Meta goes down or up, as the window's own loop is told of it and then egui.
+    pub fn hold_meta(&mut self, is_held: bool, modifiers: Modifiers) {
+        let state = if is_held {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::empty()
+        };
+        note_meta(
+            &self.window.ctx,
+            &WindowEvent::ModifiersChanged(state.into()),
+        );
+        self.event(Event::ModifiersChanged(modifiers));
+    }
 }
 
 impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
@@ -195,6 +212,10 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
             }
             return;
         }
+        let has_meta = held.meta && !MAC;
+        if has_meta {
+            self.hold_meta(true, modifiers);
+        }
         if let Some(key) = known(key) {
             self.event(Event::Key {
                 key,
@@ -213,6 +234,9 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         let is_typing = is_down && !held.control && !held.alt && !is_command;
         if let Some(typed) = typed.filter(|_| is_typing) {
             self.event(Event::Text(typed.to_string()));
+        }
+        if has_meta {
+            self.hold_meta(false, Modifiers::NONE);
         }
     }
 

@@ -19,4 +19,4 @@ pub mod testing;
 mod window;
 
 pub use program::Program;
-pub use window::{Options, Waker, note_request, open};
+pub use window::{Options, Waker, note_meta, note_request, open};

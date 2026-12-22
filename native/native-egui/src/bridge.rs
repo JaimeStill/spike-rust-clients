@@ -27,11 +27,17 @@ pub struct Bridge {
     wheel: Wheel,
     /// What waits for the next frame from a press on, since egui's field puts its caret where the press is
     /// before it takes the letters typed earlier.
-    later: Vec<egui::Event>,
+    later: Vec<(egui::Event, bool)>,
     /// The keys that are down. winit's own word for a repeat doesn't reach egui's input.
     down: Vec<Pressed>,
-    /// The modifiers of the key that went down last, and whether it repeats, for the letter it types.
-    last: (Modifiers, bool),
+    /// The modifiers of the key that went down last, whether Meta was held, and whether it repeats, for the letter it
+    /// types.
+    last: (Modifiers, bool, bool),
+    /// Whether Meta is held, but on a Mac, where it's egui's command: egui has no word for it elsewhere.
+    has_meta: bool,
+    /// Whether Meta was held after each change of the modifiers that the window told of since the last frame. egui tells
+    /// of the same changes, in order, and not of Meta.
+    metas: Vec<bool>,
     is_composing: bool,
     is_touched: bool,
     /// The fields of the last frame: each one's node, id, and name.
@@ -85,8 +91,30 @@ impl Bridge {
         self.focus = Some(focus);
     }
 
+    /// Notes whether Meta is held after a change of the modifiers, before egui is told of that change.
+    pub fn note_meta(&mut self, is_held: bool) {
+        self.metas.push(is_held);
+    }
+
+    /// The frame's events, each with whether Meta was held then.
+    fn with_meta(&mut self, events: Vec<egui::Event>) -> Vec<(egui::Event, bool)> {
+        let mut metas = std::mem::take(&mut self.metas).into_iter();
+        let events = events.into_iter().map(|event| {
+            match event {
+                egui::Event::ModifiersChanged(_) => {
+                    self.has_meta = metas.next().unwrap_or(self.has_meta);
+                }
+                // Let go of elsewhere, it isn't told of. A window that gets the focus is told what is held then.
+                egui::Event::WindowFocused(false) => self.has_meta = false,
+                _ => {}
+            }
+            (event, self.has_meta)
+        });
+        events.collect()
+    }
+
     /// Takes over what the toolkit decides. Returns whether egui sees the event too.
-    fn take(&mut self, event: &mut egui::Event, is_composed: bool) -> bool {
+    fn take(&mut self, event: &mut egui::Event, has_meta: bool, is_composed: bool) -> bool {
         match event {
             egui::Event::Key {
                 key,
@@ -101,10 +129,10 @@ impl Bridge {
                     return true;
                 }
                 self.down.push(*key);
-                self.last = (*modifiers, is_held || *repeat);
+                self.last = (*modifiers, has_meta, is_held || *repeat);
                 if *key == Pressed::Tab {
                     let back = modifiers.shift;
-                    if !modifiers.command && !modifiers.ctrl && !modifiers.alt {
+                    if !modifiers.command && !modifiers.ctrl && !modifiers.alt && !has_meta {
                         self.events.push(Event::Tab { back });
                     }
                     return false;
@@ -117,6 +145,8 @@ impl Bridge {
                 }
                 false
             }
+            // Held with Meta a letter is the desktop's, and types nothing here.
+            egui::Event::Text(_) if has_meta => false,
             egui::Event::Text(text) => {
                 let mut letters = text.chars();
                 if let (Some(letter), None) = (letters.next(), letters.next())
@@ -132,7 +162,7 @@ impl Bridge {
                 false
             }
             egui::Event::Copy => {
-                self.last = (Modifiers::COMMAND, false);
+                self.last = (Modifiers::COMMAND, has_meta, false);
                 self.press(Key::Char('c'), false);
                 self.keep(event);
                 false
@@ -213,14 +243,14 @@ impl Bridge {
     }
 
     fn press(&mut self, key: Key, composed: bool) {
-        let (modifiers, repeated) = self.last;
+        let (modifiers, meta, repeated) = self.last;
         self.events.push(Event::Key(Press {
             key,
             modifiers: controls::Modifiers {
                 shift: modifiers.shift,
                 control: modifiers.ctrl || modifiers.command,
                 alt: modifiers.alt,
-                meta: false,
+                meta,
             },
             repeated,
             composed,
@@ -273,14 +303,14 @@ impl Plugin for Bridge {
 
     fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         let mut events = std::mem::take(&mut self.later);
-        events.append(&mut input.events);
+        events.extend(self.with_meta(std::mem::take(&mut input.events)));
         let mut events = events.into_iter();
         let mut is_typed = false;
         let mut is_composed = self.is_composing;
         let mut at = ctx.input(|input| input.pointer.latest_pos());
-        while let Some(mut event) = events.next() {
+        while let Some((mut event, has_meta)) = events.next() {
             if is_typed && matches!(event, egui::Event::PointerButton { pressed: true, .. }) {
-                self.later.push(event);
+                self.later.push((event, has_meta));
                 self.later.extend(events);
                 ctx.request_repaint();
                 break;
@@ -298,7 +328,7 @@ impl Plugin for Bridge {
                 _ => {}
             }
             let is_lost = matches!(event, egui::Event::WindowFocused(false));
-            if self.take(&mut event, is_composed) {
+            if self.take(&mut event, has_meta, is_composed) {
                 input.events.push(event);
             }
             if is_lost && let Some(pos) = at {

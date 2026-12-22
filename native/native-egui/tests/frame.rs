@@ -1,8 +1,13 @@
 //! What only egui does beneath the toolkit. What every backend does is in the toolkit's contract.
 
+use egui::Modifiers as Held;
 use egui::{Color32, Mesh, Shape, Theme, ViewportId};
-use native_egui::testing::{Window, open};
-use native_toolkit::{App, Backend, Color, FillRule, Page, Paint, Path, Point, Rect, Stroke, Ui};
+use native_egui::testing::{Contract, Window, open};
+use native_toolkit::contract::{Driver, Watched};
+use native_toolkit::controls::{Key, Modifiers, Shortcut};
+use native_toolkit::{
+    App, Backend, Color, Control, FillRule, Page, Paint, Path, Point, Rect, Stroke, Ui,
+};
 use std::f32::consts::{PI, SQRT_2};
 use std::time::Duration;
 
@@ -86,6 +91,62 @@ fn it_wakes_after_the_time_it_is_asked_to() {
         let delay = window.output().viewport_output[&ViewportId::ROOT].repaint_delay;
         assert!((least..=most).contains(&delay), "{wake:?}: {delay:?}");
     }
+}
+
+/// A page with one letter that is a command, and how often it was sent.
+struct Letter(usize);
+
+impl App for Letter {
+    type Id = u8;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        let mut page = Page::default();
+        page.add(0, Control::button("Settings", ()));
+        let character = 's';
+        let command = ();
+        page.shortcuts.push(Shortcut { character, command });
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {
+        self.0 += 1;
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        ui.place(&0, Rect::new(0.0, 0.0, 90.0, 30.0));
+    }
+}
+
+/// egui says nothing of Meta on Linux and Windows, so the window's loop does. What it says holds from there on in what
+/// one slow frame hands on at once, and no longer than the window has the keyboard.
+#[test]
+fn a_letter_held_with_meta_is_no_command_and_meta_let_go_of_elsewhere_isn_t_held_here() {
+    let press = |window: &mut Contract<Letter, false>| {
+        for is_down in [true, false] {
+            window.key(Key::Char('s'), Modifiers::NONE, is_down);
+        }
+    };
+    let mut window = Contract::<Letter, false>::open((200.0, 100.0), Watched::new(Letter(0)));
+    window.hold_meta(true, Held::NONE);
+    press(&mut window);
+    window.hold_meta(false, Held::NONE);
+    window.frame();
+    assert_eq!(window.app().app.0, 0, "with Meta held");
+    window.hold_meta(true, Held::NONE);
+    press(&mut window);
+    window.hold_meta(false, Held::NONE);
+    press(&mut window);
+    window.frame();
+    assert_eq!(window.app().app.0, 1, "after it, in the same frame");
+    // It goes down here and up in another window.
+    window.hold_meta(true, Held::NONE);
+    window.frame();
+    window.lose();
+    window.frame();
+    press(&mut window);
+    window.frame();
+    assert_eq!(window.app().app.0, 2, "after another window had the focus");
 }
 
 /// Paths, each painted in its way, and what of the window shows them.

@@ -703,6 +703,7 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
             window.tab(true);
             settle(&mut window);
         }
+        held_with_another_key_a_letter_is_no_command(&mut window, letter);
         let before = window.app().ran;
         for _ in 0..3 {
             window.key(Key::Char(letter), Modifiers::NONE, true);
@@ -716,6 +717,38 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
             "keys: {letter:?} sent {ran} commands, and was typed {edits} times"
         );
         window = start::<D, A>(open);
+    }
+}
+
+/// A letter that means a command means none with Control, Alt, or Meta held, and types nothing.
+fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>(
+    window: &mut D,
+    letter: char,
+) {
+    let (control, alt, meta) = (true, true, true);
+    let none = Modifiers::NONE;
+    for modifiers in [
+        Modifiers { control, ..none },
+        Modifiers { alt, ..none },
+        Modifiers { meta, ..none },
+    ] {
+        let key = Key::Char(letter);
+        let press = Press {
+            modifiers,
+            ..key.into()
+        };
+        if window.app().page().around().any(|known| *known == press) {
+            continue;
+        }
+        let app = window.app();
+        let before = (app.ran, app.edits);
+        window.press(key, modifiers);
+        settle(window);
+        let app = window.app();
+        assert!(
+            (app.ran, app.edits) == before,
+            "keys: {letter:?} did something with {modifiers:?} held"
+        );
     }
 }
 
