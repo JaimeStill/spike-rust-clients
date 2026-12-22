@@ -4,6 +4,18 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **Parity on the real screens (PR 63).** The parity and tree contract tests left the demo's own window for
+  `mikoshi_screens::Screen` on the fixture feed, both backends, names and assertions kept; the window went, and
+  `native-demo` became `mikoshi-preview` (issue 39). The move found a real fault: at home in a narrow window the search
+  field, declared a region for its own Escape, was told by both the toolkit and the backend, and after a resize the
+  toolkit's disabled node overwrote the backend's (C14 again); `shut` is now the one place a control's own node is
+  told (`a_field_with_keys_of_its_own_is_told_by_the_backend_alone`, both backends). Mutants: 42 caught, 3 equivalent.
+  The 5,000-row stress test is 8.5 s (own) and 25 s (egui) in release on the real screen, against 2.7 s on the demo:
+  heavier, not regressed, but its settle limit counts frames against a time budget (issue 65). About 3 hours; builder
+  about 276k tokens, fixer 87k, reviewers 107k and 26k. **The day's balance:** the factory took about 40% of it (PRs
+  48, 55, 58), over the fifth CLAUDE.md allows; features come first until it falls.
+- **The interface stack (PR 60).** Jaime asked why not HTML and CSS; M5 now weighs the web client's presentation in a
+  native shell against the egui client, and 0001 records it as a measurement. Issue 62 holds the wording left.
 - **Focus owned by the toolkit, merged (PR 47).** A fresh fixer closed the review's four items in about 25 minutes
   and 150k tokens; the second review, by the first reviewer resumed, accepted at 170k tokens for 90 seconds' work.
   The Android emulator then failed twice; taken for a focus regression, it was a long press the emulator's slow
