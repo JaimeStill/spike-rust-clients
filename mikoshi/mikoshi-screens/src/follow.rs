@@ -9,14 +9,15 @@ use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::chat::thread::{Lane, Thread, Waiting};
 use mikoshi_domain::chat::turn::{Author, Call, Part};
 use mikoshi_domain::entry::Unreadable;
-use mikoshi_domain::id::{MessageId, SessionId, SubagentId};
+use mikoshi_domain::id::{ItemId, MessageId, SessionId, SubagentId};
 use mikoshi_state::chat::{Chat, Standing};
 use mikoshi_state::command::Address;
 use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::Transcript;
-use native_markdown::Citations;
+use native_markdown::{Citations, Cited};
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -30,6 +31,8 @@ pub(crate) struct Shown {
     kept: usize,
     /// Where the handles lead that the turns cite.
     citations: Citations,
+    /// The names of items that the turns' own calls gave.
+    names: HashMap<ItemId, String>,
     /// How each of the messages after those was shown, and how long its text was: all that can change of one while the
     /// edition stays.
     tail: Vec<(u64, Stands, usize)>,
@@ -127,6 +130,7 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
         turns: 0,
         kept: 0,
         citations: Citations::default(),
+        names: HashMap::new(),
         tail: Vec::new(),
         is_sending: false,
     });
@@ -214,15 +218,43 @@ fn put<I: Clone + PartialEq + Hash>(
     entry.show(citations, |content| transcript.set(at, content));
 }
 
-/// Where each handle leads that the turns cite: to the first item it stands for.
-fn cited(chat: &Chat, lane: &Lane) -> Citations {
+/// What is told of a cited item whose name isn't known here.
+const CITED: &str = "Opens the cited item";
+
+/// The items that a call's output names: the one that was read, or those that were listed.
+fn named(output: &str) -> Vec<(ItemId, String)> {
+    #[derive(Deserialize)]
+    struct Named {
+        id: ItemId,
+        name: String,
+    }
+    #[derive(Deserialize)]
+    struct Output {
+        item: Option<Named>,
+        #[serde(default)]
+        items: Vec<Named>,
+    }
+    let Ok(output) = serde_json::from_str::<Output>(output) else {
+        return Vec::new();
+    };
+    let all = output.item.into_iter().chain(output.items);
+    all.map(|it| (it.id, it.name)).collect()
+}
+
+/// Where each handle leads that the turns cite: to the first item it stands for, by its name where the turns gave it.
+fn cited(chat: &Chat, lane: &Lane, names: &HashMap<ItemId, String>) -> Citations {
     let all = lane.citations().into_iter();
     let known = all.filter_map(|it| {
-        let item = Location::Item {
+        let item = it.occurrences.first()?.item;
+        let place = Location::Item {
             context: chat.context(),
-            item: it.occurrences.first()?.item,
+            item,
         };
-        Some((it.handle.clone(), item.to_string()))
+        let cited = Cited {
+            target: place.to_string().into(),
+            about: Some(names.get(&item).map_or(CITED, String::as_str).into()),
+        };
+        Some((it.handle.clone(), cited))
     });
     known.collect()
 }
@@ -262,7 +294,17 @@ impl Shown {
         known: usize,
         transcript: &mut Transcript<I>,
     ) {
-        let citations = cited(chat, lane);
+        if known == 0 {
+            self.names.clear();
+        }
+        for turn in lane.turns().iter().skip(known).flatten() {
+            for part in turn.parts.iter().flatten() {
+                if let Part::Returned { output, .. } = part {
+                    self.names.extend(named(output));
+                }
+            }
+        }
+        let citations = cited(chat, lane, &self.names);
         let is_cited_anew = std::mem::replace(&mut self.citations, citations) != self.citations;
         let mut calls: Vec<&Call> = Vec::new();
         let mut at = 0;

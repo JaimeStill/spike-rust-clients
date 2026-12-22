@@ -614,6 +614,42 @@ fn a_citation_opens_its_item_and_only_a_page_of_the_web_opens_in_the_browser() {
     assert_eq!(window.app().app.state().location(), item);
 }
 
+/// A citation's hint is the item's name where a call of the session gave it, and else what the link does.
+#[test]
+fn what_a_citation_leads_to_shows_by_its_name_where_it_is_known() {
+    let item = |id: &str| format!(r#"{{"id":"{id}","name":"decision.pdf","kind":"pdf"}}"#);
+    let other = fixture::numbered(9);
+    let cases = [
+        (format!(r#"{{"item":{},"chunks":[]}}"#, item(ITEM)), true),
+        (
+            format!(r#"{{"items":[{},{}]}}"#, item(&other), item(ITEM)),
+            true,
+        ),
+        (format!(r#"{{"items":[{}]}}"#, item(&other)), false),
+        (r#"{"hits":[]}"#.to_owned(), false),
+        ("no JSON".to_owned(), false),
+    ];
+    for (output, is_known) in cases {
+        let first = fixture::turn(1, &[called("c1", "read", "{}"), returned("c1", &output)]);
+        keeps(&Held {
+            turns: vec![first, citing(2, &[answered("So [h1].")])],
+            ..Held::default()
+        });
+        let mut window = at(1280.0);
+        let (known, unknown) = ("decision.pdf", "Opens the cited item");
+        assert!(!is_painted(&window, known) && !is_painted(&window, unknown));
+        for _ in 0..60 {
+            window.tab(false);
+            frame(&mut window);
+            if matches!(window.app().focus(), Some(Id::Link(_))) {
+                break;
+            }
+        }
+        assert_eq!(is_painted(&window, known), is_known, "{output}");
+        assert_eq!(is_painted(&window, unknown), !is_known, "{output}");
+    }
+}
+
 /// The words of each message that is being sent, and whether each interrupts.
 fn sending(window: &Shown) -> Vec<(String, bool)> {
     let listens = window.app().app.state().listens().into_iter();

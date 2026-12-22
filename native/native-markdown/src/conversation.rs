@@ -147,6 +147,8 @@ pub struct Reference {
     pub words: String,
     /// What it leads to.
     pub target: Arc<str>,
+    /// What the app says it leads to, where it is one of its citations.
+    pub about: Option<Arc<str>>,
     /// Where it stands in its message's source, which tells it from the message's other links and
     /// stays the same as the message grows.
     pub source: usize,
@@ -277,6 +279,7 @@ impl Conversation {
                             end: range.end,
                             words: words.to_owned(),
                             target: link.target.clone(),
+                            about: link.about.clone(),
                             source: link.source,
                         }),
                     }

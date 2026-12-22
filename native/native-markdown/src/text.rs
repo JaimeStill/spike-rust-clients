@@ -1,6 +1,6 @@
 //! Styled text that knows its place in the source.
 
-use crate::Citations;
+use crate::{Citations, Cited};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -24,6 +24,8 @@ pub struct Look {
 pub struct Link {
     /// What it leads to.
     pub target: Arc<str>,
+    /// What the app says it leads to, where it is one of its citations.
+    pub about: Option<Arc<str>>,
     /// Where it starts in the source.
     pub source: usize,
 }
@@ -111,7 +113,7 @@ impl Text {
         if citations.is_empty() {
             return;
         }
-        let mut found: Vec<(Range<usize>, Arc<str>)> = Vec::new();
+        let mut found: Vec<(Range<usize>, Cited)> = Vec::new();
         for (open, _) in self.text.match_indices('[') {
             let inside = &self.text[open + 1..];
             // Up to the next bracket of either kind, so that no stretch is read twice.
@@ -122,17 +124,22 @@ impl Text {
             for handle in inside[..end].split(',') {
                 let own = handle.trim();
                 let start = at + (handle.len() - handle.trim_start().len());
-                if let Some(target) = citations.target(own) {
-                    found.push((start..start + own.len(), target.clone()));
+                if let Some(cited) = citations.cited(own) {
+                    found.push((start..start + own.len(), cited.clone()));
                 }
                 at += handle.len() + 1;
             }
         }
-        for (range, target) in found {
+        for (range, Cited { target, about }) in found {
             let run = self.run_at(range.start);
             let into = if run.exact { range.start - run.text } else { 0 };
             let source = run.source + into;
-            self.lead(range, &Link { target, source });
+            let link = Link {
+                target,
+                about,
+                source,
+            };
+            self.lead(range, &link);
         }
     }
 

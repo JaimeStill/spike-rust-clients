@@ -322,7 +322,8 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         let folds = self.conversation.messages()[message].is_open().is_some();
         let fold = (folds && from == 0).then_some(Held::Fold(message));
         let links = self.conversation.links(message, from).into_iter();
-        let links = links.filter(|link| lead(&link.words, &link.target).is_some());
+        let links =
+            links.filter(|link| lead(&link.words, &link.target, link.about.as_deref()).is_some());
         let more: Vec<_> = fold.into_iter().chain(links.map(Held::Link)).collect();
         self.held.splice(start..end, more);
         self.version += 1;
@@ -679,7 +680,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 (held, rects.iter().copied().reduce(Rect::join))
                 && !is_dragging
                 && (ui.pointer_on(&id).is_some() || ui.is_marked(&id))
-                && let Some(lead) = lead(&link.words, &link.target)
+                && let Some(lead) = lead(&link.words, &link.target, link.about.as_deref())
             {
                 tell_where(ui, theme, view, &id, around, &lead.shown);
             }

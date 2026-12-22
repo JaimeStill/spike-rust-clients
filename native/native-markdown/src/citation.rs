@@ -9,7 +9,25 @@ use std::sync::Arc;
 /// things are ours. The brackets still show, since they are how an answer marks what it cites, and one pair may hold
 /// several handles.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Citations(Arc<BTreeMap<String, Arc<str>>>);
+pub struct Citations(Arc<BTreeMap<String, Cited>>);
+
+/// What one handle stands for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cited {
+    /// Where it leads.
+    pub target: Arc<str>,
+    /// What a person is told it leads to, in place of the target. Only the app says so, and never the text.
+    pub about: Option<Arc<str>>,
+}
+
+impl<T: Into<Arc<str>>> From<T> for Cited {
+    fn from(target: T) -> Self {
+        Self {
+            target: target.into(),
+            about: None,
+        }
+    }
+}
 
 impl Citations {
     /// Whether there are none.
@@ -17,13 +35,13 @@ impl Citations {
         self.0.is_empty()
     }
 
-    /// Where a handle leads, if it is known.
-    pub fn target(&self, handle: &str) -> Option<&Arc<str>> {
+    /// What a handle stands for, if it is known.
+    pub fn cited(&self, handle: &str) -> Option<&Cited> {
         self.0.get(handle)
     }
 }
 
-impl<H: Into<String>, T: Into<Arc<str>>> FromIterator<(H, T)> for Citations {
+impl<H: Into<String>, T: Into<Cited>> FromIterator<(H, T)> for Citations {
     fn from_iter<A: IntoIterator<Item = (H, T)>>(all: A) -> Self {
         let all = all.into_iter();
         Self(Arc::new(

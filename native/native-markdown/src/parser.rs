@@ -146,6 +146,7 @@ impl Walk<'_> {
             Tag::Strikethrough => self.mark(|look| look.strike = true),
             Tag::Link { dest_url, .. } => self.mark(|look| {
                 look.link = Some(Link {
+                    about: None,
                     target: dest_url.as_ref().into(),
                     source: at,
                 });
