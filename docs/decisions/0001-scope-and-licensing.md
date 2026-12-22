@@ -14,7 +14,9 @@ Settled with Jaime during planning, December 2026.
   an emulator, so feel, real GPU behavior, and store signing stay unproven there. The report says
   so.
 - **Webview shells are out:** they would re-host the web client and teach nothing about native
-  architecture.
+  architecture. One is built in M5 as a measurement, not as the client: the web client's presentation in a native shell,
+  weighed against the egui client, so that the report can say whether owning the interface pays (Jaime, 2026-12-21;
+  [milestones](../../context/milestones.md), "The interface stack, weighed").
 
 ## Done requires
 
