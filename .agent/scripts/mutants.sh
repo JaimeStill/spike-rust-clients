@@ -11,9 +11,9 @@
 #   bounded.sh says, and 124 or 137: it was ended from outside; the summary then says that it didn't finish.
 #
 # Like plant, it never touches the work: the work, with what isn't committed yet, is copied to .state/mutants/work
-# by copy-work.sh, and cargo-mutants mutates that copy in place, building into .state/mutants/t, kept between runs. cargo-mutants' own
-# copy holds one workspace alone, so a test that reads a file outside it doesn't build, and its jobs would share the
-# top's target folder, which .cargo/config.toml names.
+# by copy-work.sh, and cargo-mutants mutates that copy in place, building into .state/mutants/t, kept between runs.
+# cargo-mutants' own copy holds one workspace alone, so a test that reads a file outside it doesn't build, and its jobs
+# would share the top's target folder, which .cargo/config.toml names.
 #
 # A workspace's mutants meet that workspace's tests only: a platform crate tested from mikoshi/ alone shows MISSED.
 # A new file isn't in the diff until `git add -N` names it. Each mutant rebuilds the test binaries that depend on its
@@ -26,19 +26,20 @@ cd "$top"
 base=$(git merge-base "${1:-origin/main}" HEAD)
 state="$top/.state/mutants"
 limit=${MUTANTS_LIMIT:-1200}
+mkdir -p "$state" "$top/.agent/tmp"
+# Before anything can end the run: until the whole summary is written, it says that there is none, and not what the
+# last run found.
+echo "mutants: this run didn't finish" >"$state/summary.txt"
 # Bounded in memory, since a mutant can fill it: a loop that never ends, or a limit that is gone. The run keeps to its
 # own time, so this one is only a bound past it.
 [ -n "${BOUNDED:-}" ] || exec .agent/scripts/bounded.sh --limit $((limit + 600)) "$top/.agent/scripts/mutants.sh" "$base"
-mkdir -p "$state" "$top/.agent/tmp"
 exec 9>"$state/busy"
 flock -n 9 || { echo "mutants: another run is under way" >&2; exit 1; }
 
-.agent/scripts/copy-work.sh "$state/work"
+.agent/scripts/copy-work.sh "$state/work" || exit 1
 
 export CARGO_TARGET_DIR="$state/t" TMPDIR="$top/.agent/tmp" NEXTEST_NO_TESTS=pass
-# The summary is written whole at the end; until then it says that there is none, and not what the last run found.
 summary="$state/summary.new"
-echo "mutants: this run didn't finish" >"$state/summary.txt"
 : >"$summary"
 # The worst of the workspaces' outcomes, from best to worst: 0, 2 missed, 3 timed out, 4 the tests fail, 1 failed.
 worst=0
@@ -77,7 +78,8 @@ for workspace in native mikoshi; do
   fi
   {
     case "$status" in
-      0 | 2 | 3 | 4) ;;
+      0 | 2 | 3) ;;
+      4) echo "mutants: $workspace's tests fail without a mutant, so none was tested" ;;
       124) echo "mutants: $workspace's time ran out; what follows is what was tested" ;;
       *) echo "mutants: $workspace didn't finish, exit $status; what follows is what was tested" ;;
     esac
