@@ -23,6 +23,7 @@ on_each_backend!(
     the_keys_of_a_page_move_a_conversation_and_its_end_follows,
     messages_that_go_take_their_selection_and_controls_along,
     where_a_link_leads_is_told_before_it_is_followed,
+    what_stands_behind_code_stays_in_its_line,
 );
 
 const SIZE: (f32, f32) = (820.0, 500.0);
@@ -506,6 +507,47 @@ fn messages_that_go_take_their_selection_and_controls_along<D: Driver<Window>>()
     session(&mut change(&mut reading).transcript);
     rest(&mut reading);
     assert_eq!(shown(&reading).transcript.selected(), None);
+}
+
+/// The fill behind a code span is a little wider than its letters, and no wider than the text's own room, wherever the
+/// lines break (issue 101).
+fn what_stands_behind_code_stays_in_its_line<D: Driver<Window>>() {
+    use native_toolkit::contract::Mark;
+    let text =
+        "`one` then `several words of code that break over a line or two or three` and `last`";
+    let mut tried = 0;
+    for width in 300..340 {
+        let mut transcript = reading::transcript();
+        let message = transcript.add(Speaker::Answer);
+        transcript.push(message, text);
+        let window = open::<D>((width as f32, 400.0), transcript);
+        let marks = window.app().marks();
+        let ground = shown(&window).theme.bg.raised;
+        let texts = marks.iter().filter_map(|mark| match mark {
+            Mark::Text(text) if text.text == text.text.trim() && text.text.contains("several") => {
+                Some(text)
+            }
+            _ => None,
+        });
+        let Some(room) = texts.map(|it| it.rect).next() else {
+            panic!("at {width}: the words aren't painted");
+        };
+        for mark in marks {
+            if let Mark::Fill(rect, color) = mark
+                && *color == ground
+            {
+                tried += 1;
+                assert!(
+                    rect.left >= room.left - 0.5,
+                    "at {width}: {rect:?} in {room:?}"
+                );
+                let most = room.right + shown(&window).theme.space.xs3;
+                assert!(rect.right <= most, "at {width}: {rect:?} in {room:?}");
+                assert!(rect.width() > 1.0, "at {width}: an empty box");
+            }
+        }
+    }
+    assert!(tried > 80, "{tried} boxes");
 }
 
 fn where_a_link_leads_is_told_before_it_is_followed<D: Driver<Window>>() {
