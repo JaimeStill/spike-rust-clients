@@ -88,17 +88,12 @@ impl<F: Feed> Screen<F> {
         let Id::View(InView::Session(session)) = &id else {
             return top;
         };
-        let Some((is_saved, used)) = self
-            .feed
-            .state()
-            .listed(*session)
-            .map(|(session, used)| (session.is_saved, used))
-        else {
+        let Some((used, kept)) = self.said_beside(*session) else {
             return top;
         };
         let pad = theme.space.xs3;
-        let quiet = ui.words(&format!("active {used}"), theme.small(theme.muted));
-        let kept = is_saved.then(|| ui.words("Saved", theme.small(theme.accent.ink)));
+        let quiet = ui.words(&used, theme.small(theme.muted));
+        let kept = kept.map(|it| ui.words(&it, theme.small(theme.accent.ink)));
         let small: Vec<_> = [Some(quiet), kept].into_iter().flatten().collect();
         let size = link_size(ui, theme, &id, width);
         // Each part is as high as the link, and its letters stand on the same line.

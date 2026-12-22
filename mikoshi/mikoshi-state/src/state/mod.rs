@@ -386,7 +386,7 @@ impl State {
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
-            Command::GoToSetting(control) => self.check_setting(*control),
+            Command::GoToSetting(control) => self.check_setting(control.clone()),
             Command::Settings(command) => self.settings.check(command),
             Command::Back => self.check_back(),
             Command::Forward => self.check_forward(),

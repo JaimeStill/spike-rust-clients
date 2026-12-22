@@ -6,6 +6,7 @@ use super::names::{asked, field_of, is_below, name, offered, rows};
 use super::{Command, Id, Region, Screen, TITLE};
 use crate::Feed;
 use mikoshi_domain::chat::answer::Ending;
+use mikoshi_domain::id::SessionId;
 use mikoshi_domain::occurrence::Occurrence;
 use mikoshi_state::command::{Command as Asked, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
@@ -255,6 +256,13 @@ impl<F: Feed> Screen<F> {
         page
     }
 
+    /// What a session's row says beside its link, drawn and told alike: when it was last used, and that it is saved.
+    pub(super) fn said_beside(&self, id: SessionId) -> Option<(String, Option<String>)> {
+        let (session, used) = self.feed.state().listed(id)?;
+        let kept = session.is_saved.then(|| "Saved".to_owned());
+        Some((format!("active {used}"), kept))
+    }
+
     /// One of the state's controls as the toolkit has it.
     fn control(&self, at: &Focus) -> Option<Control<Command>> {
         let own = self.feed.state().control(at)?;
@@ -268,14 +276,13 @@ impl<F: Feed> Screen<F> {
                 .map(|it| it.text.clone()),
             // The warnings are read as what the stop is about, and drawn as running text.
             Focus::Dialog(InDialog::Warnings) => Some(self.warned()?.to_owned()),
-            Focus::Dialog(InDialog::Occurrence(index)) => {
-                let (handle, at) = self.feed.state().occurrences().into_iter().nth(*index)?;
-                Some(format!("{handle}, {}", place_of(at)))
+            Focus::Dialog(InDialog::Occurrence(cited)) => {
+                Some(format!("{}, {}", cited.handle, place_of(&cited.at)))
             }
             Focus::View(InView::Session(id)) => {
-                let (session, used) = self.feed.state().listed(*id)?;
-                let kept = if session.is_saved { ", saved" } else { "" };
-                Some(format!("active {used}{kept}"))
+                let (used, kept) = self.said_beside(*id)?;
+                let said: Vec<_> = [Some(used), kept].into_iter().flatten().collect();
+                Some(said.join(", "))
             }
             _ => None,
         };
