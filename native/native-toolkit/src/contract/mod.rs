@@ -13,8 +13,8 @@ pub use screen::{Area, Ink, Letters, Out, is_painted};
 use crate::control::Told;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
-    App, Backend, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page, Paint,
-    Path, Point, ROOT, Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
+    App, Backend, Budget, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page,
+    Paint, Path, Point, ROOT, Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
 };
 use accesskit::{Action, Node, NodeId};
 use native_router::{Key, Modifiers, Place, Press, Role, route};
@@ -247,8 +247,18 @@ const HEIGHT: f32 = 700.0;
 const CONTRAST: f32 = 4.5;
 /// The most time that nineteen frames in twenty take. Without optimizations there is ten times as much.
 const FRAME: Duration = Duration::from_millis(if cfg!(debug_assertions) { 40 } else { 4 });
-/// The most frames in which an accessibility tool is told of everything.
+/// The most frames in which an accessibility tool is told of everything, and the window comes to rest.
 const PATIENCE: usize = 600;
+/// What a test's window does of the work that can wait in each frame, in steps, such as rows measured. Counted in
+/// steps and not in time, so that the frames it takes, and so whether it rests within [`PATIENCE`], depend on the work
+/// alone, and not on the machine or the build (issue 65): 5,000 rows rest in about 160 frames. Few enough that a frame
+/// of a debug build keeps [`FRAME`]: at 100, a frame of the 5,000-row tree took 48 ms there.
+pub const STEPS: usize = 32;
+
+/// The budget a [`Driver`] gives its window, counted in steps.
+pub fn budget() -> Budget {
+    Budget::steps(STEPS)
+}
 /// What is so far off that the window counts as resting.
 const LONG: Duration = Duration::from_secs(1);
 const KEYS: [Key; 12] = [

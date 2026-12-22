@@ -8,9 +8,10 @@ use crate::reading::{
 };
 use native_egui::testing::Contract;
 use native_markdown::Speaker;
-use native_toolkit::contract::{Driver, Mark};
+use native_toolkit::contract::{Driver, Mark, STEPS};
 use native_toolkit::router::{Key, Modifiers};
 use native_toolkit::{Point, Rect, Wheel};
+use std::time::Duration;
 
 on_each_backend!(
     a_change_of_theme_measures_nothing_anew_and_colors_everything,
@@ -232,4 +233,33 @@ fn fingers_move_it_at_once_and_a_wheel_in_a_few_frames<D: Driver<Window>>() {
     let moved = follow(&mut reading, by);
     assert!(moved[0] > 1.0 && moved[0] < 60.0, "{moved:?}");
     assert!(moved.is_sorted() && moved[59] > 118.0, "{moved:?}");
+}
+
+/// A test's window measures [`STEPS`] rows a frame, counted in rows rather than in time (issue 65), so the frames a
+/// long transcript takes to rest depend on its rows alone: none is spent where one way, above or below, has no more.
+/// On the own backend alone, whose frames are the test's own: egui's harness runs frames of its own as it opens.
+#[test]
+fn each_step_of_a_frame_measures_a_row_until_none_is_left() {
+    const ROWS: usize = 20 * STEPS;
+    let mut transcript = reading::transcript();
+    for _ in 0..ROWS {
+        let message = transcript.add(Speaker::Person);
+        transcript.push(message, "A line.");
+    }
+    let mut reading: native_own::Window<Window> = open(LOOK.size, transcript);
+    let mut taken = 0;
+    while reading
+        .wakes()
+        .is_some_and(|time| time < Duration::from_secs(1))
+        && taken < 10 * ROWS
+    {
+        reading.frame();
+        taken += 1;
+    }
+    // Alternating with a way that has none left took about twice as many.
+    let rows_a_frame = ROWS / STEPS;
+    assert!(
+        (rows_a_frame - 2..=rows_a_frame + 2).contains(&taken),
+        "{taken} frames for {ROWS} rows"
+    );
 }

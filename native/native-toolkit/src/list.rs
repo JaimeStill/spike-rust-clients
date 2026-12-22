@@ -374,7 +374,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         let had_moved = std::mem::take(&mut self.moved);
         self.unmeasured = budget.work(|| {
             let behind = |row: &usize| self.rows[*row].measured != self.measure;
-            is_below = !is_below;
+            // Each way in turn, and only the way that has some left: a step is a row measured.
+            is_below = above == 0 || below < self.rows.len() && !is_below;
             let next = if is_below {
                 let next = (below..self.rows.len()).find(behind);
                 below = next.map_or(self.rows.len(), |row| row + 1);

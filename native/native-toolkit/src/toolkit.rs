@@ -253,6 +253,13 @@ enum Outcome<I, C> {
 /// The node that all others are in.
 pub const ROOT: NodeId = NodeId(0);
 
+impl<I> Toolkit<I> {
+    /// Counts what each frame has for work that can wait by `budget`, from the next frame on.
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.budget = budget;
+    }
+}
+
 impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     /// Where the focus is. It's nowhere only where there are no controls.
     pub fn focus(&self) -> Option<&I> {

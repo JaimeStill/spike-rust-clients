@@ -11,7 +11,7 @@ use eframe::egui::{
 };
 use egui_kittest::Harness;
 use native_catalog::{Feed, Fonts};
-use native_toolkit::contract::{Area, Driver, Heard, Ink, Letters, Out, Watched};
+use native_toolkit::contract::{self, Area, Driver, Heard, Ink, Letters, Out, Watched};
 use native_toolkit::router::{self, Key};
 use native_toolkit::{App, Color, Point, Rect, Wheel};
 use std::sync::LazyLock;
@@ -31,7 +31,9 @@ pub fn open<A: App + 'static>(size: (f32, f32), app: A) -> Window<A> {
     let mut app = Some(app);
     let show = move |ui: &mut Ui, program: &mut Option<Program<A>>| {
         if let Some(app) = app.take() {
-            *program = Some(Program::new(ui.ctx(), app, true, &shipped()));
+            let mut shown = Program::new(ui.ctx(), app, true, &shipped());
+            shown.set_budget(contract::budget());
+            *program = Some(shown);
             ui.ctx().add_plugin(Ears::default());
             // The fonts are there from the next frame on.
             ui.ctx().request_repaint();
