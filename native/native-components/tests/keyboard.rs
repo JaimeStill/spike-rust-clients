@@ -19,6 +19,7 @@ on_each_backend!(
     a_drag_that_starts_on_a_link_shows_no_ring,
     enter_sends_a_draft_and_shift_with_it_starts_a_line,
     the_click_that_goes_to_a_field_puts_the_caret_there,
+    a_field_with_keys_of_its_own_is_told_by_the_backend_alone,
 );
 
 /// What a person can do in the form.
@@ -32,6 +33,8 @@ enum Act {
 struct Form {
     draft: String,
     sent: usize,
+    /// Whether the draft is a region with a key of its own, as a search field that Escape leaves is.
+    has_keys: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -46,16 +49,19 @@ impl App for Form {
 
     fn page(&self) -> Page<'_, Id, Act> {
         let mut page = Page::default();
-        page.add(
-            Id::Draft,
-            Control::new(
-                "Draft",
-                Role::Area {
-                    submit: Act::Send,
-                    urgent: Act::Send,
-                },
-            ),
+        let draft = Control::new(
+            "Draft",
+            Role::Area {
+                submit: Act::Send,
+                urgent: Act::Send,
+            },
         );
+        if self.has_keys {
+            page.open(Id::Draft, draft, vec![(Key::Escape.into(), Act::Send)]);
+            page.close();
+        } else {
+            page.add(Id::Draft, draft);
+        }
         page.add(Id::Send, Control::button("Send", Act::Send));
         page.write = Some(|_, text| Some(Act::Write(text)));
         page
@@ -75,7 +81,7 @@ impl App for Form {
         let field = Field {
             name: "Draft",
             text: &mut self.draft.clone(),
-            rect: Rect::new(20.0, 80.0, 300.0, 140.0),
+            rect: Rect::new(20.0, 80.0, ui.window().width() - 100.0, 140.0),
             style: theme.words(theme.ink),
             marks: (theme.primary.tint, theme.primary.ink),
             lines: true,
@@ -90,6 +96,25 @@ fn page<D: Driver<Form>>() -> D {
 
 fn form(page: &impl Driver<Form>) -> &Form {
     &page.app().app
+}
+
+/// The backend tells of a field, with the text in it, and the toolkit doesn't, also where the field is a region: in
+/// the frame it moves too, when what the toolkit would tell of it changes.
+fn a_field_with_keys_of_its_own_is_told_by_the_backend_alone<D: Driver<Form>>() {
+    let form = Form {
+        draft: "in one".to_owned(),
+        has_keys: true,
+        ..Form::default()
+    };
+    let mut page = D::open((400.0, 200.0), Watched::new(form));
+    page.rest();
+    let draft = native_toolkit::node_id(&Id::Draft);
+    for width in [400.0, 360.0] {
+        page.resize((width, 200.0));
+        page.frame();
+        let value = page.told(|heard| heard.nodes.get(&draft).and_then(|it| it.value().map(str::to_owned)));
+        assert_eq!(value.as_deref(), Some("in one"), "at {width}");
+    }
 }
 
 fn a_held_key_presses_a_button_once<D: Driver<Form>>() {

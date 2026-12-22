@@ -1,10 +1,10 @@
-//! The toolkit's rules, kept by the tree of contexts beside the conversation, filled from `mikoshi-state`.
+//! The toolkit's rules, kept by the client's own screen: its tree of contexts on each stock, the whole screen, and
+//! what opens over it.
 
-use crate::app::{App, Options, Screen};
 use crate::client::{self, Client, Open};
 use crate::contexts::Stock;
+use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
-use native_components::Theme;
 use native_toolkit::contract::{Driver, Look, Report, keep, keep_at};
 
 on_each_backend!(
@@ -18,53 +18,51 @@ on_each_backend!(
     a_dialog_on_a_phone_keeps_the_contract,
 );
 
-fn app(stock: Stock, look: Look) -> App {
-    let options = Options {
-        screen: Screen::Contexts(stock),
-        dark: look.dark,
-        still: true,
-        copies: 0,
-        split: false,
-        distinct: false,
-        hold: None,
-        measure: None,
-        palette: "zen".to_owned(),
+/// The client on this stock, at home, where the tree shows the root's children.
+fn client(stock: Stock, look: Look) -> Client {
+    let size = if look.large {
+        TextSize::Largest
+    } else {
+        TextSize::Regular
     };
-    let mut app = App::new(options, crate::client::shipped(), "none");
-    if look.large {
-        app.look.text = Theme::LARGEST;
-    }
-    app
+    let options = client::Options {
+        stock,
+        location: Location::HOME,
+        dark: look.dark,
+        settings: Settings::default().with(Setting::TextSize(size)),
+        ..client::Options::default()
+    };
+    Client::new(options, client::shipped(), "none")
 }
 
-fn kept<D: Driver<App>>(stock: Stock) -> Report {
-    let report = keep::<D, _>(|look| app(stock, look));
+fn kept<D: Driver<Client>>(stock: Stock) -> Report {
+    let report = keep::<D, _>(|look| client(stock, look));
     println!("{stock:?} {report:?}");
     report
 }
 
-fn a_tree_keeps_the_contract<D: Driver<App>>() {
+fn a_tree_keeps_the_contract<D: Driver<Client>>() {
     assert!(kept::<D>(Stock::Some).sent > 0);
 }
 
-fn a_long_tree_keeps_the_contract<D: Driver<App>>() {
+fn a_long_tree_keeps_the_contract<D: Driver<Client>>() {
     let report = kept::<D>(Stock::Many(200));
     assert!(report.undrawn > 150, "{report:?}");
 }
 
 /// The long tree at scale: a stress test (STANDARDS C10), run in release by `mise run stress`.
 mod stress {
-    use super::{App, Driver, Stock, kept};
+    use super::{Client, Driver, Stock, kept};
 
     on_each_backend!(a_tree_of_five_thousand_keeps_the_contract);
 
-    fn a_tree_of_five_thousand_keeps_the_contract<D: Driver<App>>() {
+    fn a_tree_of_five_thousand_keeps_the_contract<D: Driver<Client>>() {
         let report = kept::<D>(Stock::Many(5000));
         assert!(report.undrawn > 4900, "{report:?}");
     }
 }
 
-fn a_tree_that_is_empty_loading_or_failed_keeps_the_contract<D: Driver<App>>() {
+fn a_tree_that_is_empty_loading_or_failed_keeps_the_contract<D: Driver<Client>>() {
     for stock in [Stock::Empty, Stock::Silent, Stock::Broken] {
         kept::<D>(stock);
     }

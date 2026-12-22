@@ -835,7 +835,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                         && let Some((id, mut node, children, is_first)) = open.pop()
                     {
                         hiding.pop();
-                        if is_first {
+                        // A field that is a region, as one with keys of its own, is still the backend's to tell.
+                        if is_first && !fields.contains(&id) {
                             node.set_children(children);
                             add(id, node);
                         } else if let Some((_, _, around, _)) = open.last_mut() {
@@ -846,7 +847,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             }
         }
         while let Some((id, mut node, children, is_first)) = open.pop() {
-            if is_first {
+            if is_first && !fields.contains(&id) {
                 node.set_children(children);
                 add(id, node);
             } else if let Some((_, _, around, _)) = open.last_mut() {

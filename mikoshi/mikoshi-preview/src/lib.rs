@@ -1,0 +1,183 @@
+//! The client's own screen, [`mikoshi_screens::Screen`], on a made-up service, for `mise run look`, for the bench,
+//! and for the tests that hold it to the parity matrix and the toolkit's contract.
+//!
+//! It composes what `mikoshi-app` composes, but for the feed: in place of the service and the disk, the
+//! [`client::Fixture`] answers at once from made-up contexts and a made-up conversation.
+//!
+//! `LOOK_SCREEN` names what is open or how the service is, `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette
+//! set, `PREVIEW_TEXT` the text size, `PREVIEW_THEMES` the folder of a person's sets, and `PREVIEW_ROWS` how many
+//! contexts there are. `BENCH_COPIES` puts that many answers, which differ from each other, before the last.
+//!
+//! `BENCH` measures: `live` while an answer streams beside the tree, `scroll` from the first message to the last,
+//! `changes` around each change of width, text size, and scheme while an answer streams, `tree`, `dialog`, and, in a
+//! narrow window, `drawer`. `connect` measures an accessibility tool that comes while the app runs.
+
+/// Makes a test on each backend of a function that takes one.
+#[cfg(test)]
+macro_rules! on_each_backend {
+    ($($(#[$meta:meta])* $test:ident),* $(,)?) => {
+        mod on_egui {
+            $(#[test]
+            $(#[$meta])*
+            fn $test() {
+                super::$test::<native_egui::testing::Contract<_>>();
+            })*
+        }
+        mod on_own {
+            $(#[test]
+            $(#[$meta])*
+            fn $test() {
+                super::$test::<native_own::Window<_>>();
+            })*
+        }
+    };
+}
+
+mod bench;
+pub mod client;
+mod contexts;
+#[cfg(test)]
+mod contract;
+#[cfg(test)]
+mod looks;
+#[cfg(test)]
+mod overlay;
+#[cfg(test)]
+mod parity;
+mod session;
+
+use bench::Measure;
+use client::{Open, Options};
+use contexts::{DEEP, Stock, name_of};
+use mikoshi_state::location::Location;
+use mikoshi_state::settings::{SetName, Setting, TextSize};
+use native_catalog::Themes;
+use session::Talk;
+use std::env;
+use std::process::ExitCode;
+
+/// Shows what the environment names, and says how that went.
+pub fn main() -> ExitCode {
+    let outcome = themes().and_then(|themes| {
+        let options = options()?;
+        native_egui::open(window(&themes), move |adapter, _| {
+            client::Client::new(options, themes, adapter)
+        })
+        .map(|_| ())
+        .map_err(|fault| fault.to_string())
+    });
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(fault) => {
+            eprintln!("mikoshi-preview: {fault}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// What is open over the screen, or how the service is, as `LOOK_SCREEN` names it.
+fn options() -> Result<Options, String> {
+    let mut options = Options {
+        dark: is_dark()?,
+        measure: measure()?,
+        ..Options::default()
+    };
+    if let Ok(palette) = env::var("PREVIEW_PALETTE") {
+        let palette = Setting::Palette(SetName::new(palette));
+        options.settings = options.settings.with(palette);
+    }
+    if let Ok(size) = env::var("PREVIEW_TEXT") {
+        let size = TextSize::ALL
+            .iter()
+            .find(|it| it.label().eq_ignore_ascii_case(&size));
+        let size = size.ok_or_else(|| format!("no text size '{size:?}'"))?;
+        options.settings = options.settings.with(Setting::TextSize(*size));
+    }
+    if let Some(rows) = number("PREVIEW_ROWS")? {
+        options.stock = Stock::Many(rows as u64);
+    }
+    if let Some(copies) = number("BENCH_COPIES")? {
+        options.talk = Talk::Many(copies);
+    }
+    let screen = env::var("LOOK_SCREEN").unwrap_or_default();
+    match screen.as_str() {
+        "" | "main" => {}
+        "drawer" => (options.open, options.is_wide) = (Open::Drawer, false),
+        "dialog" => options.open = Open::Dialog,
+        "query" => options.open = Open::Query,
+        "notices" => options.open = Open::Notices,
+        "long" => options.talk = Talk::Long,
+        "home" => options.location = Location::HOME,
+        "deep" => {
+            options.stock = Stock::Deep;
+            options.location = name_of(DEEP).map_or(Location::HOME, Location::Context);
+        }
+        "empty" => (options.stock, options.talk) = (Stock::Empty, Talk::Empty),
+        "loading" => (options.stock, options.talk) = (Stock::Silent, Talk::Silent),
+        "failed" => (options.stock, options.talk) = (Stock::Broken, Talk::Broken),
+        _ => return Err(format!("no screen '{screen}'")),
+    }
+    Ok(options)
+}
+
+fn window(themes: &Themes) -> native_egui::Options<'static> {
+    native_egui::Options {
+        title: "Mikoshi",
+        size: (1280.0, 720.0),
+        is_still: true,
+        fonts: fonts(themes),
+    }
+}
+
+/// The faces for every family stack the sets state, each resolved along its stack on a thread of its own, and
+/// stated on the standard error.
+fn fonts(themes: &Themes) -> native_catalog::Resolving {
+    let mut folders: Vec<_> = native_sdk::folders::system_data("mikoshi")
+        .into_iter()
+        .map(|it| it.join("fonts"))
+        .collect();
+    folders.extend(native_sdk::folders::Folders::of("mikoshi").map(|it| it.data.join("fonts")));
+    native_catalog::Resolving::start("mikoshi-preview", folders, themes.stacks())
+}
+
+/// The sets shipped, the system's, and the person's.
+fn themes() -> Result<Themes, String> {
+    Themes::read(client::folders()).map_err(|notice| notice.to_string())
+}
+
+fn measure() -> Result<Option<Measure>, String> {
+    let measure = match env::var("BENCH").as_deref() {
+        Ok("live") => Measure::Live,
+        Ok("scroll") => Measure::Scroll,
+        Ok("tree") => Measure::Tree,
+        Ok("changes") => Measure::Changes,
+        Ok("dialog") => Measure::Dialog,
+        Ok("drawer") => Measure::Drawer,
+        Ok("connect") => Measure::Connect,
+        Ok(name) => return Err(format!("nothing to measure called '{name}'")),
+        Err(_) => return Ok(None),
+    };
+    if !bench::CAN_MEASURE {
+        return Err("this system has no clock that says what a program used".to_owned());
+    }
+    Ok(Some(measure))
+}
+
+fn is_dark() -> Result<bool, String> {
+    match env::var("LOOK_THEME").as_deref() {
+        Ok("light") | Err(_) => Ok(false),
+        Ok("dark") => Ok(true),
+        Ok(name) => Err(format!("no theme '{name}'")),
+    }
+}
+
+fn number(name: &str) -> Result<Option<usize>, String> {
+    let Ok(count) = env::var(name) else {
+        return Ok(None);
+    };
+    let count = count.parse();
+    count.map_or_else(
+        |_| Err(format!("{name} is no number")),
+        |count| Ok(Some(count)),
+    )
+}

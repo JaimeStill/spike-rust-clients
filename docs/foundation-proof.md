@@ -136,7 +136,7 @@ Low-power cores, once, for the record. Nothing is met there with a tool, and wit
   conversation of messages; a selection over it; and the commands a person can give (N7).
 - `native/native-components`, on egui: theme, fonts, buttons, the window, and the transcript, which lays out, draws,
   selects, copies, and tells accessibility tools.
-- `mikoshi/native-demo`: one window to look at and measure. `mise run look -- demo answer`.
+- `mikoshi/native-demo`, since renamed `mikoshi/mikoshi-preview` and now the client's own screen on a made-up service: one window to look at and measure.
 
 ## Check 1: what is highlighted is what is copied
 

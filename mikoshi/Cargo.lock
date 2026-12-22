@@ -2116,6 +2116,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "mikoshi-preview"
+version = "0.1.0"
+dependencies = [
+ "mikoshi-domain",
+ "mikoshi-fixture",
+ "mikoshi-screens",
+ "mikoshi-state",
+ "native-catalog",
+ "native-components",
+ "native-egui",
+ "native-markdown",
+ "native-own",
+ "native-sdk",
+ "native-toolkit",
+ "rustix 1.1.6",
+ "serde_json",
+]
+
+[[package]]
 name = "mikoshi-screens"
 version = "0.1.0"
 dependencies = [
@@ -2239,25 +2258,6 @@ dependencies = [
  "native-markdown",
  "native-tokens",
  "native-toolkit",
-]
-
-[[package]]
-name = "native-demo"
-version = "0.1.0"
-dependencies = [
- "mikoshi-domain",
- "mikoshi-fixture",
- "mikoshi-screens",
- "mikoshi-state",
- "native-catalog",
- "native-components",
- "native-egui",
- "native-markdown",
- "native-own",
- "native-sdk",
- "native-toolkit",
- "rustix 1.1.6",
- "serde_json",
 ]
 
 [[package]]

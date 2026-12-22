@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Measures the demonstration app on the Intel GPU, and prints what each run says.
+# Measures the client's screen on a made-up service, mikoshi-preview, on the Intel GPU, and prints what each run says.
 #
 # usage: .agent/scripts/measure-demo.sh [RUNS] [WHAT] [CORES] [NAMES]
 #
 # Each of RUNS (1) goes with and without an accessibility tool listening through WHAT:
 #
-#   parts   The conversation alone: `live`, `scroll`, and `changes`, after 200 earlier answers that differ from
-#           each other, in one message and in a message each.
+#   parts   The conversation: `live`, `scroll`, and `changes`, after 200 earlier answers that differ from each
+#           other.
 #   screen  The whole screen after 200 earlier answers: an answer that streams beside the tree, scrolling, the
 #           dialog, 5,000 contexts opening, in a narrow window the drawer, and a tool that comes while it runs.
 #
 # CORES, such as 0-3, are the processor's that it may use. `lscpu --extended` tells the quick from the slow ones.
 # NAMES, such as 'dialog drawer', are what to measure of the whole screen, where that isn't all.
-# mikoshi/native-demo/src/bench.rs says what is counted. It holds the build lock, so that no build disturbs it.
+# mikoshi/mikoshi-preview/src/bench.rs says what is counted. It holds the build lock, so that no build disturbs it.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 lock="$(git rev-parse --git-common-dir)/mikoshi-build.lock"
-(cd mikoshi && flock "$lock" cargo build --locked --release -p native-demo -j 8)
+(cd mikoshi && flock "$lock" cargo build --locked --release -p mikoshi-preview -j 8)
 
 for vendor in /sys/class/drm/renderD*/device/vendor; do
   if [ "$(cat "$vendor")" = 0x8086 ]; then
@@ -31,8 +31,8 @@ pin=()
 
 # measure TITLE NAME SCREEN WIDTH SECONDS OPTIONS...
 measure() {
-  local target=demo-built
-  [ "$2" != screen-connect-with ] || target=demo-built-unheard
+  local target=preview-built
+  [ "$2" != screen-connect-with ] || target=preview-built-unheard
   local title="$1" name="measure-$2" screen="$3" width="$4" wait="$5" try log
   shift 5
   echo "== run $run: $title${cores:+, on cores $cores}"
@@ -58,13 +58,11 @@ for ((run = 1; run <= ${1:-1}; run++)); do
     [ "$tool" = without ] || tree=(--tree)
     case "${2:-parts}" in
       parts)
-        for split in 0 1; do
-          for what in live scroll changes; do
-            wait=19
-            [ "$what" != changes ] || wait=62
-            measure "$what, BENCH_SPLIT=$split, $tool an accessibility tool" "$what-$split-$tool" live 1280 "$wait" \
-              --env BENCH="$what" --env BENCH_COPIES=200 --env BENCH_SPLIT="$split" --env BENCH_DISTINCT=1 "${tree[@]}"
-          done
+        for what in live scroll changes; do
+          wait=19
+          [ "$what" != changes ] || wait=62
+          measure "$what, $tool an accessibility tool" "$what-$tool" main 1280 "$wait" \
+            --env BENCH="$what" --env BENCH_COPIES=200 "${tree[@]}"
         done
         ;;
       screen)
@@ -74,8 +72,8 @@ for ((run = 1; run <= ${1:-1}; run++)); do
           case "$what" in live) wait=22 ;; dialog | drawer) wait=36 ;; esac
           [ "$what" != drawer ] || width=390
           rows=()
-          [ "$what" != tree ] || rows=(--env DEMO_ROWS=5000)
-          measure "the whole screen, $what, $tool an accessibility tool" "screen-$what-$tool" client "$width" "$wait" \
+          [ "$what" != tree ] || rows=(--env PREVIEW_ROWS=5000)
+          measure "the whole screen, $what, $tool an accessibility tool" "screen-$what-$tool" main "$width" "$wait" \
             --env BENCH="$what" --env BENCH_COPIES=200 "${rows[@]}" "${tree[@]}"
         done
         ;;
