@@ -3,3 +3,8 @@
 # See ~/architecture/architecture/principles/agent-separation.md
 [task_config]
 includes = ["mise-tasks", ".agent/mise-tasks"]
+
+# The agent's own tools, which CI doesn't run. cargo-mutants (MIT) is a tool, not a dependency, so deny.toml doesn't see
+# it; its licence is one 0003 allows.
+[tools]
+"github:sourcefrog/cargo-mutants" = "27.1.0"

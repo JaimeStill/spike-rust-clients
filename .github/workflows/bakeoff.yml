@@ -3,8 +3,9 @@
 name: bakeoff
 
 on:
+  # Every pull request, so that its gate, the job named bakeoff, always reports and can be required; the samples
+  # build only when the plan, scripts/check/plan.sh, says the pull request touches one.
   pull_request:
-    paths: ["bakeoff/**", ".github/workflows/bakeoff.yml"]
   workflow_dispatch:
 
 permissions:
@@ -20,17 +21,16 @@ jobs:
     outputs:
       names: ${{ steps.list.outputs.names }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      # The samples the pull request touches, or depend on what it touches; android.yml builds the Android one.
       - id: list
-        run: |
-          # android.yml builds the Android one.
-          names=$(find bakeoff -mindepth 2 -maxdepth 2 -name Cargo.toml -not -path '*-android/*' -printf '%h\n' |
-            xargs -r -n1 basename | sort | jq -Rnc '[inputs]')
-          echo "names=$names" >> "$GITHUB_OUTPUT"
+        run: scripts/check/plan.sh | sed -n 's/^samples=/names=/p' >>"$GITHUB_OUTPUT"
 
   build:
     needs: samples
-    if: needs.samples.outputs.names != '[]'
+    if: needs.samples.outputs.names != '' && needs.samples.outputs.names != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -41,11 +41,11 @@ jobs:
       run:
         working-directory: bakeoff/${{ matrix.sample }}
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.6.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: rust aqua:EmbarkStudios/cargo-deny
-      - uses: Swatinem/rust-cache@v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: bakeoff/${{ matrix.sample }}
       - if: runner.os == 'Linux' && matrix.sample == 'gpui'
@@ -57,3 +57,14 @@ jobs:
       - run: cargo test --release --locked
       - if: runner.os == 'Linux'
         run: cargo deny --locked --all-features check
+
+  # The required check: it fails when any job above failed or was cancelled, and passes when they passed or had
+  # nothing to do.
+  bakeoff:
+    if: always()
+    needs: [samples, build]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"

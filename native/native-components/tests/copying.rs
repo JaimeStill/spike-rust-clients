@@ -15,9 +15,9 @@ use reading::{
 };
 
 on_each_backend!(
-    five_hundred_drags_in_a_wide_window,
-    five_hundred_drags_in_a_middling_window,
-    five_hundred_drags_in_a_narrow_window,
+    fifty_drags_in_a_wide_window,
+    fifty_drags_in_a_middling_window,
+    fifty_drags_in_a_narrow_window,
     everything_copies_as_it_reads,
     a_selection_starts_and_ends_at_the_letters_pointed_at,
     a_click_and_a_copy_take_the_passage_clicked_and_show_it,
@@ -105,12 +105,12 @@ impl Arriving {
     }
 }
 
-fn drags<D: Driver<Window>>(size: (f32, f32), seed: u64) {
-    const ROUNDS: usize = 500;
+/// `rounds` drags at random, in batches of 25 on one transcript each.
+fn drags<D: Driver<Window>>(size: (f32, f32), seed: u64, rounds: usize) {
     let mut random = Random(seed);
     let (mut copies, mut broken, mut beyond, mut seen) = (0, 0, 0, 0);
     let mut round = 0;
-    while round < ROUNDS {
+    while round < rounds {
         let split = random.below(2) == 0;
         let mut transcript = written(random.below(3), split);
         if split {
@@ -161,8 +161,8 @@ fn drags<D: Driver<Window>>(size: (f32, f32), seed: u64) {
         "{round} drags: {copies} copied something, {seen} in view, {broken} a line break, {beyond} from \
          out of view"
     );
-    assert!(seen > ROUNDS / 2);
-    assert!(copies > ROUNDS * 3 / 4 && broken > ROUNDS / 2 && beyond > ROUNDS / 8);
+    assert!(seen > rounds / 2);
+    assert!(copies > rounds * 3 / 4 && broken > rounds / 2 && beyond > rounds / 8);
 }
 
 /// Draws a selection at random while the answer arrives. Returns what it did.
@@ -245,16 +245,39 @@ fn point(random: &mut Random, reading: &impl Driver<Window>, size: (f32, f32), p
     Point::new(x, y)
 }
 
-fn five_hundred_drags_in_a_wide_window<D: Driver<Window>>() {
-    drags::<D>((1280.0, 600.0), 0x9E37_79B9);
+fn fifty_drags_in_a_wide_window<D: Driver<Window>>() {
+    drags::<D>((1280.0, 600.0), 0x9E37_79B9, 50);
 }
 
-fn five_hundred_drags_in_a_middling_window<D: Driver<Window>>() {
-    drags::<D>((820.0, 500.0), 0x5EED);
+fn fifty_drags_in_a_middling_window<D: Driver<Window>>() {
+    drags::<D>((820.0, 500.0), 0x5EED, 50);
 }
 
-fn five_hundred_drags_in_a_narrow_window<D: Driver<Window>>() {
-    drags::<D>((390.0, 600.0), 0xD1CE);
+fn fifty_drags_in_a_narrow_window<D: Driver<Window>>() {
+    drags::<D>((390.0, 600.0), 0xD1CE, 50);
+}
+
+/// The same drags at scale, 500 in each window: a stress test (STANDARDS C10), run by `mise run stress`.
+mod stress {
+    use super::{Driver, Window, drags};
+
+    crate::on_each_backend!(
+        five_hundred_drags_in_a_wide_window,
+        five_hundred_drags_in_a_middling_window,
+        five_hundred_drags_in_a_narrow_window,
+    );
+
+    fn five_hundred_drags_in_a_wide_window<D: Driver<Window>>() {
+        drags::<D>((1280.0, 600.0), 0x9E37_79B9, 500);
+    }
+
+    fn five_hundred_drags_in_a_middling_window<D: Driver<Window>>() {
+        drags::<D>((820.0, 500.0), 0x5EED, 500);
+    }
+
+    fn five_hundred_drags_in_a_narrow_window<D: Driver<Window>>() {
+        drags::<D>((390.0, 600.0), 0xD1CE, 500);
+    }
 }
 
 const WHOLE: &str = "Retention of shipment records

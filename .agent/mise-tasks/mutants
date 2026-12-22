@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Mutation-test the lines the diff against origin/main changed, once a slice at its end, in its own copy, for up to MUTANTS_LIMIT seconds (1200); it replaces the per-test plants, not the tests: mutants -- [BASE]"
+set -euo pipefail
+exec .agent/scripts/mutants.sh "$@"

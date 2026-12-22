@@ -21,6 +21,10 @@ run = ["cargo fmt --all --manifest-path native/Cargo.toml", "cargo fmt --all --m
 description = "Run the hermetic tests of both workspaces; arguments go to nextest"
 run = "scripts/check/test.sh"
 
+[tasks.stress]
+description = "Run the stress tests of both workspaces, in release: load, scale and endurance (STANDARDS C10); arguments go to nextest"
+run = "scripts/check/stress.sh"
+
 [tasks."stack:up"]
 description = "Start the experiment's own Mikoshi stack and service from the clone in .agent/repos"
 run = "scripts/stack.sh up"

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="The check while working, layer by layer: Clippy, docs and tests on what the diff against origin/main changed and what depends on it; --own leaves out the dependents: check:fast -- [--own] [BASE]"
+set -euo pipefail
+exec .agent/scripts/fast.sh "$@"
