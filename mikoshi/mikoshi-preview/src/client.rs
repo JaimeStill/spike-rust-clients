@@ -227,14 +227,15 @@ impl Client {
         self.state().has_drawer() && self.state().shows_contexts() == opens
     }
 
-    /// Opens the items of the conversation's context, or goes back to it, for a bench.
-    pub(crate) fn open_items(&mut self, opens: bool) -> bool {
-        let to = if opens {
-            Location::Context(self.state().selected())
-        } else {
-            session::location().unwrap_or(Location::HOME)
+    /// Opens the items of the conversation's context, or the conversation again, by the way back or by its address, for a
+    /// bench.
+    pub(crate) fn open_items(&mut self, opens: bool, by_back: bool) -> bool {
+        let to = match (opens, by_back) {
+            (true, _) => Asked::Open(Location::Context(self.state().selected())),
+            (false, true) => Asked::Back,
+            (false, false) => Asked::Open(session::location().unwrap_or(Location::HOME)),
         };
-        self.ask(Asked::Open(to));
+        self.ask(to);
         self.has_items() == opens
     }
 

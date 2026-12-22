@@ -165,6 +165,7 @@ fn measure() -> Result<Option<Measure>, String> {
         Ok("dialog") => Measure::Dialog,
         Ok("drawer") => Measure::Drawer,
         Ok("items") => Measure::Items,
+        Ok("back") => Measure::Back,
         Ok("connect") => Measure::Connect,
         Ok(name) => return Err(format!("nothing to measure called '{name}'")),
         Err(_) => return Ok(None),

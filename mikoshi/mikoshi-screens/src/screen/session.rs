@@ -5,6 +5,7 @@
 //! all of it scrolls as one, as the web client's page does.
 
 use super::names::is_below;
+use super::page::is_row;
 use super::{Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::chat::Standing;
@@ -12,7 +13,7 @@ use mikoshi_state::focus::InView;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::{
-    Theme, area_height, busy, entry, flow, glyph_button, glyph_button_size, link, mark_button, ring,
+    Theme, area_height, busy, flow, glyph_button, glyph_button_size, link, mark_button, ring,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Laid, Picture, Point, Rect, Segment, Ui};
@@ -57,8 +58,6 @@ pub(super) struct Placed {
     pub glyphs: Vec<(Id, Rect)>,
     /// Links in running text.
     pub links: Vec<(Id, Rect)>,
-    /// The items of a context.
-    pub entries: Vec<(Id, Rect)>,
     /// Wide buttons with a glyph alone.
     pub marks: Vec<(Id, &'static [Segment], Rect)>,
     pub said: Vec<Said>,
@@ -76,6 +75,8 @@ pub(super) struct Placed {
     pub sending: Option<Rect>,
     /// What scrolls by itself, and the place of it: the sessions.
     pub listed: Option<(Rect, Rc<Placed>)>,
+    /// The place of a context's items, which scroll by themselves too.
+    pub items: Option<Rect>,
     pub bottom: f32,
 }
 
@@ -84,7 +85,7 @@ impl Placed {
     fn place(&self, id: &Id) -> Option<Rect> {
         let all = self.controls.iter().chain(&self.tabs);
         let all = all.chain(&self.glyphs).chain(&self.links);
-        let mut all = all.chain(&self.entries).map(|(id, place)| (id, place));
+        let mut all = all.map(|(id, place)| (id, place));
         let mut marks = self.marks.iter().map(|(id, _, place)| (id, place));
         all.find(|(own, _)| *own == id)
             .or_else(|| marks.find(|(own, _)| *own == id))
@@ -115,6 +116,7 @@ impl Placed {
         let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
         self.place(id)
             .or_else(|| self.listed.as_ref().and_then(within))
+            .or_else(|| self.items.filter(|_| is_row(id)))
     }
 }
 
@@ -152,6 +154,9 @@ impl<F: Feed> Screen<F> {
         ui.within(shown, |ui| {
             self.show_session(ui, &theme, &placed, (inside, top));
             self.show_listed(ui, &theme, &placed, (inside.left, top));
+            if let Some(place) = placed.items {
+                self.show_items(ui, &theme, place.moved(inside.left, top));
+            }
         });
         self.here.scrolled.frame(ui, &theme, &main, (shown, reach));
     }
@@ -327,20 +332,6 @@ impl<F: Feed> Screen<F> {
     ) {
         let left = inside.left;
         let at = |place: &Rect| place.moved(left, top);
-        for (id, place) in &placed.entries {
-            let place = at(place);
-            // As far as it shows.
-            if place.bottom < inside.top || place.top > inside.bottom {
-                ui.place(id, place);
-                continue;
-            }
-            let Id::View(InView::Item(item)) = id else {
-                continue;
-            };
-            if let Some(own) = self.listing().and_then(|it| it.entry(theme, *item)) {
-                entry(ui, theme, id, (&own, place));
-            }
-        }
         if let Some(line) = placed.line {
             let line = Rect::new(
                 left,

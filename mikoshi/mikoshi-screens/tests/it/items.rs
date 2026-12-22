@@ -256,6 +256,73 @@ fn a_low_window_scrolls_as_one_and_each_control_comes_into_view() {
     }
 }
 
+/// Forty items, each third with a name of many lines on a phone, each seventh unreadable, and the last too.
+fn uneven(request: &Request) -> Option<Answer> {
+    let Request::Covered(..) = request else {
+        return None;
+    };
+    let items = (1..=40).map(|it| {
+        let long = "-that-goes-on-and-on".repeat(if it % 3 == 0 { 6 } else { 0 });
+        item(&numbered(it), &format!("file-{it}{long}.pdf"))
+    });
+    let Answer::Covered(Ok(mut list)) = covered(items.collect(), 1, 40) else {
+        return None;
+    };
+    for (at, item) in list.page.items.iter_mut().enumerate() {
+        if at % 7 == 4 || at == 39 {
+            *item = Err(Unreadable {
+                id: None,
+                reason: format!("no size, in place {at}"),
+            });
+        }
+    }
+    Some(Answer::Covered(Ok(list)))
+}
+
+#[test]
+fn each_item_of_uneven_ones_comes_whole_into_view_and_tab_passes_what_cant_be_read() {
+    for size in [(1280.0, 720.0), (390.0, 844.0)] {
+        let mut window = list(uneven, size);
+        go_to(&mut window, &row(1));
+        let foot = place(&window, &Id::View(InView::PageSize)).top;
+        let readable = (1..40).filter(|it| (it - 1) % 7 != 4);
+        for number in readable.clone() {
+            rest(&mut window);
+            assert_eq!(window.app().focus(), Some(&row(number)), "{size:?}");
+            let at = place(&window, &row(number));
+            // Another item shows over it or under it, so all of it shows.
+            let whole = if number % 3 == 0 && size.0 < 700.0 {
+                90.0
+            } else {
+                40.0
+            };
+            assert!(at.height() > whole && at.bottom < foot, "{number}: {at:?}");
+            window.tab(false);
+        }
+        for number in readable.rev() {
+            window.tab(true);
+            rest(&mut window);
+            assert_eq!(window.app().focus(), Some(&row(number)), "back, {size:?}");
+        }
+    }
+}
+
+#[test]
+fn a_line_of_text_at_the_end_of_the_items_is_reached_by_the_keyboard() {
+    let mut window = list(uneven, (390.0, 844.0));
+    let last = "can't read an entry: no size, in place 39";
+    assert_eq!(painted(&window, last), None);
+    let list = Id::Region(Region::Listed);
+    go_to(&mut window, &list);
+    window.press(Key::End, Modifiers::NONE);
+    rest(&mut window);
+    let at = painted(&window, last).unwrap();
+    assert!(at.bottom < place(&window, &Id::View(InView::PageSize)).top);
+    window.press(Key::Home, Modifiers::NONE);
+    rest(&mut window);
+    assert!(painted(&window, "file-1.pdf").is_some());
+}
+
 #[test]
 fn an_item_cut_off_by_the_list_s_edge_opens_at_the_first_click() {
     for size in [(1280.0, 720.0), (390.0, 844.0)] {
@@ -520,10 +587,9 @@ mod stress {
     }
 
     /// The frame that first shows the largest page of items, and each frame as it scrolls, with a tool listening, take
-    /// no more than gate 2's 4 ms (docs/foundation-proof.md) on the drawing thread but for the first, which has the 16.7
-    /// ms of a frame. Whatever else the machine does only adds to them, so each is the least of five runs. A measure, so
+    /// no more than gate 2's 4 ms (docs/foundation-proof.md) on the drawing thread. Whatever else the machine does only adds to them, so each is the least of five runs. A measure, so
     /// it runs alone and in release: `mise run stress`.
-    /// On 2026-12-22, on the development laptop: first 8.0 ms, of which laying out all hundred is 7.3, scrolling median 0.83 ms, worst 0.94 ms at 1280.
+    /// On 2026-12-22, on the development laptop: first 3.4 ms, scrolling median 0.54 ms, worst 0.60 ms at 1280.
     #[test]
     #[ignore = "a measure, in release"]
     fn a_hundred_items_open_and_scroll_within_a_frame() {
@@ -557,7 +623,7 @@ mod stress {
             eprintln!(
                 "100 items at {width}: first {first:?}; scrolling median {middle:?}, worst {worst:?}"
             );
-            assert!(first < Duration::from_micros(16_700), "first: {first:?}");
+            assert!(first < Duration::from_millis(4), "first: {first:?}");
             assert!(worst < Duration::from_millis(4), "scrolling: {worst:?}");
         }
     }

@@ -20,11 +20,21 @@ pub trait Many<I, C> {
     fn version(&self) -> u64;
     /// The only one where Tab stops, or `None` where it stops at each.
     fn stop(&self) -> Option<usize>;
+    /// Whether one is there to be read and not used, such as a line of text between buttons: Tab passes it by, and the
+    /// focus can't go there. Only a list where Tab stops at each has such.
+    fn is_passed(&self, _: usize) -> bool {
+        false
+    }
     /// Whether they are the rows of a tree, in order, each with its [`Branch`](crate::Branch): a tool is then told each row's
     /// children in a group inside it, as WAI-ARIA's tree view has them, so that it reads a row's set from there.
     fn nests(&self) -> bool {
         false
     }
+}
+
+/// The places of those in a list that Tab stops at, where it stops at more than one.
+fn stops_of<I, C>(many: &dyn Many<I, C>) -> impl DoubleEndedIterator<Item = usize> {
+    (0..many.count()).filter(|index| !many.is_passed(*index))
 }
 
 /// Why what is added can't be reached now, where something covers it.
@@ -208,6 +218,14 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
                 depth > 0
             });
             let stops: Vec<_> = inside.filter(|item| self.stops_in(item) > 0).collect();
+            // A list of controls places only those in view, so it is told by its last, whether or not that shows.
+            let last = stops.iter().find_map(|(_, item)| match item {
+                Item::Many(own, many) if own == list => Some(many.is_passed(many.count() - 1)),
+                _ => None,
+            });
+            if let Some(is_passed) = last {
+                return is_passed;
+            }
             let is_stop = |id: &I| {
                 stops.iter().any(|(_, item)| match item {
                     Item::Open(own, ..) | Item::One(own, _) => own == id,
@@ -312,7 +330,10 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     fn first_of(&self, item: &(Cover, Item<'_, I, C>)) -> Option<I> {
         match &item.1 {
             Item::Open(id, ..) | Item::One(id, _) => Some(id.clone()),
-            Item::Many(_, many) => Some(many.id(many.stop().unwrap_or(0))),
+            Item::Many(_, many) => {
+                let first = many.stop().or_else(|| stops_of(&**many).next())?;
+                Some(many.id(first))
+            }
             Item::Close | Item::Scrolls(_) => None,
         }
     }
@@ -453,7 +474,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
             Item::Close | Item::Scrolls(_) => 0,
             Item::Many(_, many) => match many.stop() {
                 Some(_) => many.count().min(1),
-                None => many.count(),
+                None => stops_of(&**many).count(),
             },
         }
     }
@@ -465,7 +486,10 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
             if place < stops {
                 return match &item.1 {
                     Item::Open(id, ..) | Item::One(id, _) => Some(id.clone()),
-                    Item::Many(_, many) => Some(many.id(many.stop().unwrap_or(place))),
+                    Item::Many(_, many) => {
+                        let own = many.stop().or_else(|| stops_of(&**many).nth(place))?;
+                        Some(many.id(own))
+                    }
                     Item::Close | Item::Scrolls(_) => None,
                 };
             }
@@ -486,7 +510,13 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
                 }
                 Item::Many(_, many) => {
                     if let Some(index) = many.index(id) {
-                        let within = if many.stop().is_some() { 0 } else { index };
+                        let within = if many.stop().is_some() {
+                            0
+                        } else if many.is_passed(index) {
+                            return None;
+                        } else {
+                            stops_of(&**many).take_while(|own| *own < index).count()
+                        };
                         return (!is_covered).then_some(before + within);
                     }
                 }

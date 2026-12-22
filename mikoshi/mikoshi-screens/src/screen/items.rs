@@ -2,27 +2,29 @@
 //! page's size, the steps to the next and the one before, and its number, in the web client's order. The head and the
 //! foot stay while the items scroll.
 
-use super::page::UNREAD;
+use super::names::offered;
+use super::page::{UNREAD, refusal};
 use super::session::Placed;
-use super::{Id, Region, Screen};
+use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::id::ItemId;
-use mikoshi_domain::items::{IngestState, size_in_words};
+use mikoshi_domain::items::{IngestState, Item, size_in_words};
 use mikoshi_domain::time::Zone;
-use mikoshi_state::focus::InView;
+use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::request::Covered;
+use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::{
-    Entry, Theme, entry_height, field_height, mark_button_size, stepper_inline_size,
+    Entries, Entry, Theme, field_height, mark_button_size, stepper_inline_size,
 };
-use native_toolkit::{Color, Job, List, Point, Rect, Segment, Ui};
-use std::cell::RefCell;
+use native_toolkit::controls::aria::Role;
+use native_toolkit::{Color, Control, Job, Many, Page, Point, Rect, Segment, Ui};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// How many lines the items show at the least, as many as two of them have on a phone. Where the window is too low for them between the head and the foot, all of it scrolls
-/// as one, as a session does.
+/// How many lines the items show at the least, as many as two of them have on a phone. Where the window is
+/// too low for them between the head and the foot, all of it scrolls as one, as a session does.
 const LEAST: f32 = 6.0;
 /// The arrows to the page before and the one after.
 const ARROWS: [&[Segment]; 2] = [octicons::CHEVRON_LEFT, octicons::CHEVRON_RIGHT];
@@ -38,93 +40,168 @@ fn tone(theme: &Theme, ingest: &IngestState) -> Color {
     }
 }
 
-/// What an item says.
-struct Said {
-    name: String,
-    ingest: IngestState,
-    /// Beside its name and how it stands: its size, its media type with where it is placed below this context, and when
-    /// it was made.
-    parts: Vec<String>,
-}
-
-/// The items on view as a person reads them, and where each goes. Formatting and laying out a hundred costs more than
-/// a frame has, so both are kept as long as the items are, and the places as long as the width and the look are too.
+/// The items on view as a person reads them. Formatting a hundred is work, so it is kept as long as the items are.
 pub(super) struct Listing {
     /// Which answer they came in ([`ContextView::edition`](mikoshi_state::view::ContextView::edition)).
     edition: u64,
-    said: HashMap<ItemId, Said>,
-    placed: RefCell<Option<(f32, Theme, Rc<Placed>)>>,
+    /// The place of each.
+    at: HashMap<ItemId, usize>,
+    /// Beside the name of each and how it stands: its size, its media type with where it is placed below this context,
+    /// and when it was made. Nothing of one that can't be read.
+    parts: Vec<Vec<String>>,
 }
 
 impl Listing {
     fn new(edition: u64, covered: &Covered, zone: &Zone) -> Self {
         let items = covered.page.items.iter().enumerate();
-        let said = items.filter_map(|(index, item)| {
-            let item = item.as_ref().ok()?;
+        let mut at = HashMap::new();
+        let parts = items.map(|(index, item)| {
+            let Ok(item) = item else {
+                return Vec::new();
+            };
+            at.insert(item.id, index);
             let mut media_type = item.media_type.clone();
             if let Some(below) = covered.below.get(index).and_then(Option::as_ref) {
                 let names: Vec<_> = below.iter().map(ToString::to_string).collect();
                 media_type = format!("{media_type} \u{b7} in {}", names.join("/"));
             }
             let made = item.created.local(zone).in_words();
-            let said = Said {
-                name: item.name.clone(),
-                ingest: item.ingest.clone(),
-                parts: vec![size_in_words(item.size), media_type, made],
-            };
-            Some((item.id, said))
+            vec![size_in_words(item.size), media_type, made]
         });
-        Self {
-            edition,
-            said: said.collect(),
-            placed: RefCell::new(None),
+        let parts = parts.collect();
+        Self { edition, at, parts }
+    }
+}
+
+/// The items on view as the rows of a list, with the line that says why in the place of one that can't be read.
+pub(super) struct Rows<'a> {
+    state: &'a State,
+    covered: &'a Covered,
+    listing: Rc<Listing>,
+    theme: &'a Theme,
+}
+
+impl<'a> Rows<'a> {
+    fn new(state: &'a State, listing: Rc<Listing>, theme: &'a Theme) -> Option<Self> {
+        let covered = covered(state).filter(|it| !it.page.items.is_empty())?;
+        Some(Self {
+            state,
+            covered,
+            listing,
+            theme,
+        })
+    }
+
+    fn item(&self, index: usize) -> Result<&'a Item, String> {
+        let entry = self.covered.page.items.get(index);
+        let entry = entry.ok_or_else(String::new)?;
+        entry.as_ref().map_err(ToString::to_string)
+    }
+
+    fn link(&self, index: usize) -> Result<Control<Command>, String> {
+        let item = self.item(index)?;
+        let own = self.state.control(&Focus::View(InView::Item(item.id)));
+        let own = own.ok_or_else(String::new)?;
+        // What a tool is told after its name is all that a person sees of it.
+        let parts = self.listing.parts[index].join(", ");
+        Ok(Control {
+            refused: refusal(&own.kind).map(ToString::to_string),
+            about: Some(format!("{}, {parts}", item.ingest.as_str())),
+            ..Control::new(own.label, own.kind.map(offered))
+        })
+    }
+}
+
+impl Many<Id, Command> for Rows<'_> {
+    fn count(&self) -> usize {
+        self.covered.page.items.len()
+    }
+
+    fn id(&self, index: usize) -> Id {
+        match self.item(index) {
+            Ok(item) => Id::View(InView::Item(item.id)),
+            Err(_) => Id::Region(Region::Damaged(index)),
         }
     }
 
-    /// What a tool is told of an item after its name, all that a person sees of it.
-    pub(super) fn told(&self, id: ItemId) -> Option<String> {
-        let said = self.said.get(&id)?;
-        Some(format!(
-            "{}, {}",
-            said.ingest.as_str(),
-            said.parts.join(", ")
-        ))
+    fn index(&self, id: &Id) -> Option<usize> {
+        match id {
+            Id::View(InView::Item(item)) => self.listing.at.get(item).copied(),
+            Id::Region(Region::Damaged(index)) => {
+                Some(*index).filter(|it| *it < self.count() && self.item(*it).is_err())
+            }
+            _ => None,
+        }
     }
 
-    /// An item as an entry.
-    pub(super) fn entry(&self, theme: &Theme, id: ItemId) -> Option<Entry> {
-        let said = self.said.get(&id)?;
-        Some(Entry {
-            name: said.name.clone(),
-            status: (said.ingest.as_str().to_owned(), tone(theme, &said.ingest)),
-            parts: said.parts.clone(),
+    fn control(&self, index: usize) -> Control<Command> {
+        self.link(index)
+            .unwrap_or_else(|why| Control::inert(why, Role::Text))
+    }
+
+    fn version(&self) -> u64 {
+        self.listing.edition
+    }
+
+    fn stop(&self) -> Option<usize> {
+        None
+    }
+
+    fn is_passed(&self, index: usize) -> bool {
+        self.item(index).is_err()
+    }
+}
+
+impl Entries<Id, Command> for Rows<'_> {
+    fn entry(&self, index: usize) -> Result<Entry, String> {
+        let item = self.item(index)?;
+        Ok(Entry {
+            name: item.name.clone(),
+            status: (
+                item.ingest.as_str().to_owned(),
+                tone(self.theme, &item.ingest),
+            ),
+            parts: self.listing.parts[index].clone(),
         })
+    }
+}
+
+/// The page of items that shows.
+fn covered(state: &State) -> Option<&Covered> {
+    match state.view() {
+        View::Context(view) => view.covered().shown(),
+        _ => None,
     }
 }
 
 impl<F: Feed> Screen<F> {
     fn covered(&self) -> Option<&Covered> {
-        match self.feed.state().view() {
-            View::Context(view) => view.covered().shown(),
-            _ => None,
+        covered(self.feed.state())
+    }
+
+    /// Declares the items that show, in a region of their own.
+    pub(super) fn declare_items<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
+        let listing = self.listing();
+        let rows = listing.and_then(|it| Rows::new(self.feed.state(), it, &self.theme));
+        if let Some(rows) = rows {
+            let listed = Region::Listed;
+            page.open(Id::Region(listed), self.region(listed), Vec::new());
+            self.here.items.declare(page, rows);
+            page.close();
         }
     }
 
-    /// Why the item at this place of the list can't be read, if it can't.
-    pub(super) fn damaged(&self, index: usize) -> Option<String> {
-        let entry = self.covered()?.page.items.get(index)?;
-        entry.as_ref().err().map(ToString::to_string)
-    }
-
-    /// The places in the list of the items that can't be read.
-    pub(super) fn all_damaged(&self) -> Vec<usize> {
-        let items = self.covered().into_iter().flat_map(|it| &it.page.items);
-        let damaged = items.enumerate().filter(|(_, it)| it.is_err());
-        damaged.map(|(index, _)| index).collect()
+    /// Shows them in their place.
+    pub(super) fn show_items(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
+        ui.place(&Id::Region(Region::Listed), place);
+        let listing = self.listing();
+        if let Some(rows) = listing.and_then(|it| Rows::new(self.feed.state(), it, theme)) {
+            self.here.items.show(ui, theme, place, &rows);
+        }
     }
 
     /// What the items that show say, made once for each answer they come in.
-    pub(super) fn listing(&self) -> Option<Rc<Listing>> {
+    fn listing(&self) -> Option<Rc<Listing>> {
         let View::Context(view) = self.feed.state().view() else {
             return None;
         };
@@ -173,9 +250,6 @@ impl<F: Feed> Screen<F> {
             placed.controls.push((reload, place));
             top = place.bottom + space.xs2;
         }
-        // Beside the scroll bar.
-        let (within, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
-        let listed = self.entries(ui, theme, within.width());
         let page = self.covered().map(|it| (it.number(), it.page.size));
         self.here.turn_to(page);
         let (foot, foot_height) = if has(InView::PageSize) {
@@ -183,14 +257,15 @@ impl<F: Feed> Screen<F> {
         } else {
             (Placed::default(), 0.0)
         };
-        if listed.bottom > 0.0 {
+        let listing = self.listing();
+        if let Some(rows) = listing.and_then(|it| Rows::new(self.feed.state(), it, theme)) {
             let least = LEAST * theme.reading(theme.ink).line;
             // As high as its items, so that the foot follows a short list, as in the web client.
-            let room = (inside.height() - top - foot_height).max(least);
-            let room = room.min(listed.bottom).floor();
-            let place = Rect::new(0.0, top, width, top + room);
+            let room = (inside.height() - top - foot_height).max(least).floor();
+            let high = self.here.items.fit(ui, theme, (width, room), &rows);
+            let place = Rect::new(0.0, top, width, top + high);
             top = place.bottom;
-            placed.listed = Some((place, listed));
+            placed.items = Some(place);
         }
         placed.append(foot, top);
         placed.bottom = top + foot_height;
@@ -225,64 +300,6 @@ impl<F: Feed> Screen<F> {
         let bottom = top + words.height;
         placed.said.push((Point::new(reach, top), words));
         bottom
-    }
-
-    /// The place of each item in the part that scrolls, and of each that can't be read, as they were found last where
-    /// nothing has changed since.
-    fn entries(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Rc<Placed> {
-        let Some(listing) = self.listing() else {
-            return Rc::default();
-        };
-        let mut kept = listing.placed.borrow_mut();
-        if let Some((own, look, placed)) = kept.as_ref()
-            && (*own, look) == (width, theme)
-        {
-            return Rc::clone(placed);
-        }
-        let placed = Rc::new(self.arrange_entries(ui, theme, &listing, width));
-        *kept = Some((width, theme.clone(), Rc::clone(&placed)));
-        placed
-    }
-
-    fn arrange_entries(
-        &self,
-        ui: &mut Ui<'_, Id>,
-        theme: &Theme,
-        listing: &Listing,
-        width: f32,
-    ) -> Placed {
-        let mut listed = Placed::default();
-        let (reach, gap) = (theme.focus_reach, theme.space.xs3);
-        let Some(covered) = self.covered().filter(|it| !it.page.items.is_empty()) else {
-            return listed;
-        };
-        let across = width - 2.0 * reach;
-        let mut top = reach + gap;
-        for item in &covered.page.items {
-            match item {
-                Ok(item) => {
-                    let Some(entry) = listing.entry(theme, item.id) else {
-                        continue;
-                    };
-                    let high = entry_height(ui, theme, &entry, across);
-                    let place = Rect::sized(Point::new(reach, top), across, high);
-                    listed
-                        .entries
-                        .push((Id::View(InView::Item(item.id)), place));
-                    top = place.bottom + gap;
-                }
-                Err(unreadable) => {
-                    let mut job = Job::new(unreadable.to_string(), theme.small(theme.danger.ink));
-                    job.width = across;
-                    let words = ui.backend.lay(job);
-                    let bottom = top + words.height;
-                    listed.said.push((Point::new(reach, top), words));
-                    top = bottom + gap;
-                }
-            }
-        }
-        listed.bottom = (top + reach).ceil();
-        listed
     }
 
     /// Finds the place of what stands beneath the list, from its own top, and how high it is.

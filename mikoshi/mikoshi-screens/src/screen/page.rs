@@ -52,7 +52,7 @@ const CONTENT: &str = "Content";
 const MISSING: &str = "This screen doesn't have that yet.";
 
 /// Why none of what a control offers can be done.
-fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
+pub(super) fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
     let offer = match kind {
         Kind::Inert => return None,
         Kind::Button(offer) | Kind::Link(offer) => offer,
@@ -154,6 +154,8 @@ impl<F: Feed> Screen<F> {
         let mut has_talk = self.has_conversation();
         // Whether what stands above the list is still to be declared.
         let mut has_list = self.has_list();
+        // Whether a context's items are still to be declared, all at once, as the rows of their list.
+        let mut has_items = self.has_items();
         // Whether what there is to say of the item, and what is in it, are still to be declared.
         let (mut has_facts, mut has_content) = (self.item().is_some(), self.item().is_some());
         // Whether the rows themselves are being declared.
@@ -171,6 +173,9 @@ impl<F: Feed> Screen<F> {
                 }
                 if open == Some(Region::View) && std::mem::take(&mut has_list) {
                     self.sessions_head(&mut page);
+                }
+                if open == Some(Region::View) && std::mem::take(&mut has_items) {
+                    self.declare_items(&mut page);
                 }
                 if open == Some(Region::View) {
                     if std::mem::take(&mut has_facts) {
@@ -225,6 +230,15 @@ impl<F: Feed> Screen<F> {
                     self.sessions_head(&mut page);
                 }
                 _ => {}
+            }
+            // One that can't be read is no stop, so there may be none in the order.
+            if matches!(id, Id::View(InView::Item(_) | InView::PageSize))
+                && std::mem::take(&mut has_items)
+            {
+                self.declare_items(&mut page);
+            }
+            if matches!(id, Id::View(InView::Item(_))) {
+                continue;
             }
             let scrolls = is_row(&id) || self.item().is_some() && is_of_item(&id);
             if !scrolls && std::mem::take(&mut has_rows) {
@@ -316,6 +330,9 @@ impl<F: Feed> Screen<F> {
         if open == Some(Region::View) && has_list {
             self.sessions_head(&mut page);
         }
+        if open == Some(Region::View) && has_items {
+            self.declare_items(&mut page);
+        }
         if open == Some(Region::View) && has_facts {
             self.facts_said(&mut page);
         }
@@ -395,7 +412,6 @@ impl<F: Feed> Screen<F> {
             Focus::Dialog(InDialog::Occurrence(cited)) => {
                 Some(format!("{}, {}", cited.handle, place_of(&cited.at)))
             }
-            Focus::View(InView::Item(id)) => Some(self.listing()?.told(*id)?),
             Focus::View(InView::Session(id)) => {
                 let (used, kept) = self.said_beside(*id)?;
                 let said: Vec<_> = [Some(used), kept].into_iter().flatten().collect();
@@ -461,7 +477,6 @@ impl<F: Feed> Screen<F> {
                 };
                 (name.to_owned(), Role::Group)
             }
-            Region::Damaged(index) => (self.damaged(index).unwrap_or_default(), Role::Text),
             Region::Sending => (Standing::Sending.to_string(), Role::Status),
             Region::Unlisted => (self.unlisted().unwrap_or_default(), Role::Alert),
             Region::Fact(at) => self.fact(at),
@@ -500,8 +515,8 @@ impl<F: Feed> Screen<F> {
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),
             Region::Theme => (THEME.to_owned(), Role::Heading),
             Region::Keyboard => (KEYBOARD.to_owned(), Role::Heading),
-            // The help declares its own, with what is in them.
-            Region::Keys | Region::Note => (String::new(), Role::Text),
+            // The help and the items declare their own, with what is in them.
+            Region::Keys | Region::Note | Region::Damaged(_) => (String::new(), Role::Text),
         };
         Control::inert(label, access)
     }
@@ -590,10 +605,6 @@ impl<F: Feed> Screen<F> {
                 if there {
                     page.add(Id::Region(said), self.region(said));
                 }
-            }
-            for index in self.all_damaged() {
-                let damaged = Region::Damaged(index);
-                page.add(Id::Region(damaged), self.region(damaged));
             }
             return;
         }

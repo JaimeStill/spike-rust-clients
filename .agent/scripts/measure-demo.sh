@@ -70,10 +70,10 @@ for ((run = 1; run <= ${1:-1}; run++)); do
         done
         ;;
       screen)
-        for what in ${4:-dialog drawer items live scroll tree connect}; do
+        for what in ${4:-dialog drawer items back live scroll tree connect}; do
           [ "$what$tool" != connectwithout ] || continue
           width=1280 wait=20
-          case "$what" in live) wait=22 ;; dialog | drawer | items) wait=36 ;; esac
+          case "$what" in live) wait=22 ;; dialog | drawer | items | back) wait=36 ;; esac
           [ "$what" != drawer ] || width=390
           rows=()
           [ "$what" != tree ] || rows=(--env PREVIEW_ROWS=5000)

@@ -3,13 +3,13 @@
 //! places those are ([`State::steps`](mikoshi_state::state::State::steps)), as a browser's says which pages it keeps
 //! whole for Back; this follows it, and never goes anywhere itself.
 
-use super::body::{Body, LISTED, VIEW};
+use super::body::{Body, ITEMS, LISTED, VIEW};
 use super::{Id, Region, Screen};
 use crate::Feed;
 use crate::follow::Shown;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
-use native_components::{Inside, Names, Transcript};
+use native_components::{EntryList, Inside, Names, Transcript};
 use std::num::NonZeroU64;
 
 /// One step of the history as the screen shows it.
@@ -21,9 +21,10 @@ pub(super) struct Place {
     pub(super) shown: Option<Shown>,
     /// The main view where it scrolls as one.
     pub(super) scrolled: Body,
-    /// The list of the view, which scrolls by itself.
+    /// The sessions of a context, or an item, which scroll by themselves.
     pub(super) listed: Body,
-    /// Which page of the list that is, by its number and size: another starts at its top.
+    pub(super) items: EntryList<Id>,
+    /// Which page of the items that is, by its number and size: another starts at its top.
     page: Option<(NonZeroU64, usize)>,
     /// The control of the view that has the focus, or had it as the place was left; none while the focus is elsewhere,
     /// where Back leaves it.
@@ -54,6 +55,7 @@ impl Place {
             shown: None,
             scrolled: Body::new(VIEW),
             listed: Body::new(LISTED),
+            items: EntryList::new(ITEMS),
             page: None,
             focus: None,
         }
@@ -61,10 +63,10 @@ impl Place {
 }
 
 impl Place {
-    /// Notes which page of the list shows.
+    /// Notes which page of the items shows.
     pub(super) fn turn_to(&mut self, page: Option<(NonZeroU64, usize)>) {
         if self.page != page {
-            self.listed = Body::new(LISTED);
+            self.items = EntryList::new(ITEMS);
             self.page = page;
         }
     }

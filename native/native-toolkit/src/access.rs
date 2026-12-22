@@ -271,7 +271,12 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
 
 impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
     /// Tells of a list whose every row is a control.
-    pub(crate) fn describe_controls<C>(&mut self, ui: &mut Ui<'_, K>, many: &dyn Many<K, C>) {
+    pub(crate) fn describe_controls<C>(
+        &mut self,
+        ui: &mut Ui<'_, K>,
+        many: &dyn Many<K, C>,
+        inset: f32,
+    ) {
         if many.nests() {
             self.describe_tree(ui, many);
             return;
@@ -286,7 +291,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         self.describe(ui, left, &groups, node_id, |key, _, _| {
             let index = many.index(key);
             let node = index.map(|index| many.control(index).node());
-            (node.unwrap_or_default(), (0.0, 0.0))
+            (node.unwrap_or_default(), (inset, inset))
         });
     }
 }
