@@ -16,7 +16,6 @@ fi
 top=$(git rev-parse --show-toplevel)
 cd "$top"
 base=$(git merge-base "${1:-origin/main}" HEAD)
-lock="$(git rev-parse --git-common-dir)/mikoshi-build.lock"
 mkdir -p .state/fast
 plan=.state/fast/plan
 python3 -I scripts/check/touched.py "$base" >"$plan"
@@ -30,18 +29,9 @@ for step in private scripts format; do
   "scripts/check/$step.sh"
 done
 unset PLAN_TABLE
-# Runs "$@" under the build lock, within LIMIT seconds once the lock is held; the wait for it is bounded apart.
-locked() {
-  local limit=$1
-  shift
-  flock -w 3600 -E 75 "$lock" timeout "$limit" "$@" || {
-    local status=$?
-    [ "$status" -ne 75 ] || echo "fast: the build lock stayed held for an hour; $* didn't run" >&2
-    return "$status"
-  }
-}
-locked 900 scripts/check/targets.sh
-locked 600 scripts/check/deps.sh
-locked 1200 scripts/check/layered.sh lint "$plan"
-locked 600 scripts/check/layered.sh docs "$plan"
-locked 1800 scripts/check/layered.sh test "$plan"
+bounded() { .agent/scripts/bounded.sh --limit "$@"; }
+bounded 900 scripts/check/targets.sh
+bounded 600 scripts/check/deps.sh
+bounded 1200 scripts/check/layered.sh lint "$plan"
+bounded 600 scripts/check/layered.sh docs "$plan"
+bounded 1800 scripts/check/layered.sh test "$plan"

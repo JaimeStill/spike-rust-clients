@@ -87,8 +87,10 @@ or could change what is done next.
 - **A fresh agent for each round after the first:** a fixer is given the reviewer's list, and a reviewer the diff since
   its last round, rather than resuming either: a resumed agent pays for its whole history (focus: a fresh fixer took
   about 150k tokens where its builder held 347k; a fresh second reviewer about 74k where a resumed one took 170k).
-- **`check:fast`, `check` and `mutants` take the build lock themselves:** don't wrap them in another `flock`, or they
-  wait on themselves.
+- **Heavy work runs by `.agent/scripts/bounded.sh`** (Jaime, 2026-12-22, after a mutant took all the memory and the
+  system closed every terminal): one at a time, within a time and a memory, on a machine a person is using. `check:fast`,
+  `mutants`, `plant` and `look`'s builds do so themselves. Give it `mise run check`, `mise run stress`, and any `cargo` that
+  builds or tests. When it says that too little memory is free, wait; don't go around it.
 - **Two slices at once** when they touch different crates, each in its own worktree; builds still queue on the lock.
 
 **Improve this as the work goes on** (Jaime, 2026-12-20). The lead is to its agents what Jaime is to the lead: it gives
