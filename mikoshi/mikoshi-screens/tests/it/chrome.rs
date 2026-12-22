@@ -229,7 +229,11 @@ fn the_keyboard_reaches_the_end_of_the_help_where_it_doesn_t_fit_its_window() {
     let mut window = open(Start::default(), silent, 390.0);
     press(&mut window, Key::Char('?'));
     let close = Id::Dialog(InDialog::Close);
-    assert_eq!(stops(&mut window), [close.clone()], "all of it shows");
+    assert_eq!(
+        stops(&mut window),
+        std::slice::from_ref(&close),
+        "all of it shows"
+    );
     window.resize((390.0, 420.0));
     window.frame();
     window.rest();
