@@ -2,8 +2,8 @@
 
 use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
 use crate::{
-    App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Laid, Page, Paint, Path,
-    Point, Rect, Segment, Shape, Stroke, Style, Ui, WebAddress, Weight,
+    App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Laid, Level, Page, Paint,
+    Path, Picture, Point, Rect, Segment, Shape, Stroke, Style, Ui, WebAddress, Weight,
 };
 use native_controls::{Key, Kind, Modifiers};
 use std::collections::BTreeMap;
@@ -21,6 +21,7 @@ pub struct Form {
     hides: bool,
     /// What is said to the backend in each frame.
     say: Option<fn(&mut dyn Backend)>,
+    picture: Option<Picture>,
     /// What is laid out twice in each frame, and what came of it each time.
     long: Option<Job>,
     laid: Vec<Rc<Laid>>,
@@ -90,6 +91,14 @@ impl App for Form {
         if let Some(say) = self.say {
             say(ui.backend);
         }
+        if let Some(picture) = &self.picture {
+            ui.backend
+                .picture(Rect::new(110.0, 180.0, 210.0, 230.0), picture);
+            ui.within(Rect::new(0.0, 0.0, 400.0, 270.0), |ui| {
+                ui.backend
+                    .picture(Rect::new(220.0, 240.0, 320.0, 290.0), picture);
+            });
+        }
         if let Some(job) = &self.long {
             for _ in 0..2 {
                 self.laid.push(ui.backend.lay(job.clone()));
@@ -121,6 +130,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     lines_break_between_words::<D>();
     styles_come_out::<D>();
     paths_come_out::<D>();
+    pictures_come_out::<D>();
 }
 
 /// Opens the form with the focus on the field.
@@ -947,6 +957,21 @@ fn circle(middle: Point, radius: f32) -> Path {
         .cubic_to(p(x - radius, y - k), p(x - k, y - radius), p(x, y - radius))
         .cubic_to(p(x + k, y - radius), p(x + radius, y - k), p(x + radius, y))
         .close()
+}
+
+/// A picture comes out in its box, inside the clip and over what was painted before it, frame after frame.
+fn pictures_come_out<D: Driver<Form>>() {
+    let mut window = form::<D>(None);
+    let level = Level {
+        size: (2, 1),
+        pixels: [255, 0, 0, 255, 0, 0, 255, 255].into(),
+    };
+    let picture = Picture::new((2, 1), [level]);
+    window.app_mut().app.picture = picture;
+    for _ in 0..3 {
+        window.frame();
+        super::look(&window, "with pictures");
+    }
 }
 
 /// A path is filled by the rule it names, its curves followed, and stroked along its outline, inside the clip: what

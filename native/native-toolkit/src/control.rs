@@ -20,7 +20,7 @@ pub trait Many<I, C> {
     fn version(&self) -> u64;
     /// The only one where Tab stops, or `None` where it stops at each.
     fn stop(&self) -> Option<usize>;
-    /// Whether they are the rows of a tree, in order, each with its [`Branch`]: a tool is then told each row's
+    /// Whether they are the rows of a tree, in order, each with its [`Branch`](crate::Branch): a tool is then told each row's
     /// children in a group inside it, as WAI-ARIA's tree view has them, so that it reads a row's set from there.
     fn nests(&self) -> bool {
         false

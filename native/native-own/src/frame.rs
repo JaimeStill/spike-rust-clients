@@ -7,7 +7,7 @@ use native_toolkit::adapter::{Update, accesskit_id};
 use native_toolkit::contract::{Ink, Letters, Out};
 use native_toolkit::controls::aria;
 use native_toolkit::{
-    Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape, WebAddress,
+    Backend, Color, Doing, Field, Job, Laid, Paint, Path, Picture, Point, Rect, Shape, WebAddress,
 };
 use parley::{Layout, PositionedLayoutItem};
 use std::collections::HashMap;
@@ -128,6 +128,10 @@ impl Backend for Frame<'_> {
         for ink in crate::path::paint(path, paint) {
             self.paint(ink);
         }
+    }
+
+    fn picture(&mut self, rect: Rect, _picture: &Picture) {
+        self.paint(Ink::Picture(rect));
     }
 
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {

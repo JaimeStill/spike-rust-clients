@@ -2,6 +2,7 @@
 //! accessibility tool is told, on the way out.
 
 use crate::lines::Broken;
+use crate::pictures::Textures;
 use eframe::egui::accesskit::{Action, Affine, Node, NodeId, TreeInfo};
 use eframe::egui::{
     self, Color32, Context, FontId, FullOutput, Galley, Id, ImeEvent, Key as Pressed, Modifiers,
@@ -49,6 +50,8 @@ pub struct Bridge {
     root: Option<(Node, f32)>,
     /// The texts whose lines were broken, as long as each frame asks for them.
     pub broken: Broken,
+    /// The pictures on the graphics card, as long as each frame paints them.
+    pub pictures: Textures,
     /// A text that egui lays out anew only when every other has to be too, and the scale.
     sample: Option<(Arc<Galley>, f32)>,
     /// Counts those times.
@@ -65,6 +68,7 @@ impl Bridge {
         self.fields.clear();
         self.is_typing = false;
         self.broken.start_frame();
+        self.pictures.start_frame();
         let sample = ctx.fonts_mut(|fonts| {
             fonts.layout_no_wrap("Aa".to_owned(), FontId::proportional(14.0), Color32::BLACK)
         });

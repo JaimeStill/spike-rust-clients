@@ -1,7 +1,7 @@
 //! What lies beneath the toolkit: the one interface that a backend has to fill.
 
 use crate::adapter::Update;
-use crate::{Color, Drag, Job, Laid, Paint, Path, Point, Rect, Style, WebAddress};
+use crate::{Color, Drag, Job, Laid, Paint, Path, Picture, Point, Rect, Style, WebAddress};
 use native_controls::Press;
 use native_controls::aria::{Action, NodeId};
 use std::any::Any;
@@ -31,6 +31,10 @@ pub trait Backend {
     fn path(&mut self, path: &Path, paint: Paint);
     /// Paints a text with its top left corner at a place, all in one color where one is given.
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>);
+
+    /// Paints a picture over all of a box, stretched where the box has another shape. A component paints the same one in
+    /// every frame, so painting it again has to cost next to nothing.
+    fn picture(&mut self, rect: Rect, picture: &Picture);
 
     /// Shows a field and lets the person edit it. Returns whether the text has changed. The backend tells
     /// `node` itself, with the text in it.

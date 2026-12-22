@@ -26,7 +26,8 @@ use crate::control::Entry;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page,
-    Paint, Path, Point, ROOT, Rect, Shape, Stop, Style, Ui, WebAddress, Wheel, focus_node, node_id,
+    Paint, Path, Picture, Point, ROOT, Rect, Shape, Stop, Style, Ui, WebAddress, Wheel, focus_node,
+    node_id,
 };
 use native_controls::aria::{Action, NodeId};
 use native_controls::{Key, Kind, Modifiers, Place, Press, route};
@@ -278,7 +279,7 @@ const FRAME: Duration = Duration::from_millis(4);
 /// The most frames in which an accessibility tool is told of everything, and the window comes to rest.
 const PATIENCE: usize = 600;
 /// What a test's window does of the work that can wait in each frame, in steps, such as rows measured. Counted in
-/// steps and not in time, so that the frames it takes, and so whether it rests within [`PATIENCE`], depend on the work
+/// steps and not in time, so that the frames it takes, and so whether it rests within `PATIENCE`, depend on the work
 /// alone, and not on the machine or the build (issue 65): 5,000 rows rest in about 160 frames. The rule on how long a
 /// frame takes counts in time, as a person's window does.
 pub const STEPS: usize = 32;
@@ -1235,6 +1236,8 @@ pub enum Mark {
     Text(Painted),
     /// A vector path, how it was painted, and what was shown of the window then.
     Path(Path, Paint, Rect),
+    /// A picture: the box it fills, and what was shown of the window then.
+    Picture(Rect, Rect),
 }
 
 /// A text that was painted.
@@ -1476,6 +1479,10 @@ impl Backend for Eyes<'_> {
     fn path(&mut self, path: &Path, paint: Paint) {
         self.marks.push(Mark::Path(path.clone(), paint, self.clip));
         self.backend.path(path, paint);
+    }
+    fn picture(&mut self, rect: Rect, picture: &Picture) {
+        self.marks.push(Mark::Picture(rect, self.clip));
+        self.backend.picture(rect, picture);
     }
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {
         let rect = Rect::sized(at, laid.width, laid.height);

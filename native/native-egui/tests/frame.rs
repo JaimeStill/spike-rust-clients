@@ -6,10 +6,12 @@ use native_egui::testing::{Contract, Shown as _, Window, open};
 use native_toolkit::contract::{Driver, Watched};
 use native_toolkit::controls::{Key, Modifiers, Shortcut};
 use native_toolkit::{
-    App, Backend, Color, Control, Family, FillRule, Generic, Hint, Page, Paint, Path, Point, Rect,
-    Stroke, Style, Ui, Weight,
+    App, Backend, Color, Control, Family, FillRule, Generic, Hint, Level, Page, Paint, Path,
+    Picture, Point, Rect, Stroke, Style, Ui, Weight,
 };
+use std::cell::Cell;
 use std::f32::consts::{PI, SQRT_2};
+use std::rc::Rc;
 use std::time::Duration;
 
 /// A background with a box on it, and a time after which it wants to be shown again.
@@ -736,4 +738,58 @@ fn a_hint_shows_over_all_that_a_program_paints_with_nothing_said_at_the_end_of_i
     assert!(!is_shown(&window), "at once");
     window.run_steps(60);
     assert!(is_shown(&window));
+}
+
+/// A picture, and how wide it is shown, if at all.
+struct Album(Picture, Rc<Cell<Option<f32>>>);
+
+impl App for Album {
+    type Id = u8;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        Page::default()
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        if let Some(wide) = self.1.get() {
+            let place = Rect::new(0.0, 0.0, wide, wide);
+            ui.backend.picture(place, &self.0);
+        }
+    }
+}
+
+/// A picture goes to the graphics card once, at the size that fills its place, and comes off it once it isn't shown.
+#[test]
+fn a_picture_is_on_the_card_once_and_as_long_as_it_shows() {
+    let level = |side: u32| Level {
+        size: (side, side),
+        pixels: vec![255; (side * side * 4) as usize].into(),
+    };
+    let picture = Picture::new((64, 64), [level(64), level(32), level(16)]);
+    let wide = Rc::new(Cell::new(Some(60.0)));
+    let mut window = open((100.0, 100.0), Album(picture.unwrap(), wide.clone()));
+    let cards = |window: &Window<Album>| {
+        let textures = window.ctx.tex_manager();
+        let textures = textures.read();
+        let own = textures.allocated().filter(|(_, it)| it.name == "picture");
+        let mut all: Vec<_> = own.map(|(id, it)| (*id, it.resolution[0])).collect();
+        all.sort_unstable_by_key(|(_, side)| *side);
+        all
+    };
+    window.run_steps(3);
+    let first = cards(&window);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].1, 64);
+    window.run_steps(3);
+    assert_eq!(cards(&window), first, "not sent again");
+    wide.set(Some(20.0));
+    window.run_steps(3);
+    let small: Vec<_> = cards(&window).iter().map(|(_, side)| *side).collect();
+    assert_eq!(small, [32]);
+    wide.set(None);
+    window.run_steps(3);
+    assert_eq!(cards(&window), []);
 }

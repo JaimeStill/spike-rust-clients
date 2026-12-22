@@ -16,7 +16,7 @@
 //! - **Commands:** [`root::run`], which runs the app once; [`root::keep_settings`], which waits for the last
 //!   choices to be written; and the [`Order`](reactors::Order)s the Reactors send the window.
 //! - **Events:** none of its own; the run's [`Outcome`](root::Outcome) says how it ended. The window passes the
-//!   themes' [`Look`](native_components::Look) Events on to the state.
+//!   themes' `Look` Events on to the state.
 //! - **Reactors:** the [`CatalogWatcher`](reactors::CatalogWatcher), woken by a change in the sets' folders, and
 //!   the [`Instance`](instance::Instance), woken by a second launch, which brings the window to the front.
 //!
