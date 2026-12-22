@@ -1,6 +1,6 @@
 //! The toolkit's rules, kept by a program with every kind of control, the button, and the transcript.
 
-use crate::desk::Desk;
+use crate::desk::{Desk, Wall};
 use crate::reading::{ANSWER, Window, transcript, usual};
 use native_components::glyph::octicons;
 use native_components::{
@@ -66,6 +66,7 @@ on_each_backend!(
     the_backend_keeps_the_contract,
     every_kind_of_control_keeps_the_contract,
     what_a_dialog_covers_keeps_the_contract,
+    a_table_and_a_theme_s_picture_keep_the_contract,
     the_button_keeps_the_contract,
     a_button_says_what_was_declared_and_whether_it_can_be_used,
     the_transcript_keeps_the_contract,
@@ -93,6 +94,22 @@ fn what_a_dialog_covers_keeps_the_contract<D: Driver<Desk>>() {
     let (used, _) = keep::<D, _>(|look| Desk::new(worn(look), true));
     // Its one button is all that a click does something on.
     assert_eq!(used.alike, 1);
+}
+
+fn a_table_and_a_theme_s_picture_keep_the_contract<D: Driver<Wall>>() {
+    // The contract looks at what is in view, so it is kept with each part of them there.
+    let ups = [0.0, 500.0, 1000.0];
+    for up in ups {
+        keep_drawn::<D, _>(WIDTH, |look| Wall::new(worn(look), up));
+    }
+    let large = worn(Look {
+        dark: false,
+        large: true,
+    });
+    let mut window = D::open((320.0, 700.0), Watched::new(Wall::new(large, 0.0)));
+    window.frame();
+    let bottom = window.app().app.bottom;
+    assert!(bottom < ups[2] + 700.0, "{bottom}");
 }
 
 /// What is wrong with a [`Faulty`] page.
