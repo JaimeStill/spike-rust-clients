@@ -55,6 +55,14 @@ pub enum Effect<I> {
     Return(I),
 }
 
+/// Where the program took the focus, for giving it back.
+struct Taken<I> {
+    to: I,
+    from: I,
+    /// The keyed regions around what it was taken from.
+    keys: Vec<(I, u64)>,
+}
+
 /// Where a control was drawn, and what a click there does.
 pub(crate) struct Drawn<I> {
     pub id: I,
@@ -164,8 +172,8 @@ pub struct Toolkit<I> {
     is_by_keyboard: bool,
     /// Whether it has just gone somewhere that may be out of view, or was typed in there.
     pub(crate) has_gone: bool,
-    /// Where the program last took it, and from what, with the generations that this was in.
-    taken: Option<(I, I, Vec<(I, u64)>)>,
+    /// The last that the program took it, until a person moves it.
+    taken: Option<Taken<I>>,
     /// What was drawn last, the topmost last.
     pub(crate) drawn: Vec<Drawn<I>>,
     pressed: Option<Pressed<I>>,
@@ -524,7 +532,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// What had the focus before the program took it to where it is.
     fn taken_from<C: Clone>(&self, page: &Page<'_, I, C>) -> Option<I> {
-        let (to, from, keys) = self.taken.as_ref()?;
+        let Taken { to, from, keys } = self.taken.as_ref()?;
         let is_there = self.focus.as_ref() == Some(to) && page.has_keys(keys);
         (is_there && page.place(from).is_some()).then(|| from.clone())
     }
@@ -559,7 +567,12 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                     let from = (self.focus.clone(), std::mem::take(&mut self.keys));
                     self.send(id, is_back);
                     let to = self.focus.clone().filter(|_| !is_back);
-                    self.taken = to.zip(from.0).map(|(to, id)| (to, id, from.1));
+                    let taken = |(to, id)| Taken {
+                        to,
+                        from: id,
+                        keys: from.1,
+                    };
+                    self.taken = to.zip(from.0).map(taken);
                 }
             }
             self.fall_back(&page);
