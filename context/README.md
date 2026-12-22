@@ -5,11 +5,10 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** checkpoint 1 of M3's nine ([milestones](milestones.md)), Make it yours: finish the reviews of pull
-requests [91](https://github.com/JaimeStill/spike-rust-clients/pull/91), the screen, and
-[89](https://github.com/JaimeStill/spike-rust-clients/pull/89), its icons, then have `parity-verifier` use the app for
-its 11 rows. Then checkpoint 2, Ask a question. One heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items
-are [issues](https://github.com/JaimeStill/spike-rust-clients/issues).
+**Next action:** checkpoint 1 of M3's nine ([milestones](milestones.md)), Make it yours, is done: 14 of 94 rows pass. Next is
+checkpoint 2, Ask a question: L1, L2, H1 to H5, H7 and H8 of [parity](parity.md), with issues 84, 96, 99 and 102, and the
+code span's fill in 101. One heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items are
+[issues](https://github.com/JaimeStill/spike-rust-clients/issues).
 
 **Blockers:** none.
 
