@@ -15,7 +15,8 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
    `reviewed`, which the ruleset requires, and GitHub merges it once CI passes. No person approves a pull request.
 5. With every slice, update README, the parity matrix and the journal, and commit them. Work that isn't recorded there
    is lost at the next compaction or handoff.
-6. After a merge, put the main folder at `origin/main`, and remove the branch's worktree or give it to the next slice; its
+6. After a merge, see that `main`'s own run is green, the stress tests above all, which no pull request waits for: a red one
+   is the next thing mended. Put the main folder at `origin/main`, and remove the branch's worktree or give it to the next slice; its
    build output goes with it.
 
 The lead decides what its agents propose, writes the decision records, and closes a milestone once its end conditions
@@ -27,7 +28,8 @@ screens.
 - **Each iteration realizes a whole concept** (Jaime, 2026-12-20, after Kaizen): small and verifiable, and enough to see
   what it changes for the rest of the work. A slice is a view, not a fault.
 - **What decides goes first.** Measure or try the riskiest thing before polishing anything around it.
-- **A brief has one outcome,** what ends it, what is left out, and the probe it opens with.
+- **A brief has one outcome** (Jaime, 2026-12-20), at most five items, what ends it, what is left out, and the probe it
+  opens with. **The agent reports within about an hour,** finished or not, so that the lead can redirect it.
 - **Mend now only** what blocks the milestone, loses or leaks a person's work, or would be copied into later code. The
   rest is an issue, one each, labelled with the slice that will mend it and closed by its pull request.
 - **Mend at the source** (Jaime, 2026-12-22): find the operation's owner, or the one it lacks, before changing a symptom.

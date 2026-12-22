@@ -10,8 +10,9 @@ Newest first. Failures and dead ends stay in.
   stress tests. The toolkit's own `desk`, every kind of control with and without a dialog, keeps all of it on both
   backends. `mikoshi-preview`'s contract tests fell from 127 s to 17.6 s here (776 s of processor time to 171), and the
   worst frame in release took about 0.9 ms. The desk found two faults of `native-egui` that the client's screens hadn't:
-  a drag that went on selecting after the window lost focus, and a covered field's scroll bar shown under a dialog. Given
-  up: a page fault that needs both egui and one particular screen of the client is no longer caught.
+  a drag that went on selecting after the window lost focus, and a covered field's scroll bar shown under a dialog. The
+  review found the page's rules no longer kept on egui for the client's own screens; each state now keeps them there among
+  the stress tests, 10 s in release. It also found five of thirteen rules marked Proven short of the standard's own bar.
 - **One accessibility vocabulary** (step 5, pull request 71). `native-router` became `native-controls`, which holds
   WAI-ARIA's roles, states and properties, and `native-toolkit`'s `adapter.rs` alone names AccessKit. The first review
   found that the tests read the tree through the adapter's own translation, so a wrong one agreed with itself: `Heard`
