@@ -19,6 +19,10 @@ if [ -n "$(ls -A "$dest" 2>/dev/null)" ] && [ ! -f "$files" ]; then
   exit 2
 fi
 cd "$(git rev-parse --show-toplevel)"
+if [[ "$dest/" == "$PWD/"* ]] && ! git check-ignore -q "$dest"; then
+  echo "copy-work: git doesn't ignore $dest, so the copy would be part of the work; put it in .state/ or .agent/scratch/" >&2
+  exit 2
+fi
 mkdir -p "$dest"
 # A file deleted and not yet committed is still listed by git, and isn't there to copy.
 git ls-files -z --cached --others --exclude-standard | while IFS= read -r -d '' path; do
