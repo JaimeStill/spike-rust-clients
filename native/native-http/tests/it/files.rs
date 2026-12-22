@@ -10,7 +10,7 @@ use crate::support::{Script, Service, folder, runtime};
 use native_core::error::Error;
 use native_fixture::server::{wait_for_close, write};
 use native_http::client::Options;
-use native_http::file::{Partial, read_whole, safe_name, write_whole};
+use native_http::file::{Claim, Partial, read_whole, safe_name, write_whole};
 
 #[test]
 fn a_download_takes_the_place_of_the_file_once_it_is_whole() {
@@ -227,4 +227,24 @@ fn a_name_from_elsewhere_never_says_where_a_file_goes() {
     assert!(cut.len() <= 200 && cut.ends_with("x.flac"));
     let cut = safe_name(&"神".repeat(300), "fallback");
     assert!(cut.len() <= 200 && cut.len() > 190);
+}
+
+#[test]
+fn a_name_is_claimed_beside_what_is_there_and_let_go_unless_it_is_kept() {
+    let folder = folder("claims");
+    let path = folder.join("a tape.txt");
+    fs::write(&path, b"mine").unwrap();
+    runtime().block_on(async {
+        // Two at once, as two downloads of the same name are.
+        let first = Claim::of(path.clone()).await.unwrap();
+        let second = Claim::of(path.clone()).await.unwrap();
+        assert_eq!(first.path(), folder.join("a tape (1).txt"));
+        assert_eq!(second.path(), folder.join("a tape (2).txt"));
+        drop(first);
+        assert_eq!(second.keep(), folder.join("a tape (2).txt"));
+        assert!(!folder.join("a tape (1).txt").exists());
+        assert!(folder.join("a tape (2).txt").exists());
+        assert!(Claim::of(folder.join("no").join("a.txt")).await.is_err());
+    });
+    assert_eq!(fs::read(&path).unwrap(), b"mine");
 }

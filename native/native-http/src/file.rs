@@ -136,29 +136,57 @@ impl Source {
     }
 }
 
-/// `path`, or where something is there already, the first beside it with a number that isn't taken, as a browser names what
-/// it downloads: "a (1).txt".
-pub async fn untaken(path: PathBuf) -> Result<PathBuf, Error> {
-    /// How many names are tried. After those it is told as a folder that is full.
-    const MOST: u32 = 1000;
-    blocking(move || {
-        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-        let ending = path.extension().map(|it| format!(".{}", it.display()));
-        let ending = ending.unwrap_or_default();
-        let numbered = (1..=MOST).map(|it| path.with_file_name(format!("{stem} ({it}){ending}")));
-        for name in std::iter::once(path.clone()).chain(numbered) {
-            match name.symlink_metadata() {
-                Ok(_) => {}
-                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(name),
-                Err(error) => return Err(failed("look for", &name, &error)),
+/// A name that is this program's to write a file under. An empty file holds it until then, as a browser's does, so that
+/// nothing else that is written meanwhile gets the same one, and goes with this unless it is [kept](Self::keep).
+#[derive(Debug)]
+pub struct Claim {
+    path: Option<PathBuf>,
+}
+
+impl Claim {
+    /// Claims `path`, or where something is there already, the first beside it with a number that isn't taken: "a (1).txt".
+    pub async fn of(path: PathBuf) -> Result<Self, Error> {
+        /// How many names are tried. After those it is told as a folder that is full.
+        const MOST: u32 = 1000;
+        blocking(move || {
+            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+            let ending = path.extension().map(|it| format!(".{}", it.display()));
+            let ending = ending.unwrap_or_default();
+            let numbered =
+                (1..=MOST).map(|it| path.with_file_name(format!("{stem} ({it}){ending}")));
+            for name in std::iter::once(path.clone()).chain(numbered) {
+                match fs::File::create_new(&name) {
+                    Ok(_) => return Ok(Self { path: Some(name) }),
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(error) => return Err(failed("make", &name, &error)),
+                }
             }
+            Err(Error::File(format!(
+                "{} is there {MOST} times",
+                path.display()
+            )))
+        })
+        .await
+    }
+
+    /// Where it is.
+    pub fn path(&self) -> &Path {
+        self.path.as_deref().unwrap_or(Path::new(""))
+    }
+
+    /// Leaves what is there now, and says where.
+    pub fn keep(mut self) -> PathBuf {
+        self.path.take().unwrap_or_default()
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        if let Some(path) = &self.path {
+            // What can't be removed is an empty file in the person's folder, and nothing to tell them of.
+            let _ = fs::remove_file(path);
         }
-        Err(Error::File(format!(
-            "{} is there {MOST} times",
-            path.display()
-        )))
-    })
-    .await
+    }
 }
 
 /// What a file holds, block by block, so that each can be checked as it is read again.

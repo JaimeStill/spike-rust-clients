@@ -257,9 +257,11 @@ fn what_a_crash_left_of_a_save_goes_when_a_client_opens() {
     let item = Box::new(shown(app.state()).detail().shown().unwrap().item.clone());
     let away = place.folder.join("unplugged").join("tape.txt");
     assert_eq!(app.run(Command::Save(item, away)), Ok(()));
-    finished(&mut app, SOON);
-    let [note] = &place.notes()[..] else {
-        panic!("what can't be looked for stays noted: {:?}", place.notes());
-    };
-    assert!(note.contains("unplugged"), "{note}");
+    let told = finished(&mut app, SOON).told;
+    assert!(told[0].contains("tape.txt wasn't saved"), "{told:?}");
+    assert!(
+        place.notes().is_empty(),
+        "nothing was begun: {:?}",
+        place.notes()
+    );
 }

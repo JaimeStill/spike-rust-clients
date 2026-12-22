@@ -17,7 +17,7 @@ use native_core::error::Error as ServiceError;
 use native_core::events::Reconnect;
 use native_core::page::PageRequest;
 use native_http::client::Client;
-use native_http::file;
+use native_http::file::Claim;
 use native_http::gather::gather;
 use native_http::upload::{self, Ticket};
 
@@ -289,10 +289,11 @@ impl Service {
                 let slot = sink.slot();
                 let written = |written| slot.show(Heard::Read(written));
                 let leftovers = self.disk.leftovers.as_ref();
-                let saved = match file::untaken(to).await {
-                    Ok(to) => {
-                        let saved = self.items.save(&item, &to, leftovers, written).await;
-                        saved.map(|()| to)
+                let saved = match Claim::of(to).await {
+                    Ok(claim) => {
+                        let to = claim.path();
+                        let saved = self.items.save(&item, to, leftovers, written).await;
+                        saved.map(|()| claim.keep())
                     }
                     Err(error) => Err(error.into()),
                 };
