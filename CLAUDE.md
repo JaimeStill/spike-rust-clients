@@ -83,6 +83,11 @@ or could change what is done next.
 - **Validate only what a change touches** (Jaime, 2026-12-21): tests, checks and scripts are small modules, each run
   when its own inputs change, so a layer is validated by what that layer needs and no more; the time each step costs is
   measured and kept in view, since small overheads add up.
+- **A fresh agent for each round after the first:** a fixer is given the reviewer's list, and a reviewer the diff since
+  its last round, rather than resuming either: a resumed agent pays for its whole history (focus: a fresh fixer took
+  about 150k tokens where its builder held 347k; a fresh second reviewer about 74k where a resumed one took 170k).
+- **`check:fast`, `check` and `mutants` take the build lock themselves:** don't wrap them in another `flock`, or they
+  wait on themselves.
 - **Two slices at once** when they touch different crates, each in its own worktree; builds still queue on the lock.
 
 **Improve this as the work goes on** (Jaime, 2026-12-20). The lead is to its agents what Jaime is to the lead: it gives
