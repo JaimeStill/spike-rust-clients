@@ -47,6 +47,8 @@ pub struct ContextView {
     pub(crate) covered: Load<Covered, Error>,
     /// Which answer the items came in.
     pub(crate) edition: u64,
+    /// Whether the page being read is the last there was, asked for in the place of one beyond the end.
+    pub(crate) is_instead: bool,
 }
 
 /// One item.
@@ -57,6 +59,8 @@ pub struct ItemView {
     pub(crate) names: Option<Names>,
     pub(crate) content: Option<ContentView>,
     pub(crate) stages: Option<StagesView>,
+    /// Whether the person opened or closed the stages, if they did.
+    pub(crate) opens_stages: Option<bool>,
 }
 
 /// The longest content that is fetched into a file without being asked for.
@@ -89,8 +93,6 @@ impl ContentView {
 pub struct StagesView {
     pub(crate) turn: u64,
     pub(crate) stages: Stages,
-    /// Whether the person opened or closed them, if they did.
-    pub(crate) is_open: Option<bool>,
     pub(crate) live: Live,
 }
 
@@ -245,8 +247,7 @@ impl ItemView {
     /// Whether the stages are open: while there is something to wait for, unless the person says otherwise.
     pub fn shows_stages(&self) -> bool {
         let is_over = self.ingest().is_none_or(|ingest| ingest.is_ended());
-        let stages = self.stages.as_ref();
-        stages.is_some_and(|stages| stages.is_open.unwrap_or(!is_over))
+        self.stages.is_some() && self.opens_stages.unwrap_or(!is_over)
     }
 
     /// Where an analysis came from.
@@ -324,6 +325,7 @@ impl View {
                 typed: None,
                 covered: Load::Reading(None),
                 edition: 0,
+                is_instead: false,
             }),
             Location::Item { item, .. } => Self::Item(Box::new(ItemView {
                 id: item,
@@ -331,6 +333,7 @@ impl View {
                 names: None,
                 content: None,
                 stages: None,
+                opens_stages: None,
             })),
             Location::Search { terms, .. } => Self::Search(SearchView {
                 conditions: terms.conditions,
@@ -395,20 +398,26 @@ impl View {
         match self {
             Self::Item(view) => (view.content, view.stages) = (None, None),
             Self::Context(view) => {
-                view.typed = None;
+                (view.typed, view.is_instead) = (None, false);
                 view.keep_page();
             }
             _ => {}
         }
     }
 
-    /// Reads what a view that has come back shows, and shows what it had until then. What a search found stays: it is
-    /// the answer to what a person asked then.
-    pub(crate) fn come_back(&mut self) {
-        let has_found = matches!(self, Self::Search(view)
-            if view.asked.as_ref().is_some_and(|it| it.found.shown().is_some() && !it.found.is_reading()));
-        if !has_found {
-            self.read_again();
+    /// Lets go of whatever was read, and keeps what the person chose: where it is, a list's page and its size, and whether
+    /// an item's stages are open.
+    pub(crate) fn let_go(&mut self) {
+        match self {
+            Self::Context(view) => view.covered = Load::Reading(None),
+            Self::Item(view) => (view.detail, view.names) = (Load::Reading(None), None),
+            Self::Search(view) => {
+                if let Some(asked) = &mut view.asked {
+                    asked.found = Load::Reading(None);
+                }
+            }
+            Self::Sessions(view) => view.sessions = Growing::reading(),
+            Self::Session(_) | Self::Signals | Self::Unknown(_) => {}
         }
     }
 

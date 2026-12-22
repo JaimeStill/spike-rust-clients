@@ -2,17 +2,20 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use std::num::NonZeroU64;
+use std::num::{NonZeroU16, NonZeroU64};
 
-use mikoshi_state::command::Command;
+use mikoshi_state::command::{Change, Command, Field};
+use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::Request;
+use mikoshi_state::request::{Answer, Request, Wait};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::view::View;
+use native_core::page::At;
 
 use crate::support::chat::{chat_path, plain, quiet, said, waiting};
 use crate::support::states::{at, of_item};
-use crate::support::{PLAIN, PSYOPS, ROOT, World, gone};
+use crate::support::{ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, World, context, gone, item};
 
 fn go(world: &World, state: &mut State, path: &str) {
     world.run(state, Command::Open(Location::read(path)));
@@ -103,7 +106,6 @@ fn a_way_that_was_left_for_another_keeps_nothing() {
 
 #[test]
 fn a_typed_page_number_shows_the_nearest_page_there_is() {
-    use mikoshi_state::command::Field;
     let world = World::new();
     let mut state = world.open(&format!("/contexts/{ROOT}"));
     let typed = |state: &State| match state.view() {
@@ -164,4 +166,270 @@ fn a_place_that_is_gone_before_any_of_it_showed_is_one_where_nothing_lives() {
     state.settle_with(|request| Some(request.failed(gone())));
     assert_eq!(state.location(), Location::read(&path));
     assert!(state.path().error().is_some());
+}
+
+/// Another window deletes an item.
+fn deletes(world: &World, number: u32) {
+    let delete = Request::Change(Change::DeleteItem(item(number)), None);
+    let deleted = world.answer(&delete);
+    assert!(
+        matches!(deleted, Some(Answer::Change(Ok(_)))),
+        "{deleted:?}"
+    );
+}
+
+/// The last of three pages, with an item on each.
+fn on_the_last_page(world: &World) -> State {
+    let mut state = world.open(&format!("/contexts/{ROOT}"));
+    world.run(&mut state, Command::ShowPageSize(NonZeroU16::MIN));
+    world.run(&mut state, Command::ShowPage(NonZeroU64::new(3).unwrap()));
+    assert_eq!(page(&state), (3, 1, false));
+    state
+}
+
+#[test]
+fn a_page_that_is_beyond_the_end_gives_the_last_there_is() {
+    let ways: [&[Command]; 4] = [
+        &[Command::Reload],
+        &[
+            Command::Open(Location::read(&of_item(PLAIN))),
+            Command::Back,
+        ],
+        &[Command::ShowPage(NonZeroU64::new(2).unwrap())],
+        &[
+            Command::Write(Field::Page, "2".to_owned()),
+            Command::ShowTypedPage,
+        ],
+    ];
+    for way in ways {
+        let world = World::new();
+        let mut state = on_the_last_page(&world);
+        deletes(&world, FAILED);
+        deletes(&world, ANALYSIS);
+        for command in way {
+            assert_eq!(state.run(command.clone()), Ok(()));
+        }
+        world.settle(&mut state);
+        assert_eq!(page(&state), (1, 1, false), "{way:?}");
+        let View::Context(view) = state.view() else {
+            panic!("{way:?}");
+        };
+        let covered = view.covered().shown().unwrap();
+        assert_eq!(covered.range(), Some((1, 1, 1)));
+    }
+}
+
+/// It is asked for once. Where the list has shrunk again by then, that shows, with a way out.
+#[test]
+fn a_list_that_keeps_shrinking_is_not_chased_and_leaves_a_way_back() {
+    let world = World::new();
+    let place = [&*context(PSYOPS).to_string()];
+    world.store.add("more", "text/plain", b"more", &place);
+    let mut state = on_the_last_page(&world);
+    world.run(&mut state, Command::ShowPage(NonZeroU64::new(4).unwrap()));
+    deletes(&world, FAILED);
+    assert_eq!(state.run(Command::Reload), Ok(()));
+    let is_list = |wait: &Wait| matches!(wait.request, Request::Covered(..));
+    let next = |state: &State| state.waits_for().into_iter().find(is_list);
+    let first = next(&state).unwrap();
+    world.give(&mut state, &first);
+    assert_eq!(page(&state), (4, 1, true), "what there was shows meanwhile");
+    let second = next(&state).unwrap();
+    deletes(&world, ANALYSIS);
+    deletes(&world, PLAIN);
+    world.give(&mut state, &second);
+    assert_eq!(next(&state), None);
+    assert_eq!(page(&state), (3, 0, false));
+    let View::Context(view) = state.view() else {
+        panic!("{:?}", state.view());
+    };
+    assert_eq!(view.covered().shown().unwrap().range(), None);
+    let offer = |control| match state.control(&Focus::View(control)).unwrap().kind {
+        Kind::Button(offer) | Kind::Field { submit: offer } => offer,
+        other => panic!("{other:?}"),
+    };
+    let previous = offer(InView::PreviousPage).unwrap();
+    assert_eq!(previous, Command::ShowPage(NonZeroU64::MIN));
+    assert!(offer(InView::PageNumber).is_ok());
+    assert!(offer(InView::NextPage).is_err());
+    world.run(&mut state, previous);
+    assert_eq!(page(&state), (1, 1, false));
+}
+
+/// Once is for each time that a page is asked for: by a person, or by coming back.
+#[test]
+fn a_page_asked_for_while_the_last_is_on_its_way_may_be_beyond_the_end_too() {
+    let ways: [&[Command]; 2] = [
+        &[Command::Open(Location::Signals), Command::Back],
+        &[Command::ShowPage(NonZeroU64::new(2).unwrap())],
+    ];
+    for way in ways {
+        let world = World::new();
+        let mut state = on_the_last_page(&world);
+        deletes(&world, FAILED);
+        assert_eq!(state.run(Command::Reload), Ok(()));
+        let mut waits = state.waits_for().into_iter();
+        let first = waits.find(|wait| matches!(wait.request, Request::Covered(..)));
+        world.give(&mut state, &first.unwrap());
+        deletes(&world, ANALYSIS);
+        for command in way {
+            let ran = state.run(command.clone());
+            assert!(ran.is_ok(), "{command:?}: {ran:?}");
+        }
+        world.settle(&mut state);
+        assert_eq!(page(&state), (1, 1, false), "{way:?}");
+    }
+}
+
+/// What a place shows as it comes back, before anything is read again.
+fn has_loaded(state: &State) -> bool {
+    match state.view() {
+        View::Context(view) => view.covered().shown().is_some(),
+        View::Item(view) => view.detail().shown().is_some() || view.names().is_some(),
+        View::Search(view) => view.asked().unwrap().found.shown().is_some(),
+        View::Sessions(view) => !view.sessions().entries().is_empty(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_place_keeps_what_it_loaded_for_five_steps_each_way_and_its_own_state_beyond() {
+    let paths = [
+        format!("/contexts/{ROOT}"),
+        of_item(FAILED),
+        format!("{}/search?q=ghost", at(PSYOPS)),
+        format!("{}/chat", at(PSYOPS)),
+    ];
+    for path in paths {
+        for (steps, is_kept) in [(5, true), (6, false)] {
+            let world = World::new();
+            let mut state = world.open(&path);
+            let is_list = path.ends_with(&ROOT.to_string());
+            if is_list {
+                world.run(&mut state, Command::ShowPage(NonZeroU64::new(2).unwrap()));
+            }
+            assert!(has_loaded(&state), "{path}");
+            let whole = state.view().clone();
+            for place in 0..steps {
+                go(&world, &mut state, &format!("/nowhere/{place}"));
+            }
+            for _ in 0..steps {
+                assert_eq!(state.run(Command::Back), Ok(()));
+            }
+            assert_eq!(state.location(), Location::read(&path));
+            assert_eq!(has_loaded(&state), is_kept, "{path} {steps} steps back");
+            if let View::Context(view) = state.view() {
+                assert_eq!(view.page().at, At::Number(NonZeroU64::new(2).unwrap()));
+            }
+            world.settle(&mut state);
+            assert!(has_loaded(&state), "{path} is read again");
+            match (state.view(), &whole) {
+                (View::Item(_), _) => {}
+                // It is another answer, with the same items.
+                (View::Context(view), View::Context(whole)) => {
+                    assert_eq!(
+                        (view.page(), view.covered()),
+                        (whole.page(), whole.covered())
+                    );
+                }
+                (view, whole) => assert_eq!(view, whole),
+            }
+            // It was read there, and is as far away again.
+            for _ in 0..steps {
+                world.run(&mut state, Command::Forward);
+            }
+            for _ in 0..steps {
+                assert_eq!(state.run(Command::Back), Ok(()));
+            }
+            assert_eq!(
+                has_loaded(&state),
+                is_kept,
+                "{path} {steps} steps back again"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_place_far_ahead_is_read_anew_too() {
+    let world = World::new();
+    let mut state = world.open("/nowhere/0");
+    for place in 1..=6 {
+        go(&world, &mut state, &format!("/nowhere/{place}"));
+    }
+    go(&world, &mut state, &at(PSYOPS));
+    for (steps, is_kept) in [(5, true), (6, false)] {
+        for _ in 0..steps {
+            assert_eq!(state.run(Command::Back), Ok(()));
+        }
+        for _ in 0..steps {
+            assert_eq!(state.run(Command::Forward), Ok(()));
+        }
+        assert_eq!(has_loaded(&state), is_kept, "{steps}");
+        world.settle(&mut state);
+    }
+}
+
+#[test]
+fn a_search_comes_back_with_what_it_found_and_is_asked_again() {
+    let world = World::new();
+    let mut state = world.open(&format!("{}/search?q=ghost", at(PSYOPS)));
+    go(&world, &mut state, &at(PSYOPS));
+    assert_eq!(state.run(Command::Back), Ok(()));
+    assert!(has_loaded(&state));
+    let mut waits = state.waits_for().into_iter();
+    assert!(waits.any(|wait| matches!(wait.request, Request::Search(_))));
+}
+
+#[test]
+fn whether_a_person_opened_the_stages_comes_back_with_the_item() {
+    for steps in [1, 6] {
+        let world = World::new();
+        let mut state = world.open(&of_item(FAILED));
+        let shows = |state: &State| match state.view() {
+            View::Item(view) => view.shows_stages(),
+            other => panic!("{other:?}"),
+        };
+        let was_open = shows(&state);
+        world.run(&mut state, Command::ToggleStages);
+        for place in 0..steps {
+            go(&world, &mut state, &format!("/nowhere/{place}"));
+        }
+        for _ in 0..steps {
+            assert_eq!(state.run(Command::Back), Ok(()));
+        }
+        world.settle(&mut state);
+        assert_eq!(shows(&state), !was_open, "{steps}");
+    }
+}
+
+#[test]
+fn words_typed_in_the_search_and_not_asked_come_back_with_their_place() {
+    let world = World::new();
+    let asked = format!("{}/search?q=ghost", at(PSYOPS));
+    for (path, own) in [(at(PSYOPS), ""), (asked, "ghost")] {
+        let mut state = world.open(&path);
+        assert_eq!(state.query(), own);
+        let types = |state: &mut State| {
+            let typed = Command::Write(Field::Search, "tapes".to_owned());
+            assert_eq!(state.run(typed), Ok(()));
+        };
+        types(&mut state);
+        go(&world, &mut state, &of_item(PLAIN));
+        assert_eq!(state.query(), "");
+        world.run(&mut state, Command::Back);
+        assert_eq!(state.query(), "tapes", "{path}");
+        world.run(&mut state, Command::Forward);
+        assert_eq!(state.query(), "");
+        world.run(&mut state, Command::Back);
+        // Once they are asked, they are the search's.
+        go(
+            &world,
+            &mut state,
+            &format!("{}/search?q=tapes", at(PSYOPS)),
+        );
+        assert_eq!(state.query(), "tapes");
+        world.run(&mut state, Command::Back);
+        assert_eq!(state.query(), own, "{path}");
+    }
 }

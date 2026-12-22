@@ -17,7 +17,7 @@ decoders were in our lockfile already. Three more small crates come in: `gif`, `
 
 **JPEG goes around `image`,** which gives no way to turn those routines off. They are off twice: our own manifest leaves out
 the features that build them, and since another crate in the app can turn a feature back on, each call asks for none too
-(`set_use_unsafe(false)`). Without them a 6 MB scan of about 16 million pixels or more took 0.48 s in a release
+(`set_use_unsafe(false)`). Without them a 6 MB scan of 16 million pixels took 0.48 s in a release
 build, and one of 39 million 0.67 s, off the thread that draws.
 
 **The faults on record,** by RustSec's database on 2026-12-22: two for `image`, of 2019 and 2020, in its HDR decoder and in

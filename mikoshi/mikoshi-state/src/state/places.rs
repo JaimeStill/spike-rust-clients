@@ -5,6 +5,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, SessionId};
+use mikoshi_domain::search::Query;
 use native_core::page::{At, PageRequest};
 
 use super::{Live, State};
@@ -16,10 +17,10 @@ use crate::location::Location;
 use crate::request::Covered;
 use crate::settings::{self, Setting};
 use crate::tree::RowKey;
-use crate::view::{Asked, View};
+use crate::view::{SearchView, View};
 
-/// How many steps away, each way, a place is kept whole for coming back to: with the sessions it shows, and with what the
-/// UI keeps of it. What is further gives only its view back, whose rest is read anew.
+/// How many steps away, each way, a place is kept whole for coming back to: with what was read of it, the session it shows,
+/// and what the UI keeps of it. What is further is kept as the person had set it, and is read anew.
 const NEAR: usize = 5;
 
 /// A step of the history, as a browser's history entry: a place as it was left, by a number that no other step has had.
@@ -29,6 +30,8 @@ pub(super) struct Step {
     /// The context that was selected.
     context: ContextId,
     pub(super) view: View,
+    /// What was typed in the search and not asked.
+    unasked: Option<String>,
 }
 
 impl State {
@@ -59,6 +62,7 @@ impl State {
             number: self.step,
             context: self.selected,
             view,
+            unasked: (self.query != asked_in(&self.view)).then(|| self.query.clone()),
         }
     }
 
@@ -74,35 +78,53 @@ impl State {
 
     pub(super) fn go_back(&mut self) {
         if let Some(to) = self.history.back(self.leave()) {
+            self.let_go_of_far();
             self.come_back(to);
         }
     }
 
     pub(super) fn go_forward(&mut self) {
         if let Some(to) = self.history.forward(self.leave()) {
+            self.let_go_of_far();
             self.come_back(to);
         }
     }
 
-    /// Shows a place as it was left, at once, and reads it again.
+    fn let_go_of_far(&mut self) {
+        for step in self.history.beyond(NEAR) {
+            step.view.let_go();
+        }
+    }
+
+    /// Shows a place as it was left, at once, and reads it again. A search is asked again too, as in a browser.
     fn come_back(
         &mut self,
         Step {
             number,
             context,
             view,
+            unasked,
         }: Step,
     ) {
         let is_in_one = view.location(context).context().is_some();
         self.go(is_in_one.then_some(context), view);
         self.step = number;
-        self.view.come_back();
+        self.view.read_again();
+        if let Some(unasked) = unasked {
+            self.query = unasked;
+        }
     }
 
     /// Goes to `location` as a new step of the history. Opening where the client already is reads it again.
     pub(super) fn open(&mut self, location: Location) {
         if self.location() != location {
-            self.history.leave(self.leave());
+            let mut left = self.leave();
+            if let Location::Search { terms, .. } = &location {
+                let typed = Query::new(&self.query).ok();
+                left.unasked.take_if(|_| typed == terms.query);
+            }
+            self.history.leave(left);
+            self.let_go_of_far();
         }
         self.show(location);
     }
@@ -124,14 +146,7 @@ impl State {
             self.tree.go_to(RowKey::Context(context));
         }
         self.view = view;
-        self.query = match &self.view {
-            View::Search(view) => {
-                let asked = view.asked.as_ref();
-                let query = asked.map(|Asked { query, .. }| query.as_str().to_owned());
-                query.unwrap_or_default()
-            }
-            _ => String::new(),
-        };
+        self.query = asked_in(&self.view).to_owned();
         self.open_chat();
         let was_covered = self.close_drawer() || self.overlay.is_some();
         self.drop_overlay();
@@ -208,7 +223,7 @@ impl State {
             return Err(Refusal::NotThere);
         };
         let shown = view.covered.shown().ok_or(Refusal::NotThere)?;
-        let is_only = shown.pages() == Some(NonZeroU64::MIN);
+        let is_only = shown.pages() == Some(NonZeroU64::MIN) && shown.last_instead().is_none();
         (!is_only).then_some(()).ok_or(Refusal::NotThere)
     }
 
@@ -237,7 +252,7 @@ impl State {
 
     pub(super) fn show_page(&mut self, number: NonZeroU64) {
         if let View::Context(view) = &mut self.view {
-            view.typed = None;
+            (view.typed, view.is_instead) = (None, false);
             view.page.at = At::Number(number);
             view.covered.again();
         }
@@ -245,7 +260,7 @@ impl State {
 
     pub(super) fn show_page_size(&mut self, size: NonZeroU16) {
         if let View::Context(view) = &mut self.view {
-            view.typed = None;
+            (view.typed, view.is_instead) = (None, false);
             view.page = PageRequest {
                 at: At::Number(NonZeroU64::MIN),
                 size: Some(size),
@@ -272,11 +287,33 @@ impl State {
         }
     }
 
+    /// The list can have become shorter since its page was chosen. Beyond its end the last page is asked for instead, once:
+    /// where the list is shorter still by then, that empty page shows, and Previous leads to the last there is.
     pub(super) fn take_covered(&mut self, covered: Result<Covered, Error>) {
         let edition = self.next_turn();
-        if let View::Context(view) = &mut self.view {
-            view.edition = edition;
-            view.covered.settle(covered);
+        let View::Context(view) = &mut self.view else {
+            return;
+        };
+        let was_instead = std::mem::take(&mut view.is_instead);
+        let last = covered.as_ref().ok().and_then(Covered::last_instead);
+        match last.filter(|_| !was_instead) {
+            Some(last) => (view.page.at, view.is_instead) = (At::Number(last), true),
+            None => {
+                if covered.is_ok() && covered.as_ref().ok() != view.covered.shown() {
+                    view.edition = edition;
+                }
+                view.covered.settle(covered);
+            }
         }
+    }
+}
+
+/// The search that a view is of, as its field has it.
+fn asked_in(view: &View) -> &str {
+    match view {
+        View::Search(SearchView {
+            asked: Some(asked), ..
+        }) => asked.query.as_str(),
+        _ => "",
     }
 }

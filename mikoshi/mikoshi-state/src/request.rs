@@ -265,10 +265,22 @@ impl Covered {
         NonZeroU64::new(total.div_ceil(size.get()).max(1))
     }
 
+    /// The page that Previous goes to: the one before, or the last there is where this one is beyond the end.
+    pub fn previous(&self) -> Option<NonZeroU64> {
+        let before = NonZeroU64::new(self.number().get() - 1)?;
+        Some(self.pages().map_or(before, |last| before.min(last)))
+    }
+
+    /// The last page there is, where this one is beyond it and so has nothing.
+    pub(crate) fn last_instead(&self) -> Option<NonZeroU64> {
+        let last = self.pages()?;
+        (self.page.items.is_empty() && self.number() > last).then_some(last)
+    }
+
     /// The first and the last of the items that show, counted from 1 among all there are, and how many those are. `None`
-    /// where there are none, or the service doesn't say how many.
+    /// where none show, or the service doesn't say how many there are.
     pub fn range(&self) -> Option<(u64, u64, u64)> {
-        let total = self.page.total.filter(|total| *total > 0)?;
+        let total = self.page.total.filter(|_| !self.page.items.is_empty())?;
         let (number, size) = (self.number().get(), self.page.size.try_into().ok()?);
         let first = (number - 1).saturating_mul(size).saturating_add(1);
         let last = number.saturating_mul(size).min(total);

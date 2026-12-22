@@ -87,9 +87,8 @@ impl State {
             return None;
         };
         let covered = view.covered().shown()?;
-        let number = covered.number().get();
-        let page = |label, number| {
-            let command = NonZeroU64::new(number).map(Command::ShowPage);
+        let page = |label, number: Option<NonZeroU64>| {
+            let command = number.map(Command::ShowPage);
             let offer = command.map_or(Err(Refusal::NotThere), |command| self.offer(command));
             Control {
                 label: String::from(label),
@@ -107,14 +106,14 @@ impl State {
                 let context = self.selected();
                 self.link(&item.name, Location::Item { context, item: *id })
             }
-            InView::PreviousPage => page("Previous page", number - 1),
+            InView::PreviousPage => page("Previous page", covered.previous()),
             InView::PageNumber => Control {
                 label: "Page number".to_owned(),
                 kind: Kind::Field {
                     submit: self.offer(Command::ShowTypedPage),
                 },
             },
-            InView::NextPage => page("Next page", number.saturating_add(1)),
+            InView::NextPage => page("Next page", covered.number().checked_add(1)),
             InView::PageSize => {
                 let mut sizes = vec![10, 20, 50, 100];
                 let shown = u16::try_from(covered.page.size).ok();
