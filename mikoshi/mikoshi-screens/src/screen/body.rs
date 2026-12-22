@@ -56,7 +56,7 @@ impl Body {
         if has_grown {
             self.height = height;
             let old = self.list.rows().len();
-            self.list.replace(0..old, vec![(0, height, (0.0, 0.0))]);
+            self.list.replace(0..old, vec![(0, height, (0.0, 0.0))], 0);
         }
         let look = theme.look(view.width());
         let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;

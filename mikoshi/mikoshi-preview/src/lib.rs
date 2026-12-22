@@ -121,6 +121,8 @@ fn options() -> Result<Options, String> {
         "settings" => options.open = Open::Settings,
         "help" => options.open = Open::Help,
         "long" => options.talk = Talk::Long,
+        "working" => options.talk = Talk::Working,
+        "failing" => options.talk = Talk::Failing,
         "empty" => (options.stock, options.talk) = (Stock::Empty, Talk::Empty),
         "loading" => (options.stock, options.talk) = (Stock::Silent, Talk::Silent),
         "failed" => (options.stock, options.talk) = (Stock::Broken, Talk::Broken),

@@ -50,10 +50,7 @@ pub fn rows(state: &State) -> Option<Contexts<'_, Id, Command>> {
 
 /// Whether a control of the view stands below the conversation.
 pub(super) fn is_below(id: &Id) -> bool {
-    matches!(
-        id,
-        Id::View(InView::Message | InView::Send | InView::Interrupt | InView::Stop)
-    )
+    matches!(id, Id::View(InView::Message | InView::Send | InView::Stop))
 }
 
 pub(super) fn offered(offer: Offer) -> Command {

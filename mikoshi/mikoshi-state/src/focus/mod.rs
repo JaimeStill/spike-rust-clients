@@ -178,10 +178,6 @@ pub enum InView {
     Worker(SubagentId),
     /// The link to the analysis a sub-agent saved.
     Analysis(SubagentId),
-    /// The link to an item that the side that shows cites.
-    Cited(ItemId),
-    /// The button that saves what the agent said in a turn.
-    SaveAnswer(u32),
     /// The link to the item that a turn was saved as here.
     Saved(u32),
     /// Whether the session is kept.
@@ -196,12 +192,10 @@ pub enum InView {
     Decide,
     /// The link to another side of the session with a call that nothing was chosen on yet.
     Undecided,
-    /// The message being written.
+    /// The message being written, whose keys send it, or while an answer streams queue it, or interrupt with it.
     Message,
-    /// The button that sends it.
+    /// The button that sends it, in whose place Stop stands while an answer streams.
     Send,
-    /// The button that sends it and has the agent turn to it at once.
-    Interrupt,
     /// The button that stops the answer.
     Stop,
     /// The button that shows the answers to save.
@@ -425,8 +419,13 @@ impl State {
 
     /// What the empty search field says: the context it searches, once its path is read.
     pub fn search_prompt(&self) -> String {
-        let names = self.path().shown().map(path_label);
-        names.map_or("Search".to_owned(), |names| format!("Search {names}"))
+        self.path_shown()
+            .map_or("Search".to_owned(), |names| format!("Search {names}"))
+    }
+
+    /// The path of the context that shows, once it is read.
+    pub fn path_shown(&self) -> Option<String> {
+        self.path().shown().map(path_label)
     }
 
     /// What a control offers, whatever covers it.

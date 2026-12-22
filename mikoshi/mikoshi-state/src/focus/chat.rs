@@ -10,7 +10,7 @@ use crate::command::{Address, Change, Choice, Command, Refusal, Task};
 use crate::kit::controls::Kind;
 use crate::kit::list::Rest;
 use crate::location::Location;
-use crate::state::{State, is_savable};
+use crate::state::State;
 use crate::view::{SessionView, SessionsView, View};
 
 impl State {
@@ -53,16 +53,16 @@ impl State {
     }
 
     pub(super) fn session_controls(&self, view: &SessionView) -> Vec<InView> {
-        let mut controls = vec![InView::Reload, InView::Agent, InView::Keep];
+        let mut controls = vec![InView::Reload, InView::Agent];
         let Some(chat) = self.shown_chat() else {
             return controls;
         };
         if let Some((thread, lane)) = shown(chat, view) {
-            controls.extend([InView::Answers, InView::Citations]);
-            for turn in lane.turns().iter().flatten() {
-                controls.extend([InView::SaveAnswer(turn.seq), InView::Saved(turn.seq)]);
-            }
-            controls.extend(cited(lane).into_iter().map(InView::Cited));
+            controls.extend([InView::Citations, InView::Answers, InView::Keep]);
+            // Each answer is saved from the dialog of answers, and each citation is a link in the text and in the
+            // dialog of citations.
+            let turns = lane.turns().iter().flatten();
+            controls.extend(turns.map(|turn| InView::Saved(turn.seq)));
             let workers = thread.workers().iter().map(|worker| worker.subagent().id);
             controls
                 .extend(workers.flat_map(|agent| [InView::Worker(agent), InView::Analysis(agent)]));
@@ -79,7 +79,6 @@ impl State {
             InView::Decide,
             InView::Message,
             InView::Send,
-            InView::Interrupt,
             InView::Stop,
         ]);
         controls
@@ -106,12 +105,6 @@ impl State {
                     },
                 }
             }
-            InView::SaveAnswer(seq) if view.agent.is_none() => {
-                let mut turns = lane.turns().iter().flatten();
-                turns.find(|turn| turn.seq == *seq && is_savable(turn))?;
-                let label = format!("Save answer {seq}");
-                self.button(label, Command::Begin(Task::SaveAnswer(*seq)))
-            }
             InView::Answers if view.agent.is_none() && !self.answers().is_empty() => {
                 self.button("Answers", Command::Begin(Task::Answers))
             }
@@ -121,11 +114,6 @@ impl State {
             InView::Saved(seq) if view.agent.is_none() => {
                 let item = chat.saved_as(*seq)?;
                 self.item_link(format!("The analysis of answer {seq}"), item)
-            }
-            InView::Cited(item) => {
-                let cited = lane.citations().into_iter();
-                let mut cited = cited.filter(|it| it.occurrences.iter().any(|it| it.item == *item));
-                self.item_link(format!("Cited as {}", cited.next()?.handle), *item)
             }
             InView::Worker(agent) if view.agent.is_none() => {
                 let worker = thread.worker(*agent)?.subagent();
@@ -275,13 +263,10 @@ impl State {
                     urgent: self.say_draft(is_answering),
                 },
             },
-            InView::Send => Control {
-                label: if is_answering { "Queue" } else { "Send" }.to_owned(),
+            // While an answer streams, Stop stands in its place, and the keys of the message queue it or interrupt.
+            InView::Send if !is_answering => Control {
+                label: "Send".to_owned(),
                 kind: Kind::Button(self.say_draft(false)),
-            },
-            InView::Interrupt if is_answering => Control {
-                label: "Interrupt".to_owned(),
-                kind: Kind::Button(self.say_draft(true)),
             },
             _ => return None,
         })

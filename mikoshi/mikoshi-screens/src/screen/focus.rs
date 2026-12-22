@@ -15,7 +15,7 @@ fn fallbacks(id: &Id) -> Vec<Id> {
     let mut hints = match id {
         Id::Pane(InPane::Row(_)) => vec![Id::Region(Region::Contexts)],
         Id::View(
-            InView::Interrupt
+            InView::Send
             | InView::Stop
             | InView::Verdict(_)
             | InView::Always(_)

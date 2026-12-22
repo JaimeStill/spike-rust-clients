@@ -12,7 +12,7 @@ use mikoshi_domain::chat::answer::Ending;
 use mikoshi_fixture::answers::PDF;
 use mikoshi_fixture::chat::{answered, asked, turn};
 use mikoshi_state::command::{Command, Refusal, Task};
-use mikoshi_state::focus::{Focus, InDialog, InView};
+use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Names, Request};
 use mikoshi_state::state::State;
@@ -108,7 +108,6 @@ fn an_answer_is_saved_by_the_number_the_service_gave_it() {
     hear(&mut state, &post, stream);
     let save = |seq| Command::Begin(Task::SaveAnswer(seq));
     assert_eq!(state.check(&save(2)), Err(Refusal::NotThere));
-    assert_eq!(state.control(&Focus::View(InView::SaveAnswer(2))), None);
     run(&mut state, [Command::Begin(Task::Answers)]);
     assert_eq!(labels(&state).len(), 1);
     hear(&mut state, &post, [ended(Ending::Done)]);

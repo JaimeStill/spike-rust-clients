@@ -59,7 +59,7 @@ impl<F: Feed> Screen<F> {
         let edge = theme.space.s + theme.width.thin;
         let most = theme.em(DIALOG).min(window.width() - 2.0 * theme.space.s);
         let of = |control| Id::Dialog(control);
-        let close = glyph_button_size(ui, &theme, ESCAPE);
+        let close = glyph_button_size(ui, &theme, Some(ESCAPE));
         let title = ui.control(&of(InDialog::Top));
         let mut title = Job::new(
             title.map_or(String::new(), |it| it.name),
@@ -129,7 +129,7 @@ impl<F: Feed> Screen<F> {
         );
         let place = Rect::sized(at, close.0, close.1);
         let id = of(InDialog::Close);
-        let face = (glyph::octicons::X, ESCAPE);
+        let face = (glyph::octicons::X, Some(ESCAPE));
         glyph_button(ui, &theme, &id, face, place);
         if foot > 0.0 {
             let (wide, high) = self.size(ui, &confirm, 0.0);

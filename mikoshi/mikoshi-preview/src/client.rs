@@ -4,7 +4,9 @@
 use crate::bench::{Bench, Measure};
 use crate::contexts::{Service, Stock};
 use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
-use mikoshi_domain::chat::answer::Update;
+use mikoshi_domain::chat::answer::{Ending, Reason, Update};
+use mikoshi_domain::chat::turn::Part;
+use mikoshi_fixture::chat::called;
 use mikoshi_screens::Feed;
 use mikoshi_screens::screen::rows;
 pub use mikoshi_screens::screen::{Command, Id, Region};
@@ -141,7 +143,41 @@ impl Client {
         for command in opening {
             client.ask(command.clone());
         }
+        if matches!(options.talk, Talk::Working | Talk::Failing) {
+            client.work(options.talk == Talk::Failing);
+        }
         client
+    }
+
+    /// Has an answer on its way that has called for something and been given it, and has said a little. It goes no
+    /// further, or it `fails` then.
+    fn work(&mut self, fails: bool) {
+        self.answer_on();
+        self.answer_on();
+        let is_post = |it: &Listen| matches!(it.source, Source::Message(..));
+        let Some(post) = self.state().listens().into_iter().find(is_post) else {
+            return;
+        };
+        let call = |json: &str| serde_json::from_str::<Part>(json);
+        if let Ok(Part::Called(call)) = call(&called("call-2", "search", session::SEARCHED)) {
+            let id = call.id.clone();
+            self.hear(&post, Heard::Update(Update::Called { agent: None, call }));
+            let gave = Update::Returned {
+                agent: None,
+                call: id,
+                output: session::HITS.to_owned(),
+            };
+            self.hear(&post, Heard::Update(gave));
+        }
+        let delta = "The warehouse keeps them for".to_owned();
+        self.hear(&post, Heard::Update(Update::Text { agent: None, delta }));
+        if fails {
+            let ending = Ending::Failed {
+                reason: Reason::Model,
+                message: "The model took too long to answer.".to_owned(),
+            };
+            self.hear(&post, Heard::Update(Update::Ended(ending)));
+        }
     }
 
     /// Everything the screen shows.

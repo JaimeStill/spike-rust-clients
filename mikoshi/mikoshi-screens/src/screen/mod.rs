@@ -23,6 +23,7 @@ mod outbox;
 mod over;
 mod page;
 mod pane;
+mod session;
 mod view;
 
 pub use names::rows;
@@ -35,12 +36,13 @@ use crate::follow::{self, Shown};
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
+use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
 use native_catalog::{Event, Themes};
 use native_components::tokens::Scheme;
-use native_components::{Grip, LinkKey, Names, Theme, Transcript, Tree};
+use native_components::{Grip, Inside, LinkKey, Names, Theme, Transcript, Tree};
 use native_markdown as markdown;
-use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui};
+use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui, WebAddress};
 use std::collections::HashMap;
 use std::mem::Discriminant;
 
@@ -69,6 +71,8 @@ pub enum Id {
     Region(Region),
     /// A link in the conversation.
     Link(LinkKey),
+    /// What opens and folds a step of the conversation, by its message there.
+    Fold(usize),
     /// A row of the help's table of keys, by its place there, or one of its cells, by its column.
     Key(usize, Option<usize>),
     /// What selects by touch.
@@ -103,8 +107,14 @@ pub enum Region {
     View,
     /// The messages of the session shown.
     Conversation,
+    /// The path of the context whose session shows.
+    Path,
+    /// That nothing has been said in the session yet.
+    Empty,
     /// How the session stands, or why there is nothing to see.
     Standing,
+    /// Why the last message wasn't sent, or the last answer ended before its time.
+    Failure,
     /// The list of notices, when it is open.
     Notices,
     /// That the service can't be reached now, atop the main view.
@@ -179,9 +189,11 @@ fn blank() -> Transcript<Id> {
     let names = Names {
         whole: Id::Region(Region::Conversation),
         link: Id::Link,
+        fold: Id::Fold,
         touch: Id::Grip,
         read: |id| match id {
-            Id::Link(link) => Some(*link),
+            Id::Link(link) => Some(Inside::Link(*link)),
+            Id::Fold(message) => Some(Inside::Fold(*message)),
             _ => None,
         },
     };
@@ -265,6 +277,19 @@ impl<F: Feed> Screen<F> {
         self.settle();
     }
 
+    /// Follows a link of the conversation's: a place of this client's opens here, as a citation's item does, and a page
+    /// of the web in the person's browser. Any other goes nowhere: whoever wrote it, no link starts a program.
+    fn open(&mut self, target: &str, backend: &mut dyn Backend) {
+        if target.starts_with('/') {
+            match Location::read(target) {
+                Location::Unknown(_) => {}
+                place => self.ask(Asked::Open(place)),
+            }
+        } else if let Some(page) = WebAddress::read(target) {
+            backend.visit(&page);
+        }
+    }
+
     /// Brings the conversation shown to what the state has, as each frame does.
     fn follow(&mut self) {
         follow::follow(
@@ -309,7 +334,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             Command::Conversation(command) => {
                 let left = self.transcript.run(command, backend);
                 if let Some(markdown::Command::Open(target)) = left {
-                    println!("opened {target}");
+                    self.open(&target, backend);
                 }
             }
             Command::Quit => backend.close(),

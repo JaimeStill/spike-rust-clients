@@ -65,7 +65,7 @@ impl<F: Feed> Screen<F> {
         for binding in BINDINGS {
             if let Some(icon) = icon(binding.control) {
                 let key = binding.key();
-                let size = glyph_button_size(ui, &theme, &key);
+                let size = glyph_button_size(ui, &theme, Some(&key));
                 all.push(Button {
                     control: binding.control,
                     icon,
@@ -142,7 +142,7 @@ impl<F: Feed> Screen<F> {
         place: Rect,
     ) {
         let id = Id::Header(*control);
-        glyph_button(ui, theme, &id, (icon, key), place);
+        glyph_button(ui, theme, &id, (icon, Some(key)), place);
         let count = self.feed.state().notices().len();
         if *control != InHeader::Notices || count == 0 {
             return;

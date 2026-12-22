@@ -5,9 +5,10 @@ use super::dialog::{KEYBOARD, THEME};
 use super::names::{asked, field_of, is_below, name, offered, rows};
 use super::{Command, Id, Region, Screen, TITLE};
 use crate::Feed;
+use mikoshi_domain::chat::answer::Ending;
 use mikoshi_state::command::{Command as Asked, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
-use mikoshi_state::focus::{Focus, InDialog, InHeader, InNotices, InPane, Offer};
+use mikoshi_state::focus::{Focus, InDialog, InHeader, InNotices, InPane, InView, Offer};
 use mikoshi_state::view::View;
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Kind, Modifiers, Press, Shortcut};
@@ -21,6 +22,10 @@ const UNREACHABLE: &str =
 const READ_ONLY: &str = "Read only: this client looks at this service, and changes nothing there.";
 /// What reads again what failed.
 const TRY_AGAIN: &str = "Try again";
+/// What a session says in which nothing was said, as the web client has it.
+const EMPTY: &str = "No messages yet.";
+/// What it says while it is read.
+const READING: &str = "Reading the session\u{2026}";
 /// What the part of a dialog that scrolls is called, where a person stops there to scroll it.
 const CONTENT: &str = "Content";
 /// What is said of something that the client will have, and this screen hasn't.
@@ -96,7 +101,7 @@ impl<F: Feed> Screen<F> {
                 }
                 open = Some(around);
                 page.open(Id::Region(around), self.region(around), Vec::new());
-                if around == Region::View && !self.has_conversation() {
+                if around == Region::View {
                     page.scrolls(VIEW);
                 }
                 if around == Region::View {
@@ -148,7 +153,11 @@ impl<F: Feed> Screen<F> {
                     continue;
                 }
                 let is_head = id == Id::Dialog(InDialog::Close);
+                let is_top = id == Id::View(InView::Top);
                 page.add(id, control);
+                if is_top && self.has_conversation() && state.path_shown().is_some() {
+                    page.add(Id::Region(Region::Path), self.region(Region::Path));
+                }
                 if is_head {
                     // What follows, up to the button that goes ahead, scrolls between them.
                     has_body = true;
@@ -268,7 +277,21 @@ impl<F: Feed> Screen<F> {
             Region::Contexts => ("Context tree".to_owned(), Role::Tree),
             Region::View => (self.main_name().to_owned(), Role::Main),
             Region::Conversation => ("Conversation".to_owned(), Role::Log),
-            Region::Standing => (self.standing(), Role::Text),
+            Region::Path => (
+                self.feed.state().path_shown().unwrap_or_default(),
+                Role::Text,
+            ),
+            Region::Empty => (EMPTY.to_owned(), Role::Text),
+            Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
+            Region::Standing => {
+                // Of a session it is told when it changes, as the web client's status line is.
+                let role = if self.has_conversation() {
+                    Role::Status
+                } else {
+                    Role::Text
+                };
+                (self.standing(), role)
+            }
             Region::Notices => {
                 let name = if self.feed.state().notices().is_empty() {
                     "No notices"
@@ -311,11 +334,9 @@ impl<F: Feed> Screen<F> {
                 Some(thread) if thread.shown().is_some() => {
                     self.feed.state().standing(view.session).to_string()
                 }
-                Some(thread) => match thread.error() {
-                    Some(error) => error.to_string(),
-                    None => "Loading".to_owned(),
-                },
-                None => "Loading".to_owned(),
+                // Why it can't be read is told as what failed.
+                Some(thread) if thread.error().is_some() => String::new(),
+                Some(_) | None => READING.to_owned(),
             },
             // Each other view says what it is by what it shows.
             _ => String::new(),
@@ -338,7 +359,36 @@ impl<F: Feed> Screen<F> {
     /// Declares the conversation, and how it stands.
     fn talk<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
         self.transcript.declare(page, Command::Conversation);
-        page.add(Id::Region(Region::Standing), self.region(Region::Standing));
+        let chat = self.feed.state().shown_chat();
+        let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
+        let is_empty = is_read && self.transcript.conversation().messages().is_empty();
+        for (said, there) in [
+            (Region::Empty, is_empty),
+            (Region::Standing, !self.standing().is_empty()),
+            (Region::Failure, self.failure().is_some()),
+        ] {
+            if there {
+                page.add(Id::Region(said), self.region(said));
+            }
+        }
+    }
+
+    /// Why the session can't be read, the last message wasn't sent, or the last answer ended before its time, in the
+    /// service's words.
+    fn failure(&self) -> Option<String> {
+        let chat = self.feed.state().shown_chat()?;
+        if let Some(trouble) = chat.trouble() {
+            return Some(trouble.to_string());
+        }
+        let side = chat.side().and_then(|side| side.error());
+        if let Some(error) = chat.thread().error().or(chat.stale()).or(side) {
+            return Some(error.to_string());
+        }
+        match chat.ending()? {
+            Ending::Failed { message, .. } => Some(message.clone()),
+            Ending::Cut(Some(error)) => Some(error.to_string()),
+            Ending::Cut(None) | Ending::Done | Ending::Asks(_) => None,
+        }
     }
 
     fn subject(&self) -> Option<String> {
@@ -348,8 +398,8 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// Whether a session shows, which has the same places while it is read, and where it can't be, as afterwards.
     pub(super) fn has_conversation(&self) -> bool {
-        let chat = self.feed.state().shown_chat();
-        chat.is_some_and(|chat| chat.thread().shown().is_some())
+        matches!(self.feed.state().view(), View::Session(_))
     }
 }
