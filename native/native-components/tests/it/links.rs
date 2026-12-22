@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading::{self, Id, Window, frames, open, painted, shown};
-use native_markdown::Speaker;
+use native_markdown::{Citations, Cited, Content, Form, Speaker};
 use native_toolkit::Rect;
 use native_toolkit::contract::{Driver, Ink, Mark, Painted};
 use native_toolkit::controls::aria::Role;
@@ -11,6 +11,7 @@ use native_toolkit::controls::aria::Role;
 on_each_backend!(
     a_link_that_can_t_be_followed_is_its_words_as_text,
     what_is_told_of_a_link_is_the_address_as_it_is_opened,
+    a_citation_is_told_as_the_app_says_and_a_page_by_its_address,
     a_long_host_is_told_whole_and_in_sight,
     where_a_link_leads_shows_at_once_by_pointer_and_by_keyboard,
     a_link_around_an_image_is_one_link_or_none_to_everyone,
@@ -140,6 +141,36 @@ fn what_is_told_of_a_link_is_the_address_as_it_is_opened<D: Driver<Window>>() {
         let hint = hint(&mut reading, "the p|age").unwrap();
         assert_eq!(hint.0, says);
         assert!(shown(&reading).opened.is_empty(), "nobody followed it");
+    }
+}
+
+fn a_citation_is_told_as_the_app_says_and_a_page_by_its_address<D: Driver<Window>>() {
+    let page = "https://a.example/";
+    for (target, says) in [("/doc/1", "notes.pdf"), (page, page)] {
+        let cited = Cited {
+            target: target.into(),
+            about: Some("notes.pdf".into()),
+        };
+        let citations: Citations = [("h1", cited)].into_iter().collect();
+        let mut transcript = reading::transcript();
+        let message = transcript.add(Speaker::Answer);
+        let content = Content {
+            speaker: Speaker::Answer,
+            title: None,
+            text: (Form::Markdown, "So it is [h1]."),
+            citations: &citations,
+        };
+        transcript.set(message, &content);
+        let mut reading: D = open((820.0, 500.0), transcript);
+        frames(&mut reading, 3);
+        assert_eq!(told(&reading), [Some(target.to_owned())]);
+        let about = reading.told(|heard| {
+            let mut links = heard.nodes.values().filter(|it| it.role == Role::Link);
+            links.next().and_then(|it| it.description.clone())
+        });
+        let is_own = target != page;
+        assert_eq!(about.as_deref(), is_own.then_some("notes.pdf"));
+        assert_eq!(hint(&mut reading, "[h|1]").unwrap().0, says);
     }
 }
 

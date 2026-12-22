@@ -624,6 +624,24 @@ fn a_citation_opens_its_item_and_only_a_page_of_the_web_opens_in_the_browser() {
     assert_eq!(window.app().app.state().location(), item);
 }
 
+/// What was said before a message that the answer took since is whole.
+#[test]
+fn only_the_last_that_arrives_is_said_to_stream() {
+    keeps(&Held::default());
+    let mut window = at(1280.0);
+    let post = send(&mut window, "Go.");
+    hear(
+        &mut window,
+        &post,
+        [Heard::Started, takes("Go."), says("One")],
+    );
+    assert_eq!(titles(&window), ["User", "Assistant Streaming"]);
+    hear(&mut window, &post, [takes("And?")]);
+    assert_eq!(titles(&window), ["User", "Assistant", "User"]);
+    hear(&mut window, &post, [says("Two")]);
+    assert_eq!(titles(&window)[3..], ["Assistant Streaming"]);
+}
+
 /// A session that was gone and is read again is another text, however alike the two are.
 #[test]
 fn a_session_read_anew_shows_what_it_says_now() {
