@@ -95,6 +95,10 @@ impl<F: Feed> Screen<F> {
             let place = row.next(each.size, if is_last { gap } else { theme.space.xs3 });
             self.glyph(ui, &theme, each, place);
         }
+        if row.left + title.width.ceil() > inside.right {
+            row.top += row.height + close;
+            row.left = inside.left;
+        }
         let name = row.next((title.width.ceil(), title.height), gap);
         ui.backend.text(name.corner(), &title, None);
         let least = theme.em(10.0);

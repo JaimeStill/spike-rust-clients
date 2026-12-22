@@ -12,7 +12,7 @@
 //!
 //! `BENCH` measures: `live` while an answer streams beside the tree, `scroll` from the first message to the last,
 //! `changes` around each change of width, text size, and scheme while an answer streams, `tree`, `dialog`, and, in a
-//! narrow window, `drawer`. `connect` measures an accessibility tool that comes while the app runs.
+//! narrow window, `drawer`, and `items`, a page of a hundred of them that opens. `connect` measures an accessibility tool that comes while the app runs.
 
 /// Makes a test on each backend of a function that takes one.
 #[cfg(test)]
@@ -164,6 +164,7 @@ fn measure() -> Result<Option<Measure>, String> {
         Ok("changes") => Measure::Changes,
         Ok("dialog") => Measure::Dialog,
         Ok("drawer") => Measure::Drawer,
+        Ok("items") => Measure::Items,
         Ok("connect") => Measure::Connect,
         Ok(name) => return Err(format!("nothing to measure called '{name}'")),
         Err(_) => return Ok(None),

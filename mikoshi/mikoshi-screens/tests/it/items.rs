@@ -257,6 +257,30 @@ fn a_low_window_scrolls_as_one_and_each_control_comes_into_view() {
 }
 
 #[test]
+fn an_item_cut_off_by_the_list_s_edge_opens_at_the_first_click() {
+    for size in [(1280.0, 720.0), (390.0, 844.0)] {
+        let mut window = list(many, size);
+        let shown = window.app().places();
+        let shown = shown.filter(|(id, ..)| matches!(id, Id::View(InView::Item(_))));
+        let (cut, at) = shown
+            .filter(|(_, rect, _)| rect.height() > 1.0)
+            .map(|(id, rect, _)| (id.clone(), rect))
+            .last()
+            .unwrap();
+        assert!(
+            at.height() < place(&window, &row(1)).height(),
+            "none is cut off"
+        );
+        window.click(at.center());
+        rest(&mut window);
+        let View::Item(view) = window.app().app.state().view() else {
+            panic!("no item opened at {size:?}");
+        };
+        assert_eq!(cut, Id::View(InView::Item(view.id())));
+    }
+}
+
+#[test]
 fn what_there_is_to_say_of_the_list_is_said_over_it() {
     let cases: [(Service, Option<&str>, Option<&str>); 4] = [
         (|_| None, Some("Loading documents\u{2026}"), None),

@@ -33,6 +33,8 @@ pub enum Measure {
     Dialog,
     /// The drawer doing so, where the window is narrow.
     Drawer,
+    /// A page of a hundred items opening in place of the conversation, and the way back.
+    Items,
     /// An accessibility tool that starts to listen. None may when the run begins.
     Connect,
 }
@@ -59,6 +61,7 @@ impl Subject for Client {
             Measure::Tree => bench.walk(self, backend),
             Measure::Dialog => bench.open_and_close(|is_open| self.open_dialog(is_open)),
             Measure::Drawer => bench.open_and_close(|is_open| self.open_drawer(is_open)),
+            Measure::Items => bench.open_and_close(|is_open| self.open_items(is_open)),
             Measure::Scroll => bench.scroll(|way| self.scroll(way, backend)),
             Measure::Changes => bench.change(self, is_resized),
             Measure::Connect => bench.lacks(),

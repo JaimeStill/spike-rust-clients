@@ -8,6 +8,7 @@ use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, Path};
 use mikoshi_domain::id::ContextId;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::command::Task;
 use mikoshi_state::focus::{InHeader, InPane};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
@@ -16,7 +17,7 @@ use mikoshi_state::tree::{RowKey, TreeId};
 use native_components::tokens::Scheme;
 use native_core::page::{At, Page};
 use native_own::Window;
-use native_toolkit::contract::{Driver, Watched};
+use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::{Action, Role};
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::node_id;
@@ -769,4 +770,51 @@ fn open_low(start: Start, height: f32) -> Window<Screen<Bare>> {
     window.frame();
     window.rest();
     window
+}
+
+/// [`answer`], where tour is a query's.
+fn answer_with_a_query(request: &Request) -> Option<Answer> {
+    let query = |it: Context| {
+        if it.id() != id(TOUR) {
+            return it;
+        }
+        Context::new(ContextParts {
+            id: it.id(),
+            parent: it.parent(),
+            name: it.name().clone(),
+            contents: Contents::Query(None),
+            created: it.created(),
+        })
+        .unwrap_or_else(|it| panic!("{it:?}"))
+    };
+    match answer(request)? {
+        Answer::Children(Ok(mut page)) => {
+            page.items = page.items.into_iter().map(|it| it.map(query)).collect();
+            Some(Answer::Children(Ok(page)))
+        }
+        Answer::Path(Ok(path)) => {
+            let own: Vec<Context> = path.contexts().iter().cloned().map(query).collect();
+            Some(Answer::Path(Ok(Path::try_from(own).ok()?)))
+        }
+        other => Some(other),
+    }
+}
+
+#[test]
+fn a_query_context_says_so_doesn_t_open_and_offers_no_context_under_it() {
+    let start = Start {
+        location: Location::Context(id(TOUR)),
+        ..Start::default()
+    };
+    let window = open(start, answer_with_a_query, 1280.0);
+    assert_eq!(place(&window, TOUR), (2, (2, 3), None));
+    let create = Id::Pane(InPane::Begin(Task::CreateContext));
+    let why = window.app().page().find(&create).and_then(|it| it.refused);
+    let why = why.unwrap_or_else(|| panic!("New context is offered"));
+    let says = |words: &str| {
+        let mut marks = window.app().marks().iter();
+        marks.any(|mark| matches!(mark, Mark::Text(text) if text.text.contains(words)))
+    };
+    assert!(says(&why), "the pane doesn't say {why:?}");
+    assert!(says("query"), "its kind doesn't show");
 }

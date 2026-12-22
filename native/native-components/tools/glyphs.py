@@ -24,6 +24,8 @@ ICONS = [
     ("BOOKMARK_FILL", "bookmark-fill", "It is kept."),
     ("ARROW_LEFT", "arrow-left", "Goes back."),
     ("ARROW_RIGHT", "arrow-right", "Goes forward."),
+    ("CHEVRON_LEFT", "chevron-left", "The page before."),
+    ("CHEVRON_RIGHT", "chevron-right", "The page after."),
     ("PLUS", "plus", "Makes a new one."),
     ("PENCIL", "pencil", "Renames."),
     ("MOVE", "file-moved", "Moves it elsewhere."),

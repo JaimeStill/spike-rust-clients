@@ -16,6 +16,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Listen, Source};
 use mikoshi_state::settings::{self, Scheme, Setting, Settings, TextSize};
 use mikoshi_state::state::{Event as Happened, Start, State};
+use mikoshi_state::view::View;
 use native_catalog::Source as Whose;
 use native_catalog::Themes;
 use native_components::Scroll;
@@ -224,6 +225,21 @@ impl Client {
             self.ask(Asked::ToggleContexts);
         }
         self.state().has_drawer() && self.state().shows_contexts() == opens
+    }
+
+    /// Opens the items of the conversation's context, or goes back to it, for a bench.
+    pub(crate) fn open_items(&mut self, opens: bool) -> bool {
+        let to = if opens {
+            Location::Context(self.state().selected())
+        } else {
+            session::location().unwrap_or(Location::HOME)
+        };
+        self.ask(Asked::Open(to));
+        self.has_items() == opens
+    }
+
+    fn has_items(&self) -> bool {
+        matches!(self.state().view(), View::Context(_))
     }
 
     /// Scrolls the conversation, for a bench.

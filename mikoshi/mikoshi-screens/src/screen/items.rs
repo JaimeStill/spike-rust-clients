@@ -12,10 +12,11 @@ use mikoshi_domain::time::Zone;
 use mikoshi_state::focus::InView;
 use mikoshi_state::request::Covered;
 use mikoshi_state::view::View;
+use native_components::glyph::octicons;
 use native_components::{
     Entry, Theme, entry_height, field_height, mark_button_size, stepper_inline_size,
 };
-use native_toolkit::{Color, Job, List, Point, Rect, Ui};
+use native_toolkit::{Color, Job, List, Point, Rect, Segment, Ui};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -24,7 +25,7 @@ use std::rc::Rc;
 /// as one, as a session does.
 const LEAST: f32 = 6.0;
 /// The arrows to the page before and the one after.
-const ARROWS: [&str; 2] = ["\u{2039}", "\u{203a}"];
+const ARROWS: [&[Segment]; 2] = [octicons::CHEVRON_LEFT, octicons::CHEVRON_RIGHT];
 
 /// The color of how an ingest stands, as the web client tells it.
 fn tone(theme: &Theme, ingest: &IngestState) -> Color {
@@ -303,7 +304,7 @@ impl<F: Feed> Screen<F> {
         let field = digits.max(3.0 * digit) + 2.0 * (space.xs2 + theme.width.thin) + 2.0;
         let count = self.covered().and_then(Covered::pages);
         let count = count.map(|it| ui.words(&format!("/ {it}"), theme.small(theme.muted)));
-        let step = mark_button_size(ui, theme, ARROWS[0]);
+        let step = mark_button_size(ui, theme);
         let said = count.as_ref().map_or(0.0, |it| it.width.ceil() + gap);
         let all = 2.0 * (step.0 + gap) + field.ceil() + said;
         let right = width - reach;

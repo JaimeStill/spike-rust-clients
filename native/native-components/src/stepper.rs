@@ -164,14 +164,15 @@ pub fn stepper_inline<I: Clone + PartialEq + Hash>(
     let Some((row, _)) = lay_inline(ui, theme, id) else {
         return;
     };
-    ui.place(id, rect);
     let [back, on] = row.arrows;
     let frame = Rect::new(back.left, 0.0, on.right, row.height).moved(rect.left, rect.top);
+    ui.place(id, rect);
     ui.backend.fill(frame, theme.radius.s, theme.bg.base);
     ui.backend
         .edge(frame, theme.radius.s, theme.width.thin, theme.outline);
     if ui.is_marked(id) {
-        ring(ui, theme, frame);
+        // Its name is a part of it, so the ring is around both.
+        ring(ui, theme, rect);
     }
     show(ui, theme, id, (&row, rect));
 }

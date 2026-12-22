@@ -8,9 +8,10 @@ use native_toolkit::{Backend, List, Rect, Ui};
 pub(super) struct Body {
     pub(super) list: List<u8, ()>,
     height: f32,
-    /// Where what had the focus was in the last frame, from the body's top: what moves, by a choice or by the text
-    /// growing, or what is in a body that changed its height, is brought into view as the focus going to it is.
-    focus: Option<(f32, f32)>,
+    /// What had the focus in the last frame, and where it was from the body's top: what moves, by a choice or by the text
+    /// growing, or what is in a body that changed its height, is brought into view as the focus going to it is. What a
+    /// person has just pressed isn't, as in a browser: it would leave the pointer before they let go.
+    focus: Option<(Id, (f32, f32))>,
 }
 
 pub(super) const BODY: &str = "dialog";
@@ -64,8 +65,12 @@ impl Body {
         let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;
         self.list.settle(ui.budget(), view, &look, &mut lay);
         self.list.scroll(ui, view);
-        let has_moved = focus.map(bits) != self.focus.map(bits);
-        self.focus = focus;
+        let now = ui.focus().cloned().zip(focus);
+        let has_moved = match (&self.focus, &now) {
+            (Some((old, before)), Some((own, now))) => old == own && bits(*before) != bits(*now),
+            _ => false,
+        };
+        self.focus = now;
         if let Some(part) = focus.filter(|_| ui.has_gone() || has_moved || has_grown) {
             self.list.reveal(ui.budget(), 0, &mut lay, |()| Some(part));
         }

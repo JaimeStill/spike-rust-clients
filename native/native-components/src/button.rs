@@ -209,27 +209,23 @@ fn hint<I: Clone + PartialEq + Hash>(
     ui.hint(id, rect, hint);
 }
 
-/// How wide and high a button is that a character marks, such as an arrow.
+/// How wide and high a wide button is that has a glyph alone, such as an arrow.
 pub fn mark_button_size<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
-    mark: &str,
 ) -> (f32, f32) {
-    let words = ui.words(mark, theme.control(theme.ink));
+    let (_, high) = glyph_button_size(ui, theme, None);
     let thin = theme.width.thin;
-    (
-        (words.width + 2.0 * (theme.space.s + thin)).ceil(),
-        (words.height + 2.0 * (theme.space.xs3 + thin)).ceil(),
-    )
+    ((theme.size.m + 2.0 * (theme.space.s + thin)).ceil(), high)
 }
 
-/// Shows a control of the page as a button that a character marks, in a place of [`mark_button_size`]. Its name is its
+/// Shows a control of the page as a wide button with a glyph alone, in a place of [`mark_button_size`]. Its name is its
 /// hint, as a [`glyph_button`]'s is.
 pub fn mark_button<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,
-    (mark, rect): (&str, Rect),
+    (icon, rect): (&[Segment], Rect),
 ) {
     let Some(control) = ui.control(id) else {
         return;
@@ -240,9 +236,9 @@ pub fn mark_button<I: Clone + PartialEq + Hash>(
     ui.backend.fill(rect, theme.radius.s, fill);
     ui.backend
         .edge(rect, theme.radius.s, theme.width.thin, edge);
-    let words = ui.words(mark, theme.control(theme.ink));
-    let at = rect.center().moved(-words.width / 2.0, -words.height / 2.0);
-    ui.backend.text(at, &words, Some(ink));
+    let size = theme.size.m;
+    let at = rect.center().moved(-size / 2.0, -size / 2.0);
+    glyph(ui, icon, Point::new(at.x.round(), at.y.round()), size, ink);
     if ui.is_marked(id) {
         ring(ui, theme, rect);
     }

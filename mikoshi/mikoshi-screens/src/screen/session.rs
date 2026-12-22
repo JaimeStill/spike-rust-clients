@@ -54,8 +54,8 @@ pub(super) struct Placed {
     pub links: Vec<(Id, Rect)>,
     /// The items of a context.
     pub entries: Vec<(Id, Rect)>,
-    /// Buttons that a character marks.
-    pub marks: Vec<(Id, &'static str, Rect)>,
+    /// Wide buttons with a glyph alone.
+    pub marks: Vec<(Id, &'static [Segment], Rect)>,
     pub said: Vec<Said>,
     /// The line beneath the tabs.
     pub rule: f32,
