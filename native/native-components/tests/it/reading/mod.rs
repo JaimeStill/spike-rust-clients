@@ -1,5 +1,5 @@
 //! A transcript in a window without a screen, with a pointer, and eyes that read what is painted.
-use native_components::{Grip, LinkKey, Names, Theme};
+use native_components::{Grip, Inside, LinkKey, Names, Theme};
 use native_markdown::Command;
 use native_toolkit::contract::{Driver, Ink, Mark, Watched, look};
 use native_toolkit::controls::{Key, Modifiers};
@@ -31,6 +31,8 @@ pub const ANSWER: &str = include_str!("../../../../../bakeoff/fixture/answer.md"
 pub enum Id {
     Whole,
     Link(LinkKey),
+    /// What opens and folds a message.
+    Fold(usize),
     /// What selects by touch.
     Grip(Grip),
 }
@@ -39,12 +41,14 @@ pub type Transcript = native_components::Transcript<Id>;
 
 pub fn transcript() -> Transcript {
     let read = |id: &Id| match id {
-        Id::Link(link) => Some(*link),
+        Id::Link(link) => Some(Inside::Link(*link)),
+        Id::Fold(message) => Some(Inside::Fold(*message)),
         Id::Whole | Id::Grip(_) => None,
     };
     let names = Names {
         whole: Id::Whole,
         link: Id::Link,
+        fold: Id::Fold,
         touch: Id::Grip,
         read,
     };

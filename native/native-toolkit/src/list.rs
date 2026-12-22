@@ -151,16 +151,26 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     }
 
     /// Puts rows in place of others: what names each, its estimated height, and the space around it. What
-    /// the rows there were laid out as goes over to the new ones, in order, for them to start from.
-    pub fn replace(&mut self, range: Range<usize>, with: Vec<(K, f32, (f32, f32))>) {
+    /// the rows there were laid out as goes over to the new ones, in order, for them to start from. The last `kept` of
+    /// those there and of the new ones are the same rows, whatever names them now: the view that holds on to one of them
+    /// goes on doing so, and stays.
+    pub fn replace(&mut self, range: Range<usize>, with: Vec<(K, f32, (f32, f32))>, kept: usize) {
         let (from, old, new) = (range.start, range.len(), with.len());
+        let kept = kept.min(old).min(new);
         let earlier = self.rows[range.clone()].iter_mut();
-        let earlier: Vec<_> = earlier
+        let mut earlier: Vec<_> = earlier
             .map(|row| (std::mem::take(&mut row.laid), row.height))
             .collect();
+        let mut same = earlier.split_off(old - kept).into_iter();
         let mut earlier = earlier.into_iter();
-        let rows = with.into_iter().map(|(key, estimate, around)| {
-            let (laid, height) = earlier.next().unwrap_or((T::default(), estimate));
+        let rows = with.into_iter().enumerate();
+        let rows = rows.map(|(index, (key, estimate, around))| {
+            let found = if index < new - kept {
+                earlier.next()
+            } else {
+                same.next()
+            };
+            let (laid, height) = found.unwrap_or((T::default(), estimate));
             Row {
                 key,
                 top: 0.0,
@@ -179,10 +189,10 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         if let Anchor::Row(row, shift) = &mut self.anchor
             && *row >= from
         {
-            if *row >= from + old {
+            if *row >= from + old - kept {
                 *row = *row + new - old;
-            } else if *row >= from + new {
-                (*row, *shift) = ((from + new).saturating_sub(1), 0.0);
+            } else if *row >= from + new - kept {
+                (*row, *shift) = ((from + new - kept).saturating_sub(1), 0.0);
             }
         }
         self.moved = true;
@@ -207,7 +217,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         if (first, last) != (old, 0) || old != count {
             let new = (first..count - last).map(|index| (key(index), estimate, (0.0, 0.0)));
             let new = new.collect();
-            self.replace(first..old - last, new);
+            self.replace(first..old - last, new, 0);
         }
         for row in &mut self.rows {
             // What it says may be another thing now.

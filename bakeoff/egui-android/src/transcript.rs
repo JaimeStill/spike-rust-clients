@@ -1,7 +1,7 @@
 //! The fixture's answer in the transcript component, on our toolkit: what selection by touch is shown on.
 
 use eframe::egui::Context;
-use native_components::{Grip, LinkKey, Names, Theme, Transcript};
+use native_components::{Grip, Inside, LinkKey, Names, Theme, Transcript};
 use native_markdown::{Command, Scroll, Speaker};
 use native_toolkit::{App, Backend, Input, Page, Rect, Ui};
 
@@ -13,6 +13,7 @@ const ANSWER: &str = include_str!("../../fixture/answer.md");
 pub enum Id {
     Whole,
     Link(LinkKey),
+    Fold(usize),
     Grip(Grip),
 }
 
@@ -31,8 +32,10 @@ impl Reading {
         let names = Names {
             whole: Id::Whole,
             link: Id::Link,
+            fold: Id::Fold,
             read: |id| match id {
-                Id::Link(link) => Some(*link),
+                Id::Link(link) => Some(Inside::Link(*link)),
+                Id::Fold(message) => Some(Inside::Fold(*message)),
                 Id::Whole | Id::Grip(_) => None,
             },
             touch: Id::Grip,

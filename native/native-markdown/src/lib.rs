@@ -16,7 +16,7 @@ mod title;
 pub use citation::Citations;
 pub use command::{Command, Scroll};
 pub use conversation::{At, Content, Conversation, Message, Reference, Speaker, Spot};
-pub use document::{Document, Form};
+pub use document::{Change, Document, Form};
 pub use selection::{Grain, Selection, Stood};
 use std::sync::Arc;
 pub use text::{Link, Look, Place, Text};
@@ -99,6 +99,19 @@ impl Block {
         };
         let texts = one.into_iter().chain(many).chain(rows.iter().flatten());
         self.marker.iter().chain(texts)
+    }
+
+    /// Whether it shows the same letters as another, in the same way.
+    pub(crate) fn reads_as(&self, other: &Self) -> bool {
+        let is_same_kind =
+            std::mem::discriminant(&self.kind) == std::mem::discriminant(&other.kind);
+        let place = |it: &Self| (it.depth, it.quotes, it.marker.is_some());
+        let letters = |it: &Self| {
+            it.texts()
+                .map(|text| text.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        is_same_kind && place(self) == place(other) && letters(self) == letters(other)
     }
 
     /// Makes links of the handles it cites, but in code.

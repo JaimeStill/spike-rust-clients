@@ -19,6 +19,16 @@ pub enum Form {
     Code,
 }
 
+/// Which blocks a change touched: those from `from` on, but for the last `kept`, which show the same letters as as many
+/// did at the end before. Where they stand in the source may be another place now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Change {
+    /// The first that changed, or how many there are where none did.
+    pub from: usize,
+    /// How many at the end show what they did.
+    pub kept: usize,
+}
+
 /// Text that arrives a piece at a time, and the blocks it makes so far.
 #[derive(Default)]
 pub struct Document {
@@ -46,11 +56,11 @@ impl Document {
         document
     }
 
-    /// Adds text at the end. Returns the index of the first block that changed.
+    /// Adds text at the end. Returns which blocks changed.
     ///
     /// Only the last outermost block is read again, however long the document is, unless what arrived
     /// defines where a link's label leads.
-    pub fn push(&mut self, more: &str) -> usize {
+    pub fn push(&mut self, more: &str) -> Change {
         self.source.push_str(more);
         self.read()
     }
@@ -60,14 +70,17 @@ impl Document {
         self.form == form && text.starts_with(&self.source)
     }
 
-    /// Makes this its text, read like this, with where the handles it cites lead. Returns the index of the first block
-    /// that changed, or how many there are where none did. Text that only adds to what there is costs what is new.
-    pub fn set(&mut self, form: Form, text: &str, citations: &Citations) -> usize {
+    /// Makes this its text, read like this, with where the handles it cites lead. Returns which
+    /// blocks changed. Text that only adds to what there is costs what is new.
+    pub fn set(&mut self, form: Form, text: &str, citations: &Citations) -> Change {
         let is_grown = self.is_grown_by(form, text);
         if is_grown && self.citations == *citations {
             let more = &text[self.source.len()..];
             return if more.is_empty() {
-                self.blocks.len()
+                Change {
+                    from: self.blocks.len(),
+                    kept: 0,
+                }
             } else {
                 self.push(more)
             };
@@ -106,8 +119,8 @@ impl Document {
         usize::from(self.blocks.first().is_some_and(is_title))
     }
 
-    /// Reads what may have changed, and returns the first block that did.
-    fn read(&mut self) -> usize {
+    /// Reads what may have changed, and returns which blocks did.
+    fn read(&mut self) -> Change {
         let (start, mut kept) = self.open;
         let mut found = match self.form {
             Form::Plain => self.whole(|text| Kind::Paragraph(text)),
@@ -143,10 +156,14 @@ impl Document {
             .zip(&found)
             .take_while(|(old, (_, new))| *old == new)
             .count();
-        self.blocks.truncate(kept + same);
+        let from = kept + same;
+        let ends = self.blocks[from..].iter().rev();
+        let ends = ends.zip(found[same..].iter().rev());
+        let kept = ends.take_while(|(old, (_, new))| old.reads_as(new)).count();
+        self.blocks.truncate(from);
         let new = found.into_iter().skip(same).map(|(_, block)| block);
         self.blocks.extend(new);
-        kept + same
+        Change { from, kept }
     }
 
     /// The whole source as one block, or none where there is nothing.

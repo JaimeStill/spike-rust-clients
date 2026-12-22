@@ -1,5 +1,6 @@
 //! One block, laid out and painted.
 
+use super::title;
 use crate::Theme;
 use native_markdown::{Align, Block, Kind, Look, Speaker, Text};
 use native_toolkit::{Backend, Job, Laid, Line, Point, Rect, Style};
@@ -34,6 +35,12 @@ pub struct Shaped {
     rules: Vec<f32>,
     left: f32,
     width: f32,
+    /// How wide what it shows is, from its left edge.
+    pub reach: f32,
+    /// How far it is set in from the conversation's left edge.
+    pub inset: f32,
+    /// What a title was laid out as.
+    title: Option<Rc<Laid>>,
     /// Whether its text has a color that can't be read on the selection's, as a link's can't either.
     is_tinted: bool,
 }
@@ -78,7 +85,7 @@ impl Shaped {
     pub fn new(
         backend: &mut dyn Backend,
         theme: &Theme,
-        speaker: Speaker,
+        (speaker, is_open): (Speaker, bool),
         block: &Block,
         width: f32,
         earlier: Self,
@@ -178,10 +185,25 @@ impl Shaped {
                 y
             }
             Kind::Rule => theme.space.xs2,
+            Kind::Title(title) => {
+                let laid = setter.backend.lay(title::job(theme, title, is_open, width));
+                shaped.reach = laid.width.min(width);
+                let height = laid.height;
+                shaped.title = Some(laid);
+                height
+            }
         };
         // A marker stands on the first line of what it marks, however tall that is.
         let texts = shaped.texts.iter().map(|text| text.area.bottom);
         shaped.height = texts.fold(bottom, f32::max).ceil();
+        match &block.kind {
+            Kind::Title(_) => {}
+            Kind::Heading(..) | Kind::Paragraph(_) => {
+                let ends = shaped.texts.iter().map(|it| it.origin.x + it.laid.width);
+                shaped.reach = ends.fold(0.0, f32::max).ceil().min(width);
+            }
+            _ => shaped.reach = shaped.width.min(width),
+        }
         shaped
     }
 
@@ -208,6 +230,11 @@ impl Shaped {
     pub fn rects(&self, index: usize, range: &Range<usize>) -> Vec<Rect> {
         let set = self.texts.get(index);
         set.map_or_else(Vec::new, |set| set.rects(range, false))
+    }
+
+    /// What a title was laid out as.
+    pub fn title(&self) -> Option<&Rc<Laid>> {
+        self.title.as_ref()
     }
 
     /// The space a text has.
@@ -251,7 +278,7 @@ impl Shaped {
                 }
             }
             Kind::Rule => backend.fill(across(self.height / 2.0), 0.0, theme.outline),
-            Kind::Heading(..) | Kind::Paragraph(_) => {}
+            Kind::Title(_) | Kind::Heading(..) | Kind::Paragraph(_) => {}
         }
         for (index, (set, text)) in self.texts.iter().zip(block.texts()).enumerate() {
             let shown = set.area.moved(x, y);
@@ -260,10 +287,9 @@ impl Shaped {
             }
             for (range, look) in text.spans().iter().filter(|(_, look)| look.code) {
                 let color = behind(is_quoted || look.link.is_some());
-                for rect in set.rects(range, false) {
-                    let pad = -theme.space.xs3 * 0.75;
+                for rect in set.behind(range, theme.space.xs3 * 0.75) {
                     backend.fill(
-                        rect.moved(x, y).inset(pad, 1.0),
+                        rect.moved(x, y).inset(0.0, 1.0),
                         theme.radius.s / 2.0,
                         color,
                     );
@@ -304,6 +330,31 @@ impl Set {
             near: near.0,
             under: under.or(line.stops.first())?.0,
         })
+    }
+
+    /// The boxes behind code, one to a line, each this much wider at both sides than its letters. A box stays within the
+    /// text's own room, and ends before the spaces that hang past the end of its line.
+    fn behind(&self, range: &Range<usize>, pad: f32) -> Vec<Rect> {
+        let letters = &self.laid.job.text;
+        let mut rects = Vec::new();
+        for line in self.laid.lines() {
+            let (Some(first), Some(last)) = (line.stops.first(), line.stops.last()) else {
+                continue;
+            };
+            let (from, end) = (range.start.max(first.0), range.end.min(last.0));
+            let Some(part) = letters.get(from..end.max(from)) else {
+                continue;
+            };
+            let is_broken = end == last.0 && end < letters.len();
+            let part = if is_broken { part.trim_end() } else { part };
+            rects.extend(self.rects(&(from..from + part.len()), false));
+        }
+        let fit = |rect: Rect| Rect {
+            left: (rect.left - pad).max(self.area.left),
+            right: (rect.right + pad).min(self.area.right),
+            ..rect
+        };
+        rects.into_iter().map(fit).collect()
     }
 
     /// The boxes around a range, one to a line, with a narrow one for each line break in it. `broken`
@@ -407,6 +458,7 @@ impl<'a> Base<'a> {
         let index = index - usize::from(block.marker.is_some() && index > 0);
         let style = theme.reading(match speaker {
             Speaker::Refusal => theme.danger.ink,
+            Speaker::Step => theme.muted,
             _ => theme.ink,
         });
         let style = match &block.kind {
@@ -433,7 +485,7 @@ impl<'a> Base<'a> {
                 color: theme.muted,
                 ..style
             },
-            Kind::Paragraph(_) | Kind::Rule => style,
+            Kind::Title(_) | Kind::Paragraph(_) | Kind::Rule => style,
         };
         Self { theme, style }
     }

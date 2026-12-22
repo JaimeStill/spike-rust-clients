@@ -1308,6 +1308,11 @@ impl<A: App> Watched<A> {
         }
     }
 
+    /// How long the last frame took.
+    pub fn took(&self) -> Duration {
+        self.took
+    }
+
     /// Where the focus is.
     pub fn focus(&self) -> Option<&A::Id> {
         self.focus.as_ref()

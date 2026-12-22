@@ -140,7 +140,7 @@ fn text_that_arrives_in_pieces_reads_as_it_does_whole() {
                 let before = document.blocks().to_vec();
                 let piece: String = piece.iter().collect();
                 arrived.push_str(&piece);
-                let changed = document.push(&piece);
+                let changed = document.push(&piece).from;
                 assert_eq!(document.blocks(), whole(&arrived).blocks(), "{arrived}");
                 assert_eq!(before[..changed], document.blocks()[..changed]);
                 let (old, new) = (before.get(changed), document.blocks().get(changed));

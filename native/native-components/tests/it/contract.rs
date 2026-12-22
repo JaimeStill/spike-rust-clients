@@ -2,6 +2,7 @@
 
 use crate::desk::{Desk, Wall};
 use crate::reading::{ANSWER, Window, transcript, usual};
+use crate::replacing;
 use native_components::glyph::octicons;
 use native_components::{
     Kind, Theme, button, field, field_height, glyph, glyph_button, glyph_button_size, kbd,
@@ -250,9 +251,11 @@ fn a_button_says_what_was_declared_and_whether_it_can_be_used<D: Driver<Buttons>
     assert_eq!(texts.collect::<Vec<_>>(), expected);
 }
 
-/// Several answers, with links in and out of view.
+/// Several answers, with links in and out of view, and what a session has beside them: titles, what a person wrote, and
+/// steps to open.
 fn answers(look: Look) -> Window {
     let mut transcript = transcript();
+    replacing::session(&mut transcript);
     for _ in 0..4 {
         let message = transcript.add(Speaker::Answer);
         transcript.push(message, ANSWER);

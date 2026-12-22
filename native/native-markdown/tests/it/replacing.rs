@@ -59,8 +59,8 @@ fn a_known_handle_in_brackets_is_a_link_and_the_letters_stay() {
         links(&conversation, 0),
         [("h1".to_owned(), "to:here".to_owned())]
     );
-    let from = conversation.set(0, &answer(text, &cited()));
-    assert_eq!(from, 0);
+    let change = conversation.set(0, &answer(text, &cited()));
+    assert_eq!((change.from, change.kept), (0, 4));
     assert_eq!(conversation.copy(conversation.ends().unwrap()), before);
     let pair = |(words, target): (&str, &str)| (words.to_owned(), target.to_owned());
     let expected = [
@@ -111,27 +111,29 @@ fn a_citation_that_resolves_late_reads_as_if_it_had_been_known() {
 }
 
 #[test]
-fn a_replaced_message_says_which_block_changed_first() {
+fn a_replaced_message_says_which_blocks_changed() {
     let mut conversation = Conversation::default();
     conversation.add(Speaker::Answer);
     let none = Citations::default();
-    conversation.set(0, &answer("one\n\ntwo\n\nthree", &none));
-    assert_eq!(
-        conversation.set(0, &answer("one\n\ntwo\n\nthree", &none)),
-        3
-    );
-    assert_eq!(conversation.set(0, &answer("one\n\n2\n\nthree", &none)), 1);
     let named = title("Assistant", false);
-    let content = Content {
-        title: Some(&named),
-        ..answer("one\n\n2\n\nthree", &none)
-    };
-    assert_eq!(conversation.set(0, &content), 0);
-    let content = Content {
-        title: Some(&named),
-        ..answer("one\n\n2\n\nthree and more", &none)
-    };
-    assert_eq!(conversation.set(0, &content), 3);
+    // What it says, whether it has a title, the first block that changed, and how many at the end show what they did.
+    let steps = [
+        ("one\n\ntwo\n\nthree", false, (0, 0)),
+        ("one\n\ntwo\n\nthree", false, (3, 0)),
+        ("one\n\n2\n\nthree", false, (1, 1)),
+        ("zero\n\none\n\n2\n\nthree", false, (0, 3)),
+        ("zero\n\none\n\n2\n\nthree", true, (0, 4)),
+        ("zero\n\none\n\n2\n\nthree and more", true, (4, 0)),
+        ("one\n\n2\n\nthree and more", true, (1, 3)),
+    ];
+    for (text, has_title, expected) in steps {
+        let content = Content {
+            title: has_title.then_some(&named),
+            ..answer(text, &none)
+        };
+        let change = conversation.set(0, &content);
+        assert_eq!((change.from, change.kept), expected, "{text}");
+    }
     assert_eq!(conversation.messages()[0].blocks().len(), 4);
 }
 
@@ -155,14 +157,14 @@ fn a_folded_message_shows_its_title_alone_and_stays_as_a_person_left_it() {
     assert_eq!(conversation.copy(conversation.ends().unwrap()), "Said.");
     assert!(conversation.fold(0));
     assert_eq!(shown(&conversation), 2);
-    assert_eq!(conversation.set(0, &step("{\n  1\n}")), 1);
+    assert_eq!(conversation.set(0, &step("{\n  1\n}")).from, 1);
     assert_eq!(shown(&conversation), 2);
     assert_eq!(
         conversation.copy(conversation.ends().unwrap()),
         "{\n  1\n}\n\nSaid."
     );
     assert!(conversation.fold(0));
-    assert_eq!(conversation.set(0, &step("{\n  2\n}")), 1);
+    assert_eq!(conversation.set(0, &step("{\n  2\n}")).from, 1);
     assert_eq!(shown(&conversation), 1);
     assert!(!conversation.fold(1), "an answer doesn't fold");
     assert!(!conversation.fold(2), "there is none");

@@ -1,6 +1,6 @@
 //! Messages one after another, and the places in them.
 
-use crate::{Citations, Document, Form, Place, Text, Title, separator};
+use crate::{Change, Citations, Document, Form, Place, Text, Title, separator};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -58,6 +58,16 @@ impl Message {
             &all[..1]
         } else {
             all
+        }
+    }
+
+    /// The part of a change that shows.
+    fn shown(&self, change: Change) -> Change {
+        let shown = self.blocks().len();
+        let is_folded = self.is_open() == Some(false);
+        Change {
+            from: change.from.min(shown),
+            kept: if is_folded { 0 } else { change.kept },
         }
     }
 
@@ -141,20 +151,20 @@ impl Conversation {
         self.messages.len() - 1
     }
 
-    /// Adds text to a message. Returns the first of its blocks that changed.
+    /// Adds text to a message. Returns which of its blocks changed.
     ///
     /// # Panics
     ///
     /// If there is no such message.
-    pub fn push(&mut self, message: usize, text: &str) -> usize {
+    pub fn push(&mut self, message: usize, text: &str) -> Change {
         let message = &mut self.messages[message];
         if message.document.source().is_empty() {
             message
                 .document
                 .set(message.speaker.form(), "", &Citations::default());
         }
-        let from = message.document.push(text);
-        from.min(message.blocks().len())
+        let change = message.document.push(text);
+        message.shown(change)
     }
 
     /// Whether what a message is to say only adds to its text.
@@ -164,22 +174,28 @@ impl Conversation {
         message.is_some_and(|it| it.document.is_grown_by(form, text))
     }
 
-    /// Makes a message say this. Returns the first of its blocks that changed, or how many it shows where none did.
+    /// Makes a message say this. Returns which of its blocks changed.
     /// Text that only adds to what it said costs what is new, and it stays open or folded as it was.
     ///
     /// # Panics
     ///
     /// If there is no such message.
-    pub fn set(&mut self, message: usize, content: &Content<'_>) -> usize {
+    pub fn set(&mut self, message: usize, content: &Content<'_>) -> Change {
         let message = &mut self.messages[message];
-        let mut from = message
+        let before = message.document.blocks().len();
+        let had_title = message.title().is_some();
+        let mut change = message
             .document
             .set(content.text.0, content.text.1, content.citations);
         let is_other = std::mem::replace(&mut message.speaker, content.speaker) != content.speaker;
         if message.document.entitle(content.title) || is_other {
-            from = 0;
+            if change.from >= before {
+                // Its text is what it was, beneath another title.
+                change.kept = before - usize::from(had_title);
+            }
+            change.from = 0;
         }
-        from.min(message.blocks().len())
+        message.shown(change)
     }
 
     /// Opens a message that its title folds, or folds it. Returns whether it is one.
