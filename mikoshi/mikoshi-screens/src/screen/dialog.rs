@@ -17,8 +17,8 @@ use std::rc::Rc;
 
 /// How wide the body is at least, in em, for the settings' preview to stand beside their rows.
 const BESIDE: f32 = 34.0;
-/// How much of that width the rows take.
-const ROWS: f32 = 0.4;
+/// How much of that width the rows take, as the web client's do.
+const ROWS: f32 = 0.382;
 /// What Escape is called on a keyboard, beside Close.
 const ESCAPE: &str = "Esc";
 
