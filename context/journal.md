@@ -5,6 +5,16 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **An item shows what is in it, and the side pane has the web's head** (m3-find, on its first entry below;
+  [parity](parity.md) T2, T5, I1 to I3, I6; [0011](../docs/decisions/0011-pictures.md)).
+  - A try by use that writes nothing can't write now: `look`'s targets run with writes refused by the client
+    (`MIKOSHI_READ_ONLY`), and `app-writes` alone lifts it. In the first round a replayed click had opened a Delete dialog on
+    real data. It was closed by hand; care had not been enough.
+  - The made-up service had no items, so no contract had ever seen their list. With twelve there, it found two faults at
+    once: the ring of the page's size was around a part of the control, and a click on an item cut off by the list's edge
+    was lost, since the press scrolled the item from under the pointer. A browser doesn't scroll for a press.
+  - Back and Forward in the header pushed the title off a window of 320 at the largest text. The screens' own tests
+    passed; the demonstration's, which take minutes, hadn't been run.
 - **What a review found of going back** (m3-places, on the entry of m3-find below).
   - A page beyond the end trapped a person: where items went meanwhile, the client showed an empty page 3 of 1, with no
     control that led away. It asks for the last page there is now, once, so that a list that keeps shrinking isn't chased;

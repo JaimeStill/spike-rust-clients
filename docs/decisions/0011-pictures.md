@@ -40,7 +40,7 @@ each left out.
 ## Left out
 
 - **SVG** is shown as the text it is. It can hold scripts and addresses, and a renderer that a stranger's file drives is a
-  larger thing to trust than these four together. A browser shows it, so it is a difference from the web client.
+  larger thing to trust than these four together. The web client shows its text too.
 - **HEIC and AVIF:** their decoders are C libraries, LGPL for HEIC, or carry patents. The web client in Chrome shows AVIF
   and no HEIC.
 - **TIFF and BMP:** no browser but Safari shows TIFF. BMP is one feature away.
