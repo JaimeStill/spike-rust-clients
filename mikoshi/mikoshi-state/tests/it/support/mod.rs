@@ -1,4 +1,4 @@
-//! A small Mikoshi in memory, which answers a state's requests with the domain's own types.
+//! The stand-in Mikoshi's contexts, and what else a state asks for, given to it at once as the domain's own types.
 
 pub mod chat;
 pub mod files;
@@ -10,13 +10,15 @@ pub mod stream;
 use std::cell::RefCell;
 use std::num::{NonZeroU64, NonZeroUsize};
 
-use mikoshi_domain::contexts::{Contents, Context, ContextParts, FILTER_FIELDS, Name, Path};
+use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, Path};
+use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::filter::{Condition, Filter};
+use mikoshi_domain::filter::Condition;
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
 use mikoshi_domain::search::{Conditions, Match, Matches, Query, SEARCH_FIELDS, Search, Semantic};
 use mikoshi_fixture::answers::{self, DIGEST};
+use mikoshi_fixture::contexts::{self as fixture, Contexts, Refusal as Refused};
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Change, Command, Pick, Refusal};
 use mikoshi_state::focus::Focus;
@@ -29,8 +31,9 @@ use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::{Rest, Row, Shows, TreeId};
 use native_core::error::Error as ServiceError;
 use native_core::page::{At, Page, PageRequest};
+use native_core::problem::Problem;
 
-use chat::Chats;
+use chat::{Chats, parse};
 
 /// Everything one reading of the outbox gave, by kind, and the events themselves.
 #[derive(Debug, Default)]
@@ -183,7 +186,7 @@ pub const PLAIN: u32 = 3;
 ///   zulu
 /// ```
 pub struct World {
-    pub contexts: RefCell<Vec<Context>>,
+    pub contexts: Contexts,
     pub chats: RefCell<Chats>,
 }
 
@@ -198,84 +201,70 @@ pub fn make(id: ContextId, parent: Option<ContextId>, text: &str, contents: Cont
     .unwrap()
 }
 
+type Children = Page<Entry<Context, ContextId>>;
+
+/// A context as the stand-in holds it.
+pub fn held(id: ContextId, parent: ContextId, name: &str) -> fixture::Context {
+    fixture::Context::new(&id.to_string(), &parent.to_string(), name)
+}
+
+/// What a client reads of one.
+fn given(held: &fixture::Context) -> Context {
+    parse(&held.json())
+}
+
 impl World {
     pub fn new() -> Self {
-        let filter = Condition::from_param(FILTER_FIELDS, "route[eq]", "audio").unwrap();
-        let filter = Some(Filter::new(vec![filter]).unwrap());
-        let plain = |id, parent, name| make(id, Some(parent), name, Contents::Explicit);
-        let contexts = vec![
-            make(ROOT, None, "root", Contents::Explicit),
-            plain(context(SHARE), ROOT, "share"),
-            plain(context(PSYOPS), context(SHARE), "psyops"),
-            plain(context(TAPES), context(PSYOPS), "tapes"),
-            plain(context(TOUR), ROOT, "tour"),
-            make(context(VIEWS), Some(ROOT), "views", Contents::Query(filter)),
-            plain(context(ZULU), ROOT, "zulu"),
+        let views = fixture::Context {
+            filter: Some(parse(r#"[{"field":"route","op":"eq","value":"audio"}]"#)),
+            ..held(context(VIEWS), ROOT, "views")
+        };
+        let contexts = [
+            held(context(SHARE), ROOT, "share"),
+            held(context(PSYOPS), context(SHARE), "psyops"),
+            held(context(TAPES), context(PSYOPS), "tapes"),
+            held(context(TOUR), ROOT, "tour"),
+            views,
+            held(context(ZULU), ROOT, "zulu"),
         ];
         Self {
-            contexts: RefCell::new(contexts),
+            contexts: Contexts::new(contexts, |count| {
+                context(100 + u32::try_from(count).unwrap()).to_string()
+            }),
             chats: RefCell::new(Chats::new()),
         }
     }
 
-    pub fn find(&self, id: ContextId) -> Option<Context> {
-        let contexts = self.contexts.borrow();
-        contexts.iter().find(|context| context.id() == id).cloned()
-    }
-
     pub fn path(&self, id: ContextId) -> Result<Path, Error> {
-        let mut path = Vec::new();
-        let mut next = Some(id);
-        while let Some(id) = next {
-            let context = self.find(id).ok_or_else(gone)?;
-            next = context.parent();
-            path.push(context);
-        }
-        path.reverse();
+        let path = self.contexts.path(&id.to_string()).map_err(refused)?;
+        let path: Vec<Context> = path.iter().map(given).collect();
         Ok(Path::try_from(path).unwrap())
     }
 
-    fn children(&self, parent: ContextId) -> Vec<Context> {
-        let contexts = self.contexts.borrow();
-        let below = contexts.iter().filter(|it| it.parent() == Some(parent));
-        let mut below: Vec<Context> = below.cloned().collect();
-        below.sort_by(|a, b| a.name().cmp(b.name()));
-        below
-    }
-
-    fn descendants(&self, id: ContextId) -> Vec<ContextId> {
-        let mut found = Vec::new();
-        let mut waiting = vec![id];
-        while let Some(id) = waiting.pop() {
-            for child in self.children(id) {
-                found.push(child.id());
-                waiting.push(child.id());
-            }
-        }
-        found
+    fn children(&self, parent: ContextId, page: &PageRequest) -> Result<Children, Error> {
+        let from = match &page.at {
+            At::After(cursor) => cursor.parse().unwrap(),
+            _ => 0,
+        };
+        let children = self
+            .contexts
+            .children(&parent.to_string(), from, PAGE.get())
+            .map_err(refused)?;
+        Ok(Page {
+            items: children.here.iter().map(given).map(Ok).collect(),
+            size: PAGE.get(),
+            more: children.next.is_some(),
+            next: children.next.map(|it| it.to_string()),
+            page: None,
+            total: None,
+        })
     }
 
     /// Answers a request as the service would.
     pub fn answer(&self, request: &Request) -> Option<Answer> {
         Some(match request.clone() {
             Request::Path(id) => Answer::Path(self.path(id)),
-            Request::Children(_, parent, page) => {
-                let from = match &page.at {
-                    At::After(cursor) => cursor.parse().unwrap(),
-                    _ => 0,
-                };
-                let children = self.children(parent);
-                let to = (from + PAGE.get()).min(children.len());
-                let read = Page {
-                    items: children[from..to].iter().cloned().map(Ok).collect(),
-                    size: PAGE.get(),
-                    more: to < children.len(),
-                    next: (to < children.len()).then(|| to.to_string()),
-                    page: None,
-                    total: None,
-                };
-                Answer::Children(Ok(read))
-            }
+            Request::Children(_, parent, page) => Answer::Children(self.children(parent, &page)),
             Request::Covered(_, page) => {
                 let covered = covered(&page);
                 Answer::Covered(Ok(covered))
@@ -327,34 +316,27 @@ impl World {
     fn change(&self, change: &Change) -> Result<Outcome, Error> {
         match change {
             Change::CreateContext(new) => {
-                let count = u32::try_from(self.contexts.borrow().len()).unwrap();
-                let contents = match &new.filter {
-                    Some(filter) => Contents::Query(Some(filter.clone())),
-                    None => Contents::Explicit,
-                };
-                let created = make(
-                    context(100 + count),
-                    Some(new.parent),
-                    new.name.as_str(),
-                    contents,
-                );
-                self.contexts.borrow_mut().push(created.clone());
-                Ok(Outcome::Created(created))
+                let filter = new
+                    .filter
+                    .as_ref()
+                    .map(|it| serde_json::to_value(it).unwrap());
+                let parent = new.parent.to_string();
+                let created = self.contexts.create(&parent, new.name.as_str(), filter);
+                Ok(Outcome::Created(given(&created.map_err(refused)?)))
             }
-            Change::RenameContext(id, name) => self.alter(*id, None, Some(name)),
-            Change::MoveContext(id, to) => self.alter(*id, Some(to.parent), to.name.as_ref()),
+            Change::RenameContext(id, name) => {
+                self.alter(*id, |contexts, id| contexts.rename(id, name.as_str()))
+            }
+            Change::MoveContext(id, to) => self.alter(*id, |contexts, id| {
+                let name = to.name.as_ref().map(Name::as_str);
+                contexts.relocate(id, &to.parent.to_string(), name)
+            }),
             Change::DeleteContext {
                 context,
                 descendants,
             } => {
-                self.find(*context).ok_or_else(gone)?;
-                let below = self.descendants(*context);
-                let count = u64::try_from(below.len()).unwrap();
-                if count != *descendants {
-                    return Err(Error::Unconfirmed { descendants: count });
-                }
-                let is_left = |it: &Context| it.id() != *context && !below.contains(&it.id());
-                self.contexts.borrow_mut().retain(is_left);
+                let deleted = self.contexts.delete(&context.to_string(), *descendants);
+                deleted.map_err(refused)?;
                 Ok(Outcome::Deleted)
             }
             Change::DeleteItem(_) => Ok(Outcome::ItemDeleted),
@@ -381,22 +363,15 @@ impl World {
     fn alter(
         &self,
         id: ContextId,
-        parent: Option<ContextId>,
-        name: Option<&Name>,
+        change: impl FnOnce(&Contexts, &str) -> Result<fixture::Context, Refused>,
     ) -> Result<Outcome, Error> {
-        let before = self.find(id).ok_or_else(gone)?;
-        let after = make(
-            id,
-            parent.or(before.parent()),
-            name.unwrap_or(before.name()).as_str(),
-            before.contents().clone(),
-        );
-        for context in self.contexts.borrow_mut().iter_mut() {
-            if context.id() == id {
-                *context = after.clone();
-            }
-        }
-        Ok(Outcome::Altered { before, after })
+        let id = id.to_string();
+        let before = self.contexts.find(&id).map_err(refused)?;
+        let after = change(&self.contexts, &id).map_err(refused)?;
+        Ok(Outcome::Altered {
+            before: given(&before),
+            after: given(&after),
+        })
     }
 
     /// A state at `path`, with every read answered.
@@ -444,8 +419,16 @@ pub fn gone() -> Error {
 
 /// A refusal with nothing in it but its status and detail.
 pub fn refusal(status: u16, detail: &str) -> Error {
-    let (_, body) = answers::problem(status, detail, "");
-    Error::Service(ServiceError::Refused(serde_json::from_str(&body).unwrap()))
+    refused(answers::problem(status, detail, ""))
+}
+
+/// The refusal that the domain makes of the stand-in's.
+fn refused((_, body): Refused) -> Error {
+    let problem: Problem = parse(&body);
+    match problem.member("descendants") {
+        Some(descendants) => Error::Unconfirmed { descendants },
+        None => Error::Service(ServiceError::Refused(problem)),
+    }
 }
 
 pub fn silence() -> Error {

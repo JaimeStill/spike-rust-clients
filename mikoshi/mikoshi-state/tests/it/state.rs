@@ -6,7 +6,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use crate::support::{
     ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, ZULU, conditions,
-    context, gone, item, make, name, refusal, silence, terms,
+    context, gone, held, item, make, name, refusal, silence, terms,
 };
 use crate::support::{Frame, told_of};
 use mikoshi_domain::contexts::{Contents, Move, NewContext};
@@ -376,13 +376,8 @@ fn a_delete_asks_with_the_count_and_is_sent_again_with_it() {
         (&Command::Change(delete(SHARE, 2)), None)
     );
     assert_eq!(state.run(create(PSYOPS, "late")), Err(Refusal::Covered));
-    let late = make(
-        context(50),
-        Some(context(PSYOPS)),
-        "late",
-        Contents::Explicit,
-    );
-    world.contexts.borrow_mut().push(late);
+    let late = held(context(50), context(PSYOPS), "late");
+    world.contexts.put(late);
     world.run(&mut state, second);
     assert_eq!(state.told(), ["the context has 3 descendants"]);
     assert_eq!(confirm(&state).0, "Delete it and its 3 descendants");
@@ -813,12 +808,10 @@ fn what_someone_else_changed_shows_as_they_left_it() {
         let mut state = world.open(&at(PSYOPS).to_string());
         assert_eq!(state.run(Command::Change(change)), Ok(()));
         let wait = state.waits_for().remove(0);
+        let theirs = held(context(PSYOPS), context(parent), text);
+        world.contexts.put(theirs);
         let parent = Some(context(parent));
         let now = make(context(PSYOPS), parent, text, Contents::Explicit);
-        let mut contexts = world.contexts.borrow_mut();
-        contexts.retain(|it| it.id() != context(PSYOPS));
-        contexts.push(now.clone());
-        drop(contexts);
         state.answer(&wait, Answer::Change(Err(Trouble::Changed { now })));
         world.settle(&mut state);
         assert_eq!(state.search_prompt(), shown);
