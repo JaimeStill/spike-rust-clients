@@ -139,9 +139,6 @@ pub enum Command {
     ReadSets,
     /// Notes the scheme the system prefers now, which shows where a person chose the system's. Sending it twice is safe.
     Prefer(Scheme),
-    /// Moves the open dialog's body, as the keys of a region that scrolls do: the warnings' arrows, Page keys, Home
-    /// and End. Home goes to the warnings' first line.
-    Scroll(markdown::Scroll),
     /// What a control does as the focus lands on it: a tree's row becomes the current one (selection follows focus),
     /// and a field leaves no text selected elsewhere.
     Focused(Id),
@@ -313,7 +310,6 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),
-            Command::Scroll(scroll) => self.body.scroll(scroll),
             Command::Focused(id) => self.focused(&id),
         }
         backend.wake();

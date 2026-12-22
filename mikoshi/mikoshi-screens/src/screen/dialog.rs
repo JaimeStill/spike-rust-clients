@@ -168,9 +168,6 @@ impl<F: Feed> Screen<F> {
         });
         let is_warnings = |id: &Id| *id == Id::Dialog(InDialog::Warnings);
         let warnings = inside.controls.iter().find(|(id, _)| is_warnings(id));
-        if let Some((_, place)) = warnings {
-            self.body.warnings = place.top;
-        }
         let top = self.body.settle(ui, theme, view, height, focus) + reach;
         ui.within(view, |ui| {
             for (place, part) in &inside.parts {
