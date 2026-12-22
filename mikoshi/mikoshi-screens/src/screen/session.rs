@@ -6,6 +6,7 @@
 
 use super::names::is_below;
 use super::page::is_row;
+use super::view::Banner;
 use super::{Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::chat::Standing;
@@ -128,12 +129,14 @@ impl Placed {
 }
 
 impl<F: Feed> Screen<F> {
-    /// Shows a session in `view`, its parts within `inside`.
+    /// Shows a session in `view`, its parts within `inside`, under the `banners` where they scroll with it and are `over`
+    /// it this high.
     pub(super) fn session(
         &mut self,
         ui: &mut Ui<'_, Id>,
         (view, inside): (Rect, Rect),
         tools: Vec<Id>,
+        (banners, over): (&[Banner], f32),
     ) {
         let theme = self.theme.clone();
         let reach = theme.focus_reach;
@@ -153,12 +156,16 @@ impl<F: Feed> Screen<F> {
             self.arrange(ui, &theme, inside, tools)
         };
         let focus = ui.focus().and_then(|id| placed.part(id));
-        let focus = focus.map(|it| (it.top, it.bottom + 2.0 * reach));
+        let focus = focus.map(|it| (over + it.top, over + it.bottom + 2.0 * reach));
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
-        let height = placed.bottom + 2.0 * reach;
+        let height = over + placed.bottom + 2.0 * reach;
         let top = self.here.scrolled.settle(ui, &theme, shown, height, focus) + reach;
         ui.within(shown, |ui| {
+            if over > 0.0 {
+                self.show_banners(ui, banners, inside, top);
+            }
+            let top = top + over;
             self.show_session(ui, &theme, &placed, (inside, top));
             self.show_listed(ui, &theme, &placed, (inside.left, top));
             if let Some((place, parts)) = &placed.around {
@@ -270,7 +277,7 @@ impl<F: Feed> Screen<F> {
         }
         let least = theme.reading(theme.ink).line * LEAST + 2.0 * theme.space.xs;
         let room = inside.height() - top - below;
-        let talk = Rect::new(0.0, top, width, top + room.max(least).floor());
+        let talk = Rect::new(0.0, top, width, top + fit(theme, inside, room, least));
         top = talk.bottom + close;
         placed.talk = Some((talk, Rect::new(0.0, top, width, top + status)));
         top += status + close;
@@ -511,6 +518,13 @@ impl<F: Feed> Screen<F> {
         });
         self.here.listed.frame(ui, theme, &region, (view, 0.0));
     }
+}
+
+/// How high what scrolls by itself within the view is: the `room` there is for it, but `least`, where that itself shows
+/// whole within `inside`, for the view scrolls then as well.
+pub(super) fn fit(theme: &Theme, inside: Rect, room: f32, least: f32) -> f32 {
+    let most = inside.height() - theme.focus_reach;
+    room.max(least.min(most)).floor()
 }
 
 /// Says what one of the regions says on one line, with the mark of what is under way.

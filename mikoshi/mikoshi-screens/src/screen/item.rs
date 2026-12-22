@@ -2,7 +2,7 @@
 //! scrolls beneath the context's path and tabs. A text scrolls it all, since only what is in view of a long one is laid
 //! out.
 
-use super::session::Placed;
+use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::content::Preview;
@@ -236,7 +236,7 @@ impl<F: Feed> Screen<F> {
             .retain(|(id, _)| *id != Id::View(InView::Top));
         let top = placed.rule + theme.space.xs;
         let least = 6.0 * theme.reading(theme.ink).line;
-        let room = (inside.height() - top).max(least).floor();
+        let room = fit(theme, inside, inside.height() - top, least);
         let place = Rect::new(0.0, top, width, top + room);
         let (own, under) = self.arrange_own(ui, theme, width, &tools);
         if self.has_text() {

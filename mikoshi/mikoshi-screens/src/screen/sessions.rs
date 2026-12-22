@@ -2,7 +2,7 @@
 //! client's order.
 
 use super::page::is_row;
-use super::session::{Placed, failed};
+use super::session::{Placed, failed, fit};
 use super::{Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::InView;
@@ -96,7 +96,7 @@ impl<F: Feed> Screen<F> {
             }
             listed.bottom = end + reach;
             let least = (LEAST * (line + 3.0 * space.xs3)).min(listed.bottom);
-            let room = (inside.height() - top).max(least).floor();
+            let room = fit(theme, inside, inside.height() - top, least);
             let place = Rect::new(0.0, top, width, top + room);
             top = place.bottom;
             placed.listed = Some((place, Rc::new(listed)));

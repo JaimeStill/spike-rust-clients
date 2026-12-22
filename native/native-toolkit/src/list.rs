@@ -499,7 +499,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     /// Brings a part of everything into view, by how far its top and bottom are from the top, with some space around it:
     /// one over the rows or under them.
     pub fn reveal_part(&mut self, (top, bottom): (f64, f64)) {
-        let space = f64::from(self.space());
+        let space = f64::from(self.space_around((bottom - top) as f32));
         let last = bottom + space - f64::from(self.view.height());
         if top - space < self.anchored() {
             self.scroll_to(top - space);
@@ -523,6 +523,12 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         SPACE.min(self.view.height() / 4.0)
     }
 
+    /// The same around a part this high, but no more than leaves the whole part in view.
+    fn space_around(&self, high: f32) -> f32 {
+        self.space()
+            .min(((self.view.height() - high) / 2.0).max(0.0))
+    }
+
     /// Brings a part of a row into view, from its own top, with some space around it. `None` is all of it.
     pub fn reveal(
         &mut self,
@@ -533,9 +539,9 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     ) {
         budget.spend(|| self.lay(backend, row, lay));
         self.place();
-        let space = self.space();
         let own = &self.rows[row];
         let (top, bottom) = part(&own.laid).unwrap_or((0.0, own.height));
+        let space = self.space_around(bottom - top);
         let (first, last) = (top - space, bottom + space - self.view.height());
         let shift = if own.top + f64::from(first) < self.offset {
             first

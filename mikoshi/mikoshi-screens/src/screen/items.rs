@@ -4,7 +4,7 @@
 
 use super::names::offered;
 use super::page::{UNREAD, refusal};
-use super::session::Placed;
+use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::id::ItemId;
@@ -261,7 +261,7 @@ impl<F: Feed> Screen<F> {
         if let Some(rows) = listing.and_then(|it| Rows::new(self.feed.state(), it, theme)) {
             let least = LEAST * theme.reading(theme.ink).line;
             // As high as its items, so that the foot follows a short list, as in the web client.
-            let room = (inside.height() - top - foot_height).max(least).floor();
+            let room = fit(theme, inside, inside.height() - top - foot_height, least);
             let high = self.here.items.fit(ui, theme, (width, room), &rows);
             let place = Rect::new(0.0, top, width, top + high);
             top = place.bottom;
