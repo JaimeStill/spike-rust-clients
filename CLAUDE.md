@@ -19,8 +19,9 @@ the principles it cites are in `~/architecture/architecture/`.
     `scripts/check/touched.py`, decides what Clippy, the docs, and the tests run on, as CI's plan job does. It
     tests the crates that changed and those that depend on them; `--own` leaves out the dependents.
   - `mutants` mutation-tests the diff's changed lines once, at the slice's end, and replaces the per-test `plant`s.
-  - `pr` pushes the branch and opens a draft pull request; `pr ready` lets auto-merge merge it once every required check
-    passes. A push after that needs `pr` again.
+  - `pr` pushes the branch and opens a draft pull request, making a ready one a draft again before it pushes. `pr ready
+    SHA`, the lead's alone, marks that commit `reviewed`, a status the ruleset requires, and lets auto-merge merge it
+    once every required check passes. A commit pushed after it, by any route, has no `reviewed` and waits for the next.
 - `mise run stack:up`, `stack:load`, `stack:status`, `stack:down` run this experiment's own
   Mikoshi, at the port `scripts/stack.sh` sets, from the clones in `.agent/repos/`. Its gateway keys come from the
   clone's own fnox setup.
@@ -76,13 +77,18 @@ or could change what is done next.
   stated when reached; a test that depends on the machine (its fonts, its paths, its clock); an operation with more than
   one owner (C14); a record left stale.
 - **CI runs alongside review:** a draft pull request opens with the first push, and GitHub's auto-merge merges it once
-  the required checks pass. Only the lead marks a pull request ready (`mise run pr -- ready`), and only once the
-  reviewer and the acceptance test accept: ready is the approval, so a builder never gives it.
+  the required checks pass. The approval is a commit's `reviewed` status, which the ruleset requires: only the lead
+  gives it (`mise run pr -- ready SHA`), and only once the reviewer and the acceptance test accept that commit.
 - **Carried items are GitHub issues,** one each, labelled with the slice that will mend it and closed by its pull
   request; the records link them and don't restate them.
 - **Validate only what a change touches** (Jaime, 2026-12-21): tests, checks and scripts are small modules, each run
   when its own inputs change, so a layer is validated by what that layer needs and no more; the time each step costs is
   measured and kept in view, since small overheads add up.
+- **A fresh agent for each round after the first:** a fixer is given the reviewer's list, and a reviewer the diff since
+  its last round, rather than resuming either: a resumed agent pays for its whole history (focus: a fresh fixer took
+  about 150k tokens where its builder held 347k; a fresh second reviewer about 74k where a resumed one took 170k).
+- **`check:fast`, `check` and `mutants` take the build lock themselves:** don't wrap them in another `flock`, or they
+  wait on themselves.
 - **Two slices at once** when they touch different crates, each in its own worktree; builds still queue on the lock.
 
 **Improve this as the work goes on** (Jaime, 2026-12-20). The lead is to its agents what Jaime is to the lead: it gives
@@ -91,6 +97,11 @@ them the purpose and not only the task, and wants to hear where it is wrong.
 - **An agent questions its brief.** It says at once when an item isn't worth its cost, when another order is better, or
   when a rule gets in the way, and proposes what to do instead. It goes on with the rest meanwhile.
 - **Each report ends with what slowed the work,** in a line or two, and what would have prevented it.
+- **The factory serves the client** (Jaime, 2026-12-21): investing in it is welcome where it prevents a recurring kind of
+  problem or measurably speeds feature work, and not otherwise. A factory change answers a cost already seen in feature
+  work, never a guess; takes the simplest form that answers it; and is recorded in the factory with that cost. The
+  journal keeps the factory's share of each day's time; past about a fifth, features come first until it falls. No
+  bike-shedding: a factory choice that changes no measure isn't argued over.
 - **The lead keeps the pace** (Jaime, 2026-12-21): it evaluates performance and efficiency continuously and makes
   small, incremental adjustments to the way of working as needed, for a smooth and consistent pace, recording each in
   the factory.

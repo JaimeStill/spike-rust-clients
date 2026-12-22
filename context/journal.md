@@ -4,6 +4,26 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **Focus owned by the toolkit, merged (PR 47).** A fresh fixer closed the review's four items in about 25 minutes
+  and 150k tokens; the second review, by the first reviewer resumed, accepted at 170k tokens for 90 seconds' work.
+  The Android emulator then failed twice; taken for a focus regression, it was a long press the emulator's slow
+  frames (1.2 to 1.4 s) read as a tap, seen on m3-shell before any focus work. `select.py` now lets the app settle and
+  holds 2 s, noting a retry. The "Gboard keys" FAIL lines, there in passing runs too, are only notes: issue 57. About
+  4 hours from brief to merge, a third of it on the emulator. **Waste:** the lead read the notes as the failure
+  without asking which script gates the job; the fixer's brief said to wrap `check:fast` in the lock it takes itself
+  (a 25-minute deadlock). **Found in the merge:** GitHub keeps auto-merge on across a push, so the emulator fix merged
+  without being marked ready again; the lead had read it, but the tool would have merged anything. Review of the first mend
+  found it guarded only pushes made through `pr`, after the push. Now what has been reviewed is owned by a commit's
+  `reviewed` status, required by the ruleset and posted by `pr ready SHA` on the head GitHub holds; any later commit
+  lacks it. `pr` also makes a ready pull request a draft before it pushes.
+- **Layered validation reviewed and mended (PR 55).** The review after PR 48's merge found ways a change planned less
+  than it needed: a rename hid the crate a file left, the top lint and format settings planned nothing, a dependent's
+  test file was never linted, a plan that failed passed the bakeoff gate and skipped `ci.yml`'s required jobs, and a
+  merge cancelled main's full run. A fixer added a table of diffs against plans (27 rows, a fault per guard) and
+  mended each; a fresh second reviewer found non-ASCII paths, unlinted dependents and samples unbuilt on a toolchain
+  change; a second fixer closed them, and a fresh third reviewer accepted, proving the dependents' lint with a real
+  build. Issue 56 holds the rest. **The lesson:** the factory's own tooling decides whether anything else is
+  checked, so it is checked as a person's work is: exhaustively.
 - **The plan's review mended (m3-plan-fix, PR 55).** The review found four must-fix gaps, each reproduced. Mended:
   `touched.py` reads git's paths NUL-separated (`-z`), so a name outside ASCII, which git quotes, plans its crate and
   is read by the include scan; `layered.sh` lints the crates that changed and their dependents, not the changed alone

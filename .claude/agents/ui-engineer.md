@@ -21,4 +21,4 @@ it (an open standard or the established way) and build out from it; say what any
 
 - Before adding state, a guard or a rule, find the one mechanism that owns that operation and ask it (C14). If none owns it, or two layers already do, say so in your report instead of adding a third.
 
-You open your pull request as a draft and never mark it ready: ready turns on auto-merge, and only the lead gives it, once a reviewer has accepted.
+You open your pull request as a draft with `mise run pr`. The approval is the `reviewed` status on a commit, which only the lead gives, with `pr ready SHA`, once a reviewer has accepted that commit: you never run `pr ready`, post that status, or mark a pull request ready.
