@@ -1,0 +1,81 @@
+//! What the toolkit, which owns the focus, needs to keep it, and what a control does as the focus lands on it.
+
+use super::names::{field_of, name};
+use super::{Command, Id, Region, Screen};
+use crate::Feed;
+use mikoshi_state::command::Command as Asked;
+use mikoshi_state::focus::{InDialog, InHeader, InPane, InView};
+use mikoshi_state::tree::TreeId;
+use native_toolkit::Page;
+
+/// Where the focus goes from a control once it is gone or covered, in order. A row goes to its tree's current
+/// one; what acts on a call or an answer to the message being written, which comes next; a notice to the list,
+/// else to the bell; and everything else to the heading of the dialog or the view it was in.
+fn fallbacks(id: &Id) -> Vec<Id> {
+    let mut hints = match id {
+        Id::Pane(InPane::Row(_)) => vec![Id::Region(Region::Contexts)],
+        Id::View(
+            InView::Interrupt
+            | InView::Stop
+            | InView::Verdict(_)
+            | InView::Always(_)
+            | InView::Note(_)
+            | InView::Decide,
+        ) => vec![Id::View(InView::Message)],
+        Id::Notice(..) => vec![Id::Region(Region::Notices), Id::Header(InHeader::Notices)],
+        _ => Vec::new(),
+    };
+    hints.push(match id {
+        Id::Dialog(_) => Id::Dialog(InDialog::Top),
+        _ => Id::View(InView::Top),
+    });
+    hints
+}
+
+impl<F: Feed> Screen<F> {
+    /// Declares what the toolkit, which owns the focus, needs to keep it: the layers that open over the page and
+    /// what each focuses first; that the view's controls are new ones at each visit, a dialog's in each dialog, and
+    /// the notices' whenever they change, as the web makes them anew; where the focus goes from a control that is
+    /// gone; and what a control does as the focus lands on it.
+    pub(super) fn declare_focus<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
+        let state = self.feed.state();
+        page.generation(Id::Region(Region::View), state.visits());
+        page.generation(Id::Region(Region::Dialog), state.dialogs());
+        page.generation(Id::Region(Region::Notices), state.notices().version());
+        if state.has_drawer() && state.shows_contexts() {
+            let tree = Id::Region(Region::Contexts);
+            page.layer(Id::Region(Region::Pane), 0, Some(tree));
+        }
+        let first = state.first_control().and_then(|first| name(state, &first));
+        if state.dialog().is_some() {
+            // Each dialog is a layer of its own, even where it takes another's place.
+            page.layer(Id::Region(Region::Dialog), state.dialogs(), first);
+        } else if state.shows_notices() {
+            // The list stays the same layer while notices come and go, though its controls are new ones then.
+            page.layer(Id::Region(Region::Notices), 0, first);
+        }
+        page.fallback = Some(fallbacks);
+        page.on_focus = Some(|id| {
+            let is_row = matches!(id, Id::Pane(InPane::Row(_)) | Id::Dialog(InDialog::Row(_)));
+            (is_row || field_of(id).is_some()).then(|| Command::Focused(id.clone()))
+        });
+    }
+
+    /// What a control does as the focus lands on it.
+    pub(super) fn focused(&mut self, id: &Id) {
+        let row = match id {
+            Id::Pane(InPane::Row(key)) => Some((TreeId::Side, *key)),
+            Id::Dialog(InDialog::Row(key)) => Some((TreeId::Target, *key)),
+            _ => None,
+        };
+        if let Some((tree, key)) = row {
+            // It is the tree's current row now; nothing is refused, so nothing is told.
+            let _ = self.feed.run(Asked::GoToRow(tree, key));
+            self.settle();
+        }
+        if field_of(id).is_some() {
+            // Text is selected there now, and nowhere else.
+            self.transcript.deselect();
+        }
+    }
+}

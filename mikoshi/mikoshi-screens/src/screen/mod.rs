@@ -1,0 +1,349 @@
+//! A whole screen of the client, filled from `mikoshi-state`: the header, the contexts, a conversation, the
+//! message to send, and what opens over them.
+//!
+//! Everything a person can use comes from the state: what there is and in which order, what each control says
+//! and sends, what covers what, and where the focus goes. Here is only where it all stands.
+//!
+//! Each concern is a module of its own: what the state's controls are called here (`names`), the page the toolkit
+//! asks for (`page`) and what it needs to keep the focus (`focus`), the state's outbox (`outbox`), the look
+//! (`look`), and the drawing of each part: the header, the side pane, the main view, what lies over them (`over`),
+//! each control (`controls`), and what scrolls as one (`body`). This module holds the screen's ids and commands,
+//! and its frame: what the toolkit calls, in order.
+
+mod body;
+mod controls;
+mod focus;
+mod header;
+mod look;
+mod names;
+mod outbox;
+mod over;
+mod page;
+mod pane;
+mod view;
+
+pub use names::rows;
+
+use self::body::{BODY, Body, VIEW};
+use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
+use self::outbox::Told;
+use crate::Feed;
+use crate::follow::{self, Shown};
+use mikoshi_state::command::Command as Asked;
+use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
+use mikoshi_state::state::State;
+use native_catalog::{Event, Themes};
+use native_components::tokens::Scheme;
+use native_components::{Grip, LinkKey, Names, Theme, Transcript, Tree};
+use native_markdown as markdown;
+use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui};
+
+/// What the client is called: the window's title, its frame's name for a tool, and the header's name.
+pub const TITLE: &str = "Mikoshi";
+/// How wide a window is at least that has room for the contexts beside the conversation.
+const WIDE: f32 = 768.0;
+/// How wide the contexts are, and a dialog at most, in em: layout, not tokens.
+const PANE: f32 = 320.0 / 15.0;
+const DIALOG: f32 = 560.0 / 15.0;
+
+/// What there is to use, and the regions it's in.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Id {
+    /// A control of the header.
+    Header(InHeader),
+    /// A control of the side pane.
+    Pane(InPane),
+    /// A control of the main view.
+    View(InView),
+    /// A control of the open dialog.
+    Dialog(InDialog),
+    /// A control of a notice, by the notice's place in the list.
+    Notice(usize, InNotice),
+    /// A region, or what says something.
+    Region(Region),
+    /// A link in the conversation.
+    Link(LinkKey),
+    /// What selects by touch.
+    Grip(Grip),
+    /// What happened last, told to an accessibility tool and drawn nowhere; each is another, so that the same
+    /// told twice is heard twice.
+    Said(u64),
+    /// Why the last thing asked for couldn't be done, drawn at the bottom; each refusal is another, for the same
+    /// reason.
+    Refused(u64),
+}
+
+/// A control of a notice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum InNotice {
+    /// The link to what it is about, which says it.
+    Follow,
+    /// The button that takes it away.
+    Dismiss,
+}
+
+/// What others are in, or that says something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Region {
+    /// The header, across the top.
+    Header,
+    /// The side pane, docked or as a drawer.
+    Pane,
+    /// The tree of contexts in the side pane.
+    Contexts,
+    /// The main view.
+    View,
+    /// The messages of the session shown.
+    Conversation,
+    /// How the session stands, or why there is nothing to see.
+    Standing,
+    /// The list of notices, when it is open.
+    Notices,
+    /// That the service can't be reached now, atop the main view.
+    Unreachable,
+    /// That the client only reads at this service, atop the main view.
+    ReadOnly,
+    /// The open dialog.
+    Dialog,
+    /// What the open dialog is about, and why it couldn't go ahead.
+    Subject,
+    /// Why the open dialog's last attempt failed.
+    Trouble,
+}
+
+/// What a person can do here.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Command {
+    /// What the state offers, or why it doesn't.
+    Mikoshi(Box<Offer>),
+    /// Something in the conversation.
+    Conversation(markdown::Command),
+    /// Closes the window.
+    Quit,
+    /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
+    ReadSets,
+    /// Moves the open dialog's body, as the keys of a region that scrolls do: the warnings' arrows, Page keys, Home
+    /// and End. Home goes to the warnings' first line.
+    Scroll(markdown::Scroll),
+    /// What a control does as the focus lands on it: a tree's row becomes the current one (selection follows focus),
+    /// and a field leaves no text selected elsewhere.
+    Focused(Id),
+}
+
+/// The whole client screen: the header, the contexts, a conversation, the message to send, and what opens over
+/// them, over a [`Feed`] of the state.
+pub struct Screen<F> {
+    feed: F,
+    /// What the last frame was drawn with, made from the settings at its start.
+    theme: Theme,
+    themes: Themes,
+    /// The system's scheme, which the setting `System` follows.
+    system: Scheme,
+    tree: Tree<Id>,
+    transcript: Transcript<Id>,
+    /// What the transcript shows.
+    shown: Option<Shown>,
+    body: Body,
+    /// What of the main view scrolls, where it shows no conversation.
+    scrolled: Body,
+    /// Why the last thing that was asked for couldn't be done, until something else is asked for.
+    refusal: Told,
+    /// What happened last that a person is to hear of.
+    said: Told,
+    /// Where the palette of this name fails the check, as the settings list it. Kept, since the check resolves the
+    /// palette in each scheme, about 2 ms; out of date when the palette chosen or the sets read change.
+    warnings: Option<(String, Option<String>)>,
+}
+
+/// A conversation with nothing in it.
+fn blank() -> Transcript<Id> {
+    let names = Names {
+        whole: Id::Region(Region::Conversation),
+        link: Id::Link,
+        touch: Id::Grip,
+        read: |id| match id {
+            Id::Link(link) => Some(*link),
+            _ => None,
+        },
+    };
+    Transcript::new("conversation", names)
+}
+
+impl<F: Feed> Screen<F> {
+    /// The screen over `feed`, with the sets of `themes`; `dark` is the system's scheme.
+    pub fn new(feed: F, themes: Themes, dark: bool) -> Self {
+        let system = if dark { Scheme::Dark } else { Scheme::Light };
+        Self::with(feed, themes, system)
+    }
+
+    fn with(feed: F, themes: Themes, system: Scheme) -> Self {
+        let (mut feed, mut themes) = (feed, themes);
+        themes.state(ROLES);
+        let _ = feed.run(offer(offered_sets(themes.catalog())));
+        let wanted_now = wanted(feed.state().settings(), system);
+        themes.choose(&wanted_now);
+        let theme = Theme::new(&themes.resolved(&wanted_now), wanted_now.text, 1280.0);
+        for Event::Told(told) in themes.events() {
+            let _ = feed.run(tell_of_look(told));
+        }
+        let mut client = Self {
+            feed,
+            theme,
+            themes,
+            system,
+            tree: Tree::new("contexts"),
+            transcript: blank(),
+            shown: None,
+            body: Body::new(BODY),
+            scrolled: Body::new(VIEW),
+            refusal: Told::default(),
+            said: Told::default(),
+            warnings: None,
+        };
+        client.settle();
+        client
+    }
+
+    /// Everything the screen shows.
+    pub fn state(&self) -> &State {
+        self.feed.state()
+    }
+
+    /// Gives back the feed, for its owner to shut down.
+    pub fn into_feed(self) -> F {
+        self.feed
+    }
+
+    /// The feed, for its owner to set what it answers, as a stand-in service or a measurement does. A person's
+    /// command goes through [`Self::ask`], which says why it was refused and takes in what follows.
+    pub fn feed_mut(&mut self) -> &mut F {
+        &mut self.feed
+    }
+
+    /// What the last frame was drawn with, for tests.
+    #[cfg(feature = "testing")]
+    pub fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
+    /// The conversation as it is shown, for tests.
+    #[cfg(feature = "testing")]
+    pub fn transcript(&self) -> &Transcript<Id> {
+        &self.transcript
+    }
+
+    /// Runs `command` as a control asks for it, with what the client does around it.
+    pub fn ask(&mut self, command: Asked) {
+        if command == Asked::ShowSettings {
+            // A set a person added since shows in the list.
+            self.read_sets();
+        }
+        match self.feed.run(command) {
+            Ok(()) => self.refusal.clear(),
+            Err(refusal) => self.refusal.tell(refusal.to_string()),
+        }
+        self.settle();
+    }
+
+    /// Brings the conversation shown to what the state has, as each frame does.
+    fn follow(&mut self) {
+        follow::follow(
+            self.feed.state(),
+            &mut self.shown,
+            &mut self.transcript,
+            blank,
+        );
+    }
+
+    fn settle(&mut self) {
+        self.feed.settle();
+        self.follow();
+    }
+}
+
+impl<F: Feed> native_toolkit::App for Screen<F> {
+    type Id = Id;
+    type Command = Command;
+
+    fn begin(&mut self, input: &Input, _backend: &mut dyn Backend) {
+        // The frame before told its tree; what comes from here on is this frame's.
+        self.said.was_told();
+        let is_wide = input.size.0 >= WIDE;
+        if self.feed.state().is_wide() != is_wide {
+            let _ = self.feed.run(Asked::SetWide(is_wide));
+        }
+        self.settle();
+    }
+
+    fn page(&self) -> Page<'_, Id, Command> {
+        self.declare()
+    }
+
+    fn run(&mut self, command: Command, backend: &mut dyn Backend) {
+        match command {
+            Command::Mikoshi(offer) => match *offer {
+                // One that can't be done is shown as such, and some keys have nowhere to show it.
+                Ok(command) => self.ask(command),
+                Err(refusal) => self.refusal.tell(refusal.to_string()),
+            },
+            Command::Conversation(command) => {
+                let left = self.transcript.run(command, backend);
+                if let Some(markdown::Command::Open(target)) = left {
+                    println!("opened {target}");
+                }
+            }
+            Command::Quit => backend.close(),
+            Command::ReadSets => self.read_sets(),
+            Command::Scroll(scroll) => self.body.scroll(scroll),
+            Command::Focused(id) => self.focused(&id),
+        }
+        backend.wake();
+    }
+
+    fn events(&mut self) -> Vec<Effect<Id>> {
+        self.take_events()
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, Id>) {
+        let window = ui.window();
+        self.restyle(window.width());
+        let theme = self.theme.clone();
+        ui.backend.fill(window, 0.0, theme.bg.base);
+        let header = self.header(ui, window);
+        let mut view = Rect {
+            top: header,
+            ..window
+        };
+        let is_docked = self.feed.state().shows_contexts() && !self.feed.state().has_drawer();
+        if is_docked {
+            let wide = theme.em(PANE).min(window.width() * 0.45).round();
+            view.left += wide;
+            let pane = Rect {
+                top: header,
+                right: view.left,
+                ..window
+            };
+            self.pane(ui, pane);
+            let line = Rect::new(pane.right - 1.0, pane.top, pane.right, pane.bottom);
+            ui.backend.fill(line, 0.0, theme.rule);
+        }
+        self.view(ui, view);
+        if self.feed.state().shows_notices() {
+            self.notices(ui, window, header);
+        }
+        if self.feed.state().has_drawer() && self.feed.state().shows_contexts() {
+            let wide = theme.em(PANE).min(window.width() - 48.0).round();
+            let pane = Rect {
+                right: wide,
+                ..window
+            };
+            ui.backend.fill(window, 0.0, theme.bg.scrim);
+            ui.backend.fill(pane, 0.0, theme.bg.base);
+            self.pane(ui, pane);
+        }
+        if self.feed.state().dialog().is_some() {
+            self.dialog(ui, window);
+        }
+        self.refusal(ui, window);
+    }
+}
