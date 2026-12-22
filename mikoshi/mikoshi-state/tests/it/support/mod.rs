@@ -290,9 +290,11 @@ impl World {
                 let found = found(&search);
                 Answer::Search(Ok(found))
             }
-            Request::Sessions(_, page) => Answer::Sessions(Ok(self.chats.borrow().page(&page))),
-            Request::Session(_, session) => {
-                Answer::Session(Box::new(self.chats.borrow().read(session)))
+            Request::Sessions(on, page) => {
+                Answer::Sessions(Ok(self.chats.borrow().page(on, &page)))
+            }
+            Request::Session(on, session) => {
+                Answer::Session(Box::new(self.chats.borrow().read(on, session)))
             }
             Request::Subagent(_, session, agent) => {
                 Answer::Subagent(Box::new(self.chats.borrow().subagent(session, agent)))

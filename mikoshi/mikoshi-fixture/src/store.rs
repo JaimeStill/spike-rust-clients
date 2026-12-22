@@ -1,6 +1,6 @@
-//! A stand-in Mikoshi: the tree of contexts, items with their content and their places, and the uploads that make
-//! them, as `domain/contexts`, `domain/items`, and `domain/uploads` at `ce3a365` serve them. Its search is plainer
-//! than the service's: an item is found by a word that is in its content.
+//! A stand-in Mikoshi: the tree of contexts, their sessions, items with their content and their places, and the
+//! uploads that make them, as `domain/contexts`, `domain/chat`, `domain/items`, and `domain/uploads` at `ce3a365`
+//! serve them. Its search is plainer than the service's: an item is found by a word that is in its content.
 
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
@@ -10,6 +10,7 @@ use native_http::digest::Digest;
 use crate::answers::{self, DIGEST, PDF, ROOT, SHARE, TOUR, hit, item, occurrence, page, problem};
 use crate::contexts::{Context, Contexts, Part, param};
 use crate::server::{Received, Service, reply, respond};
+use crate::sessions::Sessions;
 use crate::uploads::Uploads;
 
 /// An item that a [`Store`] holds.
@@ -50,6 +51,8 @@ impl Held {
 pub struct Store {
     /// The contexts, which a test can change as if someone else had.
     pub contexts: Contexts,
+    /// The sessions, which a test can change as if someone else had.
+    pub sessions: Arc<Mutex<Sessions>>,
     /// The uploads, which a test can have fail.
     pub uploads: Uploads,
     items: Arc<Mutex<Vec<Held>>>,
@@ -84,6 +87,7 @@ impl Store {
         ];
         Self {
             contexts: Contexts::new(tree, |count| format!("01a28f0b-0000-7000-9000-{count:012}")),
+            sessions: Arc::default(),
             uploads: breaks(uploads),
             items,
         }
@@ -179,7 +183,7 @@ impl Store {
         (200, part.page(&here, items.len()))
     }
 
-    /// Answers a request that is about contexts, uploads, items, or their places, and says whether it was.
+    /// Answers a request that is about contexts, sessions, uploads, items, or their places, and says whether it was.
     pub fn answer(&self, request: &Received, stream: &mut TcpStream) -> bool {
         if let Some((status, body)) = self.contexts.answer(request) {
             respond(stream, status, &body);
@@ -189,6 +193,18 @@ impl Store {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let parts: Vec<&str> = path.split('/').skip(2).collect();
         let missing = || problem(404, "not found", "");
+        if let ["contexts", context, "sessions"] = parts[..]
+            && self.contexts.find(context).is_err()
+        {
+            let (status, body) = problem(404, "the context does not exist", "");
+            respond(stream, status, &body);
+            return true;
+        }
+        let of_sessions = self.sessions.lock().unwrap().answer(method, &parts, query);
+        if let Some((status, body)) = of_sessions {
+            respond(stream, status, &body);
+            return true;
+        }
         let mut items = match parts[..] {
             ["contexts", context, view @ ("items" | "search")] if method == "GET" => {
                 let (status, body) = self.below(context, view, query);

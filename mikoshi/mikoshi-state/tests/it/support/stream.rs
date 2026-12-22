@@ -7,11 +7,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mikoshi_domain::id::SessionId;
-use mikoshi_fixture::answers::{SHARE, page, problem};
-use mikoshi_fixture::chat::{Held, numbered, queued, session, transcript};
+use mikoshi_fixture::answers::{SHARE, problem};
+use mikoshi_fixture::chat::{Held, numbered, queued};
 use mikoshi_fixture::server::{
     Received, SOON, Service, end, event, open_events, respond, resumable, runtime, wait_for_close,
 };
+use mikoshi_fixture::sessions::Kept;
 use mikoshi_fixture::store::Store;
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Address, Command};
@@ -66,14 +67,7 @@ impl Line {
     }
 }
 
-/// What the service holds, which a test changes as it goes on.
-#[derive(Default)]
-pub struct Holds {
-    pub sessions: Vec<(String, Held)>,
-    /// What becomes of each message sent, in order. With none left, it streams.
-    pub replies: Vec<Reply>,
-}
-
+/// What becomes of a message that is sent.
 pub enum Reply {
     Queues(u32),
     Silence,
@@ -82,7 +76,9 @@ pub enum Reply {
 
 pub struct Desk {
     pub service: Service,
-    pub holds: Arc<Mutex<Holds>>,
+    pub store: Store,
+    /// What becomes of each message sent, in order. With none left, it streams.
+    pub replies: Arc<Mutex<Vec<Reply>>>,
     answers: Receiver<Line>,
     feeds: Receiver<Line>,
     pub reads: Arc<AtomicUsize>,
@@ -118,17 +114,18 @@ fn serve(stream: &mut TcpStream, request: &Received, lines: &Mutex<Sender<Line>>
 
 impl Desk {
     pub fn new(sessions: Vec<(&str, Held)>) -> Self {
+        let store = Store::usual();
         let sessions = sessions.into_iter();
-        let holds = Arc::new(Mutex::new(Holds {
-            sessions: sessions.map(|(id, held)| (id.to_owned(), held)).collect(),
-            replies: Vec::new(),
-        }));
+        store.sessions.lock().unwrap().all = sessions
+            .map(|(id, held)| Kept::new(id, SHARE, held))
+            .collect();
+        let replies = Arc::new(Mutex::new(Vec::new()));
         let (answer, answers) = channel();
         let (feed, feeds) = channel();
         let (answer, feed) = (Mutex::new(answer), Mutex::new(feed));
         let reads = Arc::new(AtomicUsize::new(0));
-        let (held, count) = (Arc::clone(&holds), Arc::clone(&reads));
-        let service = Store::usual().serve(move |request, stream| {
+        let (next, count) = (Arc::clone(&replies), Arc::clone(&reads));
+        let service = store.serve(move |request, stream| {
             let line = request.line.as_str();
             let path = line.split('?').next().unwrap_or(line);
             let parts: Vec<&str> = path.split('/').collect();
@@ -138,9 +135,9 @@ impl Desk {
                     return true;
                 }
                 ["POST ", "api", "contexts", _, "sessions", _, "messages"] => {
-                    let mut held = held.lock().unwrap();
-                    let reply = (!held.replies.is_empty()).then(|| held.replies.remove(0));
-                    drop(held);
+                    let mut replies = next.lock().unwrap();
+                    let reply = (!replies.is_empty()).then(|| replies.remove(0));
+                    drop(replies);
                     match reply {
                         None => {
                             serve(stream, request, &answer);
@@ -161,25 +158,9 @@ impl Desk {
                 ["POST ", "api", "contexts", _, "sessions", _, "decisions"] => {
                     problem(409, "the session holds no call awaiting a decision", "")
                 }
-                ["POST ", "api", "contexts", _, "sessions"] => {
-                    let id = numbered(1);
-                    let mut held = held.lock().unwrap();
-                    held.sessions.push((id.clone(), Held::default()));
-                    (201, session(&id))
-                }
-                ["GET ", "api", "contexts", _, "sessions"] => {
-                    let held = held.lock().unwrap();
-                    let rows = held.sessions.iter().map(|(id, _)| session(id));
-                    (200, page(&rows.collect::<Vec<_>>()))
-                }
-                ["GET ", "api", "contexts", _, "sessions", asked] => {
+                ["GET ", "api", "contexts", _, "sessions", _] => {
                     count.fetch_add(1, Ordering::SeqCst);
-                    let held = held.lock().unwrap();
-                    let mut sessions = held.sessions.iter();
-                    match sessions.find(|(id, _)| id == asked) {
-                        Some((id, held)) => (200, transcript(id, held)),
-                        None => problem(404, "the session does not exist", ""),
-                    }
+                    return false;
                 }
                 _ => return false,
             };
@@ -188,7 +169,8 @@ impl Desk {
         });
         Self {
             service,
-            holds,
+            store,
+            replies,
             answers,
             feeds,
             reads,
@@ -206,9 +188,7 @@ impl Desk {
     }
 
     pub fn keeps(&self, id: &str, change: impl FnOnce(&mut Held)) {
-        let mut holds = self.holds.lock().unwrap();
-        let found = holds.sessions.iter_mut().find(|(known, _)| known == id);
-        change(&mut found.unwrap().1);
+        change(self.store.sessions.lock().unwrap().held(id));
     }
 
     pub fn open(&self, path: &str, is_live: bool) -> App {

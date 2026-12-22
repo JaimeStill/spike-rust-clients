@@ -13,6 +13,7 @@ use native_fixture::server::once;
 use std::num::{NonZeroU16, NonZeroU64};
 
 use crate::support::live::{Cleanup, RECORD, client, create_record};
+use crate::support::tree::keeps_its_rules;
 use crate::support::{condition, name, runtime, search};
 use mikoshi_domain::contexts::{Contents, Contexts, FILTER_FIELDS, Move, NewContext};
 use mikoshi_domain::error::Error;
@@ -258,5 +259,23 @@ fn every_command_works_on_what_the_test_makes() {
         items.delete(item, &once()).await.unwrap();
         let again = items.delete(item, &once()).await.unwrap_err();
         assert!(Operation::DeleteItem.was_done(&again), "{again}");
+    });
+}
+
+#[test]
+#[ignore = "it needs this experiment's own Mikoshi running"]
+fn the_service_keeps_the_rules_of_the_tree() {
+    let client = client(Access::ReadWrite);
+    let contexts = Contexts::new(client.clone());
+    let mut cleanup = Cleanup::new(client);
+    let top = NewContext {
+        parent: ContextId::ROOT,
+        name: name(&format!("mikoshi-domain rules {}", std::process::id())),
+        filter: None,
+    };
+    runtime().block_on(async {
+        let top = contexts.create(&top, &once()).await.unwrap().id();
+        cleanup.context(top);
+        keeps_its_rules(&contexts, top).await;
     });
 }

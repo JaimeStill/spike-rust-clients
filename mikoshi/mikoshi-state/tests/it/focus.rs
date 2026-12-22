@@ -530,9 +530,9 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
         let has_session = match &listen.source {
             Source::Message(Address::New(_), _) => {
                 // The state tells it apart by where the post goes now.
-                let of_it = |id: &SessionId| state.sent_to(here(*id)).is_some();
+                let of_it = |id: SessionId| state.sent_to(here(id)).is_some();
                 let chats = world.chats.borrow();
-                let mut made = chats.sessions.iter().map(|(id, ..)| id);
+                let mut made = chats.ids();
                 made.any(of_it) || state.sent_to(Address::New(context(PSYOPS))).is_none()
             }
             _ => true,

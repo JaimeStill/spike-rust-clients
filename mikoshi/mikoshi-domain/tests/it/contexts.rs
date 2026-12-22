@@ -3,6 +3,7 @@
 use native_fixture::server::once;
 use std::num::{NonZeroU16, NonZeroU64};
 
+use crate::support::tree::keeps_its_rules;
 use crate::support::{
     ROOT, SHARE, Service, TOUR, condition, context, context_id, name, page, problem, root,
 };
@@ -12,6 +13,7 @@ use mikoshi_domain::contexts::{
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::{Filter, Op, Value};
 use mikoshi_domain::id::ContextId;
+use mikoshi_fixture::store::Store;
 use native_core::error::Error as ServiceError;
 use native_core::page::{At, PageRequest};
 use native_core::request::Access;
@@ -486,4 +488,11 @@ fn every_operation_is_send(contexts: &Contexts, new: &NewContext, to: &Move, pag
     send(contexts.rename(id, &new.name, &once()));
     send(contexts.relocate(id, to, &once()));
     send(contexts.delete(id, 0, &once()));
+}
+
+#[test]
+fn the_stand_in_keeps_the_rules_of_the_tree() {
+    let service = Store::new(1, |it| it).serve(|_, _| false);
+    let contexts = Contexts::new(service.client());
+    service.wait(keeps_its_rules(&contexts, context_id(TOUR)));
 }
