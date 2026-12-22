@@ -29,7 +29,7 @@ mod view;
 
 pub use names::rows;
 
-use self::body::{Body, VIEW};
+use self::body::{Body, LISTED, VIEW};
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::Told;
 use crate::Feed;
@@ -117,6 +117,12 @@ pub enum Region {
     Standing,
     /// The heading over the sessions of a context.
     Sessions,
+    /// The sessions themselves, which scroll beneath all that stands over them.
+    Listed,
+    /// That the first message of a session is on its way.
+    Sending,
+    /// Why the sessions, or more of them, can't be read.
+    Unlisted,
     /// Why the last message wasn't sent, or the last answer ended before its time.
     Failure,
     /// The list of notices, when it is open.
@@ -179,6 +185,8 @@ pub struct Screen<F> {
     bodies: HashMap<Discriminant<Dialog>, Body>,
     /// What of the main view scrolls, where it shows no conversation.
     scrolled: Body,
+    /// The sessions of the context, which scroll by themselves.
+    listed: Body,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for.
     refusal: Told,
     /// What happened last that a person is to hear of.
@@ -227,6 +235,7 @@ impl<F: Feed> Screen<F> {
             shown: None,
             bodies: HashMap::new(),
             scrolled: Body::new(VIEW),
+            listed: Body::new(LISTED),
             refusal: Told::default(),
             said: Told::default(),
             warnings: None,
