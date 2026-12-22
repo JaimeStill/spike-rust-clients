@@ -10,8 +10,6 @@ use native_toolkit::contract::{Driver, Look, Report, keep, keep_at};
 on_each_backend!(
     a_tree_keeps_the_contract,
     a_long_tree_keeps_the_contract,
-    #[cfg_attr(debug_assertions, ignore = "takes minutes without optimizations")]
-    a_tree_of_five_thousand_keeps_the_contract,
     a_tree_that_is_empty_loading_or_failed_keeps_the_contract,
     the_whole_screen_keeps_the_contract,
     a_dialog_over_it_keeps_the_contract,
@@ -54,9 +52,16 @@ fn a_long_tree_keeps_the_contract<D: Driver<App>>() {
     assert!(report.undrawn > 150, "{report:?}");
 }
 
-fn a_tree_of_five_thousand_keeps_the_contract<D: Driver<App>>() {
-    let report = kept::<D>(Stock::Many(5000));
-    assert!(report.undrawn > 4900, "{report:?}");
+/// The long tree at scale: a stress test (STANDARDS C10), run in release by `mise run stress`.
+mod stress {
+    use super::{App, Driver, Stock, kept};
+
+    on_each_backend!(a_tree_of_five_thousand_keeps_the_contract);
+
+    fn a_tree_of_five_thousand_keeps_the_contract<D: Driver<App>>() {
+        let report = kept::<D>(Stock::Many(5000));
+        assert!(report.undrawn > 4900, "{report:?}");
+    }
 }
 
 fn a_tree_that_is_empty_loading_or_failed_keeps_the_contract<D: Driver<App>>() {

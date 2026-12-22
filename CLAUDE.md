@@ -8,12 +8,19 @@ the principles it cites are in `~/architecture/architecture/`.
 ## Commands
 
 - `mise run check` runs every gate CI runs, by the step scripts in `scripts/check/` that CI runs too. It must pass
-  before a commit reaches a pull request.
+  before a commit reaches a pull request. It runs the test suite; `mise run stress` runs the stress tests (C10).
 - The code is two Cargo workspaces: `native/`, the platform, and `mikoshi/`, this client. Run `cargo` inside one;
   both build into `target/` at the top, which `.cargo/config.toml` names.
   A new crate starts from `mise run crate:new`.
 - The agent's own tasks (`look`, `look:test`, `plant` for fault injection, `measure-demo`, and `check:<step>` for one
   step of the check) are in `.agent/mise-tasks/`, loaded under `MISE_ENV=agent`, which `.claude/settings.json` sets.
+  Three carry a slice:
+  - `check:fast` is the check while working, layer by layer: what the diff against `origin/main` touches, by
+    `scripts/check/touched.py`, decides what Clippy, the docs, and the tests run on, as CI's plan job does. It
+    tests the crates that changed and those that depend on them; `--own` leaves out the dependents.
+  - `mutants` mutation-tests the diff's changed lines once, at the slice's end, and replaces the per-test `plant`s.
+  - `pr` pushes the branch and opens a draft pull request; `pr ready` lets auto-merge merge it once every required check
+    passes. A push after that needs `pr` again.
 - `mise run stack:up`, `stack:load`, `stack:status`, `stack:down` run this experiment's own
   Mikoshi, at the port `scripts/stack.sh` sets, from the clones in `.agent/repos/`. Its gateway keys come from the
   clone's own fnox setup.
@@ -63,12 +70,30 @@ or could change what is done next.
 - **Match the depth to the stakes.** What sends, deletes, or stores a person's work is checked exhaustively. A screen
   that will be replaced isn't.
 
+- **A brief opens with a probe:** the riskiest assumption tried in about 15 minutes and reported before building on it.
+- **A builder checks its own work** against the kinds of fault reviews keep finding, before it hands back: a test that
+  claims more than it holds; safety that rests on the order of calls; a read, a walk, or a wait without a limit that is
+  stated when reached; a test that depends on the machine (its fonts, its paths, its clock); an operation with more than
+  one owner (C14); a record left stale.
+- **CI runs alongside review:** a draft pull request opens with the first push, and GitHub's auto-merge merges it once
+  the required checks pass. Only the lead marks a pull request ready (`mise run pr -- ready`), and only once the
+  reviewer and the acceptance test accept: ready is the approval, so a builder never gives it.
+- **Carried items are GitHub issues,** one each, labelled with the slice that will mend it and closed by its pull
+  request; the records link them and don't restate them.
+- **Validate only what a change touches** (Jaime, 2026-12-21): tests, checks and scripts are small modules, each run
+  when its own inputs change, so a layer is validated by what that layer needs and no more; the time each step costs is
+  measured and kept in view, since small overheads add up.
+- **Two slices at once** when they touch different crates, each in its own worktree; builds still queue on the lock.
+
 **Improve this as the work goes on** (Jaime, 2026-12-20). The lead is to its agents what Jaime is to the lead: it gives
 them the purpose and not only the task, and wants to hear where it is wrong.
 
 - **An agent questions its brief.** It says at once when an item isn't worth its cost, when another order is better, or
   when a rule gets in the way, and proposes what to do instead. It goes on with the rest meanwhile.
 - **Each report ends with what slowed the work,** in a line or two, and what would have prevented it.
+- **The lead keeps the pace** (Jaime, 2026-12-21): it evaluates performance and efficiency continuously and makes
+  small, incremental adjustments to the way of working as needed, for a smooth and consistent pace, recording each in
+  the factory.
 - **After each slice the lead looks back,** in the journal: time, tokens, rework, and waste, and the one change worth
   making. A change that helps becomes a rule here or in an agent's profile. A rule that didn't help is taken out, so
   that this list stays short.
@@ -77,7 +102,8 @@ them the purpose and not only the task, and wants to hear where it is wrong.
 
 Git ignores `.agent/`, except the agent's tasks (`.agent/mise-tasks/`) and scripts (`.agent/scripts/`), and `.state/`,
 where tools write: the stack's log and process id in `.state/stack/`, `look`'s captures in `.state/shots/`, and
-`plant`'s copy in `.state/plant/`. On a new machine, recreate the rest:
+`plant`'s copy in `.state/plant/`, and `mutants`' copy, build folder, and summary in `.state/mutants/`. On a new machine,
+recreate the rest:
 
 - `.agent/repos/capstone-mikoshi` at `ce3a365`, the parity baseline, and beside it
   `.agent/repos/capstone-data-intelligence`, whose tooling loads the demo tree. Run `mise trust` and `mise install` in
