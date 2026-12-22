@@ -83,6 +83,8 @@ pub struct Entry {
     pub service: String,
     /// What the app may do there, which travels with the address: [`access_to`] says which.
     pub access: Access,
+    /// Where what the person downloads goes, if the system says.
+    pub downloads: Option<PathBuf>,
     /// Where the system's sets and the person's are, lowest precedence first.
     pub sets: Vec<(Source, PathBuf)>,
     /// Where the system's font files and the person's are, beside the system's own fonts.
@@ -217,7 +219,7 @@ pub fn run(entry: Entry) -> Outcome {
     let keeper = Keeper::new(
         disk.for_("state"),
         runtime.for_("state"),
-        entry.location,
+        (entry.location, entry.downloads),
         wake,
         state.clone(),
     );
@@ -357,17 +359,18 @@ pub struct Keeper {
     disk: Need<(Disk, Left)>,
     runtime: Need<Arc<Runtime>>,
     location: Option<Location>,
+    downloads: Option<PathBuf>,
     wake: Arc<dyn Fn() + Send + Sync>,
     out: Late<App>,
 }
 
 impl Keeper {
     /// The subsystem that opens the state's app on `disk` and `runtime` at `location`, or
-    /// where it was left, woken by `wake`, and puts it in `out`.
+    /// where it was left, woken by `wake`, and puts it in `out`. What a person downloads goes to `downloads`.
     pub fn new(
         disk: Need<(Disk, Left)>,
         runtime: Need<Arc<Runtime>>,
-        location: Option<Location>,
+        (location, downloads): (Option<Location>, Option<PathBuf>),
         wake: Arc<dyn Fn() + Send + Sync>,
         out: Late<App>,
     ) -> Self {
@@ -375,6 +378,7 @@ impl Keeper {
             disk,
             runtime,
             location,
+            downloads,
             wake,
             out,
         }
@@ -393,6 +397,7 @@ impl Start for Keeper {
             left,
             is_read_only,
             location,
+            downloads: self.downloads.take(),
             ..Opening::default()
         };
         let wake = Arc::clone(&self.wake);

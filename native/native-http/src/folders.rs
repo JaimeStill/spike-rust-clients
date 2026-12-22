@@ -1,7 +1,7 @@
 //! Where each system wants a program's own files.
 
 use std::ffi::{OsStr, OsString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// A program's folders for one person. None is made before something is written there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +104,50 @@ impl Folders {
             }
         })
     }
+}
+
+/// Where a browser puts what a person downloads: the folder `Downloads` of theirs, or on Linux and its kin the one that
+/// their `user-dirs.dirs` names, as the desktop's settings write it. It may not be there.
+pub fn downloads() -> Option<PathBuf> {
+    downloads_on(
+        System::here()?,
+        |variable| std::env::var_os(variable),
+        |path| std::fs::read_to_string(path).ok(),
+    )
+}
+
+/// That folder on `system`, whose environment `variable` reads, and whose small files `read` does.
+pub fn downloads_on(
+    system: System,
+    variable: impl Fn(&str) -> Option<OsString>,
+    read: impl Fn(&Path) -> Option<String>,
+) -> Option<PathBuf> {
+    let path = |it: &str| {
+        variable(it)
+            .filter(|it| system.is_absolute(it))
+            .map(PathBuf::from)
+    };
+    let home = path(if system == System::Windows {
+        "USERPROFILE"
+    } else {
+        "HOME"
+    })?;
+    let named = || {
+        let settings = path("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+        let dirs = read(&settings.join("user-dirs.dirs"))?;
+        // A line is XDG_DOWNLOAD_DIR="$HOME/yyy" or ="/yyy", and nothing else is allowed.
+        let line = dirs
+            .lines()
+            .find_map(|it| it.trim().strip_prefix("XDG_DOWNLOAD_DIR="))?;
+        let named = line.trim().strip_prefix('"')?.strip_suffix('"')?;
+        match named.strip_prefix("$HOME") {
+            Some("" | "/") => None,
+            Some(below) => Some(home.join(below.strip_prefix('/')?)),
+            None => Some(PathBuf::from(named)).filter(|it| system.is_absolute(it.as_os_str())),
+        }
+    };
+    let named = (system == System::Xdg).then(named).flatten();
+    Some(named.unwrap_or_else(|| home.join("Downloads")))
 }
 
 /// The folders the system keeps every person's data in, for the program called `name`, lowest

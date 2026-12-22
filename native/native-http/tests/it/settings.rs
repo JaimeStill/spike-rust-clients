@@ -7,7 +7,7 @@ use std::path::Path;
 use crate::support::saving::names;
 use crate::support::{folder, runtime};
 use native_core::error::Error;
-use native_http::folders::{Folders, System};
+use native_http::folders::{Folders, System, downloads_on};
 use native_http::settings::{FORMAT_KEY, Format, SettingsFile, Values};
 
 /// A format whose earlier files mean what they say.
@@ -368,4 +368,40 @@ fn an_earlier_file_is_migrated_on_each_read_and_written_migrated_once_and_a_late
             "{index}"
         );
     }
+}
+
+#[test]
+fn downloads_go_where_a_browser_puts_them() {
+    let on = |system, home: &'static str, dirs: Option<&'static str>| {
+        downloads_on(
+            system,
+            |name| ["HOME", "USERPROFILE"].contains(&name).then(|| home.into()),
+            |path| {
+                assert!(path.ends_with(".config/user-dirs.dirs"), "{path:?}");
+                dirs.map(str::to_owned)
+            },
+        )
+        .map(|it| it.to_string_lossy().replace('\\', "/"))
+    };
+    let dirs = |line| on(System::Xdg, "/home/a", Some(line));
+    let is = |place: &str| Some(place.to_owned());
+    let own = "# made by a tool\nXDG_DESKTOP_DIR=\"$HOME/Desk\"\nXDG_DOWNLOAD_DIR=\"$HOME/In\"\n";
+    assert_eq!(dirs(own), is("/home/a/In"));
+    assert_eq!(dirs("XDG_DOWNLOAD_DIR=\"/data/in\""), is("/data/in"));
+    // The home itself stands for none there, and what isn't as the tool writes it is passed over.
+    for none in [
+        "",
+        "XDG_DOWNLOAD_DIR=\"$HOME/\"",
+        "XDG_DOWNLOAD_DIR=\"in\"",
+        "XDG_DOWNLOAD_DIR=/data",
+    ] {
+        assert_eq!(dirs(none), is("/home/a/Downloads"), "{none}");
+    }
+    assert_eq!(on(System::Xdg, "/home/a", None), is("/home/a/Downloads"));
+    assert_eq!(on(System::Mac, "/Users/a", None), is("/Users/a/Downloads"));
+    assert_eq!(
+        on(System::Windows, "C:/Users/a", None),
+        is("C:/Users/a/Downloads")
+    );
+    assert_eq!(on(System::Xdg, "home", None), None);
 }

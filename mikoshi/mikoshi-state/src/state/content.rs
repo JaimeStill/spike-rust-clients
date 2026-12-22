@@ -9,9 +9,10 @@ use mikoshi_domain::id::ItemId;
 use mikoshi_domain::items::{Item, ItemType};
 use mikoshi_domain::stages::{Progress, Stages};
 use native_core::error::Error as ServiceError;
+use native_http::file::safe_name;
 
 use super::{Live, State};
-use crate::command::{NoticeKey, Refusal};
+use crate::command::{Command, NoticeKey, Pick, Refusal};
 use crate::kit::load::Load;
 use crate::kit::notices::Notice;
 use crate::location::Location;
@@ -145,6 +146,19 @@ impl State {
         &self.saves
     }
 
+    /// What saves an item's content: into the person's downloads, by its own name made safe, as a browser does. Where the
+    /// system names no such folder, its own dialog asks for a place.
+    pub(crate) fn saving(&self, item: &Item) -> Command {
+        let item = Box::new(item.clone());
+        match &self.downloads {
+            Some(folder) => {
+                let name = safe_name(&item.name, "item");
+                Command::Save(item, folder.join(name))
+            }
+            None => Command::Pick(Pick::Place(item)),
+        }
+    }
+
     pub(super) fn check_save(&self, item: &Item) -> Result<(), Refusal> {
         let is_free = self.saves.iter().all(|save| save.item.id != item.id);
         is_free.then_some(()).ok_or(Refusal::Saving)
@@ -257,9 +271,9 @@ impl State {
         };
         match heard {
             Heard::Read(written) => self.saves[index].written = written,
-            Heard::Saved => {
-                let save = self.saves.remove(index);
-                let name = save.to.file_name().unwrap_or_default().to_string_lossy();
+            Heard::Saved(to) => {
+                self.saves.remove(index);
+                let name = to.file_name().unwrap_or_default().to_string_lossy();
                 self.tell(format!("Saved {name}."));
             }
             Heard::Failed(error) => self.save_failed(index, &error),

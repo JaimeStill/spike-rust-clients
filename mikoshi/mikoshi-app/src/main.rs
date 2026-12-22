@@ -18,7 +18,7 @@ use mikoshi_app::root::{self, Entry, OWN, Outcome, access_to};
 use mikoshi_screens::scheme_named;
 use mikoshi_state::location::Location;
 use native_catalog::Source;
-use native_http::folders::{Folders, system_data};
+use native_http::folders::{Folders, downloads, system_data};
 
 const NAME: &str = "mikoshi";
 
@@ -74,6 +74,7 @@ fn main() -> ExitCode {
         scheme,
         location: at.as_deref().map(Location::read),
         folders,
+        downloads: downloads(),
         sets,
         fonts,
         stop,

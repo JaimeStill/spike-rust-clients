@@ -6,7 +6,7 @@ use std::fs;
 use std::sync::Mutex;
 
 use crate::support::uploads::folder;
-use mikoshi_domain::content::{PICTURE_LIMIT, Preview, TEXT_LIMIT, Text};
+use mikoshi_domain::content::{JSON_LIMIT, PICTURE_LIMIT, Preview, TEXT_LIMIT, Text};
 use mikoshi_domain::items::{Item, Items};
 use mikoshi_fixture::server::reply;
 use mikoshi_fixture::store::Store;
@@ -132,9 +132,24 @@ fn a_file_too_long_to_decode_is_not_even_fetched() {
 }
 
 #[test]
+fn json_is_laid_out_whole_and_then_cut_at_the_end_of_a_line() {
+    let shelf = shelf("content-long-json");
+    let row = r#"{"a":1},"#.repeat(TEXT_LIMIT / 10);
+    let long = format!("[{}0]", row);
+    let Ok(Preview::Text(shown)) = shelf.show(&shelf.item("application/json", long.as_bytes()))
+    else {
+        panic!("it isn't text");
+    };
+    assert_eq!((shown.kind, shown.is_whole), (Kind::Json, false));
+    assert!(shown.text.len() <= TEXT_LIMIT && shown.text.len() > TEXT_LIMIT - 20);
+    let last = shown.text.lines().last().unwrap();
+    assert!(["  {", "    \"a\": 1", "  },"].contains(&last), "{last:?}");
+}
+
+#[test]
 fn a_long_text_is_cut_and_says_so() {
     let shelf = shelf("content-long");
-    let long = format!("[{}", "\u{e9}".repeat(TEXT_LIMIT / 2));
+    let long = format!("[{}", "\u{e9}".repeat(JSON_LIMIT / 2));
     let Ok(Preview::Text(shown)) = shelf.show(&shelf.item("application/json", long.as_bytes()))
     else {
         panic!("it isn't text");

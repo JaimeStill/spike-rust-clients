@@ -86,7 +86,7 @@ fn run(
     let keeper = Keeper::new(
         disk.for_("state"),
         runtime.for_("state"),
-        None,
+        (None, None),
         wake.clone(),
         state.clone(),
     );

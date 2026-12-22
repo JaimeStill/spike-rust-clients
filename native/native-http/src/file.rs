@@ -136,6 +136,31 @@ impl Source {
     }
 }
 
+/// `path`, or where something is there already, the first beside it with a number that isn't taken, as a browser names what
+/// it downloads: "a (1).txt".
+pub async fn untaken(path: PathBuf) -> Result<PathBuf, Error> {
+    /// How many names are tried. After those it is told as a folder that is full.
+    const MOST: u32 = 1000;
+    blocking(move || {
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let ending = path.extension().map(|it| format!(".{}", it.display()));
+        let ending = ending.unwrap_or_default();
+        let numbered = (1..=MOST).map(|it| path.with_file_name(format!("{stem} ({it}){ending}")));
+        for name in std::iter::once(path.clone()).chain(numbered) {
+            match name.symlink_metadata() {
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(name),
+                Err(error) => return Err(failed("look for", &name, &error)),
+            }
+        }
+        Err(Error::File(format!(
+            "{} is there {MOST} times",
+            path.display()
+        )))
+    })
+    .await
+}
+
 /// What a file holds, block by block, so that each can be checked as it is read again.
 #[derive(Debug)]
 pub(crate) struct Print {

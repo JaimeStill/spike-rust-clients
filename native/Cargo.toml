@@ -21,7 +21,6 @@ native-egui = { path = "native-egui" }
 native-fixture = { path = "native-fixture" }
 native-markdown = { path = "native-markdown" }
 native-own = { path = "native-own" }
-native-picture = { path = "native-picture" }
 native-controls = { path = "native-controls" }
 native-http = { path = "native-http" }
 native-toolkit = { path = "native-toolkit" }

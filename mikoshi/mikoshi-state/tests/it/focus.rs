@@ -513,7 +513,7 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
             return match dice.roll(5) {
                 0 => Heard::Failed(silence()),
                 1 => Heard::Lost,
-                2 => Heard::Saved,
+                2 => Heard::Saved("a".into()),
                 3 => Heard::Preview(Preview::Empty),
                 _ => Heard::Read(9),
             };

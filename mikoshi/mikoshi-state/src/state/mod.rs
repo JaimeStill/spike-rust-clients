@@ -30,6 +30,7 @@ use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
+use std::path::PathBuf;
 
 use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, Task};
@@ -71,6 +72,8 @@ pub struct Start {
     pub left: Left,
     /// Whether it listens to what others change. Without, what shows is as old as its last read.
     pub is_live: bool,
+    /// Where what a person downloads goes, if the system says.
+    pub downloads: Option<PathBuf>,
     /// Whether it may only read at the service, which refuses every command that [writes](Command::writes).
     pub is_read_only: bool,
 }
@@ -84,6 +87,7 @@ impl Default for Start {
             is_wide: true,
             left: Left::default(),
             is_live: true,
+            downloads: None,
             is_read_only: false,
         }
     }
@@ -164,6 +168,7 @@ pub struct State {
     outbox: Vec<Event>,
     is_live: bool,
     is_read_only: bool,
+    downloads: Option<PathBuf>,
     live: Live,
     pins: Vec<Pin>,
 }
@@ -219,6 +224,7 @@ impl State {
             outbox: news.into_iter().map(Event::Told).collect(),
             is_live: start.is_live,
             is_read_only: start.is_read_only,
+            downloads: start.downloads,
             live: Live::default(),
             pins: Vec::new(),
         };

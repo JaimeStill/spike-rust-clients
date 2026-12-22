@@ -128,7 +128,7 @@ pub enum Heard {
     /// The content, and that is all.
     Preview(Preview),
     /// The content is on the disk, and that is all.
-    Saved,
+    Saved(PathBuf),
     /// From [`Source::Stages`].
     Stage(events::Heard<Progress>),
     /// An upload, the content, or a save went wrong, and that is all.

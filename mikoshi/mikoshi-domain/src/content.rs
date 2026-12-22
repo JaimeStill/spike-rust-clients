@@ -18,8 +18,11 @@ use native_picture::Picture;
 use crate::error::Error;
 use crate::items::{Item, Items};
 
-/// The most of a text that is shown, which is far more than a person reads here.
-pub const TEXT_LIMIT: usize = 4 << 20;
+/// The most of JSON that is read, since it has to be whole to be laid out.
+pub const JSON_LIMIT: usize = 4 << 20;
+/// The most of a text that is shown. A screen lays a paragraph or a page of code out as one, so this is what bounds the
+/// time that a file can take of a frame.
+pub const TEXT_LIMIT: usize = 128 << 10;
 /// How much of content of an unknown type is looked at.
 const SNIFF_LIMIT: usize = 1 << 20;
 
@@ -152,6 +155,7 @@ impl Items {
     async fn read_text(&self, item: &Item, kind: Kind) -> Result<Preview, Error> {
         let limit = match kind {
             Kind::Unknown => SNIFF_LIMIT,
+            Kind::Json => JSON_LIMIT,
             _ => TEXT_LIMIT,
         };
         let (bytes, is_whole) = self.open(item).await?.start(limit).await?;
@@ -167,6 +171,8 @@ impl Items {
             _ => decode(&bytes, is_whole),
         };
         let plain = |kind, text, note| {
+            let (text, is_cut) = start_of(text);
+            let is_whole = is_whole && !is_cut;
             Preview::Text(Text {
                 kind,
                 text,
@@ -183,4 +189,20 @@ impl Items {
             _ => plain(Kind::Text, text, None),
         })
     }
+}
+
+/// As much of a text as is shown, up to the end of a line where one ends in the second half of that, and whether that is
+/// less than all of it.
+fn start_of(text: String) -> (String, bool) {
+    if text.len() <= TEXT_LIMIT {
+        return (text, false);
+    }
+    let mut end = TEXT_LIMIT;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let line = text[..end]
+        .rfind('\n')
+        .filter(|line| *line > TEXT_LIMIT / 2);
+    (text[..line.unwrap_or(end)].to_owned(), true)
 }

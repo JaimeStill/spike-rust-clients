@@ -11,7 +11,7 @@ use crate::support::{ANALYSIS, FAILED, PLAIN, PSYOPS, World, detail, item, silen
 use crate::support::{Frame, finished};
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::events::Heard as Told;
-use mikoshi_domain::items::IngestState;
+use mikoshi_domain::items::{IngestState, ItemDetail};
 use mikoshi_domain::stages::{Standing, Step};
 use mikoshi_fixture::answers::SHARE as SHARED;
 use mikoshi_fixture::server::SOON;
@@ -19,8 +19,8 @@ use mikoshi_fixture::store::Store;
 use mikoshi_state::command::{Change, Command, NoticeKey, Pick, Refusal};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Heard, Source};
-use mikoshi_state::state::{Live, State};
+use mikoshi_state::request::{Answer, Heard, Request, Source};
+use mikoshi_state::state::{Live, Start, State};
 use mikoshi_state::view::{ItemView, View};
 use native_core::content::Kind;
 
@@ -165,6 +165,39 @@ fn a_save_goes_on_elsewhere_and_its_failure_leads_back() {
 }
 
 #[test]
+fn a_download_goes_to_the_person_s_downloads_by_a_name_made_safe() {
+    let world = World::new();
+    let start = Start {
+        location: Location::read(&of_item(PLAIN)),
+        downloads: Some(PathBuf::from("/downloads")),
+        ..Start::default()
+    };
+    let mut state = State::new(start);
+    world.settle(&mut state);
+    let mut held = detail(item(PLAIN)).item;
+    let button = state.control(&Focus::View(InView::Save)).unwrap();
+    assert_eq!(button.label, format!("Download {}", held.name));
+    let to = |name: &str| PathBuf::from("/downloads").join(name);
+    let save = Command::Save(Box::new(held.clone()), to(&held.name));
+    assert_eq!(button.kind.click(), Some(&Ok(save)));
+    held.name = "../../.evil".to_owned();
+    let answer = |request: &Request| match request {
+        Request::Item(_) => Some(Answer::Item(Box::new(Ok(ItemDetail {
+            item: held.clone(),
+            ..detail(item(PLAIN))
+        })))),
+        _ => None,
+    };
+    run(&mut state, [Command::Reload]);
+    state.settle_with(answer);
+    let button = state.control(&Focus::View(InView::Save)).unwrap();
+    let Some(Ok(Command::Save(_, to))) = button.kind.click() else {
+        panic!("{button:?}");
+    };
+    assert_eq!(*to, PathBuf::from("/downloads/evil"));
+}
+
+#[test]
 fn an_item_shows_and_is_saved_whole_or_not_at_all() {
     let store = Store::new(4, |it| it);
     let held = store.add("../../evil.txt", "text/plain", b"a ghost", &[SHARED]);
@@ -183,6 +216,15 @@ fn an_item_shows_and_is_saved_whole_or_not_at_all() {
     assert_eq!(app.run(Command::Save(item.clone(), to.clone())), Ok(()));
     assert_eq!(finished(&mut app, SOON).told, ["Saved chosen.txt."]);
     assert_eq!(fs::read(&to).unwrap(), b"a ghost");
+    // As a browser does, it never writes over what is there.
+    fs::write(&to, b"mine").unwrap();
+    assert_eq!(app.run(Command::Save(item.clone(), to.clone())), Ok(()));
+    assert_eq!(finished(&mut app, SOON).told, ["Saved chosen (1).txt."]);
+    assert_eq!(fs::read(&to).unwrap(), b"mine");
+    assert_eq!(
+        fs::read(place.folder.join("chosen (1).txt")).unwrap(),
+        b"a ghost"
+    );
 
     let nowhere = place.folder.join("no").join("such").join("folder.txt");
     assert_eq!(app.run(Command::Save(item, nowhere)), Ok(()));
