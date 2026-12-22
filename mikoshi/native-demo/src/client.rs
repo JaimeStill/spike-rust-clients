@@ -21,7 +21,7 @@ use native_catalog::Themes;
 use native_components::{Theme, Transcript};
 use native_markdown::Scroll;
 use native_toolkit::router::Key;
-use native_toolkit::{Backend, Input, Many as _, Page, Ui};
+use native_toolkit::{Backend, Effect, Input, Many as _, Page, Ui};
 
 /// What is open when it starts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -267,12 +267,8 @@ impl native_toolkit::App for Client {
         self.screen.show(ui);
     }
 
-    fn take_focus(&mut self) -> Option<Id> {
-        self.screen.take_focus()
-    }
-
-    fn focus_is(&mut self, id: &Id) {
-        self.screen.focus_is(id);
+    fn events(&mut self) -> Vec<Effect<Id>> {
+        self.screen.events()
     }
 }
 

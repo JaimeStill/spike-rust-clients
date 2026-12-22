@@ -12,7 +12,7 @@ use mikoshi_state::focus::InPane;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::state::Start;
-use mikoshi_state::tree::RowKey;
+use mikoshi_state::tree::{RowKey, TreeId};
 use native_own::Window;
 use native_sdk::page::Page;
 use native_toolkit::accesskit::{Action, Role};
@@ -238,6 +238,40 @@ fn focus_on(window: &mut Window<Screen<Bare>>, number: u32) {
     window.frame();
     window.rest();
     assert_eq!(window.app().focus(), Some(&row(number)));
+}
+
+#[test]
+fn a_screen_reader_moving_the_focus_moves_the_toolkits_and_the_row_becomes_the_current_one() {
+    let mut window = on_psyops();
+    // The tool asks; the toolkit moves its own focus, and the state hears the row's command as it lands.
+    focus_on(&mut window, TOUR);
+    let current = window.app().app.state().tree(TreeId::Side).map(|tree| tree.current());
+    assert_eq!(current, Some(RowKey::Context(id(TOUR))));
+    let told = window.told(|heard| heard.focus);
+    assert_eq!(told, Some(node_id(&row(TOUR))), "the tool is told where it went");
+    // Tab comes back to it as the tree's one stop.
+    window.tab(false);
+    window.frame();
+    window.tab(true);
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().focus(), Some(&row(TOUR)));
+}
+
+#[test]
+fn a_row_that_goes_gives_the_focus_to_the_trees_current_one() {
+    let mut window = on_psyops();
+    window.ask(Action::Expand, node_id(&row(PSYOPS)));
+    window.frame();
+    window.rest();
+    focus_on(&mut window, TAPES);
+    // A tool closes a branch above it, which takes its row away.
+    window.ask(Action::Collapse, node_id(&row(SHARE)));
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().focus(), Some(&row(SHARE)));
+    let current = window.app().app.state().tree(TreeId::Side).map(|tree| tree.current());
+    assert_eq!(current, Some(RowKey::Context(id(SHARE))));
 }
 
 #[test]

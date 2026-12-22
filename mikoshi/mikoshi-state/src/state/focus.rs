@@ -15,4 +15,10 @@ impl State {
     pub fn visits(&self) -> u64 {
         self.visits
     }
+
+    /// How many dialogs have opened. Each is a layer of its own, which takes the focus to its first control, even
+    /// where it takes another's place.
+    pub fn dialogs(&self) -> u64 {
+        self.dialogs
+    }
 }

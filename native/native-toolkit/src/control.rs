@@ -238,7 +238,8 @@ pub struct Page<'a, I, C> {
     pub fallback: Option<Fallback<'a, I>>,
     /// The layers that are open over the rest, the outermost first, each with the control it focuses as it opens.
     /// As HTML's modal dialog does, a layer that opens takes the focus there, and gives it back to what had it
-    /// before as it closes, where the focus was inside it.
+    /// before as it closes, where the focus was inside it. A layer whose [generation](Self::generation) changes is
+    /// another that takes the first one's place.
     pub layers: Vec<(I, Option<I>)>,
     /// Regions whose controls are new ones whenever their generation changes: see [`Page::generation`].
     pub(crate) generations: Vec<(I, u64)>,
@@ -340,6 +341,12 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         let (around, _) = self.reach(id);
         let keyed = self.generations.iter().filter(|(region, _)| around.contains(region));
         keyed.cloned().collect()
+    }
+
+    /// The generation of a region, where it has one.
+    pub(crate) fn generation_of(&self, region: &I) -> Option<u64> {
+        let found = self.generations.iter().find(|(own, _)| own == region);
+        found.map(|(_, generation)| *generation)
     }
 
     /// Whether the regions that had these keys still have them.

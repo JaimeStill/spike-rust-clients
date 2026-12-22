@@ -217,17 +217,21 @@ fn reading_everything_again_takes_in_what_others_changed() {
 }
 
 #[test]
-fn the_focus_goes_from_the_more_row_to_the_first_it_read_and_never_stays_on_what_is_gone() {
+fn the_current_row_goes_from_the_more_row_to_the_first_it_read_and_never_stays_on_what_is_gone() {
+    // The UI takes the focus from a row that is gone to the tree's current one, as the page declares; so the current
+    // row is where the focus goes.
     let world = World::new();
     let mut state = world.open("/");
-    let more = Focus::Pane(InPane::Row(RowKey::More(ROOT)));
-    state.focus_is(more);
+    let more = RowKey::More(ROOT);
+    assert_eq!(state.run(Command::GoToRow(SIDE, more)), Ok(()));
     world.run(&mut state, Command::ReadMore(SIDE, ROOT));
     let views = Focus::Pane(InPane::Row(RowKey::Context(context(VIEWS))));
-    assert_eq!(state.take().focus, Some(views.clone()));
+    let current = state.tree(SIDE).unwrap().current();
+    assert_eq!(Focus::row(SIDE, current), views);
     assert_eq!(state.run(Command::Collapse(SIDE, ROOT)), Ok(()));
     let root = Focus::Pane(InPane::Row(RowKey::Context(ROOT)));
-    assert_eq!(state.take().focus, Some(root));
+    let current = state.tree(SIDE).unwrap().current();
+    assert_eq!(Focus::row(SIDE, current), root);
     assert_eq!(state.run(Command::Expand(SIDE, ROOT)), Ok(()));
     let current = state.tree(SIDE).unwrap().current();
     assert_eq!(Focus::row(SIDE, current), views);

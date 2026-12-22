@@ -260,8 +260,6 @@ impl State {
             return self.touch(&[Topic::View]);
         }
         let since = self.draft().to_owned();
-        // The session goes on in the same view, whose controls stay where they were, the focus too.
-        let visits = self.visits;
         self.set_draft((Address::New(context), None), String::new());
         self.open(Location::Session {
             context,
@@ -269,7 +267,6 @@ impl State {
             agent: None,
         });
         self.set_draft((Address::Session(context, id), None), since);
-        self.visits = visits;
     }
 
     fn queued(&mut self, post: &Post, message: Queued) {

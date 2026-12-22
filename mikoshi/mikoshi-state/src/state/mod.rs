@@ -150,6 +150,8 @@ pub struct State {
     asked_in: u64,
     /// How many views have opened: a view's controls are new ones in each.
     visits: u64,
+    /// How many dialogs have opened: each is a layer of its own.
+    dialogs: u64,
     chats: Vec<Chat>,
     posts: Vec<Post>,
     drafts: Vec<(Draft, String)>,
@@ -203,6 +205,7 @@ impl State {
             turns: 0,
             asked_in: 0,
             visits: 0,
+            dialogs: 0,
             chats: Vec::new(),
             posts: Vec::new(),
             drafts: Vec::new(),

@@ -224,7 +224,7 @@ fn what_a_dialog_is_not_for_is_out_of_reach_under_it() {
 }
 
 #[test]
-fn what_is_covered_offers_nothing_and_never_keeps_the_focus() {
+fn what_is_covered_offers_nothing() {
     let mut covered = 0;
     for (kind, state) in states() {
         for focus in state.controls() {
@@ -248,14 +248,6 @@ fn what_is_covered_offers_nothing_and_never_keeps_the_focus() {
                     assert_eq!(role.pick(index), Some(offer));
                 }
             }
-            let mut state = state.clone();
-            state.take();
-            state.focus_is(focus.clone());
-            assert_eq!(state.focus() == &focus, !is_covered, "{kind}: {focus:?}");
-            assert!(
-                !self::is_covered(&state, state.focus()),
-                "{kind}: {focus:?}"
-            );
             covered += usize::from(is_covered);
         }
     }
@@ -292,11 +284,6 @@ fn every_control_is_told_from_every_other() {
         for (index, control) in controls.iter().enumerate() {
             assert!(!controls[..index].contains(control), "{kind}: {control:?}");
         }
-        assert!(
-            state.focus() == &Focus::Elsewhere || controls.contains(state.focus()),
-            "{kind}: {:?}",
-            state.focus()
-        );
     }
 }
 
@@ -374,21 +361,22 @@ fn escape_closes_what_is_on_top_first() {
         is_wide: false,
         ..Start::default()
     });
-    let escape = |state: &State| press(state, state.focus(), &Press::from(Key::Escape));
-    assert_eq!(escape(&state), None);
+    // Where the focus is, the UI says with each press: here, where the dialog opens.
+    let escape = |state: &State, at: &Focus| press(state, at, &Press::from(Key::Escape));
+    let name = Focus::Dialog(InDialog::Name);
+    let opener = Focus::Pane(InPane::Begin(Task::CreateContext));
+    assert_eq!(escape(&state, &Focus::View(InView::Top)), None);
     run(
         &mut state,
         [Command::ToggleContexts, Command::Begin(Task::CreateContext)],
     );
-    assert_eq!(escape(&state), Some(Ok(Command::Close)));
+    assert_eq!(escape(&state, &name), Some(Ok(Command::Close)));
     run(&mut state, [Command::Close]);
     assert!(state.dialog().is_none() && state.shows_contexts());
-    let opener = Focus::Pane(InPane::Begin(Task::CreateContext));
-    assert_eq!(state.focus(), &opener);
+    assert_eq!(escape(&state, &opener), Some(Ok(Command::Close)));
     run(&mut state, [Command::Close]);
     assert!(!state.shows_contexts());
-    assert_eq!(state.focus(), &Focus::Header(InHeader::Contexts));
-    assert_eq!(escape(&state), None);
+    assert_eq!(escape(&state, &Focus::Header(InHeader::Contexts)), None);
 }
 
 #[test]
@@ -718,9 +706,17 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                 }
                 3 => state.set_wide(dice.roll(2) == 0),
                 4 => {
-                    state.take();
-                    let controls = state.controls();
-                    state.focus_is(controls[dice.roll(controls.len())].clone());
+                    // The focus lands on a row, which becomes its tree's current one.
+                    let rows = state.controls().into_iter().filter_map(|focus| match focus {
+                        Focus::Pane(InPane::Row(key)) => Some((TreeId::Side, key)),
+                        Focus::Dialog(InDialog::Row(key)) => Some((TreeId::Target, key)),
+                        _ => None,
+                    });
+                    let rows: Vec<_> = rows.collect();
+                    if !rows.is_empty() {
+                        let (tree, key) = rows[dice.roll(rows.len())];
+                        let _ = state.send(Command::GoToRow(tree, key));
+                    }
                 }
                 5 if !late.is_empty() => {
                     let (wait, answer) = late[dice.roll(late.len())].clone();
@@ -830,20 +826,15 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
             if let Some(context) = location.context() {
                 assert_eq!(state.selected(), context, "{told}");
             }
-            let control = state.control(state.focus());
-            assert!(control.is_some(), "{told}: {:?}", state.focus());
-            let focus = state.focus();
-            assert!(!is_covered(&state, focus), "{told}: {focus:?} is covered");
             let has_drawer = state.has_drawer() && state.shows_contexts();
             assert!(
                 !(has_drawer && state.shows_notices()),
                 "{told}: two are open"
             );
-            let place = state.place(state.focus());
+            let place = state.place(&Focus::Elsewhere);
             assert!(
                 place.hears_shortcuts || place.leave.is_some(),
-                "{told}: nothing leaves {:?}",
-                state.focus()
+                "{told}: nothing leaves"
             );
         }
         while let Some(wait) = state.waits_for().first().cloned() {

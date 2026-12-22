@@ -32,7 +32,7 @@ impl Feed for Bare {
     fn run(&mut self, command: Command) -> Result<(), Refusal> {
         let is_the_windows = matches!(
             command,
-            Command::FocusIs(_) | Command::SetWide(_) | Command::Settings(_)
+            Command::SetWide(_) | Command::Settings(_)
         );
         if self.is_chatty && !is_the_windows {
             // A person's command that tells something as it runs.

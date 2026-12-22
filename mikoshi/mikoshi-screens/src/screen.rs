@@ -11,6 +11,7 @@ use mikoshi_state::command::{Command as Asked, Field, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView, Offer};
 use mikoshi_state::settings::{Offered, Scheme as Chosen, SetName, Settings};
 use mikoshi_state::state::{Event as Happened, State};
+use mikoshi_state::tree::TreeId;
 use mikoshi_state::view::View;
 use native_catalog::{Catalog, Event, Source as Whose, Themes, Wanted};
 use native_components::tokens::{
@@ -24,7 +25,9 @@ use native_components::{
 use native_markdown as markdown;
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Press, Role, Shortcut};
-use native_toolkit::{Backend, Control, Input, Job, List, Page, Point, Rect, Stop, Style, Ui};
+use native_toolkit::{
+    Backend, Control, Effect, Input, Job, List, Page, Point, Rect, Stop, Style, Ui,
+};
 
 /// What the client is called: the window's title, its frame's name for a tool, and the header's name.
 pub const TITLE: &str = "Mikoshi";
@@ -126,17 +129,15 @@ pub enum Command {
     /// Moves the open dialog's body, as the keys of a region that scrolls do: the warnings' arrows, Page keys, Home
     /// and End. Home goes to the warnings' first line.
     Scroll(markdown::Scroll),
+    /// What a control does as the focus lands on it: a tree's row becomes the current one (selection follows focus),
+    /// and a field leaves no text selected elsewhere.
+    Focused(Id),
 }
 
 /// The whole client screen: the header, the contexts, a conversation, the message to send, and what opens over
 /// them, over a [`Feed`] of the state.
 pub struct Screen<F> {
     feed: F,
-    /// Where the state's outbox asked the focus to move, until the toolkit takes it, which the state's ask
-    /// waits for. A second copy of a focus fact, and the interim: C14 asks one owner for keyboard focus, and the toolkit will own it, as the DOM does (`mikoshi-state`'s documentation).
-    focus_to: Option<Focus>,
-    /// Whether the window was wide when the state was last told, which it is told only when that changes.
-    is_wide: Option<bool>,
     /// What the last frame was drawn with, made from the settings at its start.
     theme: Theme,
     themes: Themes,
@@ -253,25 +254,6 @@ fn name(state: &State, focus: &Focus) -> Option<Id> {
     })
 }
 
-fn focus(state: &State, id: &Id) -> Focus {
-    match id {
-        Id::Header(control) => Focus::Header(*control),
-        Id::Pane(control) => Focus::Pane(*control),
-        Id::View(control) => Focus::View(control.clone()),
-        Id::Dialog(control) => Focus::Dialog(*control),
-        Id::Notice(at, part) => match state.notices().iter().nth(*at) {
-            Some((key, _)) => Focus::Notices(match part {
-                InNotice::Follow => InNotices::Follow(key.clone()),
-                InNotice::Dismiss => InNotices::Dismiss(key.clone()),
-            }),
-            None => Focus::Elsewhere,
-        },
-        Id::Region(_) | Id::Link(_) | Id::Grip(_) | Id::Said(_) | Id::Refused(_) => {
-            Focus::Elsewhere
-        }
-    }
-}
-
 /// Which of the state's texts a field holds.
 fn field_of(id: &Id) -> Option<Field> {
     Some(match id {
@@ -282,6 +264,30 @@ fn field_of(id: &Id) -> Option<Field> {
         Id::Dialog(InDialog::Filter(InFilter::Value(index))) => Field::Condition(*index),
         _ => return None,
     })
+}
+
+/// Where the focus goes from a control once it is gone or covered, in order. A row goes to its tree's current
+/// one; what acts on a call or an answer to the message being written, which comes next; a notice to the list,
+/// else to the bell; and everything else to the heading of the dialog or the view it was in.
+fn fallbacks(id: &Id) -> Vec<Id> {
+    let mut hints = match id {
+        Id::Pane(InPane::Row(_)) => vec![Id::Region(Region::Contexts)],
+        Id::View(
+            InView::Interrupt
+            | InView::Stop
+            | InView::Verdict(_)
+            | InView::Always(_)
+            | InView::Note(_)
+            | InView::Decide,
+        ) => vec![Id::View(InView::Message)],
+        Id::Notice(..) => vec![Id::Region(Region::Notices), Id::Header(InHeader::Notices)],
+        _ => Vec::new(),
+    };
+    hints.push(match id {
+        Id::Dialog(_) => Id::Dialog(InDialog::Top),
+        _ => Id::View(InView::Top),
+    });
+    hints
 }
 
 /// Why none of what a control offers can be done.
@@ -363,8 +369,6 @@ impl<F: Feed> Screen<F> {
             let _ = feed.run(tell_of_look(told));
         }
         let mut client = Self {
-            focus_to: None,
-            is_wide: None,
             feed,
             theme,
             themes,
@@ -452,10 +456,17 @@ impl<F: Feed> Screen<F> {
 
     fn settle(&mut self) {
         self.feed.settle();
+        self.follow();
+    }
+
+    /// Takes the state's outbox: what a person is told is told, and where the state asks the focus to go is the
+    /// toolkit's, which owns it.
+    fn take_events(&mut self) -> Vec<Effect<Id>> {
         let mut told = Vec::new();
+        let mut asked = Vec::new();
         for event in self.feed.events() {
             match event {
-                Happened::FocusMoved(at) => self.focus_to = Some(at),
+                Happened::FocusRequested(at) => asked.extend(name(self.feed.state(), &at)),
                 Happened::Reported(_) | Happened::Told(_) => told.extend(event.told()),
                 // Not yet wired: the screen asks no system dialog for files yet.
                 Happened::PickWanted(_) => {}
@@ -464,7 +475,7 @@ impl<F: Feed> Screen<F> {
         if !told.is_empty() {
             self.said.add(&told.join(" "));
         }
-        self.follow();
+        asked.into_iter().map(Effect::Focus).collect()
     }
 
     /// What happened last that a person is to hear of, for tests.
@@ -620,6 +631,52 @@ impl<F: Feed> Screen<F> {
         chat.is_some_and(|chat| chat.thread().shown().is_some())
     }
 
+    /// Declares what the toolkit, which owns the focus, needs to keep it: the layers that open over the page and
+    /// what each focuses first; that the view's controls are new ones at each visit, a dialog's in each dialog, and
+    /// the notices' whenever they change, as the web makes them anew; where the focus goes from a control that is
+    /// gone; and what a control does as the focus lands on it.
+    fn declare_focus<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
+        let state = self.feed.state();
+        page.generation(Id::Region(Region::View), state.visits());
+        page.generation(Id::Region(Region::Dialog), state.dialogs());
+        page.generation(Id::Region(Region::Notices), state.notices().version());
+        if state.has_drawer() && state.shows_contexts() {
+            let tree = Id::Region(Region::Contexts);
+            page.layers.push((Id::Region(Region::Pane), Some(tree)));
+        }
+        let first = state.first_control().and_then(|first| name(state, &first));
+        if state.dialog().is_some() {
+            page.layers.push((Id::Region(Region::Dialog), first));
+        } else if state.shows_notices() {
+            // Named by its button, since the list's own region is another whenever a notice comes or goes, and the
+            // list stays open then.
+            page.layers.push((Id::Header(InHeader::Notices), first));
+        }
+        page.fallback = Some(Box::new(fallbacks));
+        page.on_focus = Some(|id| {
+            let is_row = matches!(id, Id::Pane(InPane::Row(_)) | Id::Dialog(InDialog::Row(_)));
+            (is_row || field_of(id).is_some()).then(|| Command::Focused(id.clone()))
+        });
+    }
+
+    /// What a control does as the focus lands on it.
+    fn focused(&mut self, id: &Id) {
+        let row = match id {
+            Id::Pane(InPane::Row(key)) => Some((TreeId::Side, *key)),
+            Id::Dialog(InDialog::Row(key)) => Some((TreeId::Target, *key)),
+            _ => None,
+        };
+        if let Some((tree, key)) = row {
+            // It is the tree's current row now; nothing is refused, so nothing is told.
+            let _ = self.feed.run(Asked::GoToRow(tree, key));
+            self.settle();
+        }
+        if field_of(id).is_some() {
+            // Text is selected there now, and nowhere else.
+            self.transcript.deselect();
+        }
+    }
+
     /// The controls of a region that stand there now, in order, but for rows.
     fn ids(&self, is_it: impl Fn(&Id) -> bool) -> Vec<Id> {
         let order = self.feed.state().order().into_iter();
@@ -637,8 +694,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         // The frame before told its tree; what comes from here on is this frame's.
         self.said.was_told();
         let is_wide = input.size.0 >= WIDE;
-        if self.is_wide != Some(is_wide) {
-            self.is_wide = Some(is_wide);
+        if self.feed.state().is_wide() != is_wide {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
         self.settle();
@@ -657,6 +713,8 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             Id::View(_) => Region::View,
             _ => Region::Dialog,
         };
+        // What Escape does wherever a control doesn't say otherwise.
+        let left = state.place(&Focus::Elsewhere).leave;
         let mut open = None;
         let mut has_talk = self.has_conversation();
         for at in state.order() {
@@ -720,6 +778,13 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
                     page.close();
                     continue;
                 }
+                let leave = state.place(&at).leave.filter(|leave| Some(leave) != left.as_ref());
+                if let Some(leave) = leave {
+                    // Escape leaves this control otherwise than the page, as the search field does.
+                    page.open(id, control, vec![(Key::Escape.into(), offered(leave))]);
+                    page.close();
+                    continue;
+                }
                 page.add(id, control);
                 if is_title {
                     for (said, there) in [
@@ -755,8 +820,9 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         if let Some((count, said)) = self.said.paged() {
             page.add(Id::Said(count), Control::inert(said, Access::Status));
         }
-        let place = state.place(state.focus());
+        let place = state.place(&Focus::Elsewhere);
         page.leave = place.leave.map(offered);
+        self.declare_focus(&mut page);
         if place.hears_shortcuts {
             let shortcuts = state.shortcuts().into_iter();
             let shortcuts = shortcuts.map(|it| {
@@ -788,23 +854,13 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Scroll(scroll) => self.body.scroll(scroll),
+            Command::Focused(id) => self.focused(&id),
         }
         backend.wake();
     }
 
-    fn take_focus(&mut self) -> Option<Id> {
-        let at = self.focus_to.take()?;
-        // The toolkit moves there now, which acknowledges the state's ask.
-        let _ = self.feed.run(Asked::FocusTaken);
-        name(self.feed.state(), &at)
-    }
-
-    fn focus_is(&mut self, id: &Id) {
-        let _ = self.feed.run(Asked::FocusIs(focus(self.feed.state(), id)));
-        if field_of(id).is_some() {
-            // Text is selected there now, and nowhere else.
-            self.transcript.deselect();
-        }
+    fn events(&mut self) -> Vec<Effect<Id>> {
+        self.take_events()
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {

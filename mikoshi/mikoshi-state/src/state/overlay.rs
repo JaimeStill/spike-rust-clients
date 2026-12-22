@@ -276,6 +276,7 @@ impl State {
 
     /// Opens `dialog`.
     pub(super) fn ask(&mut self, dialog: Dialog) {
+        self.dialogs += 1;
         self.overlay = Some(Overlay::Dialog(Box::new(dialog), None));
     }
 

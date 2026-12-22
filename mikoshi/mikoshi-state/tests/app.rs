@@ -284,9 +284,7 @@ fn a_key_and_a_click_send_the_same_requests() {
         assert_eq!(app.click(&focus), Some(Ok(())));
     });
     let pressed = delete_share(|app, focus| {
-        app.take();
-        app.focus_is(focus);
-        assert_eq!(app.press(&Press::from(Key::Enter)), Some(Ok(())));
+        assert_eq!(app.press(&focus, &Press::from(Key::Enter)), Some(Ok(())));
     });
     let delete = |count| format!("DELETE /api/contexts/{SHARE}?confirm={count}");
     assert_eq!(clicked, [delete(0), delete(1)]);
@@ -298,16 +296,17 @@ fn a_held_or_second_enter_creates_once() {
     let service = service(|_| None);
     let mut app = opened(&service, &format!("/contexts/{SHARE}"));
     assert_eq!(app.run(Command::Begin(Task::CreateContext)), Ok(()));
-    assert_eq!(app.take().focus, Some(Focus::Dialog(InDialog::Name)));
+    assert_eq!(app.state().first_control(), Some(Focus::Dialog(InDialog::Name)));
     assert_eq!(app.run(Command::Write(Field::Name, "tour".into())), Ok(()));
     let enter = Press::from(Key::Enter);
     let held = Press {
         repeated: true,
         ..enter
     };
-    assert_eq!(app.press(&enter), Some(Ok(())));
-    assert_eq!(app.press(&held), None);
-    assert_eq!(app.press(&enter), Some(Err(Refusal::Busy)));
+    let name = Focus::Dialog(InDialog::Name);
+    assert_eq!(app.press(&name, &enter), Some(Ok(())));
+    assert_eq!(app.press(&name, &held), None);
+    assert_eq!(app.press(&name, &enter), Some(Err(Refusal::Busy)));
     assert_eq!(finished(&mut app, SOON).told[0], "Created tour.");
     assert_eq!(lines(&service), ["POST /api/contexts"]);
     assert_eq!(app.state().location(), Location::Context(id(TOUR)));

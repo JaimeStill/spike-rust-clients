@@ -25,6 +25,11 @@ pub trait App {
     /// Shows itself.
     fn show(&mut self, ui: &mut Ui<'_, Self::Id>);
 
+    /// Does what a control's [`Page::on_focus`] asks as the focus lands on it: what [`run`](Self::run) does,
+    /// unless it says otherwise. No person asked for it.
+    fn landed(&mut self, command: Self::Command, backend: &mut dyn Backend) {
+        self.run(command, backend);
+    }
     /// What it asks of the toolkit since it was last asked, oldest first, each once: its outbox. The toolkit asks
     /// after each frame begins and after each command.
     fn events(&mut self) -> Vec<Effect<Self::Id>> {
@@ -226,6 +231,7 @@ impl<I> Default for Toolkit<I> {
 /// A layer that is open, and what to give the focus back to as it closes.
 struct Layer<I> {
     id: I,
+    generation: Option<u64>,
     opener: Option<I>,
     fallbacks: Vec<I>,
 }
@@ -440,7 +446,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             let page = app.page();
             self.follow_layers(&page);
             for Effect::Focus(id) in asked {
-                if page.place(&id).is_some() {
+                // As the DOM's `focus()`, it does nothing on what has the focus already, nor brings it into view.
+                if self.focus.as_ref() != Some(&id) && page.place(&id).is_some() {
                     self.send(id);
                 }
             }
@@ -452,14 +459,17 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             let Some(command) = command else {
                 return;
             };
-            app.run(command, backend);
+            app.landed(command, backend);
         }
     }
 
     /// Takes the focus into each layer that has opened, and back out of each that has closed.
     fn follow_layers<C: Clone>(&mut self, page: &Page<'_, I, C>) {
         let kept = self.layers.iter().zip(&page.layers);
-        let kept = kept.take_while(|(layer, (id, _))| layer.id == *id).count();
+        let is_same = |layer: &Layer<I>, id: &I| {
+            layer.id == *id && layer.generation == page.generation_of(id)
+        };
+        let kept = kept.take_while(|(layer, (id, _))| is_same(layer, id)).count();
         let mut closed = self.layers.split_off(kept).into_iter();
         let outermost = closed.next();
         let mut gives_back = outermost.as_ref().map(|it| (it.opener.clone(), it.fallbacks.clone()));
@@ -470,6 +480,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 .unwrap_or_else(|| (self.focus.clone(), self.fallbacks.clone()));
             self.layers.push(Layer {
                 id: id.clone(),
+                generation: page.generation_of(id),
                 opener,
                 fallbacks,
             });

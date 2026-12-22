@@ -62,9 +62,13 @@ impl State {
         page: &PageRequest,
         children: Result<Page<Entry<Context, ContextId>>, Error>,
     ) {
-        // Where the row that read them was current, the first of them is now, and the UI takes the focus from
-        // that row, which is gone, to the tree's current one.
-        self.with_tree(tree, |tree| _ = tree.answer(parent, page, children));
+        // Where the row that read them was current, the first of them is now, and the focus goes with it, as
+        // selection follows focus.
+        let mut went_to = None;
+        self.with_tree(tree, |tree| went_to = tree.answer(parent, page, children));
+        if let Some(key) = went_to {
+            self.request_focus(Focus::row(tree, key));
+        }
     }
 }
 

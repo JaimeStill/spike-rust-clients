@@ -4,8 +4,10 @@
 //!
 //! - An [`App`] declares its controls as a [`Page`], runs commands, and shows itself. Nothing else is asked
 //!   of it.
-//! - A [`Toolkit`] outlives the frames. It holds the focus, and turns Tab, keys, clicks, and what an
-//!   accessibility tool asks for into the commands that the page's controls declare.
+//! - A [`Toolkit`] outlives the frames. It is the one owner of the focus, as the DOM is on the web, and turns Tab,
+//!   keys, clicks, and what an accessibility tool asks for into the commands that the page's controls declare. An
+//!   app asks for the focus by its outbox, [`App::events`], and hears of it only by the command a control declares
+//!   for when the focus lands there; the page declares the rest: its layers, fallbacks, and generations.
 //! - A component is a function of a [`Ui`], a place, and its state. It paints, and places the
 //!   page's controls. What is typed into a field is a command too, which [`Page::write`] makes. It changes only what a person
 //!   sees of it, such as how far it is scrolled.

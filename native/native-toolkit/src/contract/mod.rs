@@ -696,6 +696,8 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
             Part::Whole => (control.role.click()).map(|_| usize::from(is_usable)),
             Part::Option(_) => Some(usize::from(is_usable)),
         };
+        // What the click made anew, as a view that opens, has the focus no more.
+        let generations = page.keys_of(&hit.id);
         drop(page);
         let takes_focus = control.takes_focus();
         let before = (app.ran, app.wants, focus(&window, "it opened"));
@@ -718,7 +720,11 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         );
         let now = focus(&window, &format!("a click on {:?}", hit.id));
         let app = window.app();
-        let is_moved = app.wants != before.1 || app.page().place(&hit.id).is_none();
+        let page = app.page();
+        let is_moved = app.wants != before.1
+            || page.place(&hit.id).is_none()
+            || !page.has_keys(&generations);
+        drop(page);
         let due = if takes_focus { &hit.id } else { &before.2 };
         assert!(
             is_moved || now == *due,
@@ -1202,6 +1208,11 @@ impl<A: App> App for Watched<A> {
             drags: it.drags,
         };
         self.drawn = toolkit.drawn.iter().map(place).collect();
+    }
+
+    fn landed(&mut self, command: A::Command, backend: &mut dyn Backend) {
+        // No person asked for it, so it's none of what a press or a click sent.
+        self.app.landed(command, backend);
     }
 
     fn events(&mut self) -> Vec<Effect<A::Id>> {

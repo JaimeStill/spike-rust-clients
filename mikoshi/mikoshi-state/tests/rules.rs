@@ -61,10 +61,11 @@ fn rules_are_added_one_after_another_in_one_dialog() {
     ));
     assert_eq!(confirm(&state), Ok(expected.clone()));
     world.run(&mut state, expected);
-    assert_eq!(state.told(), ["Added a rule for search."]);
+    let taken = state.take();
+    assert_eq!(taken.told, ["Added a rule for search."]);
     assert_eq!(own(&state), ["ask extract", "deny search"]);
     assert_eq!(confirm(&state), missing("Choose a tool."));
-    assert_eq!(state.focus(), &Focus::Dialog(InDialog::Tool));
+    assert_eq!(taken.focus, Some(Focus::Dialog(InDialog::Tool)));
 
     assert!(state.tree(TreeId::Target).is_none());
     world.run(&mut state, tool("start_subagent"));
