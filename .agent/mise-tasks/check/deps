@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 #MISE description="Run the check's deps step alone: scripts/check/deps.sh, arguments passed on"
 set -euo pipefail
-exec scripts/check/deps.sh "$@"
+exec .agent/scripts/bounded.sh scripts/check/deps.sh "$@"

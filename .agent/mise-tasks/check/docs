@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 #MISE description="Run the check's docs step alone: scripts/check/docs.sh, arguments passed on"
 set -euo pipefail
-exec scripts/check/docs.sh "$@"
+exec .agent/scripts/bounded.sh scripts/check/docs.sh "$@"

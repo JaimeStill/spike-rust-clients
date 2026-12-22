@@ -1,7 +1,9 @@
 """The table of what .agent/scripts/guard_heavy.py refuses and lets through."""
 
 import importlib.util
+import json
 import pathlib
+import subprocess
 import unittest
 
 SOURCE = pathlib.Path(__file__).parents[2] / ".agent/scripts/guard_heavy.py"
@@ -17,6 +19,12 @@ REFUSED = {
     "cargo +nightly --locked check": "cargo check",
     "flock lock ~/.cargo/bin/cargo mutants": "cargo mutants",
     "bash -c 'cd x && cargo run'": "cargo run",
+    "timeout -s KILL 60 nice -n 10 cargo test": "cargo test",
+    "time env RUST_LOG=x cargo test": "cargo test",
+    "taskset -c 0-3 cargo bench": "cargo bench",
+    "find . -name x | xargs -I {} cargo build": "cargo build",
+    "cargo run -- --help": "cargo run",
+    "cargo -C native test": "cargo test",
     "bash -lc 'cargo doc'": "cargo doc",
     "out=$(cargo test 2>&1)": "cargo test",
     'echo "$(cargo bench)"': "cargo bench",
@@ -42,6 +50,16 @@ ALLOWED = [
     "git commit -m 'cargo test passes; cargo build too'",
     "grep -rn 'cargo build' scripts",
     "echo cargo test",
+    "timeout 20 grep -rn cargo docs",
+    "timeout 10 cat scripts/check/lint.sh",
+    "timeout 30 wc -l scripts/check/test.sh x",
+    "env FOO=1 git log --grep cargo build",
+    "nice -n 10 rg 'mise run check' cargo",
+    "mise run check:lint",
+    "bash -n scripts/check/test.sh",
+    "cargo -C native metadata",
+    "cargo mutants --list",
+    "cargo test --help",
     "cat <<'EOF' >note\ncargo test\nEOF",
     "cat .agent/scripts/fast.sh",
     "",
@@ -58,6 +76,17 @@ class Guard(unittest.TestCase):
         for line in ALLOWED:
             with self.subTest(line=line):
                 self.assertIsNone(GUARD.heavy(line))
+
+    def test_the_hook_refuses_and_lets_all_through_where_its_script_is_missing(self):
+        top = SOURCE.parents[2]
+        settings = json.loads((top / ".claude/settings.json").read_text())
+        hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        call = json.dumps({"tool_input": {"command": "cargo test"}})
+        for project, refused in ((top, True), (top / "docs", False)):
+            with self.subTest(project=project):
+                ran = subprocess.run(["bash", "-c", hook], input=call, capture_output=True, text=True, timeout=10,
+                                     check=True, env={"PATH": "/usr/bin:/bin", "CLAUDE_PROJECT_DIR": str(project)})
+                self.assertEqual('"deny"' in ran.stdout, refused)
 
 
 if __name__ == "__main__":

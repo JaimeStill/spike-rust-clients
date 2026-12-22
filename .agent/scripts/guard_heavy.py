@@ -21,7 +21,11 @@ WRAPPERS = {"command", "env", "exec", "flock", "ionice", "nice", "nohup", "setsi
 KEYWORDS = {"!", "{", "do", "elif", "else", "if", "then", "until", "while"}
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?^\s*\2\s*$", re.S | re.M)
 ASSIGNMENT = re.compile(r"\w+=")
-TARGETS = SHELLS | {"bounded.sh", "cargo", "mise"} | HEAVY_STEPS
+# What stands between a wrapper and its command: options, assignments, numbers, durations and processor lists.
+FILLER = re.compile(r"-.*|\w+=.*|[\d.,x-]+[a-z]?|\{\}")
+WRAPPER_VALUES = {"-I", "-f", "-o", "-s", "-u", "--signal", "--user"}  # Options whose value is the next word.
+CARGO_VALUES = {"-C", "-Z", "--color", "--config", "--explain"}
+ONLY_TELL = {"--help", "--list", "--version", "-V", "-h"}
 
 
 def simple_commands(line):
@@ -64,18 +68,24 @@ def heavy_words(words):
         return None
     name, rest = os.path.basename(words[0]), words[1:]
     if name in WRAPPERS:
-        start = next((i for i, word in enumerate(rest) if os.path.basename(word) in TARGETS), None)
-        return None if start is None else heavy_words(rest[start:])
+        while rest and FILLER.fullmatch(rest[0]):
+            rest = rest[2 if rest[0] in WRAPPER_VALUES else 1:]
+        return heavy_words(rest[1:] if name == "flock" else rest)  # flock's own argument is the lock.
     if name in SHELLS:
         for i, word in enumerate(rest):
             if re.fullmatch(r"-\w*c", word):
                 return heavy(rest[i + 1]) if i + 1 < len(rest) else None
+            if word == "-n":  # It reads the script and runs nothing.
+                return None
             if not word.startswith("-"):
                 return heavy_words(rest[i:])
         return None
     if name == "cargo":
-        verb = next((word for word in rest if not word.startswith(("-", "+"))), "help")
-        return None if verb in LIGHT_CARGO or "--version" in rest else f"cargo {verb}"
+        while rest and rest[0].startswith(("-", "+")):
+            rest = rest[2 if rest[0] in CARGO_VALUES else 1:]
+        own = rest[:rest.index("--")] if "--" in rest else rest  # What follows is for the program it runs.
+        light = not rest or rest[0] in LIGHT_CARGO or ONLY_TELL & set(own)
+        return None if light else f"cargo {rest[0]}"
     if name == "mise" and "--" in rest and rest[0] in {"exec", "x"}:
         return heavy_words(rest[rest.index("--") + 1:])
     if name == "mise" and rest[:1] in (["run"], ["r"]):
@@ -88,8 +98,9 @@ def main():
     found = heavy(json.load(sys.stdin).get("tool_input", {}).get("command", ""))
     if found:
         runner = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bounded.sh")
-        reason = (f"`{found}` is heavy, and may take all of this machine's memory. Run it by {runner} [--limit SECONDS] "
-                  "COMMAND, which runs one such job at a time within a time and a memory. Don't go around it.")
+        reason = (f"`{found}` is heavy, and may take all of this machine's memory. Run it by {runner} "
+                  "[--limit SECONDS] COMMAND, which runs one such job at a time, bounded in time and memory. "
+                  "Don't go around it.")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": reason}}))
 

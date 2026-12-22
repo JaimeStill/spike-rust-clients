@@ -2,8 +2,8 @@
 # The one owner of heavy work on this machine: builds, tests, mutants, captures. One at a time, by the build lock that
 # every worktree shares, within a time, and within a memory that leaves the rest to the person at the machine. When
 # the memory is passed, the kernel kills a process of this run and none of the person's, and the run goes on if it can.
-# What the command started ends with it: systemd
-# holds all of it in one scope, whatever process group it is in, and the lock is let go only after that.
+# What the command started ends with it: systemd holds all of it in one scope, whatever process group it is in, and the
+# lock is let go only after that.
 #
 # On 2026-12-22 a mutant that sent empty pieces for ever took all 30 GB in a minute, and the system closed the
 # person's programs, since a run was bounded in time and not in memory.
