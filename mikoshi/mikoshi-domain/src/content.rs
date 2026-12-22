@@ -13,6 +13,7 @@ use native_http::cache::Cache;
 use native_http::digest::Digest;
 use native_http::download::{Download, Promise};
 use native_http::leftovers::Leftovers;
+use native_http::runtime::Wanted;
 use native_picture::Picture;
 
 use crate::error::Error;
@@ -113,12 +114,12 @@ impl Items {
 
     /// The picture in the file.
     async fn decoded(&self, path: PathBuf) -> Result<Preview, Error> {
-        let decode = move || {
+        let decode = move |wanted: &Wanted| {
             let mut bytes = Vec::new();
             File::open(&path)
                 .and_then(|file| file.take(PICTURE_LIMIT).read_to_end(&mut bytes))
                 .map_err(|error| ServiceError::File(error.to_string()))?;
-            Ok(native_picture::read(&bytes))
+            Ok(native_picture::read_while(&bytes, || wanted.is_so()))
         };
         Ok(match self.bench().run(decode).await? {
             Ok(picture) => Preview::Picture(picture),
