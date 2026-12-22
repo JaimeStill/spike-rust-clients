@@ -1,15 +1,15 @@
 # Improvements for Mikoshi
 
 What building this client taught us about the web client and the services behind it, kept for whoever works on them.
-Jaime asked for it on 2026-12-22. `capstone-mikoshi` is read-only here, so each entry is a proposal. All were found against
-`ce3a365`; check the current code before acting on one.
+Jaime asked for it on 2026-12-22. `capstone-mikoshi` is read-only here, so each entry is a proposal. All were found
+against `ce3a365`; check the current code before acting on one.
 
 **Adding one:** the lead adds an entry when a slice, a review or a check by use finds it, with where it is and how it is
 known: *read* in the code, *seen* in use, or both. An entry isn't removed: when Mikoshi changes, say in it what changed
 and at which commit. What this client does differently on purpose is in
 [issue 110](https://github.com/JaimeStill/spike-rust-clients/issues/110), not here.
 
-**Already written up, and not repeated here:**
+**Written up in full elsewhere,** and given here by a line at most, where it has a cost for a person or a client:
 
 - [The web client's interface, assessed](../docs/interface.md): screen by screen, what works and what doesn't, with
   proposals for the web-elemental standard at its end.
@@ -22,19 +22,19 @@ and at which commit. What this client does differently on purpose is in
 |---|---|---|---|---|
 | S1 | A message carries no id from its sender | A client whose send got no answer can't ask whether it arrived. It can only look for the same words, and a wrong guess loses a message or sends it twice. Reviews of our client's chat kept finding faults that come from this | Point 2 of the safe-writes proposal: take an id from the client and treat a repeat as the same message. Beyond it, give the id back in the queue, in `message_started`, and in the turn | Read, `docs/chat.md`; tests of ours |
 | S2 | Creating a session takes no key | If the answer is lost, sending again leaves an empty session behind | Point 1 of the safe-writes proposal | Read |
-| S3 | A queued message doesn't say which agent it is for | With sub-agents, a client can't tell whose message is waiting, nor show it on the right side | Give `to` in the queue's entries | Read, `domain/chat/entities.go` `QueuedMessage` |
-| S4 | An answer sometimes cites in full-width brackets, `【h8】` | Neither the service nor the web client reads it as a citation, so the answer has no links and no citations are recorded | Accept both forms where marks are read (`citeMarks`, `domain/chat/answer.go:198`), or normalize the text as it is stored; and say the form in the system prompt | Seen, one real answer of 2026-12-22; read |
-| S5 | A list has no version | A client can't be told "nothing changed", so one event brings a whole page again for one changed row | A digest or `ETag` for lists, as files have. Measure first | Read |
-| S6 | A search result has no strength | A nonsense query gives 20 confident matches ([assessment](../docs/interface.md)) | Send a score, if the ranking has one that means something | Seen |
-| S7 | An unsaved session is deleted after 30 days idle (`age`, 720 h) | It is documented, but nothing tells the person, and whatever they had typed there can't be reached | Give the date in the session's record, so that a client can say it | Read, `docs/chat.md` |
+| S3 | A queued message doesn't say which agent it is for | With sub-agents, a client can't tell whose message is waiting. The web client knows it only for what was sent from the same page, so a reload loses it | Give `to` in the queue's entries. The service stores it already (`chat_queued_message.child_session_id`), so it is a column in two reads, `waiting_messages.sql` and `queued_message.sql`, and a field of `QueuedMessage` (`domain/chat/entities.go:146`) | Read |
+| S4 | An answer sometimes cites in full-width brackets, `【h8】`, though the system prompt asks for `[h3]` (`internal/config/agent.go:28`) | Neither the service (`citeMarks`, `domain/chat/answer.go:198`) nor the web client (`MARKS`, `web/src/domains/chat.ts:359`) reads it, so no citation is recorded and nothing is a link | Normalize the brackets as the text is stored, so that one place mends both | Seen, one real answer in our client, 2026-12-22; read |
+| S5 | A list has no version | A client can't be told "nothing changed", so one event brings a whole page again for one changed row | A digest or `ETag` for lists, as an item's content has. Measure first | Read |
+| S6 | A search hit's score says its place, not its strength | `score` is a fusion of ranks (`domain/search/fusion.go`), so the best hit of a nonsense query scores as high as that of a good one, and 20 matches come back for either ([assessment](../docs/interface.md)) | Give what lies behind the ranks, or a floor below which nothing is returned; the web client, which shows no score today, can then say how strong a match is | Seen; read |
+| S7 | A session's record doesn't say when it expires | An unsaved session is deleted once idle for `age`, 720 h unless configured otherwise. The web client says "30 days" in the Save button's hint, a copy (`web/src/views/chat.ts:177`) that is wrong wherever `age` is set differently | Give the date in the record, and let clients show that | Read |
 
 ## The web client
 
 | # | What | Why it matters | Proposed | Known by |
 |---|---|---|---|---|
-| W1 | A refused or cut message can be lost | What a person wrote is gone | Give the text back whenever the service didn't take it. Today it comes back only for a message sent while an answer runs, and only if the composer is empty (`web/src/answers.ts:79`, `web/src/views/chat.ts`, `send`) | Seen; read |
-| W2 | A sub-agent's waiting calls get their prefix twice | The service sends the ids prefixed already (`domain/chat/bound.go:404`), and the client adds the prefix again (`web/src/sdk/answer.ts:494`), so a decision may name a call that doesn't exist | Use the id as it comes. Our client had copied the fault | Read; not tried |
+| W1 | A message the service refuses can be lost | What a person wrote is gone, and only the reason shows. Text comes back only for a message sent while an answer runs, and only to an empty composer. Sent while nothing runs, it is lost, and so is a new session's first message where the session was made and the message then refused (`web/src/views/chat.ts:434`) | Give the text back whenever the service didn't take it (`web/src/answers.ts:79`, `web/src/sdk/session-streams.ts:85`). The header of `web/src/views/chat.ts` (line 51) says that it already does | Seen in the check of our checkpoint 2; read |
+| W2 | A sub-agent's waiting calls get their prefix twice | The service sends the ids prefixed (`domain/chat/bound.go:412`), and the client prefixes them again (`web/src/sdk/answer.ts:494`). It does no harm today: those rows are shown disabled, and decisions are made from ids that are right. It misleads whoever builds on it; our client had copied it | Use the id as it comes, and mend the two fixtures that hold the wrong form: `web/test/unit/answer.test.ts:471` and `web/test/browser/support/api.ts:2123` | Read |
 | W3 | `[ h3 ]`, with spaces inside, is a citation to the service and plain text to the client | A recorded citation has no link | One pattern for both: `MARKS` (`web/src/domains/chat.ts:359`) allows no space there and `citeMarks` does | Read |
 | W4 | "More sessions" loses the keyboard's focus | The button is disabled while the page is read, so the next Tab starts from the top | Keep it focusable and say that it is reading (`web/src/views/chat.ts:395`) | Seen; read |
-| W5 | Focus is lost after a first message, a search, and creating or deleting a context | The same, in more places | Move the focus to the new view's heading ([assessment](../docs/interface.md)) | Seen |
-| W6 | Placeholder text for developers is on the Citations dialog and every item | A person reads "The lineage task fills it" | Leave it out until the feature is there | Seen |
+| W5 | Focus is lost after a search, and after creating or deleting a context | The next Tab starts from the top | Move the focus to the new view's heading ([assessment](../docs/interface.md)). After a first message too, as our check of checkpoint 2 found | Seen |
+| W6 | Placeholder text for developers is in the Citations dialog and under every item | A person reads "The lineage task fills it, with these elements" | Leave it out until the feature is there (`web/src/placeholder.ts`, used at `web/src/views/chat.ts:539` and `web/src/views/item.ts:214`) | Seen |
