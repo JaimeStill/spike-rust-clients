@@ -8,6 +8,7 @@ use super::{Id, Region, Screen};
 use crate::Feed;
 use crate::follow::Shown;
 use native_components::{Inside, Names, Transcript};
+use std::num::NonZeroU64;
 
 /// One step of the history as the screen shows it.
 pub(super) struct Place {
@@ -20,6 +21,8 @@ pub(super) struct Place {
     pub(super) scrolled: Body,
     /// The list of the view, which scrolls by itself.
     pub(super) listed: Body,
+    /// Which page of the list that is, by its number and size: another starts at its top.
+    page: Option<(NonZeroU64, usize)>,
     /// The control of the view that has the focus, or had it as the place was left; none while the focus is elsewhere,
     /// where Back leaves it.
     pub(super) focus: Option<Id>,
@@ -45,7 +48,18 @@ impl Place {
             shown: None,
             scrolled: Body::new(VIEW),
             listed: Body::new(LISTED),
+            page: None,
             focus: None,
+        }
+    }
+}
+
+impl Place {
+    /// Notes which page of the list shows.
+    pub(super) fn turn_to(&mut self, page: Option<(NonZeroU64, usize)>) {
+        if self.page != page {
+            self.listed = Body::new(LISTED);
+            self.page = page;
         }
     }
 }

@@ -126,6 +126,8 @@ impl<F: Feed> Screen<F> {
         // Beside the scroll bar.
         let (within, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
         let listed = self.arrange_entries(ui, theme, within.width());
+        let page = self.covered().map(|it| (it.number(), it.page.size));
+        self.here.turn_to(page);
         let (foot, foot_height) = if has(InView::PageSize) {
             self.arrange_foot(ui, theme, width)
         } else {
@@ -208,7 +210,7 @@ impl<F: Feed> Screen<F> {
                 }
             }
         }
-        listed.bottom = top + reach;
+        listed.bottom = (top + reach).ceil();
         listed
     }
 

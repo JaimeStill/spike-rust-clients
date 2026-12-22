@@ -16,7 +16,7 @@
 # Steps. X and Y are pixels or percentages, and each input step waits for a still picture:
 #   key CHORD...            key ctrl+a BackSpace shift+Tab (xkb key names)
 #   text WORDS              type the rest of the line
-#   move X Y                click X Y [left|middle|right]
+#   move X Y                click X Y [left|middle|right|back|forward]
 #   drag X Y X2 Y2          scroll X Y up|down|left|right [NOTCHES]
 #   wait SECONDS            shot NAME                tree NAME
 #   moves                   stills                   until SECONDS WORDS
@@ -242,7 +242,7 @@ run_step() {
     click)
       point "${args[@]}"
       which="${args[2]:-left}"
-      [[ $which =~ ^(left|middle|right)$ ]] || fail "step '$step': no such button"
+      [[ $which =~ ^(left|middle|right|back|forward)$ ]] || fail "step '$step': no such button"
       pointer move "$x" "$y"
       pointer press "$which"
       pointer release "$which"

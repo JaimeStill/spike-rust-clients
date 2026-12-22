@@ -311,10 +311,19 @@ fn a_page_is_stepped_to_typed_or_sized() {
     let refused = |id| page.find(&Id::View(id)).unwrap().refused.is_some();
     assert!(refused(InView::PreviousPage) && !refused(InView::NextPage));
     drop(page);
+    let top = painted(&window, "file-1.pdf").unwrap().top;
+    window.point(place(&window, &row(1)).center());
+    window.frame();
+    window.wheel(Wheel {
+        points: -300.0,
+        ..Wheel::default()
+    });
+    rest(&mut window);
     window.click(place(&window, &Id::View(InView::NextPage)).center());
     rest(&mut window);
     assert_eq!(number(&window), 2);
-    assert!(painted(&window, "file-21.pdf").is_some());
+    let first = painted(&window, "file-21.pdf").map(|it| it.top);
+    assert_eq!(first, Some(top), "another page starts at its top");
     assert!(painted(&window, "/ 3").is_some());
 
     // The field has what it held selected, so what is typed takes its place.

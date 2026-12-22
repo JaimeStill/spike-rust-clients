@@ -18,7 +18,7 @@ import time
 
 DISPLAY, REGISTRY, SYNC, MANAGER, POINTER = 1, 2, 3, 4, 5
 MANAGER_NAME = b"zwlr_virtual_pointer_manager_v1"
-BUTTONS = {"left": 0x110, "right": 0x111, "middle": 0x112}
+BUTTONS = {"left": 0x110, "right": 0x111, "middle": 0x112, "back": 0x113, "forward": 0x114}
 SCROLLS = {"up": (0, -1), "down": (0, 1), "left": (1, -1), "right": (1, 1)}
 NOTCH = 15 * 256
 
