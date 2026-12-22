@@ -177,7 +177,7 @@ fn a_person_who_leaves_a_message_in_doubt_finds_a_notice_until_it_is_known() {
     let mut state = in_doubt(&world);
     let told = |state: &mut State| {
         let events = state.events().into_iter();
-        events.filter_map(|it| it.told()).last().unwrap_or_default()
+        events.rev().find_map(|it| it.told()).unwrap_or_default()
     };
     let doubt = "No answer came, so it may have arrived: ";
     assert!(told(&mut state).starts_with(doubt));
