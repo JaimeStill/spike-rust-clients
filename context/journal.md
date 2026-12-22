@@ -14,8 +14,11 @@ Newest first. Failures and dead ends stay in.
   at once and 4.4 to 5.9 GB more memory in use, to 3 to 8 s and 6 to 7 s, at most 4 linkers and 0.5 to 1.7 GB (three
   runs each, against a worktree at `9f30f38`, `.agent/scratch/build-deps.sh`). `check:fast` now runs the plan's
   table only when the plan is `all`: `--own` on a `screen.rs` change went from 36.0 to 21.2 s, on a toolkit change
-  from 21.0 to 7.1 s. The move found a fault: `native-sdk`'s TLS test runs itself again by its `--exact` name, which
-  now needs its module; the child had run no test, and the parent waited out a 5 s timeout. *The screen by concern*:
+  from 21.0 to 7.1 s. The move found two tests that run themselves again by an `--exact` name, which now needs its
+  module: `native-sdk`'s TLS test failed (its parent waited out a 5 s timeout), and `a_full_disk_leaves_what_was_there`
+  passed with its child running no test. Both now name their module and assert the child ran one. Removing the
+  support modules' `dead_code` allows, which one binary no longer needs, failed Windows CI on Linux-only TLS support,
+  now gated as its test is. *The screen by concern*:
   `screen.rs` (1,708 lines) is `screen/` with `names`, `page`, `focus`, `outbox`, `look`, `body`, `header`, `pane`,
   `view`, `over` and `controls`; behaviour and public interface unchanged. *The settle limit* (issue 65): a test's
   window counts a frame's work that can wait in steps (`Budget::steps`, `contract::budget`, 32 rows a frame) where a

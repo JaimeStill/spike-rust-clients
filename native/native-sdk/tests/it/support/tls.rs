@@ -2,7 +2,6 @@
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
@@ -59,8 +58,8 @@ impl Secure {
 
     /// Writes the certificate where a trust store can be read from.
     #[cfg(target_os = "linux")]
-    pub fn certificate_file(&self, name: &str) -> PathBuf {
-        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    pub fn certificate_file(&self, name: &str) -> std::path::PathBuf {
+        let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
         std::fs::write(&path, &self.certificate).unwrap();
         path
     }
