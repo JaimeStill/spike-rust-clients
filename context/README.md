@@ -26,11 +26,12 @@ belong to, by an id that isn't secret. Real model answers and real uploads are u
   settings a person can use, and the page as a person meets it. The [journal](journal.md) holds each, with its
   evidence; [parity](parity.md) holds each feature's status.
 - After each merge, put the main folder at the newest record (`git checkout --detach origin/main`): a new session is
-  shown this file from there. What a new machine or worktree needs is in [CLAUDE.md](../CLAUDE.md), "Local pieces".
+  shown this file from there. What a new worktree needs is in [CLAUDE.md](../CLAUDE.md), a new machine in
+  [leading](leading.md).
 
 ## Read next
 
-[Milestones](milestones.md), [parity](parity.md), [questions](questions.md), [journal](journal.md),
+[Leading](leading.md), [milestones](milestones.md), [parity](parity.md), [questions](questions.md), [journal](journal.md),
 [reports](reports.md), [costs](costs.md), [factory](factory.md), [horizons](horizons.md), and in `docs/` the
 [decisions](../docs/decisions/), [layers](../docs/layers.md), [tokens](../docs/tokens.md), and
 [hosts](../docs/hosts.md).

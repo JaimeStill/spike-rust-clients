@@ -1,0 +1,62 @@
+# Leading
+
+How the lead session cuts the work, gives it to agents, and merges it. What every agent needs is in
+[CLAUDE.md](../CLAUDE.md); why each rule came, and what it did, is in [the factory](factory.md).
+
+## The loop
+
+1. Read [README](README.md). Do its next action.
+2. Give each bounded task to the profile that fits (`.claude/agents/`), with the paths to read. **One or two agents at
+   once,** in separate worktrees when both write, and one heavy job at a time on the machine, whoever asks for it.
+3. The agent that builds something never approves it, and neither does the lead what the lead built.
+   `architect-reviewer` reviews the code against [STANDARDS](../STANDARDS.md); `parity-verifier` checks a screen against
+   [parity](parity.md) by using it.
+4. CI runs beside the review, on a draft. When both accept a commit, `mise run pr -- ready SHA` marks that commit
+   `reviewed`, which the ruleset requires, and GitHub merges it once CI passes. No person approves a pull request.
+5. With every slice, update README, the parity matrix and the journal, and commit them. Work that isn't recorded there
+   is lost at the next compaction or handoff.
+6. After a merge, put the main folder at `origin/main`, and remove the branch's worktree or give it to the next slice; its
+   build output goes with it.
+
+The lead decides what its agents propose, writes the decision records, and closes a milestone once its end conditions
+in [milestones](milestones.md) hold. At each milestone, notify Jaime in a few lines, with a contact sheet once there are
+screens.
+
+## Cutting the work
+
+- **Each iteration realizes a whole concept** (Jaime, 2026-12-20, after Kaizen): small and verifiable, and enough to see
+  what it changes for the rest of the work. A slice is a view, not a fault.
+- **What decides goes first.** Measure or try the riskiest thing before polishing anything around it.
+- **A brief has one outcome,** what ends it, what is left out, and the probe it opens with.
+- **Mend now only** what blocks the milestone, loses or leaks a person's work, or would be copied into later code. The
+  rest is an issue, one each, labelled with the slice that will mend it and closed by its pull request.
+- **Mend at the source** (Jaime, 2026-12-22): find the operation's owner, or the one it lacks, before changing a symptom.
+- **Validate only what a change touches** (Jaime, 2026-12-21): each test, check and script runs when its own inputs
+  change, and what each step costs is kept in view.
+- **Check once, on code that is done:** the review and its changes, then the acceptance test. A later round looks at what
+  changed, with a fresh fixer or reviewer, since a resumed one pays for its whole history.
+
+## The machine
+
+- It is Jaime's, and in use (Jaime, 2026-12-22). Look at `free -g` before starting an agent that builds, and at what is
+  left behind after it.
+- `/tmp` is held in memory. Downloads and logs go one or two at a time, to files, not all at once.
+
+## Keeping the way of working good
+
+- **The lead is to its agents what Jaime is to the lead** (Jaime, 2026-12-20): it gives the purpose and not only the
+  task, and wants to hear where it is wrong.
+- **The lead keeps the pace** (Jaime, 2026-12-21): it watches efficiency and adjusts in small steps, each recorded in the
+  factory.
+- **The factory serves the client** (Jaime, 2026-12-21): a change to it answers a cost already seen in feature work, in
+  its simplest form. Past about a fifth of the time, features come first. No bike-shedding.
+- **After each slice, look back** in the journal: rows passed, time, tokens, rework, and the one change worth making. A
+  rule that didn't help is taken out.
+
+## A new machine
+
+- `.agent/repos/capstone-mikoshi` at `ce3a365`, the parity baseline, and beside it
+  `.agent/repos/capstone-data-intelligence`, whose tooling loads the demo tree. Run `mise trust` and `mise install` in
+  each, and in the first one's `web/`. The gateway keys come from the clone's own fnox setup.
+- `.agent/private-patterns.txt`, one regular expression per private name, and `.agent/private-allowed.txt`, the lines
+  that match by chance.
