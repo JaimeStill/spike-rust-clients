@@ -5,16 +5,17 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** [0009](../docs/decisions/0009-tighten-then-screens.md), in its order: A, finish pull requests
-[70](https://github.com/JaimeStill/spike-rust-clients/pull/70) and
-[71](https://github.com/JaimeStill/spike-rust-clients/pull/71); B, tighten the way of working; C, probe what could
-overturn the strategy; D, build screens, settings and chrome first. One heavy job at a time, by
-`.agent/scripts/bounded.sh`. Carried items are [issues](https://github.com/JaimeStill/spike-rust-clients/issues).
+**Next action:** [0009](../docs/decisions/0009-tighten-then-screens.md), in its order. A and B are done with the pull
+request that brings this line. C is under way on the branch `m3-probes`: PDFs and one real answer pass, audio and
+picking files are left. Then D, the screens, settings and chrome first. One heavy job at a time, by
+`.agent/scripts/bounded.sh`. Carried items are
+[issues](https://github.com/JaimeStill/spike-rust-clients/issues).
 
 **Blockers:** none.
 
 **Carried:** once gateway keys are stored (A4 in [questions](questions.md)), the upload notes say whose key they
-belong to, by an id that isn't secret. Real model answers and real uploads are untested.
+belong to, by an id that isn't secret. A real model answer came through whole on 2026-12-22 (issue 84); a real upload's
+ingest is untested.
 
 ## State
 
