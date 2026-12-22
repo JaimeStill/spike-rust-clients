@@ -5,6 +5,16 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **What a check by use of finding and reading found** (m3-find, on the next entry; [parity](parity.md) S4, C1, C5, I6). Four
+  rows failed where every test passed.
+  - A download into a missing folder saved nothing and said so only behind the bell; one that worked said so only to a tool.
+    It is said now beneath what was pressed. The tests had asked whether it was told, not whether a person sees it.
+  - A row taller than the room, with the space asked for around it, was pushed out of view by its own reveal.
+  - The current tab was only drawn. It is told now, but AccessKit's adapter for Linux drops it.
+  - An item that is gone read as a wrong address: the check's stand-in for the service left out the field that names what
+    is gone. The client was right, and it gives the not-found view however a person comes to it.
+  - A fault planted in how egui draws a picture went unseen until the crate that runs the contract was asked. A
+    plant that matches no test says nothing about the test.
 - **The items are the toolkit's list, and a text stands in one box** (m3-find, on the next entry; [parity](parity.md) S4, I2, I3;
   [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)).
   - The list lays out only the items that show; laying out all of them is gone. The first frame of 100 fell from 8.0 to

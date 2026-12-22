@@ -101,5 +101,10 @@ mod tests {
         };
         assert_eq!(Picture::new((2, 2), [short]), None);
         assert_eq!(Picture::new((2, 2), []), None);
+        let nothing = Level {
+            size: (0, 2),
+            pixels: [].into(),
+        };
+        assert_eq!(Picture::new((0, 2), [nothing]), None);
     }
 }

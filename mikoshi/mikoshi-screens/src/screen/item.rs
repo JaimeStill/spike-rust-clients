@@ -324,7 +324,8 @@ impl<F: Feed> Screen<F> {
             own.links.push((save, place));
             top = place.bottom + space.xs;
             if let Some(words) = self.lay_saving(ui, theme, across) {
-                let at = Point::new(left, place.bottom);
+                // Clear of the ring around what was pressed.
+                let at = Point::new(left, place.bottom + theme.focus_reach);
                 top = at.y + words.height + space.xs;
                 own.said.push((at, words));
             }
@@ -487,8 +488,8 @@ fn say(
         own.links.push((save, Rect::sized(at, wide, high)));
         bottom_of = at.y + high;
         if let Some(words) = saved {
-            let at = at.moved(0.0, high);
-            bottom_of += words.height;
+            let at = at.moved(0.0, high + theme.focus_reach);
+            bottom_of = at.y + words.height;
             own.said.push((at, words));
         }
     }
