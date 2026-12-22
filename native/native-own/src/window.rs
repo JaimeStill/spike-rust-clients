@@ -48,6 +48,7 @@ impl<A: App> Driver<A> for Window<A> {
                 nodes: Vec::new(),
                 focus: native_toolkit::adapter::accesskit_id(ROOT),
                 copied: None,
+                visited: None,
                 wake: None,
                 shape: None,
                 is_closed: false,
@@ -199,6 +200,10 @@ impl<A: App> Driver<A> for Window<A> {
 
     fn copied(&mut self) -> Option<String> {
         self.kit.copied.take()
+    }
+
+    fn visited(&mut self) -> Option<String> {
+        self.kit.visited.take()
     }
 
     fn set_budget(&mut self, budget: Budget) {

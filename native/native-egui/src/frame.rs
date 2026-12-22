@@ -10,12 +10,14 @@ use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
     Align2, Context, CursorIcon, Event, Frame as Around, Id, Key, KeyboardShortcut, Margin,
-    Modifiers, Painter, Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind, TextBuffer, TextEdit,
-    Theme, Ui, UiBuilder, ViewportCommand, pos2,
+    Modifiers, OpenUrl, Painter, Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind, TextBuffer,
+    TextEdit, Theme, Ui, UiBuilder, ViewportCommand, pos2,
 };
 use native_toolkit::adapter::{Update, accesskit_id};
 use native_toolkit::controls::aria::NodeId;
-use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape};
+use native_toolkit::{
+    Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape, WebAddress,
+};
 use std::rc::Rc;
 use std::time::Duration;
 use unicode_segmentation::GraphemeCursor;
@@ -240,6 +242,10 @@ impl Backend for Frame<'_> {
             Shape::Hand => CursorIcon::PointingHand,
             Shape::Text => CursorIcon::Text,
         });
+    }
+
+    fn visit(&mut self, page: &WebAddress) {
+        self.ui.ctx().open_url(OpenUrl::new_tab(page.as_str()));
     }
 
     fn copy(&mut self, text: String) {

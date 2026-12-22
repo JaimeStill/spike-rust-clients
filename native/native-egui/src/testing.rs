@@ -94,6 +94,7 @@ pub struct Contract<A: App, const MAC: bool = { cfg!(target_os = "macos") }> {
     /// The window.
     pub window: Window<Watched<A>>,
     copied: Option<String>,
+    visited: Option<String>,
     is_closed: bool,
 }
 
@@ -171,6 +172,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         Self {
             window,
             copied: None,
+            visited: None,
             is_closed: false,
         }
     }
@@ -179,8 +181,10 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         self.window.step();
         let output = self.window.output();
         for command in &output.platform_output.commands {
-            if let OutputCommand::CopyText(text) = command {
-                self.copied = Some(text.clone());
+            match command {
+                OutputCommand::CopyText(text) => self.copied = Some(text.clone()),
+                OutputCommand::OpenUrl(page) => self.visited = Some(page.url.clone()),
+                _ => {}
             }
         }
         let root = output.viewport_output.get(&ViewportId::ROOT);
@@ -418,6 +422,10 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
 
     fn copied(&mut self) -> Option<String> {
         self.copied.take()
+    }
+
+    fn visited(&mut self) -> Option<String> {
+        self.visited.take()
     }
 
     fn is_closed(&self) -> bool {

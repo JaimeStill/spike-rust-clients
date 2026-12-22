@@ -39,7 +39,7 @@ mod ui;
 pub use native_controls as controls;
 
 pub use access::Groups;
-pub use backend::{Backend, Doing, Event, Field, Input, Own, Shape, Wheel};
+pub use backend::{Backend, Doing, Event, Field, Input, Own, Shape, WebAddress, Wheel};
 pub use budget::Budget;
 pub use control::{Fallback, Many, Page, Write, focus_node, node_id};
 pub use geometry::{Color, Point, Rect};

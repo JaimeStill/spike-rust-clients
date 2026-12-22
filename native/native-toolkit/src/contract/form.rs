@@ -3,7 +3,7 @@
 use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
 use crate::{
     App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Laid, Page, Paint, Path,
-    Point, Rect, Segment, Shape, Stroke, Style, Ui, Weight,
+    Point, Rect, Segment, Shape, Stroke, Style, Ui, WebAddress, Weight,
 };
 use native_controls::{Key, Kind, Modifiers};
 use std::collections::BTreeMap;
@@ -473,6 +473,17 @@ fn what_is_asked_for_comes_out<D: Driver<Form>>() {
         window.frame();
         window
     };
+    const PAGE: &str = "https://example.com/a?b=c#d";
+    let mut window = said(|backend| {
+        if let Some(page) = WebAddress::read(PAGE) {
+            backend.visit(&page);
+        }
+    });
+    let visited = window.visited();
+    assert!(
+        visited.as_deref() == Some(PAGE),
+        "browser: it opened {visited:?}"
+    );
     let mut window = said(|backend| backend.copy("a word".to_owned()));
     let copied = window.copied();
     assert!(

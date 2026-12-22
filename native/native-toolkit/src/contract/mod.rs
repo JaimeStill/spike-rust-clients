@@ -26,7 +26,7 @@ use crate::control::Entry;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page,
-    Paint, Path, Point, ROOT, Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
+    Paint, Path, Point, ROOT, Rect, Shape, Stop, Style, Ui, WebAddress, Wheel, focus_node, node_id,
 };
 use native_controls::aria::{Action, NodeId};
 use native_controls::{Key, Kind, Modifiers, Place, Press, route};
@@ -87,6 +87,8 @@ pub trait Driver<A: App>: Sized {
     fn shape(&self) -> Option<Shape>;
     /// What was put on the system's clipboard since this was asked last.
     fn copied(&mut self) -> Option<String>;
+    /// The page last opened in the person's browser, which is then forgotten. Nothing opens.
+    fn visited(&mut self) -> Option<String>;
     /// Whether the window was told to close.
     fn is_closed(&self) -> bool;
     /// Counts what each frame has for work that can wait by `budget`, from the next frame on. A driver opens with
@@ -1500,6 +1502,9 @@ impl Backend for Eyes<'_> {
     }
     fn copy(&mut self, text: String) {
         self.backend.copy(text);
+    }
+    fn visit(&mut self, page: &WebAddress) {
+        self.backend.visit(page);
     }
     fn wake_after(&mut self, time: Duration) {
         self.backend.wake_after(time);

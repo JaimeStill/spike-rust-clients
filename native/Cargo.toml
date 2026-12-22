@@ -29,7 +29,7 @@ accesskit = "0.25.2"
 accesskit_consumer = "0.39.3"
 accesskit_winit = "0.34.3"
 # The rest of its features are named in native-egui, for each system.
-eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "wgpu"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "links", "wgpu"] }
 egui = { version = "0.38.1", default-features = false }
 egui_kittest = { version = "0.38.1", features = ["eframe"] }
 # Not parley's choice: it opens the system's font configuration at run time, so that Linux needs no library to build.
