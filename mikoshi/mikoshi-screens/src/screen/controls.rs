@@ -1,0 +1,131 @@
+//! Each control as a person sees it, by its role, and how much room it takes.
+
+use super::names::field_of;
+use super::{Id, Screen};
+use crate::Feed;
+use mikoshi_state::command::Field;
+use mikoshi_state::focus::{InDialog, InView};
+use native_components::{
+    Kind, button_size, button_size_within, button_within, check, check_size, choice, choice_height,
+    field, field_height, flow,
+};
+use native_toolkit::router::Role;
+use native_toolkit::{Job, Rect, Style, Ui};
+
+impl<F: Feed> Screen<F> {
+    /// Shows controls side by side, in rows, and returns the bottom of the last.
+    pub(super) fn put_all(&mut self, ui: &mut Ui<'_, Id>, ids: &[Id], rect: Rect) -> f32 {
+        let sizes: Vec<_> = ids
+            .iter()
+            .map(|id| self.size(ui, id, rect.width()))
+            .collect();
+        let gap = self.theme.space.xs2;
+        let (places, bottom) = flow(rect, (gap, gap), sizes);
+        for (id, place) in ids.iter().zip(places) {
+            self.put(ui, id, place);
+        }
+        bottom
+    }
+
+    /// How wide and high a control is, where there is room for one this wide.
+    pub(super) fn size(&self, ui: &mut Ui<'_, Id>, id: &Id, width: f32) -> (f32, f32) {
+        let theme = &self.theme;
+        let Some(control) = ui.control(id) else {
+            return (0.0, 0.0);
+        };
+        match control.role {
+            Role::Check { .. } => {
+                let width = if width > 0.0 { width } else { f32::INFINITY };
+                check_size(ui, theme, id, width)
+            }
+            Role::Choice { .. } => (width, choice_height(ui, theme, id, width)),
+            Role::Field { .. } | Role::Area { .. } => (width, field_height(theme, 1, true)),
+            Role::Inert if *id == Id::Dialog(InDialog::Warnings) => {
+                // Set in from its ring, which goes round it.
+                let pad = theme.space.xs;
+                let mut job = Job::new(control.about.unwrap_or_default(), self.running());
+                job.width = (width - 2.0 * pad).max(1.0);
+                (width, ui.backend.lay(job).height.ceil() + 2.0 * pad)
+            }
+            Role::Inert => {
+                let words = ui.words(&control.name, self.heading());
+                (words.width.ceil(), words.height)
+            }
+            _ if width > 0.0 => button_size_within(ui, theme, id, width),
+            _ => button_size(ui, theme, id),
+        }
+    }
+
+    /// What a dialog says in running text, such as the warnings of a palette.
+    fn running(&self) -> Style {
+        Style {
+            color: self.theme.ink,
+            ..self.theme.notes()
+        }
+    }
+
+    pub(super) fn heading(&self) -> Style {
+        self.theme.heading(self.theme.size.l, self.theme.ink)
+    }
+
+    /// Shows a control by what it is to a person.
+    pub(super) fn put(&mut self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
+        let theme = self.theme.clone();
+        let Some(control) = ui.control(id) else {
+            return;
+        };
+        let at = |_, _| rect.corner();
+        match control.role {
+            Role::Button(()) => {
+                let goes_on = matches!(id, Id::View(InView::Send) | Id::Dialog(InDialog::Confirm));
+                let kind = if goes_on { Kind::Primary } else { Kind::Plain };
+                button_within(ui, &theme, kind, id, rect.width(), at);
+            }
+            Role::Link(()) => drop(button_within(ui, &theme, Kind::Link, id, rect.width(), at)),
+            Role::Check { .. } => check(ui, &theme, id, rect),
+            Role::Choice { .. } => choice(ui, &theme, id, rect),
+            Role::Field { .. } | Role::Area { .. } => self.edit(ui, id, rect),
+            Role::Inert | Role::Row { .. } => {
+                let is_said = *id == Id::Dialog(InDialog::Warnings);
+                let style = if is_said {
+                    self.running()
+                } else {
+                    self.heading()
+                };
+                let text = if is_said {
+                    control.about.unwrap_or_default()
+                } else {
+                    control.name
+                };
+                let pad = if is_said { theme.space.xs } else { 0.0 };
+                let mut job = Job::new(text, style);
+                job.width = (rect.width() - 2.0 * pad).max(1.0).ceil();
+                let words = ui.backend.lay(job);
+                ui.place(id, rect);
+                ui.backend.text(rect.corner().moved(pad, pad), &words, None);
+                if ui.is_marked(id) && !is_said {
+                    native_components::ring(ui, &theme, rect);
+                }
+            }
+        }
+    }
+
+    /// Shows a field with the state's text in it.
+    fn edit(&self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
+        let Some(which) = field_of(id) else {
+            return;
+        };
+        let hint = (which == Field::Search).then(|| self.feed.state().search_prompt());
+        let text = match which {
+            Field::Search => self.feed.state().query(),
+            Field::Message => self.feed.state().draft(),
+            _ => self
+                .feed
+                .state()
+                .dialog()
+                .and_then(|dialog| dialog.text(which))
+                .unwrap_or(""),
+        };
+        field(ui, &self.theme, id, rect, (text, hint.as_deref()));
+    }
+}

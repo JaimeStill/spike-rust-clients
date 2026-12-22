@@ -143,6 +143,8 @@ Each change, who made it, what prompted it, and what it did. A change that didn'
 | 2026-12-21 | Every operation has one owner that brokers it; each review looks for one without, and each builder asks the owner before adding state | Jaime | Keyboard focus held in the state, the toolkit and two screens | C14; the reviewer's and builders' profiles |
 | 2026-12-21 | Every injected fault is confirmed applied by a diff | The reviewer | Its own round-one claim, about a fault a shim never applied | Its correction is in the journal |
 | 2026-12-21 | A capture before the commit | The builder | A cut-off button at 390 seen only after every test passed | — |
+| 2026-12-22 | One test binary per crate, `tests/it/main.rs`; a changed test file runs its module alone (issue 50) | The lead's brief, from the builder's probe | Parallel links of 36 + 46 test binaries: a `native-toolkit` change's test build took 80 to 140 s (`native/`) and 44 to 94 s (`mikoshi/`), 11 to 15 rust-lld at once, 4.4 to 5.9 GB more memory | 3 to 8 s and 6 to 7 s, at most 4 linkers, 0.5 to 1.7 GB (`.agent/scratch/build-deps.sh`, three runs each) |
+| 2026-12-22 | `check:fast` runs the plan's table only when the plan is `all`; CI's policy job runs it always | The builder's probe, accepted by the lead | 14 s of every `check:fast`, 21 to 36 s in all, with no script changed | `check:fast --own` on a `screen.rs` change 36.0 to 21.2 s, on a `native-toolkit` change 21.0 to 7.1 s |
 | 2026-12-20 | A page of horizons: concepts out of scope worth a follow-on, and a lookout for them | Jaime | Native systems work beyond a thin client | [Horizons](horizons.md) |
 
 ## In Jaime's words

@@ -1,0 +1,22 @@
+//! The tests of mikoshi-state's public behavior, in one binary: each module is one concern.
+
+mod answers;
+mod app;
+mod chat;
+mod content;
+mod filter;
+mod focus;
+mod fresh;
+mod kit;
+mod live;
+mod live_chat;
+mod location;
+mod rules;
+mod service;
+mod settings;
+mod state;
+#[cfg(test)]
+mod support;
+mod telling;
+mod tree;
+mod uploads;

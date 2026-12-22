@@ -5,11 +5,12 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** step 4's second half ([0008](../docs/decisions/0008-foundation-corrections.md); issues labelled
-`step-4b`): the screens split, parity tests on the real screens, the demo's window retired, shared test support, one
-integration binary per crate (issue 50). Then step 5 (platform; `step-5`). No new screen is built until step 4 is
-done. Then settings at parity and the web client's chrome ([0007](../docs/decisions/0007-parity-first.md)). Carried
-items are [issues](https://github.com/JaimeStill/spike-rust-clients/issues), labelled by the slice that mends them.
+**Next action:** step 4's second half, its last slice ([0008](../docs/decisions/0008-foundation-corrections.md);
+issues labelled `step-4b`): `screen.rs` split by concern, one integration-test binary per crate (issue 50), the
+contract tests' time (49) and the stress settle limit (65). Then step 5 (platform; `step-5`). No new screen is built
+until step 4 is done. Then settings at parity and the web client's chrome
+([0007](../docs/decisions/0007-parity-first.md)). Carried items are
+[issues](https://github.com/JaimeStill/spike-rust-clients/issues), labelled by the slice that mends them.
 
 **Blockers:** none.
 

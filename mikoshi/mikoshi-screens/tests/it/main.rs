@@ -1,0 +1,11 @@
+//! The tests of mikoshi-screens's public behavior, in one binary: each module is one concern.
+
+mod focus;
+mod literals;
+mod live;
+mod page;
+mod settings;
+#[cfg(test)]
+mod support;
+mod telling;
+mod tree;

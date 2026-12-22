@@ -5,7 +5,7 @@ use crate::frame::Frame;
 use crate::{fonts, window};
 use eframe::egui::{self, Context, Id, Ui};
 use native_catalog::Feed;
-use native_toolkit::{App, Input, Toolkit};
+use native_toolkit::{App, Budget, Input, Toolkit};
 use std::num::NonZeroUsize;
 
 /// A program and what the toolkit keeps of it.
@@ -31,6 +31,11 @@ impl<A: App> Program<A> {
             app,
             toolkit: Toolkit::default(),
         }
+    }
+
+    /// Counts what each frame has for work that can wait by `budget`, as a test's window does.
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.toolkit.set_budget(budget);
     }
 
     /// Where the focus is.

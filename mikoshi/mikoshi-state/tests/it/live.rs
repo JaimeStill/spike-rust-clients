@@ -1,0 +1,242 @@
+//! The whole client, by commands alone, against this experiment's own Mikoshi and no other:
+//!
+//! ```sh
+//! mise run stack:status
+//! cargo nextest run -p mikoshi-state --test it --run-ignored only -E "test(/^live::/)"
+//! ```
+//!
+//! It changes only the contexts it makes, which it removes again. It needs the demo tree. It sends no message, since
+//! the agent behind it may cost money.
+
+use crate::support::live::{Cleanup, app, client, finish, run};
+use mikoshi_domain::chat::Sessions;
+use mikoshi_domain::content::Preview;
+use mikoshi_domain::contexts::{Move, Name, NewContext};
+use mikoshi_domain::id::ContextId;
+use mikoshi_domain::rules::{Effect, NewRule};
+use mikoshi_fixture::server::{SOON, runtime};
+use mikoshi_state::app::App;
+use mikoshi_state::command::{Change, Command, Field, Task};
+use mikoshi_state::dialog::Dialog;
+use mikoshi_state::focus::{Focus, InDialog, InHeader};
+use mikoshi_state::kit::router::{Key, Press};
+use mikoshi_state::location::Location;
+use mikoshi_state::state::{Live, State};
+use mikoshi_state::tree::{RowKey, TreeId};
+use mikoshi_state::view::{ItemView, View};
+use native_sdk::client::Access;
+
+#[test]
+#[ignore = "it needs this experiment's own Mikoshi running"]
+fn the_demo_tree_is_walked_listed_and_searched() {
+    let mut app = app(Access::ReadOnly);
+    let mut seen = 0;
+    while let Some(next) = {
+        let row = app.state().tree(TreeId::Side).unwrap().row(seen);
+        row.map(|row| row.key)
+    } {
+        match next {
+            RowKey::Context(id) => {
+                run(&mut app, Command::Open(Location::Context(id)));
+                assert!(app.state().path().shown().is_some());
+                let View::Context(view) = app.state().view() else {
+                    panic!("{:?}", app.state().view());
+                };
+                assert!(view.covered().shown().is_some());
+                let expand = Command::Expand(TreeId::Side, id);
+                if app.state().check(&expand).is_ok() {
+                    run(&mut app, expand);
+                }
+                seen += 1;
+            }
+            RowKey::More(id, _) => _ = run(&mut app, Command::ReadMore(TreeId::Side, id)),
+            RowKey::Unreadable(..) => panic!("{next:?}"),
+        }
+    }
+    println!("{seen} contexts");
+    assert!(seen > 1);
+    run(&mut app, Command::Open(Location::HOME));
+    run(&mut app, Command::Write(Field::Search, "ghost".into()));
+    let search = Focus::Header(InHeader::Search);
+    assert_eq!(app.press(&search, &Press::from(Key::Enter)), Some(Ok(())));
+    finish(&mut app);
+    let View::Search(view) = app.state().view() else {
+        panic!("{:?}", app.state().view());
+    };
+    let found = view.asked().unwrap().found.shown().unwrap();
+    println!("{} matches", found.matches.found.len());
+    assert!(!found.matches.found.is_empty());
+}
+
+/// What is here of text, of other kinds, and of events the service no longer keeps is the demo tree's.
+#[test]
+#[ignore = "it needs this experiment's own Mikoshi running"]
+fn the_first_items_show_what_is_in_them_and_how_their_ingest_went() {
+    let mut app = app(Access::ReadOnly);
+    let View::Context(view) = app.state().view() else {
+        panic!("{:?}", app.state().view());
+    };
+    let items = view.covered().shown().unwrap().page.items.iter().flatten();
+    let items: Vec<_> = items.map(|item| item.id).take(8).collect();
+    assert!(!items.is_empty());
+    for item in items {
+        let place = Location::Item {
+            context: ContextId::ROOT,
+            item,
+        };
+        run(&mut app, Command::Open(place));
+        fn shown(state: &State) -> Option<&ItemView> {
+            match state.view() {
+                View::Item(view) => Some(view),
+                _ => None,
+            }
+        }
+        app.wait_until(SOON, |state| {
+            let stages = shown(state).and_then(|view| view.stages());
+            stages.is_none_or(|stages| stages.stages().is_over())
+        });
+        let view = shown(app.state()).unwrap();
+        let item = &view.detail().shown().unwrap().item;
+        let content = view.content().unwrap().shown();
+        let what = match content.shown() {
+            Some(Preview::Text(text)) => format!("{:?}, whole: {}", text.kind, text.is_whole),
+            Some(other) => format!("{other:?}").chars().take(9).collect(),
+            None => format!("{:?}", content.error()),
+        };
+        println!("{}, {}: {what}", item.media_type, item.size);
+        if item.media_type.starts_with("text/") {
+            assert!(matches!(
+                content.shown(),
+                Some(Preview::Text(_) | Preview::Empty)
+            ));
+        }
+        if let Some(stages) = view.stages() {
+            assert_eq!(*stages.live(), Live::Connected);
+            for stage in view.steps().into_iter().flatten() {
+                println!("  {}: {:?}, {:?}", stage.name, stage.standing, stage.note);
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "it needs this experiment's own Mikoshi running"]
+fn a_context_is_made_renamed_moved_taken_back_and_deleted() {
+    let mut app = app(Access::ReadWrite);
+    let made = format!("mikoshi-state-test-{}", std::process::id());
+    run(&mut app, Command::Begin(Task::CreateContext));
+    run(&mut app, Command::Write(Field::Name, made.clone()));
+    let confirm = Focus::Dialog(InDialog::Confirm);
+    assert_eq!(app.click(&confirm), Some(Ok(())));
+    assert_eq!(finish(&mut app), [format!("Created {made}.")]);
+    let top = app.state().selected();
+    assert_ne!(top, ContextId::ROOT);
+    let _cleanup = Cleanup(top);
+
+    let child = |text: &str| {
+        Command::Change(Change::CreateContext(NewContext {
+            parent: top,
+            name: Name::new(text).unwrap(),
+            filter: None,
+        }))
+    };
+    run(&mut app, child("a"));
+    let a = app.state().selected();
+    run(&mut app, child("b"));
+    let b = app.state().selected();
+    let rename = Change::RenameContext(b, Name::new("c").unwrap());
+    assert_eq!(run(&mut app, Command::Change(rename)), ["Renamed b to c."]);
+    let to = Move {
+        parent: a,
+        name: None,
+    };
+    run(&mut app, Command::Change(Change::MoveContext(b, to)));
+    assert_eq!(app.state().search_prompt(), format!("Search {made}/a/c"));
+    run(&mut app, Command::Undo);
+    run(&mut app, Command::Undo);
+    assert_eq!(app.state().search_prompt(), format!("Search {made}/b"));
+
+    run(&mut app, Command::Open(Location::Context(top)));
+    run(&mut app, Command::Begin(Task::DeleteContext));
+    assert_eq!(app.click(&confirm), Some(Ok(())));
+    finish(&mut app);
+    let Some(Dialog::DeleteContext { descendants, .. }) = app.state().dialog() else {
+        panic!("{:?}", app.state().dialog());
+    };
+    assert_eq!(*descendants, 2);
+    assert_eq!(app.click(&confirm), Some(Ok(())));
+    assert_eq!(finish(&mut app), ["Deleted the context."]);
+    assert_eq!(app.state().location(), Location::HOME);
+}
+
+#[test]
+#[ignore = "it needs this experiment's own Mikoshi running"]
+fn what_one_client_changes_shows_in_another() {
+    let mut ours = app(Access::ReadWrite);
+    let mut theirs = app(Access::ReadWrite);
+    let is_live = |app: &mut App| {
+        app.wait_until(SOON, |state| *state.live() == Live::Connected);
+        assert_eq!(app.state().live(), &Live::Connected);
+    };
+    is_live(&mut ours);
+    is_live(&mut theirs);
+    let made = format!("mikoshi-state-test-{}-live", std::process::id());
+    let create = Change::CreateContext(NewContext {
+        parent: ContextId::ROOT,
+        name: Name::new(made).unwrap(),
+        filter: None,
+    });
+    run(&mut ours, Command::Change(create));
+    let top = ours.state().selected();
+    let _cleanup = Cleanup(top);
+    let sessions = Sessions::new(client(Access::ReadWrite));
+    let session = runtime().block_on(sessions.create(top)).unwrap().id;
+    let there = Location::Session {
+        context: top,
+        session,
+        agent: None,
+    };
+    run(&mut ours, Command::Open(there));
+    let thread = ours.state().shown_chat().unwrap().thread();
+    assert!(thread.shown().is_some(), "{thread:?}");
+    let save = Change::SaveSession(top, session, true);
+    let saved = run(&mut ours, Command::Change(save));
+    assert_eq!(saved, ["Saved the session."]);
+
+    run(&mut theirs, Command::Open(Location::Context(top)));
+    run(&mut theirs, Command::Begin(Task::EditRules));
+    let own = |state: &State| {
+        let Some(Dialog::Rules { read, .. }) = state.dialog() else {
+            return Vec::new();
+        };
+        let own = read.shown().map(|ruled| ruled.rules.own.clone());
+        own.unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(own(theirs.state()), []);
+    let rule = NewRule {
+        tool: "search".to_owned(),
+        only: None,
+        effect: Effect::Deny,
+    };
+    let added = run(&mut ours, Command::Change(Change::AddRule(top, rule)));
+    assert_eq!(added, ["Added a rule for search."]);
+    theirs.wait_until(SOON, |state| own(state).len() == 1);
+    let rules = own(theirs.state());
+    assert_eq!(rules.len(), 1);
+    let remove = Change::RemoveRule(top, rules[0].id);
+    assert_eq!(
+        run(&mut ours, Command::Change(remove)),
+        ["Removed the rule."]
+    );
+    theirs.wait_until(SOON, |state| own(state).is_empty());
+    assert_eq!(own(theirs.state()), []);
+
+    let name = Name::new("renamed-by-the-test").unwrap();
+    run(&mut ours, Command::Change(Change::RenameContext(top, name)));
+    let shows = |state: &State| state.search_prompt() == "Search renamed-by-the-test";
+    theirs.wait_until(SOON, shows);
+    assert!(shows(theirs.state()), "{}", theirs.state().search_prompt());
+}

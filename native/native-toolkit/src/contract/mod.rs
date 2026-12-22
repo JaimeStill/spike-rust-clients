@@ -13,8 +13,8 @@ pub use screen::{Area, Ink, Letters, Out, is_painted};
 use crate::control::Told;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
-    App, Backend, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page, Paint,
-    Path, Point, ROOT, Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
+    App, Backend, Budget, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page,
+    Paint, Path, Point, ROOT, Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
 };
 use accesskit::{Action, Node, NodeId};
 use native_router::{Key, Modifiers, Place, Press, Role, route};
@@ -77,6 +77,9 @@ pub trait Driver<A: App>: Sized {
     fn copied(&mut self) -> Option<String>;
     /// Whether the window was told to close.
     fn is_closed(&self) -> bool;
+    /// Counts what each frame has for work that can wait by `budget`, from the next frame on. A driver opens with
+    /// [`budget`], in steps.
+    fn set_budget(&mut self, budget: Budget);
 
     /// Shows frames until the window rests.
     ///
@@ -247,8 +250,18 @@ const HEIGHT: f32 = 700.0;
 const CONTRAST: f32 = 4.5;
 /// The most time that nineteen frames in twenty take. Without optimizations there is ten times as much.
 const FRAME: Duration = Duration::from_millis(if cfg!(debug_assertions) { 40 } else { 4 });
-/// The most frames in which an accessibility tool is told of everything.
+/// The most frames in which an accessibility tool is told of everything, and the window comes to rest.
 const PATIENCE: usize = 600;
+/// What a test's window does of the work that can wait in each frame, in steps, such as rows measured. Counted in
+/// steps and not in time, so that the frames it takes, and so whether it rests within [`PATIENCE`], depend on the work
+/// alone, and not on the machine or the build (issue 65): 5,000 rows rest in about 160 frames. The rule on how long a
+/// frame takes counts in time, as a person's window does.
+pub const STEPS: usize = 32;
+
+/// The budget a [`Driver`] gives its window, counted in steps.
+pub fn budget() -> Budget {
+    Budget::steps(STEPS)
+}
 /// What is so far off that the window counts as resting.
 const LONG: Duration = Duration::from_secs(1);
 const KEYS: [Key; 12] = [
@@ -997,6 +1010,8 @@ fn a_key_marks_the_focus<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
 /// Frames take their time and no more while keys are held on each control, and while the width changes.
 fn frames_are_quick<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> (Duration, Duration) {
     let mut window = start::<D, A>(open);
+    // Timed as a person's window has them: what can wait is counted in time, so each frame does only what fits.
+    window.set_budget(Budget::default());
     let mut took = Vec::new();
     let stops = window.app().page().stops().min(6);
     for _ in 0..stops {

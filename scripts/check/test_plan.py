@@ -44,8 +44,12 @@ FILES = {
         '[dev-dependencies]\nnative-egui = { path = "../native-egui", features = ["testing"] }\n',
     ),
     "native/native-components/src/lib.rs": "",
-    "native/native-components/tests/touch.rs": "",
-    "native/native-components/tests/reading/mod.rs": ANSWER.format("../../../../bakeoff/fixture/answer.md"),
+    "native/native-components/tests/it/main.rs": "mod reading;\nmod rows;\nmod touch;\nmod tree;\n",
+    "native/native-components/tests/it/touch.rs": "use crate::reading;\n",
+    "native/native-components/tests/it/rows.rs": "fn rows() -> usize { reading::ANSWER.len() }\n",
+    "native/native-components/tests/it/tree/mod.rs": "mod deep;\n",
+    "native/native-components/tests/it/tree/deep.rs": "",
+    "native/native-components/tests/it/reading/mod.rs": ANSWER.format("../../../../../bakeoff/fixture/answer.md"),
     "native/native-router/Cargo.toml": manifest("native-router"),
     "native/native-router/src/lib.rs": "",
     "native/native-router/src/caf\u00e9.rs": "",
@@ -263,14 +267,14 @@ class Plan(unittest.TestCase):
     def test_a_dependents_test_file_keeps_its_line(self):
         def change(r):
             append(r, "native/native-egui/src/lib.rs", "// x\n")
-            append(r, "native/native-components/tests/touch.rs", "// x\n")
+            append(r, "native/native-components/tests/it/touch.rs", "// x\n")
 
         self.check(
             change,
             [
                 "crate native native-egui",
                 "dependent native native-components",
-                "testfile native native-components touch",
+                "testfile native native-components it touch",
                 "dependent mikoshi mikoshi-app",
                 "build bakeoff egui-ios",
                 "build ios egui-ios",
@@ -286,10 +290,19 @@ class Plan(unittest.TestCase):
 
     def test_deleting_a_test_file_changes_its_crate(self):
         self.check(
-            lambda r: git(r, "rm", "-q", "native/native-components/tests/touch.rs"),
-            ["crate native native-components", "dependent mikoshi mikoshi-app", "policy"],
+            lambda r: git(r, "rm", "-q", "native/native-egui/tests/plain.rs"),
+            [
+                "crate native native-egui",
+                "dependent native native-components",
+                "dependent mikoshi mikoshi-app",
+                "build bakeoff egui-ios",
+                "build ios egui-ios",
+                "policy",
+            ],
             rust="true",
             policy="true",
+            samples='["egui-ios"]',
+            ios="true",
         )
 
     def test_a_test_with_required_features_changes_its_crate(self):
@@ -316,6 +329,49 @@ class Plan(unittest.TestCase):
             rust="true",
             policy="true",
         )
+
+    # Issue 50: a crate's tests are one binary, tests/it/main.rs, and a change to one module runs that module alone.
+
+    def test_a_module_of_the_binary_is_that_module_alone(self):
+        for path, module in (
+            ("native/native-components/tests/it/touch.rs", "touch"),
+            ("native/native-components/tests/it/tree/deep.rs", "tree"),
+        ):
+            with self.subTest(path=path):
+                self.check(lambda r: append(r, path, "// x\n"),
+                           [f"testfile native native-components it {module}", "policy"], rust="true", policy="true")
+
+    def test_two_modules_are_each_named(self):
+        def change(r):
+            append(r, "native/native-components/tests/it/touch.rs", "// x\n")
+            append(r, "native/native-components/tests/it/tree/mod.rs", "// x\n")
+
+        self.check(
+            change,
+            ["testfile native native-components it touch", "testfile native native-components it tree", "policy"],
+            rust="true",
+            policy="true",
+        )
+
+    def test_a_module_others_name_and_the_binarys_root_are_the_whole_binary(self):
+        for path in ("native/native-components/tests/it/reading/mod.rs", "native/native-components/tests/it/main.rs"):
+            with self.subTest(path=path):
+                self.check(lambda r: append(r, path, "// x\n"), ["testfile native native-components it", "policy"],
+                           rust="true", policy="true")
+
+    def test_a_whole_binary_change_takes_in_its_modules(self):
+        def change(r):
+            append(r, "native/native-components/tests/it/touch.rs", "// x\n")
+            append(r, "native/native-components/tests/it/main.rs", "// x\n")
+
+        self.check(change, ["testfile native native-components it", "policy"], rust="true", policy="true")
+
+    def test_deleting_a_module_is_the_whole_binary(self):
+        def change(r):
+            git(r, "rm", "-q", "native/native-components/tests/it/touch.rs")
+            write(r, "native/native-components/tests/it/main.rs", "mod reading;\nmod rows;\nmod tree;\n")
+
+        self.check(change, ["testfile native native-components it", "policy"], rust="true", policy="true")
 
     # Finding 7: who reads a file outside its package, and which workflow builds which sample, each have one owner.
 

@@ -15,7 +15,7 @@ else
   plan=$(python3 -I "$touched" --all)
 fi
 printf '%s\n' "$plan" | sed 's/^/plan: /' >&2
-grammar='^(all|policy|wasm|(crate|dependent) (native|mikoshi) [A-Za-z0-9_-]+|testfile (native|mikoshi) [A-Za-z0-9_-]+ [A-Za-z0-9_-]+|build (bakeoff|android|ios) [A-Za-z0-9_.-]+)$'
+grammar='^(all|policy|wasm|(crate|dependent) (native|mikoshi) [A-Za-z0-9_-]+|testfile (native|mikoshi) [A-Za-z0-9_-]+ [A-Za-z0-9_-]+( [a-z_][a-z0-9_]*)?|build (bakeoff|android|ios) [A-Za-z0-9_.-]+)$'
 if bad=$(grep -vE "$grammar" <<<"$plan" | grep .); then
   printf 'plan: a line outside the plan'"'"'s grammar:\n%s\n' "$bad" >&2
   exit 1

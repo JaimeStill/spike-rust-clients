@@ -12,7 +12,9 @@ include_str!, include_bytes! or include!, found by reading them: a file that nam
 literal stops the plan. Each line is one of:
   all                               the check's own scripts or CI changed: check everything
   crate WORKSPACE PACKAGE           a package whose own files changed, other than its test targets' own files alone
-  testfile WORKSPACE PACKAGE NAME   the file of test target NAME changed, and the package isn't a crate: that binary
+  testfile WORKSPACE PACKAGE NAME [MODULE]
+                                    a file of test target NAME changed, and the package isn't a crate: that binary,
+                                    or, where MODULE is given, the tests of that module of it alone
   dependent WORKSPACE PACKAGE       a package that didn't change but depends on one that did, in either workspace
   policy                            something the policy steps check changed: a script, a workflow, a manifest, code,
                                     .gitattributes
@@ -25,6 +27,12 @@ what the samples build with too (the toolchain and .cargo/) builds every sample.
 lists, so that a name git would quote, one with a byte outside ASCII, is read as itself. A test
 file that no longer exists, or whose target has required-features, is a change to its crate: cargo can't build it
 alone.
+
+A crate's tests are one binary (STANDARDS C10): `tests/it/main.rs`, with each concern a module beside it. A file
+under that folder is the binary's: a module's own file, `tests/it/NAME.rs` or under `tests/it/NAME/`, is its module
+NAME alone, whose tests nextest names `NAME::`, unless another file of the binary names that module by a path
+(`NAME::`, `crate::NAME`, `super::NAME`), as the support module is named; then, and for main.rs, which a module
+deleted changes too, or a file the scan can't read as a module, it is the whole binary.
 """
 
 import json
@@ -41,6 +49,9 @@ TOOLCHAIN = ("mise.toml", ".cargo/", "rust-toolchain")
 EVERYWHERE = (*TOOLCHAIN, ".config/nextest.toml", "clippy.toml", "rustfmt.toml")
 # What the check itself is: a change to it checks everything.
 CHECK = ("scripts/check/", "mise-tasks/check", ".github/workflows/ci.yml")
+# Where a binary's other files name one of its modules by a path, the module is shared and its change is the whole
+# binary's. Read loosely, so that a doubt runs more tests and never fewer.
+SHARED = r"\b(?:crate|super)::{0}\b|(?<![\w:]){0}::"
 INCLUDE = re.compile(r"\binclude(?:_str|_bytes)?!\s*\(")
 LITERAL = re.compile(r'\s*"([^"\\]*)"\s*,?\s*\)')
 
@@ -80,6 +91,41 @@ def packages(root, top):
         }
         found[folder] = (package["name"], deps, tests)
     return found
+
+
+def binary_of(path, targets):
+    """The test target that `path` is a file of, by the folder of a target's main.rs, and the module of it that
+    `path` alone is, if any: (name, needs_features, module or None), or None where `path` is no test target's."""
+    if path in targets:
+        name, needs = targets[path]
+        return name, needs, None
+    for source, (name, needs) in targets.items():
+        folder = os.path.dirname(source)
+        if os.path.basename(source) != "main.rs" or not path.startswith(folder + "/"):
+            continue
+        rest = path[len(folder) + 1 :].split("/")
+        module = rest[0][:-3] if len(rest) == 1 and rest[0].endswith(".rs") else rest[0]
+        if len(rest) == 1 and not rest[0].endswith(".rs"):
+            return name, needs, None
+        if not re.fullmatch(r"[a-z_][a-z0-9_]*", module) or is_shared(folder, module):
+            return name, needs, None
+        return name, needs, module
+    return None
+
+
+def is_shared(folder, module):
+    """Whether a file of the binary in `folder`, other than its main.rs and the module's own, names `module`."""
+    pattern = re.compile(SHARED.format(re.escape(module)))
+    own = (os.path.join(folder, module + ".rs"), os.path.join(folder, module) + "/")
+    for top, _, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(top, name)
+            if not name.endswith(".rs") or path == os.path.join(folder, "main.rs") or path.startswith(own):
+                continue
+            with open(path, encoding="utf-8") as f:
+                if pattern.search(f.read()):
+                    return True
+    return False
 
 
 def reads(owner_of):
@@ -158,9 +204,9 @@ def main():
         if folder is None:
             continue
         name, _, targets = roots[root_of[folder]][folder]
-        test, needs_features = targets.get(path, (None, False))
+        test, needs_features, module = binary_of(path, targets) or (None, False, None)
         if root_of[folder] in WORKSPACES and test is not None and not needs_features:
-            tests.setdefault(folder, set()).add(test)
+            tests.setdefault(folder, {}).setdefault(test, set()).add(module)
         else:
             changed.add(folder)
 
@@ -194,8 +240,10 @@ def main():
                 continue
             if folder in reached:
                 print("dependent", workspace, name)
-            for test in sorted(tests.get(folder, ())):
-                print("testfile", workspace, name, test)
+            for test, modules in sorted(tests.get(folder, {}).items()):
+                # A change to the whole binary runs it whole, whatever else changed in it.
+                for module in [None] if None in modules else sorted(modules):
+                    print("testfile", workspace, name, test, *([module] if module else []))
 
 
 main()

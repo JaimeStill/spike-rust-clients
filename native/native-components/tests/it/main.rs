@@ -1,0 +1,16 @@
+//! The tests of native-components's public behavior, in one binary: each module is one concern.
+
+#[macro_use]
+mod reading;
+mod contract;
+mod copying;
+mod focus;
+mod keyboard;
+mod layout;
+mod literals;
+mod pointer;
+mod regions;
+mod rows;
+mod theme;
+mod touch;
+mod tree;
