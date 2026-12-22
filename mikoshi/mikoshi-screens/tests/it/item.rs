@@ -146,7 +146,13 @@ fn an_item_says_its_name_type_size_date_and_how_its_ingest_stands() {
 fn an_ingest_that_failed_offers_to_run_again_beside_what_it_says() {
     for size in SIZES {
         let window = at(answer::<4>, size);
-        let said = painted(&window, "failed").unwrap();
+        let mut marks = window.app().marks().iter();
+        // Its name begins with the word too.
+        let said = marks.find_map(|mark| match mark {
+            Mark::Text(text) if text.text == "failed" => Some(text.rect),
+            _ => None,
+        });
+        let said = said.unwrap();
         let retry = place(&window, &Id::View(InView::Retry));
         assert!(retry.left > said.right - 1.0 || size.0 < 700.0, "{size:?}");
         assert!(retry.right <= size.0);
