@@ -4,11 +4,16 @@
 //! egui has a rule of its own, which counts a space at a line's end against the width, and knows few scripts. It isn't
 //! asked: a text is laid out with each paragraph on one line, which says how wide its letters are, and then with a line
 //! break at each place chosen here. In what comes of it those breaks are unmarked, so that the galley is what egui would
-//! have made of the text itself, with a glyph for each of its characters: a caret, a selection, and a hit in it are
-//! egui's own.
+//! have made of the text itself: a caret, a selection, and a hit in it are egui's own.
+//!
+//! Every galley from here has one glyph for each character of a row, in order, which egui counts on too. That is the one
+//! way to tell which character a glyph stands for ([`rows`], [`letters`]): all glyphs that were shaped of a letter of
+//! several characters name its first.
 
 use crate::bridge;
-use eframe::egui::epaint::text::{ByteIndex, FontsView, LayoutJob, LayoutSection, PlacedRow};
+use eframe::egui::epaint::text::{
+    ByteIndex, FontsView, Glyph, LayoutJob, LayoutSection, PlacedRow,
+};
 use eframe::egui::{Context, Galley, Stroke};
 use icu_segmenter::LineSegmenter;
 use icu_segmenter::options::LineBreakOptions;
@@ -42,16 +47,8 @@ struct Across(Vec<(usize, f32)>);
 
 impl Across {
     fn new(paragraph: &str, row: &PlacedRow) -> Self {
-        let mut letters = paragraph.char_indices().peekable();
-        let mut all = Vec::with_capacity(row.glyphs.len() + 1);
-        for glyph in &row.glyphs {
-            // A glyph that stands for no letter of its own belongs to the one before.
-            if let Some((at, _)) = letters.next_if(|(_, letter)| *letter == glyph.chr) {
-                all.push((at, glyph.pos.x));
-            }
-        }
-        all.push((paragraph.len(), row.size.x));
-        Self(all)
+        let all = letters(paragraph, row).map(|(at, _, glyph)| (at, glyph.pos.x));
+        Self(all.chain([(paragraph.len(), row.size.x)]).collect())
     }
 
     fn at(&self, at: usize) -> f32 {
@@ -64,18 +61,61 @@ impl Across {
     }
 }
 
-/// The paragraphs of a text that is laid out with each on one line: where each starts, itself, and its line.
-fn paragraphs(whole: &Galley) -> impl Iterator<Item = (usize, &str, &PlacedRow)> {
+/// The rows of a galley: where in the text each starts, its own text without a line break, and itself.
+pub fn rows(galley: &Galley) -> impl Iterator<Item = (usize, &str, &PlacedRow)> {
     let mut from = 0;
-    whole
-        .text()
-        .split('\n')
-        .zip(&whole.rows)
-        .map(move |(text, row)| {
-            let start = from;
-            from += text.len() + 1;
-            (start, text, row)
-        })
+    galley.rows.iter().map(move |row| {
+        let start = from;
+        let rest = &galley.text()[start..];
+        let mut ends = rest.char_indices().map(|(at, _)| at);
+        let own = &rest[..ends.nth(row.glyphs.len()).unwrap_or(rest.len())];
+        from = (start + own.len() + usize::from(row.ends_with_newline)).min(galley.text().len());
+        (start, own, row)
+    })
+}
+
+/// The characters of a row's own text, each with where it is in it and its glyph.
+pub fn letters<'a>(
+    own: &'a str,
+    row: &'a PlacedRow,
+) -> impl Iterator<Item = (usize, char, &'a Glyph)> {
+    let letters = own.char_indices().zip(&row.glyphs);
+    letters.map(|((at, letter), glyph)| (at, letter, glyph))
+}
+
+/// Lays a text out with each of its paragraphs on one line.
+pub fn whole(ctx: &Context, job: LayoutJob) -> Arc<Galley> {
+    ctx.fonts_mut(|fonts| laid(fonts, job))
+}
+
+/// Lays a text out that egui breaks no line of, with one glyph for each character. egui adds what is missing, but where
+/// a font draws a letter in more parts than it has characters, as some do one with three marks, it has a glyph for
+/// each part. Those that are too many go: the ink is in the mesh already.
+fn laid(fonts: &mut FontsView<'_>, job: LayoutJob) -> Arc<Galley> {
+    let galley = fonts.layout_job(job);
+    let more = |own: &str, row: &PlacedRow| row.glyphs.len().saturating_sub(own.chars().count());
+    let mut paragraphs = galley.text().split('\n').zip(&galley.rows);
+    if paragraphs.all(|(own, row)| more(own, row) == 0) {
+        return galley;
+    }
+    let mut even = Galley::clone(&galley);
+    for (own, placed) in galley.text().split('\n').zip(&mut even.rows) {
+        let mut more = more(own, placed);
+        let letters = own.graphemes(true).flat_map(|own| own.chars().enumerate());
+        let mut letters = letters.peekable();
+        let row = Arc::make_mut(&mut placed.row);
+        row.glyphs.retain(|glyph| {
+            let next = letters.peek();
+            let is_next = next.is_some_and(|(nth, letter)| *nth > 0 || *letter == glyph.chr);
+            if more > 0 && !is_next {
+                more -= 1;
+                return false;
+            }
+            letters.next();
+            true
+        });
+    }
+    Arc::new(even)
 }
 
 /// The ends of a paragraph's lines but the last.
@@ -165,7 +205,7 @@ fn break_lines(fonts: &mut FontsView<'_>, whole: &Arc<Galley>, room: f32) -> (Ar
     let mut widest = 0.0_f32;
     // Each break: where what is before it hangs from, and itself.
     let mut breaks: Vec<Range<usize>> = Vec::new();
-    for (from, paragraph, row) in paragraphs(whole) {
+    for (from, paragraph, row) in rows(whole) {
         if row.size.x <= room {
             widest = widest.max(row.size.x);
             continue;
@@ -186,7 +226,7 @@ fn break_lines(fonts: &mut FontsView<'_>, whole: &Arc<Galley>, room: f32) -> (Ar
     if breaks.is_empty() {
         return (whole.clone(), widest);
     }
-    let mut galley = Galley::clone(&fonts.layout_job(finished(&whole.job, &breaks)));
+    let mut galley = Galley::clone(&laid(fonts, finished(&whole.job, &breaks)));
     galley.job = whole.job.clone();
     let mut hard = whole
         .text()
@@ -276,7 +316,7 @@ pub fn held(galley: &Arc<Galley>, room: f32) -> Arc<Galley> {
 /// The width of the widest part that no line breaks within.
 pub fn longest_word(whole: &Galley) -> f32 {
     let mut longest = 0.0_f32;
-    for (_, paragraph, row) in paragraphs(whole) {
+    for (_, paragraph, row) in rows(whole) {
         let across = Across::new(paragraph, row);
         let mut from = 0;
         for to in parts(paragraph) {

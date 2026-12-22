@@ -375,6 +375,26 @@ impl Painted {
         }
         panic!("'{words}' isn't painted")
     }
+
+    /// The place before a byte of a text without line breaks, by where its lines have it.
+    pub fn stop(&self, text: &str, at: usize) -> Point {
+        for own in 0..self.lines.len() {
+            let lines = || self.lines.iter().filter(move |line| line.text == own);
+            if lines().map(Line::words).collect::<String>() != text {
+                continue;
+            }
+            let mut seen = 0;
+            for line in lines() {
+                for (letter, rect) in &line.letters {
+                    if seen == at {
+                        return Point::new(rect.left, rect.center().y);
+                    }
+                    seen += letter.len();
+                }
+            }
+        }
+        panic!("no letter starts at {at} of '{text}'")
+    }
 }
 
 /// Numbers that look random, and are the same in each run.
