@@ -90,7 +90,8 @@ or could change what is done next.
 - **Heavy work runs by `.agent/scripts/bounded.sh`** (Jaime, 2026-12-22, after a mutant took all the memory and the
   system closed the person's programs): one at a time, within a time and a memory, on a machine a person is using. `check:fast`,
   `mutants`, `plant` and `look`'s builds do so themselves. Give it `mise run check`, `mise run stress`, and any `cargo` that
-  builds or tests. When it says that too little memory is free, wait; don't go around it.
+  builds or tests. When it says that too little memory is free, wait; don't go around it. A hook,
+  `.agent/scripts/guard_heavy.py`, refuses a heavy command given without it.
 - **Two slices at once** when they touch different crates, each in its own worktree; builds still queue on the lock.
 
 **Improve this as the work goes on** (Jaime, 2026-12-20). The lead is to its agents what Jaime is to the lead: it gives

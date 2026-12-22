@@ -1,0 +1,64 @@
+"""The table of what .agent/scripts/guard_heavy.py refuses and lets through."""
+
+import importlib.util
+import pathlib
+import unittest
+
+SOURCE = pathlib.Path(__file__).parents[2] / ".agent/scripts/guard_heavy.py"
+SPEC = importlib.util.spec_from_file_location("guard_heavy", SOURCE)
+GUARD = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(GUARD)
+
+REFUSED = {
+    "cargo test": "cargo test",
+    "cd native && cargo build -j 8 --locked": "cargo build",
+    "cd native; CARGO_TARGET_DIR=x timeout -k 5 60 cargo nextest run": "cargo nextest",
+    "(cd mikoshi\ncargo clippy) 2>&1 | tail": "cargo clippy",
+    "cargo +nightly --locked check": "cargo check",
+    "flock lock ~/.cargo/bin/cargo mutants": "cargo mutants",
+    "bash -c 'cd x && cargo run'": "cargo run",
+    "bash -lc 'cargo doc'": "cargo doc",
+    "out=$(cargo test 2>&1)": "cargo test",
+    'echo "$(cargo bench)"': "cargo bench",
+    "for i in 1 2; do cargo test; done": "cargo test",
+    "if ! cargo test; then echo no; fi": "cargo test",
+    "(time timeout 3000 mise run check) > log 2>&1": "mise run check",
+    "mise exec -- cargo build": "cargo build",
+    "scripts/check/lint.sh": "scripts/check/lint.sh",
+    "bash scripts/check/test.sh": "scripts/check/test.sh",
+    ".agent/scripts/bounded.sh cargo build && cargo test": "cargo test",
+    "cargo build \\\n  --release": "cargo build",
+    "cat <<'E' >note\nwords\nE\ncargo test": "cargo test",
+    "# it's a note\ncargo test": "cargo test",
+}
+ALLOWED = [
+    ".agent/scripts/bounded.sh cargo test",
+    "cd native && timeout 900 ../.agent/scripts/bounded.sh --limit 600 cargo nextest run",
+    ".agent/scripts/bounded.sh bash -c 'cd native && cargo test'",
+    "MISE_ENV=agent mise run check:fast",
+    "mise run mutants",
+    "cargo fmt --all && cargo metadata --format-version 1",
+    "cargo --version",
+    "git commit -m 'cargo test passes; cargo build too'",
+    "grep -rn 'cargo build' scripts",
+    "echo cargo test",
+    "cat <<'EOF' >note\ncargo test\nEOF",
+    "cat .agent/scripts/fast.sh",
+    "",
+]
+
+
+class Guard(unittest.TestCase):
+    def test_a_heavy_command_outside_the_runner_is_refused(self):
+        for line, found in REFUSED.items():
+            with self.subTest(line=line):
+                self.assertEqual(GUARD.heavy(line), found)
+
+    def test_one_by_the_runner_a_light_one_or_a_mention_is_let_through(self):
+        for line in ALLOWED:
+            with self.subTest(line=line):
+                self.assertIsNone(GUARD.heavy(line))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -11,7 +11,7 @@ You build one bounded task in the crates that know no UI framework, on the branc
 - Follow `STANDARDS.md`. When a candidate rule gets in the way, say so with the code that shows it; don't bend the code quietly.
 - Study the web client's counterpart in `.agent/repos/capstone-mikoshi/web` for behavior. Design the Rust for Rust; don't transliterate.
 - Test public behavior from `tests/`, the failure paths included. Show a new test failing before it passes.
-- Run `mise run check` before you finish, and commit your work.
+- Run `.agent/scripts/bounded.sh mise run check` before you finish, and commit your work.
 
 Return what you built, the evidence, and what you left undone or doubt.
 
