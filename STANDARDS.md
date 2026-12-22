@@ -79,9 +79,9 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | C8a | No crate brings an async executor other than Tokio | `deny.toml` | Proven |
 | C8c | The async runtime is built in the composition root, and a future that needs it is documented to panic without it | Reviewer | Testing: one app so far |
 | C8b | Every task and thread has an owner and a way to end it, and the UI thread never blocks | Tests | Testing |
-| C9 | `unsafe` is denied, except in a function that calls the platform, with its `// SAFETY:` reason and an `#[expect]` | Clippy | Proven |
+| C9 | `unsafe` is denied, except in a function that calls the platform, with its `// SAFETY:` reason and an `#[expect]` | Clippy; that it calls the platform, a reviewer | Proven |
 | C10a | Public behaviour is tested from `tests/`, in one binary for each crate, `tests/it/main.rs`; an in-module test is for a private algorithm | Reviewer | Partly: `frame.rs` in `native-egui`, `field.rs` in `native-own` |
-| C10b | The suite proves a behaviour once, at the smallest size that shows it; load, scale, endurance and speed are stress tests, run apart and in release | nextest's profiles | Testing |
+| C10b | The suite proves a behaviour once, at the smallest size that shows it; load, scale, endurance, speed, and a behaviour kept again on another backend are stress tests, run apart and in release | nextest's profiles | Testing |
 | C10c | A test waits on an event and asserts a count: no assertion of the suite depends on how fast the machine is, and a time that only bounds a hang is at least ten times what is expected | Reviewer | Partly: `events.rs` in `native-http` sleeps where silence is the subject |
 | C10g | A test of order makes the answers arrive out of order | Reviewer | Testing |
 | C10h | Each promise about cancelling or dropping has a test, and a claim about files, locks or paths is proven only on the systems where its test ran | Tests | Testing |
@@ -92,7 +92,7 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | C12 | An operation takes and returns plain data in the lowest crate that can hold it, and moves to a shared crate when a second caller needs it | Reviewer | Testing: a principle, hard to mark broken |
 | C13a | What is kept on disk names its service and its format's version, and is written whole or not at all | Tests | Testing |
 | C13b | Each kind of file says what removes it, and when | Reviewer | Partly: issue 41 |
-| C13c | A lock on a file has a time limit | Tests | Testing |
+| C13c | A lock on a file has a time limit | Reviewer | Testing: no test waits one out |
 | C14a | Every fact and every operation has one owner; everything else asks it, and keeps no copy without a measurement that calls for one | Reviewer | Partly: issues 36, 37, 38 |
 | C14b | Each crate's documentation says what it owns, what it derives, and from what | Reviewer | Partly: about 6 of 16 crates |
 | C15 | A module's interface is Queries, Commands, Events and Reactors, as plain data that names no transport | Reviewer | Partly: 3 of 16 crates list theirs |
@@ -118,6 +118,6 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | N7c | Two facts, each answered by one function, say whether a control can be used now: what it offers, or why not; and whether a dialog or drawer makes it inert. Drawing reads both, and what runs a command refuses by both | Tests | Testing |
 | N7d | Each command says whether it is idempotent; one that isn't is never sent again without a key the service honors | Tests | Testing |
 | N7e | A write that sets a value says what it expects to find, and never overwrites someone else's change | Tests | Testing |
-| N7g | Where a write can't be repeated and the service gives it no id, the code says how its arrival is recognised, and what stays in doubt | Tests | Testing |
+| N7g | Where a write can't be repeated and the service gives it no id, the code says how its arrival is recognised, and what stays in doubt | Tests | Partly: a new session whose answer was lost is told as not sent (issue 73) |
 | N7f | A command that needs confirming fails with an error that carries what to confirm, and is sent again with it | Tests | Testing |
 | N8 | A program behaves as its host expects, by open standards first, and by the host's published contract where none exists ([hosts](docs/hosts.md)) | Look targets | Testing: Linux alone so far |
