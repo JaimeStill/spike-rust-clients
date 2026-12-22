@@ -1,6 +1,7 @@
 //! What passes between egui and the toolkit outside a frame: what a person did, on the way in, and what an
 //! accessibility tool is told, on the way out.
 
+use crate::lines::Broken;
 use eframe::egui::accesskit::{Action, Affine, Node, NodeId, TreeInfo};
 use eframe::egui::{
     self, Color32, Context, FontId, FullOutput, Galley, Id, ImeEvent, Key as Pressed, Modifiers,
@@ -46,6 +47,8 @@ pub struct Bridge {
     nodes: Vec<(NodeId, Node)>,
     focus: Option<NodeId>,
     root: Option<(Node, f32)>,
+    /// The texts whose lines were broken, as long as each frame asks for them.
+    pub broken: Broken,
     /// A text that egui lays out anew only when every other has to be too, and the scale.
     sample: Option<(Arc<Galley>, f32)>,
     /// Counts those times.
@@ -61,6 +64,7 @@ impl Bridge {
     pub fn start_frame(&mut self, ctx: &Context) -> (Vec<Event>, Wheel) {
         self.fields.clear();
         self.is_typing = false;
+        self.broken.start_frame();
         let sample = ctx.fonts_mut(|fonts| {
             fonts.layout_no_wrap("Aa".to_owned(), FontId::proportional(14.0), Color32::BLACK)
         });

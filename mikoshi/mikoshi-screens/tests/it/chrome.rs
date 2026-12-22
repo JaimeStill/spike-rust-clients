@@ -9,10 +9,10 @@ use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Command as Settle, Setting};
 use mikoshi_state::state::Start;
 use native_own::Window;
-use native_toolkit::Rect;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Modifiers};
+use native_toolkit::{Rect, Wheel};
 
 fn press(window: &mut Window<Screen<Bare>>, key: Key) {
     window.press(key, Modifiers::NONE);
@@ -259,6 +259,41 @@ fn the_keyboard_reaches_the_end_of_the_help_where_it_doesn_t_fit_its_window() {
     assert!(note(&window) > view.bottom, "the end shows already");
     press(&mut window, Key::End);
     assert!(note(&window) <= view.bottom, "{} {view:?}", note(&window));
+}
+
+#[test]
+fn the_wheel_over_a_dialog_s_title_scrolls_what_is_under_it_and_its_keys_do_not() {
+    let mut window = open(Start::default(), silent, 390.0);
+    window.resize((390.0, 420.0));
+    press(&mut window, Key::Char('?'));
+    window.rest();
+    let first = |window: &Window<Screen<Bare>>| {
+        let first = |mark: &Mark| match mark {
+            Mark::Text(it) if it.text == "Keys" => Some(it.rect.top),
+            _ => None,
+        };
+        let top = window.app().marks().iter().find_map(first);
+        top.unwrap_or_else(|| panic!("no table"))
+    };
+    let before = first(&window);
+    // The focus is on the title or on Close, which are no part of what scrolls.
+    press(&mut window, Key::End);
+    window.rest();
+    assert!((first(&window) - before).abs() < 0.5, "a key scrolled it");
+    let title = place(&window, &Id::Dialog(InDialog::Top));
+    let title = title.unwrap_or_else(|| panic!("no title"));
+    window.point(title.center());
+    window.wheel(Wheel {
+        points: -60.0,
+        ..Wheel::default()
+    });
+    window.frame();
+    window.rest();
+    assert!(
+        first(&window) < before - 20.0,
+        "{before} {}",
+        first(&window)
+    );
 }
 
 #[test]

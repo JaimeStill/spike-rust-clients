@@ -11,6 +11,7 @@ mod activation;
 mod bridge;
 mod fonts;
 mod frame;
+mod lines;
 mod path;
 mod program;
 mod shaped;

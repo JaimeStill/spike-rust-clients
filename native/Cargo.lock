@@ -2352,6 +2352,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
+ "icu_segmenter",
  "native-catalog",
  "native-toolkit",
  "raw-window-handle",
