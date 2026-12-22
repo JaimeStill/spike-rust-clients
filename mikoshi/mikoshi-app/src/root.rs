@@ -56,9 +56,10 @@ use crate::reactors::{CatalogWatcher, Inbox, Order, SchemeWatcher, orders};
 pub const OWN: &str = "http://127.0.0.1:18080/api";
 
 /// What the app may do at the service at `address`: change things only at this experiment's own, as it is written
-/// here, and only read anywhere else, by the SDK's read-only mode.
-pub fn access_to(address: &str) -> Access {
-    if address == OWN {
+/// here, and only read anywhere else, by the SDK's read-only mode. `only_reads` asks for that mode there too; nothing
+/// asks for more than the address allows.
+pub fn access_to(address: &str, only_reads: bool) -> Access {
+    if address == OWN && !only_reads {
         Access::ReadWrite
     } else {
         Access::ReadOnly

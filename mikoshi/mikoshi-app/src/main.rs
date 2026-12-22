@@ -3,7 +3,8 @@
 //!
 //! `MIKOSHI_URL` names the service, by default this experiment's own at `http://127.0.0.1:18080/api`, a development
 //! address that a shipped program must not fall back on. The access travels with the address: write at this
-//! experiment's own alone, and read-only anywhere else.
+//! experiment's own alone, and read-only anywhere else. `MIKOSHI_READ_ONLY`, set to anything, makes it read-only
+//! there too: it only ever takes away.
 //! `XDG_ACTIVATION_TOKEN` is the launcher's token for this launch to take the focus with, which a second launch
 //! passes on to the running copy (freedesktop's startup notification); it is removed from the environment, as the
 //! specification asks, so that nothing this starts inherits it.
@@ -62,9 +63,10 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let only_reads = std::env::var_os("MIKOSHI_READ_ONLY").is_some();
     let at = std::env::var("LOOK_AT").unwrap_or_default();
     let entry = Entry {
-        access: access_to(&service),
+        access: access_to(&service, only_reads),
         service,
         scheme,
         location: Location::read(&at),

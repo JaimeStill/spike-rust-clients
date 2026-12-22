@@ -41,6 +41,9 @@
 # the session ends, however it ends. What it leaves behind is untrusted: only regular files with
 # expected names are taken, and they are opened in another sandbox.
 #
+# The client only reads: MIKOSHI_READ_ONLY is set for every target, after what --env sets, so that a stray key or
+# click in a step changes nothing at the service. A target that has to write unsets it in its RUN and says why.
+#
 # The sandbox shares the network, to reach the stack at 127.0.0.1:18080. So a target can also reach
 # every other service listening on this machine, its abstract Unix sockets, and the internet.
 # BUILD runs outside it, with the person's own files and environment, like any other build, and by
@@ -447,6 +450,7 @@ sandbox() {
     ATSPI_DBUS_IMPLEMENTATION=dbus-daemon
     WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
     WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1 "LOOK_SCREEN=$screen" "LOOK_THEME=$2" "${extra[@]}"
+    MIKOSHI_READ_ONLY=1
   )
   local -a options=()
   local item
