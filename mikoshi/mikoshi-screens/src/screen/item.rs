@@ -8,11 +8,12 @@ use crate::Feed;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
 use mikoshi_state::focus::InView;
+use mikoshi_state::state::Saving;
 use mikoshi_state::view::{ItemView, View};
 use native_components::{Theme, flow, glyph_button_size, link_size};
 use native_core::content::Kind;
 use native_toolkit::controls::aria::Role;
-use native_toolkit::{Job, Level, List, Page, Picture, Point, Rect, Ui};
+use native_toolkit::{Job, Laid, Level, List, Page, Picture, Point, Rect, Ui};
 use std::rc::Rc;
 
 /// The place of how the ingest stands among what is said of an item, which is told when it changes.
@@ -107,6 +108,7 @@ impl<F: Feed> Screen<F> {
             (Region::Standing, self.content_told(false).is_some()),
             (Region::Failure, self.content_told(true).is_some()),
             (Region::Picture, self.picture().is_some()),
+            (Region::Saved, self.saving_said().is_some()),
         ] {
             if there {
                 page.add(Id::Region(said), self.region(said));
@@ -200,6 +202,32 @@ impl<F: Feed> Screen<F> {
         })
     }
 
+    /// How the item's download stands, if one was asked for, and whether it failed.
+    pub(super) fn saving_said(&self) -> Option<(String, bool)> {
+        let item = &self.detail()?.item;
+        Some(match self.feed.state().saving_of(item.id)? {
+            Saving::On(written) => {
+                let (written, all) = (size_in_words(written), size_in_words(item.size));
+                (format!("Saving: {written} of {all}."), false)
+            }
+            Saving::Done(said) => (said, false),
+            Saving::Failed(said) => (said, true),
+        })
+    }
+
+    /// The same laid out, this wide.
+    fn lay_saving(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Option<Rc<Laid>> {
+        let (said, has_failed) = self.saving_said()?;
+        let ink = if has_failed {
+            theme.danger.ink
+        } else {
+            theme.muted
+        };
+        let mut job = Job::new(&said, theme.small(ink));
+        job.width = width.max(1.0);
+        Some(ui.backend.lay(job))
+    }
+
     /// Whether what is said of the content stands in its place.
     pub(super) fn says_all(&self) -> bool {
         self.says().is_some_and(|it| it.is_all)
@@ -279,9 +307,6 @@ impl<F: Feed> Screen<F> {
             own.controls.push((id, place));
             place.bottom + space.s
         };
-        if let Some(reload) = has(InView::Reload) {
-            top = put(&mut own, ui, reload, top);
-        }
         if self.detail().is_some() {
             top = self.arrange_facts(ui, theme, (top, left, right), has(InView::Retry), &mut own)
                 + space.s;
@@ -298,9 +323,23 @@ impl<F: Feed> Screen<F> {
             let place = Rect::sized(Point::new(left, top), wide, high);
             own.links.push((save, place));
             top = place.bottom + space.xs;
+            if let Some(words) = self.lay_saving(ui, theme, across) {
+                let at = Point::new(left, place.bottom);
+                top = at.y + words.height + space.xs;
+                own.said.push((at, words));
+            }
         }
         if let Some(says) = says {
-            top = say(ui, theme, (top, left, right), (&says, save), &mut own) + space.xs;
+            let inner = across - 2.0 * space.s;
+            let saved = save
+                .as_ref()
+                .and_then(|_| self.lay_saving(ui, theme, inner));
+            let offers = (save, saved);
+            top = say(ui, theme, (top, left, right), (&says, offers), &mut own) + space.xs;
+        }
+        // Beneath why it is there, as over a list.
+        if let Some(reload) = has(InView::Reload) {
+            top = put(&mut own, ui, reload, top);
         }
         if let Some(fetch) = has(InView::Fetch) {
             top = put(&mut own, ui, fetch, top);
@@ -406,12 +445,12 @@ impl<F: Feed> Screen<F> {
     }
 }
 
-/// Finds the place of what is said of the content, with `save` beneath it, and returns its bottom.
+/// Finds the place of what is said of the content, with what offers the file beneath it and how that stands, and returns its bottom.
 fn say(
     ui: &mut Ui<'_, Id>,
     theme: &Theme,
     (top, left, right): (f32, f32, f32),
-    (says, save): (&Says, Option<Id>),
+    (says, (save, saved)): (&Says, (Option<Id>, Option<Rc<Laid>>)),
     own: &mut Placed,
 ) -> f32 {
     let space = theme.space;
@@ -447,6 +486,11 @@ fn say(
         let (wide, high) = link_size(ui, theme, &save, right - pad.0 - at.x);
         own.links.push((save, Rect::sized(at, wide, high)));
         bottom_of = at.y + high;
+        if let Some(words) = saved {
+            let at = at.moved(0.0, high);
+            bottom_of += words.height;
+            own.said.push((at, words));
+        }
     }
     let bottom = bottom_of + pad.1;
     if says.is_all {

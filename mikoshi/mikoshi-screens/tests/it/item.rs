@@ -376,6 +376,63 @@ fn the_download_and_a_long_text_are_reached_by_the_keyboard() {
 }
 
 #[test]
+fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
+    for size in SIZES {
+        for shows_text in [true, false] {
+            let it = if shows_text {
+                text(Kind::Markdown, "a line", true, None)
+            } else {
+                Heard::Preview(Preview::Unshown(None))
+            };
+            let mut window = holding(answer::<0>, size, it);
+            assert_eq!(told(&window, Region::Saved), None);
+            for (heard, said) in [
+                (
+                    Heard::Saved("/home/me/Downloads/notes.md".into()),
+                    "Saved notes.md in Downloads.",
+                ),
+                (
+                    Heard::Failed(Error::Service(ServiceError::Timeout)),
+                    "notes.md wasn't saved: ",
+                ),
+            ] {
+                let save = Id::View(InView::Save);
+                window.click(place(&window, &save).center());
+                rest(&mut window);
+                let listens = window.app().app.state().listens().into_iter();
+                let mut listens = listens.filter(|it| matches!(it.source, Source::Save(..)));
+                let saving = listens.next().unwrap();
+                let mut hear = |it| {
+                    window.app_mut().app.feed_mut().state.hear(&saving, it);
+                    rest(&mut window);
+                    let said = told(&window, Region::Saved).unwrap();
+                    // It is under what was pressed, and in the window.
+                    let (at, by) = (painted(&window, &said).unwrap(), place(&window, &save));
+                    assert!((0.0..12.0).contains(&(at.top - by.bottom)), "{at:?} {by:?}");
+                    assert!(at.right <= size.0 && at.bottom <= size.1, "{at:?}");
+                    said
+                };
+                let going = hear(Heard::Read(1500));
+                assert!(going.starts_with("Saving: 1.5 kB of "), "{going}");
+                let ended = hear(heard);
+                assert!(ended.starts_with(said), "{ended}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_item_that_cant_be_read_offers_to_try_again_beneath_why() {
+    let window = at(
+        |request| Some(request.failed(Error::Service(ServiceError::Timeout))),
+        SIZES[1],
+    );
+    let why = painted(&window, "Couldn't load this artifact.").unwrap();
+    let again = place(&window, &Id::View(InView::Reload));
+    assert!(again.top >= why.bottom, "{why:?} {again:?}");
+}
+
+#[test]
 fn a_text_that_has_the_keyboard_comes_into_view_in_a_low_window() {
     let long = "a line of it\n\n".repeat(400);
     let it = text(Kind::Markdown, &long, true, None);

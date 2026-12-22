@@ -20,7 +20,7 @@ use mikoshi_state::command::{Change, Command, NoticeKey, Pick, Refusal};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
-use mikoshi_state::state::{Live, Start, State};
+use mikoshi_state::state::{Live, Saving, Start, State};
 use mikoshi_state::view::{ItemView, View};
 use native_core::content::Kind;
 
@@ -231,6 +231,8 @@ fn an_item_shows_and_is_saved_whole_or_not_at_all() {
         finished(&mut app, SOON).told,
         [format!("Saved chosen.txt in {folder}.")]
     );
+    let saved = Saving::Done(format!("Saved chosen.txt in {folder}."));
+    assert_eq!(app.state().saving_of(held.id.parse().unwrap()), Some(saved));
     assert_eq!(fs::read(&to).unwrap(), b"a ghost");
     // As a browser does, it never writes over what is there.
     fs::write(&to, b"mine").unwrap();
@@ -252,6 +254,11 @@ fn an_item_shows_and_is_saved_whole_or_not_at_all() {
     };
     assert!(told.contains("evil.txt wasn't saved"), "{told}");
     assert!(told.contains("can't make the folder"), "{told}");
+    let failed = Saving::Failed(told.clone());
+    assert_eq!(
+        app.state().saving_of(held.id.parse().unwrap()),
+        Some(failed)
+    );
 }
 
 /// A client that ended in the middle of a save noted what it was writing.

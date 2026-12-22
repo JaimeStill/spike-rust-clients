@@ -24,8 +24,8 @@ impl State {
                 controls.extend([InView::PageNumber, InView::NextPage]);
             }
             View::Item(view) => {
-                controls.extend([InView::Delete, InView::Reload, InView::Retry]);
-                controls.extend([InView::Stages, InView::Save, InView::Fetch]);
+                controls.extend([InView::Delete, InView::Retry, InView::Stages]);
+                controls.extend([InView::Save, InView::Reload, InView::Fetch]);
                 controls.extend((0..view.links().len()).map(InView::Origin));
             }
             View::Search(view) => {

@@ -28,7 +28,7 @@ mod uploads;
 
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::ContextId;
+use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::time::Zone;
 use std::path::PathBuf;
 
@@ -56,7 +56,7 @@ use uploads::Notes;
 
 pub(crate) use answers::beginning;
 pub(crate) use chat::is_savable;
-pub use content::Save;
+pub use content::{Save, Saving};
 pub use fresh::Live;
 
 /// How a client opens.
@@ -150,6 +150,8 @@ pub struct State {
     notes: Notes,
     told_of_notes: bool,
     saves: Vec<Save>,
+    /// How the last download of each item ended.
+    saved: Vec<(ItemId, Saving)>,
     query: String,
     overlay: Option<Overlay>,
     notices: Notices<NoticeKey, Location>,
@@ -211,6 +213,7 @@ impl State {
             notes: Notes::default(),
             told_of_notes: false,
             saves: Vec::new(),
+            saved: Vec::new(),
             query: String::new(),
             overlay: None,
             notices: Notices::default(),

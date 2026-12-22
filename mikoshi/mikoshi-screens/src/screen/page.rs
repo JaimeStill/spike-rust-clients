@@ -258,12 +258,12 @@ impl<F: Feed> Screen<F> {
                 page.open(Id::Region(listed), self.region(listed), Vec::new());
                 page.scrolls(if self.has_text() { TEXT } else { LISTED });
             }
-            if scrolls && !matches!(id, Id::View(InView::Delete | InView::Reload)) {
+            if scrolls && !matches!(id, Id::View(InView::Delete)) {
                 if std::mem::take(&mut has_facts) {
                     self.facts_said(&mut page);
                 }
                 let is_after = match id {
-                    Id::View(InView::Fetch | InView::Origin(_)) => true,
+                    Id::View(InView::Reload | InView::Fetch | InView::Origin(_)) => true,
                     Id::View(InView::Save) => self.says_all(),
                     _ => false,
                 };
@@ -487,6 +487,11 @@ impl<F: Feed> Screen<F> {
             Region::Sending => (Standing::Sending.to_string(), Role::Status),
             Region::Unlisted => (self.unlisted().unwrap_or_default(), Role::Alert),
             Region::Fact(at) => self.fact(at),
+            // It is told as it ends, wherever the person is then, so this is no status.
+            Region::Saved => {
+                let saved = self.saving_said().map(|(said, _)| said);
+                (saved.unwrap_or_default(), Role::Text)
+            }
             Region::Picture => (self.item_name(), Role::Image),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
             Region::Standing => {

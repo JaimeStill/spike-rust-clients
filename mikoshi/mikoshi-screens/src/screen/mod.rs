@@ -138,6 +138,8 @@ pub enum Region {
     Fact(usize),
     /// The picture in the item that shows.
     Picture,
+    /// How the download of the item that shows stands, beneath what asks for it.
+    Saved,
     /// Why the last message wasn't sent, or the last answer ended before its time.
     Failure,
     /// The list of notices, when it is open.

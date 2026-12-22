@@ -46,6 +46,20 @@ impl Save {
     }
 }
 
+/// How the last download of an item stands, for the place where it was asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Saving {
+    /// It goes on, and this much of the item's length is written.
+    On(u64),
+    /// It ended, and this says how.
+    Done(String),
+    /// It failed, and this says why.
+    Failed(String),
+}
+
+/// How many downloads that ended are remembered. The oldest goes first.
+const ENDED_LIMIT: usize = 50;
+
 /// What is in it.
 impl State {
     /// Reads the content of an item that was just read, unless it shows already. What an item holds never
@@ -146,6 +160,24 @@ impl State {
         &self.saves
     }
 
+    /// How the last download of an item stands, since the client opened.
+    pub fn saving_of(&self, item: ItemId) -> Option<Saving> {
+        let mut going = self.saves.iter();
+        let going = going.find(|save| save.item.id == item);
+        let ended = || self.saved.iter().find(|(own, _)| *own == item);
+        going
+            .map(|save| Saving::On(save.written))
+            .or_else(|| ended().map(|(_, how)| how.clone()))
+    }
+
+    fn save_ended(&mut self, item: ItemId, how: Saving) {
+        self.saved.retain(|(own, _)| *own != item);
+        self.saved.push((item, how));
+        if self.saved.len() > ENDED_LIMIT {
+            self.saved.remove(0);
+        }
+    }
+
     /// What saves an item's content: into the person's downloads, by its own name made safe, as a browser does. Where the
     /// system names no such folder, its own dialog asks for a place.
     pub(crate) fn saving(&self, item: &Item) -> Command {
@@ -166,6 +198,7 @@ impl State {
 
     pub(super) fn save(&mut self, item: Box<Item>, to: PathBuf) {
         self.notices.clear(&NoticeKey::Save(item.id));
+        self.saved.retain(|(own, _)| *own != item.id);
         let turn = self.next_turn();
         self.saves.push(Save {
             turn,
@@ -272,11 +305,13 @@ impl State {
         match heard {
             Heard::Read(written) => self.saves[index].written = written,
             Heard::Saved(to) => {
-                self.saves.remove(index);
+                let save = self.saves.remove(index);
                 let name = to.file_name().unwrap_or_default().to_string_lossy();
                 let folder = to.parent().and_then(Path::file_name);
                 let place = folder.map(|it| format!(" in {}", it.display()));
-                self.tell(format!("Saved {name}{}.", place.unwrap_or_default()));
+                let told = format!("Saved {name}{}.", place.unwrap_or_default());
+                self.save_ended(save.item.id, Saving::Done(told.clone()));
+                self.tell(told);
             }
             Heard::Failed(error) => self.save_failed(index, &error),
             Heard::Lost => {
@@ -295,6 +330,7 @@ impl State {
             context: save.context,
             item: save.item.id,
         };
+        self.save_ended(save.item.id, Saving::Failed(text.clone()));
         self.tell(text.clone());
         self.notices
             .set(NoticeKey::Save(save.item.id), Notice { text, to });
