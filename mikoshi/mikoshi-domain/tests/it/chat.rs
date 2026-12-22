@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::support::chat::{id, message, share};
 use crate::support::{PDF, SHARE, Service, TOUR, item, page, problem, wait_for_close};
 use mikoshi_domain::chat::answer::{AnswerStream, Ending, Reason, Update};
-use mikoshi_domain::chat::thread::Thread;
+use mikoshi_domain::chat::thread::{Thread, Told};
 use mikoshi_domain::chat::turn::{Author, Part};
 use mikoshi_domain::chat::{Allowance, Decided, Decision, NewMessage, Reply, Sessions};
 use mikoshi_domain::error::Error;
@@ -122,7 +122,12 @@ fn a_session_is_read_with_everything_in_it() {
     let asks: Vec<&str> = thread.asks().map(|it| it.call.id.as_str()).collect();
     assert_eq!(asks, ["call-2"], "one that was decided isn't asked again");
     assert_eq!(thread.opening(), Some("who?"));
-    assert_eq!(thread.holds(&message("wait")), 1);
+    let waits = Told {
+        sure: 0,
+        unclear: 1,
+        is_all: true,
+    };
+    assert_eq!(thread.told(&message("wait")), waits);
 }
 
 #[test]

@@ -195,7 +195,7 @@ fn later<'a>(
 ) -> Vec<Later<'a>> {
     let arriving = lane.map_or(&[][..], Lane::arriving).iter();
     let queued = thread.queued().iter().filter_map(|it| match it {
-        Ok(it) => (it.to == agent).then_some(Later::Waits(it)),
+        Ok(it) => (it.to.flatten() == agent).then_some(Later::Waits(it)),
         // Nobody knows whom it is for, so it shows on the main agent's side.
         Err(unreadable) => agent.is_none().then_some(Later::Unreadable(unreadable)),
     });

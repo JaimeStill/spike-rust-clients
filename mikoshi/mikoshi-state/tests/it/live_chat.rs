@@ -161,7 +161,7 @@ fn a_message_that_got_no_answer_is_looked_for_and_never_sent_again() {
         assert_eq!(bodies, [GO], "sent once, and never again by itself");
         assert!(posts[0].1.is_some(), "it carries the key of its write");
         assert_eq!(app.state().draft(), if arrived { "" } else { "go" });
-        let trouble = app.state().shown_chat().unwrap().trouble();
+        let trouble = app.state().returned();
         assert_eq!(trouble.is_none(), arrived);
         // Shown once when the service kept it, and else kept where it was written: never twice, never lost.
         let shown = said(app.state(), known(SESSION), None);
@@ -228,8 +228,8 @@ fn a_first_message_whose_session_isn_t_made_comes_back_with_why() {
             Command::Say(Address::New(id(SHARE)), first)
         };
         go(&mut app, say());
-        until(&mut app, |state| state.new_trouble().is_some());
-        let trouble = app.state().new_trouble().unwrap();
+        until(&mut app, |state| state.returned().is_some());
+        let trouble = app.state().returned().unwrap();
         assert!(trouble.to_string().starts_with(why), "{trouble}");
         assert!(!trouble.may_be_done(), "the message wasn't sent");
         assert_eq!(app.state().draft(), "hi");
@@ -239,7 +239,7 @@ fn a_first_message_whose_session_isn_t_made_comes_back_with_why() {
         let line = desk.answer();
         line.say("message_started", took(&numbered(9), "hi"));
         says(&mut app, &numbered(1), "hi");
-        assert_eq!(app.state().new_trouble(), None);
+        assert_eq!(app.state().returned(), None);
         assert_eq!(app.state().draft(), "");
         assert_eq!(desk.messages().len(), 2, "a session, and the message once");
     }

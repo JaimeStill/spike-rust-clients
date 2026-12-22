@@ -9,8 +9,9 @@ use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session};
 use mikoshi_domain::id::{InteractionId, SessionId};
 
 use super::State;
+use super::drafts::Returned;
 use super::fresh::Topic;
-use crate::chat::{Chat, LOOKS, Standing, Unsure};
+use crate::chat::{Chat, LOOKS, Standing};
 use crate::command::{Address, Choice, NoticeKey, Refusal};
 use crate::kit::load::Load;
 use crate::location::Location;
@@ -25,8 +26,8 @@ pub(super) struct Post {
     pub(super) address: Address,
     /// Whether its answer has started.
     pub(super) has_started: bool,
-    /// How often the session holds the same words without it.
-    known: usize,
+    /// How often its agent was told the same words without it, where that is known.
+    known: Option<usize>,
 }
 
 impl Post {
@@ -70,16 +71,14 @@ impl State {
     }
 
     pub(super) fn say(&mut self, address: Address, message: NewMessage) {
-        self.take_away((address, message.agent()), message.text());
+        let from = (address, message.agent());
+        self.take_away(from, message.text());
+        self.forget_returned(from);
         let known = match address {
-            Address::New(context) => {
-                self.new_troubles.retain(|(of, _)| *of != context);
-                0
-            }
+            Address::New(_) => Some(0),
             Address::Session(_, session) => {
                 if let Some(chat) = self.chat_mut(session) {
                     chat.trouble = None;
-                    chat.unsure = None;
                 }
                 self.count_known(session, &message)
             }
@@ -87,17 +86,23 @@ impl State {
         self.post(address, Source::Message(address, message), known);
     }
 
-    /// How often a session holds the words of a message, those included that were sent and that its answer is
-    /// still to take.
-    fn count_known(&self, session: SessionId, message: &NewMessage) -> usize {
-        let thread = self.chat(session).and_then(|chat| chat.thread.shown());
-        let held = thread.map_or(0, |thread| thread.holds(message));
+    /// How often the agent a message is for was told its words, those included that were sent to it and that its
+    /// answer is still to take. Nobody knows while its turns haven't all been read.
+    fn count_known(&self, session: SessionId, message: &NewMessage) -> Option<usize> {
+        let thread = self.chat(session)?.thread.shown()?;
+        let told = thread.told(message);
+        let held = told.sure + told.unclear;
         let posts = self.posts.iter().filter(|post| post.is_in(session));
-        let is_same = |post: &&Post| post.message().is_some_and(|it| it.text() == message.text());
-        held + posts.filter(is_same).filter(|it| it.known >= held).count()
+        let is_same = |post: &&Post| {
+            let same = post.message().filter(|it| it.text() == message.text());
+            same.is_some_and(|it| it.agent() == message.agent())
+        };
+        let to_be_taken = posts.filter(is_same);
+        let to_be_taken = to_be_taken.filter(|it| it.known.is_none_or(|known| known >= held));
+        told.is_all.then(|| held + to_be_taken.count())
     }
 
-    fn post(&mut self, address: Address, source: Source, known: usize) {
+    fn post(&mut self, address: Address, source: Source, known: Option<usize>) {
         if let Address::Session(_, session) = address
             && let Some(chat) = self.chat_mut(session)
             && let Load::Reading(Some(thread)) = &chat.thread
@@ -194,7 +199,7 @@ impl State {
         chat.trouble = None;
         let context = chat.context;
         let source = Source::Decisions(context, session, decisions);
-        self.post(Address::Session(context, session), source, 0);
+        self.post(Address::Session(context, session), source, None);
     }
 }
 
@@ -316,7 +321,7 @@ impl State {
             thread.take(update);
         }
         if is_taken {
-            self.find_unsure(session);
+            self.settle_doubts(session);
         }
     }
 
@@ -340,33 +345,37 @@ impl State {
     /// Gives a message back to where it was written, and says why. It isn't sent again by itself: it may have
     /// arrived, and only reading the session tells.
     fn refuse(&mut self, post: &Post, trouble: Trouble) {
-        if let Some(message) = post.message() {
-            let to = (post.address, message.agent());
+        let text = trouble.to_string();
+        let was_not_made = matches!(trouble, Trouble::NotMade(_));
+        let agent = post.message().and_then(NewMessage::agent);
+        if let Some(message) = post.message().cloned() {
+            let to = (post.address, agent);
             self.give_back(to, message.text());
+            let known = post.known;
+            self.note_returned(
+                to,
+                Returned {
+                    message,
+                    trouble,
+                    known,
+                    cleared: None,
+                },
+            );
+        } else if let Address::Session(_, session) = post.address
+            && let Some(chat) = self.chat_mut(session)
+        {
+            chat.trouble = Some(trouble);
         }
         match post.address {
-            Address::New(context) => {
-                self.tell(trouble.to_string());
-                if matches!(trouble, Trouble::NotMade(_)) {
-                    // The list tells whether it was made.
-                    self.touch(&[Topic::View]);
-                }
-                self.new_troubles.retain(|(of, _)| *of != context);
-                self.new_troubles.push((context, trouble));
+            Address::New(_) => self.tell(text),
+            Address::Session(_, session) if post.message().is_some() => {
+                self.note_unsent(session, agent, &text);
             }
-            Address::Session(_, session) => {
-                let text = trouble.to_string();
-                let may_be_done = trouble.may_be_done();
-                if let Some(chat) = self.chat_mut(session) {
-                    let message = post.message().filter(|_| may_be_done).cloned();
-                    chat.unsure = message.map(|message| Unsure {
-                        message,
-                        known: post.known,
-                    });
-                    chat.trouble = Some(trouble);
-                }
-                self.note_broken(session, &text);
-            }
+            Address::Session(_, session) => self.note_broken(session, &text),
+        }
+        if was_not_made {
+            // The list tells whether it was made.
+            self.touch(&[Topic::View]);
         }
     }
 

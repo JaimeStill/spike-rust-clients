@@ -28,7 +28,7 @@ pub struct Thread {
     unreadable: Vec<Unreadable<SubagentId>>,
     queued: Vec<Entry<Waiting, MessageId>>,
     pending: Vec<Entry<Pending, String>>,
-    returned: Vec<Waiting>,
+    returned: Vec<Returned>,
     taken: Vec<MessageId>,
     redirected: Option<SubagentId>,
     edition: u64,
@@ -58,8 +58,31 @@ pub struct Worker {
 pub struct Waiting {
     /// The message.
     pub message: Queued,
-    /// The sub-agent it was sent to, which the service doesn't say. It is known only where it was sent from.
-    pub to: Option<SubagentId>,
+    /// The agent it was sent to, `Some(None)` for the main one. The service doesn't say, so it is known only where it
+    /// was sent from or was taken.
+    pub to: Option<Option<SubagentId>>,
+}
+
+/// A message that a cut-off answer had taken, and that nothing read since has shown.
+#[derive(Debug, Clone, PartialEq)]
+struct Returned {
+    waiting: Waiting,
+    /// The agent that had taken it.
+    by: Option<SubagentId>,
+    /// The last turn of that agent's before it. The service may have kept the next one after all, whatever number the
+    /// turns have come to here since.
+    after: u32,
+}
+
+/// How often one agent was told the same words, as far as a [`Thread`] has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Told {
+    /// How often for sure: in its turns, or waiting for it.
+    pub sure: usize,
+    /// How often they wait with nobody knowing for whom.
+    pub unclear: usize,
+    /// Whether it wasn't told more often: not known where its turns haven't all been read.
+    pub is_all: bool,
 }
 
 impl Lane {
@@ -100,6 +123,11 @@ impl Lane {
             }
         }
         cited
+    }
+
+    fn parts(&self) -> impl Iterator<Item = &Part> {
+        let kept = self.turns.iter().flatten().flat_map(|turn| &turn.parts);
+        kept.flatten().chain(&self.arriving)
     }
 
     fn whole(turns: Vec<Entry<Turn, u32>>) -> Self {
@@ -189,6 +217,14 @@ impl Lane {
 
 fn is_message(part: &Part, text: &str) -> bool {
     matches!(part, Part::Said { by: Author::Person, text: said, .. } if said == text)
+}
+
+/// The sub-agent that a person's message was sent to, where another agent took it.
+fn to_another(part: &Part) -> Option<SubagentId> {
+    match part {
+        Part::Said { to, .. } => *to,
+        _ => None,
+    }
 }
 
 impl Worker {
@@ -311,19 +347,25 @@ impl Thread {
             .or_else(|| queued().map(|it| it.message.text.as_str()))
     }
 
-    /// How often `message` is in it, said or waiting. A send that got no answer arrived when this has grown.
-    pub fn holds(&self, message: &NewMessage) -> usize {
-        let lanes = self.workers.iter().map(|it| &it.lane).chain([&self.main]);
-        let parts = lanes.flat_map(|lane| {
-            let kept = lane.turns.iter().flatten().flat_map(|turn| &turn.parts);
-            kept.flatten().chain(&lane.arriving)
-        });
-        let said = parts.filter(|part| is_message(part, message.text()));
+    /// How often the agent that `message` is for was told its words. A send that got no answer arrived when that has
+    /// grown. What an agent that had ended was sent, and the main one took in its place, counts for the first.
+    pub fn told(&self, message: &NewMessage) -> Told {
+        let agent = message.agent();
+        let own = self.lane(agent);
+        let own_parts = own.into_iter().flat_map(Lane::parts);
+        let own_parts = own_parts.filter(|part| to_another(part).is_none());
+        let passed_on = self.main.parts();
+        let passed_on = passed_on.filter(|part| agent.is_some() && to_another(part) == agent);
+        let said = own_parts.chain(passed_on);
+        let said = said.filter(|part| is_message(part, message.text()));
         let waiting = self.queued.iter().flatten();
-        said.count()
-            + waiting
-                .filter(|it| it.message.text == message.text())
-                .count()
+        let waiting = waiting.filter(|it| it.message.text == message.text());
+        let of = |to| waiting.clone().filter(|it| it.to == to).count();
+        Told {
+            sure: said.count() + of(Some(agent)),
+            unclear: of(None),
+            is_all: own.is_some_and(Lane::is_whole),
+        }
     }
 
     /// Whether a message waits that a cut-off answer had taken and the service hasn't shown since. It shows
@@ -361,6 +403,7 @@ impl Thread {
     /// Puts a message that was sent, and has to wait, at the end of the queue. The answer under way can have
     /// taken it before its sender is told that it waits, and then it doesn't any more.
     pub fn wait(&mut self, message: Queued, to: Option<SubagentId>) {
+        let to = Some(to);
         let is_known = |it: &Waiting| it.message.id == message.id;
         let is_taken = self.taken.contains(&message.id);
         if !is_taken && !self.queued.iter().flatten().any(is_known) {
@@ -468,7 +511,7 @@ impl Thread {
             .iter()
             .position(|it| it.as_ref().is_ok_and(is_it));
         let held = place.and_then(|place| self.queued.remove(place).ok());
-        self.returned.retain(|it| !is_it(it));
+        self.returned.retain(|it| !is_it(&it.waiting));
         let mut held = held.unwrap_or_else(|| Waiting {
             message: Queued {
                 id,
@@ -477,12 +520,12 @@ impl Thread {
             },
             to: None,
         });
-        // Who took it is who it was for, which the service's queue doesn't say.
-        held.to = agent.or(held.to);
         let to = match agent {
             None => self.redirected.take(),
             Some(_) => None,
         };
+        // Who took it is who it was for, which the service's queue doesn't say.
+        held.to = agent.or(to).map(Some).or(held.to).or(Some(None));
         self.add(
             agent,
             Part::Said {
@@ -568,10 +611,15 @@ impl Thread {
     fn end(&mut self, ending: Ending) {
         let lanes = self.workers.iter().map(|it| &it.lane).chain([&self.main]);
         let was_under_way = lanes.filter(|lane| !lane.arriving.is_empty()).count() > 0;
-        let mut taken = self.main.end();
+        let returned = |lane: &mut Lane, by| {
+            let after = lane.last();
+            let taken = lane.end().into_iter();
+            taken.map(move |waiting| Returned { waiting, by, after })
+        };
+        let mut taken: Vec<Returned> = returned(&mut self.main, None).collect();
         for worker in &mut self.workers {
             let came = !worker.lane.arriving.is_empty() || !worker.lane.turns.is_empty();
-            taken.extend(worker.lane.end());
+            taken.extend(returned(&mut worker.lane, Some(worker.subagent.id)));
             // What a sub-agent's own turns hold is known for sure only by reading them.
             worker.lane.is_whole &= !came;
             worker.asks.clear();
@@ -579,7 +627,8 @@ impl Thread {
         self.redirected = None;
         self.taken.clear();
         self.returned.extend(taken.iter().cloned());
-        self.queued.splice(0..0, taken.into_iter().map(Ok));
+        let taken = taken.into_iter().map(|it| Ok(it.waiting));
+        self.queued.splice(0..0, taken);
         if let Ending::Asks(calls) = ending {
             self.pending = calls;
         }
@@ -592,7 +641,6 @@ impl Thread {
     /// to the queue stays there too until the service shows it, since a read right after the cut can come
     /// before the service has noticed.
     pub fn renew(&mut self, read: Transcript) {
-        let known = self.main.last();
         self.session = read.session;
         let mut has_changed = self.main.renew(read.turns);
         let mut workers = Vec::new();
@@ -628,14 +676,22 @@ impl Thread {
         let main = &self.main;
         self.returned.retain(|it| {
             let mut waiting = queued.iter().flatten();
-            let waits = waiting.any(|other| other.message.id == it.message.id);
-            !waits && !main.says_after(known, &it.message.text)
+            let waits = waiting.any(|other| other.message.id == it.waiting.message.id);
+            let text = &it.waiting.message.text;
+            let is_kept = match it.by {
+                None => main.says_after(it.after, text),
+                // Once a sub-agent has ended, the main agent takes what was sent to it.
+                by => {
+                    let mut parts = main.parts();
+                    parts.any(|part| is_message(part, text) && to_another(part) == by)
+                }
+            };
+            !waits && !is_kept
         });
         self.queued = self
             .returned
             .iter()
-            .cloned()
-            .map(Ok)
+            .map(|it| Ok(it.waiting.clone()))
             .chain(queued)
             .collect();
         self.pending = read.pending;
@@ -648,16 +704,16 @@ impl Thread {
             return;
         };
         worker.subagent = read.subagent;
-        let known = worker.lane.last();
         let has_changed = worker.lane.renew(read.turns);
         let (agent, lane) = (worker.subagent.id, worker.lane.clone());
-        let is_taken =
-            |it: &Waiting| it.to == Some(agent) && lane.says_after(known, &it.message.text);
+        let is_taken = |it: &Returned| {
+            it.by == Some(agent) && lane.says_after(it.after, &it.waiting.message.text)
+        };
         let queued = &mut self.queued;
         self.returned.retain(|it| {
             let is_taken = is_taken(it);
             if is_taken {
-                let is_it = |other: &Waiting| other.message.id == it.message.id;
+                let is_it = |other: &Waiting| other.message.id == it.waiting.message.id;
                 queued.retain(|other| !other.as_ref().is_ok_and(is_it));
             }
             !is_taken

@@ -434,8 +434,8 @@ impl<F: Feed> Screen<F> {
     /// Why the session can't be read, the last message wasn't sent, or the last answer ended before its time, in the
     /// service's words.
     fn failure(&self) -> Option<String> {
-        if self.has_sessions() {
-            return self.feed.state().new_trouble().map(ToString::to_string);
+        if let Some(trouble) = self.feed.state().returned() {
+            return Some(trouble.to_string());
         }
         let chat = self.feed.state().shown_chat()?;
         if let Some(trouble) = chat.trouble() {
