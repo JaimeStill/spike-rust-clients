@@ -1,35 +1,37 @@
-//! A vector path, filled by scanlines and stroked by a quad along each line, as triangles a painter would be told.
+//! A vector path, filled by scanlines and stroked by a quad along each line and a disc at each join, as triangles a
+//! painter would be told. It smooths nothing: they are the path's own shape, and how much of a pixel that covers is
+//! the painter's to say.
 
 use native_toolkit::contract::{Area, Ink};
-use native_toolkit::{FillRule, Paint, Path, Point};
+use native_toolkit::{Color, FillRule, Outline, Paint, Path, Point};
+use std::f32::consts::TAU;
 
 /// How far a curve's lines may be from it.
 const TOLERANCE: f32 = 0.05;
 /// How high each band of a fill is.
 const BAND: f32 = 0.25;
+/// How many corners stand for a join's circle.
+const ROUND: usize = 16;
 
 /// The triangles of a path's fill, then of its stroke.
 pub fn paint(path: &Path, paint: Paint) -> Vec<Ink> {
     let outlines = path.outlines(TOLERANCE);
-    let mut all = Vec::new();
-    if let Some(color) = paint.fill {
-        all.push(Ink::Path(Area {
-            triangles: fill(&outlines, paint.rule),
-            color,
-        }));
-    }
-    if let Some(stroke) = paint.stroke {
-        all.push(Ink::Path(Area {
-            triangles: stroke_of(&outlines, stroke.width),
-            color: stroke.color,
-        }));
-    }
-    all
+    let area = |triangles: Vec<[Point; 3]>, color: Color| {
+        let triangles = triangles.into_iter().map(|it| (it, color)).collect();
+        Ink::Path(Area { triangles })
+    };
+    let fill = paint
+        .fill
+        .map(|color| area(fill(&outlines, paint.rule), color));
+    let stroke = paint
+        .stroke
+        .map(|it| area(stroke_of(&outlines, it.width), it.color));
+    fill.into_iter().chain(stroke).collect()
 }
 
 /// Each band's spans that the rule says are inside, at the band's middle, as two triangles each.
-fn fill(outlines: &[Vec<Point>], rule: FillRule) -> Vec<[Point; 3]> {
-    let ys = outlines.iter().flatten().map(|it| it.y);
+fn fill(outlines: &[Outline], rule: FillRule) -> Vec<[Point; 3]> {
+    let ys = outlines.iter().flat_map(|it| &it.points).map(|it| it.y);
     let (top, bottom) = ys.fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
     let mut triangles = Vec::new();
     let mut y = top;
@@ -38,7 +40,8 @@ fn fill(outlines: &[Vec<Point>], rule: FillRule) -> Vec<[Point; 3]> {
         // Where each edge crosses the middle, and which way it winds.
         let mut crossings: Vec<(f32, i32)> = Vec::new();
         for outline in outlines {
-            for (a, b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+            let points = &outline.points;
+            for (a, b) in points.iter().zip(points.iter().cycle().skip(1)) {
                 if (a.y <= middle) != (b.y <= middle) {
                     let x = a.x + (middle - a.y) / (b.y - a.y) * (b.x - a.x);
                     crossings.push((x, if b.y > a.y { 1 } else { -1 }));
@@ -70,17 +73,18 @@ fn fill(outlines: &[Vec<Point>], rule: FillRule) -> Vec<[Point; 3]> {
     triangles
 }
 
-/// A quad along each line of each outline, `width` wide.
-fn stroke_of(outlines: &[Vec<Point>], width: f32) -> Vec<[Point; 3]> {
+/// A quad along each line of each outline, `width` wide, and a disc where two of them join.
+fn stroke_of(outlines: &[Outline], width: f32) -> Vec<[Point; 3]> {
+    let half = width / 2.0;
     let mut triangles = Vec::new();
     for outline in outlines {
-        for (a, b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+        for (a, b) in outline.lines() {
             let (dx, dy) = (b.x - a.x, b.y - a.y);
-            let long = (dx * dx + dy * dy).sqrt();
+            let long = dx.hypot(dy);
             if long == 0.0 {
                 continue;
             }
-            let (nx, ny) = (-dy / long * width / 2.0, dx / long * width / 2.0);
+            let (nx, ny) = (-dy / long * half, dx / long * half);
             let corners = [
                 Point::new(a.x + nx, a.y + ny),
                 Point::new(b.x + nx, b.y + ny),
@@ -89,6 +93,17 @@ fn stroke_of(outlines: &[Vec<Point>], width: f32) -> Vec<[Point; 3]> {
             ];
             triangles.push([corners[0], corners[1], corners[2]]);
             triangles.push([corners[0], corners[2], corners[3]]);
+        }
+        let last = outline.points.len() - 1;
+        for (index, at) in outline.points.iter().enumerate() {
+            if !outline.is_closed && (index == 0 || index == last) {
+                continue;
+            }
+            let rim = |step: usize| {
+                let (sin, cos) = (TAU * step as f32 / ROUND as f32).sin_cos();
+                Point::new(at.x + cos * half, at.y + sin * half)
+            };
+            triangles.extend((0..ROUND).map(|step| [*at, rim(step), rim(step + 1)]));
         }
     }
     triangles

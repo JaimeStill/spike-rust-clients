@@ -8,7 +8,8 @@ use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
     self, Color32, Context, CursorIcon, Event, FullOutput, ImeEvent, Modifiers, MouseWheelSource,
     MouseWheelUnit, OutputCommand, Plugin, PointerButton, Pos2, Shape, TouchDeviceId, TouchId,
-    TouchPhase, Ui, Vec2, ViewportCommand, ViewportId, epaint::TextShape,
+    TouchPhase, Ui, Vec2, ViewportCommand, ViewportId,
+    epaint::{TextShape, Vertex},
 };
 use egui_kittest::Harness;
 use native_catalog::{Feed, Fonts};
@@ -408,31 +409,33 @@ fn ink(color: Color32) -> Color {
     Color::rgba(red, green, blue, alpha)
 }
 
+/// Whether a box of a mesh, as a path's are, is all in one color.
+fn is_one_color(corners: &[Vertex]) -> bool {
+    corners
+        .windows(2)
+        .all(|pair| pair[0].color == pair[1].color)
+}
+
 /// Says what one of egui's shapes is.
 fn read(shape: &Shape, families: &Families, add: &mut impl FnMut(Ink)) {
     match shape {
         Shape::Vec(all) => all.iter().for_each(|shape| read(shape, families, add)),
-        // A path, filled or stroked: its triangles. Its smoothed edge is a line of its own, which is let be.
+        // The shade at the end of what a field scrolls: egui's own, and no path, whose triangles have one color each.
+        Shape::Mesh(mesh) if !mesh.vertices.chunks(4).all(is_one_color) => {}
+        // A path, filled or stroked: its triangles.
         Shape::Mesh(mesh) => {
             let at = |index: u32| {
-                let place = mesh
-                    .vertices
-                    .get(index as usize)
-                    .map_or(Pos2::ZERO, |it| it.pos);
-                Point::new(place.x, place.y)
+                let vertex = mesh.vertices.get(index as usize);
+                let (place, color) = vertex.map_or_else(Default::default, |it| (it.pos, it.color));
+                (Point::new(place.x, place.y), ink(color))
             };
             let (triangles, _) = mesh.indices.as_chunks::<3>();
-            let triangles = triangles
-                .iter()
-                .map(|[a, b, c]| [at(*a), at(*b), at(*c)])
-                .collect();
-            let color = mesh
-                .vertices
-                .first()
-                .map_or(Color32::TRANSPARENT, |it| it.color);
+            let triangles = triangles.iter().map(|corners| {
+                let [(a, color), (b, _), (c, _)] = corners.map(at);
+                ([a, b, c], color)
+            });
             add(Ink::Path(Area {
-                triangles,
-                color: ink(color),
+                triangles: triangles.collect(),
             }));
         }
         Shape::Rect(it) => {
@@ -454,7 +457,9 @@ fn read(shape: &Shape, families: &Families, add: &mut impl FnMut(Ink)) {
             add(Ink::Fill(rect(line), ink(stroke.color)));
         }
         Shape::Text(it) => letters(it, families, add),
-        _ => {}
+        Shape::Noop => {}
+        // Let be, it would hide what the contract asks about.
+        other => panic!("the contract can't tell what this is: {other:?}"),
     }
 }
 

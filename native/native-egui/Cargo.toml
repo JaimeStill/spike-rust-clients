@@ -15,12 +15,12 @@ testing = ["dep:egui_kittest", "native-toolkit/contract"]
 [dependencies]
 accesskit_winit.workspace = true
 eframe.workspace = true
-lyon_tessellation.workspace = true
 native-catalog.workspace = true
 egui_kittest = { workspace = true, optional = true }
 native-toolkit.workspace = true
 raw-window-handle.workspace = true
 unicode-segmentation.workspace = true
+vello_cpu.workspace = true
 winit.workspace = true
 
 # Not on iOS: arboard, beneath the clipboard, builds Wayland's code there, as egui-winit leaves it out on Android
