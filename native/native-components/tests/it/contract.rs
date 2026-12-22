@@ -1,9 +1,12 @@
-//! The toolkit's rules, kept by the button and the transcript.
+//! The toolkit's rules, kept by a program with every kind of control, the button, and the transcript.
 
+use crate::desk::Desk;
 use crate::reading::{ANSWER, Window, transcript, usual};
 use native_components::{Kind, Theme, button};
 use native_markdown::Speaker;
-use native_toolkit::contract::{Driver, Form, Look, Mark, Watched, keep, keep_backend};
+use native_toolkit::contract::{
+    Driver, Form, Look, Mark, WIDTH, Watched, keep, keep_backend, keep_pace,
+};
 use native_toolkit::{App, Backend, Control, Page, Point, Ui};
 
 fn worn(look: Look) -> Theme {
@@ -57,6 +60,8 @@ impl App for Buttons {
 
 on_each_backend!(
     the_backend_keeps_the_contract,
+    every_kind_of_control_keeps_the_contract,
+    what_a_dialog_covers_keeps_the_contract,
     the_button_keeps_the_contract,
     a_button_says_what_was_declared_and_whether_it_can_be_used,
     the_transcript_keeps_the_contract,
@@ -73,11 +78,23 @@ fn egui_keeps_the_contract_with_the_keys_of_each_system() {
     keep_backend::<native_egui::testing::Contract<Form, false>>();
 }
 
+fn every_kind_of_control_keeps_the_contract<D: Driver<Desk>>() {
+    let (used, told) = keep::<D, _>(|look| Desk::new(worn(look), false));
+    println!("{used:?} {told:?}");
+    // The check, an option each side of the one chosen, the link, both buttons, and the rows in view.
+    assert!(used.alike > 6 && told.undrawn > 0, "{used:?} {told:?}");
+}
+
+fn what_a_dialog_covers_keeps_the_contract<D: Driver<Desk>>() {
+    let (used, _) = keep::<D, _>(|look| Desk::new(worn(look), true));
+    // Its one button is all that a click does something on.
+    assert_eq!(used.alike, 1);
+}
+
 fn the_button_keeps_the_contract<D: Driver<Buttons>>() {
-    let report = keep::<D, _>(|look| Buttons(worn(look)));
-    println!("{report:?}");
+    let (used, told) = keep::<D, _>(|look| Buttons(worn(look)));
     // Enter and Space, a click, and a tap, on the two that can be used.
-    assert_eq!((report.controls, report.sent), (3, 8));
+    assert_eq!((told.controls, used.sent), (3, 8));
 }
 
 fn a_button_says_what_was_declared_and_whether_it_can_be_used<D: Driver<Buttons>>() {
@@ -97,20 +114,43 @@ fn a_button_says_what_was_declared_and_whether_it_can_be_used<D: Driver<Buttons>
     assert_eq!(texts.collect::<Vec<_>>(), expected);
 }
 
+/// Several answers, with links in and out of view.
+fn answers(look: Look) -> Window {
+    let mut transcript = transcript();
+    for _ in 0..4 {
+        let message = transcript.add(Speaker::Answer);
+        transcript.push(message, ANSWER);
+    }
+    Window {
+        transcript,
+        theme: worn(look),
+        opened: Vec::new(),
+        asked: Vec::new(),
+    }
+}
+
 fn the_transcript_keeps_the_contract<D: Driver<Window>>() {
-    let report = keep::<D, _>(|look| {
-        let mut transcript = transcript();
-        for _ in 0..4 {
-            let message = transcript.add(Speaker::Answer);
-            transcript.push(message, ANSWER);
-        }
-        Window {
-            transcript,
-            theme: worn(look),
-            opened: Vec::new(),
-            asked: Vec::new(),
-        }
-    });
-    println!("{report:?}");
-    assert!(report.undrawn > 0, "every link was drawn");
+    let (_, told) = keep::<D, _>(answers);
+    assert!(told.undrawn > 0, "every link was drawn");
+}
+
+/// How long frames take: a stress test (STANDARDS C10), run in release by `mise run stress`.
+mod stress {
+    use super::{Driver, WIDTH, Window, answers, keep_pace};
+
+    #[test]
+    #[ignore = "a measure, in release"]
+    fn a_transcript_keeps_its_pace_on_egui() {
+        a_transcript_keeps_its_pace::<native_egui::testing::Contract<_>>();
+    }
+
+    #[test]
+    #[ignore = "a measure, in release"]
+    fn a_transcript_keeps_its_pace_on_own() {
+        a_transcript_keeps_its_pace::<native_own::Window<_>>();
+    }
+
+    fn a_transcript_keeps_its_pace<D: Driver<Window>>() {
+        eprintln!("{:?}", keep_pace::<D, _>(WIDTH, answers));
+    }
 }

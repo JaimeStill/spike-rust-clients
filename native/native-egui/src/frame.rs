@@ -3,7 +3,7 @@
 use crate::bridge::{self, theirs};
 use crate::fonts;
 use crate::shaped::{self, Text, color};
-use eframe::egui::containers::scroll_area::ScrollSource;
+use eframe::egui::containers::scroll_area::{ScrollBarVisibility, ScrollSource};
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
@@ -152,7 +152,10 @@ impl Backend for Frame<'_> {
             if field.lines {
                 let mut scrolled = ScrollArea::vertical().min_scrolled_height(0.0);
                 if doing.is_under {
-                    scrolled = scrolled.scroll_source(ScrollSource::NONE);
+                    // Its bar would show as the pointer passes over what lies on it.
+                    scrolled = scrolled
+                        .scroll_source(ScrollSource::NONE)
+                        .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden);
                 }
                 scrolled.show(ui, show).inner
             } else {

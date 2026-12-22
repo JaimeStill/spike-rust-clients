@@ -2,11 +2,12 @@
 
 use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
 use crate::{
-    App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Page, Paint, Path, Point,
-    Rect, Shape, Style, Ui, Weight,
+    App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Laid, Page, Paint, Path,
+    Point, Rect, Shape, Style, Ui, Weight,
 };
 use native_controls::{Key, Kind, Modifiers};
-use std::time::{Duration, Instant};
+use std::rc::Rc;
+use std::time::Duration;
 
 /// A field and a button, to keep [`keep_backend`] with.
 #[derive(Default)]
@@ -19,9 +20,9 @@ pub struct Form {
     hides: bool,
     /// What is said to the backend in each frame.
     say: Option<fn(&mut dyn Backend)>,
-    /// What is laid out twice in each frame, and how long the two took.
+    /// What is laid out twice in each frame, and what came of it each time.
     long: Option<Job>,
-    took: Vec<[Duration; 2]>,
+    laid: Vec<Rc<Laid>>,
 }
 
 const DRAFT: u8 = 0;
@@ -88,11 +89,9 @@ impl App for Form {
             say(ui.backend);
         }
         if let Some(job) = &self.long {
-            self.took.push([(); 2].map(|()| {
-                let (job, started) = (job.clone(), Instant::now());
-                ui.backend.lay(job);
-                started.elapsed()
-            }));
+            for _ in 0..2 {
+                self.laid.push(ui.backend.lay(job.clone()));
+            }
         }
     }
 }
@@ -177,20 +176,22 @@ fn text_comes_in_order<D: Driver<Form>>() {
     check(&window, &[], "onethree", "letters around Tab");
 }
 
-/// A component asks for its texts in every frame.
+/// A component asks for its texts in every frame, and each is laid out once, within a frame and from one to the next.
 fn the_same_text_is_laid_out_once<D: Driver<Form>>() {
-    let words = ["a word or so "; 4000].concat();
-    let mut job = Job::new(words, INK);
+    let mut job = Job::new("a word or so ".repeat(40), INK);
     job.width = 300.0;
     let mut window = form::<D>(Some(job));
-    window.frame();
-    let took = &window.app().app.took;
-    let first = took[0][0];
-    let again = took.iter().skip(1).flatten().min().copied();
-    let again = again.unwrap_or(Duration::MAX).min(took[0][1]);
+    // What was laid out while the fonts were still to come may be another.
+    window.app_mut().app.laid.clear();
+    for _ in 0..3 {
+        window.frame();
+    }
+    let laid = &window.app().app.laid;
+    let again = laid.windows(2).filter(|two| !D::is_kept(&two[0], &two[1]));
+    let (count, again) = (laid.len(), again.count());
     assert!(
-        again * 5 < first,
-        "time: a text takes {first:?} to lay out, and {again:?} the next time"
+        (count, again) == (6, 0),
+        "text: asked for {count} times, it was laid out again {again} times"
     );
 }
 

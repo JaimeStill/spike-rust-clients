@@ -1,7 +1,17 @@
 //! What every component promises, whatever the backend: the rules, written once, for tests to run.
 //!
-//! [`keep`] opens a program again and again, uses it as a person would, and panics at the first rule that is
-//! broken. A backend takes part by being a [`Driver`].
+//! Each opens a program again and again, uses it as a person would, and panics at the first rule that is broken. A
+//! backend takes part by being a [`Driver`]. The rules are of three kinds, by what can break them:
+//!
+//! - [`keep_page`]: what the page and the toolkit decide, whatever draws it: Tab's order, what a key or a click sends,
+//!   what is covered. A screen keeps these once for each state of it, on one backend.
+//! - [`keep_drawn`]: what comes of it on a backend: what fits, contrast, what shows the focus, what a tool is told, and
+//!   rest. A screen keeps these on each backend.
+//! - [`keep_pace`]: how long its frames take. That measures the machine, so it's a stress test, in release.
+//!
+//! A backend may also break the first kind, by how it hands on a key, a click, or a lost window. That shows on any
+//! program that has every kind of control, so a small one keeps both kinds on each backend, by [`keep`], beside what
+//! [`keep_backend`] asks.
 
 mod covered;
 mod form;
@@ -81,6 +91,8 @@ pub trait Driver<A: App>: Sized {
     /// Counts what each frame has for work that can wait by `budget`, from the next frame on. A driver opens with
     /// [`budget`], in steps.
     fn set_budget(&mut self, budget: Budget);
+    /// Whether two texts are one that was laid out once and kept.
+    fn is_kept(one: &Laid, other: &Laid) -> bool;
 
     /// Shows frames until the window rests.
     ///
@@ -249,8 +261,8 @@ const WIDTHS: [f32; 6] = [320.0, 390.0, 768.0, 420.0, 1280.0, 2560.0];
 const HEIGHT: f32 = 700.0;
 /// The least contrast of a text with what is behind it.
 const CONTRAST: f32 = 4.5;
-/// The most time that nineteen frames in twenty take. Without optimizations there is ten times as much.
-const FRAME: Duration = Duration::from_millis(if cfg!(debug_assertions) { 40 } else { 4 });
+/// The most time that nineteen frames in twenty take, in release: what a person feels.
+const FRAME: Duration = Duration::from_millis(4);
 /// The most frames in which an accessibility tool is told of everything, and the window comes to rest.
 const PATIENCE: usize = 600;
 /// What a test's window does of the work that can wait in each frame, in steps, such as rows measured. Counted in
@@ -289,69 +301,106 @@ pub struct Look {
     pub large: bool,
 }
 
-/// What was found while the rules were kept.
+/// What was found while the page's rules were kept.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Report {
-    /// How many controls there are, and how many of them were not drawn.
-    pub controls: usize,
-    /// How many of them were not drawn, and were told of nonetheless.
-    pub undrawn: usize,
+pub struct Used {
     /// How many presses and clicks sent a command.
     pub sent: usize,
     /// How many clicks were compared with the key for the same, and sent the same.
     pub alike: usize,
-    /// What half of the frames took at most.
+}
+
+/// What was found while the rules of what is drawn were kept.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Told {
+    /// How many controls there are.
+    pub controls: usize,
+    /// How many of them were not drawn, and were told of nonetheless.
+    pub undrawn: usize,
+}
+
+/// How long frames took.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pace {
+    /// What half of them took at most.
     pub median: Duration,
     /// What nineteen in twenty took at most.
     pub most: Duration,
 }
 
-/// Keeps every rule, or panics. `open` makes the program, to look as it's told.
+/// The width that a window has where a test names none.
+pub const WIDTH: f32 = WIDTHS[2];
+
+/// Keeps the page's rules and those of what is drawn, or panics. `open` makes the program, to look as it's told.
 ///
 /// # Panics
 ///
 /// At the first rule that is broken.
-pub fn keep<D, A>(open: impl Fn(Look) -> A) -> Report
+pub fn keep<D, A>(open: impl Fn(Look) -> A) -> (Used, Told)
 where
     D: Driver<A>,
     A: App<Id: Debug, Command: PartialEq + Debug>,
 {
-    keep_at::<D, A>(WIDTHS[2], open)
+    let used = keep_page::<D, A>(WIDTH, &open);
+    (used, keep_drawn::<D, A>(WIDTH, open))
 }
 
-/// [`keep`] in a window that starts this wide, for a program that is another one there.
+/// Keeps the rules that hold whatever draws the page, in a window this wide, or panics.
 ///
 /// # Panics
 ///
 /// At the first rule that is broken.
-pub fn keep_at<D, A>(width: f32, open: impl Fn(Look) -> A) -> Report
+pub fn keep_page<D, A>(width: f32, open: impl Fn(Look) -> A) -> Used
 where
     D: Driver<A>,
     A: App<Id: Debug, Command: PartialEq + Debug>,
 {
-    let mut report = Report::default();
     let open = Open { app: &open, width };
+    let mut used = Used::default();
     tab_goes_round::<D, A>(&open);
-    for stop in 0..start::<D, A>(&open).app().page().stops() {
-        let mut window = None;
-        for key in KEYS {
-            report.sent += key_sends_once::<D, A>(&open, &mut window, stop, key);
-        }
-    }
+    used.sent += keys_send_once::<D, A>(&open);
     fields_take_text::<D, A>(&open);
-    report.sent += click_sends_once::<D, A>(&open);
-    report.alike = covered::a_click_is_its_key::<D, A>(&open);
+    used.sent += click_sends_once::<D, A>(&open);
+    used.alike = covered::a_click_is_its_key::<D, A>(&open);
     letters_that_are_commands_type_nothing::<D, A>(&open);
     covered::nothing_reaches_what_is_covered::<D, A>(&open);
     covered::a_lost_release_ends_it::<D, A>(&open);
-    (report.controls, report.undrawn) = everything_is_told::<D, A>(&open);
+    used
+}
+
+/// Keeps the rules of what a backend draws and tells of a page, in a window that starts this wide, or panics.
+///
+/// # Panics
+///
+/// At the first rule that is broken.
+pub fn keep_drawn<D, A>(width: f32, open: impl Fn(Look) -> A) -> Told
+where
+    D: Driver<A>,
+    A: App<Id: Debug>,
+{
+    let open = Open { app: &open, width };
+    tab_shows_each_stop::<D, A>(&open);
+    let told = everything_is_told::<D, A>(&open);
     for (dark, large) in [(false, false), (true, false), (false, true)] {
         everything_fits::<D, A>(&open, Look { dark, large });
     }
     rest_is_rest::<D, A>(&open);
     a_key_marks_the_focus::<D, A>(&open);
-    (report.median, report.most) = frames_are_quick::<D, A>(&open);
-    report
+    told
+}
+
+/// Keeps the pace of the frames in a window this wide, or panics. It measures time, so it's for stress tests, in
+/// release: nothing of a debug build's pace is a person's.
+///
+/// # Panics
+///
+/// If one frame in twenty takes longer than 4 ms.
+pub fn keep_pace<D, A>(width: f32, open: impl Fn(Look) -> A) -> Pace
+where
+    D: Driver<A>,
+    A: App<Id: Debug>,
+{
+    frames_are_quick::<D, A>(&Open { app: &open, width })
 }
 
 /// What makes the program, and how wide its window is at first.
@@ -415,7 +464,7 @@ fn declared<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec
 }
 
 /// Back, Tab stops once at each stop, against the order they are declared in, and comes round. Forward, it goes
-/// to the next, or where the page sends it, and comes round too. What it stops at is in view and marked.
+/// to the next, or where the page sends it, and comes round too.
 fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     let mut window = start::<D, A>(open);
     if !has_stop(&window, &focus(&window, "it opened")) {
@@ -446,15 +495,6 @@ fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
                 due.as_ref() == Some(&now),
                 "Tab: from {from:?} went to {now:?}, not to {due:?}"
             );
-            let app = window.app();
-            let is_drawn = |it: &Seen<A::Id>| it.id == now && it.shown.height() > 1.0;
-            assert!(app.drawn.iter().any(is_drawn), "Tab: {now:?} isn't in view");
-            assert!(app.is_marked, "Tab: {now:?} isn't marked");
-            look(&window, "Tab");
-            assert!(
-                has_ring(app, &now),
-                "Tab: nothing on the screen shows that {now:?} has the focus"
-            );
             if now == first {
                 break;
             }
@@ -466,6 +506,28 @@ fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
             "Tab: stops at {} of {count}",
             seen.len()
         );
+    }
+}
+
+/// Tab, either way, has what it stops at in view, marked, and with an edge around it on the screen.
+fn tab_shows_each_stop<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
+    let mut window = start::<D, A>(open);
+    let count = window.app().page().stops();
+    for back in [true, false] {
+        for _ in 0..count {
+            window.tab(back);
+            settle(&mut window);
+            let now = focus(&window, "Tab");
+            let app = window.app();
+            let is_drawn = |it: &Seen<A::Id>| it.id == now && it.shown.height() > 1.0;
+            assert!(app.drawn.iter().any(is_drawn), "Tab: {now:?} isn't in view");
+            assert!(app.is_marked, "Tab: {now:?} isn't marked");
+            look(&window, "Tab");
+            assert!(
+                has_ring(app, &now),
+                "Tab: nothing on the screen shows that {now:?} has the focus"
+            );
+        }
     }
 }
 
@@ -527,42 +589,48 @@ fn has_stop<A: App>(window: &impl Driver<A>, id: &A::Id) -> bool {
     control.is_some_and(|control| control.stop == Stop::Tab)
 }
 
-fn place<A: App>(window: &impl Driver<A>) -> Option<usize> {
-    let app = window.app();
-    let focus = app.focus.as_ref().filter(|id| has_stop(window, id));
-    focus.and_then(|id| app.page().place(id))
+/// Every stop of the window as it is now.
+fn stops<A: App>(window: &impl Driver<A>) -> Vec<A::Id> {
+    declared(&window.app().page())
 }
 
-fn start_at<D: Driver<A>, A: App>(open: &Open<'_, A>, stop: usize) -> D {
+/// Sends the focus to a control, and says whether it got there. That Tab does too is [`tab_goes_round`]'s to show.
+fn go<A: App>(window: &mut impl Driver<A>, to: &A::Id) -> bool {
+    window.app_mut().goes = Some(to.clone());
+    settle(window);
+    window.app().focus.as_ref() == Some(to)
+}
+
+fn start_at<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>, stop: &A::Id) -> D {
     let mut window = start::<D, A>(open);
-    let most = window.app().page().stops() + 1;
-    for _ in 0..most {
-        if place(&window) == Some(stop) {
-            break;
-        }
-        window.tab(true);
-        window.frame();
-    }
-    let at = place(&window);
-    assert!(at == Some(stop), "Tab: never comes to stop {stop}");
-    settle(&mut window);
+    assert!(go(&mut window, stop), "focus: never comes to {stop:?}");
     window
+}
+
+/// At each stop, each key sends what [`key_sends_once`] says. Returns how often one did.
+fn keys_send_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usize {
+    let all = stops(&start::<D, A>(open));
+    let mut sent = 0;
+    for stop in &all {
+        let mut window = start_at::<D, A>(open, stop);
+        for key in KEYS {
+            // The same window goes on while the page has the same stops, and the focus can go back to this one.
+            let is_same = window.app().focus.as_ref() == Some(stop) || go(&mut window, stop);
+            if !is_same || stops(&window) != all {
+                window = start_at(open, stop);
+            }
+            sent += key_sends_once(&mut window, key);
+        }
+    }
+    sent
 }
 
 /// A press sends what the control with the focus declares for it, once, and holding the key sends more only
 /// where the control says so. Returns how often it did.
-fn key_sends_once<D: Driver<A>, A: App<Id: Debug>>(
-    open: &Open<'_, A>,
-    known: &mut Option<D>,
-    stop: usize,
-    key: Key,
-) -> usize {
-    // The same window goes on until a key has taken the focus elsewhere.
-    let last = known.take().filter(|window| place(window) == Some(stop));
-    let mut window = last.unwrap_or_else(|| start_at(open, stop));
+fn key_sends_once<A: App<Id: Debug>>(window: &mut impl Driver<A>, key: Key) -> usize {
     let mut sent = 0;
     for repeated in [false, true, true] {
-        let now = focus(&window, "Tab");
+        let now = focus(window, "Tab");
         let press = Press {
             repeated,
             ..key.into()
@@ -576,19 +644,18 @@ fn key_sends_once<D: Driver<A>, A: App<Id: Debug>>(
             usize::from(!repeated || around.any(|known| known.key == key))
         };
         window.key(key, Modifiers::NONE, true);
-        settle(&mut window);
+        settle(window);
         let ran = window.app().ran - before;
         let what = if repeated { "holding" } else { "pressing" };
         assert!(
             due.map_or(ran <= most, |due| ran == due),
             "{what} {key:?} on {now:?} sent {ran} commands, not {due:?} or at most {most}"
         );
-        focus(&window, &format!("{what} {key:?} on {now:?}"));
+        focus(window, &format!("{what} {key:?} on {now:?}"));
         sent += ran;
     }
     window.key(key, Modifiers::NONE, false);
     window.frame();
-    *known = Some(window);
     sent
 }
 
@@ -631,13 +698,14 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
 /// A field says what is typed into it by a command, sends nothing else for the Enter that accepts composed
 /// text, and sends once for an Enter that comes with letters before it. See [`keep_backend`] for what it sends.
 fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
-    let stops = declared(&start::<D, A>(open).app().page());
-    for (stop, id) in stops.iter().enumerate() {
-        let mut window = start_at::<D, A>(open, stop);
-        let is_text = |control: &Control<A::Command>| is_text(&control.kind);
-        if !(window.app().page().find(id).as_ref()).is_some_and(is_text) {
-            continue;
-        }
+    let first = start::<D, A>(open);
+    let mut fields = stops(&first);
+    fields.retain(|id| {
+        let control = first.app().page().find(id);
+        control.is_some_and(|control| is_text(&control.kind))
+    });
+    for id in &fields {
+        let mut window = start_at::<D, A>(open, id);
         for (text, is_composed) in [("typed", false), ("composed", true)] {
             if is_composed {
                 window.compose(text);
@@ -774,7 +842,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
 }
 
 /// An accessibility tool is told of every control that nothing covers, drawn or not, by a name, in the tree.
-fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> (usize, usize) {
+fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> Told {
     let mut window = start::<D, A>(open);
     let mut missing = None;
     for _ in 0..PATIENCE {
@@ -793,7 +861,10 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> (u
     let drawn: HashSet<NodeId> = app.drawn.iter().map(|it| node_id(&it.id)).collect();
     let stops: Vec<NodeId> = ids.map(|id| node_id(&id)).collect();
     let undrawn = stops.iter().filter(|id| !drawn.contains(id)).count();
-    (stops.len(), undrawn)
+    Told {
+        controls: stops.len(),
+        undrawn,
+    }
 }
 
 /// Every control that does something.
@@ -1012,7 +1083,7 @@ fn a_key_marks_the_focus<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
 }
 
 /// Frames take their time and no more while keys are held on each control, and while the width changes.
-fn frames_are_quick<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> (Duration, Duration) {
+fn frames_are_quick<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> Pace {
     let mut window = start::<D, A>(open);
     // Timed as a person's window has them: what can wait is counted in time, so each frame does only what fits.
     window.set_budget(Budget::default());
@@ -1043,7 +1114,7 @@ fn frames_are_quick<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> (Dur
         most <= FRAME,
         "time: one frame in twenty takes over {most:?}, not {FRAME:?}"
     );
-    (median, most)
+    Pace { median, most }
 }
 
 /// How far two colors are apart, as WCAG has it.

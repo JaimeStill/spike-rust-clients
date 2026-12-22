@@ -4,6 +4,7 @@
 mod reading;
 mod contract;
 mod copying;
+mod desk;
 mod focus;
 mod keyboard;
 mod layout;
