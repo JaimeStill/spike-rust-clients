@@ -3,7 +3,7 @@
 use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
 use crate::{
     App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Laid, Page, Paint, Path,
-    Point, Rect, Shape, Style, Ui, Weight,
+    Point, Rect, Segment, Shape, Stroke, Style, Ui, Weight,
 };
 use native_controls::{Key, Kind, Modifiers};
 use std::rc::Rc;
@@ -496,8 +496,8 @@ fn circle(middle: Point, radius: f32) -> Path {
 }
 
 /// A path is filled by the rule it names, its curves followed, and stroked along its outline, inside the clip: what
-/// comes out covers every place the rule says is inside and none it says is outside, away from the edges, which a
-/// backend smooths.
+/// comes out covers each pixel by as much as the path does. A line is as wide as it says and goes back to its start
+/// only where the outline is closed, a hole is as large, and an edge between two pixels shows as half of one.
 fn paths_come_out<D: Driver<Form>>() {
     let mut window = form::<D>(None);
     window.app_mut().app.say = Some(|backend| {
@@ -519,6 +519,51 @@ fn paths_come_out<D: Driver<Form>>() {
             .line_to(Point::new(360.0, 190.0))
             .close();
         backend.path(&triangle, Paint::stroke(3.0, INK.color));
+        // An icon's size: a ring with a line's width between its edges, and a box between pixels.
+        let ring = circle(Point::new(120.5, 290.0), 7.5);
+        let ring = circle(Point::new(120.5, 290.0), 6.0)
+            .segments()
+            .iter()
+            .fold(ring, |ring, segment| match *segment {
+                Segment::Move(at) => ring.move_to(at),
+                Segment::Line(at) => ring.line_to(at),
+                Segment::Cubic(one, two, to) => ring.cubic_to(one, two, to),
+                Segment::Close => ring.close(),
+            });
+        backend.path(&ring, Paint::fill(red, FillRule::EvenOdd));
+        let p = Point::new;
+        let between = Path::new()
+            .move_to(p(140.5, 280.5))
+            .line_to(p(150.5, 280.5))
+            .line_to(p(150.5, 290.5))
+            .line_to(p(140.5, 290.5))
+            .close();
+        backend.path(&between, Paint::fill(blue, FillRule::NonZero));
+        // Open: a chevron, a line of two places, level and so without a height, and a fill, which closes it.
+        let chevron = Path::new()
+            .move_to(p(170.0, 280.0))
+            .line_to(p(180.0, 292.0))
+            .line_to(p(190.0, 280.0));
+        backend.path(&chevron, Paint::stroke(3.0, INK.color));
+        let level = Path::new()
+            .move_to(p(200.0, 285.0))
+            .line_to(p(225.0, 285.0));
+        backend.path(&level, Paint::stroke(2.0, INK.color));
+        backend.path(
+            &chevron.placed(1.0, p(65.0, 0.0)),
+            Paint::fill(green, FillRule::NonZero),
+        );
+        // Closed, its line goes on from where it started. The line lies over the fill, and both let through what is
+        // behind.
+        let closed = chevron.placed(1.0, p(100.0, 0.0)).close();
+        let both = Paint {
+            stroke: Some(Stroke {
+                width: 4.0,
+                color: Color::rgba(20, 40, 170, 120),
+            }),
+            ..Paint::fill(Color::rgba(170, 20, 20, 120), FillRule::NonZero)
+        };
+        backend.path(&closed.line_to(p(262.0, 292.0)), both);
         // Half of a filled circle is clipped away.
         backend.clip(Rect::new(0.0, 0.0, 400.0, 270.0));
         backend.path(

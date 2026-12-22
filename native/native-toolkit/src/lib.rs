@@ -44,7 +44,7 @@ pub use control::{Fallback, Many, Page, Write, focus_node, node_id};
 pub use geometry::{Color, Point, Rect};
 pub use list::{List, Look, Painter, Row};
 pub use native_controls::{Branch, Control, Stop};
-pub use path::{FillRule, Paint, Path, Segment, Stroke};
+pub use path::{FillRule, Outline, Paint, Path, Segment, Stroke};
 pub use text::{Family, Generic, Job, Laid, Line, Shaped, Style, Weight};
 pub use toolkit::{App, Drag, Effect, ROOT, Toolkit};
 pub use ui::Ui;
