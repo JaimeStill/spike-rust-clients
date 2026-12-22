@@ -123,7 +123,7 @@ impl Document {
     fn read(&mut self) -> Change {
         let (start, mut kept) = self.open;
         let mut found = match self.form {
-            Form::Plain => self.whole(|text| Kind::Paragraph(text)),
+            Form::Plain => self.whole(Kind::Paragraph),
             Form::Code => self.whole(|text| Kind::Code {
                 language: String::new(),
                 lines: text.into_lines(),

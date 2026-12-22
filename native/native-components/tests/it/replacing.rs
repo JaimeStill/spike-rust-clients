@@ -110,13 +110,15 @@ fn written() -> Transcript {
     transcript
 }
 
+type Changes = Box<dyn Fn(&mut Transcript)>;
+
 /// Each way a message changes, made to message 7: a word arrives, a turn commits as other text, a citation resolves,
 /// its title goes on, it becomes another speaker's; and a step above it opens.
-fn changes() -> Vec<(&'static str, Box<dyn Fn(&mut Transcript)>)> {
+fn changes() -> Vec<(&'static str, Changes)> {
     let set = |text: String, cites: Citations| {
         Box::new(move |it: &mut Transcript| {
             say(it, Some(7), Speaker::Answer, &text, &cites);
-        }) as Box<dyn Fn(&mut Transcript)>
+        }) as Changes
     };
     let whole = format!("{CITING}\n\n{ANSWER}");
     vec![
