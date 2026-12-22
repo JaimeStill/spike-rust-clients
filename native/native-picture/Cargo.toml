@@ -1,0 +1,20 @@
+# See STANDARDS.md
+[package]
+name = "native-picture"
+version = "0.1.0"
+description = "Pictures that came from elsewhere, decoded within a stated memory"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+image.workspace = true
+zune-jpeg.workspace = true
+
+[dev-dependencies]
+# Its encoder, for the pictures the tests read.
+image = { workspace = true, features = ["jpeg"] }
+
+[lints]
+workspace = true

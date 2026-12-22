@@ -1,0 +1,185 @@
+//! Pictures that came from elsewhere, decoded within a stated memory.
+//!
+//! # Purpose
+//!
+//! It turns the bytes of a PNG, a JPEG, a GIF, or a WebP into pixels, and nothing else: a foundation (layer 1 of
+//! `docs/layers.md`), with no input or output. What the bytes are is told by the bytes, never by a name or a media type.
+//!
+//! # Owns, derives, keeps
+//!
+//! It owns the limits. It derives a [`Picture`] from bytes, turned as its Exif says, and keeps nothing.
+//!
+//! # Queries, commands, events, reactors
+//!
+//! One query: [`read`]. It takes as long as the picture is large, so it is run off the thread that draws.
+//!
+//! # Lets through
+//!
+//! Nothing: neither decoder's types are in its interface.
+//!
+//! # Limits
+//!
+//! - **What it takes:** a picture of [`MOST`] pixels, told from its head before memory is taken for it. Decoding takes at
+//!   the most twelve bytes for each, 480 MB, and lets go of all but the picture.
+//! - **What it gives:** a picture of [`KEPT`] pixels at the most, 64 MB. A larger one is made smaller.
+//! - **What it doesn't do:** it shows the first frame of one that moves, and takes its colors to be sRGB, whatever
+//!   profile is in it.
+//!
+//! No decoder here runs unsafe code of its own on what comes in: see `docs/decisions/0011-pictures.md`.
+
+use std::fmt;
+use std::io::Cursor;
+use std::sync::Arc;
+
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbaImage, imageops};
+use zune_jpeg::JpegDecoder;
+use zune_jpeg::zune_core::bytestream::ZCursor;
+use zune_jpeg::zune_core::colorspace::ColorSpace;
+use zune_jpeg::zune_core::options::DecoderOptions;
+
+/// The most pixels of a picture that is decoded: more than a camera's usual 12 or 24 million.
+pub const MOST: u64 = 40_000_000;
+/// The most pixels of a picture that is given: more than twice what a 4K screen has.
+pub const KEPT: u64 = 16_000_000;
+/// The most bytes a pixel takes as it is decoded: four channels of 16 bits.
+const DEEP: u64 = 8;
+/// How often a JPEG may go over its pixels: one that comes in steps needs about ten.
+const SCANS: usize = 64;
+
+/// A picture, ready to paint.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture {
+    size: (u32, u32),
+    pixels: Arc<[u8]>,
+}
+
+impl fmt::Debug for Picture {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Picture({} x {})", self.size.0, self.size.1)
+    }
+}
+
+impl Picture {
+    /// How many pixels it is wide and high.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// Its pixels, each row from the left and the top one first: red, green, blue, and how opaque it is, the colors not
+    /// multiplied by that.
+    pub fn pixels(&self) -> &Arc<[u8]> {
+        &self.pixels
+    }
+}
+
+/// Why there is no picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// It is none that this reads.
+    Unknown,
+    /// It has more pixels than [`MOST`]: this many across and down.
+    TooLarge(u32, u32),
+    /// It can't be decoded, for this reason.
+    Damaged(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unknown => f.write_str("it is no PNG, JPEG, GIF, or WebP"),
+            Self::TooLarge(wide, high) => {
+                let most = MOST / 1_000_000;
+                write!(
+                    f,
+                    "it is {wide} by {high} pixels, more than the {most} million that are shown"
+                )
+            }
+            Self::Damaged(why) => write!(f, "it can't be decoded: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// The picture in `bytes`.
+pub fn read(bytes: &[u8]) -> Result<Picture, Error> {
+    let format = image::guess_format(bytes).map_err(|_| Error::Unknown)?;
+    let mut picture = match format {
+        ImageFormat::Jpeg => jpeg(bytes)?,
+        ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP => other(bytes, format)?,
+        _ => return Err(Error::Unknown),
+    };
+    let (wide, high) = picture.dimensions();
+    let all = u64::from(wide) * u64::from(high);
+    if all > KEPT {
+        let part = (KEPT as f64 / all as f64).sqrt();
+        let smaller = |side: u32| ((f64::from(side) * part) as u32).max(1);
+        picture = imageops::thumbnail(&picture, smaller(wide), smaller(high));
+    }
+    Ok(Picture {
+        size: picture.dimensions(),
+        pixels: picture.into_raw().into(),
+    })
+}
+
+/// Refuses a picture by what its head says of it, before there is memory for it.
+fn admit(wide: u32, high: u32) -> Result<(), Error> {
+    if u64::from(wide) * u64::from(high) > MOST {
+        return Err(Error::TooLarge(wide, high));
+    }
+    if wide == 0 || high == 0 {
+        return Err(Error::Damaged("it has no pixels".to_owned()));
+    }
+    Ok(())
+}
+
+fn damaged(why: impl fmt::Display) -> Error {
+    Error::Damaged(why.to_string())
+}
+
+/// Turned as a camera noted that it was held, as a browser shows it.
+fn turned(picture: DynamicImage, way: Orientation) -> RgbaImage {
+    let mut picture = picture;
+    picture.apply_orientation(way);
+    picture.into_rgba8()
+}
+
+fn other(bytes: &[u8], format: ImageFormat) -> Result<RgbaImage, Error> {
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MOST * DEEP);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(damaged)?;
+    let (wide, high) = decoder.dimensions();
+    admit(wide, high)?;
+    let way = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let picture = DynamicImage::from_decoder(decoder).map_err(damaged)?;
+    Ok(turned(picture, way))
+}
+
+fn jpeg(bytes: &[u8]) -> Result<RgbaImage, Error> {
+    let side = usize::from(u16::MAX);
+    let options = DecoderOptions::default()
+        .set_use_unsafe(false)
+        .set_strict_mode(false)
+        .set_max_width(side)
+        .set_max_height(side)
+        .jpeg_set_max_scans(SCANS)
+        .jpeg_set_out_colorspace(ColorSpace::RGBA);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    decoder.decode_headers().map_err(damaged)?;
+    let sides = decoder.dimensions().unwrap_or_default();
+    let [wide, high] = [sides.0, sides.1].map(|it| u32::try_from(it).unwrap_or(u32::MAX));
+    admit(wide, high)?;
+    let way = decoder
+        .exif()
+        .and_then(|it| Orientation::from_exif_chunk(it));
+    let pixels = decoder.decode().map_err(damaged)?;
+    let picture = RgbaImage::from_raw(wide, high, pixels);
+    let picture = picture.ok_or_else(|| damaged("its pixels are not all there"))?;
+    Ok(turned(
+        picture.into(),
+        way.unwrap_or(Orientation::NoTransforms),
+    ))
+}

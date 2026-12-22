@@ -21,6 +21,7 @@ native-egui = { path = "native-egui" }
 native-fixture = { path = "native-fixture" }
 native-markdown = { path = "native-markdown" }
 native-own = { path = "native-own" }
+native-picture = { path = "native-picture" }
 native-controls = { path = "native-controls" }
 native-http = { path = "native-http" }
 native-toolkit = { path = "native-toolkit" }
@@ -43,6 +44,9 @@ fontique = { version = "0.12.0", features = ["fontconfig-dlopen"] }
 icu_segmenter = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 # Which letters Unicode counts as format characters, for the toolkit. In the tree through url.
 icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
+# PNG, GIF and WebP, whose decoders forbid unsafe code; JPEG goes to zune-jpeg by itself, so that its own is turned off.
+# See docs/decisions/0011-pictures.md
+image = { version = "0.25.10", default-features = false, features = ["gif", "png", "webp"] }
 parley = "0.12.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 # The window's own handles, kept for activating it from the event loop; in the tree through eframe.
@@ -52,6 +56,7 @@ skrifa = { version = "0.44.0", default-features = false, features = ["std"] }
 # Only its parser, which keeps each value's place in the file, for notices that name a line.
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse"] }
 unicode-segmentation = "1.14.0"
+zune-jpeg = { version = "0.5.17", default-features = false, features = ["std"] }
 # The WHATWG's URL standard, by which the toolkit reads a web address as a browser does. In the tree through webbrowser.
 url = { version = "2.5.9", default-features = false, features = ["std"] }
 # xdg-activation, on winit's own Wayland connection: see native-egui's `activation.rs`. Each is in the tree through

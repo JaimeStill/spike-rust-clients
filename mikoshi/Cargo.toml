@@ -24,6 +24,7 @@ native-own = { path = "../native/native-own" }
 native-controls = { path = "../native/native-controls" }
 native-core = { path = "../native/native-core" }
 native-http = { path = "../native/native-http" }
+native-picture = { path = "../native/native-picture" }
 native-toolkit = { path = "../native/native-toolkit" }
 # Windows has no time zone database of its own, so jiff builds `jiff-tzdb` in and its rules are fixed
 # until the app is built again: `cargo update -p jiff-tzdb` takes new ones. The third-party notices
