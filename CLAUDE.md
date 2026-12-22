@@ -14,6 +14,12 @@ the principles it cites are in `~/architecture/architecture/`.
   A new crate starts from `mise run crate:new`.
 - The agent's own tasks (`look`, `look:test`, `plant` for fault injection, `measure-demo`, and `check:<step>` for one
   step of the check) are in `.agent/mise-tasks/`, loaded under `MISE_ENV=agent`, which `.claude/settings.json` sets.
+  Three carry a slice:
+  - `check:fast` is the check while working: fmt, Clippy, and the tests of the crates the diff against `origin/main`
+    touches and of the crates that depend on them.
+  - `mutants` mutation-tests the diff's changed lines once, at the slice's end, and replaces the per-test `plant`s.
+  - `pr` pushes the branch and opens a draft pull request; `pr ready` lets auto-merge merge it once every required check
+    passes. A push after that needs `pr` again.
 - `mise run stack:up`, `stack:load`, `stack:status`, `stack:down` run this experiment's own
   Mikoshi, at the port `scripts/stack.sh` sets, from the clones in `.agent/repos/`. Its gateway keys come from the
   clone's own fnox setup.
@@ -91,7 +97,8 @@ them the purpose and not only the task, and wants to hear where it is wrong.
 
 Git ignores `.agent/`, except the agent's tasks (`.agent/mise-tasks/`) and scripts (`.agent/scripts/`), and `.state/`,
 where tools write: the stack's log and process id in `.state/stack/`, `look`'s captures in `.state/shots/`, and
-`plant`'s copy in `.state/plant/`. On a new machine, recreate the rest:
+`plant`'s copy in `.state/plant/`, and `mutants`' copy, build folder, and summary in `.state/mutants/`. On a new machine,
+recreate the rest:
 
 - `.agent/repos/capstone-mikoshi` at `ce3a365`, the parity baseline, and beside it
   `.agent/repos/capstone-data-intelligence`, whose tooling loads the demo tree. Run `mise trust` and `mise install` in
