@@ -170,6 +170,58 @@ fn a_message_that_was_refused_comes_back_before_what_was_written_since() {
     assert_eq!(posts(&state), [], "it isn't sent again by itself");
 }
 
+/// A doubt has its notice wherever it began, for as long as it lasts, and what is told last is how it stands.
+#[test]
+fn a_person_who_leaves_a_message_in_doubt_finds_a_notice_until_it_is_known() {
+    let world = World::new();
+    let mut state = in_doubt(&world);
+    let told = |state: &mut State| {
+        let events = state.events().into_iter();
+        events.filter_map(|it| it.told()).last().unwrap_or_default()
+    };
+    let doubt = "No answer came, so it may have arrived: ";
+    assert!(told(&mut state).starts_with(doubt));
+    let key = NoticeKey::Unsent(quiet(), None);
+    assert_eq!(
+        state.notices().get(&key),
+        None,
+        "it is told beside the words"
+    );
+    let list = Location::read(&format!("{}/chat", at(PSYOPS)));
+    run(&mut state, [Command::Open(list.clone())]);
+    let notice = state.notices().get(&key).unwrap();
+    assert!(notice.text.starts_with(doubt), "{notice:?}");
+    let back = Command::Open(notice.to.clone());
+    let mut gives_up = state.clone();
+    run(
+        &mut gives_up,
+        [back.clone(), write(""), Command::Open(list)],
+    );
+    assert_eq!(
+        gives_up.notices().get(&key),
+        None,
+        "nothing is there to send"
+    );
+    let mut returns = state.clone();
+    run(&mut returns, [back]);
+    assert_eq!(returns.notices().get(&key), None);
+    let mut changed = returns.clone();
+    run(&mut changed, [write("my m")]);
+    for (mut state, says) in [
+        (state, "Your message did arrive, in "),
+        (returns, "Your message did arrive, in "),
+        (
+            changed,
+            "Your message did arrive. What is written here now wasn't sent, in ",
+        ),
+    ] {
+        world.settle(&mut state);
+        assert_eq!(state.notices().get(&key), None);
+        let told = told(&mut state);
+        assert!(told.starts_with(says), "{told}");
+    }
+}
+
 /// The second press of a double click comes before a person can have read that the words are back.
 #[test]
 fn words_that_came_back_are_not_sent_by_a_press_at_once() {

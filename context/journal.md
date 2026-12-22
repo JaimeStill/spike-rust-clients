@@ -5,6 +5,14 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **A double click could send a message twice** (m3-ask), found by use. The connection broke at once, so the words were
+  back in 30 ms, before the second press. For a second after words come back the state refuses to send them, by any key,
+  unless the person has changed them (`state/drafts.rs`, `SEEN`). A state has no clock: it waits for `Request::Pause` as it
+  does for a read.
+  - The model of `kept::*` had never pressed at once. After every step it presses both keys now, and lets time go by as a
+    step of its own.
+  - A person who leaves a message in doubt finds a notice of it, and what is told last is that it did arrive, once it is
+    seen to have.
 - **Only a refusal shows that a change wasn't done** (m3-doubt), found by reading. A 502 or 504 was told as a refusal,
   though a proxy sends one after it has passed the change on, and the message went twice untold.
   - The service's own 5xx was read in its handlers and its SDK. It answers 500 to whatever it didn't expect, and a

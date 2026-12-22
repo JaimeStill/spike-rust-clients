@@ -303,20 +303,37 @@ impl State {
         what: &str,
         leaves_notice: bool,
     ) {
+        self.tell_of(session, what);
+        if leaves_notice {
+            self.set_wrong((session, agent), key, what);
+        }
+    }
+
+    /// Tells of something in a session, with which it was.
+    pub(super) fn tell_of(&mut self, session: SessionId, what: &str) {
+        if let Some(chat) = self.chat(session) {
+            let text = placed(chat, what);
+            self.tell(text);
+        }
+    }
+
+    /// Leaves a notice of something in a session.
+    pub(super) fn set_wrong(
+        &mut self,
+        (session, agent): (SessionId, Option<SubagentId>),
+        key: NoticeKey,
+        what: &str,
+    ) {
         let Some(chat) = self.chat(session) else {
             return;
         };
-        let what = what.trim_end_matches('.');
-        let text = format!("{what}{}.", chat.place());
         let to = Location::Session {
             context: chat.context,
             session,
             agent,
         };
-        self.tell(text.clone());
-        if leaves_notice {
-            self.notices.set(key, Notice { text, to });
-        }
+        let text = placed(chat, what);
+        self.notices.set(key, Notice { text, to });
     }
 }
 
@@ -355,6 +372,11 @@ impl State {
         }
         self.view.read_again();
     }
+}
+
+/// What happened, with the session it was in.
+fn placed(chat: &Chat, what: &str) -> String {
+    format!("{}{}.", what.trim_end_matches('.'), chat.place())
 }
 
 /// Whether what the agent said in `turn` can be saved now. The service is told which by the turn's number, and the

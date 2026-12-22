@@ -31,7 +31,7 @@ use mikoshi_fixture::chat::{
     turn,
 };
 use mikoshi_state::chat::Standing;
-use mikoshi_state::command::{Address, Command, Field, Refusal};
+use mikoshi_state::command::{Address, Command, Field, NoticeKey, Refusal};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
@@ -1061,6 +1061,17 @@ impl Life {
             }
         }
         self.check_press();
+        for (place, side) in sides() {
+            let home = self.homes.get(side.0).filter(|_| side != self.side());
+            let doubt = drafts.get(place).filter(|(text, told)| {
+                !text.is_empty() && told.as_ref().is_some_and(Trouble::may_be_done)
+            });
+            if let Some((home, _)) = home.zip(doubt) {
+                let key = NoticeKey::Unsent(home.id, side.1);
+                let notice = self.state.notices().get(&key);
+                assert!(notice.is_some(), "{side:?} is in doubt: {:?}", self.trail);
+            }
+        }
         self.check_echoes(&drafts, false);
         for (session, agent, words) in &self.committed {
             let thread = self.state.chat(*session).and_then(|it| it.thread().shown());

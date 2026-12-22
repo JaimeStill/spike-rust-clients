@@ -201,9 +201,30 @@ impl State {
         };
         let (_, mut returned) = self.returned.remove(place);
         self.clear_unsent(to);
-        if !self.take_away(to, returned.message.text()) {
+        let is_whole = self.take_away(to, returned.message.text());
+        if let Address::Session(_, session) = to.0 {
+            // The last that was told is that no answer came, and that is over.
+            let told = if is_whole {
+                "Your message did arrive.".to_owned()
+            } else {
+                Trouble::Arrived.to_string()
+            };
+            self.tell_of(session, &told);
+        }
+        if !is_whole {
             returned.trouble = Trouble::Arrived;
             self.returned.push((to, returned));
+        }
+    }
+
+    /// Leaves a notice of the message in doubt in the draft that shows, since the person goes elsewhere.
+    pub(super) fn leave_doubt(&mut self) {
+        let Some((Address::Session(_, session), agent)) = self.here() else {
+            return;
+        };
+        let doubt = self.returned().filter(|trouble| trouble.may_be_done());
+        if let Some(what) = doubt.map(|trouble| trouble.of_message().to_string()) {
+            self.set_wrong((session, agent), NoticeKey::Unsent(session, agent), &what);
         }
     }
 
