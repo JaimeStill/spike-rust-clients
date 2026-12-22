@@ -74,6 +74,6 @@ found = {names[n["id"]]: "hardened" in n["features"] for n in graph["resolve"]["
 if not found:
     print("deps: webbrowser is gone: say here what opens a link now, and what it refuses", file=sys.stderr)
 for name in sorted(name for name, is_hardened in found.items() if not is_hardened):
-    print("deps:", name, "is built without `hardened`, and would open a file", file=sys.stderr)
+    print("deps:", name, "is built without its feature hardened, and would open a file", file=sys.stderr)
 sys.exit(0 if found and all(found.values()) else 1)
 '

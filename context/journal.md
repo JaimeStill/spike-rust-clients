@@ -6,7 +6,7 @@ a merge keeps both sides' lines (`.gitattributes`).
 ## 2026-12-22
 
 - **A link in an answer is safe to follow** (m3-links). A review found, by reading, that `Backend::visit`'s promise didn't
-  hold; tests that open nothing confirmed each finding.
+  hold; tests that open nothing confirmed what it let through, and `webbrowser`'s source what becomes of it.
   - A hand-written check let through what no browser can read, such as `https://[zz]/../..`, and `webbrowser` takes that
     for the path of a file and opens it. The idiom is to let one parser decide: `url`, the WHATWG's standard, reads a link,
     and its serialization alone is shown and opened. `webbrowser`'s `hardened` is on besides, and `deps.sh` holds that.
