@@ -634,12 +634,16 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         let groups = Groups {
             starts: &self.starts,
             node: &|message| {
+                if messages[message].speaker == Speaker::Nobody {
+                    return Node::new(Role::Section);
+                }
                 let mut node = Node::new(Role::Article);
                 let label = match messages[message].speaker {
                     Speaker::Person => "You",
                     Speaker::Answer => "Answer",
                     Speaker::Refusal => "Refusal",
                     Speaker::Step => "Step",
+                    Speaker::Nobody => "",
                 };
                 let title = messages[message].title();
                 node.label = Some(title.map_or_else(|| label.to_owned(), Title::words));

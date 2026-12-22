@@ -165,7 +165,7 @@ impl<F: Feed> Screen<F> {
         }
         Some(match content.shown() {
             None => says("", "Loading\u{2026}".to_owned()),
-            Some(Preview::Empty) => says("", "This artifact is empty.".to_owned()),
+            Some(Preview::Empty) => says("This artifact is empty.", String::new()),
             Some(Preview::Picture(_)) => return None,
             Some(Preview::Text(text)) => {
                 let note = text.note.as_ref().map(|why| {

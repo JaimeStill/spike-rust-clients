@@ -446,6 +446,8 @@ impl<F: Feed> Screen<F> {
             stop,
             role: is_heading.then_some(Role::Heading),
             about,
+            is_current: name(self.feed.state(), at) == self.current_tab()
+                && self.current_tab().is_some(),
             ..Control::new(label, own.kind.map(offered))
         })
     }

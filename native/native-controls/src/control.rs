@@ -22,6 +22,8 @@ pub struct Control<C> {
     /// What more a tool reads of it, after its name and after why it can't be used: a live region's detail,
     /// which may change without its being told again.
     pub about: Option<String>,
+    /// Whether it leads to the page that shows, among those that lead to others: `aria-current="page"`.
+    pub is_current: bool,
 }
 
 /// What can take the focus to a control.
@@ -62,6 +64,7 @@ impl<C> Control<C> {
             role: None,
             branch: None,
             about: None,
+            is_current: false,
         }
     }
 
@@ -114,6 +117,7 @@ impl<C> Control<C> {
             node.size = Some(options.len());
         }
         node.modal = role == Role::Dialog;
+        node.current = self.is_current;
         if self.stop != Stop::Never {
             node.actions.push(Action::Focus);
         }
@@ -156,6 +160,7 @@ impl<C: Clone> Control<C> {
             role: self.role,
             branch: self.branch,
             about: self.about.clone(),
+            is_current: self.is_current,
         }
     }
 }

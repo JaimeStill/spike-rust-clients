@@ -4,7 +4,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use super::{Control, InView, path_label};
 use crate::command::{Change, Command, Refusal, Task};
-use crate::kit::controls::Kind;
+use crate::kit::controls::{Key, Kind, OwnKey};
 use crate::location::Location;
 use crate::state::State;
 use crate::view::{ItemView, SearchView, View};
@@ -126,11 +126,19 @@ impl State {
                 let option = |size: &NonZeroU16| {
                     (size.to_string(), self.offer(Command::ShowPageSize(*size)))
                 };
+                let chosen = sizes.iter().position(|size| Some(size.get()) == shown);
+                // Sizes have an order, so past the last there is nothing to go round to: that arrow means nothing.
+                let ends = [
+                    (Some(0), [Key::Left, Key::Up]),
+                    (sizes.len().checked_sub(1), [Key::Right, Key::Down]),
+                ];
+                let ends = ends.into_iter().filter(|(end, _)| *end == chosen);
+                let stops = ends.flat_map(|(_, keys)| keys.map(|key| (key, OwnKey::Is(key))));
                 Control {
                     label: "Page Size".to_owned(),
                     kind: Kind::Choice {
-                        keys: Vec::new(),
-                        chosen: sizes.iter().position(|size| Some(size.get()) == shown),
+                        keys: stops.collect(),
+                        chosen,
                         options: sizes.iter().map(option).collect(),
                     },
                 }

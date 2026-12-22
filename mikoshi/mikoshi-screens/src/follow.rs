@@ -193,10 +193,10 @@ fn show_text<I: Clone + PartialEq + Hash>(view: &ItemView, transcript: &mut Tran
         _ => Form::File,
     };
     if transcript.conversation().messages().is_empty() {
-        transcript.add(Speaker::Answer);
+        transcript.add(Speaker::Nobody);
     }
     let content = Content {
-        speaker: Speaker::Answer,
+        speaker: Speaker::Nobody,
         title: None,
         text: (form, &text.text),
         citations: &Citations::default(),

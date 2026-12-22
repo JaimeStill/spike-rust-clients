@@ -174,6 +174,11 @@ fn the_text_in_an_item_is_read_as_what_it_is_in_a_region_of_its_own() {
         assert!(painted(&window, "bold").is_some());
         assert!(painted(&window, "**").is_none(), "its marks show");
         assert_eq!(told(&window, Region::Standing), None);
+        let is_answer = window.told(|heard| {
+            let mut nodes = heard.nodes.values();
+            nodes.any(|it| it.role == Role::Article || it.label.as_deref() == Some("Answer"))
+        });
+        assert!(!is_answer, "nobody said it");
         let it = text(Kind::Json, "{\n  \"a\": 1\n}", true, None);
         let window = holding(answer::<4>, size, it);
         assert!(painted(&window, "\"a\": 1").is_some());

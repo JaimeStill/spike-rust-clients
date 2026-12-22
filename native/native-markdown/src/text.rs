@@ -183,6 +183,19 @@ impl Text {
         self.spans.splice(from..to, spans);
     }
 
+    /// Leaves out the line break that it ends with, if it does.
+    pub(crate) fn end_line(&mut self) {
+        if self.text.ends_with('\n') {
+            self.text.pop();
+            let end = self.text.len();
+            self.runs.retain(|run| run.text == 0 || run.text < end);
+            self.spans.retain_mut(|(range, _)| {
+                range.end = range.end.min(end);
+                range.start < range.end
+            });
+        }
+    }
+
     /// Splits it at its line breaks, which are left out.
     pub(crate) fn into_lines(self) -> Vec<Self> {
         let mut lines = Vec::new();

@@ -171,6 +171,14 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// A block of HTML, which is shown as it is written, holds the end of its last line too.
+    pub fn close_html(&mut self) {
+        if let Some(text) = &mut self.text {
+            text.end_line();
+        }
+        self.close_paragraph();
+    }
+
     pub fn close_heading(&mut self, level: u8) {
         if let Some(text) = self.text.take() {
             let source = text.start();

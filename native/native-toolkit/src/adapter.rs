@@ -230,6 +230,9 @@ fn accesskit_node(node: Node) -> ak::Node {
     if let Some(checked) = node.checked {
         it.set_toggled(checked.into());
     }
+    if node.current {
+        it.set_aria_current(ak::AriaCurrent::Page);
+    }
     if node.disabled {
         it.set_disabled();
     }
@@ -308,6 +311,7 @@ fn aria_node(node: &ak::Node) -> Node {
         expanded: node.is_expanded(),
         selected: node.is_selected(),
         checked: node.toggled().map(|it| it == ak::Toggled::True),
+        current: node.aria_current() == Some(ak::AriaCurrent::Page),
         disabled: node.is_disabled(),
         modal: node.is_modal(),
         hidden: node.is_hidden(),
@@ -630,6 +634,7 @@ mod tests {
             expanded: Some(false),
             selected: Some(true),
             checked: Some(true),
+            current: true,
             disabled: true,
             modal: true,
             hidden: true,
@@ -658,6 +663,7 @@ mod tests {
         assert_eq!(theirs.is_expanded(), Some(false));
         assert_eq!(theirs.live(), Some(ak::Live::Assertive));
         assert!(theirs.is_disabled());
+        assert_eq!(theirs.aria_current(), Some(ak::AriaCurrent::Page));
         let bounds = ak::Rect {
             x0: 1.0,
             y0: 2.0,

@@ -161,7 +161,8 @@ impl Walk<'_> {
 
     fn end(&mut self, tag: TagEnd, end: usize) {
         match tag {
-            TagEnd::Paragraph | TagEnd::HtmlBlock => self.build.close_paragraph(),
+            TagEnd::Paragraph => self.build.close_paragraph(),
+            TagEnd::HtmlBlock => self.build.close_html(),
             TagEnd::Heading(level) => self.build.close_heading(level as u8),
             TagEnd::TableCell => self.build.close_cell(),
             TagEnd::CodeBlock => self.build.close_code(&self.language),

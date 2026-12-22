@@ -127,6 +127,18 @@ fn the_rest_of_markdown_is_read() {
 }
 
 #[test]
+fn a_block_of_html_ends_with_its_last_letter() {
+    let source = "<div>\n<b>raw</b>\n</div>\n\nafter";
+    let blocks = blocks(source);
+    let texts: Vec<_> = blocks
+        .iter()
+        .flat_map(Block::texts)
+        .map(Text::as_str)
+        .collect();
+    assert_eq!(texts, ["<div>\n<b>raw</b>\n</div>", "after"]);
+}
+
+#[test]
 fn text_that_arrives_in_pieces_reads_as_it_does_whole() {
     let links = "See [one] and [two].\n\npast\n\n[one]: to:one\n\nmore\n\n[two]: to:two\n\nend";
     let twice = "[one] here\n\n[one]: to:first\n\nmore [One][]\n\n[one]: to:second\n\n[a][ ONE ]\n";

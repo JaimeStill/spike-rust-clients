@@ -566,6 +566,72 @@ fn a_page_is_stepped_to_typed_or_sized() {
 }
 
 #[test]
+fn the_page_s_size_stops_at_its_first_and_its_last() {
+    // Each page is of the size that is asked for.
+    let sized: Service = |request| {
+        let (Request::Covered(_, page), Answer::Covered(Ok(mut list))) =
+            (request, covered(Vec::new(), 1, 45))
+        else {
+            return None;
+        };
+        list.page.size = page.size.map_or(20, |it| it.get().into());
+        Some(Answer::Covered(Ok(list)))
+    };
+    let mut window = list(sized, (1280.0, 720.0));
+    go_to(&mut window, &Id::View(InView::PageSize));
+    let size = |window: &Shown| {
+        let View::Context(view) = window.app().app.state().view() else {
+            panic!("no context shows");
+        };
+        view.page().size.map(u16::from)
+    };
+    for key in [Key::Right, Key::Right] {
+        window.press(key, Modifiers::NONE);
+        window
+            .app_mut()
+            .app
+            .feed_mut()
+            .state
+            .settle_with(|request| {
+                let Request::Covered(_, page) = request else {
+                    return None;
+                };
+                let Answer::Covered(Ok(mut list)) = covered(Vec::new(), 1, 45) else {
+                    return None;
+                };
+                list.page.size = page.size.map_or(20, |it| it.get().into());
+                Some(Answer::Covered(Ok(list)))
+            });
+        rest(&mut window);
+    }
+    assert_eq!(size(&window), Some(100));
+    window.press(Key::Right, Modifiers::NONE);
+    assert_eq!(size(&window), Some(100), "not round to the first");
+    window.press(Key::Down, Modifiers::NONE);
+    assert_eq!(size(&window), Some(100));
+    window.press(Key::Left, Modifiers::NONE);
+    rest(&mut window);
+    assert_eq!(size(&window), Some(50));
+}
+
+#[test]
+fn a_tool_is_told_which_tab_is_the_current_one() {
+    for (path, current) in [
+        (format!("/contexts/{SHARE}"), vec!["Context"]),
+        (format!("/contexts/{SHARE}/chat"), vec!["Chat"]),
+        // An item is neither, as in the web client.
+        (format!("/contexts/{SHARE}/items/{}", numbered(1)), vec![]),
+    ] {
+        let window = at(&path, many, (1280.0, 720.0));
+        let told: Vec<_> = window.told(|heard| {
+            let nodes = heard.nodes.values().filter(|it| it.current);
+            nodes.filter_map(|it| it.label.clone()).collect()
+        });
+        assert_eq!(told, current, "{path}");
+    }
+}
+
+#[test]
 fn a_list_comes_back_where_it_was_scrolled_with_the_focus_on_what_was_opened() {
     let mut window = list(many, (1280.0, 720.0));
     go_to(&mut window, &row(15));
