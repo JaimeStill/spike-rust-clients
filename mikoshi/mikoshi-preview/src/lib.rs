@@ -55,7 +55,6 @@ use mikoshi_screens::scheme_named;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{SetName, Setting, TextSize};
 use native_catalog::Themes;
-use native_components::tokens::Scheme;
 use session::Talk;
 use std::env;
 use std::process::ExitCode;
