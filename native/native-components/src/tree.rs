@@ -72,6 +72,11 @@ impl<I: Clone + PartialEq + Hash> Tree<I> {
         page.close();
     }
 
+    /// Brings this row into view, once it is there.
+    pub fn bring(&mut self, row: I) {
+        self.list.bring(row);
+    }
+
     /// Shows it.
     pub fn show<C>(
         &mut self,

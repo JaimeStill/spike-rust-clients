@@ -8,26 +8,12 @@ use mikoshi_state::command::Field;
 use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
 use native_components::{
     Kind, Prompt, button_size, button_size_within, button_within, check, check_size, choice,
-    choice_height, field, field_height, flow, stepper, stepper_height, stepper_inline,
+    choice_height, field, field_height, stepper, stepper_height, stepper_inline,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Rect, Style, Ui};
 
 impl<F: Feed> Screen<F> {
-    /// Shows controls side by side, in rows, and returns the bottom of the last.
-    pub(super) fn put_all(&mut self, ui: &mut Ui<'_, Id>, ids: &[Id], rect: Rect) -> f32 {
-        let sizes: Vec<_> = ids
-            .iter()
-            .map(|id| self.size(ui, id, rect.width()))
-            .collect();
-        let gap = self.theme.space.xs2;
-        let (places, bottom) = flow(rect, (gap, gap), sizes);
-        for (id, place) in ids.iter().zip(places) {
-            self.put(ui, id, place);
-        }
-        bottom
-    }
-
     /// How wide and high a control is, where there is room for one this wide.
     pub(super) fn size(&self, ui: &mut Ui<'_, Id>, id: &Id, width: f32) -> (f32, f32) {
         let theme = &self.theme;

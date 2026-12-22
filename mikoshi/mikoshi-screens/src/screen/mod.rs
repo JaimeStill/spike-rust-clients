@@ -40,6 +40,7 @@ use self::outbox::Told;
 use self::places::{Place, content_name};
 use crate::Feed;
 use crate::follow;
+use mikoshi_domain::id::ContextId;
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
@@ -131,6 +132,8 @@ pub enum Region {
     Sending,
     /// Why the items or the sessions, or more of these, can't be read.
     Unlisted,
+    /// The path of the selected context, over its actions.
+    Selected,
     /// What there is to say of the item that shows, by its place among that: its type, how its ingest stands.
     Fact(usize),
     /// The picture in the item that shows.
@@ -189,6 +192,8 @@ pub struct Screen<F> {
     /// The system's scheme, which the setting `System` follows.
     system: Scheme,
     tree: Tree<Id>,
+    /// The context whose row the tree was last asked to bring into view.
+    selected_in_tree: Option<ContextId>,
     /// The place that shows, and those a person may come back to.
     here: Place,
     places: Vec<Place>,
@@ -228,6 +233,7 @@ impl<F: Feed> Screen<F> {
             themes,
             system,
             tree: Tree::new("contexts"),
+            selected_in_tree: None,
             here,
             places: Vec::new(),
             returned: None,
@@ -388,14 +394,8 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             self.notices(ui, window, header);
         }
         if self.feed.state().has_drawer() && self.feed.state().shows_contexts() {
-            let wide = theme.em(PANE).min(window.width() - 48.0).round();
-            let pane = Rect {
-                right: wide,
-                ..window
-            };
-            ui.backend.fill(window, 0.0, theme.bg.scrim);
-            ui.backend.fill(pane, 0.0, theme.bg.base);
-            self.pane(ui, pane);
+            // All of the window, as the web client's.
+            self.pane(ui, window);
         }
         if self.feed.state().dialog().is_some() {
             self.dialog(ui, window);

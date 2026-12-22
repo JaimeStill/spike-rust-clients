@@ -339,14 +339,14 @@ impl<F: Feed> Screen<F> {
             );
             ui.backend.fill(line, 0.0, theme.rule);
         }
-        for place in &placed.boxes {
-            let (round, thin) = (theme.radius.s, theme.width.thin);
-            ui.backend.edge(at(place), round, thin, theme.rule);
-        }
         if let Some((place, picture)) = &placed.picture {
             let place = at(place);
             ui.place(&Id::Region(Region::Picture), place);
             ui.backend.picture(place, picture);
+        }
+        for place in &placed.boxes {
+            let (round, thin) = (theme.radius.s, theme.width.thin);
+            ui.backend.edge(at(place), round, thin, theme.rule);
         }
         for (id, mark, place) in &placed.marks {
             mark_button(ui, theme, id, (mark, at(place)));

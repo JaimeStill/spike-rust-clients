@@ -90,6 +90,8 @@ pub struct List<K, T> {
     /// How far the wheel has still to take it.
     glide: f64,
     version: Option<u64>,
+    /// The row to bring into view once it is there.
+    due: Option<K>,
     pub(crate) teller: Teller,
 }
 
@@ -119,6 +121,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             finger: None,
             glide: 0.0,
             version: None,
+            due: None,
             teller: Teller::default(),
         }
     }
@@ -466,6 +469,11 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         }
     }
 
+    /// Brings a row into view the next time that it is there to show, unless another is asked for before.
+    pub fn bring(&mut self, row: K) {
+        self.due = Some(row);
+    }
+
     /// Whether the end is in view.
     pub fn is_at_end(&self) -> bool {
         self.offset >= self.length() - 1.0
@@ -667,10 +675,15 @@ impl<K: Clone + PartialEq + Hash> List<K, Option<Rc<Laid>>> {
         self.scroll(ui, rect);
         let focus = ui.focus().filter(|_| ui.has_gone());
         let focus = focus.and_then(|id| many.index(id));
-        if let Some(row) = focus.or_else(|| {
+        let due = self.due.as_ref().and_then(|id| many.index(id));
+        if due.is_some() {
+            self.due = None;
+        }
+        let wanted = focus.or_else(|| {
             let node = ui.wanted(self.name)?;
             self.rows.iter().position(|row| node_id(&row.key) == node)
-        }) {
+        });
+        if let Some(row) = wanted.or(due) {
             self.settle(ui.budget(), view, look, &mut lay);
             self.reveal(ui.budget(), row, &mut lay, |_| None);
         }

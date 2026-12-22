@@ -551,12 +551,6 @@ impl State {
         })
     }
 
-    /// The name of every action the side pane may offer, whatever is selected, in order: its head keeps the room for
-    /// all of them, so that what is selected moves nothing beneath it.
-    pub fn pane_labels(&self) -> Vec<&'static str> {
-        PANE_TASKS.into_iter().filter_map(pane_label).collect()
-    }
-
     fn notice_control(&self, control: &InNotices) -> Option<Control> {
         let (InNotices::Follow(key) | InNotices::Dismiss(key)) = control;
         let notice = self.notices().get(key)?;

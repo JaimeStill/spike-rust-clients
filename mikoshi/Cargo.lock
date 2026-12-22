@@ -2174,6 +2174,7 @@ dependencies = [
  "native-http",
  "native-markdown",
  "native-own",
+ "native-picture",
  "native-toolkit",
  "serde",
  "serde_json",

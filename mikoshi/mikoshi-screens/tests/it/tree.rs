@@ -7,19 +7,20 @@ use crate::support::{Bare, open, opening, themes};
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, Path};
 use mikoshi_domain::id::ContextId;
 use mikoshi_screens::Screen;
-use mikoshi_screens::screen::Id;
+use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::{InHeader, InPane};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
-use mikoshi_state::state::Start;
+use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
+use native_components::tokens::Scheme;
 use native_core::page::{At, Page};
 use native_own::Window;
-use native_toolkit::contract::Driver;
+use native_toolkit::contract::{Driver, Watched};
 use native_toolkit::controls::aria::{Action, Role};
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::node_id;
-use native_toolkit::{Point, Wheel};
+use native_toolkit::{App, Point, Rect, Wheel};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
@@ -698,4 +699,74 @@ fn a_page_of_rows_that_comes_on_the_more_row_takes_the_focus_to_its_first_row() 
         .tree(TreeId::Side)
         .map(|tree| tree.current());
     assert_eq!(current, Some(RowKey::Context(id(VIEWS))));
+}
+
+#[test]
+fn the_pane_s_head_has_the_selected_path_over_one_row_of_what_can_be_done() {
+    for (at, path, count) in [(PSYOPS, "share/psyops", 5), (0, "root", 2)] {
+        let start = Start {
+            location: Location::Context(id(at)),
+            ..Start::default()
+        };
+        let window = open(start, answer, 1280.0);
+        let path_said = Id::Region(Region::Selected);
+        let told = window.app().page().find(&path_said).map(|it| it.name);
+        assert_eq!(told, Some(format!("Selected: {path}")));
+        let head = placed(&window, &path_said).unwrap_or_else(|| panic!("no path"));
+        let actions = window.app().places();
+        let actions: Vec<Rect> = actions
+            .filter(|(id, ..)| matches!(id, Id::Pane(InPane::Begin(_))))
+            .map(|(_, rect, _)| rect)
+            .collect();
+        assert_eq!(actions.len(), count, "at {path}");
+        let tree = placed(&window, &row(0)).unwrap_or_else(|| panic!("no root"));
+        for own in &actions {
+            assert!((own.top - actions[0].top).abs() < 0.1, "{actions:?}");
+            assert!(own.top >= head.bottom && own.bottom <= tree.top);
+        }
+    }
+}
+
+#[test]
+fn the_tree_scrolls_to_the_context_that_a_location_opens_and_not_after_one_chosen_in_it() {
+    let start = Start {
+        location: Location::Context(id(VIEWS)),
+        ..Start::default()
+    };
+    let window = open(start, answer, 1280.0);
+    let whole = placed(&window, &row(VIEWS)).unwrap_or_else(|| panic!("no views"));
+    // Room for about two rows, from the first frame on.
+    let low = whole.top - 60.0;
+    let start = Start {
+        location: Location::Context(id(VIEWS)),
+        ..Start::default()
+    };
+    let mut window = open_low(start, low);
+    let own = placed(&window, &row(VIEWS)).unwrap_or_else(|| panic!("views is out of view"));
+    assert!(
+        own.bottom <= low && (own.height() - whole.height()).abs() < 0.5,
+        "{own:?}"
+    );
+    assert_eq!(placed(&window, &row(0)), None, "root is still in view");
+    // What a person then does in the tree moves nothing.
+    let tour = placed(&window, &row(TOUR)).unwrap_or_else(|| panic!("tour is out of view"));
+    window.click(tour.center());
+    window.frame();
+    window.rest();
+    assert_eq!(window.app().app.state().selected(), id(TOUR));
+    assert_eq!(placed(&window, &row(TOUR)), Some(tour));
+}
+
+/// A window this high from its first frame on.
+fn open_low(start: Start, height: f32) -> Window<Screen<Bare>> {
+    let feed = Bare {
+        state: State::new(start),
+        answer,
+        is_chatty: false,
+    };
+    let screen = Screen::new(feed, themes(), Scheme::Light);
+    let mut window = Window::open((1280.0, height), Watched::new(screen));
+    window.frame();
+    window.rest();
+    window
 }

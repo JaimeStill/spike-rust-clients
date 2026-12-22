@@ -210,6 +210,11 @@ impl<F: Feed> Screen<F> {
         })
     }
 
+    /// Whether what is said of the content stands in its place.
+    pub(super) fn says_all(&self) -> bool {
+        self.says().is_some_and(|it| it.is_all)
+    }
+
     /// The same as a tool is told it, where it is a trouble or where it isn't.
     pub(super) fn content_told(&self, is_trouble: bool) -> Option<String> {
         let says = self.says().filter(|it| it.is_trouble == is_trouble)?;
@@ -289,14 +294,18 @@ impl<F: Feed> Screen<F> {
         if let Some(stages) = has(InView::Stages) {
             top = put(&mut own, ui, stages, top);
         }
-        if let Some(save) = has(InView::Save) {
+        let says = self.says();
+        // Where there is nothing to show, what is said of that offers the file.
+        let is_all = says.as_ref().is_some_and(|it| it.is_all);
+        let mut save = has(InView::Save);
+        if let Some(save) = save.take_if(|_| !is_all) {
             let (wide, high) = link_size(ui, theme, &save, across);
             let place = Rect::sized(Point::new(left, top), wide, high);
             own.links.push((save, place));
             top = place.bottom + space.xs;
         }
-        if let Some(says) = self.says() {
-            top = say(ui, theme, (top, left, right), &says, &mut own) + space.xs;
+        if let Some(says) = says {
+            top = say(ui, theme, (top, left, right), (&says, save), &mut own) + space.xs;
         }
         if let Some(fetch) = has(InView::Fetch) {
             top = put(&mut own, ui, fetch, top);
@@ -308,6 +317,7 @@ impl<F: Feed> Screen<F> {
             let size = (wide as f32 * part, (high as f32 * part).max(1.0));
             let place = Rect::sized(Point::new(left, top), size.0, size.1);
             own.picture = Some((place, picture));
+            own.boxes.push(place);
             top = place.bottom + space.s;
         }
         if self.has_text() {
@@ -368,7 +378,21 @@ impl<F: Feed> Screen<F> {
         let sizes: Vec<_> = sizes.collect();
         let row = Rect::new(left, top, right, top);
         let (places, bottom) = flow(row, (space.m, space.xs2), sizes);
-        for (at, (place, (name, said))) in places.into_iter().zip(laid).enumerate() {
+        // A row's facts share a top, where the flow gives them a middle.
+        let tops: Vec<_> = places
+            .iter()
+            .map(|place| {
+                let beside = places
+                    .iter()
+                    .filter(|it| it.top < place.bottom && place.top < it.bottom);
+                beside.fold(place.top, |top, it| top.min(it.top))
+            })
+            .collect();
+        let places = places
+            .iter()
+            .zip(tops)
+            .map(|(place, top)| place.moved(0.0, top - place.top));
+        for (at, (place, (name, said))) in places.zip(laid).enumerate() {
             let under = place.corner().moved(0.0, name.height);
             own.said.push((place.corner(), name));
             if at == INGEST
@@ -387,12 +411,12 @@ impl<F: Feed> Screen<F> {
     }
 }
 
-/// Finds the place of what is said of the content, and returns its bottom.
+/// Finds the place of what is said of the content, with `save` beneath it, and returns its bottom.
 fn say(
     ui: &mut Ui<'_, Id>,
     theme: &Theme,
     (top, left, right): (f32, f32, f32),
-    says: &Says,
+    (says, save): (&Says, Option<Id>),
     own: &mut Placed,
 ) -> f32 {
     let space = theme.space;
@@ -422,7 +446,14 @@ fn say(
         own.said.push((at, words));
         at = next;
     }
-    let bottom = at.y + pad.1;
+    let mut bottom_of = at.y;
+    if let Some(save) = save {
+        let at = at.moved(0.0, space.xs3);
+        let (wide, high) = link_size(ui, theme, &save, right - pad.0 - at.x);
+        own.links.push((save, Rect::sized(at, wide, high)));
+        bottom_of = at.y + high;
+    }
+    let bottom = bottom_of + pad.1;
     if says.is_all {
         own.boxes.push(Rect::new(left, top, right, bottom));
     }

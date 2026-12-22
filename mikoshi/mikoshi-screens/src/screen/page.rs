@@ -240,7 +240,11 @@ impl<F: Feed> Screen<F> {
                 if std::mem::take(&mut has_facts) {
                     self.facts_said(&mut page);
                 }
-                let is_after = matches!(id, Id::View(InView::Fetch | InView::Origin(_)));
+                let is_after = match id {
+                    Id::View(InView::Fetch | InView::Origin(_)) => true,
+                    Id::View(InView::Save) => self.says_all(),
+                    _ => false,
+                };
                 if is_after && std::mem::take(&mut has_content) {
                     self.content_said(&mut page);
                 }
@@ -269,6 +273,10 @@ impl<F: Feed> Screen<F> {
                 }
                 let is_head = id == Id::Dialog(InDialog::Close);
                 let is_top = id == Id::View(InView::Top);
+                let is_first = id == Id::Pane(InPane::Begin(Task::CreateContext));
+                if is_first && state.path_said().is_some() {
+                    page.add(Id::Region(Region::Selected), self.region(Region::Selected));
+                }
                 page.add(id, control);
                 if is_top && self.is_nowhere() {
                     page.add(Id::Region(Region::Empty), self.region(Region::Empty));
@@ -434,6 +442,10 @@ impl<F: Feed> Screen<F> {
             Region::Contexts => ("Context tree".to_owned(), Role::Tree),
             Region::View => (self.main_name().to_owned(), Role::Main),
             Region::Conversation => ("Conversation".to_owned(), Role::Log),
+            Region::Selected => {
+                let path = self.feed.state().path_said().unwrap_or_default();
+                (format!("Selected: {path}"), Role::Text)
+            }
             Region::Path => (
                 self.feed.state().path_said().unwrap_or_default(),
                 Role::Text,
