@@ -14,6 +14,7 @@ use mikoshi_screens::Screen;
 use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
 use mikoshi_state::disk::Disk;
+use mikoshi_state::location::Location;
 use mikoshi_state::settings::{self, Scheme, SetName, Setting};
 use native_catalog::Themes;
 use native_http::client::Client;
@@ -84,6 +85,7 @@ fn run(
     let keeper = Keeper::new(
         disk.for_("state"),
         runtime.for_("state"),
+        Location::HOME,
         wake.clone(),
         state.clone(),
     );

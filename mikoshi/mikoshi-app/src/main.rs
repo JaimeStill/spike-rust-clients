@@ -7,13 +7,15 @@
 //! `XDG_ACTIVATION_TOKEN` is the launcher's token for this launch to take the focus with, which a second launch
 //! passes on to the running copy (freedesktop's startup notification); it is removed from the environment, as the
 //! specification asks, so that nothing this starts inherits it.
-//! `LOOK_THEME`, `dark` or `light`, stands in for the scheme the system prefers, as the look harness sets it.
+//! `LOOK_THEME`, `dark` or `light`, stands in for the scheme the system prefers, as the look harness sets it, and
+//! `LOOK_AT`, such as `/contexts/<id>`, for a person's going there from the root, where the app opens.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use mikoshi_app::root::{self, Entry, OWN, Outcome, access_to};
 use mikoshi_screens::scheme_named;
+use mikoshi_state::location::Location;
 use native_catalog::Source;
 use native_http::folders::{Folders, system_data};
 
@@ -60,10 +62,12 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let at = std::env::var("LOOK_AT").unwrap_or_default();
     let entry = Entry {
         access: access_to(&service),
         service,
         scheme,
+        location: Location::read(&at),
         folders,
         sets,
         fonts,

@@ -59,6 +59,8 @@ pub enum Command {
     GoToRow(TreeId, RowKey),
     /// Show another page of a context's items.
     ShowPage(NonZeroU64),
+    /// Show the page whose number was typed, or the nearest there is. What isn't a number leaves the page that shows.
+    ShowTypedPage,
     /// Show this many items a page, from the first page.
     ShowPageSize(NonZeroU16),
     /// Start on something that needs to be filled in or confirmed first.
@@ -163,10 +165,11 @@ impl Command {
             | Self::ReadMore(..)
             | Self::GoToRow(..)
             | Self::ShowPage(_)
+            | Self::ShowTypedPage
             | Self::ShowPageSize(_)
             | Self::Begin(Task::FilterSearch | Task::EditRules | Task::Upload | Task::Citations)
             | Self::Close
-            | Self::Write(Field::Search | Field::Condition(_), _)
+            | Self::Write(Field::Search | Field::Page | Field::Condition(_), _)
             | Self::EditFilter(_)
             | Self::ReadOlder
             | Self::Pick(Pick::Place(_))
@@ -314,6 +317,8 @@ pub enum Field {
     Search,
     /// The name of the context being made or renamed, or of the answer being saved.
     Name,
+    /// The number of the page of items to show.
+    Page,
     /// A condition's value.
     Condition(usize),
     /// The message being written, where the client is. Each session, each of its sub-agents, and each context's

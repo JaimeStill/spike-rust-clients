@@ -31,6 +31,7 @@ use std::time::Duration;
 use mikoshi_screens::screen::Command as ScreenCommand;
 use mikoshi_state::app::App;
 use mikoshi_state::disk::{Disk, Left};
+use mikoshi_state::location::Location;
 use mikoshi_state::state::Start as Opening;
 use native_catalog::Source;
 use native_catalog::Themes;
@@ -87,6 +88,8 @@ pub struct Entry {
     pub fonts: Vec<PathBuf>,
     /// What stands in for the scheme the system prefers, which is asked where this is `None`.
     pub scheme: Option<Scheme>,
+    /// Where the app opens. A launch that hands over to a running copy takes that one nowhere.
+    pub location: Location,
     /// The host's request that the app stop, which the entrypoint traps.
     pub stop: Stop,
     /// The token the launcher gave this launch to take the focus with (`XDG_ACTIVATION_TOKEN`), which a launch
@@ -213,6 +216,7 @@ pub fn run(entry: Entry) -> Outcome {
     let keeper = Keeper::new(
         disk.for_("state"),
         runtime.for_("state"),
+        entry.location,
         wake,
         state.clone(),
     );
@@ -351,21 +355,24 @@ impl Start for Opened {
 pub struct Keeper {
     disk: Need<(Disk, Left)>,
     runtime: Need<Arc<Runtime>>,
+    location: Location,
     wake: Arc<dyn Fn() + Send + Sync>,
     out: Late<App>,
 }
 
 impl Keeper {
-    /// The subsystem that opens the state's app on `disk` and `runtime`, woken by `wake`, and puts it in `out`.
+    /// The subsystem that opens the state's app on `disk` and `runtime` at `location`, woken by `wake`, and puts it in `out`.
     pub fn new(
         disk: Need<(Disk, Left)>,
         runtime: Need<Arc<Runtime>>,
+        location: Location,
         wake: Arc<dyn Fn() + Send + Sync>,
         out: Late<App>,
     ) -> Self {
         Self {
             disk,
             runtime,
+            location,
             wake,
             out,
         }
@@ -381,6 +388,7 @@ impl Start for Keeper {
         let opening = Opening {
             left,
             is_read_only,
+            location: self.location.clone(),
             ..Opening::default()
         };
         let wake = Arc::clone(&self.wake);

@@ -522,9 +522,10 @@ fn scrolling_a_tree_at_rest_tells_a_tool_where_its_rows_are_and_nothing_else() {
         .collect();
     // Only the node that holds the rows, told where it now stands.
     assert_eq!(changed, [Role::Generic]);
-    // That node and the few around it each frame, and not the tree's 200 rows again.
+    // That node and the few around it each frame, with the two fields that this backend tells of in each, and not the
+    // tree's 200 rows again.
     assert!(
-        told <= 4 * (frames + 1),
+        told <= 5 * (frames + 1),
         "{told} nodes told in {frames} frames of scrolling"
     );
 }

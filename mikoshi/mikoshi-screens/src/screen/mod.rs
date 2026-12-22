@@ -18,6 +18,7 @@ mod dialog;
 mod focus;
 mod header;
 mod help;
+mod items;
 mod look;
 mod names;
 mod outbox;
@@ -118,13 +119,15 @@ pub enum Region {
     Empty,
     /// How the session stands, or why there is nothing to see.
     Standing,
+    /// An item of the list that can't be read, by its place there.
+    Damaged(usize),
     /// The heading over the sessions of a context.
     Sessions,
-    /// The sessions themselves, which scroll beneath all that stands over them.
+    /// The items or the sessions themselves, which scroll beneath all that stands over them.
     Listed,
     /// That the first message of a session is on its way.
     Sending,
-    /// Why the sessions, or more of them, can't be read.
+    /// Why the items or the sessions, or more of these, can't be read.
     Unlisted,
     /// Why the last message wasn't sent, or the last answer ended before its time.
     Failure,

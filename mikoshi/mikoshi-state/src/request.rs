@@ -257,6 +257,23 @@ impl Covered {
             .and_then(NonZeroU64::new)
             .unwrap_or(NonZeroU64::MIN)
     }
+
+    /// How many pages there are, one at the least, where the service says how many items.
+    pub fn pages(&self) -> Option<NonZeroU64> {
+        let total = self.page.total?;
+        let size = NonZeroU64::new(self.page.size.try_into().ok()?)?;
+        NonZeroU64::new(total.div_ceil(size.get()).max(1))
+    }
+
+    /// The first and the last of the items that show, counted from 1 among all there are, and how many those are. `None`
+    /// where there are none, or the service doesn't say how many.
+    pub fn range(&self) -> Option<(u64, u64, u64)> {
+        let total = self.page.total.filter(|total| *total > 0)?;
+        let (number, size) = (self.number().get(), self.page.size.try_into().ok()?);
+        let first = (number - 1).saturating_mul(size).saturating_add(1);
+        let last = number.saturating_mul(size).min(total);
+        (size > 0).then_some((first.min(total), last, total))
+    }
 }
 
 /// What a search found.

@@ -103,6 +103,30 @@ fn lay<I: Clone + PartialEq + Hash>(
     })
 }
 
+/// How wide a choice is at the least as a value between arrows beside its whole name, with room for any of its options, so
+/// that the arrows keep still.
+pub fn stepper_width<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+) -> f32 {
+    let Some(control) = ui.control(id) else {
+        return 0.0;
+    };
+    let Kind::Choice { options, .. } = control.kind else {
+        return 0.0;
+    };
+    let ink = body(theme, theme.words(theme.muted));
+    let code = body(theme, theme.code(theme.ink));
+    let name = ui.words(&control.name, ink).width.ceil();
+    let values = options.iter().map(|(text, ())| text);
+    let values = values.map(|text| ui.words(text, code.clone()).width.ceil());
+    let arrow = theme.size.m * ARROW + 2.0 * theme.space.xs3;
+    let pad = theme.space.xs2 + theme.width.thin;
+    let around = 2.0 * (pad + arrow) + 3.0 * theme.space.xs2;
+    (name + values.fold(0.0, f32::max) + around).ceil() + 1.0
+}
+
 /// How high a choice is as a value between arrows, in a place as wide as this.
 pub fn stepper_height<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,

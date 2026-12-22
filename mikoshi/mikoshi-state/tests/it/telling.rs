@@ -93,6 +93,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             false,
         ),
         (Command::ShowPage(NonZeroU64::MIN), false),
+        (Command::ShowTypedPage, false),
         (Command::ShowPageSize(NonZeroU16::MIN), false),
         (Command::Begin(Task::CreateContext), true),
         (Command::Begin(Task::RenameContext), true),
@@ -167,6 +168,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::ReadMore(..)
             | Command::GoToRow(..)
             | Command::ShowPage(_)
+            | Command::ShowTypedPage
             | Command::ShowPageSize(_)
             | Command::Begin(_)
             | Command::Close

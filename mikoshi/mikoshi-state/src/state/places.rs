@@ -164,7 +164,9 @@ impl State {
             return Err(Refusal::NotThere);
         };
         let shown = view.covered.shown().ok_or(Refusal::NotThere)?;
-        let is_known = number <= shown.number() || shown.page.more;
+        let is_known = number <= shown.pages().unwrap_or_else(|| shown.number());
+        let is_next = shown.page.more && shown.number().checked_add(1) == Some(number);
+        let is_known = is_known || is_next;
         let is_other = is_known && number != shown.number();
         is_other.then_some(()).ok_or(Refusal::NotThere)
     }
@@ -174,8 +176,42 @@ impl State {
         is_list.then_some(()).ok_or(Refusal::NotThere)
     }
 
+    /// The number of a page can be typed where there is more than one, or where that isn't known.
+    pub(super) fn check_typed_page(&self) -> Result<(), Refusal> {
+        let View::Context(view) = &self.view else {
+            return Err(Refusal::NotThere);
+        };
+        let shown = view.covered.shown().ok_or(Refusal::NotThere)?;
+        let is_only = shown.pages() == Some(NonZeroU64::MIN);
+        (!is_only).then_some(()).ok_or(Refusal::NotThere)
+    }
+
+    pub(super) fn write_page(&mut self, text: String) {
+        if let View::Context(view) = &mut self.view {
+            view.typed = Some(text);
+        }
+    }
+
+    pub(super) fn show_typed_page(&mut self) {
+        let View::Context(view) = &mut self.view else {
+            return;
+        };
+        let Some((typed, shown)) = view.typed.take().zip(view.covered.shown()) else {
+            return;
+        };
+        let last = shown.pages().unwrap_or(NonZeroU64::MAX);
+        let number = match typed.trim().parse::<u64>() {
+            Ok(number) => NonZeroU64::new(number).unwrap_or(NonZeroU64::MIN).min(last),
+            Err(_) => return,
+        };
+        if number != shown.number() {
+            self.show_page(number);
+        }
+    }
+
     pub(super) fn show_page(&mut self, number: NonZeroU64) {
         if let View::Context(view) = &mut self.view {
+            view.typed = None;
             view.page.at = At::Number(number);
             view.covered.again();
         }
@@ -183,6 +219,7 @@ impl State {
 
     pub(super) fn show_page_size(&mut self, size: NonZeroU16) {
         if let View::Context(view) = &mut self.view {
+            view.typed = None;
             view.page = PageRequest {
                 at: At::Number(NonZeroU64::MIN),
                 size: Some(size),

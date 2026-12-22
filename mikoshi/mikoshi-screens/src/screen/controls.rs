@@ -5,13 +5,18 @@ use super::names::field_of;
 use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
-use mikoshi_state::focus::{BINDINGS, InDialog, InHeader};
+use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
 use native_components::{
     Kind, Prompt, button_size, button_size_within, button_within, check, check_size, choice,
     choice_height, field, field_height, flow, stepper, stepper_height,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Rect, Style, Ui};
+
+/// Whether a choice shows as one value between arrows: a row of the settings, and how many items a page has.
+fn is_stepper(id: &Id) -> bool {
+    is_row(id) || *id == Id::View(InView::PageSize)
+}
 
 impl<F: Feed> Screen<F> {
     /// Shows controls side by side, in rows, and returns the bottom of the last.
@@ -39,7 +44,7 @@ impl<F: Feed> Screen<F> {
                 let width = if width > 0.0 { width } else { f32::INFINITY };
                 check_size(ui, theme, id, width)
             }
-            Does::Choice { .. } if is_row(id) => (width, stepper_height(ui, theme, id, width)),
+            Does::Choice { .. } if is_stepper(id) => (width, stepper_height(ui, theme, id, width)),
             Does::Choice { .. } => (width, choice_height(ui, theme, id, width)),
             Does::Field { .. } | Does::Area { .. } => (width, field_height(theme, 1, true)),
             Does::Inert if *id == Id::Dialog(InDialog::Warnings) => {
@@ -86,7 +91,7 @@ impl<F: Feed> Screen<F> {
             }
             Does::Link(()) => drop(button_within(ui, &theme, Kind::Link, id, rect.width(), at)),
             Does::Check { .. } => check(ui, &theme, id, rect),
-            Does::Choice { .. } if is_row(id) => stepper(ui, &theme, id, rect),
+            Does::Choice { .. } if is_stepper(id) => stepper(ui, &theme, id, rect),
             Does::Choice { .. } => choice(ui, &theme, id, rect),
             Does::Field { .. } | Does::Area { .. } => self.edit(ui, id, rect),
             Does::Inert | Does::Row { .. } => {
@@ -126,13 +131,17 @@ impl<F: Feed> Screen<F> {
                 (Some(state.search_prompt()), key.map(|it| it.key()))
             }
             Field::Message => (Some(state.message_prompt().to_owned()), None),
+            // Its name stands nowhere: the arrows beside it say what it is.
+            Field::Page => (Some(String::new()), None),
             _ => (None, None),
         };
         let prompt = words.as_deref().map(|words| Prompt {
             words,
             key: key.as_deref(),
         });
+        let number = self.number();
         let text = match which {
+            Field::Page => &number,
             Field::Search => self.feed.state().query(),
             Field::Message => self.feed.state().draft(),
             _ => self

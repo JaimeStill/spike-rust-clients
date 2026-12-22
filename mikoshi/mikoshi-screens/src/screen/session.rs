@@ -12,7 +12,7 @@ use mikoshi_state::focus::InView;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::{
-    Theme, area_height, busy, flow, glyph_button, glyph_button_size, link, ring,
+    Theme, area_height, busy, entry, flow, glyph_button, glyph_button_size, link, mark_button, ring,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Laid, Point, Rect, Segment, Ui};
@@ -51,9 +51,15 @@ pub(super) struct Placed {
     pub glyphs: Vec<(Id, Rect)>,
     /// Links in running text.
     pub links: Vec<(Id, Rect)>,
+    /// The items of a context.
+    pub entries: Vec<(Id, Rect)>,
+    /// Buttons that a character marks.
+    pub marks: Vec<(Id, &'static str, Rect)>,
     pub said: Vec<Said>,
     /// The line beneath the tabs.
     pub rule: f32,
+    /// The line over what stands beneath the list.
+    pub line: Option<f32>,
     /// The conversation, and the line that says how the session stands.
     pub talk: Option<(Rect, Rect)>,
     /// That a message is on its way, where no conversation shows it.
@@ -67,8 +73,25 @@ impl Placed {
     /// Where a control goes that the focus can be on.
     fn place(&self, id: &Id) -> Option<Rect> {
         let all = self.controls.iter().chain(&self.tabs);
-        let mut all = all.chain(&self.glyphs).chain(&self.links);
-        all.find(|(own, _)| own == id).map(|(_, place)| *place)
+        let all = all.chain(&self.glyphs).chain(&self.links);
+        let mut all = all.chain(&self.entries).map(|(id, place)| (id, place));
+        let mut marks = self.marks.iter().map(|(id, _, place)| (id, place));
+        all.find(|(own, _)| *own == id)
+            .or_else(|| marks.find(|(own, _)| *own == id))
+            .map(|(_, place)| *place)
+    }
+
+    /// Takes in what `other` has of controls, words and its line, moved down by `down`.
+    pub(super) fn append(&mut self, other: Self, down: f32) {
+        let moved = |(id, place): (Id, Rect)| (id, place.moved(0.0, down));
+        self.controls.extend(other.controls.into_iter().map(moved));
+        let marks = other.marks.into_iter();
+        self.marks
+            .extend(marks.map(|(id, mark, place)| (id, mark, place.moved(0.0, down))));
+        let said = other.said.into_iter();
+        self.said
+            .extend(said.map(|(at, words)| (at.moved(0.0, down), words)));
+        self.line = other.line.map(|line| line + down).or(self.line);
     }
 
     /// Where the part of the view is that has to be in it for a control to be: what scrolls by itself, as a whole.
@@ -93,7 +116,9 @@ impl<F: Feed> Screen<F> {
             top: inside.top - reach,
             ..view
         };
-        let placed = if self.has_sessions() {
+        let placed = if self.has_items() {
+            self.arrange_items(ui, &theme, inside, tools)
+        } else if self.has_sessions() {
             self.arrange_sessions(ui, &theme, inside, tools)
         } else {
             self.arrange(ui, &theme, inside, tools)
@@ -111,7 +136,16 @@ impl<F: Feed> Screen<F> {
         self.here.scrolled.frame(ui, &theme, &main, (shown, reach));
     }
 
-    /// Finds the place of the context's path and of the tabs, which are a session's and the list's, and gives back the
+    /// The tab of what shows: the context's items, or its sessions.
+    pub(super) fn current_tab(&self) -> Id {
+        Id::View(if self.has_items() {
+            InView::Context
+        } else {
+            InView::Chat
+        })
+    }
+
+    /// Finds the place of the context's path and of the tabs, which are each view's of a context, and gives back the
     /// rest of the `tools`. What follows starts `space.xs` beneath the line.
     pub(super) fn masthead(
         &mut self,
@@ -270,6 +304,32 @@ impl<F: Feed> Screen<F> {
     ) {
         let left = inside.left;
         let at = |place: &Rect| place.moved(left, top);
+        for (id, place) in &placed.entries {
+            let place = at(place);
+            // As far as it shows.
+            if place.bottom < inside.top || place.top > inside.bottom {
+                ui.place(id, place);
+                continue;
+            }
+            let Id::View(InView::Item(item)) = id else {
+                continue;
+            };
+            if let Some(own) = self.entry_of(theme, *item) {
+                entry(ui, theme, id, (&own, place));
+            }
+        }
+        if let Some(line) = placed.line {
+            let line = Rect::new(
+                left,
+                top + line,
+                inside.right,
+                top + line + theme.width.thin,
+            );
+            ui.backend.fill(line, 0.0, theme.rule);
+        }
+        for (id, mark, place) in &placed.marks {
+            mark_button(ui, theme, id, (mark, at(place)));
+        }
         for (place, words) in &placed.said {
             ui.backend.text(place.moved(left, top), words, None);
         }
@@ -287,9 +347,9 @@ impl<F: Feed> Screen<F> {
                 self.put(ui, id, at(place));
             }
         }
+        let current = self.current_tab();
         for (id, place) in &placed.tabs {
-            let is_current = *id == Id::View(InView::Chat);
-            tab(ui, theme, id, at(place), is_current);
+            tab(ui, theme, id, at(place), *id == current);
         }
         // What scrolls by itself has none.
         let is_whole = !placed.tabs.is_empty();
@@ -303,7 +363,7 @@ impl<F: Feed> Screen<F> {
             ui.backend.fill(rule, 0.0, theme.rule);
         }
         for (id, place) in &placed.tabs {
-            if *id == Id::View(InView::Chat) {
+            if *id == current {
                 let place = at(place);
                 let under = Rect {
                     top: place.bottom - theme.width.thick,

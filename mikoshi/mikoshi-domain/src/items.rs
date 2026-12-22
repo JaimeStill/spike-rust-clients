@@ -70,6 +70,33 @@ impl IngestState {
     }
 }
 
+/// A length in bytes in words, as in "6.8 MB": in steps of a thousand, to a tenth, as the web client says it.
+pub fn size_in_words(bytes: u64) -> String {
+    const STEPS: [&str; 5] = ["kB", "MB", "GB", "TB", "PB"];
+    if bytes < 1000 {
+        return format!("{bytes} byte{}", if bytes == 1 { "" } else { "s" });
+    }
+    let mut unit = 1000_u64;
+    let mut step = 0;
+    while step + 1 < STEPS.len() && bytes / unit >= 1000 {
+        (unit, step) = (unit * 1000, step + 1);
+    }
+    // Halves go up.
+    let tenths = (u128::from(bytes) * 10 + u128::from(unit) / 2) / u128::from(unit);
+    let (whole, tenth) = (tenths / 10, tenths % 10);
+    let whole = if whole >= 1000 {
+        format!("{},{:03}", whole / 1000, whole % 1000)
+    } else {
+        whole.to_string()
+    };
+    let tenth = if tenth == 0 {
+        String::new()
+    } else {
+        format!(".{tenth}")
+    };
+    format!("{whole}{tenth} {}", STEPS[step])
+}
+
 /// One item, as every list has it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Item {

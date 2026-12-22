@@ -40,6 +40,8 @@ pub enum View {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContextView {
     pub(crate) page: PageRequest,
+    /// The page's number as it is being typed, until it is asked for.
+    pub(crate) typed: Option<String>,
     pub(crate) covered: Load<Covered, Error>,
 }
 
@@ -145,6 +147,13 @@ impl ContextView {
     /// The page that shows or is being read.
     pub fn page(&self) -> &PageRequest {
         &self.page
+    }
+
+    /// The page's number as its field has it: what is being typed, or the one that shows.
+    pub fn number(&self) -> String {
+        let shown = self.covered.shown().map(Covered::number);
+        let typed = self.typed.clone();
+        typed.unwrap_or_else(|| shown.map_or(String::new(), |number| number.to_string()))
     }
 
     /// The items.
@@ -274,6 +283,7 @@ impl View {
         match location {
             Location::Context(_) => Self::Context(ContextView {
                 page: PageRequest::default(),
+                typed: None,
                 covered: Load::Reading(None),
             }),
             Location::Item { item, .. } => Self::Item(Box::new(ItemView {
@@ -341,10 +351,12 @@ impl View {
         }
     }
 
-    /// Lets go of what is large or listened to, as the view is left for another that a person may come back from.
+    /// Lets go of what is large, listened to, or half typed, as the view is left for another that a person may come back from.
     pub(crate) fn put_away(&mut self) {
-        if let Self::Item(view) = self {
-            (view.content, view.stages) = (None, None);
+        match self {
+            Self::Item(view) => (view.content, view.stages) = (None, None),
+            Self::Context(view) => view.typed = None,
+            _ => {}
         }
     }
 

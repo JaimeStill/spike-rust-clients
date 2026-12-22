@@ -13,7 +13,8 @@ use mikoshi_state::command::{Address, Command as Asked, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InNotices, InPane, InView, Offer};
 use mikoshi_state::kit::list::Rest;
-use mikoshi_state::view::View;
+use mikoshi_state::request::Covered;
+use mikoshi_state::view::{ContextView, View};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Kind, Modifiers, Press, Shortcut};
 use native_toolkit::{Control, Page, Stop};
@@ -33,6 +34,12 @@ const READING: &str = "Reading the session\u{2026}";
 /// What the list of sessions says in which there is none, as the web client has it, and what while it is read.
 const NO_SESSIONS: &str = "No sessions yet: send a message to start one.";
 const READING_SESSIONS: &str = "Reading the sessions\u{2026}";
+/// What a tool is told the items are called, as the web client has it, and what is said while they are read, where there
+/// are none, and where they can't be read.
+const ITEMS: &str = "Documents";
+const READING_ITEMS: &str = "Loading documents\u{2026}";
+const NO_ITEMS: &str = "No documents.";
+pub(super) const UNREAD: &str = "Couldn't load the documents.";
 /// What the heading over the sessions says.
 const SESSIONS: &str = "Sessions";
 /// What the part of a dialog that scrolls is called, where a person stops there to scroll it.
@@ -65,23 +72,43 @@ fn is_missing(at: &Focus) -> bool {
     )
 }
 
-/// Whether a control stands in the list of sessions.
+/// Whether a control stands in the list of the view: a context's items or its sessions.
 fn is_listed(id: &Id) -> bool {
     matches!(
         id,
-        Id::View(InView::Reload | InView::Session(_) | InView::Older)
+        Id::View(InView::Reload | InView::Session(_) | InView::Older | InView::Item(_))
     )
 }
 
-/// Whether a control is one of the sessions, or reads more of them.
+/// Whether a control is one of the items or the sessions, or reads more of those.
 pub(super) fn is_row(id: &Id) -> bool {
-    matches!(id, Id::View(InView::Session(_) | InView::Older))
+    matches!(
+        id,
+        Id::View(InView::Session(_) | InView::Older | InView::Item(_))
+    )
 }
 
 /// Where in an item an occurrence is, as the web client says it.
 pub(super) fn place_of(at: &Occurrence) -> String {
     let (source, span) = (at.source.as_str(), at.span);
     format!("{source}, bytes {}\u{2013}{}", span.start, span.end)
+}
+
+/// What stands over the items: which of how many show, where the service says so, and that they are read, or that there
+/// are none.
+fn counted(view: &ContextView) -> String {
+    let covered = view.covered();
+    let shown = covered.shown();
+    let range = shown.and_then(Covered::range);
+    let range = range.map(|(first, last, all)| format!("Showing {first}\u{2013}{last} of {all}"));
+    let is_empty = shown.is_some_and(|shown| shown.page.items.is_empty());
+    let standing = match covered {
+        _ if covered.is_reading() => Some(READING_ITEMS.to_owned()),
+        _ if is_empty => Some(NO_ITEMS.to_owned()),
+        _ => None,
+    };
+    let said: Vec<String> = [range, standing].into_iter().flatten().collect();
+    said.join(" \u{b7} ")
 }
 
 impl<F: Feed> Screen<F> {
@@ -114,9 +141,9 @@ impl<F: Feed> Screen<F> {
         let left = state.place(&Focus::Elsewhere).leave;
         let mut open = None;
         let mut has_talk = self.has_conversation();
-        // Whether what stands above the sessions is still to be declared.
-        let mut has_list = self.has_sessions();
-        // Whether the sessions themselves are being declared.
+        // Whether what stands above the list is still to be declared.
+        let mut has_list = self.has_list();
+        // Whether the rows themselves are being declared.
         let mut has_rows = false;
         // Whether the open dialog's body is being declared.
         let mut has_body = false;
@@ -178,6 +205,10 @@ impl<F: Feed> Screen<F> {
                 }
                 _ => {}
             }
+            if !is_row(&id) && std::mem::take(&mut has_rows) {
+                // What follows them stays while they scroll.
+                page.close();
+            }
             if is_row(&id) && !std::mem::replace(&mut has_rows, true) {
                 let listed = Region::Listed;
                 page.open(Id::Region(listed), self.region(listed), Vec::new());
@@ -209,7 +240,7 @@ impl<F: Feed> Screen<F> {
                 let is_top = id == Id::View(InView::Top);
                 page.add(id, control);
                 if is_top
-                    && (self.has_conversation() || self.has_sessions())
+                    && (self.has_conversation() || self.has_list())
                     && state.path_shown().is_some()
                 {
                     page.add(Id::Region(Region::Path), self.region(Region::Path));
@@ -311,6 +342,7 @@ impl<F: Feed> Screen<F> {
             Focus::Dialog(InDialog::Occurrence(cited)) => {
                 Some(format!("{}, {}", cited.handle, place_of(&cited.at)))
             }
+            Focus::View(InView::Item(id)) => Some(self.said_of_item(*id)?),
             Focus::View(InView::Session(id)) => {
                 let (used, kept) = self.said_beside(*id)?;
                 let said: Vec<_> = [Some(used), kept].into_iter().flatten().collect();
@@ -362,7 +394,11 @@ impl<F: Feed> Screen<F> {
             ),
             Region::Empty => (EMPTY.to_owned(), Role::Text),
             Region::Sessions => (SESSIONS.to_owned(), Role::Heading),
-            Region::Listed => (SESSIONS.to_owned(), Role::Group),
+            Region::Listed => {
+                let name = if self.has_items() { ITEMS } else { SESSIONS };
+                (name.to_owned(), Role::Group)
+            }
+            Region::Damaged(index) => (self.damaged(index).unwrap_or_default(), Role::Text),
             Region::Sending => (Standing::Sending.to_string(), Role::Status),
             Region::Unlisted => (self.unlisted().unwrap_or_default(), Role::Alert),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
@@ -425,14 +461,19 @@ impl<F: Feed> Screen<F> {
                 }
                 Rest::More(_) | Rest::End => String::new(),
             },
+            View::Context(view) => counted(view),
             // Each other view says what it is by what it shows.
             _ => String::new(),
         }
     }
 
-    /// Why the sessions, or more of them, can't be read.
+    /// Why the items, or the sessions, or more of these, can't be read.
     fn unlisted(&self) -> Option<String> {
         match self.feed.state().view() {
+            View::Context(view) => {
+                let error = view.covered().error()?;
+                Some(format!("{UNREAD} {error}"))
+            }
             View::Sessions(view) => match view.sessions().rest() {
                 Rest::Failed(_, error) => Some(error.to_string()),
                 _ => None,
@@ -471,10 +512,25 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Declares what stands between the message to send and the sessions: why the last one wasn't sent, the heading, and
-    /// what there is to say of the list.
+    /// Declares what stands above the list: what there is to say of it, and over the sessions also why the last message
+    /// wasn't sent, and their heading.
     fn sessions_head(&self, page: &mut Page<'_, Id, Command>) {
         let address = Address::New(self.feed.state().selected());
+        if self.has_items() {
+            for (said, there) in [
+                (Region::Standing, !self.standing().is_empty()),
+                (Region::Unlisted, self.unlisted().is_some()),
+            ] {
+                if there {
+                    page.add(Id::Region(said), self.region(said));
+                }
+            }
+            for index in self.all_damaged() {
+                let damaged = Region::Damaged(index);
+                page.add(Id::Region(damaged), self.region(damaged));
+            }
+            return;
+        }
         for (said, there) in [
             (
                 Region::Sending,
@@ -517,6 +573,16 @@ impl<F: Feed> Screen<F> {
             Dialog::CreateContext { parent, .. } => Some(format!("Under {parent}")),
             _ => None,
         }
+    }
+
+    /// Whether the items of a context show.
+    pub(super) fn has_items(&self) -> bool {
+        matches!(self.feed.state().view(), View::Context(_))
+    }
+
+    /// Whether what shows is a list of the context's, under a head that stays: its items or its sessions.
+    pub(super) fn has_list(&self) -> bool {
+        self.has_items() || self.has_sessions()
     }
 
     /// Whether the sessions of a context show.

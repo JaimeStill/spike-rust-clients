@@ -176,20 +176,72 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
         ring(ui, theme, rect);
     }
     if is_under || ui.is_marked(id) {
-        let size = theme.size.s;
-        let style = Style {
-            size,
-            line: (size * theme.leading.ui).round(),
-            ..theme.words(theme.bg.base)
-        };
-        let hint = Hint {
-            words: ui.words(&control.name, style),
-            ground: theme.ink,
-            pad: (theme.space.xs2, theme.space.xs3),
-            gap: theme.space.xs3,
-            waits: true,
-        };
-        ui.hint(id, rect, hint);
+        hint(ui, theme, id, (&control.name, rect));
+    }
+}
+
+/// Shows a control's name as its hint, by its place, where it shows a mark in place of that.
+fn hint<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+    (name, rect): (&str, Rect),
+) {
+    let size = theme.size.s;
+    let style = Style {
+        size,
+        line: (size * theme.leading.ui).round(),
+        ..theme.words(theme.bg.base)
+    };
+    let hint = Hint {
+        words: ui.words(name, style),
+        ground: theme.ink,
+        pad: (theme.space.xs2, theme.space.xs3),
+        gap: theme.space.xs3,
+        waits: true,
+    };
+    ui.hint(id, rect, hint);
+}
+
+/// How wide and high a button is that a character marks, such as an arrow.
+pub fn mark_button_size<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    mark: &str,
+) -> (f32, f32) {
+    let words = ui.words(mark, theme.control(theme.ink));
+    let thin = theme.width.thin;
+    (
+        (words.width + 2.0 * (theme.space.s + thin)).ceil(),
+        (words.height + 2.0 * (theme.space.xs3 + thin)).ceil(),
+    )
+}
+
+/// Shows a control of the page as a button that a character marks, in a place of [`mark_button_size`]. Its name is its
+/// hint, as a [`glyph_button`]'s is.
+pub fn mark_button<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+    (mark, rect): (&str, Rect),
+) {
+    let Some(control) = ui.control(id) else {
+        return;
+    };
+    ui.place(id, rect);
+    let is_under = ui.pointer_on(id).is_some();
+    let (fill, edge, ink) = plain(theme, control.refused.is_none(), is_under);
+    ui.backend.fill(rect, theme.radius.s, fill);
+    ui.backend
+        .edge(rect, theme.radius.s, theme.width.thin, edge);
+    let words = ui.words(mark, theme.control(theme.ink));
+    let at = rect.center().moved(-words.width / 2.0, -words.height / 2.0);
+    ui.backend.text(at, &words, Some(ink));
+    if ui.is_marked(id) {
+        ring(ui, theme, rect);
+    }
+    if is_under || ui.is_marked(id) {
+        hint(ui, theme, id, (&control.name, rect));
     }
 }
 

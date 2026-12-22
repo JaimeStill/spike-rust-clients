@@ -6,6 +6,7 @@
 mod busy;
 mod button;
 mod choice;
+mod entry;
 mod field;
 mod flow;
 pub mod glyph;
@@ -22,9 +23,10 @@ mod tree;
 pub use busy::busy;
 pub use button::{
     Kind, button, button_size, button_size_within, button_within, glyph_button, glyph_button_size,
-    label_size, ring,
+    label_size, mark_button, mark_button_size, ring,
 };
 pub use choice::{check, check_size, choice, choice_height, chosen_place};
+pub use entry::{Entry, entry, entry_height};
 pub use field::{Prompt, area_height, field, field_height};
 pub use flow::flow;
 pub use glyph::glyph;
@@ -33,7 +35,7 @@ pub use kbd::{kbd, kbd_size};
 pub use link::{link, link_size};
 pub use native_tokens as tokens;
 pub use preview::{preview, preview_height};
-pub use stepper::{stepper, stepper_height};
+pub use stepper::{stepper, stepper_height, stepper_width};
 pub use table::{Cell, Table, TableLaid};
 pub use theme::{
     Durations, Families, Leading, Radii, Scale, Sizes, Spaces, Surfaces, Theme, Widths,

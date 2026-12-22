@@ -151,6 +151,8 @@ pub enum InView {
     Item(ItemId),
     /// The button to the page before.
     PreviousPage,
+    /// The number of the page that shows, to type another in.
+    PageNumber,
     /// The button to the page after.
     NextPage,
     /// How many items a page has.
