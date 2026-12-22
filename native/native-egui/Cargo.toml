@@ -15,6 +15,7 @@ testing = ["dep:egui_kittest", "native-toolkit/contract"]
 [dependencies]
 accesskit_winit.workspace = true
 eframe.workspace = true
+icu_segmenter.workspace = true
 native-catalog.workspace = true
 egui_kittest = { workspace = true, optional = true }
 native-toolkit.workspace = true

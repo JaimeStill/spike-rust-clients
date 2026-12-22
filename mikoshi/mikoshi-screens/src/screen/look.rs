@@ -14,6 +14,9 @@ use native_components::tokens::{
 /// sets `--color-accent: var(--cyan)` over web-foundation's magenta.
 pub(super) const ROLES: &[(PaletteRole, Hue)] = &[(PaletteRole::Accent, Hue::Cyan)];
 
+/// The shipped palettes in the order the web client's settings go through them.
+const PALETTES: [&str; 4] = [DEFAULT_PALETTE, "github", "catppuccin", "everforest"];
+
 /// The command that offers `offered`, which the catalog tells and no dialog covers.
 pub(super) fn offer(offered: Offered) -> Asked {
     Asked::Settings(mikoshi_state::settings::Command::Offer(offered))
@@ -116,34 +119,40 @@ pub(super) fn offered_sets(catalog: &Catalog) -> Offered {
                 count => said.push(format!("{count} notices")),
             }
         }
-        let label = if set.name == DEFAULT {
-            "Default".to_owned()
-        } else if said.is_empty() {
+        let label = if said.is_empty() {
             set.name.clone()
         } else {
             format!("{} ({})", set.name, said.join(", "))
         };
         let entry = (SetName::new(set.name.clone()), label);
-        // The default's palette is the shipped one a person knows by its name, which is offered in its place, once.
-        let is_default_palette = set.name == DEFAULT_PALETTE && set.source == Whose::Shipped;
-        if (set.families.palette || is_refused) && set.name != DEFAULT {
-            if is_default_palette {
-                let label = format!("{DEFAULT_PALETTE} (default)");
-                offered.palettes.insert(0, (entry.0.clone(), label));
-            } else {
-                offered.palettes.push(entry.clone());
-            }
+        // The default set is in each list under the name a person knows it by: its palette is the shipped zen, which
+        // is offered in its place, once; its space is regular, and its type mono. It comes first there.
+        let is_default = set.name == DEFAULT;
+        if (set.families.palette || is_refused) && !is_default {
+            offered.palettes.push(entry.clone());
         }
         if set.families.palette && set.findings > 0 {
             offered.warned.push(entry.0.clone());
         }
-        if set.families.space {
-            offered.spaces.push(entry.clone());
-        }
-        if set.families.letters {
-            offered.letters.push(entry);
+        for (has, list, usual) in [
+            (set.families.space, &mut offered.spaces, "regular"),
+            (set.families.letters, &mut offered.letters, "mono"),
+        ] {
+            if has && is_default {
+                list.insert(0, (entry.0.clone(), usual.to_owned()));
+            } else if has {
+                list.push(entry.clone());
+            }
         }
     }
+    // The shipped palettes in the web client's order, and then a person's.
+    let place = |(name, _): &(SetName, String)| {
+        let mut known = PALETTES.iter();
+        known
+            .position(|it| *it == name.as_str())
+            .unwrap_or(PALETTES.len())
+    };
+    offered.palettes.sort_by_key(place);
     offered
 }
 

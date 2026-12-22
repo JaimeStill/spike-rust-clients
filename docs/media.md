@@ -8,7 +8,7 @@ so. How the screen shows a file that can only be downloaded is worked out with J
 | Kind | In the app | By | Greatest risk |
 |---|---|---|---|
 | PDF | Yes, by a trial | `hayro` 0.10, MIT or Apache-2.0, pure Rust, `unsafe` forbidden in its own crate, not beneath it | Memory on a very large page: the client bounds what it asks for |
-| MP3, FLAC, WAV, Vorbis | Decodes, by a trial; playing it is untried | `symphonia` 0.6, MPL-2.0, without its `aac` feature; to play, `cpal`, Apache-2.0 | On Linux, ALSA's license: [Q1](../context/questions.md). If it is refused, nothing plays there |
+| MP3, FLAC, WAV, Vorbis | Decodes, by a trial; playing it is untried | `symphonia` 0.6, MPL-2.0, without its `aac` feature; to play, `cpal`, Apache-2.0 | Little: ALSA, on Linux, is [allowed](decisions/0003-licenses.md) |
 | Opus | Decodes, by a trial; playing it is untried | `symphonia-adapter-libopus` 0.3, MIT or Apache-2.0, over C's `libopus`, BSD-3, built with the app | It needs CMake and a C compiler on every system CI builds for |
 | AAC, M4A | Download | | A royalty: the licensor asks one of who ships a decoder |
 | Video | Download, or the system's own player | | H.264 and AAC royalties; GStreamer and FFmpeg are LGPL or GPL; Linux has no decoder of its own |
@@ -40,7 +40,7 @@ files, and one of them made into MP3, FLAC, WAV and Opus, each compared with ffm
 - Opus by `libopus`: 680 to 1,030 times real time, and right. By the pure Rust `opus-decoder`, 7 times in mono, and the
   stereo file wasn't done in 20 s: refused. The trial's program was then changed to
   `libopus`, so that figure can't be run again as it stands.
-- Playing it is untried, and waits for Q1 in [questions](../context/questions.md).
+- Playing it is untried.
 
 **The demo's audio and video,** by `ffprobe`: both Ogg files are Vorbis, which plays; the MP4 is H.264 with AAC, and the
 Matroska file MPEG-4 with MP3, which don't.

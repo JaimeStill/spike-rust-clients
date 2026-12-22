@@ -1,7 +1,8 @@
-//! The settings as a person uses them: each group a radio group by the idiom (WAI-ARIA APG), with the focus on its
-//! checked option, which a tool reads with the group's name; arrows that wrap; and Tab from group to group.
+//! The settings as a person uses them: each row a radio group by the idiom (WAI-ARIA APG), with the focus on its
+//! checked option, which a tool reads with the row's name; Left and Right that wrap; and Up, Down and Tab from row to
+//! row, as in the web client.
 
-use crate::support::{Bare, folder, open, open_with, silent, themes, themes_in};
+use crate::support::{Bare, folder, open, open_with, opening_in, silent, themes, themes_in};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::InDialog;
@@ -9,11 +10,11 @@ use mikoshi_state::settings::{SetName, Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_catalog::Themes;
 use native_own::Window;
-use native_toolkit::Rect;
 use native_toolkit::adapter::HeardNode;
-use native_toolkit::contract::{Driver, Ink};
+use native_toolkit::contract::{Driver, Ink, Mark};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Modifiers};
+use native_toolkit::{Rect, Segment};
 
 /// The node a tool is told has the focus, and the radio group it is in.
 fn heard_focus(window: &Window<Screen<Bare>>) -> (HeardNode, Option<HeardNode>) {
@@ -59,53 +60,120 @@ fn press(window: &mut Window<Screen<Bare>>, key: Key) {
     window.rest();
 }
 
+/// The settings' rows, by the names a person reads.
+const ROWS: [&str; 6] = [
+    "Color",
+    "Scheme",
+    "Space",
+    "Type",
+    "Code lines",
+    "Text size",
+];
+
 #[test]
-fn a_group_is_heard_by_its_checked_option_and_its_arrows_wrap() {
+fn a_row_is_heard_by_its_checked_option_its_arrows_wrap_and_up_and_down_go_from_row_to_row() {
     let mut window = open(Start::default(), silent, 1280.0);
     press(&mut window, Key::Char('s'));
     assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Palette)));
     let (name, group, at, of) = checked_focus(&window);
-    assert_eq!(
-        (name.as_str(), group.as_str(), at),
-        ("zen (default)", "Palette", 1)
-    );
-    // Before the first comes the last, and after the last the first.
-    press(&mut window, Key::Left);
-    let (last, _, at, _) = checked_focus(&window);
-    assert_eq!(at, of, "{last}");
-    press(&mut window, Key::Right);
-    assert_eq!(checked_focus(&window).0, "zen (default)");
-    press(&mut window, Key::Up);
-    assert_eq!(checked_focus(&window).0, last);
-    press(&mut window, Key::Down);
-    assert_eq!(checked_focus(&window).0, "zen (default)");
-    // Tab goes on to the next group, heard by its checked option.
+    assert_eq!((name.as_str(), group.as_str(), at), ("zen", "Color", 1));
+    // Before the first comes the last, and after the last the first, by the letters too.
+    for (back, on) in [(Key::Left, Key::Right), (Key::Char('h'), Key::Char('l'))] {
+        press(&mut window, back);
+        let (last, _, at, _) = checked_focus(&window);
+        assert_eq!(at, of, "{last}");
+        press(&mut window, on);
+        assert_eq!(checked_focus(&window).0, "zen");
+    }
+    // Up at the first row and Down at the last stay there; between, each goes to the next, and chooses nothing.
+    let chosen = window.app().app.state().settings().clone();
+    for (back, on) in [(Key::Up, Key::Down), (Key::Char('k'), Key::Char('j'))] {
+        press(&mut window, back);
+        for row in ROWS {
+            assert_eq!(checked_focus(&window).1, row);
+            press(&mut window, on);
+        }
+        assert_eq!(checked_focus(&window).1, ROWS[5]);
+        for _ in ROWS {
+            press(&mut window, back);
+        }
+        assert_eq!(checked_focus(&window).1, ROWS[0]);
+    }
+    assert_eq!(window.app().app.state().settings(), &chosen);
+    // Tab goes on to the next row, heard by its checked option.
     window.tab(false);
     window.frame();
     window.rest();
-    assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Scheme)));
     let (name, group, ..) = checked_focus(&window);
-    assert_eq!((name.as_str(), group.as_str()), ("System", "Scheme"));
+    assert_eq!((name.as_str(), group.as_str()), ("system", "Scheme"));
+}
+
+/// The options of a row, as a tool is told them.
+fn told_options(window: &Window<Screen<Bare>>, row: &str) -> Vec<String> {
+    window.told(|heard| {
+        let mut nodes = heard.nodes.values();
+        let group =
+            nodes.find(|it| it.role == Role::RadioGroup && it.label.as_deref() == Some(row));
+        let group = group.unwrap_or_else(|| panic!("no group {row}"));
+        let options = group.children.iter().filter_map(|id| heard.nodes.get(id));
+        let labels = options.filter_map(|it| it.label.as_deref().map(str::to_owned));
+        labels.collect()
+    })
 }
 
 #[test]
-fn zen_is_offered_once_as_the_default() {
+fn the_rows_offer_what_the_web_client_s_do_in_its_order_and_words() {
     let mut window = open(Start::default(), silent, 1280.0);
     press(&mut window, Key::Char('s'));
-    let options = window.told(|heard| {
-        let mut nodes = heard.nodes.values();
-        let palette =
-            nodes.find(|it| it.role == Role::RadioGroup && it.label.as_deref() == Some("Palette"));
-        let palette = palette.unwrap_or_else(|| panic!("no palette group"));
-        let options = palette.children.iter().filter_map(|id| heard.nodes.get(id));
-        let labels = options.filter_map(|it| it.label.as_deref().map(str::to_owned));
-        labels.collect::<Vec<_>>()
-    });
-    let zen: Vec<_> = options
-        .iter()
-        .filter(|it| it.to_lowercase().contains("zen") || it.starts_with("Default"))
-        .collect();
-    assert_eq!(zen, ["zen (default)"], "{options:?}");
+    for (row, options) in [
+        ("Color", &["zen", "github", "catppuccin", "everforest"][..]),
+        ("Scheme", &["system", "light", "dark"]),
+        ("Space", &["regular", "compact"]),
+        ("Type", &["mono", "sans"]),
+        ("Code lines", &["wrap", "scroll"]),
+    ] {
+        assert_eq!(told_options(&window, row), options, "{row}");
+    }
+}
+
+#[test]
+fn a_click_on_an_arrow_beside_the_value_chooses_the_one_before_or_after() {
+    for width in [1280.0, 390.0] {
+        let mut window = open(Start::default(), silent, width);
+        press(&mut window, Key::Char('s'));
+        let scheme =
+            |window: &Window<Screen<Bare>>| window.app().app.state().settings().scheme.label();
+        // Right goes on from system to light and dark, and Left goes back.
+        for (right, expected) in [(true, "light"), (true, "dark"), (false, "light")] {
+            let row = Id::Dialog(InDialog::Scheme);
+            let mut places = window.app().places();
+            let place = places.find(|(id, ..)| **id == row).map(|(_, rect, _)| rect);
+            drop(places);
+            let row = place.unwrap_or_else(|| panic!("no row at {width}"));
+            // Its arrows are the two paths drawn in it.
+            let marks = window.app().marks().iter();
+            let arrows = marks.filter_map(|mark| match mark {
+                Mark::Path(path, ..) => path.segments().iter().find_map(|it| match it {
+                    Segment::Move(at) if row.contains(*at) => Some(*at),
+                    _ => None,
+                }),
+                _ => None,
+            });
+            let mut arrows: Vec<_> = arrows.collect();
+            arrows.sort_by(|one, other| one.x.total_cmp(&other.x));
+            let [left, on] = arrows[..] else {
+                panic!("{arrows:?} at {width}");
+            };
+            let at = if right {
+                on.moved(-3.0, 0.0)
+            } else {
+                left.moved(3.0, 0.0)
+            };
+            window.click(at);
+            window.rest();
+            assert_eq!(scheme(&window), expected, "at {width}");
+        }
+    }
 }
 
 /// A window this wide whose text is this large.
@@ -225,7 +293,7 @@ fn lines_of(window: &Window<Screen<Bare>>, names: &[&str]) -> Vec<(String, usize
 
 #[test]
 fn a_name_that_fits_on_one_line_is_not_broken() {
-    let names = ["zen (default)", "Largest", "Scroll", "Larger"];
+    let names = ["zen", "regular", "Code lines", "Nightly build", "Keyboard"];
     for width in [1280.0, 390.0] {
         for &size in TextSize::ALL {
             let mut window = sized(width, size);
@@ -398,19 +466,7 @@ fn a_palette_that_only_extends_zen_adds_no_warnings_and_lists_zen_s_apart() {
         "nothing it caused to tell of"
     );
     press(&mut window, Key::Char('s'));
-    let (labels, _) = window.told(|heard| {
-        let mut nodes = heard.nodes.values();
-        let palette =
-            nodes.find(|it| it.role == Role::RadioGroup && it.label.as_deref() == Some("Palette"));
-        let palette = palette.unwrap_or_else(|| panic!("no palette group"));
-        let options = palette.children.iter().filter_map(|id| heard.nodes.get(id));
-        (
-            options
-                .filter_map(|it| it.label.as_deref().map(str::to_owned))
-                .collect::<Vec<_>>(),
-            (),
-        )
-    });
+    let labels = told_options(&window, "Color");
     assert!(labels.contains(&"same (yours)".to_owned()), "{labels:?}");
     let listed = listed_warnings(&window, "same");
     let lines: Vec<&str> = listed.lines().collect();
@@ -464,10 +520,13 @@ fn the_keyboard_alone_scrolls_the_warnings_to_their_last_line_at_the_largest_tex
     let mut window = open_with(start, silent, 390.0, themes_in(folder));
     press(&mut window, Key::Char('s'));
     let warnings = Id::Dialog(InDialog::Warnings);
-    while window.app().focus() != Some(&warnings) {
+    for tabs in 0.. {
+        if window.app().focus() == Some(&warnings) {
+            break;
+        }
         assert!(
-            matches!(window.app().focus(), Some(Id::Dialog(_))),
-            "Tab left the dialog"
+            matches!(window.app().focus(), Some(Id::Dialog(_))) && tabs < 20,
+            "Tab never comes to the warnings, or leaves the dialog"
         );
         window.tab(false);
         window.frame();
@@ -498,13 +557,25 @@ fn the_keyboard_alone_scrolls_the_warnings_to_their_last_line_at_the_largest_tex
         Some(&warnings),
         "the focus stays on the warnings"
     );
-    // Home goes back to their first line, and End to their last.
+    // Home goes back to the settings' top, as in any part that scrolls, and End to the warnings' last line. Space goes
+    // on by a page, and with Shift back.
+    let theme = |window: &Window<Screen<Bare>>| {
+        let mut places = window.app().places();
+        let heading = places.find(|(id, ..)| **id == Id::Region(Region::Theme));
+        heading.map(|(_, rect, _)| rect.top)
+    };
     press(&mut window, Key::Home);
-    assert!(
-        warning_lines(&window, "pale")
-            .first()
-            .is_some_and(|it| it.1)
-    );
+    let top = theme(&window);
+    assert!(top.is_some_and(|it| it > 0.0), "{top:?}");
+    press(&mut window, Key::Space);
+    assert!(theme(&window) < top);
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    };
+    window.press(Key::Space, shift);
+    window.rest();
+    assert_eq!(theme(&window), top);
     assert!(!is_at_end(&window));
     press(&mut window, Key::End);
     assert!(is_at_end(&window));
@@ -615,5 +686,93 @@ fn the_text_size_chosen_is_the_size_the_screen_s_text_is_drawn_at() {
             "{size:?} at {} px, drawn at {sizes:?}",
             size.pixels()
         );
+    }
+}
+
+#[test]
+fn the_system_s_scheme_shows_at_once_where_it_is_chosen_and_changes_nothing_where_another_is() {
+    use mikoshi_state::settings::Scheme as Chosen;
+    use native_components::tokens::Scheme;
+    let mut start = Start::default();
+    for (chosen, shown) in [
+        (Chosen::System, [true, false, true]),
+        (Chosen::Light, [false; 3]),
+        (Chosen::Dark, [true; 3]),
+    ] {
+        start.left.settings = Settings::default().with(Setting::Scheme(chosen));
+        let mut window = open(start.clone(), silent, 1280.0);
+        for (scheme, is_dark) in [Scheme::Dark, Scheme::Light, Scheme::Dark]
+            .into_iter()
+            .zip(shown)
+        {
+            window.app_mut().app.prefer(scheme);
+            window.frame();
+            let theme = window.app().app.theme();
+            assert_eq!(theme.dark, is_dark, "{chosen:?} under {scheme:?}");
+        }
+    }
+}
+
+#[test]
+fn a_named_scheme_stands_in_for_the_system_s_from_the_first_frame_and_no_other_name_does() {
+    use mikoshi_screens::scheme_named;
+    use native_components::tokens::Scheme;
+    assert_eq!(scheme_named(None), Ok(None));
+    assert!(scheme_named(Some("dusk")).is_err());
+    for (name, scheme, is_dark) in [
+        ("light", Scheme::Light, false),
+        ("dark", Scheme::Dark, true),
+    ] {
+        assert_eq!(scheme_named(Some(name)), Ok(Some(scheme)));
+        let window = opening_in(Start::default(), silent, 1280.0, themes(), scheme);
+        assert_eq!(window.app().app.theme().dark, is_dark, "{name}");
+    }
+}
+
+/// Where a text on the screen breaks within a word, of every text there is.
+fn broken_words(window: &Window<Screen<Bare>>) -> Vec<(String, usize)> {
+    let texts = window.app().marks().iter().filter_map(|mark| match mark {
+        Mark::Text(it) => Some(it),
+        _ => None,
+    });
+    let mut broken = Vec::new();
+    for text in texts {
+        let starts = text.lines.iter().skip(1);
+        for start in starts.filter_map(|line| Some(line.stops.first()?.0)) {
+            let before = text.text[..start].chars().next_back();
+            // After a hyphen or a slash in running words is a place to break too; no name or cell here has one.
+            if before.is_some_and(char::is_alphanumeric) {
+                broken.push((text.text.clone(), start));
+            }
+        }
+    }
+    broken
+}
+
+#[test]
+fn no_word_of_the_settings_or_the_help_is_broken_at_the_largest_text_and_390_px() {
+    // At 320 px the settings' picture has no room for the longest word of each column of its table.
+    for (width, key) in [(390.0, 's'), (390.0, '?'), (320.0, '?')] {
+        let mut window = sized(width, TextSize::Largest);
+        // All that is in the dialog's body shows, so that all of it is looked at.
+        window.resize((width, 2400.0));
+        press(&mut window, Key::Char(key));
+        assert_eq!(broken_words(&window), [], "{key} at {width}");
+        // The title makes that room without going under Close, or taking it off the sheet.
+        let place = |id| {
+            let mut places = window.app().places();
+            let found = places
+                .find(|(own, ..)| **own == id)
+                .map(|(_, rect, _)| rect);
+            found.unwrap_or_else(|| panic!("no {id:?}"))
+        };
+        let (title, close) = (InDialog::Top, InDialog::Close);
+        let (title, close) = (place(Id::Dialog(title)), place(Id::Dialog(close)));
+        let both = title.cut(&close);
+        assert!(
+            both.width() < 0.5 || both.height() < 0.5,
+            "{title:?} {close:?}"
+        );
+        assert!(close.right < sheet(&window).right, "{close:?}");
     }
 }

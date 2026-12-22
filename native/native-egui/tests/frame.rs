@@ -1,8 +1,14 @@
 //! What only egui does beneath the toolkit. What every backend does is in the toolkit's contract.
 
+use egui::Modifiers as Held;
 use egui::{Color32, Mesh, Shape, Theme, ViewportId};
-use native_egui::testing::{Window, open};
-use native_toolkit::{App, Backend, Color, FillRule, Page, Paint, Path, Point, Rect, Stroke, Ui};
+use native_egui::testing::{Contract, Window, open};
+use native_toolkit::contract::{Driver, Watched};
+use native_toolkit::controls::{Key, Modifiers, Shortcut};
+use native_toolkit::{
+    App, Backend, Color, Control, Family, FillRule, Generic, Hint, Page, Paint, Path, Point, Rect,
+    Stroke, Style, Ui, Weight,
+};
 use std::f32::consts::{PI, SQRT_2};
 use std::time::Duration;
 
@@ -86,6 +92,65 @@ fn it_wakes_after_the_time_it_is_asked_to() {
         let delay = window.output().viewport_output[&ViewportId::ROOT].repaint_delay;
         assert!((least..=most).contains(&delay), "{wake:?}: {delay:?}");
     }
+}
+
+/// A page with one letter that is a command, and how often it was sent.
+struct Letter(usize);
+
+impl App for Letter {
+    type Id = u8;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        let mut page = Page::default();
+        page.add(0, Control::button("Settings", ()));
+        let character = 's';
+        let command = ();
+        page.shortcuts.push(Shortcut { character, command });
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {
+        self.0 += 1;
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        ui.place(&0, Rect::new(0.0, 0.0, 90.0, 30.0));
+    }
+}
+
+/// egui says nothing of Meta on Linux and Windows, so the window's loop does. What it says holds from there on in what
+/// one slow frame hands on at once, and no longer than the window has the keyboard.
+#[test]
+fn a_key_held_with_meta_is_no_command_and_meta_let_go_of_elsewhere_isn_t_held_here() {
+    let press_key = |window: &mut Contract<Letter, false>, key| {
+        for is_down in [true, false] {
+            window.key(key, Modifiers::NONE, is_down);
+        }
+    };
+    let press = |window: &mut Contract<Letter, false>| press_key(window, Key::Char('s'));
+    let mut window = Contract::<Letter, false>::open((200.0, 100.0), Watched::new(Letter(0)));
+    window.hold_meta(true, Held::NONE);
+    press(&mut window);
+    // The button's own, which types nothing.
+    press_key(&mut window, Key::Enter);
+    window.hold_meta(false, Held::NONE);
+    window.frame();
+    assert_eq!(window.app().app.0, 0, "with Meta held");
+    window.hold_meta(true, Held::NONE);
+    press(&mut window);
+    window.hold_meta(false, Held::NONE);
+    press(&mut window);
+    window.frame();
+    assert_eq!(window.app().app.0, 1, "after it, in the same frame");
+    // It goes down here and up in another window.
+    window.hold_meta(true, Held::NONE);
+    window.frame();
+    window.lose();
+    window.frame();
+    press(&mut window);
+    window.frame();
+    assert_eq!(window.app().app.0, 2, "after another window had the focus");
 }
 
 /// Paths, each painted in its way, and what of the window shows them.
@@ -303,6 +368,7 @@ fn a_path_of_any_size_is_drawn_as_far_as_it_shows() {
 /// What a frame's paths cost: stress tests (STANDARDS C10), run in release by `mise run stress`.
 mod stress {
     use super::{Color, FillRule, INK, Paint, Path, Paths, Point, Rect, Stroke, circle, open};
+    use native_egui::testing::Shown as _;
     use native_toolkit::Segment;
     use std::time::{Duration, Instant};
     use vello_cpu::kurbo::{self, Affine, BezPath, PathEl};
@@ -447,4 +513,131 @@ mod stress {
         let share = share("a 4K path", (3840.0, 2160.0), 1.0, &[(rings, paint)]);
         assert!(share < MOST, "{share}");
     }
+
+    /// A text that has one more word in each frame, and how long each laying out took.
+    struct Growing {
+        words: usize,
+        paragraph: usize,
+        took: Vec<Duration>,
+    }
+
+    impl native_toolkit::App for Growing {
+        type Id = u8;
+        type Command = ();
+
+        fn page(&self) -> native_toolkit::Page<'_, u8, ()> {
+            native_toolkit::Page::default()
+        }
+
+        fn run(&mut self, (): (), _backend: &mut dyn native_toolkit::Backend) {}
+
+        fn show(&mut self, ui: &mut native_toolkit::Ui<'_, u8>) {
+            const WORDS: [&str; 7] = [
+                "the",
+                "carrier",
+                "agreement,",
+                "counts",
+                "from",
+                "a",
+                "well-kept",
+            ];
+            self.words += 1;
+            let mut text = String::new();
+            // What came before the last paragraph is laid out, and kept by what shows it.
+            let from = (self.words - 1) / self.paragraph * self.paragraph;
+            for word in from..self.words {
+                text.push_str(WORDS[word % WORDS.len()]);
+                text.push(' ');
+            }
+            let mut job = native_toolkit::Job::new(text, native_toolkit::Style::new(16.0, INK));
+            job.width = 700.0;
+            let from = Instant::now();
+            std::hint::black_box(ui.backend.lay(job));
+            self.took.push(from.elapsed());
+        }
+    }
+
+    /// Laying out an answer of 2,000 words that grows by one in each frame, against the 4 ms that a whole frame may
+    /// take. In paragraphs of 80 words, 0.07 ms in the median and 0.35 at worst; in a single one, 1.8 and 4.0. With lines
+    /// as egui breaks them it was 0.05 and 0.19, and 1.7 and 3.6 (2026-12-22, the development laptop, in release).
+    #[test]
+    #[ignore = "a measure, in release"]
+    fn an_answer_that_grows_by_a_word_a_frame_is_laid_out_within_a_frame() {
+        for paragraph in [80, 2000] {
+            let growing = Growing {
+                words: 0,
+                paragraph,
+                took: Vec::new(),
+            };
+            let mut window = open((800.0, 600.0), growing);
+            window.run_steps(2000);
+            let all = &window.app().took;
+            let mut took = all[all.len() - 1000..].to_vec();
+            took.sort_unstable();
+            let (median, worst) = (took[500], took[999]);
+            println!(
+                "paragraphs of {paragraph} words, the last 1,000 frames: median {median:?}, worst {worst:?}"
+            );
+            assert!(median < Duration::from_millis(4), "{median:?}");
+        }
+    }
+}
+
+/// A control with a hint, and a box over all of the window that the program shows after it.
+struct Hinted;
+
+impl App for Hinted {
+    type Id = u8;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        let mut page = Page::default();
+        page.add(0, Control::button("Settings", ()));
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let place = Rect::new(20.0, 20.0, 80.0, 50.0);
+        ui.place(&0, place);
+        let words = ui.words("Settings", WORDS);
+        let hint = Hint {
+            words,
+            ground: DARK,
+            pad: (4.0, 2.0),
+            gap: 4.0,
+        };
+        ui.hint(&0, place, hint);
+        ui.backend.fill(ui.window(), 0.0, HALF);
+    }
+}
+
+const WORDS: Style = Style {
+    size: 15.0,
+    line: 22.0,
+    color: Color::new(255, 255, 255),
+    family: Family::Generic(Generic::SansSerif),
+    weight: Weight::NORMAL,
+    italic: false,
+    underline: false,
+    strikethrough: false,
+};
+
+/// A program is shown its hints by the toolkit itself, with none of the contract's eyes on it, over all it paints.
+#[test]
+fn a_hint_shows_over_all_that_a_program_paints_with_nothing_said_at_the_end_of_its_frame() {
+    let mut window = open((200.0, 100.0), Hinted);
+    window.run_steps(2);
+    let is_shown = |window: &Window<Hinted>| {
+        let last = window.output().shapes.last();
+        last.is_some_and(
+            |it| matches!(&it.shape, Shape::Text(it) if it.galley.text() == "Settings"),
+        )
+    };
+    window.hover_at(egui::pos2(50.0, 35.0));
+    window.run_steps(2);
+    assert!(!is_shown(&window), "at once");
+    window.run_steps(60);
+    assert!(is_shown(&window));
 }

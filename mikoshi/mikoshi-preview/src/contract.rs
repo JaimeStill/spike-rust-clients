@@ -10,6 +10,7 @@ use crate::client::{self, Client, Open};
 use crate::contexts::Stock;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
+use native_components::tokens::Scheme;
 use native_toolkit::contract::{Driver, Look, Told, Used, WIDTH, keep_drawn, keep_page};
 
 /// The backend that the page's rules are kept on.
@@ -57,7 +58,11 @@ impl State {
         let mut options = client::Options {
             stock: self.stock,
             open: self.open,
-            dark: look.dark,
+            system: if look.dark {
+                Scheme::Dark
+            } else {
+                Scheme::Light
+            },
             settings: Settings::default().with(Setting::TextSize(size)),
             is_wide: self.is_home || self.width >= WIDE,
             ..client::Options::default()
@@ -125,6 +130,9 @@ each_state! {
     notices_over_it: screen(WIDE, Open::Notices), |it| it.alike > 20, |it| it.controls > 20;
     a_dialog_over_it: screen(WIDE, Open::Dialog), |it| it.alike > 1, |it| it.controls > 1;
     a_dialog_with_a_filter: screen(WIDE, Open::Query), |it| it.alike > 2, |it| it.controls > 2;
+    the_settings: screen(WIDE, Open::Settings), |it| it.alike > 10, |it| it.controls > 10;
+    the_settings_on_a_phone: screen(PHONE, Open::Settings), |it| it.alike > 5, |it| it.controls > 5;
+    the_help: screen(WIDE, Open::Help), |it| it.sent > 0, |it| it.controls > 20;
     a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
     a_dialog_on_a_phone: screen(PHONE, Open::Dialog), |it| it.sent > 0, |it| it.controls > 0;

@@ -18,6 +18,7 @@ use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::InView;
 use mikoshi_state::state::Start;
 use native_catalog::Themes;
+use native_components::tokens::Scheme;
 use native_http::folders::Folders;
 use native_own::Window;
 use native_toolkit::App as _;
@@ -71,7 +72,7 @@ fn what_the_service_answers_reaches_the_screen_by_the_frames_alone() {
     let themes = Themes::read(Vec::new()).unwrap_or_else(|it| panic!("the shipped sets: {it}"));
     let mut window = Window::open(
         (1280.0, 720.0),
-        Watched::new(Screen::new(app, themes, false)),
+        Watched::new(Screen::new(app, themes, Scheme::Light)),
     );
     open.store(true, Ordering::Release);
     while shown(&window, item).is_none() {

@@ -5,7 +5,7 @@ use super::{Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::InView;
 use native_components::{field_height, flow};
-use native_toolkit::{Job, List, Point, Rect, Ui};
+use native_toolkit::{Job, Point, Rect, Ui};
 
 impl<F: Feed> Screen<F> {
     pub(super) fn view(&mut self, ui: &mut Ui<'_, Id>, view: Rect) {
@@ -121,6 +121,8 @@ impl<F: Feed> Screen<F> {
         let height = end + 2.0 * reach;
         let focus = tools.iter().position(|id| ui.focus() == Some(id));
         let focus = focus.map(|index| (places[index].top, places[index].bottom + 2.0 * reach));
+        let main = Id::Region(Region::View);
+        ui.place(&main, shown);
         let top = self.scrolled.settle(ui, &theme, shown, height, focus) + reach;
         let left = inside.left;
         ui.within(shown, |ui| {
@@ -132,8 +134,8 @@ impl<F: Feed> Screen<F> {
                     .text(Point::new(left + from, top + below), words, None);
             }
         });
-        let (_, track) = List::<u8, ()>::divide(shown);
-        self.scrolled.list.paint_bar(ui, track);
+        self.scrolled
+            .frame(ui, &theme, &main, (shown, theme.focus_reach));
     }
 
     /// Shows what holds atop the main view, each across it, and returns the bottom of the last.

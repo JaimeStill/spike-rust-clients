@@ -1,16 +1,13 @@
 //! What scrolls as one row: the open dialog's body, and the main view where it shows no conversation.
 
 use super::Id;
-use native_components::Theme;
-use native_markdown as markdown;
+use native_components::{Theme, ring};
 use native_toolkit::{Backend, List, Rect, Ui};
 
 /// What of the open dialog scrolls, as one row.
 pub(super) struct Body {
     pub(super) list: List<u8, ()>,
     height: f32,
-    /// Where the warnings begin, from the body's top, for Home.
-    pub(super) warnings: f32,
     /// Where what had the focus was in the last frame, from the body's top: what moves, by a choice or by the text
     /// growing, or what is in a body that changed its height, is brought into view as the focus going to it is.
     focus: Option<(f32, f32)>,
@@ -26,21 +23,23 @@ impl Body {
         Self {
             list: List::new(name, false),
             height: 0.0,
-            warnings: 0.0,
             focus: None,
         }
     }
 
-    /// Moves the body as a key of the warnings asks.
-    pub(super) fn scroll(&mut self, scroll: markdown::Scroll) {
-        use markdown::Scroll;
-        match scroll {
-            Scroll::Up => self.list.scroll_lines(-1.0),
-            Scroll::Down => self.list.scroll_lines(1.0),
-            Scroll::PageUp => self.list.scroll_pages(-1.0),
-            Scroll::PageDown => self.list.scroll_pages(1.0),
-            Scroll::Start => self.list.scroll_to(f64::from(self.warnings)),
-            Scroll::End => self.list.scroll_to(f64::MAX),
+    /// Shows what the body has beside what scrolls in it: the scroll bar, and, while the body itself has the keyboard, a
+    /// ring around it, inside the `edges` at its left and right.
+    pub(super) fn frame(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        id: &Id,
+        (view, edges): (Rect, f32),
+    ) {
+        let (_, track) = List::<u8, ()>::divide(view);
+        self.list.paint_bar(ui, track);
+        if ui.is_marked(id) {
+            ring(ui, theme, view.inset(edges, 0.0));
         }
     }
 

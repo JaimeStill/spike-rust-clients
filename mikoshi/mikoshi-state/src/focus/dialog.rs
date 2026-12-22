@@ -76,6 +76,7 @@ impl State {
                 Control {
                     label: "Kind".to_owned(),
                     kind: Does::Choice {
+                        keys: Vec::new(),
                         chosen: options.iter().position(|(_, option)| option == kind),
                         options: options.into_iter().map(option).collect(),
                     },
@@ -119,6 +120,7 @@ impl State {
             Control {
                 label: label.to_owned(),
                 kind: Does::Choice {
+                    keys: Vec::new(),
                     chosen,
                     options: options
                         .map(|(label, edit)| (label, self.offer(Command::EditRule(edit))))
@@ -163,6 +165,7 @@ impl State {
         let choice = |label: String, options: Vec<(&str, FilterEdit)>, chosen: &str| Control {
             label,
             kind: Does::Choice {
+                keys: Vec::new(),
                 chosen: options.iter().position(|(option, _)| *option == chosen),
                 options: options
                     .into_iter()

@@ -12,6 +12,9 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
+use native_catalog::{Following, follow_scheme};
+use native_components::tokens::Scheme;
+
 use crate::lifecycle::{Failure, Shutdown, Start};
 
 /// What a Reactor asks the window to do: a Command of the shell's.
@@ -19,6 +22,8 @@ use crate::lifecycle::{Failure, Shutdown, Start};
 pub enum Order {
     /// Read the sets again, since a file of them changed. Sending it twice is safe.
     ReadSets,
+    /// The system prefers this scheme now, which a person who chose the system's sees. Sending it twice is safe.
+    Prefer(Scheme),
 }
 
 /// Where a Reactor sends its orders, and how it wakes the window to take them.
@@ -133,6 +138,40 @@ impl Shutdown for CatalogWatcher {
             thread.thread().unpark();
             _ = thread.join();
         }
+        Ok(())
+    }
+}
+
+/// Follows whether the system prefers light or dark, and tells the window each time it changes, the first time as it
+/// is.
+pub struct SchemeWatcher {
+    orders: Orders,
+    following: Option<Following>,
+}
+
+impl SchemeWatcher {
+    /// One that sends to `orders` what the system prefers.
+    pub fn new(orders: Orders) -> Self {
+        Self {
+            orders,
+            following: None,
+        }
+    }
+}
+
+impl Start for SchemeWatcher {
+    /// It never waits for the desktop: the window opens light where that hasn't answered by then.
+    fn start(&mut self) -> Result<(), Failure> {
+        let orders = self.orders.clone();
+        let tell = move |scheme| orders.send(Order::Prefer(scheme));
+        self.following = Some(follow_scheme(tell));
+        Ok(())
+    }
+}
+
+impl Shutdown for SchemeWatcher {
+    fn shutdown(&mut self) -> Result<(), Failure> {
+        self.following = None;
         Ok(())
     }
 }

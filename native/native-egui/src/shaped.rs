@@ -1,15 +1,20 @@
 //! Text laid out by egui.
 
-use crate::fonts::Families;
-use eframe::egui::epaint::text::{LayoutJob, TextFormat, TextWrapping};
-use eframe::egui::{Color32, FontId, Galley, Stroke};
+use crate::fonts::{self, Families};
+use crate::lines;
+use eframe::egui::epaint::text::{LayoutJob, TextFormat};
+use eframe::egui::{Color32, Context, FontId, Galley, Stroke};
 use native_toolkit::{Color, Job, Laid, Line, Shaped, Style};
 use std::any::Any;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// What is kept of a text.
-pub struct Text(pub Arc<Galley>);
+pub struct Text {
+    pub galley: Arc<Galley>,
+    /// The same with each paragraph on one line, by which its longest word is measured.
+    whole: Arc<Galley>,
+}
 
 pub fn color(color: Color) -> Color32 {
     let [red, green, blue, alpha] = color.parts();
@@ -39,58 +44,50 @@ fn format(style: &Style, families: &Families) -> TextFormat {
     format
 }
 
-/// The job as egui takes it.
-pub fn job(job: &Job, families: &Families) -> LayoutJob {
-    let mut own = LayoutJob {
-        wrap: TextWrapping {
-            max_width: job.width,
-            ..TextWrapping::default()
-        },
-        ..LayoutJob::default()
-    };
+/// The job as egui takes it, with each paragraph on one line: egui breaks no line itself.
+fn whole(job: &Job, families: &Families) -> LayoutJob {
+    let mut own = LayoutJob::default();
     for (range, style) in &job.styles {
         own.append(&job.text[range.clone()], 0.0, format(style, families));
     }
     own
 }
 
-pub fn laid(job: Job, galley: Arc<Galley>) -> Laid {
-    let (size, count) = (galley.size(), galley.rows.len());
-    Laid::new(job, (size.x, size.y), count, Box::new(Text(galley)))
+/// Lays a text out, with its lines broken to fit.
+pub fn lay(ctx: &Context, job: Job) -> Laid {
+    let whole = whole(&job, &fonts::families(ctx));
+    let whole = lines::whole(ctx, whole);
+    let (galley, width) = lines::broken(ctx, &whole, job.width);
+    let size = (width, galley.size().y);
+    let count = galley.rows.len();
+    Laid::new(job, size, count, Box::new(Text { galley, whole }))
 }
 
 impl Shaped for Text {
     /// egui lays out characters; a letter can be several.
     fn lines(&self, text: &str) -> Vec<Line> {
         let mut starts = text.grapheme_indices(true).map(|(at, _)| at).peekable();
-        let mut letters = text.char_indices().peekable();
-        let mut lines: Vec<Line> = Vec::with_capacity(self.0.rows.len());
-        for placed in &self.0.rows {
+        let mut lines: Vec<Line> = Vec::with_capacity(self.galley.rows.len());
+        for (from, own, placed) in lines::rows(&self.galley) {
             let mut stops = Vec::with_capacity(placed.row.glyphs.len() + 1);
             let mut end = placed.pos.x;
-            for glyph in &placed.row.glyphs {
+            for (at, _, glyph) in lines::letters(own, placed) {
                 let x = placed.pos.x + glyph.pos.x;
                 end = end.max(x + glyph.advance_width);
-                // A glyph that stands for no character of its own belongs to the one before.
-                let Some((at, _)) = letters.next_if(|(_, letter)| *letter == glyph.chr) else {
-                    continue;
-                };
+                let at = from + at;
+                while starts.next_if(|start| *start < at).is_some() {}
                 if starts.next_if_eq(&at).is_some() {
                     stops.push((at, x));
                 }
             }
-            let at = letters.peek().map_or(text.len(), |(at, _)| *at);
-            stops.push((at, end));
-            if placed.ends_with_newline {
-                letters.next();
-                starts.next();
-            }
+            stops.push((from + own.len(), end));
+            let hard = placed.ends_with_newline;
             let y = placed.rect().y_range();
             lines.push(Line {
                 top: y.min,
                 bottom: y.max,
                 stops,
-                hard: placed.ends_with_newline,
+                hard,
             });
         }
         if let Some(stop) = lines.last_mut().and_then(|line| line.stops.last_mut()) {
@@ -100,17 +97,7 @@ impl Shaped for Text {
     }
 
     fn longest_word(&self) -> f32 {
-        let glyphs = self.0.rows.iter().flat_map(|row| &row.row.glyphs);
-        let (mut start, mut longest) = (None, 0.0_f32);
-        for glyph in glyphs {
-            if glyph.chr.is_whitespace() {
-                start = None;
-            } else {
-                let start = *start.get_or_insert(glyph.pos.x);
-                longest = longest.max(glyph.pos.x + glyph.advance_width - start);
-            }
-        }
-        longest.ceil() + 1.0
+        lines::longest_word(&self.whole)
     }
 
     fn any(&self) -> &dyn Any {

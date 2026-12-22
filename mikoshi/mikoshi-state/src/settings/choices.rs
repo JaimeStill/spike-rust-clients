@@ -65,11 +65,11 @@ options! {
     Scheme {
         /// As the system is.
         #[default]
-        System = "system", "System";
+        System = "system", "system";
         /// Light.
-        Light = "light", "Light";
+        Light = "light", "light";
         /// Dark.
-        Dark = "dark", "Dark";
+        Dark = "dark", "dark";
     }
 }
 
@@ -77,16 +77,16 @@ options! {
     /// How large running text is.
     TextSize {
         /// 13 pixels.
-        Small = "small", "Small";
-        /// 15 pixels.
+        Small = "small", "small";
+        /// 16 pixels, as the web client's, whose browser draws its root text at that size.
         #[default]
-        Regular = "regular", "Regular";
+        Regular = "regular", "regular";
         /// 18 pixels.
-        Large = "large", "Large";
+        Large = "large", "large";
         /// 21 pixels.
-        Larger = "larger", "Larger";
+        Larger = "larger", "larger";
         /// 24 pixels: the largest that everything still has room for on the narrowest phone.
-        Largest = "largest", "Largest";
+        Largest = "largest", "largest";
     }
 }
 
@@ -95,7 +95,7 @@ impl TextSize {
     pub fn pixels(self) -> f32 {
         match self {
             Self::Small => 13.0,
-            Self::Regular => 15.0,
+            Self::Regular => 16.0,
             Self::Large => 18.0,
             Self::Larger => 21.0,
             Self::Largest => 24.0,
@@ -123,9 +123,9 @@ options! {
     CodeLines {
         /// It goes on below.
         #[default]
-        Wrap = "wrap", "Wrap";
+        Wrap = "wrap", "wrap";
         /// It scrolls.
-        Scroll = "scroll", "Scroll";
+        Scroll = "scroll", "scroll";
     }
 }
 

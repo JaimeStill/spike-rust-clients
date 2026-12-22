@@ -2,7 +2,9 @@
 
 use crate::Program;
 use crate::fonts::{self, Families};
+use crate::lines;
 use crate::shaped::Text;
+use crate::window::note_meta;
 use eframe::egui::accesskit::{ActionRequest, TreeId};
 use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
@@ -20,6 +22,8 @@ use native_toolkit::controls::{self, Key};
 use native_toolkit::{App, Budget, Color, Laid, Point, Rect, Wheel};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
+use winit::event::WindowEvent;
+use winit::keyboard::ModifiersState;
 
 /// The shipped faces alone, the same on every machine; a stack is drawn in the shipped face of its kind.
 fn shipped() -> Feed {
@@ -137,6 +141,20 @@ impl<A: App, const MAC: bool> Contract<A, MAC> {
     fn event(&mut self, event: Event) {
         self.window.input_mut().events.push(event);
     }
+
+    /// Meta goes down or up, as the window's own loop is told of it and then egui.
+    pub fn hold_meta(&mut self, is_held: bool, modifiers: Modifiers) {
+        let state = if is_held {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::empty()
+        };
+        note_meta(
+            &self.window.ctx,
+            &WindowEvent::ModifiersChanged(state.into()),
+        );
+        self.event(Event::ModifiersChanged(modifiers));
+    }
 }
 
 impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
@@ -195,6 +213,10 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
             }
             return;
         }
+        let has_meta = held.meta && !MAC;
+        if has_meta {
+            self.hold_meta(true, modifiers);
+        }
         if let Some(key) = known(key) {
             self.event(Event::Key {
                 key,
@@ -213,6 +235,9 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         let is_typing = is_down && !held.control && !held.alt && !is_command;
         if let Some(typed) = typed.filter(|_| is_typing) {
             self.event(Event::Text(typed.to_string()));
+        }
+        if has_meta {
+            self.hold_meta(false, Modifiers::NONE);
         }
     }
 
@@ -371,7 +396,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         // What it hands on is made anew each time, around the galley that egui keeps.
         let galley = |laid: &Laid| {
             let text = laid.shaped().downcast_ref::<Text>();
-            text.map(|text| Arc::as_ptr(&text.0))
+            text.map(|text| Arc::as_ptr(&text.galley))
         };
         galley(one).is_some() && galley(one) == galley(other)
     }
@@ -467,19 +492,17 @@ fn read(shape: &Shape, families: &Families, add: &mut impl FnMut(Ink)) {
 /// laid out.
 fn letters(it: &TextShape, families: &Families, add: &mut impl FnMut(Ink)) {
     let sections = &it.galley.job.sections;
-    let mut at = 0;
     let mut section = 0;
     let mut all: Vec<Letters> = Vec::new();
-    for placed in &it.galley.rows {
+    for (from, text, placed) in lines::rows(&it.galley) {
         let vertices = &placed.row.visuals.mesh.vertices;
-        for glyph in &placed.row.glyphs {
+        for (at, letter, glyph) in lines::letters(text, placed) {
             while sections
                 .get(section)
-                .is_some_and(|own| own.byte_range.end.0 <= at)
+                .is_some_and(|own| own.byte_range.end.0 <= from + at)
             {
                 section += 1;
             }
-            at += glyph.chr.len_utf8();
             let Some(format) = sections.get(section).map(|own| &own.format) else {
                 continue;
             };
@@ -500,7 +523,7 @@ fn letters(it: &TextShape, families: &Families, add: &mut impl FnMut(Ink)) {
                 .iter()
                 .find(|(tag, _)| *tag == "wght");
             let own = Letters {
-                all: vec![(Some(glyph.chr), Point::new(start.x, start.y))],
+                all: vec![(Some(letter), Point::new(start.x, start.y))],
                 size: format.font_id.size,
                 color: ink(color),
                 family,
@@ -512,7 +535,6 @@ fn letters(it: &TextShape, families: &Families, add: &mut impl FnMut(Ink)) {
                 _ => all.push(own),
             }
         }
-        at += usize::from(placed.ends_with_newline);
     }
     for letters in all {
         add(Ink::Letters(letters));

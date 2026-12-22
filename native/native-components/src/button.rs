@@ -1,7 +1,7 @@
 //! A button.
 
-use crate::Theme;
-use native_toolkit::{Job, Laid, Point, Rect, Ui};
+use crate::{Theme, glyph, kbd, kbd_size};
+use native_toolkit::{Color, Hint, Job, Laid, Point, Rect, Segment, Style, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -99,11 +99,9 @@ pub fn button_within<I: Clone + PartialEq + Hash>(
     ui.place(id, rect);
     let is_usable = control.is_some_and(|control| control.refused.is_none());
     let (fill, edge, ink) = match kind {
-        _ if !is_usable => (theme.bg.raised, theme.rule, theme.muted),
-        Kind::Primary => (theme.primary.solid, theme.primary.solid, theme.primary.on),
-        Kind::Link => (theme.bg.base, theme.bg.base, theme.primary.ink),
-        Kind::Plain if ui.pointer_on(id).is_some() => (theme.bg.hover, theme.outline, theme.ink),
-        Kind::Plain => (theme.bg.control, theme.outline, theme.ink),
+        Kind::Primary if is_usable => (theme.primary.solid, theme.primary.solid, theme.primary.on),
+        Kind::Link if is_usable => (theme.bg.base, theme.bg.base, theme.primary.ink),
+        _ => plain(theme, is_usable, ui.pointer_on(id).is_some()),
     };
     ui.backend.fill(rect, theme.radius.s, fill);
     ui.backend
@@ -115,6 +113,81 @@ pub fn button_within<I: Clone + PartialEq + Hash>(
         ring(ui, theme, rect);
     }
     rect
+}
+
+/// The ground, the edge and the ink of a plain button, by whether it can be used and the pointer is on it. One that
+/// can't be keeps its edge, and has the ground of the page and faint ink, as the web client's does.
+fn plain(theme: &Theme, is_usable: bool, is_under: bool) -> (Color, Color, Color) {
+    match (is_usable, is_under) {
+        (false, _) => (theme.bg.base, theme.outline, theme.faint),
+        (true, true) => (theme.bg.hover, theme.primary.stroke, theme.ink),
+        (true, false) => (theme.bg.control, theme.outline, theme.ink),
+    }
+}
+
+/// How wide and high a button of a glyph and its key is.
+pub fn glyph_button_size<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    key: &str,
+) -> (f32, f32) {
+    let (across, down) = (theme.space.xs2, theme.space.xs3);
+    let thin = theme.width.thin;
+    let wide = kbd_size(ui, theme, key).0;
+    let mark = theme.size.m;
+    (
+        (mark + theme.space.xs3 + wide + 2.0 * (across + thin)).ceil(),
+        (theme.control(theme.ink).line + 2.0 * (down + thin)).ceil(),
+    )
+}
+
+/// Shows a control of the page as a glyph and the key that does the same, in a place of [`glyph_button_size`]. Its name
+/// is its hint, which shows under it while a person rests on it, and an accessibility tool is told it.
+pub fn glyph_button<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+    (icon, key): (&[Segment], &str),
+    rect: Rect,
+) {
+    let Some(control) = ui.control(id) else {
+        return;
+    };
+    ui.place(id, rect);
+    let is_under = ui.pointer_on(id).is_some();
+    let (fill, edge, ink) = plain(theme, control.refused.is_none(), is_under);
+    let (round, thin) = (theme.radius.s, theme.width.thin);
+    ui.backend.fill(rect, round, fill);
+    ui.backend.edge(rect, round, thin, edge);
+    let size = theme.size.m;
+    let left = rect.left + thin + theme.space.xs2;
+    let middle = rect.center().y;
+    let at = Point::new(left.round(), (middle - size / 2.0).round());
+    glyph(ui, icon, at, size, ink);
+    let high = kbd_size(ui, theme, key).1;
+    let at = Point::new(
+        (left + size + theme.space.xs3).round(),
+        (middle - high / 2.0).round(),
+    );
+    kbd(ui, theme, key, at, ink);
+    if ui.is_marked(id) {
+        ring(ui, theme, rect);
+    }
+    if is_under || ui.is_marked(id) {
+        let size = theme.size.s;
+        let style = Style {
+            size,
+            line: (size * theme.leading.ui).round(),
+            ..theme.words(theme.bg.base)
+        };
+        let hint = Hint {
+            words: ui.words(&control.name, style),
+            ground: theme.ink,
+            pad: (theme.space.xs2, theme.space.xs3),
+            gap: theme.space.xs3,
+        };
+        ui.hint(id, rect, hint);
+    }
 }
 
 /// The outline around what has the keyboard, just outside it.

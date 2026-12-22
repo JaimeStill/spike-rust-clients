@@ -2,21 +2,23 @@
 
 use crate::bridge::{self, theirs};
 use crate::fonts;
+use crate::lines;
 use crate::path::Raster;
 use crate::shaped::{self, Text, color};
 use eframe::egui::containers::scroll_area::{ScrollBarVisibility, ScrollSource};
-use eframe::egui::text::{CCursor, CCursorRange};
+use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
-    Align2, CursorIcon, Frame as Around, Id, Key, KeyboardShortcut, Margin, Modifiers, Painter,
-    Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind, TextEdit, Theme, Ui, UiBuilder,
-    ViewportCommand, pos2,
+    Align2, Context, CursorIcon, Event, Frame as Around, Id, Key, KeyboardShortcut, Margin,
+    Modifiers, Painter, Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind, TextBuffer, TextEdit,
+    Theme, Ui, UiBuilder, ViewportCommand, pos2,
 };
 use native_toolkit::adapter::{Update, accesskit_id};
 use native_toolkit::controls::aria::NodeId;
 use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape};
 use std::rc::Rc;
 use std::time::Duration;
+use unicode_segmentation::GraphemeCursor;
 
 pub struct Frame<'a> {
     ui: &'a mut Ui,
@@ -44,14 +46,57 @@ fn area(rect: Rect) -> Box2 {
     Box2::from_min_max(pos2(rect.left, rect.top), pos2(rect.right, rect.bottom))
 }
 
+/// What is selected in a field, where it has been shown.
+fn selected(ctx: &Context, id: Id) -> Option<CCursorRange> {
+    TextEditState::load(ctx, id)?.cursor.char_range()
+}
+
+/// Moves the ends of a field's selection out of any letter they are within: egui's keys and hits go by character, and
+/// a letter can be several. An end goes on to the letter's end, or to its start where a key took it back, from what was
+/// `before`.
+fn keep_letters_whole(ctx: &Context, id: Id, text: &str, before: Option<usize>) {
+    let Some(range) = selected(ctx, id) else {
+        return;
+    };
+    let whole = |own: CCursor| {
+        let index = own.index.0;
+        let at = text.char_indices().nth(index).map(|(at, _)| at);
+        // At the text's end it is within none.
+        let Some(at) = at else { return own };
+        let mut cursor = GraphemeCursor::new(at, text.len(), true);
+        if cursor.is_boundary(text, 0) != Ok(false) {
+            return own;
+        }
+        let goes_back = before.is_some_and(|before| index < before);
+        let to = if goes_back {
+            cursor.prev_boundary(text, 0)
+        } else {
+            cursor.next_boundary(text, 0)
+        };
+        let Ok(Some(to)) = to else { return own };
+        CCursor {
+            index: text[..to].chars().count().into(),
+            ..own
+        }
+    };
+    let own = CCursorRange {
+        primary: whole(range.primary),
+        secondary: whole(range.secondary),
+        ..range
+    };
+    if own != range
+        && let Some(mut state) = TextEditState::load(ctx, id)
+    {
+        state.cursor.set_char_range(Some(own));
+        state.store(ctx, id);
+        // This frame shows it where egui had it.
+        ctx.request_repaint();
+    }
+}
+
 impl Backend for Frame<'_> {
     fn lay(&mut self, job: Job) -> Rc<Laid> {
-        let families = fonts::families(self.ui.ctx());
-        let galley = self
-            .ui
-            .ctx()
-            .fonts_mut(|fonts| fonts.layout_job(shaped::job(&job, &families)));
-        Rc::new(shaped::laid(job, galley))
+        Rc::new(shaped::lay(self.ui.ctx(), job))
     }
 
     fn fonts(&self) -> u64 {
@@ -87,7 +132,7 @@ impl Backend for Frame<'_> {
     }
 
     fn text(&mut self, at: Point, laid: &Laid, ink: Option<Color>) {
-        let Some(Text(galley)) = laid.shaped().downcast_ref() else {
+        let Some(Text { galley, .. }) = laid.shaped().downcast_ref() else {
             return;
         };
         let (at, galley) = (place(at), galley.clone());
@@ -124,8 +169,13 @@ impl Backend for Frame<'_> {
             state.cursor.set_char_range(Some(end));
             state.store(self.ui.ctx(), id);
         }
+        let is_typed = typed.is_some();
+        let mut before = None;
         if let Some(typed) = typed {
             let typed: Vec<_> = typed.iter().filter_map(theirs).collect();
+            if typed.iter().any(|it| matches!(it, Event::Key { .. })) {
+                before = selected(self.ui.ctx(), id).map(|it| it.primary.index.0);
+            }
             self.ui.input_mut(|input| input.events.extend(typed));
         }
         let inside = UiBuilder::new()
@@ -137,8 +187,16 @@ impl Backend for Frame<'_> {
             visuals.selection.bg_fill = color(field.marks.0);
             visuals.selection.stroke = Stroke::new(1.0, ink);
             visuals.text_cursor.stroke = Stroke::new(2.0, color(field.marks.1));
+            let font = shaped::font(&field.style, &fonts::families(ui.ctx()));
+            let mut lines = |ui: &Ui, text: &dyn TextBuffer, room: f32| {
+                let (text, font) = (text.as_str().to_owned(), font.clone());
+                let whole = LayoutJob::simple(text, font, ink, f32::INFINITY);
+                let whole = lines::whole(ui.ctx(), whole);
+                lines::held(&lines::broken(ui.ctx(), &whole, room).0, room)
+            };
             let mut edit = if field.lines {
                 TextEdit::multiline(field.text)
+                    .layouter(&mut lines)
                     .desired_rows(1)
                     .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
             } else {
@@ -149,12 +207,16 @@ impl Backend for Frame<'_> {
             };
             edit = edit
                 .id(id)
-                .font(shaped::font(&field.style, &fonts::families(ui.ctx())))
+                .font(font.clone())
                 .text_color(ink)
                 .frame(Around::NONE.inner_margin(Margin::symmetric(5, 3)))
                 .interactive(!doing.is_under)
                 .desired_width(f32::INFINITY);
-            ui.add(edit).changed()
+            let is_changed = ui.add(edit).changed();
+            if is_typed {
+                keep_letters_whole(ui.ctx(), id, field.text, before);
+            }
+            is_changed
         };
         let shown = self.ui.scope_builder(inside, |ui| {
             if field.lines {

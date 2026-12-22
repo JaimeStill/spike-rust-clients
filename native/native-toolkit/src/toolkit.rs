@@ -3,9 +3,12 @@
 use crate::access::content_id;
 use crate::adapter::Update;
 use crate::control::{Entry, focus_node, option_id};
-use crate::{Backend, Budget, Control, Event, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id};
+use crate::hint::Rested;
+use crate::{
+    Backend, Budget, Control, Event, Hint, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id,
+};
 use native_controls::aria::{Action, Bounds, Node, NodeId, Role};
-use native_controls::{Key, Kind, Place, Press, route};
+use native_controls::{Key, Kind, Modifiers, Place, Press, route};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::time::Duration;
@@ -69,6 +72,19 @@ pub(crate) enum Part {
     Key(Key),
     /// One of a choice's options.
     Option(usize),
+}
+
+/// How a key moves what scrolls, as a browser's does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Turn {
+    /// By lines, up where it is less than 0.
+    Lines(f64),
+    /// By nearly a view.
+    Pages(f64),
+    /// To the start.
+    Start,
+    /// To the end.
+    End,
 }
 
 /// What the pointer does to a control that is shown with [`Ui::place_drag`], while its button is down.
@@ -182,6 +198,16 @@ pub struct Toolkit<I> {
     pub(crate) asked: Vec<(Action, NodeId)>,
     /// What happened after something was typed, and waits until the field has it.
     later: Vec<Event>,
+    /// The hints of the frame's controls, each with where its control stands, and the control that a person rests on.
+    pub(crate) hints: Vec<(I, Rect, Hint)>,
+    pub(crate) rested: Option<Rested<I>>,
+    /// How far the keys turn lists in this frame, in order.
+    pub(crate) turns: Vec<(&'static str, Turn)>,
+    /// The frame's lists that have more than they show, each with how low a stop has to end for its reveal to show the
+    /// list's end.
+    pub(crate) ends: Vec<(&'static str, f32)>,
+    /// The lists that show a region whose end Tab couldn't reach in the last frame, and which is a stop for that.
+    pub(crate) unreached: Vec<&'static str>,
     /// Which of the frame's events the control with the focus got while it had it.
     pub(crate) own: usize,
     /// The page's controls in this frame, but for those in lists, without their commands, and whether something
@@ -224,6 +250,11 @@ impl<I> Default for Toolkit<I> {
             edits: Vec::new(),
             asked: Vec::new(),
             later: Vec::new(),
+            hints: Vec::new(),
+            rested: None,
+            turns: Vec::new(),
+            ends: Vec::new(),
+            unreached: Vec::new(),
             own: 0,
             controls: Vec::new(),
         }
@@ -268,6 +299,29 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.focus.as_ref()
     }
 
+    /// The page as it is used: as `app` declares it, and with a stop at each region that scrolls and whose end no other
+    /// stop reaches.
+    fn page<'a, A: App<Id = I>>(&self, app: &'a A) -> Page<'a, I, A::Command> {
+        let mut page = app.page();
+        page.stop_at(&self.unreached);
+        page
+    }
+
+    /// Finds the regions whose end no stop reaches, as the frame was drawn.
+    fn find_unreached<A: App<Id = I>>(&mut self, app: &A, backend: &mut dyn Backend) {
+        let ends = std::mem::take(&mut self.ends);
+        let unreached = if ends.is_empty() {
+            Vec::new()
+        } else {
+            let drawn = self.drawn.iter().map(|it| (&it.id, it.rect.bottom));
+            app.page().unreached(&ends, drawn)
+        };
+        if unreached != self.unreached {
+            self.unreached = unreached;
+            backend.wake();
+        }
+    }
+
     /// Shows a frame of `app`: does what a person asked for, in order, and draws what came of it.
     ///
     /// A field takes what was typed while it's shown, so what comes after that and means something outside of
@@ -283,6 +337,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.frame += 1;
         self.asked.clear();
         self.drags.clear();
+        self.turns.clear();
         app.begin(&input, backend);
         self.keep_focus(app, backend);
         self.own = 0;
@@ -308,7 +363,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             if let Event::Key(press) = event {
                 self.is_marked |= shows_focus(press);
             }
-            let page = app.page();
+            let page = self.page(app);
             let is_for_field = matches!(event, Event::Text(_) | Event::Own(_));
             is_typed |= is_for_field && self.is_in_field(&page);
             let outcome = self.take(event, input.time, &page);
@@ -335,7 +390,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             self.let_go(None);
         }
         self.hold_long(input.time, backend);
-        let page = app.page();
+        let page = self.page(app);
         if self.held.as_ref().is_some_and(|held| page.covers(&held.id)) {
             self.let_go(None);
         }
@@ -348,7 +403,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         drop(page);
         self.drawn.clear();
         self.cramped.clear();
-        app.show(&mut Ui::new(self, &input, backend));
+        let mut ui = Ui::new(self, &input, backend);
+        app.show(&mut ui);
+        ui.show_hint();
         self.has_gone = false;
         let edits = std::mem::take(&mut self.edits);
         let is_edited = !edits.is_empty();
@@ -366,7 +423,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             self.keep_focus(app, backend);
             self.has_gone |= has_gone;
         }
-        let page = app.page();
+        self.find_unreached(app, backend);
+        let page = self.page(app);
         if self.reach(&page) != self.under {
             // Something else has come under the pointer, and shows it in the next frame.
             backend.wake();
@@ -455,7 +513,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     fn keep_focus<A: App<Id = I>>(&mut self, app: &mut A, backend: &mut dyn Backend) {
         for _ in 0..HEARD {
             let asked = app.events();
-            let page = app.page();
+            let page = self.page(app);
             self.follow_layers(&page);
             for Effect::Focus(id) in asked {
                 // As the DOM's `focus()`, it does nothing on what has the focus already, nor brings it into view.
@@ -560,8 +618,12 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let found = match *event {
             Event::Key(press) => {
                 let id = self.focus.clone();
-                id.and_then(|id| press_at(page, &id, &press))
-                    .map(Outcome::Command)
+                let command = id.as_ref().and_then(|id| press_at(page, id, &press));
+                if command.is_none() {
+                    let turn = id.and_then(|id| turn_of(page, &id, &press));
+                    self.turns.extend(turn);
+                }
+                command.map(Outcome::Command)
             }
             Event::Tab { back } => {
                 let id = self.focus.as_ref();
@@ -946,6 +1008,54 @@ where
     route(press, &place, &page.shortcuts)
 }
 
+/// How a press that nothing hears turns the innermost scrolling region around the control with the focus, as in a
+/// browser: the arrows by lines, the page keys and Space by pages, Home and End all the way.
+fn turn_of<I, C>(page: &Page<'_, I, C>, id: &I, press: &Press) -> Option<(&'static str, Turn)>
+where
+    I: Clone + PartialEq + Hash,
+    C: Clone,
+{
+    let plain = Modifiers {
+        shift: false,
+        ..press.modifiers
+    };
+    let has_shift = press.modifiers.shift;
+    if press.composed || plain != Modifiers::NONE || has_shift && press.key != Key::Space {
+        return None;
+    }
+    let turn = match press.key {
+        Key::Up => Turn::Lines(-1.0),
+        Key::Down => Turn::Lines(1.0),
+        Key::PageUp => Turn::Pages(-1.0),
+        Key::PageDown => Turn::Pages(1.0),
+        Key::Space if has_shift => Turn::Pages(-1.0),
+        Key::Space => Turn::Pages(1.0),
+        Key::Home => Turn::Start,
+        Key::End => Turn::End,
+        _ => return None,
+    };
+    let control = page.find(id)?;
+    // A field's keys are its own, and Space is a choice's, which it leaves as it is.
+    let is_choice = matches!(control.kind, Kind::Choice { .. });
+    if is_text(&control.kind) || is_choice && press.key == Key::Space {
+        return None;
+    }
+    let place = Place {
+        kind: control.kind,
+        leave: None,
+        hears_shortcuts: false,
+    };
+    let first = Press {
+        repeated: false,
+        ..*press
+    };
+    if route(&first, &place, &[]).is_some() {
+        // Its own, which a control that can't be used, or a key held down, doesn't send.
+        return None;
+    }
+    Some((page.scroller_of(id)?, turn))
+}
+
 pub(crate) fn is_text<C>(kind: &Kind<C>) -> bool {
     matches!(kind, Kind::Field { .. } | Kind::Area { .. })
 }
@@ -987,7 +1097,10 @@ fn options<I: PartialEq + Hash, C>(
     id: &I,
     control: &Control<C>,
 ) -> Vec<(NodeId, Node)> {
-    let Kind::Choice { chosen, options } = &control.kind else {
+    let Kind::Choice {
+        chosen, options, ..
+    } = &control.kind
+    else {
         return Vec::new();
     };
     let options = options.iter().enumerate().map(|(index, (name, _))| {

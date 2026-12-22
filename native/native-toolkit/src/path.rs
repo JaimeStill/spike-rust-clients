@@ -100,6 +100,13 @@ impl Path {
         }
     }
 
+    /// The path of these segments, as a table of icons states them. Each outline starts with a move.
+    pub fn of(segments: &[Segment]) -> Self {
+        Self {
+            segments: segments.to_vec(),
+        }
+    }
+
     /// Starts an outline at a place.
     #[must_use]
     pub fn move_to(mut self, at: Point) -> Self {

@@ -11,6 +11,7 @@ mod activation;
 mod bridge;
 mod fonts;
 mod frame;
+mod lines;
 mod path;
 mod program;
 mod shaped;
@@ -19,4 +20,4 @@ pub mod testing;
 mod window;
 
 pub use program::Program;
-pub use window::{Options, Waker, note_request, open};
+pub use window::{Options, Waker, note_meta, note_request, open};

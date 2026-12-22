@@ -36,6 +36,10 @@ pub(crate) enum Open {
     Query,
     /// The list of notices.
     Notices,
+    /// What a person can choose about the client.
+    Settings,
+    /// The keys.
+    Help,
 }
 
 impl Default for Options {
@@ -47,7 +51,7 @@ impl Default for Options {
             open: Open::default(),
             location: session::location().unwrap_or(Location::HOME),
             is_wide: true,
-            dark: false,
+            system: native_components::tokens::Scheme::default(),
             settings: Settings::default(),
             measure: None,
         }
@@ -63,8 +67,8 @@ pub(crate) struct Options {
     /// Where it opens.
     pub location: Location,
     pub is_wide: bool,
-    /// Whether the system's scheme is dark.
-    pub dark: bool,
+    /// The scheme the system prefers.
+    pub system: native_components::tokens::Scheme,
     /// What the person chose before.
     pub settings: Settings,
     pub measure: Option<Measure>,
@@ -118,7 +122,7 @@ impl Client {
             service: Service::talking(options.stock, options.talk),
         };
         let mut client = Self {
-            screen: mikoshi_screens::Screen::new(feed, themes, options.dark),
+            screen: mikoshi_screens::Screen::new(feed, themes, options.system),
             bench: options.measure.map(|measure| Bench::new(measure, adapter)),
             answer: Vec::new().into_iter(),
         };
@@ -131,6 +135,8 @@ impl Client {
                 Asked::ChooseKind(mikoshi_state::command::Kind::Query),
             ],
             Open::Notices => &[Asked::ToggleNotices],
+            Open::Settings => &[Asked::ShowSettings],
+            Open::Help => &[Asked::ShowHelp],
         };
         for command in opening {
             client.ask(command.clone());

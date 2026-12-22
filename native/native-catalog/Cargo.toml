@@ -18,6 +18,10 @@ native-tokens.workspace = true
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 zbus.workspace = true
 
+# A test's own portal, over a socket and no bus.
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dev-dependencies]
+zbus = { workspace = true, features = ["p2p"] }
+
 [dev-dependencies]
 
 [lints]

@@ -111,7 +111,7 @@ impl State {
                 | Command::ReadMore(TreeId::Target, _)
                 | Command::GoToRow(TreeId::Target, _) => true,
                 Command::Reload => matches!(self.dialog(), Some(Dialog::Rules { .. })),
-                Command::Settings(settings::Command::Set(_)) => {
+                Command::GoToSetting(_) | Command::Settings(settings::Command::Set(_)) => {
                     matches!(self.dialog(), Some(Dialog::Settings))
                 }
                 Command::Pause(_) | Command::GoOn(_) | Command::Cancel(_) | Command::Clear(_) => {

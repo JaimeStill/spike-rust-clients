@@ -386,6 +386,7 @@ impl State {
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
+            Command::GoToSetting(control) => self.check_setting(*control),
             Command::Settings(command) => self.settings.check(command),
             Command::Back => self.check_back(),
             Command::Forward => self.check_forward(),
@@ -459,6 +460,7 @@ impl State {
             Command::Dismiss(key) => self.dismiss(&key),
             Command::ShowHelp => self.ask(Dialog::Help),
             Command::ShowSettings => self.ask(Dialog::Settings),
+            Command::GoToSetting(control) => self.request_focus(Focus::Dialog(control)),
             Command::Settings(command) => self.apply_settings(command),
             Command::SetWide(is_wide) => self.fit_width(is_wide),
             Command::Close => self.close(),

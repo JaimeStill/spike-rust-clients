@@ -197,6 +197,7 @@ impl State {
         Control {
             label: "Agent".to_owned(),
             kind: Kind::Choice {
+                keys: Vec::new(),
                 chosen: agents.iter().position(|agent| *agent == view.agent),
                 options: agents.iter().map(option).collect(),
             },
@@ -219,6 +220,7 @@ impl State {
             InView::Verdict(_) => Control {
                 label: format!("Decision on {name}"),
                 kind: Kind::Choice {
+                    keys: Vec::new(),
                     chosen: chosen.approves.map(|approves| usize::from(!approves)),
                     options: vec![
                         ("Approve".to_owned(), choose(Choice::Approve)),

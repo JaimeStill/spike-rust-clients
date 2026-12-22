@@ -6,14 +6,17 @@
 //!
 //! Each concern is a module of its own: what the state's controls are called here (`names`), the page the toolkit
 //! asks for (`page`) and what it needs to keep the focus (`focus`), the state's outbox (`outbox`), the look
-//! (`look`), and the drawing of each part: the header, the side pane, the main view, what lies over them (`over`),
+//! (`look`), and the drawing of each part: the header, the side pane, the main view, the open
+//! dialog, and the help in it, what else lies over them (`over`),
 //! each control (`controls`), and what scrolls as one (`body`). This module holds the screen's ids and commands,
 //! and its frame: what the toolkit calls, in order.
 
 mod body;
 mod controls;
+mod dialog;
 mod focus;
 mod header;
+mod help;
 mod look;
 mod names;
 mod outbox;
@@ -24,12 +27,13 @@ mod view;
 
 pub use names::rows;
 
-use self::body::{BODY, Body, VIEW};
+use self::body::{Body, VIEW};
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::Told;
 use crate::Feed;
 use crate::follow::{self, Shown};
 use mikoshi_state::command::Command as Asked;
+use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::state::State;
 use native_catalog::{Event, Themes};
@@ -37,14 +41,16 @@ use native_components::tokens::Scheme;
 use native_components::{Grip, LinkKey, Names, Theme, Transcript, Tree};
 use native_markdown as markdown;
 use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui};
+use std::collections::HashMap;
+use std::mem::Discriminant;
 
 /// What the client is called: the window's title, its frame's name for a tool, and the header's name.
 pub const TITLE: &str = "Mikoshi";
 /// How wide a window is at least that has room for the contexts beside the conversation.
 const WIDE: f32 = 768.0;
 /// How wide the contexts are, and a dialog at most, in em: layout, not tokens.
-const PANE: f32 = 320.0 / 15.0;
-const DIALOG: f32 = 560.0 / 15.0;
+const PANE: f32 = 320.0 / 16.0;
+const DIALOG: f32 = 56.0;
 
 /// What there is to use, and the regions it's in.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -63,6 +69,8 @@ pub enum Id {
     Region(Region),
     /// A link in the conversation.
     Link(LinkKey),
+    /// A row of the help's table of keys, by its place there, or one of its cells, by its column.
+    Key(usize, Option<usize>),
     /// What selects by touch.
     Grip(Grip),
     /// What happened last, told to an accessibility tool and drawn nowhere; each is another, so that the same
@@ -105,10 +113,20 @@ pub enum Region {
     ReadOnly,
     /// The open dialog.
     Dialog,
+    /// The part of the open dialog between its header and its foot, which scrolls.
+    Body,
     /// What the open dialog is about, and why it couldn't go ahead.
     Subject,
     /// Why the open dialog's last attempt failed.
     Trouble,
+    /// The heading over the settings of the look.
+    Theme,
+    /// The heading over the settings of the keyboard.
+    Keyboard,
+    /// The help's list of keys.
+    Keys,
+    /// What the help says of screen readers.
+    Note,
 }
 
 /// What a person can do here.
@@ -122,9 +140,8 @@ pub enum Command {
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
     ReadSets,
-    /// Moves the open dialog's body, as the keys of a region that scrolls do: the warnings' arrows, Page keys, Home
-    /// and End. Home goes to the warnings' first line.
-    Scroll(markdown::Scroll),
+    /// Notes the scheme the system prefers now, which shows where a person chose the system's. Sending it twice is safe.
+    Prefer(Scheme),
     /// What a control does as the focus lands on it: a tree's row becomes the current one (selection follows focus),
     /// and a field leaves no text selected elsewhere.
     Focused(Id),
@@ -143,7 +160,9 @@ pub struct Screen<F> {
     transcript: Transcript<Id>,
     /// What the transcript shows.
     shown: Option<Shown>,
-    body: Body,
+    /// What scrolls of each dialog that was open, by which dialog it is: one stays where it was left, and none has
+    /// another's place.
+    bodies: HashMap<Discriminant<Dialog>, Body>,
     /// What of the main view scrolls, where it shows no conversation.
     scrolled: Body,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for.
@@ -170,13 +189,9 @@ fn blank() -> Transcript<Id> {
 }
 
 impl<F: Feed> Screen<F> {
-    /// The screen over `feed`, with the sets of `themes`; `dark` is the system's scheme.
-    pub fn new(feed: F, themes: Themes, dark: bool) -> Self {
-        let system = if dark { Scheme::Dark } else { Scheme::Light };
-        Self::with(feed, themes, system)
-    }
-
-    fn with(feed: F, themes: Themes, system: Scheme) -> Self {
+    /// The screen over `feed`, with the sets of `themes`; `system` is the scheme the system prefers, as far as is
+    /// known by then, and [`Self::prefer`] says it anew.
+    pub fn new(feed: F, themes: Themes, system: Scheme) -> Self {
         let (mut feed, mut themes) = (feed, themes);
         themes.state(ROLES);
         let _ = feed.run(offer(offered_sets(themes.catalog())));
@@ -194,7 +209,7 @@ impl<F: Feed> Screen<F> {
             tree: Tree::new("contexts"),
             transcript: blank(),
             shown: None,
-            body: Body::new(BODY),
+            bodies: HashMap::new(),
             scrolled: Body::new(VIEW),
             refusal: Told::default(),
             said: Told::default(),
@@ -230,6 +245,11 @@ impl<F: Feed> Screen<F> {
     #[cfg(feature = "testing")]
     pub fn transcript(&self) -> &Transcript<Id> {
         &self.transcript
+    }
+
+    /// Notes the scheme the system prefers, which the next frame shows where a person chose the system's.
+    pub fn prefer(&mut self, scheme: Scheme) {
+        self.system = scheme;
     }
 
     /// Runs `command` as a control asks for it, with what the client does around it.
@@ -294,7 +314,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             }
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
-            Command::Scroll(scroll) => self.body.scroll(scroll),
+            Command::Prefer(scheme) => self.prefer(scheme),
             Command::Focused(id) => self.focused(&id),
         }
         backend.wake();

@@ -104,7 +104,11 @@ fn run(
         );
         let themes = Themes::read(Vec::new()).unwrap_or_else(|it| panic!("the shipped sets: {it}"));
         let (_, inbox) = orders(wake);
-        let shell = Shell::new(Screen::new(app, themes, false), inbox, state.clone());
+        let shell = Shell::new(
+            Screen::new(app, themes, native_components::tokens::Scheme::Light),
+            inbox,
+            state.clone(),
+        );
         match ends {
             Ends::Closes => Ok(()),
             Ends::Fails => Err("the event loop failed".to_owned()),

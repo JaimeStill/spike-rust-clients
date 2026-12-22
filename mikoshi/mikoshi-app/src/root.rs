@@ -16,6 +16,7 @@
 //! | `disk` | reads `client` and `instance` | opening the folders for the client's service | |
 //! | `state` | reads `disk`, `runtime` | opening the state's app on them | writing the person's last choices |
 //! | `catalog` | `instance` | watching the sets' folders (a Reactor) | stopping |
+//! | `scheme` | `instance` | following the scheme the system prefers (a Reactor), where nothing stands in for it | stopping |
 //!
 //! The window is the edge, called `window`, run once all have started: it reads the state's app and the themes, and gives the app
 //! back when it closes, so that `state` shuts down first and writes what the person chose. Where the app needs the
@@ -37,6 +38,7 @@ use native_catalog::Themes;
 /// The client's own screen, over the state's app on the service.
 type Screen = mikoshi_screens::Screen<App>;
 use native_catalog::Resolving;
+use native_components::tokens::Scheme;
 use native_core::request::Access;
 use native_egui::Waker;
 use native_http::client::Client;
@@ -46,7 +48,7 @@ use native_toolkit::{Backend, Effect, Input, Page, Ui};
 
 use crate::instance::{Instance, Launch};
 use crate::lifecycle::{Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem};
-use crate::reactors::{CatalogWatcher, Inbox, Order, orders};
+use crate::reactors::{CatalogWatcher, Inbox, Order, SchemeWatcher, orders};
 
 /// This experiment's own Mikoshi: the one service the app may write to, until a person's keys and consent exist.
 /// A development address, which a shipped program must not fall back on.
@@ -83,8 +85,8 @@ pub struct Entry {
     pub sets: Vec<(Source, PathBuf)>,
     /// Where the system's font files and the person's are, beside the system's own fonts.
     pub fonts: Vec<PathBuf>,
-    /// Whether the system's scheme is dark.
-    pub dark: bool,
+    /// What stands in for the scheme the system prefers, which is asked where this is `None`.
+    pub scheme: Option<Scheme>,
     /// The host's request that the app stop, which the entrypoint traps.
     pub stop: Stop,
     /// The token the launcher gave this launch to take the focus with (`XDG_ACTIVATION_TOKEN`), which a launch
@@ -215,25 +217,19 @@ pub fn run(entry: Entry) -> Outcome {
         state.clone(),
     );
     add("state", &[], Part::both(keeper));
-    let watcher = CatalogWatcher::new(watched, WATCHING, to);
+    let watcher = CatalogWatcher::new(watched, WATCHING, to.clone());
     add("catalog", &["instance"], Part::both(watcher));
+    if entry.scheme.is_none() {
+        add("scheme", &["instance"], Part::both(SchemeWatcher::new(to)));
+    }
+    let scheme = entry.scheme.unwrap_or_default();
     let (lent, sets) = (state.for_("window"), themes.for_("window"));
     let front = Front {
         waker,
         is_open,
         stop: entry.stop.clone(),
     };
-    let window = || {
-        open(
-            &lent,
-            &state,
-            &sets,
-            &entry.fonts,
-            entry.dark,
-            &front,
-            inbox,
-        )
-    };
+    let window = || open(&lent, &state, (&sets, scheme), &entry.fonts, &front, inbox);
     match lifecycle.run("window", window) {
         Ended::Ran(Ok(()), failures) if failures.is_empty() => Outcome::Closed,
         Ended::Ran(Ok(()), failures) => Outcome::Failed(said(&failures)),
@@ -415,14 +411,14 @@ impl Shutdown for Keeper {
     }
 }
 
-/// The edge: opens the window on the state's app and the themes. The window's [`Shell`] gives the app back when
+/// The edge: opens the window on the state's app and the themes, in the scheme the system is taken to prefer until it
+/// says. The window's [`Shell`] gives the app back when
 /// it is dropped, however the window ends.
 fn open(
     lent: &Need<App>,
     state: &Late<App>,
-    themes: &Need<Themes>,
+    (themes, scheme): (&Need<Themes>, Scheme),
     fonts: &[PathBuf],
-    dark: bool,
     front: &Front,
     inbox: Inbox,
 ) -> Result<(), String> {
@@ -446,7 +442,7 @@ fn open(
         _ = kept.set(waker.clone());
         stop.opened(waker);
         is_open.store(true, Ordering::Release);
-        Shell::new(Screen::new(app, themes, dark), inbox, home)
+        Shell::new(Screen::new(app, themes, scheme), inbox, home)
     });
     front.is_open.store(false, Ordering::Release);
     drop(shell.map_err(|it| it.to_string())?);
@@ -504,6 +500,7 @@ impl native_toolkit::App for Shell {
         for order in self.inbox.take() {
             let command = match order {
                 Order::ReadSets => ScreenCommand::ReadSets,
+                Order::Prefer(scheme) => ScreenCommand::Prefer(scheme),
             };
             self.run(command, backend);
         }

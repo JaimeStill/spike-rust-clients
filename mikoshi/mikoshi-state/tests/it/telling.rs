@@ -15,7 +15,7 @@ use mikoshi_state::command::{
     Change, Choice, Command, Field, FilterEdit, Kind, NoticeKey, Pick, Refusal, RuleEdit, Task,
 };
 use mikoshi_state::disk::{Left, Noted};
-use mikoshi_state::focus::{Focus, InHeader, InView};
+use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request};
 use mikoshi_state::settings::{self, Offered, SetName, Setting};
@@ -67,6 +67,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Dismiss(NoticeKey::Look), false),
         (Command::ShowHelp, false),
         (Command::ShowSettings, false),
+        (Command::GoToSetting(InDialog::Scheme), false),
         (
             Command::Settings(settings::Command::Set(Setting::Palette(SetName::new(
                 "github",
@@ -156,6 +157,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::Dismiss(_)
             | Command::ShowHelp
             | Command::ShowSettings
+            | Command::GoToSetting(_)
             | Command::Settings(_)
             | Command::SetWide(_)
             | Command::EditSearch

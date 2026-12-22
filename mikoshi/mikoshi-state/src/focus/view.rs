@@ -120,6 +120,7 @@ impl State {
                 Control {
                     label: "Items a page".to_owned(),
                     kind: Kind::Choice {
+                        keys: Vec::new(),
                         chosen: sizes.iter().position(|size| Some(size.get()) == shown),
                         options: sizes.iter().map(option).collect(),
                     },

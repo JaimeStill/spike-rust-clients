@@ -66,6 +66,7 @@ pub use screen::Screen;
 
 use mikoshi_state::command::{Command, Refusal};
 use mikoshi_state::state::{Event, State};
+use native_components::tokens::Scheme;
 
 /// What a screen is filled from: the state, and whatever answers what it asks for. The desktop app's is the
 /// state's `App` on a service; the demonstration's, made-up answers given at once. The screen is the same over
@@ -96,5 +97,16 @@ impl Feed for mikoshi_state::app::App {
 
     fn events(&mut self) -> Vec<Event> {
         Self::events(self)
+    }
+}
+
+/// The scheme of a name, as the look harness gives one in `LOOK_THEME` to stand in for what the system prefers; none
+/// where it gives none.
+pub fn scheme_named(name: Option<&str>) -> Result<Option<Scheme>, String> {
+    match name {
+        None => Ok(None),
+        Some("light") => Ok(Some(Scheme::Light)),
+        Some("dark") => Ok(Some(Scheme::Dark)),
+        Some(name) => Err(format!("no theme '{name}'")),
     }
 }

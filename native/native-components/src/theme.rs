@@ -204,7 +204,8 @@ pub struct Theme {
 const FLUID: (f32, f32) = (360.0, 1280.0);
 
 impl Theme {
-    /// The usual text size, in pixels.
+    /// The text size that lengths are stated at, in pixels, such as [`Self::SPACE`]. What a person's text is unless they
+    /// choose is the app's to say.
     pub const TEXT: f32 = 15.0;
     /// The largest text that everything still has room for, on the narrowest phone.
     pub const LARGEST: f32 = 24.0;
@@ -386,6 +387,22 @@ impl Theme {
     pub fn heading(&self, size: f32, color: Color) -> Style {
         let style = Style::new(size.round(), color).in_family(self.font.ui.clone());
         style.weighing(self.strong)
+    }
+
+    /// A control's own text, at `size.m`, in `font.ui` and its leading.
+    pub fn control(&self, color: Color) -> Style {
+        Style {
+            line: (self.size.m * self.leading.ui).round(),
+            ..self.words(color)
+        }
+    }
+
+    /// The title of a view, a dialog, or a part of one, at `size`, in its own leading.
+    pub fn title(&self, size: f32) -> Style {
+        Style {
+            line: (size.round() * self.leading.heading).round(),
+            ..self.heading(size, self.ink)
+        }
     }
 
     /// Text beside it that matters less: `size.s`, in `muted`, in `font.ui`.

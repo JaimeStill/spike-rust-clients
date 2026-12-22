@@ -61,7 +61,7 @@ as a stub, so its WebAssembly check alone wouldn't catch a file read).
 | Selection by touch: handles and the copy menu | `native-components`' grips | stays in layer 7; its arithmetic (`move_end`, `ends`) to layer 1 when a second thing selects text |
 | The settings store | `mikoshi-state` | layer 2 or 4, once a second app has settings |
 | A control's settle time | not built | layer 5 |
-| Icons: the web client's Octicons as vector paths, converted at build time, drawn in the text color, named by their control (Jaime, 2026-12-21) | not built | layer 1, `native-icons`, the twin of `@standards-lab/web-icons` |
+| Icons: the web client's Octicons as vector paths, converted by `native/native-components/tools/glyphs.py`, drawn in the text color, named by their control (Jaime, 2026-12-21) | `native-components`, `glyph` | layer 1, `native-icons`, the twin of `@standards-lab/web-icons` |
 
 Each slice says in its pull request which layers it touches and what it incubates. Each milestone's report draws its
 signal-flow map from this page.
