@@ -67,20 +67,24 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | C1b | The platform and each app are separate workspaces, and no platform crate names an app's | `deps.sh` | Proven |
 | C1c | Versions and lints are declared once, in each workspace | Reviewer | Testing |
 | C2 | Each app has one composition root, with no globals and no injection framework | Reviewer | Testing: one app so far |
-| C3a | An entity can't hold an invalid state: distinct id types, enums for states, and private fields where they constrain each other | Tests | Proven |
-| C3b | Outside data is parsed once, at the edge; a word this client doesn't know is kept as `Unknown`, which only parsing makes | Tests | Proven |
-| C3c | In a list, an entry that can't be read costs its own row, named by its id; a single read fails whole | Tests | Proven |
+| C3a | An entity can't hold an invalid state: distinct id types, enums for states, and private fields where they constrain each other | Tests | Testing: one crate so far |
+| C3b | Outside data is parsed once, at the edge; a word this client doesn't know is kept, word and all, in an `Unknown` that only parsing makes | Tests | Partly: `stages.rs`' `Step::Unknown` drops the word, and anyone can make it |
+| C3c | In a list, an entry that can't be read costs its own row, named by its id; a single read fails whole | Tests | Testing: one crate so far |
+| C3d | An optional part that can't be read is marked unreadable, and its owner still reads | Tests | Testing |
 | C4 | A domain service is one struct for each domain | Reviewer | Testing |
 | C5 | A trait exists only where two implementations do, tests' included, and the crate that consumes it declares it | Reviewer | Partly: `Rows`, `Subject` and `Shown` have one each |
 | C6 | A constructor takes at most four required inputs, then one options struct with `Default`; no builders | Reviewer | Partly: `shaped.rs` in `native-components` takes six |
 | C7a | No `unwrap` or `expect` outside tests and their support modules | Clippy | Proven |
 | C7b | A library's errors are typed, one enum for each boundary, with no catch-all | Reviewer | Testing |
-| C8a | The async runtime is built in the composition root, and no crate brings another executor | `deny.toml` | Proven |
+| C8a | No crate brings an async executor other than Tokio | `deny.toml` | Proven |
+| C8c | The async runtime is built in the composition root, and a future that needs it is documented to panic without it | Reviewer | Testing: one app so far |
 | C8b | Every task and thread has an owner and a way to end it, and the UI thread never blocks | Tests | Testing |
-| C9 | `unsafe` is denied, except in one function that calls the platform, with its `// SAFETY:` reason and an `#[expect]` | Clippy | Proven |
+| C9 | `unsafe` is denied, except in a function that calls the platform, with its `// SAFETY:` reason and an `#[expect]` | Clippy | Proven |
 | C10a | Public behaviour is tested from `tests/`, in one binary for each crate, `tests/it/main.rs`; an in-module test is for a private algorithm | Reviewer | Partly: `frame.rs` in `native-egui`, `field.rs` in `native-own` |
 | C10b | The suite proves a behaviour once, at the smallest size that shows it; load, scale, endurance and speed are stress tests, run apart and in release | nextest's profiles | Testing |
-| C10c | A test waits on an event and asserts a count: no assertion of the suite depends on how fast the machine is | Reviewer | Partly: `events.rs` in `native-http` sleeps where silence is the subject |
+| C10c | A test waits on an event and asserts a count: no assertion of the suite depends on how fast the machine is, and a time that only bounds a hang is at least ten times what is expected | Reviewer | Partly: `events.rs` in `native-http` sleeps where silence is the subject |
+| C10g | A test of order makes the answers arrive out of order | Reviewer | Testing |
+| C10h | Each promise about cancelling or dropping has a test, and a claim about files, locks or paths is proven only on the systems where its test ran | Tests | Testing |
 | C10d | A new test is seen to fail, by a planted fault or a mutant | `mutants`, `plant` | Testing |
 | C10e | A test double sends what the service sends, checked against the service's code, and keeps what it received byte for byte | Tests | Testing |
 | C10f | A test of what a tool or a person perceives reads it as they do, and not by the code under test | Tests | Testing |
@@ -88,6 +92,7 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | C12 | An operation takes and returns plain data in the lowest crate that can hold it, and moves to a shared crate when a second caller needs it | Reviewer | Testing: a principle, hard to mark broken |
 | C13a | What is kept on disk names its service and its format's version, and is written whole or not at all | Tests | Testing |
 | C13b | Each kind of file says what removes it, and when | Reviewer | Partly: issue 41 |
+| C13c | A lock on a file has a time limit | Tests | Testing |
 | C14a | Every fact and every operation has one owner; everything else asks it, and keeps no copy without a measurement that calls for one | Reviewer | Partly: issues 36, 37, 38 |
 | C14b | Each crate's documentation says what it owns, what it derives, and from what | Reviewer | Partly: about 6 of 16 crates |
 | C15 | A module's interface is Queries, Commands, Events and Reactors, as plain data that names no transport | Reviewer | Partly: 3 of 16 crates list theirs |
@@ -101,17 +106,18 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | N1 | Only the backends depend on the UI framework | `deny.toml` | Proven for the dependency; egui's types still show in `native-egui`'s interface (issue 69) |
 | N2a | View state is plain data in a crate with no UI framework, and is tested there | `deny.toml`, tests | Proven |
 | N2b | A frame costs by what is visible, not by what there is | Stress tests | Testing: measured, and no test of the suite names it yet |
-| N2c | A read asked again after a change is never answered by one sent before it | Tests | Testing |
+| N2c | A read asked again after a change is never answered by one sent before it, and a read that a send cancels is asked again whatever comes of the send | Tests | Testing |
 | N3 | Every screen and state opens directly, in development builds, for captures and tests | Reviewer | Testing |
 | N4 | Every control is reachable by keyboard, and named in the accessibility tree where the framework has one | The toolkit's contract | Testing: a text field's reason reaches no tool (issue 37) |
 | N5 | One layout adapts from 320px to desktop widths | The toolkit's contract | Testing |
 | N6a | Each concern has one vocabulary, owned by the lowest layer that needs it and let through those above | Reviewer | Testing |
 | N6b | A library from outside is named in one module, and no type of it shows above that crate, except where a backend hands its framework what it asks for | `deny.toml`, reviewer | Partly: issues 37, 69 |
 | N6c | Each layer hides the types of the one beneath | | Failed: egui is six layers in one, and hiding AccessKit's names spread them ([0008](docs/decisions/0008-foundation-corrections.md), decision 5) |
-| N7a | Everything a person can do is a command, plain data, which clicks, keys, menus, screen readers and tests all send, and one place runs | The toolkit's contract | Proven |
+| N7a | Everything a person can do is a command, plain data, which clicks, keys, menus, screen readers and tests all send, and one place runs | The toolkit's contract | Partly: proven for what a control sends; a selecting drag and the wheel act in the widget, and no key or tool can send them |
 | N7b | One router, knowing where focus is, decides which command a key means; a widget acts on keys only to edit text | The toolkit's contract | Proven |
-| N7c | One function says whether a control can be used now, or why not; drawing reads it, and what runs a command refuses by it | Tests | Testing |
+| N7c | Two facts, each answered by one function, say whether a control can be used now: what it offers, or why not; and whether a dialog or drawer makes it inert. Drawing reads both, and what runs a command refuses by both | Tests | Testing |
 | N7d | Each command says whether it is idempotent; one that isn't is never sent again without a key the service honors | Tests | Testing |
 | N7e | A write that sets a value says what it expects to find, and never overwrites someone else's change | Tests | Testing |
+| N7g | Where a write can't be repeated and the service gives it no id, the code says how its arrival is recognised, and what stays in doubt | Tests | Testing |
 | N7f | A command that needs confirming fails with an error that carries what to confirm, and is sent again with it | Tests | Testing |
 | N8 | A program behaves as its host expects, by open standards first, and by the host's published contract where none exists ([hosts](docs/hosts.md)) | Look targets | Testing: Linux alone so far |

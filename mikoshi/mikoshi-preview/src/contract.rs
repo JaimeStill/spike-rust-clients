@@ -3,7 +3,8 @@
 //!
 //! What the page decides is the same whatever draws it, so each state keeps those rules once, on our own backend, whose
 //! frames cost the least. What is drawn is kept on each. That a backend hands on what a person does is kept by
-//! `native-components`' program with every kind of control, on each.
+//! `native-components`' program with every kind of control, on each; and by each state here on egui, which people use,
+//! among the stress tests, since a fault may need both that backend and one screen.
 
 use crate::client::{self, Client, Open};
 use crate::contexts::Stock;
@@ -67,8 +68,8 @@ impl State {
         Client::new(options, client::shipped(), "none")
     }
 
-    fn page(self) -> Used {
-        let used = keep_page::<Own, _>(self.width, |look| self.client(look));
+    fn page<D: Driver<Client>>(self) -> Used {
+        let used = keep_page::<D, _>(self.width, |look| self.client(look));
         println!("{self:?} {used:?}");
         used
     }
@@ -80,8 +81,9 @@ impl State {
     }
 }
 
-/// Makes three tests of each state: its page's rules, and what is drawn on each backend. `$used` and `$told` say what
-/// has to have been found, so that a state that shows nothing doesn't pass.
+/// Makes four tests of each state: its page's rules, once in the suite and on egui among the stress tests, and what is
+/// drawn on each backend. `$used` and `$told` say what has to have been found, so that a state that shows nothing
+/// doesn't pass.
 macro_rules! each_state {
     ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
         mod page {
@@ -89,9 +91,18 @@ macro_rules! each_state {
             $(#[test]
             fn $name() {
                 let is_enough: fn(Used) -> bool = $used;
-                let used = $state.page();
+                let used = $state.page::<Own>();
                 assert!(is_enough(used), "{used:?}");
             })*
+            mod stress {
+                use super::*;
+                $(#[test]
+                fn $name() {
+                    let is_enough: fn(Used) -> bool = $used;
+                    let used = $state.page::<native_egui::testing::Contract<Client>>();
+                    assert!(is_enough(used), "{used:?}");
+                })*
+            }
         }
         mod drawn {
             use super::*;
@@ -130,7 +141,7 @@ fn a_long_tree_is_drawn_and_told<D: Driver<Client>>() {
 
 /// Speed and scale: stress tests (STANDARDS C10), run in release by `mise run stress`.
 mod stress {
-    use super::{Client, Driver, Open, PHONE, State, Stock, WIDE, screen, tree};
+    use super::{Client, Driver, Open, Own, PHONE, State, Stock, WIDE, screen, tree};
     use native_toolkit::contract::keep_pace;
 
     /// The tree at scale.
@@ -142,7 +153,7 @@ mod stress {
 
     #[test]
     fn a_tree_of_five_thousand_keeps_the_page_s_rules() {
-        LONG.page();
+        LONG.page::<Own>();
     }
 
     on_each_backend!(

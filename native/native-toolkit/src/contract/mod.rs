@@ -94,6 +94,10 @@ pub trait Driver<A: App>: Sized {
     /// Whether two texts are one that was laid out once and kept.
     fn is_kept(one: &Laid, other: &Laid) -> bool;
 
+    /// Whether the window asks for no frame by itself.
+    fn is_resting(&self) -> bool {
+        self.wakes().is_none_or(|time| time >= LONG)
+    }
     /// Shows frames until the window rests.
     ///
     /// # Panics
@@ -101,7 +105,7 @@ pub trait Driver<A: App>: Sized {
     /// If it never does.
     fn rest(&mut self) {
         for _ in 0..PATIENCE {
-            if self.wakes().is_none_or(|time| time >= LONG) {
+            if self.is_resting() {
                 return;
             }
             self.frame();
@@ -416,14 +420,18 @@ fn start<D: Driver<A>, A: App>(open: &Open<'_, A>) -> D {
     window
 }
 
-/// Shows a frame, and those the window asks for by itself after it, a few at most: a list goes on for longer with what
-/// can wait. That it asks for all it needs is [`rest_is_rest`]'s to show, and what is asserted after this sees it too.
+/// Shows frames until the window rests for two in a row, and four at most: a list goes on for longer with what can wait.
+/// The second shows what a backend held back without asking for the frame to give it in, so that a rule that nothing is
+/// sent sees it sent.
 fn settle<A: App>(window: &mut impl Driver<A>) {
+    let mut has_rested = false;
     for _ in 0..4 {
         window.frame();
-        if window.wakes().is_none_or(|time| time >= LONG) {
+        let is_resting = window.is_resting();
+        if is_resting && has_rested {
             return;
         }
+        has_rested = is_resting;
     }
 }
 
@@ -514,15 +522,19 @@ fn tab_goes_round<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     }
 }
 
-/// Tab, either way, has what it stops at in view, marked, and with an edge around it on the screen.
+/// Tab, either way, has what it stops at in view, marked, and with an edge around it on the screen; back, it stops at
+/// each stop there is.
 fn tab_shows_each_stop<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     let mut window = start::<D, A>(open);
     let count = window.app().page().stops();
     for back in [true, false] {
+        let mut seen = Vec::new();
         for _ in 0..count {
+            let from = focus(&window, "Tab");
             window.tab(back);
             settle(&mut window);
             let now = focus(&window, "Tab");
+            assert!(count == 1 || now != from, "Tab: it stays at {from:?}");
             let app = window.app();
             let is_drawn = |it: &Seen<A::Id>| it.id == now && it.shown.height() > 1.0;
             assert!(app.drawn.iter().any(is_drawn), "Tab: {now:?} isn't in view");
@@ -532,7 +544,11 @@ fn tab_shows_each_stop<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
                 has_ring(app, &now),
                 "Tab: nothing on the screen shows that {now:?} has the focus"
             );
+            seen.push(now);
         }
+        let stops = declared(&window.app().page());
+        let missed = stops.iter().find(|stop| !seen.contains(stop));
+        assert!(!back || missed.is_none(), "Tab: never at {missed:?}");
     }
 }
 
