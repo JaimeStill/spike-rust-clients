@@ -2442,6 +2442,7 @@ dependencies = [
  "native-toolkit",
  "parley",
  "skrifa 0.44.0",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -2459,7 +2460,6 @@ dependencies = [
  "accesskit_consumer",
  "icu_properties",
  "native-controls",
- "unicode-segmentation",
  "url",
 ]
 

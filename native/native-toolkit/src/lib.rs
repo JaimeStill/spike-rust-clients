@@ -52,5 +52,5 @@ pub use native_controls::{Branch, Control, Stop};
 pub use path::{FillRule, Outline, Paint, Path, Segment, Stroke};
 pub use text::{Family, Generic, Job, Laid, Line, Shaped, Style, Weight};
 pub use toolkit::{App, Drag, Effect, ROOT, Toolkit};
-pub use typing::{erased, text_place};
+pub use typing::{taken_back, text_place};
 pub use ui::Ui;

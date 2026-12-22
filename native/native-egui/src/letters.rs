@@ -2,7 +2,7 @@
 //! the letter has characters. An arrow goes over a whole letter, and what is erased is the toolkit's to say.
 
 use eframe::egui::{Event, Key, Modifiers};
-use native_toolkit::erased;
+use native_toolkit::taken_back;
 use std::ops::Range;
 use unicode_segmentation::GraphemeCursor;
 
@@ -54,7 +54,12 @@ impl Field {
                 Some(1)
             }
             Key::Backspace | Key::Delete => {
-                let range = erased(&self.text, self.at, key == Key::Backspace);
+                let range = if key == Key::Backspace {
+                    let letter = &self.text[self.beside(true)..self.at];
+                    self.at - taken_back(letter)..self.at
+                } else {
+                    self.at..self.beside(false)
+                };
                 let taken = count(&self.text[range.clone()]);
                 self.write(range, "");
                 Some(taken)

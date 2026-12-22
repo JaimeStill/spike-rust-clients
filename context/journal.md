@@ -36,6 +36,8 @@ a merge keeps both sides' lines (`.gitattributes`).
     (`sessions::a_dialog_that_fits_does_not_scroll`).
   - A word into 200 turns, the whole screen on egui, release: a median of 1.03 ms, a 95th percentile of 1.83, the most 2.58,
     with an accessibility tool listening; 0.97, 1.74 at the 99th, 3.07 without.
+  - Backspace and Delete had given the toolkit a crate its list does not allow, which `check:fast` refused. The backend finds
+    the letter now and the toolkit says how much of it goes, so the list stays as it was.
   - `mise run look` has the steps `moves` and `stills`: between them a shot is what shows, since an answer never rests.
 - **A session as the web client shows it** (m3-ask, the first of two rounds; [parity](parity.md) H1 to H4, part of H8).
   - A message of the conversation changes in one way, `Transcript::set`, whether a word comes, a turn is kept, a citation

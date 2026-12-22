@@ -17,7 +17,6 @@ accesskit.workspace = true
 accesskit_consumer = { workspace = true, optional = true }
 icu_properties.workspace = true
 native-controls.workspace = true
-unicode-segmentation.workspace = true
 url.workspace = true
 
 [lints]

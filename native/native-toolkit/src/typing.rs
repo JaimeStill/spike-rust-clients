@@ -6,8 +6,6 @@
 //! be all that was mistyped.
 
 use crate::Rect;
-use std::ops::Range;
-use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 /// Between a field's side and its text.
 const SIDE: f32 = 8.0;
@@ -31,23 +29,11 @@ fn is_of_emoji(letter: char) -> bool {
     )
 }
 
-/// What Backspace takes of a text whose caret is at `at`, or Delete where it isn't `back`. It is empty at the text's end
-/// that the key goes to.
-pub fn erased(text: &str, at: usize, back: bool) -> Range<usize> {
-    if !back {
-        let mut cursor = GraphemeCursor::new(at, text.len(), true);
-        let end = cursor.next_boundary(text, 0).ok().flatten();
-        return at..end.unwrap_or(at);
-    }
-    let before = text.get(..at).unwrap_or_default();
-    let Some(letter) = before.graphemes(true).next_back() else {
-        return at..at;
-    };
-    let last = letter.chars().next_back().map_or(0, char::len_utf8);
-    let taken = if letter.contains(is_of_emoji) {
+/// How much Backspace takes of the end of the letter before the caret, in bytes. The backend knows its text's letters.
+pub fn taken_back(letter: &str) -> usize {
+    if letter.contains(is_of_emoji) {
         letter.len()
     } else {
-        last
-    };
-    at - taken..at
+        letter.chars().next_back().map_or(0, char::len_utf8)
+    }
 }
