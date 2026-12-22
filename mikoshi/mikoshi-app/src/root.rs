@@ -222,7 +222,7 @@ pub fn run(entry: Entry) -> Outcome {
     if entry.scheme.is_none() {
         add("scheme", &["instance"], Part::both(SchemeWatcher::new(to)));
     }
-    let scheme = entry.scheme.unwrap_or(Scheme::Light);
+    let scheme = entry.scheme.unwrap_or_default();
     let (lent, sets) = (state.for_("window"), themes.for_("window"));
     let front = Front {
         waker,

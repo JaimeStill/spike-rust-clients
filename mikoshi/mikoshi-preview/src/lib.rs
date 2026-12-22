@@ -82,7 +82,7 @@ pub fn main() -> ExitCode {
 /// What is open over the screen, or how the service is, as `LOOK_SCREEN` names it.
 fn options() -> Result<Options, String> {
     let mut options = Options {
-        system: scheme_named(env::var("LOOK_THEME").ok().as_deref())?.unwrap_or(Scheme::Light),
+        system: scheme_named(env::var("LOOK_THEME").ok().as_deref())?.unwrap_or_default(),
         measure: measure()?,
         ..Options::default()
     };

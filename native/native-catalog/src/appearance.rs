@@ -82,10 +82,10 @@ mod portal {
             Value::Value(inner) => u32::try_from(*inner).ok()?,
             value => u32::try_from(value).ok()?,
         };
-        Some(if value == 1 {
-            Scheme::Dark
-        } else {
-            Scheme::Light
+        Some(match value {
+            1 => Scheme::Dark,
+            2 => Scheme::Light,
+            _ => Scheme::default(),
         })
     }
 

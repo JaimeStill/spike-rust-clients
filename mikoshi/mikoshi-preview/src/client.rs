@@ -51,7 +51,7 @@ impl Default for Options {
             open: Open::default(),
             location: session::location().unwrap_or(Location::HOME),
             is_wide: true,
-            system: native_components::tokens::Scheme::Light,
+            system: native_components::tokens::Scheme::default(),
             settings: Settings::default(),
             measure: None,
         }
