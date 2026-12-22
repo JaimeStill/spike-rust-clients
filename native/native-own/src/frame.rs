@@ -153,7 +153,9 @@ impl Backend for Frame<'_> {
                 fill(rect, field.marks.0);
             }
             if let Some(caret) = editor.caret() {
-                fill(caret, field.marks.1);
+                // After spaces that hang beyond a line's end it stands at that end.
+                let out = (caret.right - inner.width()).max(0.0);
+                fill(caret.moved(-out.min(caret.left), 0.0), field.marks.1);
             }
         }
         if let Some(layout) = editor.layout() {

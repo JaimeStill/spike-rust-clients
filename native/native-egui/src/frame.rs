@@ -2,14 +2,15 @@
 
 use crate::bridge::{self, theirs};
 use crate::fonts;
+use crate::lines;
 use crate::path::Raster;
 use crate::shaped::{self, Text, color};
 use eframe::egui::containers::scroll_area::{ScrollBarVisibility, ScrollSource};
-use eframe::egui::text::{CCursor, CCursorRange};
+use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
     Align2, CursorIcon, Frame as Around, Id, Key, KeyboardShortcut, Margin, Modifiers, Painter,
-    Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind, TextEdit, Theme, Ui, UiBuilder,
+    Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind, TextBuffer, TextEdit, Theme, Ui, UiBuilder,
     ViewportCommand, pos2,
 };
 use native_toolkit::adapter::{Update, accesskit_id};
@@ -46,16 +47,7 @@ fn area(rect: Rect) -> Box2 {
 
 impl Backend for Frame<'_> {
     fn lay(&mut self, job: Job) -> Rc<Laid> {
-        let families = fonts::families(self.ui.ctx());
-        let (galley, hung) = self.ui.ctx().fonts_mut(|fonts| {
-            let own = fonts.layout_job(shaped::job(&job, &job.text, &families));
-            // egui keeps both, so each is laid out once.
-            let Some((text, hung)) = shaped::broken(&job, &own) else {
-                return (own, Vec::new());
-            };
-            (fonts.layout_job(shaped::job(&job, &text, &families)), hung)
-        });
-        Rc::new(shaped::laid(job, galley, hung))
+        Rc::new(shaped::lay(self.ui.ctx(), job))
     }
 
     fn fonts(&self) -> u64 {
@@ -141,8 +133,16 @@ impl Backend for Frame<'_> {
             visuals.selection.bg_fill = color(field.marks.0);
             visuals.selection.stroke = Stroke::new(1.0, ink);
             visuals.text_cursor.stroke = Stroke::new(2.0, color(field.marks.1));
+            let font = shaped::font(&field.style, &fonts::families(ui.ctx()));
+            let mut lines = |ui: &Ui, text: &dyn TextBuffer, room: f32| {
+                let (text, font) = (text.as_str().to_owned(), font.clone());
+                let whole = LayoutJob::simple(text, font, ink, f32::INFINITY);
+                let whole = ui.fonts_mut(|fonts| fonts.layout_job(whole));
+                lines::held(&lines::broken(ui.ctx(), &whole, room).0, room)
+            };
             let mut edit = if field.lines {
                 TextEdit::multiline(field.text)
+                    .layouter(&mut lines)
                     .desired_rows(1)
                     .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
             } else {
@@ -153,7 +153,7 @@ impl Backend for Frame<'_> {
             };
             edit = edit
                 .id(id)
-                .font(shaped::font(&field.style, &fonts::families(ui.ctx())))
+                .font(font.clone())
                 .text_color(ink)
                 .frame(Around::NONE.inner_margin(Margin::symmetric(5, 3)))
                 .interactive(!doing.is_under)

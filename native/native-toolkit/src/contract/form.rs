@@ -6,6 +6,7 @@ use crate::{
     Point, Rect, Segment, Shape, Stroke, Style, Ui, Weight,
 };
 use native_controls::{Key, Kind, Modifiers};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -111,6 +112,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     keys_work_in_a_field::<D>();
     a_field_that_opens_anew_starts_at_its_end::<D>();
     a_field_shows_its_text::<D>();
+    a_field_s_lines_break_between_words::<D>();
     what_is_asked_for_comes_out::<D>();
     lines_break_between_words::<D>();
     styles_come_out::<D>();
@@ -349,6 +351,50 @@ fn a_field_shows_its_text<D: Driver<Form>>() {
     );
 }
 
+/// A field of several lines breaks them as any text's: none starts with the spaces between two words, whatever
+/// letters are in it, and the caret stays in the field after spaces that have no room.
+fn a_field_s_lines_break_between_words<D: Driver<Form>>() {
+    // Moved on by a little each time, so that each letter and each space comes to a line's end.
+    let mut last = None;
+    for more in 0..14 {
+        let mut window = form::<D>(None);
+        let words = "mmmmm  \u{1F600}  mmmmm  mmmmm  mmmmm  mmmmm  mmmmm  mmmmm  mmmmm";
+        window.text(&format!("{}{words}", "i".repeat(more)));
+        settle(&mut window);
+        let mut lines: BTreeMap<i32, f32> = BTreeMap::new();
+        for out in window.screen() {
+            if let Ink::Letters(some) = &out.what
+                && out.clip.cut(&FIELD) == out.clip
+            {
+                let seen = some.all.iter().filter(|(letter, _)| *letter != Some(' '));
+                for (_, at) in seen {
+                    let left = lines.entry(at.y as i32).or_insert(at.x);
+                    *left = left.min(at.x);
+                }
+            }
+        }
+        let lefts: Vec<f32> = lines.into_values().collect();
+        let are_same = lefts.iter().all(|it| (it - lefts[0]).abs() < 2.0);
+        assert!(
+            lefts.len() > 1 && are_same,
+            "text: a field's lines start at {lefts:?}"
+        );
+        last = Some(window);
+    }
+    let Some(mut window) = last else {
+        return;
+    };
+    window.text(&" ".repeat(90));
+    settle(&mut window);
+    let screen = window.screen();
+    let mut fills = screen.iter().filter_map(|out| match out.what {
+        Ink::Fill(rect, color) if color == INK.color && rect.width() < 4.0 => Some(rect),
+        _ => None,
+    });
+    let has_caret = fills.any(|it| FIELD.contains(it.center()));
+    assert!(has_caret, "screen: the caret left the field after spaces");
+}
+
 /// The clipboard, the next frame, the pointer's shape, and the window's end are asked of the system.
 fn what_is_asked_for_comes_out<D: Driver<Form>>() {
     let said = |say: fn(&mut dyn Backend)| {
@@ -391,51 +437,148 @@ fn what_is_asked_for_comes_out<D: Driver<Form>>() {
     );
 }
 
-/// A line breaks between two words, where the next has no room, as CSS breaks it: the space between them hangs, whether
-/// it has room or not. A word breaks only where it alone is wider than its line.
+/// Texts in the parts that no line breaks within (UAX #14), each with the spaces after it.
+const PARTS: [&[&str]; 10] = [
+    &[
+        "Text ",
+        "size ",
+        "of ",
+        "the ",
+        "keyboard ",
+        "shortcuts, ",
+        "one ",
+        "by ",
+        "one",
+    ],
+    &[
+        "Text ",
+        "size ",
+        "\u{1F600} ",
+        "of ",
+        "the ",
+        "keyboard ",
+        "shortcuts",
+    ],
+    &[
+        "Text ",
+        "size.  ",
+        "Of ",
+        "the ",
+        "keyboard  ",
+        "shortcuts,   ",
+        "one  ",
+        "by  ",
+        "one",
+    ],
+    &[
+        "Text ",
+        "10\u{a0}px ",
+        "wide ",
+        "or ",
+        "20\u{a0}px ",
+        "wide",
+    ],
+    &[
+        "A ", "well-", "known ", "and ", "up-", "to-", "date ", "list",
+    ],
+    &["Name\t", "size\t", "kind\t", "of\t", "it"],
+    &[
+        "\u{65e5}",
+        "\u{672c}",
+        "\u{8a9e}",
+        "\u{306e}",
+        "\u{6587}",
+        "\u{7ae0}\u{3002}",
+        "\u{77ed}",
+        "\u{3044}\u{3002}",
+    ],
+    &[
+        "See ",
+        "\u{6771}",
+        "\u{4eac} ",
+        "and ",
+        "\u{d55c}",
+        "\u{ad6d} ",
+        "\u{1F600} ",
+        "on ",
+        "it",
+    ],
+    &[
+        "A ",
+        "Donaudampfschifffahrtsgesellschaft ",
+        "is ",
+        "in ",
+        "it",
+    ],
+    &["Text ", "size  \n", "of ", "the  \n", "\n", "keyboard"],
+];
+
+/// A line breaks where the next part has no room, as CSS breaks it: the spaces between them hang, whether they have
+/// room or not. A part breaks only where it alone is wider than its line, between any two letters.
 fn lines_break_between_words<D: Driver<Form>>() {
-    const TEXT: &str = "Text size of the keyboard shortcuts, one by one";
     let mut window = form::<D>(None);
     window.app_mut().app.say = Some(|backend| {
-        let mut wide = |text: &str| backend.lay(Job::new(text, INK)).width;
-        let ends = |from: usize| {
-            let after = TEXT.get(from..).unwrap_or_default();
-            after.find(' ').map_or(TEXT.len(), |it| from + it)
-        };
-        // As wide as each word, and as each run of words from the first: where a space has no room.
-        let words = TEXT.split(' ').map(&mut wide).collect::<Vec<_>>();
-        let runs = TEXT.match_indices(' ').map(|(at, _)| wide(&TEXT[..at]));
-        let widths = words.iter().copied().chain(runs.collect::<Vec<_>>());
-        for width in widths.map(|it| it.ceil() + 1.0) {
-            let mut job = Job::new(TEXT, INK);
-            job.width = width;
-            let laid = backend.lay(job);
-            let starts = laid.lines().iter().filter_map(|it| it.stops.first());
-            let starts: Vec<usize> = starts.map(|it| it.0).collect();
-            // The space that hangs keeps its width, so that a selection that ends before it isn't one that ends after it.
-            for line in laid.lines() {
-                let is_apart = |pair: &[(usize, f32)]| pair[1].1 > pair[0].1;
-                let stops = &line.stops;
-                assert!(
-                    stops.windows(2).all(is_apart),
-                    "text: a letter of no width in {stops:?}"
-                );
+        let seen = |text: &str| text.trim_end_matches([' ', '\t', '\n']).to_owned();
+        for parts in PARTS {
+            let text = parts.concat();
+            let mut wide = |text: &str| backend.lay(Job::new(seen(text), INK)).width;
+            // Where each part starts, and the text's end.
+            let mut starts = vec![0];
+            for part in parts {
+                starts.push(starts[starts.len() - 1] + part.len());
             }
-            let mut wide = |text: &str| backend.lay(Job::new(text, INK)).width;
-            for pair in starts.windows(2) {
-                let (from, to) = (pair[0], pair[1]);
-                let begins = TEXT[..to].rfind(' ').map_or(0, |it| it + 1);
-                let word = &TEXT[begins..ends(begins)];
-                let is_whole = begins == to && !word.is_empty();
-                assert!(
-                    is_whole || wide(word) > width,
-                    "text: {word:?} is broken at {to} in {width}, where it has room"
-                );
-                let more = &TEXT[from..ends(to)];
-                assert!(
-                    !is_whole || wide(more) > width - 1.0,
-                    "text: {more:?} is broken before {word:?} in {width}, where it has room"
-                );
+            // As wide as each part, and as each run of parts from the first: where the spaces have no room.
+            let runs = starts.iter().skip(1).map(|it| &text[..*it]);
+            let runs = runs.filter(|it| !it.trim_end().contains('\n'));
+            let widths = parts.iter().copied().chain(runs).map(&mut wide);
+            let widths: Vec<f32> = widths.map(|it| it.ceil() + 1.0).collect();
+            for width in widths.into_iter().filter(|it| *it > 10.0) {
+                let mut job = Job::new(text.as_str(), INK);
+                job.width = width;
+                let laid = backend.lay(job);
+                let lines = laid.lines();
+                let told = |at: usize| format!("text: {text:?} is broken at {at} in {width}");
+                let mut from = 0;
+                for (index, line) in lines.iter().enumerate() {
+                    let (first, last) = (line.stops[0].0, line.stops[line.stops.len() - 1].0);
+                    assert_eq!(
+                        first, from,
+                        "text: a line of {text:?} starts elsewhere in {width}"
+                    );
+                    from = last + usize::from(line.hard);
+                    // What hangs keeps its width, so that a selection that ends before it isn't one that ends after it.
+                    let is_apart = |pair: &[(usize, f32)]| pair[1].1 > pair[0].1;
+                    let is_apart = line.stops.windows(2).all(is_apart);
+                    assert!(is_apart, "{}, with a letter of no width", told(from));
+                    let mut wide = |text: &str| backend.lay(Job::new(seen(text), INK)).width;
+                    let own = &text[first..last];
+                    let is_one = own.chars().count() == 1;
+                    assert!(
+                        is_one || wide(own) <= width + 1.0,
+                        "{}, too late",
+                        told(from)
+                    );
+                    if index + 1 == lines.len() {
+                        assert_eq!(from, text.len(), "text: the end of {text:?} is lost");
+                    } else if line.hard {
+                        assert_eq!(&text[last..from], "\n");
+                    } else {
+                        let next = starts.partition_point(|it| *it <= from);
+                        let part = &text[starts[next - 1]..starts[next]];
+                        let is_between = starts[next - 1] == from;
+                        assert!(
+                            is_between || wide(part) > width - 1.0,
+                            "{}, in {part:?}",
+                            told(from)
+                        );
+                        let more = &text[first..starts[next]];
+                        assert!(
+                            !is_between || wide(more) > width - 1.0,
+                            "{}, too early",
+                            told(from)
+                        );
+                    }
+                }
             }
         }
     });

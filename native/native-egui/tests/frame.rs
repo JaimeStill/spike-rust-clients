@@ -368,6 +368,7 @@ fn a_path_of_any_size_is_drawn_as_far_as_it_shows() {
 /// What a frame's paths cost: stress tests (STANDARDS C10), run in release by `mise run stress`.
 mod stress {
     use super::{Color, FillRule, INK, Paint, Path, Paths, Point, Rect, Stroke, circle, open};
+    use native_egui::testing::Shown as _;
     use native_toolkit::Segment;
     use std::time::{Duration, Instant};
     use vello_cpu::kurbo::{self, Affine, BezPath, PathEl};
@@ -511,6 +512,74 @@ mod stress {
         };
         let share = share("a 4K path", (3840.0, 2160.0), 1.0, &[(rings, paint)]);
         assert!(share < MOST, "{share}");
+    }
+
+    /// A text that has one more word in each frame, and how long each laying out took.
+    struct Growing {
+        words: usize,
+        paragraph: usize,
+        took: Vec<Duration>,
+    }
+
+    impl native_toolkit::App for Growing {
+        type Id = u8;
+        type Command = ();
+
+        fn page(&self) -> native_toolkit::Page<'_, u8, ()> {
+            native_toolkit::Page::default()
+        }
+
+        fn run(&mut self, (): (), _backend: &mut dyn native_toolkit::Backend) {}
+
+        fn show(&mut self, ui: &mut native_toolkit::Ui<'_, u8>) {
+            const WORDS: [&str; 7] = [
+                "the",
+                "carrier",
+                "agreement,",
+                "counts",
+                "from",
+                "a",
+                "well-kept",
+            ];
+            self.words += 1;
+            let mut text = String::new();
+            // What came before the last paragraph is laid out, and kept by what shows it.
+            let from = (self.words - 1) / self.paragraph * self.paragraph;
+            for word in from..self.words {
+                text.push_str(WORDS[word % WORDS.len()]);
+                text.push(' ');
+            }
+            let mut job = native_toolkit::Job::new(text, native_toolkit::Style::new(16.0, INK));
+            job.width = 700.0;
+            let from = Instant::now();
+            std::hint::black_box(ui.backend.lay(job));
+            self.took.push(from.elapsed());
+        }
+    }
+
+    /// Laying out an answer of 2,000 words that grows by one in each frame, against the 4 ms that a whole frame may
+    /// take. In paragraphs of 80 words, 0.07 ms in the median and 0.35 at worst; in a single one, 1.8 and 4.0. With lines
+    /// as egui breaks them it was 0.05 and 0.19, and 1.7 and 3.6 (2026-12-22, the development laptop, in release).
+    #[test]
+    #[ignore = "a measure, in release"]
+    fn an_answer_that_grows_by_a_word_a_frame_is_laid_out_within_a_frame() {
+        for paragraph in [80, 2000] {
+            let growing = Growing {
+                words: 0,
+                paragraph,
+                took: Vec::new(),
+            };
+            let mut window = open((800.0, 600.0), growing);
+            window.run_steps(2000);
+            let all = &window.app().took;
+            let mut took = all[all.len() - 1000..].to_vec();
+            took.sort_unstable();
+            let (median, worst) = (took[500], took[999]);
+            println!(
+                "paragraphs of {paragraph} words, the last 1,000 frames: median {median:?}, worst {worst:?}"
+            );
+            assert!(median < Duration::from_millis(4), "{median:?}");
+        }
     }
 }
 

@@ -9,7 +9,6 @@ use mikoshi_state::command::{Command as Asked, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InNotices, InPane, Offer};
 use mikoshi_state::view::View;
-use native_markdown as markdown;
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Kind, Modifiers, Press, Shortcut};
 use native_toolkit::{Control, Page, Stop};
@@ -50,21 +49,6 @@ fn is_missing(at: &Focus) -> bool {
         Focus::Header(InHeader::Upload)
             | Focus::Pane(InPane::Begin(Task::MoveContext | Task::EditRules))
     )
-}
-
-/// The keys of a region that scrolls, and what each does.
-fn scroll_keys() -> Vec<(Press, Command)> {
-    use markdown::Scroll;
-    [
-        (Key::Up, Scroll::Up),
-        (Key::Down, Scroll::Down),
-        (Key::PageUp, Scroll::PageUp),
-        (Key::PageDown, Scroll::PageDown),
-        (Key::Home, Scroll::Start),
-        (Key::End, Scroll::End),
-    ]
-    .map(|(key, scroll)| (Press::from(key), Command::Scroll(scroll)))
-    .to_vec()
 }
 
 impl<F: Feed> Screen<F> {
@@ -145,12 +129,6 @@ impl<F: Feed> Screen<F> {
                 page.close();
             }
             if let Some(control) = self.control(&at) {
-                if id == Id::Dialog(InDialog::Warnings) {
-                    // A region that scrolls, as the idiom has it: a stop whose arrows, Page keys, Home and End move it.
-                    page.open(id, control, scroll_keys());
-                    page.close();
-                    continue;
-                }
                 let heading = match &id {
                     Id::Dialog(InDialog::Palette) => Some(Region::Theme),
                     Id::Dialog(InDialog::Shortcuts) => Some(Region::Keyboard),

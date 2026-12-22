@@ -520,10 +520,13 @@ fn the_keyboard_alone_scrolls_the_warnings_to_their_last_line_at_the_largest_tex
     let mut window = open_with(start, silent, 390.0, themes_in(folder));
     press(&mut window, Key::Char('s'));
     let warnings = Id::Dialog(InDialog::Warnings);
-    while window.app().focus() != Some(&warnings) {
+    for tabs in 0.. {
+        if window.app().focus() == Some(&warnings) {
+            break;
+        }
         assert!(
-            matches!(window.app().focus(), Some(Id::Dialog(_))),
-            "Tab left the dialog"
+            matches!(window.app().focus(), Some(Id::Dialog(_))) && tabs < 20,
+            "Tab never comes to the warnings, or leaves the dialog"
         );
         window.tab(false);
         window.frame();
@@ -554,13 +557,25 @@ fn the_keyboard_alone_scrolls_the_warnings_to_their_last_line_at_the_largest_tex
         Some(&warnings),
         "the focus stays on the warnings"
     );
-    // Home goes back to their first line, and End to their last.
+    // Home goes back to the settings' top, as in any part that scrolls, and End to the warnings' last line. Space goes
+    // on by a page, and with Shift back.
+    let theme = |window: &Window<Screen<Bare>>| {
+        let mut places = window.app().places();
+        let heading = places.find(|(id, ..)| **id == Id::Region(Region::Theme));
+        heading.map(|(_, rect, _)| rect.top)
+    };
     press(&mut window, Key::Home);
-    assert!(
-        warning_lines(&window, "pale")
-            .first()
-            .is_some_and(|it| it.1)
-    );
+    let top = theme(&window);
+    assert!(top.is_some_and(|it| it > 0.0), "{top:?}");
+    press(&mut window, Key::Space);
+    assert!(theme(&window) < top);
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    };
+    window.press(Key::Space, shift);
+    window.rest();
+    assert_eq!(theme(&window), top);
     assert!(!is_at_end(&window));
     press(&mut window, Key::End);
     assert!(is_at_end(&window));

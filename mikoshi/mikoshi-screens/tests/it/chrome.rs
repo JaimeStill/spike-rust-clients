@@ -9,10 +9,10 @@ use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Command as Settle, Setting};
 use mikoshi_state::state::Start;
 use native_own::Window;
-use native_toolkit::Rect;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Modifiers};
+use native_toolkit::{Rect, Wheel};
 
 fn press(window: &mut Window<Screen<Bare>>, key: Key) {
     window.press(key, Modifiers::NONE);
@@ -259,6 +259,85 @@ fn the_keyboard_reaches_the_end_of_the_help_where_it_doesn_t_fit_its_window() {
     assert!(note(&window) > view.bottom, "the end shows already");
     press(&mut window, Key::End);
     assert!(note(&window) <= view.bottom, "{} {view:?}", note(&window));
+}
+
+#[test]
+fn a_dialog_s_body_scrolls_by_the_wheel_over_it_and_by_nothing_over_or_on_its_title() {
+    let mut window = open(Start::default(), silent, 390.0);
+    window.resize((390.0, 420.0));
+    press(&mut window, Key::Char('?'));
+    window.rest();
+    let first = |window: &Window<Screen<Bare>>| {
+        let first = |mark: &Mark| match mark {
+            Mark::Text(it) if it.text == "Keys" => Some(it.rect.top),
+            _ => None,
+        };
+        let top = window.app().marks().iter().find_map(first);
+        top.unwrap_or_else(|| panic!("no table"))
+    };
+    let before = first(&window);
+    // The focus is on the title or on Close, which are no part of what scrolls.
+    press(&mut window, Key::End);
+    window.rest();
+    assert!((first(&window) - before).abs() < 0.5, "a key scrolled it");
+    let title = place(&window, &Id::Dialog(InDialog::Top));
+    let title = title.unwrap_or_else(|| panic!("no title"));
+    let body = place(&window, &Id::Region(Region::Body));
+    let body = body.unwrap_or_else(|| panic!("no body"));
+    // As on the web, where the title stands outside of what overflows.
+    for (over, expected) in [(title, 0.0), (body, -60.0)] {
+        window.point(over.center());
+        window.wheel(Wheel {
+            points: -60.0,
+            ..Wheel::default()
+        });
+        window.frame();
+        window.rest();
+        let moved = first(&window) - before;
+        assert!((moved - expected).abs() < 0.5, "{moved}, not {expected}");
+    }
+}
+
+#[test]
+fn each_dialog_opens_at_its_top_or_where_it_was_left_whatever_another_was_scrolled_to() {
+    let mut window = open(Start::default(), silent, 390.0);
+    window.resize((390.0, 420.0));
+    // How far the first of the open dialog's parts is above the top of what shows them.
+    let above = |window: &Window<Screen<Bare>>, first: &str| {
+        let body = place(window, &Id::Region(Region::Body));
+        let body = body.unwrap_or_else(|| panic!("no body"));
+        let mut marks = window.app().marks().iter();
+        let top = marks.find_map(|mark| match mark {
+            Mark::Text(it) if it.text == first => Some(it.rect.top),
+            _ => None,
+        });
+        body.top - top.unwrap_or_else(|| panic!("no {first}"))
+    };
+    // Each dialog, by its key and its first words, opened as the other was left at its end.
+    for ((one, _), (other, words)) in [
+        (('s', "Theme"), ('?', "Keys")),
+        (('?', "Keys"), ('s', "Theme")),
+    ] {
+        let mut window = open(Start::default(), silent, 390.0);
+        window.resize((390.0, 420.0));
+        press(&mut window, Key::Char(one));
+        // The last stop, which the body scrolls to, or End, where that is the body itself.
+        window.tab(true);
+        press(&mut window, Key::End);
+        press(&mut window, Key::Escape);
+        press(&mut window, Key::Char(other));
+        let above = above(&window, words);
+        assert!(above < 0.0, "{other} opens {above} down after {one}");
+    }
+    // The same one opens where it was left.
+    press(&mut window, Key::Char('?'));
+    window.tab(true);
+    press(&mut window, Key::End);
+    let left = above(&window, "Keys");
+    assert!(left > 20.0, "{left}");
+    press(&mut window, Key::Escape);
+    press(&mut window, Key::Char('?'));
+    assert!((above(&window, "Keys") - left).abs() < 0.5);
 }
 
 #[test]

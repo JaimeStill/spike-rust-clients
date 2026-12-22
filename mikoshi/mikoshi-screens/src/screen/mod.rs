@@ -27,12 +27,13 @@ mod view;
 
 pub use names::rows;
 
-use self::body::{BODY, Body, VIEW};
+use self::body::{Body, VIEW};
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::Told;
 use crate::Feed;
 use crate::follow::{self, Shown};
 use mikoshi_state::command::Command as Asked;
+use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::state::State;
 use native_catalog::{Event, Themes};
@@ -40,6 +41,8 @@ use native_components::tokens::Scheme;
 use native_components::{Grip, LinkKey, Names, Theme, Transcript, Tree};
 use native_markdown as markdown;
 use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui};
+use std::collections::HashMap;
+use std::mem::Discriminant;
 
 /// What the client is called: the window's title, its frame's name for a tool, and the header's name.
 pub const TITLE: &str = "Mikoshi";
@@ -139,9 +142,6 @@ pub enum Command {
     ReadSets,
     /// Notes the scheme the system prefers now, which shows where a person chose the system's. Sending it twice is safe.
     Prefer(Scheme),
-    /// Moves the open dialog's body, as the keys of a region that scrolls do: the warnings' arrows, Page keys, Home
-    /// and End. Home goes to the warnings' first line.
-    Scroll(markdown::Scroll),
     /// What a control does as the focus lands on it: a tree's row becomes the current one (selection follows focus),
     /// and a field leaves no text selected elsewhere.
     Focused(Id),
@@ -160,7 +160,9 @@ pub struct Screen<F> {
     transcript: Transcript<Id>,
     /// What the transcript shows.
     shown: Option<Shown>,
-    body: Body,
+    /// What scrolls of each dialog that was open, by which dialog it is: one stays where it was left, and none has
+    /// another's place.
+    bodies: HashMap<Discriminant<Dialog>, Body>,
     /// What of the main view scrolls, where it shows no conversation.
     scrolled: Body,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for.
@@ -207,7 +209,7 @@ impl<F: Feed> Screen<F> {
             tree: Tree::new("contexts"),
             transcript: blank(),
             shown: None,
-            body: Body::new(BODY),
+            bodies: HashMap::new(),
             scrolled: Body::new(VIEW),
             refusal: Told::default(),
             said: Told::default(),
@@ -313,7 +315,6 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),
-            Command::Scroll(scroll) => self.body.scroll(scroll),
             Command::Focused(id) => self.focused(&id),
         }
         backend.wake();
