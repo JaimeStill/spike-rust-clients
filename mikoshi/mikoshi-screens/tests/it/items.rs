@@ -327,27 +327,29 @@ fn uneven(request: &Request) -> Option<Answer> {
 #[test]
 fn each_item_of_uneven_ones_comes_whole_into_view_and_tab_passes_what_cant_be_read() {
     for size in [(1280.0, 720.0), (390.0, 844.0)] {
+        // With room for all, each is as high as it is of itself.
+        let all = list(uneven, (size.0, 8000.0));
         let mut window = list(uneven, size);
         go_to(&mut window, &row(1));
         let foot = place(&window, &Id::View(InView::PageSize)).top;
         let readable = (1..40).filter(|it| (it - 1) % 7 != 4);
+        let is_whole = |at: Rect, number| {
+            let own = place(&all, &row(number)).height();
+            own > 40.0 && (at.height() - own).abs() < 1.0
+        };
         for number in readable.clone() {
             rest(&mut window);
             assert_eq!(window.app().focus(), Some(&row(number)), "{size:?}");
             let at = place(&window, &row(number));
-            // Another item shows over it or under it, so all of it shows.
-            let whole = if number % 3 == 0 && size.0 < 700.0 {
-                90.0
-            } else {
-                40.0
-            };
-            assert!(at.height() > whole && at.bottom < foot, "{number}: {at:?}");
+            assert!(is_whole(at, number) && at.bottom < foot, "{number}: {at:?}");
             window.tab(false);
         }
         for number in readable.rev() {
             window.tab(true);
             rest(&mut window);
             assert_eq!(window.app().focus(), Some(&row(number)), "back, {size:?}");
+            let at = place(&window, &row(number));
+            assert!(is_whole(at, number), "back, {number}: {at:?}");
         }
     }
 }
