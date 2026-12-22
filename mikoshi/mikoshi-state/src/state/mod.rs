@@ -46,7 +46,7 @@ use crate::tree::{Tree, TreeId};
 use crate::uploads::Upload;
 use crate::view::View;
 use changes::{Sending, Undo};
-use drafts::{Draft, Returned};
+use drafts::{Draft, Returned, Said};
 use fresh::Pin;
 use overlay::{Overlay, Pane};
 use posts::Post;
@@ -156,6 +156,7 @@ pub struct State {
     posts: Vec<Post>,
     drafts: Vec<(Draft, String)>,
     returned: Vec<(Draft, Returned)>,
+    said: Vec<Said>,
     /// What happened since the frame loop last asked, for [`State::events`].
     outbox: Vec<Event>,
     is_live: bool,
@@ -210,6 +211,7 @@ impl State {
             posts: Vec::new(),
             drafts: Vec::new(),
             returned: Vec::new(),
+            said: Vec::new(),
             outbox: news.into_iter().map(Event::Told).collect(),
             is_live: start.is_live,
             is_read_only: start.is_read_only,

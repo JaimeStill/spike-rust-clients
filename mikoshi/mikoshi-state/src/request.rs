@@ -375,7 +375,7 @@ impl Trouble {
         }
     }
 
-    /// Whether the change may have been done all the same.
+    /// Whether nobody knows if the change was done. It is known of one that [arrived](Self::Arrived).
     pub fn may_be_done(&self) -> bool {
         match self {
             Self::Failed(error) => {
@@ -390,8 +390,8 @@ impl Trouble {
                 );
                 is_unread || is_unanswered(error)
             }
-            Self::Unsure(_) | Self::Died | Self::Arrived => true,
-            Self::NotSent(_) | Self::NotMade(_) | Self::Changed { .. } => false,
+            Self::Unsure(_) | Self::Died => true,
+            Self::NotSent(_) | Self::NotMade(_) | Self::Changed { .. } | Self::Arrived => false,
         }
     }
 

@@ -86,7 +86,8 @@ struct Returned {
 /// How often one agent was told the same words, as far as a [`Thread`] has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Told {
-    /// How often for sure: in its turns, or waiting for it.
+    /// How often for sure: in its turns, or waiting for it. In a session with no sub-agent, all that waits is for the
+    /// main one.
     pub sure: usize,
     /// How often they wait with nobody knowing for whom.
     pub unclear: usize,
@@ -388,9 +389,14 @@ impl Thread {
         let waiting = self.queued.iter().flatten();
         let waiting = waiting.filter(|it| it.message.text == message.text());
         let of = |to| waiting.clone().filter(|it| it.to == to).count();
+        let is_alone = agent.is_none() && self.workers.is_empty() && self.unreadable.is_empty();
+        let (sure, unclear) = match (of(Some(agent)), of(None)) {
+            (known, unknown) if is_alone => (known + unknown, 0),
+            known => known,
+        };
         Told {
-            sure: said.count() + of(Some(agent)),
-            unclear: of(None),
+            sure: said.count() + sure,
+            unclear,
             is_all: own.is_some_and(Lane::is_whole),
         }
     }

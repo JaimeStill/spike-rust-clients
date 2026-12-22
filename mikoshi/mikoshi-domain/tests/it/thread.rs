@@ -330,3 +330,22 @@ fn what_an_agent_was_told_is_counted_apart_from_the_others() {
     assert_eq!(thread.told(&main), told(2, 0, true));
     assert_eq!(thread.told(&side), told(1, 0, false));
 }
+
+/// The service's queue doesn't say for whom a message is, and where there is no sub-agent it has no need to.
+#[test]
+fn what_waits_in_a_session_with_no_sub_agent_is_for_the_main_one() {
+    let told = |children| {
+        let held = Held {
+            queued: vec![queued(&numbered(8), "go")],
+            children,
+            ..Held::default()
+        };
+        let thread = Thread::new(parse(&transcript(SESSION, &held)));
+        let told = thread.told(&message("go"));
+        (told.sure, told.unclear)
+    };
+    assert_eq!(told(Vec::new()), (1, 0));
+    assert_eq!(told(vec![child(AGENT, "call-1", TOUR, "paused")]), (0, 1));
+    let unreadable = format!(r#"{{"id":"{AGENT}"}}"#);
+    assert_eq!(told(vec![unreadable]), (0, 1), "it may be for that one");
+}

@@ -18,6 +18,21 @@ a merge keeps both sides' lines (`.gitattributes`).
   - One real answer in `multilingual` was stopped by the button on its first words, and the next message answered. `look`
     has a step for that, `until`, which waits for words in the accessibility tree, up to a limit.
   - A test of the bubble passed while it never saw the title it was about; its planted fault showed that.
+- **Words leave their draft only when it is certain that they arrived** (m3-doubt, corrects the entry below on it). A review
+  found an order that still lost text: words in doubt with one agent and given up there, then lost on the way to another. A
+  read showed the first in the queue, which names nobody, and the client took it for the second.
+  - The client had guessed whose a queued message was, from what else was in doubt. The guess is gone. Only an agent's
+    own turns count, and what is known to wait for it; where a session has no sub-agent, all that waits is the main one's.
+  - The other half is the count before a send, which is now the most that the agent can have been told: a message that was
+    given up, or taken and nowhere to be seen, is in it. Two orders more lost text by that count, both with one agent:
+    `chat::a_message_that_was_given_up_is_no_sign_of_the_same_words_said_again` and
+    `chat::a_message_that_an_answer_is_still_to_take_is_no_sign_of_the_same_words_after_it`.
+  - The price: after a second try of the same words, or where they waited for nobody known, a doubt can stay until the person
+    sends or clears.
+  - The model of `kept::*` had counted the same words across all agents, so a copy in one place hid a loss in another. Each
+    time they are written counts by itself now, a message can be nowhere to be seen for a while, and
+    `kept::what_was_given_up_is_no_sign_of_what_is_lost_after_it` walks the orders of the review. All three walks fail on
+    the code before this.
 - **A message that may have arrived could go twice** (m3-doubt), found by reading and then by
   `chat::a_message_with_no_answer_stays_in_doubt_whatever_is_sent_from_another_draft`. The doubt was one for a session, and
   a message from the main side ended that of a sub-agent's. It is the draft's now; `state/drafts.rs` says what ends it and

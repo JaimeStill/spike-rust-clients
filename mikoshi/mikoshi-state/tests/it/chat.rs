@@ -231,6 +231,20 @@ fn a_message_with_no_answer_stays_in_doubt_whatever_is_sent_from_another_draft()
     assert_eq!(queue(&state), ["And then?", "m", "n"]);
     go(&mut state, &side);
     world.settle(&mut state);
+    assert_eq!(state.draft(), "m", "the queue doesn't say for whom it is");
+    assert!(state.returned().is_some_and(Trouble::may_be_done));
+    // The sub-agent takes it.
+    world.keeps(waiting(), |held| {
+        held.queued.retain(|it| !it.contains(r#""m""#))
+    });
+    let told = |world: &World| {
+        let mut chats = world.chats.borrow_mut();
+        let mut workers = chats.workers.iter_mut();
+        let (.., turns) = workers.find(|(id, ..)| *id == paused()).unwrap();
+        turns.push(turn(9, &[asked("m")]));
+    };
+    told(&world);
+    world.run(&mut state, Command::Reload);
     assert_eq!(
         state.draft(),
         "",
@@ -258,6 +272,7 @@ fn what_was_changed_of_a_message_that_arrived_stays_and_is_told() {
     world.settle(&mut state);
     assert_eq!(state.draft(), "my m", "the person's own words");
     assert_eq!(state.returned(), Some(&Trouble::Arrived));
+    assert!(!Trouble::Arrived.may_be_done(), "nobody doubts it");
     run(&mut state, [say(here(quiet()), "my m")]);
     assert_eq!((state.draft(), state.returned()), ("", None));
 }
@@ -314,59 +329,12 @@ fn a_sub_agent_s_side_is_read_again_when_a_person_comes_back_to_it() {
     assert_eq!(reads, 1);
 }
 
-/// A state on the main side with "go" in doubt there and on the sub-agent's, of which one arrived and waits.
-fn in_doubt_twice(world: &World) -> State {
-    let main = chat_path(waiting());
-    let mut state = world.open(&format!("{main}?agent={}", paused()));
-    let to_side = Command::Say(here(waiting()), message("go").to(Some(paused())));
-    run(&mut state, [write("go"), to_side]);
-    let post = posts(&state).remove(0);
-    hear(&mut state, &post, [failed()]);
-    world.settle(&mut state);
-    world.run(&mut state, Command::Open(Location::read(&main)));
-    run(&mut state, [write("go"), say(here(waiting()), "go")]);
-    let post = posts(&state).remove(0);
-    let kept = queued(&numbered(70), "go");
-    world.keeps(waiting(), |held| held.queued.push(kept));
-    hear(&mut state, &post, [failed()]);
-    world.settle(&mut state);
-    state
-}
-
 /// The sub-agent's draft still holds "go", and says that it is in doubt.
 fn check_side_in_doubt(world: &World, state: &mut State) {
     let side = format!("{}?agent={}", chat_path(waiting()), paused());
     world.run(state, Command::Open(Location::read(&side)));
     assert_eq!(state.draft(), "go");
     assert!(state.returned().is_some_and(Trouble::may_be_done));
-}
-
-#[test]
-fn the_same_words_to_two_agents_stay_in_doubt_until_one_takes_them() {
-    let world = World::new();
-    let mut state = in_doubt_twice(&world);
-    assert_eq!(state.draft(), "go", "the queue doesn't say for whom it is");
-    let took = turn(2, &[asked("go")]);
-    world.keeps(waiting(), |held| {
-        held.queued.pop();
-        held.turns.push(took);
-    });
-    world.run(&mut state, Command::Reload);
-    assert_eq!(state.draft(), "");
-    check_side_in_doubt(&world, &mut state);
-}
-
-#[test]
-fn a_message_sent_again_leaves_the_first_one_no_sign_of_the_same_words_elsewhere() {
-    let world = World::new();
-    let mut state = in_doubt_twice(&world);
-    run(&mut state, [say(here(waiting()), "go")]);
-    let post = posts(&state).remove(0);
-    let kept = queued(&numbered(71), "go");
-    world.keeps(waiting(), |held| held.queued.push(kept));
-    hear(&mut state, &post, [Heard::Queued(waits(71, "go"))]);
-    world.settle(&mut state);
-    check_side_in_doubt(&world, &mut state);
 }
 
 #[test]
@@ -391,6 +359,134 @@ fn words_that_an_agent_was_told_before_its_turns_were_read_are_no_sign_that_a_me
     assert_eq!(said(&state, waiting(), Some(paused())), "survey");
     assert_eq!(state.draft(), "survey", "it may not have arrived");
     assert!(state.returned().is_some_and(Trouble::may_be_done));
+}
+
+/// The service may be long in showing a message that arrived, and doesn't say for whom one waits. The first was given up,
+/// so nothing here remembers a doubt about it, and still it is no sign of the second.
+#[test]
+fn a_message_that_was_given_up_is_no_sign_of_the_same_words_to_another_agent() {
+    let world = World::new();
+    let main = chat_path(waiting());
+    let mut state = world.open(&main);
+    run(&mut state, [write("go"), say(here(waiting()), "go")]);
+    let post = posts(&state).remove(0);
+    hear(&mut state, &post, [failed()]);
+    world.settle(&mut state);
+    run(&mut state, [write(""), write("x")]);
+    let side = format!("{main}?agent={}", paused());
+    world.run(&mut state, Command::Open(Location::read(&side)));
+    let to_side = Command::Say(here(waiting()), message("go").to(Some(paused())));
+    run(&mut state, [write("go"), to_side]);
+    let post = posts(&state).remove(0);
+    hear(&mut state, &post, [failed()]);
+    // The first shows now.
+    let kept = queued(&numbered(70), "go");
+    world.keeps(waiting(), |held| held.queued.push(kept));
+    world.settle(&mut state);
+    check_side_in_doubt(&world, &mut state);
+}
+
+/// The same with one agent: what it was told is counted by all that was sent to it, whatever became of the draft.
+#[test]
+fn a_message_that_was_given_up_is_no_sign_of_the_same_words_said_again() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(plain()));
+    let lose = |state: &mut State| {
+        run(state, [write("go"), say(here(plain()), "go")]);
+        let post = posts(state).remove(0);
+        hear(state, &post, [failed()]);
+        world.settle(state);
+    };
+    lose(&mut state);
+    run(&mut state, [write(""), write("x"), write("")]);
+    lose(&mut state);
+    let show = |state: &mut State, seq| {
+        let turn = turn(seq, &[asked("go")]);
+        world.keeps(plain(), |held| held.turns.push(turn));
+        world.run(state, Command::Open(Location::HOME));
+        world.run(state, Command::Open(Location::read(&chat_path(plain()))));
+    };
+    show(&mut state, 2);
+    assert_eq!(state.draft(), "go", "that may be the first");
+    assert!(state.returned().is_some_and(Trouble::may_be_done));
+    show(&mut state, 3);
+    assert_eq!(state.draft(), "", "the second is there too");
+}
+
+/// What waited there before, for nobody known, may be the agent's, and is no sign of a later one when it takes that.
+#[test]
+fn words_that_waited_for_nobody_known_are_no_sign_of_the_same_ones_sent_after_them() {
+    let world = World::new();
+    let before = queued(&numbered(70), "go");
+    world.keeps(waiting(), |held| held.queued.push(before));
+    let mut state = world.open(&chat_path(waiting()));
+    run(&mut state, [write("go"), say(here(waiting()), "go")]);
+    let post = posts(&state).remove(0);
+    let took = turn(2, &[asked("go")]);
+    world.keeps(waiting(), |held| {
+        held.queued.pop();
+        held.turns.push(took);
+    });
+    hear(&mut state, &post, [failed()]);
+    world.settle(&mut state);
+    assert_eq!(state.draft(), "go", "the main agent took the other one");
+    assert!(state.returned().is_some_and(Trouble::may_be_done));
+}
+
+#[test]
+fn a_message_that_was_refused_is_not_counted_when_its_words_are_sent_again() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    let refused = Heard::Refused(Trouble::Failed(refusal(422, "too long")));
+    for (sent, heard) in [(1, refused), (2, failed())] {
+        run(&mut state, [write("go"), say(here(quiet()), "go")]);
+        let post = posts(&state).remove(0);
+        hear(&mut state, &post, [heard]);
+        world.settle(&mut state);
+        assert_eq!(state.draft(), "go", "{sent}");
+    }
+    let turn = turn(3, &[asked("go")]);
+    world.keeps(quiet(), |held| held.turns.push(turn));
+    world.run(&mut state, Command::Reload);
+    assert_eq!(state.draft(), "", "the one that arrived is the second");
+}
+
+/// An answer has started once the service has the message, and says a little later that it took it.
+#[test]
+fn a_message_that_an_answer_is_still_to_take_is_no_sign_of_the_same_words_after_it() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    let send = |state: &mut State| {
+        run(state, [write("go"), say(here(quiet()), "go")]);
+        posts(state).pop().unwrap()
+    };
+    let first = send(&mut state);
+    hear(&mut state, &first, [Heard::Started]);
+    let second = send(&mut state);
+    hear(&mut state, &second, [Heard::Queued(waits(62, "go"))]);
+    let third = send(&mut state);
+    hear(&mut state, &third, [failed()]);
+    hear(&mut state, &first, [took(61, "go"), took(62, "go")]);
+    assert_eq!(state.draft(), "go", "two were taken, and three were sent");
+    hear(&mut state, &first, [took(63, "go")]);
+    assert_eq!(state.draft(), "");
+}
+
+/// Where a session has no sub-agent, whatever waits is for the main one.
+#[test]
+fn a_message_that_waits_in_a_session_with_no_sub_agent_has_arrived() {
+    for (session, arrived) in [(plain(), true), (waiting(), false)] {
+        let world = World::new();
+        let mut state = world.open(&chat_path(session));
+        run(&mut state, [write("go"), say(here(session), "go")]);
+        let post = posts(&state).remove(0);
+        let kept = queued(&numbered(70), "go");
+        world.keeps(session, |held| held.queued.push(kept));
+        hear(&mut state, &post, [failed()]);
+        world.settle(&mut state);
+        assert_eq!(state.draft(), if arrived { "" } else { "go" });
+        assert_eq!(state.returned().is_none(), arrived);
+    }
 }
 
 #[test]
