@@ -17,6 +17,7 @@ on_each_backend!(
     a_selection_in_a_message_stays_on_its_letters_or_goes,
     the_focus_and_what_is_open_stay_through_each_change,
     a_message_keeps_what_a_person_did_with_it_wherever_it_comes_to_stand,
+    a_message_is_told_by_the_name_it_has_now,
     a_title_folds_a_step_by_key_click_and_tool,
     opening_a_step_moves_nothing_above_it_and_the_end_is_followed_again,
     what_a_person_wrote_stands_at_the_right_in_a_box_as_wide_as_it_needs,
@@ -28,6 +29,22 @@ on_each_backend!(
 );
 
 const SIZE: (f32, f32) = (820.0, 500.0);
+
+/// What a tool is told the messages are called, in order.
+fn articles(reading: &impl Driver<Window>) -> Vec<String> {
+    reading.told(|heard| {
+        let all = heard.nodes.values();
+        let lists = all.filter(|it| {
+            let first = it.children.first().and_then(|id| heard.nodes.get(id));
+            first.is_some_and(|it| it.role == Role::Article)
+        });
+        let ids = lists.flat_map(|it| &it.children);
+        let articles = ids.filter_map(|id| heard.nodes.get(id));
+        articles
+            .map(|it| it.label.clone().unwrap_or_default())
+            .collect()
+    })
+}
 
 fn title(name: &str, code: &str) -> Title {
     let mut pieces = vec![(Tone::Name, name.to_owned())];
@@ -359,6 +376,41 @@ fn a_message_keeps_what_a_person_did_with_it_wherever_it_comes_to_stand<D: Drive
             }
         }
     }
+}
+
+/// Each title is one line, so that a message whose title changes, or that another comes to stand before, takes the place
+/// and the height that one had.
+fn a_message_is_told_by_the_name_it_has_now<D: Driver<Window>>() {
+    let calls = |transcript: &mut Transcript, names: &[&str]| {
+        for (index, name) in names.iter().enumerate() {
+            let content = Content {
+                speaker: Speaker::Step,
+                title: Some(&title("Call", name)),
+                text: (Form::Code, "{}"),
+                citations: &Citations::default(),
+            };
+            transcript.set(index, &content);
+        }
+    };
+    let mut transcript = reading::transcript();
+    transcript.arrange(0, &[1, 2, 3]);
+    calls(&mut transcript, &["one", "two", "three now"]);
+    let mut reading: D = wake(transcript);
+    rest(&mut reading);
+    assert_eq!(
+        articles(&reading),
+        ["Call one", "Call two", "Call three now"]
+    );
+    let transcript = &mut change(&mut reading).transcript;
+    calls(transcript, &["one", "two", "three"]);
+    rest(&mut reading);
+    assert_eq!(articles(&reading), ["Call one", "Call two", "Call three"]);
+    let transcript = &mut change(&mut reading).transcript;
+    transcript.arrange(0, &[1, 9, 2, 3]);
+    calls(transcript, &["one", "new", "two", "three"]);
+    rest(&mut reading);
+    let now = ["Call one", "Call new", "Call two", "Call three"];
+    assert_eq!(articles(&reading), now);
 }
 
 fn a_title_folds_a_step_by_key_click_and_tool<D: Driver<Window>>() {

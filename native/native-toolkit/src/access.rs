@@ -54,7 +54,7 @@ pub(crate) struct Teller {
     /// look does so twice in a row, which ends by itself.
     is_waiting: bool,
     draw: u64,
-    /// The first row that has come or gone since.
+    /// The first row that has come, gone, or been named anew since.
     pub changed: Option<usize>,
     /// What a tree's rows were when they were last told whole, as a hash of their version and width.
     tree: Option<u64>,
@@ -230,7 +230,9 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 nodes.push((id, node));
             };
             let whole = span(parts, &self.rows[own.clone()]);
-            tell(0, whole, false, &|| {
+            // Its name may be another now where a row of it is, or where another group came before it.
+            let is_changed = own.end > changed;
+            tell(0, whole, is_changed, &|| {
                 let mut node = (groups.node)(group);
                 let ids = (0..parts).map(|part| self.part_id(group, part));
                 node.children = ids.collect::<Vec<_>>();
