@@ -37,8 +37,7 @@ def git(*args):
 def packages(root, top):
     """Each package `root`'s manifest holds, by folder: its name and the folders of its path dependencies."""
     out = subprocess.run(
-        ["cargo", "metadata", "--no-deps", "--format-version", "1"],
-        cwd=root,
+        ["cargo", "metadata", "--no-deps", "--format-version", "1", "--manifest-path", os.path.join(root, "Cargo.toml")],
         check=True,
         capture_output=True,
         text=True,

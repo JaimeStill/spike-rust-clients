@@ -4,7 +4,7 @@ name: bakeoff
 
 on:
   # Every pull request, so that its gate, the job named bakeoff, always reports and can be required; the samples
-  # build only when the pull request changes one.
+  # build only when the plan, scripts/check/plan.sh, says the pull request touches one.
   pull_request:
   workflow_dispatch:
 
@@ -24,15 +24,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      - id: diff
-        run: scripts/changed.sh '^bakeoff/|^\.github/workflows/bakeoff\.yml$|^scripts/changed\.sh$' >>"$GITHUB_OUTPUT"
+      # The samples the pull request touches, or depend on what it touches; android.yml builds the Android one.
       - id: list
-        if: steps.diff.outputs.run == 'true'
-        run: |
-          # android.yml builds the Android one.
-          names=$(find bakeoff -mindepth 2 -maxdepth 2 -name Cargo.toml -not -path '*-android/*' -printf '%h\n' |
-            xargs -r -n1 basename | sort | jq -Rnc '[inputs]')
-          echo "names=$names" >> "$GITHUB_OUTPUT"
+        run: scripts/check/plan.sh | sed -n 's/^samples=/names=/p' >>"$GITHUB_OUTPUT"
 
   build:
     needs: samples

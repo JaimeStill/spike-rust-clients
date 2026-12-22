@@ -3,7 +3,7 @@
 name: android
 
 # It runs on every pull request, so that its gate, the job named android, always reports and can be required; the
-# build and the emulator run only when the pull request changes a path they depend on.
+# build and the emulator run only when the plan, scripts/check/plan.sh, says the pull request touches what they build.
 on:
   pull_request:
   workflow_dispatch:
@@ -16,22 +16,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  changes:
+  plan:
     runs-on: ubuntu-24.04
     outputs:
-      run: ${{ steps.diff.outputs.run }}
+      run: ${{ steps.plan.outputs.android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      - id: diff
-        run: >-
-          scripts/changed.sh '^(bakeoff/(egui-android|fixture)|native/native-(components|markdown|router|toolkit|egui))/|^\.github/workflows/android\.yml$|^scripts/changed\.sh$'
-          >>"$GITHUB_OUTPUT"
+      - id: plan
+        run: scripts/check/plan.sh >>"$GITHUB_OUTPUT"
 
   apk:
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -77,7 +75,7 @@ jobs:
   # nothing to do.
   android:
     if: always()
-    needs: [changes, apk, emulator]
+    needs: [plan, apk, emulator]
     runs-on: ubuntu-24.04
     steps:
       - env:

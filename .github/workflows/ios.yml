@@ -7,7 +7,7 @@ on:
     branches: [m2-ios]
     paths: ["bakeoff/egui-ios/**", "native/native-egui/Cargo.toml", ".github/workflows/ios.yml"]
   # Every pull request, so that its gate, the job named ios, always reports and can be required; the simulator runs
-  # only when the pull request changes a path it depends on.
+  # only when the plan, scripts/check/plan.sh, says the pull request touches what it builds.
   pull_request:
   workflow_dispatch:
 
@@ -19,22 +19,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  changes:
+  plan:
     runs-on: ubuntu-latest
     outputs:
-      run: ${{ steps.diff.outputs.run }}
+      run: ${{ steps.plan.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      - id: diff
-        run: >-
-          scripts/changed.sh '^bakeoff/egui-ios/|^native/native-egui/Cargo\.toml$|^\.github/workflows/ios\.yml$|^scripts/changed\.sh$'
-          >>"$GITHUB_OUTPUT"
+      - id: plan
+        run: scripts/check/plan.sh >>"$GITHUB_OUTPUT"
 
   simulator:
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -63,7 +61,7 @@ jobs:
   # nothing to do.
   ios:
     if: always()
-    needs: [changes, simulator]
+    needs: [plan, simulator]
     runs-on: ubuntu-latest
     steps:
       - env:
