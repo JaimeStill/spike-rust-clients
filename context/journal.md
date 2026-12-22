@@ -21,12 +21,14 @@ a merge keeps both sides' lines (`.gitattributes`).
   The worst single frames on a performance core were 3.7 ms with lyon, 4.0 with a context for each path, and 4.0 as kept.
   **80 icons cost more than gate 2's worst frame leaves,** 0.23 to 0.36 ms of 4, as they did with lyon. So the first
   screen with many icons is to be measured, by issue 92, which holds the idea of a small texture for each icon. No cache
-  is built. A path as high as a 4K window takes 13.5 to 19 ms: nothing draws one.
+  is built. A path as high as a 4K window takes 13.5 to 19 ms, a median measured likewise (the 10.8 first
+  written here was the least of ten frames, without tessellation): nothing draws one.
 
   What is out of sight is now cut away before it is counted: a cubic with the largest coordinates there are took all the
   memory before. No one time limits these stress tests on both a fast core and a slow machine, so they compare with the
   rasterizer's own time for the same paths in the same run: once is 3.7 to 4.2 times it, twice 7.9 or more, and 6 is the
-  limit.
+  limit. The cut first gave a closed outline an askew join where it ended, a rounding away from its start; a second
+  review found it, and a comparison of 400 paths, cut and whole, now holds it.
 
   `native-own` now leaves an open outline open and draws a line of two points. The contract counts coverage by itself,
   pixel by pixel; the old one passed over the very line that made icons bold.

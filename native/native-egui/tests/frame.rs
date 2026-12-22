@@ -261,7 +261,19 @@ fn a_path_of_any_size_is_drawn_as_far_as_it_shows() {
         Path::new()
             .move_to(p(-far, -far))
             .cubic_to(p(far, -far), p(far, far), p(-far, far));
+    // The top of an arch, 3 units above the window; its feet are farther than what is kept as it is.
+    let arch = Path::new().move_to(p(-5970.0, -6003.0)).cubic_to(
+        p(-1970.0, 1997.0),
+        p(2030.0, 1997.0),
+        p(6030.0, -6003.0),
+    );
     let known = [
+        (
+            "an arch beside the window",
+            arch,
+            line(20.0),
+            7.0 * 60.0 - 3.0,
+        ),
         ("a disc's edge", edge(1e6), fill, 20.0 * 40.0),
         ("a ring's edge", edge(1e6), line(4.0), 4.0 * 40.0),
         ("the longest line", level.clone(), line(2.0), 60.0 * 2.0),
@@ -275,6 +287,11 @@ fn a_path_of_any_size_is_drawn_as_far_as_it_shows() {
         let meshes = drawn((60.0, 40.0), 1.5, Paths(vec![(path, paint)], None));
         let found: f32 = meshes.iter().map(|it| ink(it, 1.5)).sum();
         assert!((found - area).abs() < 1.0, "{name}: {found}, not {area}");
+    }
+    for width in [f32::NAN, f32::INFINITY] {
+        let across = Path::new().move_to(p(0.0, 20.0)).line_to(p(60.0, 20.0));
+        let paths = Paths(vec![(across, line(width))], None);
+        assert!(drawn((60.0, 40.0), 1.5, paths).is_empty(), "{width}");
     }
     let broken = Path::new()
         .move_to(p(0.0, 0.0))
@@ -290,7 +307,7 @@ mod stress {
     use std::time::{Duration, Instant};
     use vello_cpu::kurbo::{self, Affine, BezPath, PathEl};
     use vello_cpu::peniko::Fill;
-    use vello_cpu::{Pixmap, RenderContext, Resources};
+    use vello_cpu::{Pixmap, RenderContext, RenderSettings, Resources};
 
     /// The most that [`share`] may be: once is 3.7 to 4.2 on a performance and on an efficiency core, and twice 7.9 or
     /// more.
@@ -327,7 +344,11 @@ mod stress {
             .iter()
             .map(|(path, paint)| (Affine::scale(scale.into()) * curves(path), *paint))
             .collect();
-        let mut context = RenderContext::new(1, 1);
+        let settings = RenderSettings {
+            num_threads: 0,
+            ..RenderSettings::default()
+        };
+        let mut context = RenderContext::new_with(1, 1, settings);
         let (mut resources, mut pixels) = (Resources::new(), Pixmap::new(1, 1));
         let mut draw = |path: &BezPath, line: Option<f32>| {
             let place = path.control_box().inflate(2.0, 2.0);

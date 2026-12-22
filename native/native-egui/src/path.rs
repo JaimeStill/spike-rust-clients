@@ -12,14 +12,15 @@
 //!
 //! What is out of sight is cut away before anything is counted, as rasterizers cull a curve by the box of its control
 //! points: a straight line takes its place, which winds around what shows as the curve does. A curve that is partly in
-//! sight is halved until each half is either out of it or within [`ROOM`] pixels, so that a path costs by its segments
-//! and by what shows, however far it goes. A line is drawn [`WIDEST`] pixels wide at most, and a path with a coordinate
-//! that isn't finite isn't drawn.
+//! sight is halved until each half is either out of it or within [`ROOM`] pixels, so that a segment costs by what shows,
+//! however far it goes. That bounds the memory of each segment and not of all: a path of thousands takes thousands of
+//! times as much. A line is drawn [`WIDEST`] pixels wide at most. A line whose width isn't finite isn't drawn, nor is a
+//! path with such a coordinate.
 
 use crate::shaped::color;
 use eframe::egui::epaint::Mesh;
 use eframe::egui::{Painter, Rect, Shape, pos2};
-use native_toolkit::{Color, FillRule, Paint, Path, Segment, Stroke};
+use native_toolkit::{Color, FillRule, Paint, Path, Segment};
 use vello_cpu::color::palette::css::WHITE;
 use vello_cpu::kurbo::{self, Affine, BezPath, Cap, Join, ParamCurve, PathEl, PathSeg, StrokeOpts};
 use vello_cpu::peniko::Fill;
@@ -76,53 +77,80 @@ impl Raster {
         if !curves.is_finite() {
             return;
         }
-        let mut add = |ink, line: Option<Stroke>| {
-            let reach = line.map_or(0.0, |it| it.width / 2.0);
-            let area = bounds.expand(reach).intersect(shown) * scale;
-            let area = Rect::from_min_max(area.min.floor(), area.max.ceil());
-            if area.is_positive() {
-                let boxes = self.covered(&curves, paint.rule, line, scale, area);
-                if !boxes.is_empty() {
-                    painter.add(mesh(&boxes, ink, scale));
-                }
+        let mut add = |ink, line: Option<f32>| {
+            let boxes = self.covered(&curves, paint.rule, line, scale, (bounds, shown));
+            if !boxes.is_empty() {
+                painter.add(mesh(&boxes, ink, scale));
             }
         };
         if let Some(ink) = paint.fill {
             add(ink, None);
         }
-        if let Some(line) = paint.stroke {
-            add(line.color, Some(line));
+        if let Some(line) = paint.stroke.filter(|it| it.width.is_finite()) {
+            add(line.color, Some(line.width));
         }
     }
 
-    /// What a path's fill covers of an area, or the line along it where one is given: the runs of pixels that it
-    /// covers alike, each with how much, of 255. The area and the runs are in whole pixels.
+    /// What of a window a path's fill covers, or the line along it where its width is given: the runs of pixels that it
+    /// covers alike, each with how much, of 255. The path's box and what shows of the window are in window units, and
+    /// the runs in whole pixels.
     fn covered(
         &mut self,
         curves: &BezPath,
         rule: FillRule,
-        line: Option<Stroke>,
+        line: Option<f32>,
         scale: f32,
-        area: Rect,
+        (bounds, shown): (Rect, Rect),
     ) -> Vec<(Rect, u8)> {
-        let (width, height) = (area.width() as u16, area.height() as u16);
+        let line = line.map(|width| (f64::from(width) * f64::from(scale)).min(WIDEST));
+        let reach = line.map_or(0.0, |width| width / 2.0) as f32;
+        let area = (bounds * scale).expand(reach).intersect(shown * scale);
+        let area = Rect::from_min_max(area.min.floor(), area.max.ceil());
+        if !area.is_positive() {
+            return Vec::new();
+        }
+        let size = (area.width() as u16, area.height() as u16);
         let corner = (-f64::from(area.min.x), -f64::from(area.min.y));
         let placed = Affine::translate(corner) * Affine::scale(f64::from(scale));
-        let sight = kurbo::Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
-        let mut curves = placed * curves;
+        let sight = kurbo::Rect::new(0.0, 0.0, f64::from(size.0), f64::from(size.1));
+        let reach = f64::from(reach) + 1.0;
+        let curves = cut(placed * curves, sight.inflate(reach, reach), line.is_none());
+        self.count(curves, rule, line, size);
+
+        let mut runs = Vec::new();
+        let mut y = area.min.y;
+        for row in self.pixels.data().chunks_exact(usize::from(size.0)) {
+            let mut x = area.min.x;
+            for run in row.chunk_by(|one, next| one.a == next.a) {
+                let end = x + run.len() as f32;
+                if run[0].a > 0 {
+                    let place = Rect::from_min_max(pos2(x, y), pos2(end, y + 1.0));
+                    runs.push((place, run[0].a));
+                }
+                x = end;
+            }
+            y += 1.0;
+        }
+        runs
+    }
+
+    /// Counts how much of each pixel a path's fill covers, or a line this wide along it, all in pixels.
+    fn count(
+        &mut self,
+        mut curves: BezPath,
+        rule: FillRule,
+        line: Option<f64>,
+        (width, height): (u16, u16),
+    ) {
         let mut inside = match rule {
             FillRule::NonZero => Fill::NonZero,
             FillRule::EvenOdd => Fill::EvenOdd,
         };
         if let Some(line) = line {
-            let width = (f64::from(line.width) * f64::from(scale)).min(WIDEST);
-            curves = cut(curves, sight.inflate(width, width), false);
-            let line = kurbo::Stroke::new(width);
+            let line = kurbo::Stroke::new(line);
             let line = line.with_join(Join::Round).with_caps(Cap::Butt);
             curves = kurbo::stroke(curves, &line, &StrokeOpts::default(), TOLERANCE);
             inside = Fill::NonZero;
-        } else {
-            curves = cut(curves, sight, true);
         }
         let mut lines = BezPath::new();
         kurbo::flatten(curves, TOLERANCE, |it| lines.push(it));
@@ -138,22 +166,6 @@ impl Raster {
         self.pixels.resize(width, height);
         self.context.flush();
         self.context.render(&mut self.pixels, &mut self.resources);
-
-        let mut runs = Vec::new();
-        let mut y = area.min.y;
-        for row in self.pixels.data().chunks_exact(usize::from(width)) {
-            let mut x = area.min.x;
-            for run in row.chunk_by(|one, next| one.a == next.a) {
-                let end = x + run.len() as f32;
-                if run[0].a > 0 {
-                    let place = Rect::from_min_max(pos2(x, y), pos2(end, y + 1.0));
-                    runs.push((place, run[0].a));
-                }
-                x = end;
-            }
-            y += 1.0;
-        }
-        runs
     }
 }
 
@@ -218,7 +230,13 @@ fn near(segment: PathSeg, sight: kurbo::Rect, halvings: u32, kept: &mut BezPath)
         kept.line_to(clamped(segment.end(), room));
     } else {
         let (one, other) = match segment {
-            PathSeg::Line(it) => halves(it, PathSeg::Line),
+            PathSeg::Line(it) => {
+                // By its own ends: kurbo's second half ends a rounding away from the line's end, and a closed outline
+                // would get a line of no length there, whose round join lies askew.
+                let half = kurbo::Point::new((it.p0.x + it.p1.x) / 2.0, (it.p0.y + it.p1.y) / 2.0);
+                let line = |from, to| PathSeg::Line(kurbo::Line::new(from, to));
+                (line(it.p0, half), line(half, it.p1))
+            }
             PathSeg::Quad(it) => halves(it, PathSeg::Quad),
             PathSeg::Cubic(it) => halves(it, PathSeg::Cubic),
         };
@@ -275,7 +293,7 @@ fn curves(path: &Path) -> BezPath {
 
 #[cfg(test)]
 mod tests {
-    use super::{HALVINGS, ROOM, cut};
+    use super::{FillRule, ROOM, Raster, cut};
     use vello_cpu::kurbo::{BezPath, Rect};
 
     /// The largest coordinates there are, through what shows: the pieces are few, and none goes far.
@@ -289,10 +307,65 @@ mod tests {
         path.line_to((-far, far));
         for is_fill in [true, false] {
             let kept = cut(path.clone(), sight, is_fill);
-            let most = 3 * 8 * HALVINGS as usize;
-            assert!(kept.elements().len() <= most, "{}", kept.elements().len());
+            assert!(kept.elements().len() <= 250, "{}", kept.elements().len());
             let room = sight.inflate(ROOM, ROOM);
             assert!(room.contains_rect(kept.control_box()));
+        }
+    }
+
+    /// Numbers that are the same on every machine, by Knuth's multiplier for a linear congruence.
+    struct Numbers(u64);
+
+    impl Numbers {
+        fn within(&mut self, most: f64) -> f64 {
+            self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005);
+            self.0 = self.0.wrapping_add(1);
+            self.0 as f64 / u64::MAX as f64 * most
+        }
+    }
+
+    /// How far off the most different pixel of a path is once the path is cut.
+    fn off(raster: &mut Raster, path: &BezPath, line: Option<f64>) -> u8 {
+        let size = (60, 40);
+        let reach = line.map_or(0.0, |width| width / 2.0) + 1.0;
+        let sight = Rect::new(0.0, 0.0, 60.0, 40.0).inflate(reach, reach);
+        let mut count = |path| {
+            raster.count(path, FillRule::EvenOdd, line, size);
+            let pixels = raster.pixels.data().iter();
+            pixels.map(|it| it.a).collect::<Vec<_>>()
+        };
+        let (whole, kept) = (
+            count(path.clone()),
+            count(cut(path.clone(), sight, line.is_none())),
+        );
+        let off = whole.iter().zip(&kept).map(|(a, b)| a.abs_diff(*b));
+        off.max().unwrap_or_default()
+    }
+
+    /// Outlines from the window to two places far beyond the room and back, of lines and of curves, filled and stroked.
+    /// The first is a stroked triangle. Curves may differ by what they are flattened to: 5 of 255 in ten times as many.
+    #[test]
+    fn a_path_covers_the_same_cut_as_whole() {
+        let mut numbers = Numbers(1);
+        let mut raster = Raster::default();
+        for index in 0..400 {
+            let mut path = BezPath::new();
+            path.move_to((numbers.within(60.0), numbers.within(40.0)));
+            for _ in 0..2 {
+                let mut far = || {
+                    let x = numbers.within(40_000.0) - 20_000.0;
+                    (x, numbers.within(40_000.0) - 20_000.0)
+                };
+                if index % 4 >= 2 {
+                    path.curve_to(far(), far(), far());
+                } else {
+                    path.line_to(far());
+                }
+            }
+            path.close_path();
+            let line = (index % 2 == 0).then(|| 0.5 + numbers.within(12.0));
+            let off = off(&mut raster, &path, line);
+            assert!(off <= 8, "{index}, {line:?}: {off} at {}", path.to_svg());
         }
     }
 }
