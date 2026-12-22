@@ -19,8 +19,9 @@ use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::service::Options;
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::uploads::UploadId;
-use native_sdk::client::{self, Access, Client};
-use native_sdk::runtime::Runtime;
+use native_core::request::Access;
+use native_http::client::{self, Client};
+use native_http::runtime::Runtime;
 
 const FILES: usize = 2_000;
 const VISIBLE: usize = 40;

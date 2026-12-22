@@ -2,8 +2,8 @@
 
 use std::num::NonZeroU16;
 
-use native_sdk::error::Error as ServiceError;
-use native_sdk::page::{At, Page, PageRequest};
+use native_core::error::Error as ServiceError;
+use native_core::page::{At, Page, PageRequest};
 
 /// The entries read so far, and what follows them.
 #[derive(Debug, Clone, PartialEq)]

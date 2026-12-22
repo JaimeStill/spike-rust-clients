@@ -19,7 +19,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::Pace;
 use mikoshi_state::service::Options;
 use mikoshi_state::state::Start;
-use native_sdk::events::Reconnect;
+use native_core::events::Reconnect;
 
 use super::service::{id, usual};
 

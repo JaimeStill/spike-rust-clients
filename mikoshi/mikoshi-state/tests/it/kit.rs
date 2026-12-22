@@ -19,9 +19,9 @@ use mikoshi_state::kit::notices::{Notice, Notices};
 use mikoshi_state::kit::resend::resend;
 use mikoshi_state::kit::router::{Key, Modifiers, Place, Press, Role, Shortcut, route};
 use mikoshi_state::kit::streams::{End, Piece, Sink, Streams, Taken};
-use native_sdk::error::Error as ServiceError;
-use native_sdk::page::{At, Page, PageRequest};
-use native_sdk::runtime::{Runtime, pause};
+use native_core::error::Error as ServiceError;
+use native_core::page::{At, Page, PageRequest};
+use native_http::runtime::{Runtime, pause};
 
 const KEYS: [Key; 15] = [
     Key::Enter,

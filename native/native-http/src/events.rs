@@ -1,0 +1,189 @@
+//! Server-sent events over a connection: one stream read as it arrives, and a stream followed across reconnects.
+//! What the bytes mean is [`native_core::events`]'s.
+//!
+//! [`EventStream`] is the answer to one request. [`Follow`] keeps a resumable stream going, by the
+//! contract a relay over go-web-sdk's `EventStream` serves: every event's id is its cursor, and a
+//! request that carries the last one as `Last-Event-ID` reads on after it.
+
+use std::time::{Duration, Instant};
+
+use native_core::error::Error;
+use native_core::events::{Event, Reconnect, Step};
+use native_core::events::{FASTEST_RETRY, Parser, SLOWEST_RETRY};
+
+use crate::client::Client;
+use crate::runtime::{pause, within};
+use crate::transport::Answer;
+
+const UNKNOWN_CURSOR: &str = "urn:standards-lab:problem:unknown-cursor";
+
+/// The events one request is answered with. Dropping it closes the connection, which is how a person
+/// stops an answer.
+#[derive(Debug)]
+pub struct EventStream {
+    answer: Option<Box<Answer>>,
+    idle: Duration,
+    heard: Option<Instant>,
+    parser: Parser,
+}
+
+impl EventStream {
+    pub(crate) fn new(answer: Answer, idle: Duration, event_limit: usize) -> Self {
+        Self {
+            answer: Some(Box::new(answer)),
+            idle,
+            heard: None,
+            parser: Parser::new(event_limit),
+        }
+    }
+
+    /// The next event, or `None` once the service has ended the stream. An event the end cuts short
+    /// is dropped. Cancelling this loses no event.
+    pub async fn next(&mut self) -> Result<Option<Event>, Error> {
+        loop {
+            if let Some(event) = self.parser.next_event() {
+                return Ok(Some(event));
+            }
+            if self.parser.is_overflowed() {
+                let limit = self.parser.limit();
+                self.answer = None;
+                self.parser = Parser::new(limit);
+                return Err(Error::TooLarge { limit });
+            }
+            let Some(answer) = &mut self.answer else {
+                return Ok(None);
+            };
+            // Silence counts from the last bytes, whoever was reading. The first read starts it, since
+            // the transport holds bytes ready only once they have been asked for. A late reader still gets
+            // waiting bytes before the silence counts, because hyper keeps one chunk ready.
+            let silence = self.heard.get_or_insert_with(Instant::now).elapsed();
+            let read = within(self.idle.saturating_sub(silence), answer.chunk()).await;
+            self.heard = Some(Instant::now());
+            match read {
+                Ok(Some(bytes)) => self.parser.push(&bytes),
+                Ok(None) => self.answer = None,
+                Err(error) => {
+                    self.answer = None;
+                    return Err(error);
+                }
+            }
+        }
+    }
+}
+
+/// An event stream read across reconnects, with no gap and no event twice.
+///
+/// It resumes after the last event's id when the network fails, when the stream goes silent, when the
+/// service ends it, and when the service answers 429 or 5xx. Until the first event there is no id to
+/// resume after, so a stream that starts at its end can miss what happens while it reconnects.
+/// [`step`](Self::step) says each time it opens, so that a reader can tell.
+#[derive(Debug)]
+pub struct Follow {
+    client: Client,
+    target: String,
+    cursor: Option<String>,
+    reconnect: Reconnect,
+    stream: Option<(Instant, EventStream)>,
+    failures: u32,
+    waiting: Option<(Instant, Duration)>,
+}
+
+impl Follow {
+    pub(crate) fn new(
+        client: Client,
+        target: String,
+        after: Option<&str>,
+        reconnect: Reconnect,
+    ) -> Self {
+        Self {
+            client,
+            target,
+            cursor: after.map(str::to_owned),
+            reconnect,
+            stream: None,
+            failures: 0,
+            waiting: None,
+        }
+    }
+
+    /// The cursor of the last event read, or the one the read began after.
+    pub fn cursor(&self) -> Option<&str> {
+        self.cursor.as_deref()
+    }
+
+    /// The next event. The stream has no end, so this waits until there is one or the read fails.
+    /// Cancelling it loses no event.
+    ///
+    /// After an error, another call tries again from the same cursor. That is of no use after
+    /// [`Error::UnknownCursor`], or after [`Error::TooLarge`], since the same event comes again. Both need
+    /// a new read.
+    pub async fn next(&mut self) -> Result<Event, Error> {
+        loop {
+            if let Step::Event(event) = self.step().await? {
+                return Ok(event);
+            }
+        }
+    }
+
+    /// The next event, or that the stream opened, with [`next`](Self::next)'s promises.
+    pub async fn step(&mut self) -> Result<Step, Error> {
+        loop {
+            if let Some((since, wait)) = self.waiting {
+                pause(wait.saturating_sub(since.elapsed())).await;
+                self.waiting = None;
+            }
+            let failure = match self.advance().await {
+                Ok(step) => return Ok(step),
+                Err(failure) => failure,
+            };
+            let opened = self.stream.take().map(|(opened, _)| opened);
+            if opened.is_some_and(|opened| opened.elapsed() >= self.reconnect.longest_delay) {
+                self.failures = 0;
+            }
+            self.failures += 1;
+            if !failure.is_transient() || self.failures >= self.reconnect.attempts {
+                self.failures = 0;
+                return Err(failure);
+            }
+            self.waiting = Some((Instant::now(), self.reconnect.wait(self.failures)));
+        }
+    }
+
+    /// Opens the stream, or reads an event from the open one.
+    async fn advance(&mut self) -> Result<Step, Error> {
+        let Some((_, stream)) = &mut self.stream else {
+            let opened = self
+                .client
+                .open_events(&self.target, self.cursor.as_deref())
+                .await;
+            let stream = opened.map_err(|error| self.refused(error))?;
+            self.stream = Some((Instant::now(), stream));
+            return Ok(Step::Opened);
+        };
+        let read = stream.next().await;
+        if let Some(delay) = stream.parser.retry() {
+            self.reconnect.delay = delay.clamp(FASTEST_RETRY, SLOWEST_RETRY);
+        }
+        let Some(event) = read? else {
+            return Err(Error::Network("the service ended the event stream".into()));
+        };
+        if event.id.is_none() || event.id == self.cursor {
+            return Err(Error::Decode {
+                status: 200,
+                detail: "an event came without a cursor of its own".into(),
+            });
+        }
+        self.cursor.clone_from(&event.id);
+        self.failures = 0;
+        Ok(Step::Event(event))
+    }
+
+    fn refused(&self, error: Error) -> Error {
+        match (error, &self.cursor) {
+            (Error::Refused(problem), Some(cursor)) if problem.kind == UNKNOWN_CURSOR => {
+                Error::UnknownCursor(cursor.clone())
+            }
+            (error, _) => error,
+        }
+    }
+}

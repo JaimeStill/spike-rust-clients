@@ -12,7 +12,7 @@ use mikoshi_state::command::Change;
 use mikoshi_state::disk::Disk;
 use mikoshi_state::request::{Answer, Outcome, Request, Trouble};
 use mikoshi_state::service::{Options, Service};
-use native_sdk::page::PageRequest;
+use native_core::page::PageRequest;
 
 fn service(server: &Server) -> Service {
     let pauses = vec![Duration::from_millis(1); 2];

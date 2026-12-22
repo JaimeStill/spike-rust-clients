@@ -6,13 +6,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use native_sdk::client::Client;
-use native_sdk::content::media_type_of;
-use native_sdk::error::Error as ServiceError;
-use native_sdk::file::Source;
-use native_sdk::page::PageRequest;
-use native_sdk::runtime::pause;
-use native_sdk::upload::{Options, Progress, Ticket, Upload};
+use native_core::content::media_type_of;
+use native_core::error::Error as ServiceError;
+use native_core::page::PageRequest;
+use native_http::client::Client;
+use native_http::file::Source;
+use native_http::runtime::pause;
+use native_http::upload::{Options, Progress, Ticket, Upload};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
@@ -218,7 +218,9 @@ impl Uploads {
         let context = order.context;
         let was_there = !is_again && self.trying(|| self.items.is_placed(item, context)).await?;
         if !was_there {
-            self.trying(|| self.items.place(item, context)).await?;
+            let write = self.client.write();
+            self.trying(|| self.items.place(item, context, &write))
+                .await?;
         }
         Ok(Placed { item, was_there })
     }

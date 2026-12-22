@@ -1,5 +1,6 @@
 //! The operations on items, and what they make of the service's answers.
 
+use native_fixture::server::once;
 use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
@@ -16,9 +17,10 @@ use mikoshi_domain::items::{
     IngestState, Item, ItemType, Items, Making, Origin, Provenance, Retried,
 };
 use mikoshi_domain::occurrence::SourceKind;
-use native_sdk::client::{Access, Client, Options};
-use native_sdk::error::Error as ServiceError;
-use native_sdk::page::PageRequest;
+use native_core::error::Error as ServiceError;
+use native_core::page::PageRequest;
+use native_core::request::Access;
+use native_http::client::{Client, Options};
 
 fn analysis(origin: &str) -> String {
     let item = item(PDF, "answer.md").replace(r#""type":"file""#, r#""type":"analysis""#);
@@ -231,9 +233,11 @@ fn a_placement_is_asked_for_made_and_undone() {
     let is_placed = || service.wait(items.is_placed(pdf(), share));
     assert_eq!((is_placed(), is_placed()), (Ok(true), Ok(false)));
     assert!(is_placed().unwrap_err().is_transient());
-    assert_eq!(service.wait(items.place(pdf(), share)), Ok(()));
-    assert_eq!(service.wait(items.withdraw(pdf(), share)), Ok(()));
-    let refused = service.wait(items.place(pdf(), share)).unwrap_err();
+    assert_eq!(service.wait(items.place(pdf(), share, &once())), Ok(()));
+    assert_eq!(service.wait(items.withdraw(pdf(), share, &once())), Ok(()));
+    let refused = service
+        .wait(items.place(pdf(), share, &once()))
+        .unwrap_err();
     assert_eq!(
         (refused.to_string(), refused.is_transient()),
         (query.into(), false)
@@ -258,8 +262,8 @@ fn an_item_is_deleted_and_an_ingest_retried() {
         problem(404, "the item's content has no ingest record", ""),
     ]);
     let items = Items::new(service.client());
-    assert_eq!(service.wait(items.delete(pdf())), Ok(()));
-    let retry = || service.wait(items.retry(pdf()));
+    assert_eq!(service.wait(items.delete(pdf(), &once())), Ok(()));
+    let retry = || service.wait(items.retry(pdf(), &once()));
     let expected = Retried {
         sha256: DIGEST.parse().unwrap(),
         profile: "standard@v1".into(),
@@ -290,10 +294,16 @@ fn a_read_only_client_sends_no_command() {
     let items = Items::new(service.client_with(Access::ReadOnly, Options::default()));
     let read_only = Err(Error::Service(ServiceError::ReadOnly));
     let share = context_id(SHARE);
-    assert_eq!(service.wait(items.place(pdf(), share)), read_only);
-    assert_eq!(service.wait(items.withdraw(pdf(), share)), read_only);
-    assert_eq!(service.wait(items.delete(pdf())), read_only);
-    assert_eq!(service.wait(items.retry(pdf())).err(), read_only.err());
+    assert_eq!(service.wait(items.place(pdf(), share, &once())), read_only);
+    assert_eq!(
+        service.wait(items.withdraw(pdf(), share, &once())),
+        read_only
+    );
+    assert_eq!(service.wait(items.delete(pdf(), &once())), read_only);
+    assert_eq!(
+        service.wait(items.retry(pdf(), &once())).err(),
+        read_only.err()
+    );
     assert!(service.is_done());
 }
 
@@ -398,8 +408,8 @@ fn every_operation_is_send(
     send(items.of_content(sha, page));
     send(items.covered(at, page));
     send(items.is_placed(id, at));
-    send(items.place(id, at));
-    send(items.withdraw(id, at));
-    send(items.delete(id));
-    send(items.retry(id));
+    send(items.place(id, at, &once()));
+    send(items.withdraw(id, at, &once()));
+    send(items.delete(id, &once()));
+    send(items.retry(id, &once()));
 }

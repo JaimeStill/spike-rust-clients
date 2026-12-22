@@ -8,7 +8,7 @@ use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail, Making, Origin, Provenance};
 use mikoshi_domain::search::{Conditions, Query, Search};
 use mikoshi_domain::stages::{Stage, Stages};
-use native_sdk::page::PageRequest;
+use native_core::page::PageRequest;
 
 use crate::kit::list::{Growing, again};
 use crate::kit::load::Load;

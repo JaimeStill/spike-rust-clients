@@ -7,8 +7,8 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_state::command::Change;
 use mikoshi_state::request::{Answer, Outcome, Request, Trouble};
-use native_sdk::error::Error as ServiceError;
-use native_sdk::page::{At, Page};
+use native_core::error::Error as ServiceError;
+use native_core::page::{At, Page};
 use std::cell::{Cell, RefCell};
 
 /// How many children the service sends at once.

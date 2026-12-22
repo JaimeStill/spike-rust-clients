@@ -24,7 +24,8 @@ use mikoshi_state::location::Location;
 use mikoshi_state::state::{Live, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::view::{ItemView, View};
-use native_sdk::client::Access;
+use native_core::request::Access;
+use native_fixture::server::once;
 
 #[test]
 #[ignore = "it needs this experiment's own Mikoshi running"]
@@ -190,7 +191,10 @@ fn what_one_client_changes_shows_in_another() {
     let top = ours.state().selected();
     let _cleanup = Cleanup(top);
     let sessions = Sessions::new(client(Access::ReadWrite));
-    let session = runtime().block_on(sessions.create(top)).unwrap().id;
+    let session = runtime()
+        .block_on(sessions.create(top, &once()))
+        .unwrap()
+        .id;
     let there = Location::Session {
         context: top,
         session,

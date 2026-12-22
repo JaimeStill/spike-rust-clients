@@ -10,9 +10,9 @@ use mikoshi_domain::content::{Preview, TEXT_LIMIT, Text};
 use mikoshi_domain::items::{Item, Items};
 use mikoshi_fixture::server::reply;
 use mikoshi_fixture::store::Store;
-use native_sdk::cache::Cache;
-use native_sdk::content::Kind;
-use native_sdk::error::Error as ServiceError;
+use native_core::content::Kind;
+use native_core::error::Error as ServiceError;
+use native_http::cache::Cache;
 
 struct Shelf {
     store: Store,

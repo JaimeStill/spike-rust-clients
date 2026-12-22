@@ -16,7 +16,7 @@ use mikoshi_fixture::chat::{
 use mikoshi_state::command::{Address, Command};
 use mikoshi_state::request::{Heard, Listen, Source};
 use mikoshi_state::state::State;
-use native_sdk::page::{At, Page, PageRequest};
+use native_core::page::{At, Page, PageRequest};
 
 use super::{PAGE, PSYOPS, SHARE, TOUR, context, gone, item};
 

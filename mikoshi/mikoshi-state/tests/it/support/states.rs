@@ -10,7 +10,7 @@ use mikoshi_state::request::{Heard, Trouble};
 use mikoshi_state::settings::{self, Setting};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::TreeId;
-use native_sdk::content::Kind as Shown;
+use native_core::content::Kind as Shown;
 
 use super::chat::{
     agent, calls, chat_path, hear, here, paused, posts, quiet, say, text, took, waiting,

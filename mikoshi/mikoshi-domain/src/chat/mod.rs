@@ -10,8 +10,9 @@ pub mod turn;
 
 use std::fmt;
 
-use native_sdk::client::{Client, Reply as Answered};
-use native_sdk::page::{Page, PageRequest};
+use native_core::page::{Page, PageRequest};
+use native_core::request::Write;
+use native_http::client::{Client, Reply as Answered};
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::entry::{Entry, Listed, entries, rows};
@@ -347,9 +348,9 @@ impl Sessions {
 /// Commands, which change what the service holds.
 impl Sessions {
     /// Makes a session in a context. Sending it twice makes two.
-    pub async fn create(&self, context: ContextId) -> Result<Session, Error> {
+    pub async fn create(&self, context: ContextId, write: &Write) -> Result<Session, Error> {
         let path = ["contexts", &context.to_string(), "sessions"];
-        Ok(self.client.post(&path, &()).await?)
+        Ok(self.client.post(&path, &(), write).await?)
     }
 
     /// Sends a message.
@@ -361,13 +362,16 @@ impl Sessions {
         context: ContextId,
         session: SessionId,
         message: &NewMessage,
+        write: &Write,
     ) -> Result<Reply, Error> {
         let [context, session] = [context.to_string(), session.to_string()];
         let path = ["contexts", &context, "sessions", &session, "messages"];
-        Ok(match self.client.post_for_events(&path, message).await? {
-            Answered::Events(events) => Reply::Answer(AnswerStream::new(events)),
-            Answered::Answer(queued) => Reply::Queued(queued),
-        })
+        Ok(
+            match self.client.post_for_events(&path, message, write).await? {
+                Answered::Events(events) => Reply::Answer(AnswerStream::new(events)),
+                Answered::Answer(queued) => Reply::Queued(queued),
+            },
+        )
     }
 
     /// Decides every call of a session that waits for it, all at once, and gives the answer that goes on from
@@ -380,6 +384,7 @@ impl Sessions {
         context: ContextId,
         session: SessionId,
         decisions: &[Decided],
+        write: &Write,
     ) -> Result<AnswerStream, Error> {
         #[derive(Serialize)]
         struct Decisions<'a> {
@@ -388,9 +393,9 @@ impl Sessions {
         let [context, session] = [context.to_string(), session.to_string()];
         let path = ["contexts", &context, "sessions", &session, "decisions"];
         let body = Decisions { decisions };
-        match self.client.post_for_events(&path, &body).await? {
+        match self.client.post_for_events(&path, &body, write).await? {
             Answered::Events(events) => Ok(AnswerStream::new(events)),
-            Answered::Answer(()) => Err(native_sdk::error::Error::Decode {
+            Answered::Answer(()) => Err(native_core::error::Error::Decode {
                 status: 200,
                 detail: "the decisions were answered with no events".to_owned(),
             }
@@ -404,13 +409,14 @@ impl Sessions {
         context: ContextId,
         session: SessionId,
         is_saved: bool,
+        write: &Write,
     ) -> Result<(), Error> {
         let [context, session] = [context.to_string(), session.to_string()];
         let path = ["contexts", &context, "sessions", &session, "saved"];
         if is_saved {
-            return Ok(self.client.put(&path, &()).await?);
+            return Ok(self.client.put(&path, &(), write).await?);
         }
-        Ok(self.client.delete(&path, &[]).await?)
+        Ok(self.client.delete(&path, &[], write).await?)
     }
 
     /// Saves what the main agent said in one turn as an analysis, under `name` or one the service gives.
@@ -421,6 +427,7 @@ impl Sessions {
         session: SessionId,
         seq: u32,
         name: Option<&str>,
+        write: &Write,
     ) -> Result<Item, Error> {
         #[derive(Serialize)]
         struct Saved<'a> {
@@ -430,6 +437,6 @@ impl Sessions {
         }
         let [context, session] = [context.to_string(), session.to_string()];
         let path = ["contexts", &context, "sessions", &session, "analyses"];
-        Ok(self.client.post(&path, &Saved { seq, name }).await?)
+        Ok(self.client.post(&path, &Saved { seq, name }, write).await?)
     }
 }

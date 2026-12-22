@@ -22,7 +22,8 @@ native-fixture = { path = "../native/native-fixture" }
 native-markdown = { path = "../native/native-markdown" }
 native-own = { path = "../native/native-own" }
 native-router = { path = "../native/native-router" }
-native-sdk = { path = "../native/native-sdk" }
+native-core = { path = "../native/native-core" }
+native-http = { path = "../native/native-http" }
 native-toolkit = { path = "../native/native-toolkit" }
 # How AccessKit's own adapters read a tree, for tests that hear what a screen reader hears. The adapters bring it.
 accesskit_consumer = "0.39.3"

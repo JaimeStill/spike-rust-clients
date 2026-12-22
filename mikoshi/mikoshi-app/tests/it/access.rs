@@ -1,7 +1,7 @@
 //! The app may change things only at this experiment's own Mikoshi; anywhere else it only reads.
 
 use mikoshi_app::root::{OWN, access_to};
-use native_sdk::client::Access;
+use native_core::request::Access;
 
 #[test]
 fn only_the_experiments_own_service_is_written_to() {

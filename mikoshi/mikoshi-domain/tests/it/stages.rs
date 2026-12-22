@@ -12,7 +12,7 @@ use mikoshi_domain::stages::{Stages, Standing, Step};
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::ingest::{J1, J2, Told, told};
 use mikoshi_fixture::server::{end, open_events, resumable};
-use native_sdk::events::Reconnect;
+use native_core::events::Reconnect;
 
 /// The stages after `events`, as the service would send them.
 fn after(events: &[Told]) -> Stages {

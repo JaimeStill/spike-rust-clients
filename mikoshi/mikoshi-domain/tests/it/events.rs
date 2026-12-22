@@ -10,8 +10,8 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::chat::{OTHER, SESSION, happened, numbered, turn_happened};
 use mikoshi_fixture::server::{end, open_events, respond, resumable};
-use native_sdk::events::Reconnect;
-use native_sdk::runtime::Runtime;
+use native_core::events::Reconnect;
+use native_http::runtime::Runtime;
 
 const QUICK: Reconnect = Reconnect {
     attempts: 2,

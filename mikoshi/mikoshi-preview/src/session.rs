@@ -6,7 +6,7 @@ use mikoshi_domain::error::Error;
 use mikoshi_fixture::answers::{SHARE, problem};
 use mikoshi_fixture::chat::{Held, SESSION, answered, asked, transcript, turn};
 use mikoshi_state::location::Location;
-use native_sdk::error::Error as ServiceError;
+use native_core::error::Error as ServiceError;
 
 /// The answer the made-up conversation gives, which the bench streams too.
 pub const ANSWER: &str = include_str!("../../../bakeoff/fixture/answer.md");

@@ -14,7 +14,8 @@ mikoshi-state.workspace = true
 native-catalog.workspace = true
 native-components.workspace = true
 native-egui.workspace = true
-native-sdk.workspace = true
+native-core.workspace = true
+native-http.workspace = true
 native-toolkit.workspace = true
 
 [target.'cfg(unix)'.dependencies]

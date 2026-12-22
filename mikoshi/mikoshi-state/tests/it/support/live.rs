@@ -1,5 +1,6 @@
 //! This experiment's own Mikoshi, and an app on it.
 
+use native_fixture::server::once;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,15 +13,16 @@ use mikoshi_state::command::Command;
 use mikoshi_state::disk::Disk;
 use mikoshi_state::service::Options;
 use mikoshi_state::state::Start;
-use native_sdk::cache::Cache;
-use native_sdk::client::{Access, Client};
+use native_core::request::Access;
+use native_http::cache::Cache;
+use native_http::client::Client;
 
 /// Its address is fixed, so that no test can write to another.
 const OWN: &str = "http://127.0.0.1:18080/api";
 const LONG: Duration = Duration::from_secs(30);
 
 pub fn client(access: Access) -> Client {
-    Client::new(OWN, access, native_sdk::client::Options::default()).unwrap()
+    Client::new(OWN, access, native_http::client::Options::default()).unwrap()
 }
 
 pub fn app(access: Access) -> App {
@@ -52,8 +54,10 @@ impl Drop for Cleanup {
     fn drop(&mut self) {
         let contexts = Contexts::new(client(Access::ReadWrite));
         runtime().block_on(async {
-            if let Err(Error::Unconfirmed { descendants }) = contexts.delete(self.0, 0).await {
-                _ = contexts.delete(self.0, descendants).await;
+            if let Err(Error::Unconfirmed { descendants }) =
+                contexts.delete(self.0, 0, &once()).await
+            {
+                _ = contexts.delete(self.0, descendants, &once()).await;
             }
         });
     }

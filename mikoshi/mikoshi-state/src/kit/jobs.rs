@@ -16,7 +16,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use native_sdk::runtime::{Runtime, Task};
+use native_http::runtime::{Runtime, Task};
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 

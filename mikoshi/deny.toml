@@ -57,11 +57,11 @@ deny = [
     "native-egui",
     "native-components",  # test edge: step 5's conformance crate takes the tests that run on every backend
   ] },
-  # The HTTP stack is beneath the HTTP layer alone, native-sdk until step 5 splits it into core and HTTP.
+  # The HTTP stack is beneath the HTTP layer alone: native-http, never native-core, which has to build for the web.
   { crate = "hyper", wrappers = [
     "hyper-rustls",
     "hyper-util",
-    "native-sdk",
+    "native-http",
   ] },
   { crate = "tokio", wrappers = [
     "hyper",
@@ -69,7 +69,7 @@ deny = [
     "hyper-util",
     "tokio-rustls",
     "wasm-bindgen-futures",
-    "native-sdk",
+    "native-http",
   ] },
   # The accessibility tree's library is beneath the toolkit and the backends alone.
   { crate = "accesskit", wrappers = [
@@ -102,7 +102,7 @@ deny = [
   # can't be listed, since cargo-deny bans a crate with no parent: mikoshi-app, mikoshi-preview.
   # native-tokens: layer 1.
   { crate = "native-tokens", wrappers = [
-    "native-sdk",
+    "native-http",
     "native-catalog",
     "native-fixture",
     "native-egui",
@@ -117,7 +117,7 @@ deny = [
   ] },
   # native-markdown: layer 1.
   { crate = "native-markdown", wrappers = [
-    "native-sdk",
+    "native-http",
     "native-fixture",
     "native-egui",
     "native-own",
@@ -131,7 +131,7 @@ deny = [
   ] },
   # native-router: layer 1.
   { crate = "native-router", wrappers = [
-    "native-sdk",
+    "native-http",
     "native-fixture",
     "native-toolkit",
     "native-egui",
@@ -144,8 +144,22 @@ deny = [
     "mikoshi-app",
     "mikoshi-preview",
   ] },
-  # native-sdk: layer 2.
-  { crate = "native-sdk", wrappers = [
+  # native-core: layer 1.
+  { crate = "native-core", wrappers = [
+    "native-http",
+    "native-fixture",
+    "native-egui",
+    "native-own",
+    "native-components",
+    "mikoshi-domain",
+    "mikoshi-fixture",
+    "mikoshi-state",
+    "mikoshi-screens",
+    "mikoshi-app",
+    "mikoshi-preview",
+  ] },
+  # native-http: layer 2.
+  { crate = "native-http", wrappers = [
     "native-fixture",
     "native-egui",
     "native-own",
@@ -171,7 +185,7 @@ deny = [
   ] },
   # native-fixture: layer 2, test support.
   { crate = "native-fixture", wrappers = [
-    "native-sdk",  # test edge: the SDK's tests run against it
+    "native-http",  # test edge: its tests run against it
     "native-egui",
     "native-own",
     "native-components",
