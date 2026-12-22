@@ -13,6 +13,8 @@ pub enum Command {
     ClearSelection,
     /// Follow a link to its target.
     Open(Arc<str>),
+    /// Open what a message's title folds away, or fold it.
+    Fold(usize),
     /// Move the view.
     Scroll(Scroll),
 }

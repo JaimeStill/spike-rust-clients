@@ -39,7 +39,7 @@ fn the_fixture_has_every_block() {
             Kind::Code { language, lines } => format!("{language} {}", lines.len()),
             Kind::Table { rows, columns } => format!("table {}x{}", rows.len(), columns.len()),
             Kind::Image { .. } => "image".to_owned(),
-            Kind::Rule => "rule".to_owned(),
+            Kind::Title(_) | Kind::Rule => "rule".to_owned(),
         })
         .collect();
     let expected = [

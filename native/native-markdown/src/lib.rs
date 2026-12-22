@@ -4,19 +4,23 @@
 //! [`Place`] in it still names the same letter after more has arrived and the text was parsed anew.
 
 mod builder;
+mod citation;
 mod command;
 mod conversation;
 mod document;
 mod parser;
 mod selection;
 mod text;
+mod title;
 
+pub use citation::Citations;
 pub use command::{Command, Scroll};
-pub use conversation::{At, Conversation, Message, Reference, Speaker, Spot};
-pub use document::Document;
-pub use selection::{Grain, Selection};
+pub use conversation::{At, Content, Conversation, Message, Reference, Speaker, Spot};
+pub use document::{Document, Form};
+pub use selection::{Grain, Selection, Stood};
 use std::sync::Arc;
 pub use text::{Link, Look, Place, Text};
+pub use title::{Title, Tone};
 
 /// A heading, a paragraph, or another piece of a document that stands on lines of its own. Lists and
 /// quotes aren't nested: each block says how deep in them it is.
@@ -39,6 +43,8 @@ pub struct Block {
 /// What a block is, and its text.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
+    /// What a message is called, above it. It is no text of the conversation's: it is neither selected nor copied.
+    Title(Title),
     /// A heading of a level from 1 to 6.
     Heading(u8, Text),
     /// Running text.
@@ -89,10 +95,23 @@ impl Block {
             }
             Kind::Code { lines, .. } => (None, lines, &[]),
             Kind::Table { rows, .. } => (None, &[], rows),
-            Kind::Rule => (None, &[], &[]),
+            Kind::Title(_) | Kind::Rule => (None, &[], &[]),
         };
         let texts = one.into_iter().chain(many).chain(rows.iter().flatten());
         self.marker.iter().chain(texts)
+    }
+
+    /// Makes links of the handles it cites, but in code.
+    pub(crate) fn cite(&mut self, citations: &Citations) {
+        match &mut self.kind {
+            Kind::Heading(_, text) | Kind::Paragraph(text) => text.cite(citations),
+            Kind::Table { rows, .. } => {
+                for text in rows.iter_mut().flatten() {
+                    text.cite(citations);
+                }
+            }
+            Kind::Title(_) | Kind::Code { .. } | Kind::Image { .. } | Kind::Rule => {}
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 //! Styled text that knows its place in the source.
 
+use crate::Citations;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -102,6 +103,77 @@ impl Text {
             Some((last, same)) if last.end == range.start && same == look => last.end = range.end,
             _ => self.spans.push((range, look.clone())),
         }
+    }
+
+    /// Makes a link of each handle it cites in brackets, as `[h1]` or `[h1, h2]`, whose place is known. Its letters stay
+    /// as they are, and so do code and what is a link already.
+    pub(crate) fn cite(&mut self, citations: &Citations) {
+        if citations.is_empty() {
+            return;
+        }
+        let mut found: Vec<(Range<usize>, Arc<str>)> = Vec::new();
+        for (open, _) in self.text.match_indices('[') {
+            let inside = &self.text[open + 1..];
+            // Up to the next bracket of either kind, so that no stretch is read twice.
+            let Some(end) = inside.find(['[', ']']) else {
+                break;
+            };
+            let mut at = open + 1;
+            for handle in inside[..end].split(',') {
+                let own = handle.trim();
+                let start = at + (handle.len() - handle.trim_start().len());
+                if let Some(target) = citations.target(own) {
+                    found.push((start..start + own.len(), target.clone()));
+                }
+                at += handle.len() + 1;
+            }
+        }
+        for (range, target) in found {
+            let run = self.run_at(range.start);
+            let into = if run.exact { range.start - run.text } else { 0 };
+            let source = run.source + into;
+            self.lead(range, &Link { target, source });
+        }
+    }
+
+    /// Makes letters a link, where none of them is code or in a link.
+    fn lead(&mut self, range: Range<usize>, link: &Link) {
+        let from = self
+            .spans
+            .partition_point(|(own, _)| own.end <= range.start);
+        let to = self.spans.partition_point(|(own, _)| own.start < range.end);
+        let within = &self.spans[from..to];
+        if within
+            .iter()
+            .any(|(_, look)| look.code || look.link.is_some())
+        {
+            return;
+        }
+        let mut spans = Vec::new();
+        let mut at = range.start;
+        let linked = |look: &Look| Look {
+            link: Some(link.clone()),
+            ..look.clone()
+        };
+        for (own, look) in within {
+            if own.start < range.start {
+                spans.push((own.start..range.start, look.clone()));
+            }
+            let (start, end) = (own.start.max(range.start), own.end.min(range.end));
+            if at < start {
+                spans.push((at..start, linked(&Look::default())));
+            }
+            spans.push((start..end, linked(look)));
+            at = end;
+            if own.end > range.end {
+                spans.push((range.end..own.end, look.clone()));
+            }
+        }
+        if at < range.end {
+            // Before what goes on past the end, which there is only where nothing was left over.
+            spans.push((at..range.end, linked(&Look::default())));
+        }
+        self.spans.splice(from..to, spans);
     }
 
     /// Splits it at its line breaks, which are left out.
