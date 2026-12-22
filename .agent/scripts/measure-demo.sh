@@ -13,6 +13,7 @@
 # CORES, such as 0-3, are the processor's that it may use. `lscpu --extended` tells the quick from the slow ones.
 # NAMES, such as 'dialog drawer', are what to measure of the whole screen, where that isn't all.
 # mikoshi/mikoshi-preview/src/bench.rs says what is counted. It holds the build lock, so that no build disturbs it.
+# bounded.sh runs it under nice and a memory limit, so on a busy machine it can't be compared with measures from before.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
@@ -33,17 +34,20 @@ pin=()
 measure() {
   local target=preview-built
   [ "$2" != screen-connect-with ] || target=preview-built-unheard
-  local title="$1" name="measure-$2" screen="$3" width="$4" wait="$5" try log
+  local title="$1" name="measure-$2" screen="$3" width="$4" wait="$5" try log status
   shift 5
   echo "== run $run: $title${cores:+, on cores $cores}"
   log=".state/shots/$target/$name/$width-light.log"
   # grim sometimes gives no picture while the window changes. A run is repeated only when that
-  # left it without a result, and a result is printed whatever it says.
+  # left it without a result, and a result is printed whatever it says. A run that bounded.sh didn't start has none
+  # to give, and trying again would wait for the lock again.
   for ((try = 1; ; try++)); do
     rm -f "$log"
+    status=0
     "$bounded" "${pin[@]}" .agent/scripts/look.sh "$target" "$screen" --name "$name" --width "$width" --theme light \
       --timeout 120 --step "wait $wait" --env WLR_RENDERER=gles2 --env WLR_RENDER_DRM_DEVICE="$node" \
-      --env LIBGL_ALWAYS_SOFTWARE=0 --env WGPU_BACKEND=vulkan "$@" >/dev/null 2>&1 || true
+      --env LIBGL_ALWAYS_SOFTWARE=0 --env WGPU_BACKEND=vulkan "$@" >/dev/null 2>&1 || status=$?
+    [ "$status" -ne 75 ] || { echo "measure-demo: bounded.sh didn't run it: the lock is held, or memory is short" >&2; exit 75; }
     if grep -q '^end ' "$log" 2>/dev/null; then break; fi
     echo "try $try gave no result"
     [ "$try" -lt 4 ] || exit 1

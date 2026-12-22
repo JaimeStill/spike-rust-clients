@@ -7,10 +7,11 @@
 # usage: .agent/scripts/mutants.sh [BASE]   BASE defaults to origin/main.
 #   MUTANTS_LIMIT, in seconds, bounds the whole run: 1200 unless set.
 #   exit 0: every viable mutant was caught. 2: some were missed. 3: some timed out. 4: the tests fail without a
-#   mutant. 1: the script or the run failed, or the time ran out; the summary says which.
+#   mutant. 1: the script or the run failed, or didn't finish; the summary says which. 75: it didn't run, as
+#   bounded.sh says, and 124 or 137: it was ended from outside; the summary then says that it didn't finish.
 #
-# Like plant, it never touches the work: the work, with what isn't committed yet, is copied to .state/mutants/work,
-# and cargo-mutants mutates that copy in place, building into .state/mutants/t, kept between runs. cargo-mutants' own
+# Like plant, it never touches the work: the work, with what isn't committed yet, is copied to .state/mutants/work
+# by copy-work.sh, and cargo-mutants mutates that copy in place, building into .state/mutants/t, kept between runs. cargo-mutants' own
 # copy holds one workspace alone, so a test that reads a file outside it doesn't build, and its jobs would share the
 # top's target folder, which .cargo/config.toml names.
 #
@@ -32,20 +33,12 @@ mkdir -p "$state" "$top/.agent/tmp"
 exec 9>"$state/busy"
 flock -n 9 || { echo "mutants: another run is under way" >&2; exit 1; }
 
-# The copy holds the work's files and nothing else: rsync's --files-from deletes nothing, so a file the work no
-# longer has is removed from the copy here.
-files="$state/files"
-git ls-files -z --cached --others --exclude-standard | while IFS= read -r -d '' path; do
-  if [ -e "$path" ] || [ -L "$path" ]; then printf '%s\0' "$path"; fi
-done | sort -z >"$files"
-mkdir -p "$state/work"
-# A file is copied when its content differs, and dated now: with the work's own dates (rsync -a), Cargo took a build of
-# the last run's last mutant for a build of the file it was put back to, and ran the tests on the mutant.
-rsync -rlpD --checksum --from0 --files-from="$files" ./ "$state/work/"
-(cd "$state/work" && find . -type f -printf '%P\0' | sort -z | comm -z -23 - "$files" | xargs -0r rm -f --)
+.agent/scripts/copy-work.sh "$state/work"
 
 export CARGO_TARGET_DIR="$state/t" TMPDIR="$top/.agent/tmp" NEXTEST_NO_TESTS=pass
-summary="$state/summary.txt"
+# The summary is written whole at the end; until then it says that there is none, and not what the last run found.
+summary="$state/summary.new"
+echo "mutants: this run didn't finish" >"$state/summary.txt"
 : >"$summary"
 # The worst of the workspaces' outcomes, from best to worst: 0, 2 missed, 3 timed out, 4 the tests fail, 1 failed.
 worst=0
@@ -83,7 +76,11 @@ for workspace in native mikoshi; do
     continue
   fi
   {
-    [ "$status" -ne 124 ] || echo "mutants: $workspace's time ran out; what follows is what was tested"
+    case "$status" in
+      0 | 2 | 3 | 4) ;;
+      124) echo "mutants: $workspace's time ran out; what follows is what was tested" ;;
+      *) echo "mutants: $workspace didn't finish, exit $status; what follows is what was tested" ;;
+    esac
     printf '%s: %s caught, %s missed, %s timed out, %s unviable\n' "$workspace" \
       "$(wc -l <"$results/caught.txt")" "$(wc -l <"$results/missed.txt")" \
       "$(wc -l <"$results/timeout.txt")" "$(wc -l <"$results/unviable.txt")"
@@ -93,5 +90,6 @@ for workspace in native mikoshi; do
   case "$status" in 0 | 2 | 3 | 4) worse "$status" ;; *) worse 1 ;; esac
 done
 [ -s "$summary" ] || echo "mutants: no crate's lines changed against $base" >"$summary"
-cat "$summary"
+mv "$summary" "$state/summary.txt"
+cat "$state/summary.txt"
 exit "$worst"

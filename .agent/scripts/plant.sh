@@ -4,15 +4,16 @@
 # usage: .agent/scripts/plant.sh FILE OLD NEW CARGO-TEST-ARGS...
 #   FILE is relative to the repository's top, in native/ or mikoshi/, whose workspace runs the tests; the first
 #   occurrence of OLD in it becomes NEW.
-#   exit 0: a test failed, so the fault was seen. 1: every test passed, so it wasn't. 2: no test ran, or the fault
-#   didn't build. 3: the script was used wrongly, or a plant is still under way.
+#   exit 0: a test failed, so the fault was seen. 1: the run finished and every test passed, so it wasn't. 2: no test
+#   ran, or the fault didn't build. 3: the script was used wrongly, or a plant is still under way. 4: the run didn't
+#   finish, for its time, its memory or the build lock, or a test's process died: it says nothing of the fault.
 #
-# The fault never touches the work itself: the work, with what isn't committed yet, is copied to .state/plant/work, and
-# that copy builds into its own target folder, .state/plant/t, kept between plants so that each builds only what
-# the fault changed. A killed run leaves its fault in the copy alone, which the next run copies over. The build runs
-# under the shared build lock, with the caller's toolchain; the copy's mise isn't asked, since it isn't trusted.
+# The fault never touches the work itself: the work, with what isn't committed yet, is copied to .state/plant/work by
+# copy-work.sh, and that copy builds into its own target folder, .state/plant/t, kept between plants so that each
+# builds only what changed. A killed run leaves its fault in the copy alone, which the next run copies over. The build
+# runs under the shared build lock, with the caller's toolchain; the copy's mise isn't asked, since it isn't trusted.
 set -euo pipefail
-[ $# -ge 4 ] || { sed -n '4,8p' "$0" >&2; exit 3; }
+[ $# -ge 4 ] || { sed -n '4,9p' "$0" >&2; exit 3; }
 file=$1 old=$2 new=$3
 shift 3
 workspace=${file%%/*}
@@ -31,8 +32,7 @@ exec 9>"$plant/busy"
 flock -n 9 || { echo "plant: another plant is under way" >&2; exit 3; }
 
 cd "$top"
-git ls-files -z --cached --others --exclude-standard |
-  rsync -a --delete --from0 --files-from=- ./ "$plant/work/"
+.agent/scripts/copy-work.sh "$plant/work" || exit 3
 cd "$plant/work"
 /usr/bin/python3 -I - "$file" "$old" "$new" <<'PY' || exit 3
 import sys
@@ -50,14 +50,19 @@ cd "$workspace"
 CARGO_TARGET_DIR="$target" "$top/.agent/scripts/bounded.sh" --limit 1500 cargo test -j 8 "$@" >"$log" 2>&1 || status=$?
 grep -E '^test .* (FAILED|ok)$' "$log" | sort -u || true
 read -r ran failed < <(awk '/^test result:/ { ran += $4 + $6; failed += $6 } END { print ran + 0, failed + 0 }' "$log")
-if [ "$ran" -eq 0 ]; then
+# Cargo ends with 0 when every test passed and with 101 when one failed, or didn't build, or its process was killed.
+if [ "$status" -eq 101 ] && [ "$failed" -gt 0 ]; then
+  echo "plant: seen, $failed of $ran failed"
+  exit 0
+elif [ "$status" -eq 0 ] && [ "$ran" -gt 0 ]; then
+  echo "plant: NOT seen, $ran passed" >&2
+  exit 1
+elif [ "$status" -eq 0 ] || grep -q '^error: could not compile' "$log"; then
   grep -E '^error' -A5 "$log" | head -20 >&2 || true
   echo "plant: no test ran (cargo's exit $status), see $log" >&2
   exit 2
-elif [ "$failed" -gt 0 ]; then
-  echo "plant: seen, $failed of $ran failed"
-  exit 0
 else
-  echo "plant: NOT seen, $ran passed" >&2
-  exit 1
+  tail -5 "$log" >&2
+  echo "plant: the run didn't finish (exit $status) after $ran tests, $failed failed; it says nothing of the fault, see $log" >&2
+  exit 4
 fi
