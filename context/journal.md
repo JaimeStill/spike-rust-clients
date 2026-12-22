@@ -16,6 +16,11 @@ Newest first. Failures and dead ends stay in.
   that the measure, which says it runs alone, ran beside two heavy tests: the stress profile now runs one at a time. The
   measure is the least of five openings too, and a stress test that passes shows its numbers. No earlier run did, so
   what CI's machine usually takes isn't known yet.
+- **Two faults of the runner of heavy work,** found by the settings slice's first captures. `look` built inside a sandbox
+  with process ids of its own, from which systemd gives no scope, so no target could be built: `look` now runs every
+  target's build by `bounded.sh`, outside the sandbox, and the build ends when `look` does, killed or not. And systemd put
+  its own values for each `${NAME}` in the command it was given, and `$` for `$$`: a script given to `bounded.sh` in its
+  arguments could run otherwise than written. It is told not to. `look:test`'s promises all hold, a new one for that too.
 - **Scripts and CI small enough to trust** ([0009](../docs/decisions/0009-tighten-then-screens.md), B). The samples not
   chosen are gone, 36,143 lines, and the tag `bakeoff-samples` holds them. One script, `copy-work.sh`, copies the work.
   `plant` had reported an unseen fault as seen, on the last fault's build: of two plants in a row, the old script called

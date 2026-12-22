@@ -6,7 +6,7 @@
 # It needs what look.sh needs (sway, bwrap, grim, wtype, ImageMagick) and GTK 4 for python3, so it
 # stays out of `mise run check`. It copies the harness to a checkout of its own under .agent/tmp,
 # with targets of its own, and touches no other run. The hostile targets aim only at files and a
-# process this test made. It takes a minute or two, prints a line for each promise, and exits 1 if
+# process this test made. It takes two minutes, and longer while others hold the build lock, prints a line for each promise, and exits 1 if
 # any is broken.
 set -euo pipefail
 export LC_ALL=C
@@ -80,12 +80,44 @@ empties() {
   return 1
 }
 
+# A build runs outside the sandbox, and says its processes itself. It may wait for the build lock first.
+build_ends_after() {
+  local signal=$1 i began process
+  local -a processes=()
+  shift
+  rm -f "$root/.agent/state/started"
+  start_look "$@"
+  for ((i = 0; i < 6000; i++)); do
+    if [ -s "$root/.agent/state/started" ]; then break; fi
+    sleep 0.1
+  done
+  mapfile -t processes <"$root/.agent/state/started" || return 1
+  [ "${#processes[@]}" -eq 2 ] || return 1
+  for process in "${processes[@]}"; do kill -0 "$process" || return 1; done
+  began=$SECONDS
+  kill "-$signal" "$runner"
+  wait "$runner" 2>/dev/null || true
+  runner=''
+  for ((i = 0; i < 50; i++)); do
+    for process in "${processes[@]}"; do
+      if kill -0 "$process" 2>/dev/null; then
+        sleep 0.1
+        continue 2
+      fi
+    done
+    ((SECONDS - began < 6))
+    return
+  done
+  kill -KILL "${processes[@]}" 2>/dev/null
+  return 1
+}
+
 wait_for_space() {
   local i
   space='' first=''
   for ((i = 0; i < 100; i++)); do
     first="$(cat "$root"/.agent/tmp/look.*/bwrap.json 2>/dev/null | jq -r '."child-pid" // empty' || true)"
-    if [ -n "$first" ] && { [ "$1" = session ] || [ -e "$root/.agent/state/started" ]; }; then
+    if [ -n "$first" ]; then
       space="$(readlink "/proc/$first/ns/pid" || true)"
       if [ -n "$space" ] && [ "$space" != "$(readlink /proc/self/ns/pid)" ]; then return 0; fi
     fi
@@ -100,12 +132,11 @@ start_look() {
 }
 
 ends_after() {
-  local signal=$1 stage=$2 began
-  shift 2
-  rm -f "$root/.agent/state/started"
+  local signal=$1 began
+  shift
   start_look "$@"
-  wait_for_space "$stage" || return 1
-  if [ "$stage" = session ]; then sleep 3; fi
+  wait_for_space || return 1
+  sleep 3
   in_namespace "$space" || return 1
   began=$SECONDS
   kill "-$signal" "$runner"
@@ -119,7 +150,7 @@ ends_after() {
 }
 
 mkdir -p "$root/scripts" "$root/.agent/scripts" "$root/.agent/state" "$root/.agent/repos" "$base/outside" "$base/sockets"
-cp "$here"/.agent/scripts/look*.{sh,py} "$root/.agent/scripts/"
+cp "$here"/.agent/scripts/{look*.{sh,py},bounded.sh} "$root/.agent/scripts/"
 echo treasure >"$base/outside/390-dark.png"
 echo private >"$root/.agent/repos/secret"
 echo private >"$root/.env"
@@ -146,7 +177,8 @@ target crash '' 'echo boom; exit 3'
 target silent '' 'sleep 600'
 target suicide '' "\$window & sleep 4; kill -KILL -1"
 target broken 'echo no such crate; false' "\$window"
-target slow-build 'touch .agent/state/started; sleep 600 & sleep 600' "\$window"
+target slow-build 'sleep 600 & printf "%s\\n" \$\$ \$! >.agent/state/started; wait' "\$window"
+target as-written 'x=mine; [ \$\$ -gt 0 ] && y=yes; echo "[\$x] \${y:-no}" >.agent/state/written' "\$window"
 target pointer-killer '' "\$window & sleep 4; pkill -f '^python3 .*look-pointer'; wait"
 TARGETS
 
@@ -197,15 +229,15 @@ check "its destination keeps its files" grep -qx treasure "$base/outside/390-dar
 check "the next run leaves them too" rerun_spares_outside
 check "links, pipes, and unexpected files are not taken" takes_only_captures
 
-check "a forged process id doesn't delay an interrupt" ends_after INT session liar x --theme dark --step 'wait 60'
+check "a forged process id doesn't delay an interrupt" ends_after INT liar x --theme dark --step 'wait 60'
 check "nor stop another process" kill -0 "$victim"
 for signal in INT TERM KILL; do
-  check "$signal ends every process of a session" ends_after "$signal" session window long --step 'wait 60'
+  check "$signal ends every process of a session" ends_after "$signal" window long --step 'wait 60'
 done
 check "$signal leaves a directory behind" eval '! no_leftovers'
 check "the next run sweeps it" eval 'works window sweep --theme dark && no_leftovers'
 for signal in INT TERM KILL; do
-  check "$signal ends a build and its children" ends_after "$signal" build slow-build x
+  check "$signal ends a build and its children" build_ends_after "$signal" slow-build x
 done
 
 check "a program that exits fails, with its log" eval 'fails_saying "the program exited" crash x && says boom'
@@ -217,10 +249,13 @@ check "a dead pointer fails, with the reason" \
   fails_saying "the pointer's process ended" pointer-killer x --step 'wait 5' --step 'click 50% 50%'
 check "a killed session fails, and says so" \
   fails_saying "the session was killed" suicide x --step 'wait 6'
+# shellcheck disable=SC2016 # eval expands it
+check "a build is given as it is written" \
+  eval 'works as-written x --theme dark && [ "$(cat "$root/.agent/state/written")" = "[mine] yes" ]'
 check "a failed build fails" eval 'fails_saying "the build failed" broken x && says "no such crate"'
 
 start_look window twice --theme dark --step 'wait 6'
-wait_for_space session
+wait_for_space
 check "a second run of the same target and name is refused" fails_saying "another run" window twice
 check "a run with another name goes on beside it" works window beside --theme dark
 check "the first finishes" wait "$runner"
