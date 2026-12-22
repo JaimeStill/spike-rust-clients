@@ -27,9 +27,12 @@ graph = json.load(sys.stdin)
 root = os.path.join(graph["workspace_root"], "")
 failed = False
 for package in graph["packages"]:
-    if package["source"] is None and not package["manifest_path"].startswith(root):
-        print("deps: the platform depends on", package["manifest_path"], "outside native/", file=sys.stderr)
-        failed = True
+    # The phone samples are in the graph too, as members outside native/, which nothing in it may name.
+    if package["manifest_path"].startswith(root):
+        for path in sorted({d["path"] for d in package["dependencies"] if d.get("path")}):
+            if not os.path.join(path, "").startswith(root):
+                print("deps:", package["name"], "depends on", path, "outside native/", file=sys.stderr)
+                failed = True
     if package["name"] == "native-toolkit":
         allowed = {"accesskit", "accesskit_consumer", "native-controls"}
         extra = sorted({d["name"] for d in package["dependencies"]} - allowed)

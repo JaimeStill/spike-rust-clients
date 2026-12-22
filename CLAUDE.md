@@ -16,6 +16,8 @@ The lead session also reads [`context/leading.md`](context/leading.md): how work
 - `mise run check:fast` is the check while working: what the diff against `origin/main` touches; `--own` leaves out the
   crates that depend on it.
 - `mise run mutants` mutation-tests the changed lines, at a slice's end. `mise run plant` injects one fault.
+- `.agent/scripts/copy-work.sh DEST` copies the work to build it elsewhere, under `.agent/`, with its own
+  `CARGO_TARGET_DIR`.
 - `mise run look` captures a screen. `mise run crate:new` starts a crate.
 - `mise run pr` pushes the branch and opens a draft pull request.
 - `mise run stack:up`, `stack:load`, `stack:status`, `stack:down` run this experiment's own Mikoshi.

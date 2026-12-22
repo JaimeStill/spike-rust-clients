@@ -316,6 +316,6 @@ heading. In CI, with no graphics card:
 | macOS | Apple Paravirtual device, through Metal |
 | Linux | Mesa's llvmpipe, through Vulkan, installed for this test alone |
 
-The sample of [our own SDK](../own/README.md) crashes on that same WARP version, in Vello's shaders. egui's
+The sample of [our own SDK](https://github.com/JaimeStill/spike-rust-clients/tree/bakeoff-samples/bakeoff/own/README.md) crashes on that same WARP version, in Vello's shaders. egui's
 own tests are reported to crash on WARP now and then when several draw at once
 ([egui #8772](https://github.com/emilk/egui/issues/8772)). This is one test, passed once on each system.

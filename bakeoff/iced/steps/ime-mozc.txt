@@ -1,8 +1,0 @@
-click 900 670
-text toukyou
-shot 1-composing
-key space
-shot 2-converted
-key Return
-shot 3-committed
-key Return

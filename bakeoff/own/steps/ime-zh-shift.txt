@@ -1,9 +1,0 @@
-click 640 645
-text nihao
-key shift+Return
-shot accepted-by-shift-enter
-text hao
-key Return
-shot accepted-by-enter
-key Return
-shot sent

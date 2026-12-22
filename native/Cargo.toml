@@ -3,7 +3,10 @@
 # See STANDARDS.md
 [workspace]
 resolver = "3"
-members = ["native-*"]
+# The phone samples are members, so that one lock file holds them and the crates they build: with their own, it went stale
+# whenever a crate's dependencies changed, and only CI's phone builds saw it. What they depend on is for Android and iOS
+# alone, so a desktop build builds nothing of it.
+members = ["native-*", "../bakeoff/egui-android", "../bakeoff/egui-ios"]
 
 [workspace.package]
 edition = "2024"

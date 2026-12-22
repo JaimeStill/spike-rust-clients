@@ -1,7 +1,0 @@
-# Each selection is pasted and sent, so the log says what was copied. This one ends at the very
-# start of the next heading
-drag 760 133 697 213
-shot 1-to-start
-key ctrl+c
-click 900 670
-key ctrl+v Return

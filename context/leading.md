@@ -15,9 +15,9 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
    `reviewed`, which the ruleset requires, and GitHub merges it once CI passes. No person approves a pull request.
 5. With every slice, update README, the parity matrix and the journal, and commit them. Work that isn't recorded there
    is lost at the next compaction or handoff.
-6. After a merge, see that `main`'s own run is green, the stress tests above all, which no pull request waits for: a red one
-   is the next thing mended. Put the main folder at `origin/main`, and remove the branch's worktree or give it to the next slice; its
-   build output goes with it.
+6. After a merge, see that `main`'s own run is green, the stress tests above all, which no pull request waits for: a
+   red one is the next thing mended. Put the main folder at `origin/main`, and remove the branch's worktree or give it to
+   the next slice; its build output goes with it.
 
 The lead decides what its agents propose, writes the decision records, and closes a milestone once its end conditions
 in [milestones](milestones.md) hold. At each milestone, notify Jaime in a few lines, with a contact sheet once there are

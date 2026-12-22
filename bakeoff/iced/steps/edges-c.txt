@@ -1,6 +1,0 @@
-# From blank space right of the first heading, to blank space right of the table
-drag 1200 100 1200 456
-shot 1-blank
-key ctrl+c
-click 900 670
-key ctrl+v Return

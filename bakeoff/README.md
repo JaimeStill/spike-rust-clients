@@ -4,9 +4,16 @@ One small screen, built once per shortlisted framework, so decision 0002 compare
 [shortlist](../docs/frameworks.md) says what each sample must settle. Samples are throwaway: they
 prove the framework, not our architecture, and none of their code moves to the main workspace as is.
 
-Each lives in `bakeoff/<name>/` as a workspace of its own, with a committed `Cargo.lock` and a
-`deny.toml` that starts as a copy of the main one. `cargo deny --locked --all-features check` passes,
-and every difference from the main file is listed. It adds itself to `.agent/scripts/look-targets.sh`.
+The GPUI, Iced and first in-house samples are at the tag
+[`bakeoff-samples`](https://github.com/JaimeStill/spike-rust-clients/tree/bakeoff-samples/bakeoff), and
+gone from here since [0009](../docs/decisions/0009-tighten-then-screens.md). The egui sample stays, since
+the Android one builds on it.
+
+Each lives in `bakeoff/<name>/`, with a `deny.toml` that starts as a copy of the main one. `cargo deny
+--locked --all-features check` passes, and every difference from the main file is listed. It adds itself
+to `.agent/scripts/look-targets.sh`. The egui sample is a workspace of its own, with a committed
+`Cargo.lock`. The phone samples build on the platform's crates, so they are members of
+[`native/`](../native/Cargo.toml) and share its lock file.
 
 Nothing in a sample is written for Linux alone: CI builds each one on Linux, macOS, and Windows. Its
 release profile is `opt-level = 3`, `lto = "thin"`, `codegen-units = 1`, `strip = true`, and

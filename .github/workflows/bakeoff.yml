@@ -1,10 +1,11 @@
-# Builds each framework sample on the three desktop systems, and checks its licenses.
+# Builds the egui sample on the three desktop systems, and checks its licenses. The phone samples have workflows of
+# their own.
 # See bakeoff/README.md
 name: bakeoff
 
 on:
-  # Every pull request, so that its gate, the job named bakeoff, always reports and can be required; the samples
-  # build only when the plan, scripts/check/plan.sh, says the pull request touches one.
+  # Every pull request, so that its gate, the job named bakeoff, always reports and can be required; the sample
+  # builds only when the plan, scripts/check/plan.sh, says the pull request touches it.
   pull_request:
   workflow_dispatch:
 
@@ -22,32 +23,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  samples:
+  plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      names: ${{ steps.plan.outputs.samples }}
+      run: ${{ steps.plan.outputs.bakeoff }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      # The samples the pull request touches, or depend on what it touches; android.yml builds the Android one.
       - id: plan
         run: scripts/check/plan.sh >>"$GITHUB_OUTPUT"
 
   build:
-    needs: samples
-    if: needs.samples.outputs.names != '[]'
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        sample: ${{ fromJSON(needs.samples.outputs.names) }}
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
-        working-directory: bakeoff/${{ matrix.sample }}
+        working-directory: bakeoff/egui
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
@@ -55,22 +54,20 @@ jobs:
           install_args: rust aqua:EmbarkStudios/cargo-deny
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: bakeoff/${{ matrix.sample }}
-      - if: runner.os == 'Linux' && matrix.sample == 'gpui'
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libxkbcommon-x11-dev pkg-config
+          workspaces: bakeoff/egui
       - run: cargo build --release --locked
       # Only the drawing test needs a driver, so this follows the build.
-      - if: runner.os == 'Linux' && matrix.sample == 'egui'
+      - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - run: cargo test --release --locked
       - if: runner.os == 'Linux'
         run: cargo deny --locked --all-features check
 
-  # The required check: it fails when any job above failed or was cancelled, or the plan's list isn't a list of
-  # names, and passes when they passed or had nothing to do.
+  # The required check: it fails when any job above failed or was cancelled, or the plan said neither yes nor no,
+  # and passes when they passed or had nothing to do.
   bakeoff:
     if: always()
-    needs: [samples, build]
+    needs: [plan, build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -78,4 +75,4 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"
-          jq -e '.samples.outputs.names | fromjson | type == "array" and all(.[]; type == "string")' <<<"$NEEDS"
+          jq -e '.plan.outputs.run == "true" or .plan.outputs.run == "false"' <<<"$NEEDS"

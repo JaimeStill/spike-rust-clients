@@ -4,6 +4,13 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-22
 
+- **Scripts and CI small enough to trust** ([0009](../docs/decisions/0009-tighten-then-screens.md), B). The samples not
+  chosen are gone, 36,143 lines, and the tag `bakeoff-samples` holds them. One script, `copy-work.sh`, copies the work.
+  `plant` had reported an unseen fault as seen, on the last fault's build: of two plants in a row, the old script called
+  the second "seen, 13 of 14 failed" where the new one says "NOT seen, 51 passed", so earlier plants made one after
+  another aren't to be relied on. The planner chooses whole crates and their dependents: `touched.py` 249 to 120 lines,
+  its table 490 to 184. The phone samples are members of `native/`, so one lock file holds them. Given up: a change of a
+  native crate's tests alone may start the phone builds in CI.
 - **The suite proves behaviour once, and never the machine's speed** ([0009](../docs/decisions/0009-tighten-then-screens.md),
   B). The toolkit's contract is three entries: `keep_page`, what holds whatever draws a page, once for each of the
   client's states; `keep_drawn`, what a backend draws and tells, on each; `keep_pace`, 4 ms a frame, in release among the
@@ -516,7 +523,7 @@ Newest first. Failures and dead ends stay in.
   outside moved, choose which process was killed, and read the home directory. All are fixed, and
   `mise run look:test` tries them again. The network is still shared, so a program can reach local
   listeners. The review also found the samples' spec too loose to compare by, and it was tightened.
-- Built the GPUI sample (`bakeoff/gpui/README.md`). Its builder said every row worked; an
+- Built the GPUI sample ([`bakeoff/gpui/README.md`](https://github.com/JaimeStill/spike-rust-clients/tree/bakeoff-samples/bakeoff/gpui/README.md)). Its builder said every row worked; an
   independent check found that Space did nothing in the dialog, Enter on Cancel created the context,
   and the answer was crushed at 720px. Those are fixed. Its tree and list needed most of their keys
   written. `live` and scrolling hold 50 to 60 frames a second.

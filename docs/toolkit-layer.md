@@ -56,7 +56,7 @@ so a refused field's disabled state and its reason reach no tool yet
 ([issue 37](https://github.com/JaimeStill/spike-rust-clients/issues/37)).
 
 1. **egui:** lays out text, paints, opens the window.
-2. **Our own:** `shell`, `draw`, and `text` from [`bakeoff/own`](../bakeoff/own/README.md), 1,417 lines, none of
+2. **Our own:** `shell`, `draw`, and `text` from [`bakeoff/own`](https://github.com/JaimeStill/spike-rust-clients/tree/bakeoff-samples/bakeoff/own/README.md), 1,417 lines, none of
    which names `masonry_core`. Only its `tree` crate does, and this layer takes the tree's place. That removes the
    young crate that counted most against our own toolkit. Vello's crash on Windows' software adapter stays.
 
@@ -107,7 +107,7 @@ Both are built, on egui ([evidence](toolkit-trial.md)), and an independent revie
 - **Step 3 is done without a window first:** our own text and editor, painting that is recorded, and events put straight
   in. It runs the contract and the parity tests on components that don't change, which is what the step asks. The
   window and Vello are added only if 0002 then leans toward our own backend. Both were shown to work in
-  `bakeoff/own`, so what stays unproved is the two together.
+  [`bakeoff/own`](https://github.com/JaimeStill/spike-rust-clients/tree/bakeoff-samples/bakeoff/own), so what stays unproved is the two together.
 - **Before the first dialog: one owner for the pointer.** Three places now decide what a press lands on, and links take
   their own clicks, past the check for what a modal makes inert. That breaks N7.
 

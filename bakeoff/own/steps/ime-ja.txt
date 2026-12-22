@@ -1,9 +1,0 @@
-click 640 645
-text toukyou
-shot composing
-key space
-shot converted
-key Return
-shot committed
-key Return
-shot sent

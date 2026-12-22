@@ -1,9 +1,0 @@
-click 900 670
-text gksrmf
-shot 1-composing
-key shift+Return
-shot 2-shift-enter
-text x
-key Return
-shot 3-enter
-key Return

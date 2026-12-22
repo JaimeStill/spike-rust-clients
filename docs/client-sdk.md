@@ -45,7 +45,7 @@ crates would stay.
 
 ## The small test
 
-One screen in `bakeoff/own/`: streaming Markdown, selection across blocks, a text field, and a dialog,
+One screen in [`bakeoff/own/`](https://github.com/JaimeStill/spike-rust-clients/tree/bakeoff-samples/bakeoff/own): streaming Markdown, selection across blocks, a text field, and a dialog,
 with each layer a crate, and one swap tried. It fails if any of these holds:
 
 1. It needs a git source, or a license is refused.
@@ -60,7 +60,7 @@ with each layer a crate, and one swap tried. It fails if any of these holds:
 
 ## What the test showed
 
-[The sample](../bakeoff/own/README.md) passes conditions 1 to 6 and fails 7, checked independently.
+[The sample](https://github.com/JaimeStill/spike-rust-clients/tree/bakeoff-samples/bakeoff/own/README.md) passes conditions 1 to 6 and fails 7, checked independently.
 
 - **Two layers were swapped, the two cheapest.** Each swap changed one source file, manifests, and the
   lock file. Parley shows no type in our interfaces, but nobody swapped it, nor the tree or the shell.

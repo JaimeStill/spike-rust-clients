@@ -187,7 +187,7 @@ No component reads `ui.input.events`. It stayed small: 453 lines added and 181 t
 
 ### Step 3: the same on our own parts
 
-`native-own` has text and an editor from `bakeoff/own`, on parley, records what is painted, and has no window. 41 tests
+`native-own` has text and an editor from [`bakeoff/own`](https://github.com/JaimeStill/spike-rust-clients/tree/bakeoff-samples/bakeoff/own), on parley, records what is painted, and has no window. 41 tests
 run on it as on egui: the contract, the five rows of parity, and all that drive a window through `Driver`. 5,000 rows
 pass too, in release, in 4.7 s.
 

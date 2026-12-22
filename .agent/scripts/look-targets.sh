@@ -18,20 +18,6 @@
 #
 # Targets for this machine only go in .agent/look-targets.sh, in the same form.
 
-# shellcheck disable=SC2016 # look's own shell expands the lock's path
-target own \
-  'cd bakeoff/own && "$(git rev-parse --show-toplevel)/.agent/scripts/bounded.sh" cargo build --locked --release -j 8' \
-  'exec bakeoff/own/target/release/bakeoff-own'
-
-target iced \
-  'cd bakeoff/iced && "$(git rev-parse --show-toplevel)/.agent/scripts/bounded.sh" cargo build --release --locked -j 8' \
-  'exec bakeoff/iced/target/release/bakeoff-iced'
-
-# The same program with Iced's profiler, for bakeoff/iced/README.md.
-target iced-measure \
-  'cd bakeoff/iced && "$(git rev-parse --show-toplevel)/.agent/scripts/bounded.sh" cargo build --release --locked -j 8 --features measure --target-dir target/measure' \
-  'exec bakeoff/iced/target/measure/release/bakeoff-iced'
-
 target egui \
   'cd bakeoff/egui && "$(git rev-parse --show-toplevel)/.agent/scripts/bounded.sh" cargo build --locked --release -j 8' \
   'exec bakeoff/egui/target/release/bakeoff-egui'
@@ -39,13 +25,6 @@ target egui \
 target egui-as-shipped \
   'cd bakeoff/egui && "$(git rev-parse --show-toplevel)/.agent/scripts/bounded.sh" cargo build --locked --release --example as-shipped -j 8' \
   'exec bakeoff/egui/target/release/examples/as-shipped'
-
-target gpui \
-  '"$(git rev-parse --show-toplevel)/.agent/scripts/bounded.sh" cargo build -j 8 --release --locked --target-dir bakeoff/gpui/target --manifest-path bakeoff/gpui/Cargo.toml' \
-  'bakeoff/gpui/target/release/bakeoff-gpui'
-target gpui-measure \
-  '"$(git rev-parse --show-toplevel)/.agent/scripts/bounded.sh" cargo build -j 8 --release --locked --features measure --target-dir bakeoff/gpui/target/measure --manifest-path bakeoff/gpui/Cargo.toml' \
-  'bakeoff/gpui/target/measure/release/bakeoff-gpui'
 
 # The client's own screen on a made-up service. mikoshi/mikoshi-preview/src/lib.rs says what it reads.
 target preview \
