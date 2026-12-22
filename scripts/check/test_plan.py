@@ -27,7 +27,7 @@ ANSWER = 'pub const ANSWER: &str = include_str!("{}");\n'
 FILES = {
     "native/Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["native-*"]\n',
     "native/native-tokens/Cargo.toml": manifest("native-tokens"),
-    "native/native-tokens/src/lib.rs": "mod editor;\n",
+    "native/native-tokens/src/lib.rs": "mod editor;\n" + ANSWER.format("../../../docs/palette.toml"),
     "native/native-tokens/src/editor.rs": "",
     "native/native-tokens/sets/zen.toml": "",
     "native/native-egui/Cargo.toml": manifest(
@@ -48,6 +48,7 @@ FILES = {
     "native/native-components/tests/reading/mod.rs": ANSWER.format("../../../../bakeoff/fixture/answer.md"),
     "native/native-router/Cargo.toml": manifest("native-router"),
     "native/native-router/src/lib.rs": "",
+    "native/native-router/src/caf\u00e9.rs": "",
     "mikoshi/Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["mikoshi-app"]\n',
     "mikoshi/mikoshi-app/Cargo.toml": manifest(
         "mikoshi-app", 'native-components = { path = "../../native/native-components" }'
@@ -63,6 +64,11 @@ FILES = {
     "bakeoff/egui-ios/src/lib.rs": "",
     "bakeoff/gpui/Cargo.toml": "[workspace]\n\n" + manifest("bakeoff-gpui"),
     "bakeoff/gpui/src/lib.rs": "",
+    "bakeoff/gpui/tests/smoke.rs": "",
+    "bakeoff/own/Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["app"]\n',
+    "bakeoff/own/app/Cargo.toml": manifest("own-app"),
+    "bakeoff/own/app/src/lib.rs": "",
+    "bakeoff/own/steps/one.md": "",
     ".github/workflows/ci.yml": "",
     ".github/workflows/bakeoff.yml": "",
     ".github/workflows/android.yml": "",
@@ -74,6 +80,8 @@ FILES = {
     ".cargo/config.toml": "",
     ".config/nextest.toml": "",
     "docs/notes.md": "",
+    "docs/palette.toml": "",
+    ".gitattributes": "",
 }
 
 EVERY_CRATE = [
@@ -83,6 +91,15 @@ EVERY_CRATE = [
     "crate native native-tokens",
     "crate mikoshi mikoshi-app",
 ]
+EVERY_BUILD = [
+    "build android egui-android",
+    "build bakeoff egui",
+    "build bakeoff egui-ios",
+    "build bakeoff gpui",
+    "build bakeoff own",
+    "build ios egui-ios",
+]
+DESKTOP_SAMPLES = '["egui","egui-ios","gpui","own"]'
 ABOVE_TOKENS = [
     "crate native native-tokens",
     "dependent native native-components",
@@ -206,12 +223,40 @@ class Plan(unittest.TestCase):
                    [*EVERY_CRATE, "policy", "build bakeoff egui-ios", "build ios egui-ios", "wasm"],
                    rust="true", policy="true", samples='["egui-ios"]', ios="true")
 
-    def test_the_toolchain_and_cargo_settings_reach_the_policy(self):
-        for path in ("mise.toml", ".cargo/config.toml", ".config/nextest.toml"):
+    def test_the_toolchain_and_cargo_settings_build_every_sample(self):
+        for path in ("mise.toml", ".cargo/config.toml"):
             with self.subTest(path=path):
-                self.check(lambda r: append(r, path, "# x\n"),
-                           [*EVERY_CRATE, "policy", "build bakeoff egui-ios", "build ios egui-ios", "wasm"],
-                           rust="true", policy="true", samples='["egui-ios"]', ios="true")
+                self.check(lambda r: append(r, path, "# x\n"), [*EVERY_CRATE, "policy", "wasm", *EVERY_BUILD],
+                           rust="true", policy="true", samples=DESKTOP_SAMPLES, android="true", ios="true")
+
+    def test_the_nextest_settings_check_every_crate(self):
+        self.check(lambda r: append(r, ".config/nextest.toml", "# x\n"),
+                   [*EVERY_CRATE, "policy", "build bakeoff egui-ios", "build ios egui-ios", "wasm"],
+                   rust="true", policy="true", samples='["egui-ios"]', ios="true")
+
+    def test_a_workspace_manifest_or_lock_makes_every_member_a_crate(self):
+        with self.subTest(path="native/Cargo.toml"):
+            self.check(
+                lambda r: append(r, "native/Cargo.toml", "# x\n"),
+                [
+                    "crate native native-components",
+                    "crate native native-egui",
+                    "crate native native-router",
+                    "crate native native-tokens",
+                    "dependent mikoshi mikoshi-app",
+                    "build bakeoff egui-ios",
+                    "build ios egui-ios",
+                    "policy",
+                    "wasm",
+                ],
+                rust="true",
+                policy="true",
+                samples='["egui-ios"]',
+                ios="true",
+            )
+        with self.subTest(path="mikoshi/Cargo.lock"):
+            self.check(lambda r: write(r, "mikoshi/Cargo.lock", "version = 4\n"),
+                       ["crate mikoshi mikoshi-app", "policy"], rust="true", policy="true")
 
     # Finding 3: a test file of a crate that is checked only as a dependent is still linted, by its own line.
 
@@ -286,19 +331,21 @@ class Plan(unittest.TestCase):
         self.assertIn("crate native native-router", self.touched(repo, "HEAD"))
 
     def test_an_include_the_scan_cant_read_fails_the_plan(self):
-        repo = self.repo()
-        write(repo, "native/native-router/src/lib.rs", 'const A: &str = include_str!(concat!("a", ".md"));\n')
-        run = subprocess.run(["python3", "-I", TOUCHED, "HEAD"], cwd=repo, capture_output=True, text=True)
-        self.assertNotEqual(run.returncode, 0)
-        self.assertIn("native/native-router/src/lib.rs", run.stderr)
+        for path in ("native/native-router/src/lib.rs", "native/native-router/src/caf\u00e9.rs"):
+            with self.subTest(path=path):
+                repo = self.repo()
+                write(repo, path, 'const A: &str = include_str!(concat!("a", ".md"));\n')
+                run = subprocess.run(["python3", "-I", TOUCHED, "HEAD"], cwd=repo, capture_output=True, text=True)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(path, run.stderr)
 
     def test_the_bakeoff_workflow_builds_every_desktop_sample(self):
         self.check(
             lambda r: append(r, ".github/workflows/bakeoff.yml", "# x\n"),
-            ["build bakeoff egui", "build bakeoff egui-ios", "build bakeoff gpui", "policy"],
+            ["build bakeoff egui", "build bakeoff egui-ios", "build bakeoff gpui", "build bakeoff own", "policy"],
             rust="false",
             policy="true",
-            samples='["egui","egui-ios","gpui"]',
+            samples=DESKTOP_SAMPLES,
         )
 
     def test_the_phone_workflows_build_their_own_sample(self):
@@ -322,13 +369,54 @@ class Plan(unittest.TestCase):
                 self.assertNotEqual(run.returncode, 0)
                 self.assertNotIn("samples=", run.stdout)
 
+    # Review of PR 55: a name git would quote, and the guards no row held.
+
+    def test_a_file_with_a_name_outside_ascii_changes_its_crate(self):
+        for name, change in (
+            ("modified", lambda r: append(r, "native/native-router/src/caf\u00e9.rs", "// x\n")),
+            ("untracked", lambda r: write(r, "native/native-router/src/na\u00efve.rs", "")),
+        ):
+            with self.subTest(file=name):
+                self.check(change, ["crate native native-router", "policy"], rust="true", policy="true")
+
+    def test_an_untracked_file_is_in_the_diff(self):
+        self.check(lambda r: write(r, "native/native-router/src/extra.rs", ""),
+                   ["crate native native-router", "policy"], rust="true", policy="true")
+
+    def test_a_samples_own_file_outside_its_packages_builds_it(self):
+        self.check(lambda r: append(r, "bakeoff/own/steps/one.md", "x\n"), ["build bakeoff own"],
+                   rust="false", policy="false", samples='["own"]')
+
+    def test_a_samples_test_file_builds_the_sample(self):
+        self.check(lambda r: append(r, "bakeoff/gpui/tests/smoke.rs", "// x\n"), ["build bakeoff gpui"],
+                   rust="false", policy="false", samples='["gpui"]')
+
+    def test_a_manifest_lock_or_deny_file_is_policy(self):
+        for path, text in (("Cargo.toml", "# x\n"), ("Cargo.lock", "version = 4\n"), ("deny.toml", "# x\n")):
+            with self.subTest(path=path):
+                self.check(lambda r: append(r, f"bakeoff/gpui/{path}", text), ["build bakeoff gpui", "policy"],
+                           rust="false", policy="true", samples='["gpui"]')
+
+    def test_the_git_attributes_are_policy(self):
+        self.check(lambda r: append(r, ".gitattributes", "# x\n"), ["policy"], rust="false", policy="true")
+
+    def test_the_web_check_alone_is_work_for_the_policy_job(self):
+        self.check(
+            lambda r: append(r, "docs/palette.toml", "# x\n"),
+            [line for line in ABOVE_TOKENS if line != "policy"],
+            rust="true",
+            policy="true",
+            samples='["egui-ios"]',
+            ios="true",
+        )
+
     # What stays as it was.
 
     def test_a_change_to_the_check_checks_everything(self):
-        builds = ["build android egui-android", "build bakeoff egui", "build bakeoff egui-ios", "build bakeoff gpui",
-                  "build ios egui-ios"]
-        self.check(lambda r: append(r, "scripts/check/lint.sh", "# x\n"), ["all", "policy", *builds], rust="true",
-                   policy="true", samples='["egui","egui-ios","gpui"]', android="true", ios="true")
+        for path in ("scripts/check/lint.sh", ".github/workflows/ci.yml"):
+            with self.subTest(path=path):
+                self.check(lambda r: append(r, path, "# x\n"), ["all", "policy", *EVERY_BUILD], rust="true",
+                           policy="true", samples=DESKTOP_SAMPLES, android="true", ios="true")
 
     def test_a_document_alone_checks_nothing(self):
         self.check(lambda r: append(r, "docs/notes.md", "x\n"), [], rust="false", policy="false")
@@ -338,7 +426,7 @@ class Plan(unittest.TestCase):
         self.assertEqual(outputs["plan"].splitlines()[0], "all")
         self.assertEqual(
             (outputs["rust"], outputs["policy"], outputs["samples"], outputs["android"], outputs["ios"]),
-            ("true", "true", '["egui","egui-ios","gpui"]', "true", "true"),
+            ("true", "true", DESKTOP_SAMPLES, "true", "true"),
         )
 
 

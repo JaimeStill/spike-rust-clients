@@ -1,8 +1,9 @@
 # Runs the check's own steps, scripts/check/, as `mise run check` does: the policy on Linux, the build and tests on
 # every desktop system. On a pull request the plan job says, by scripts/check/touched.py, what the diff touches, and
-# each job checks that alone: Clippy, docs and tests on the crates that changed and those that depend on them. A job
-# with nothing to check passes at once, so that every required check reports; a job whose plan failed or is empty
-# fails. A push to main checks everything.
+# each job checks that alone: Clippy and tests on the crates that changed and those that depend on them, docs on those
+# that changed. The private details and the scripts step, which holds the plan's own table, run on every pull request.
+# A job with nothing to check passes at once, so that every required check reports; a job whose plan failed or is
+# empty fails. A push to main checks everything.
 # See docs/decisions/0001-scope-and-licensing.md
 name: ci
 on:
@@ -51,10 +52,10 @@ jobs:
         run: '[ "$PLANNED" = success ] && [[ "$WORK" =~ ^(true|false)$ ]] || { echo "no plan: $PLANNED, work [$WORK]" >&2; exit 1; }'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: scripts/check/private.sh
-      - if: env.WORK == 'true'
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-      - if: env.WORK == 'true'
-        run: scripts/check/scripts.sh
+      # The scripts step holds the plan's own table, so it runs whatever the plan says: a touched.py that plans nothing
+      # for its own change would otherwise skip its own test.
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: scripts/check/scripts.sh
       - if: env.WORK == 'true'
         run: scripts/check/format.sh
       - if: env.WORK == 'true'

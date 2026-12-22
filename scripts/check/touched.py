@@ -14,12 +14,15 @@ literal stops the plan. Each line is one of:
   crate WORKSPACE PACKAGE           a package whose own files changed, other than its test targets' own files alone
   testfile WORKSPACE PACKAGE NAME   the file of test target NAME changed, and the package isn't a crate: that binary
   dependent WORKSPACE PACKAGE       a package that didn't change but depends on one that did, in either workspace
-  policy                            something the policy steps check changed: a script, a workflow, a manifest, code
+  policy                            something the policy steps check changed: a script, a workflow, a manifest, code,
+                                    .gitattributes
   wasm                              native-tokens changed or depends on what did: its check for the web
   build WORKFLOW SAMPLE             the workflow builds bakeoff/SAMPLE, which changed, depends on what did, or which
                                     the workflow's own file changed
 A change to what the workspaces build or are checked with (the toolchain, .cargo/, nextest's, Clippy's and rustfmt's
-settings) or to a workspace's own manifest or lock makes every member of the workspaces it reaches a crate. A test
+settings) or to a workspace's own manifest or lock makes every member of the workspaces it reaches a crate; a change to
+what the samples build with too (the toolchain and .cargo/) builds every sample. Paths are read as git's NUL-separated
+lists, so that a name git would quote, one with a byte outside ASCII, is read as itself. A test
 file that no longer exists, or whose target has required-features, is a change to its crate: cargo can't build it
 alone.
 """
@@ -31,8 +34,11 @@ import subprocess
 import sys
 
 WORKSPACES = ("native", "mikoshi")
+# What every crate and every sample is built with. The samples keep their own Clippy and rustfmt settings and test
+# with cargo, not nextest.
+TOOLCHAIN = ("mise.toml", ".cargo/", "rust-toolchain")
 # What every crate is built or checked with.
-EVERYWHERE = ("mise.toml", ".cargo/", ".config/nextest.toml", "rust-toolchain", "clippy.toml", "rustfmt.toml")
+EVERYWHERE = (*TOOLCHAIN, ".config/nextest.toml", "clippy.toml", "rustfmt.toml")
 # What the check itself is: a change to it checks everything.
 CHECK = ("scripts/check/", "mise-tasks/check", ".github/workflows/ci.yml")
 INCLUDE = re.compile(r"\binclude(?:_str|_bytes)?!\s*\(")
@@ -46,6 +52,12 @@ def workflows(sample):
 
 def git(*args):
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.splitlines()
+
+
+def listed(*args):
+    """The paths a git command lists with -z, each as the file system names it."""
+    out = subprocess.run(["git", *args], check=True, capture_output=True).stdout
+    return [os.fsdecode(path) for path in out.split(b"\0") if path]
 
 
 def packages(root, top):
@@ -73,7 +85,7 @@ def packages(root, top):
 def reads(owner_of):
     """Each file outside a package that the package's sources include, with the packages that include it."""
     found = {}
-    for path in git("ls-files", "--cached", "--others", "--exclude-standard", "--", "*.rs"):
+    for path in listed("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.rs"):
         folder = owner_of(path)
         if folder is None or not os.path.isfile(path):
             continue
@@ -104,7 +116,10 @@ def main():
         return
     (base,) = sys.argv[1:]
     top = os.getcwd()
-    paths = sorted(set(git("diff", "--no-renames", "--name-only", base)) | set(git("ls-files", "--others", "--exclude-standard")))
+    paths = sorted(
+        set(listed("diff", "-z", "--no-renames", "--name-only", base))
+        | set(listed("ls-files", "-z", "--others", "--exclude-standard"))
+    )
     samples = every_sample()
 
     roots = {workspace: packages(workspace, top) for workspace in WORKSPACES}
@@ -124,9 +139,11 @@ def main():
         if path.startswith(EVERYWHERE):
             whole.update(WORKSPACES)
             flags.add("policy")
+        if path.startswith(TOOLCHAIN):
+            builds.update((workflow, name) for name in samples for workflow in workflows(name))
         if path.startswith((".github/", "scripts/", "mise-tasks/", ".agent/scripts/", ".agent/mise-tasks/", "native/", "mikoshi/")):
             flags.add("policy")
-        if parts[-1] in ("Cargo.toml", "Cargo.lock", "deny.toml"):
+        if parts[-1] in ("Cargo.toml", "Cargo.lock", "deny.toml") or path == ".gitattributes":
             flags.add("policy")
         changed.update(readers.get(path, ()))
         for name in samples:

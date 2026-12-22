@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Runs one step of the check, lint, docs or test, on what a plan names: the lines scripts/check/touched.py prints, in
-# a file. A plan that says `all` runs the step whole, by its own script. Otherwise, in each workspace: Clippy and docs
-# on the crates that changed; the tests of those and of the crates that depend on them; and a test file that changed
-# while its crate didn't, Clippy and, unless its crate's tests run already as a dependent's, its own binary's tests.
+# a file. A plan that says `all` runs the step whole, by its own script. Otherwise, in each workspace: docs on the
+# crates that changed; Clippy and the tests on those and on the crates that depend on them, since a change can make a
+# dependent's code fail Clippy as well as its tests; and a test file that changed while its crate didn't, unless its
+# crate runs already as a dependent, Clippy and the tests of its own binary.
 # Each package is built with the features the full check gives it, where every member's dev-dependencies unify
 # theirs, so that a target with required-features builds as it does there. CI's jobs and the agent's check:fast both
 # run it.
 #
 # usage: scripts/check/layered.sh lint|docs|test PLAN [ARGS...]   ARGS go to nextest, for test
 set -euo pipefail
-[ $# -ge 2 ] || { sed -n '10p' "$0" >&2; exit 2; }
+[ $# -ge 2 ] || { sed -n '11p' "$0" >&2; exit 2; }
 step=$1 plan=$(cat "$2")
 shift 2
 # shellcheck source=scripts/check/workspaces.sh
@@ -53,12 +54,13 @@ for workspace in native mikoshi; do
   files=$(awk -v w="$workspace" '$1 == "testfile" && $2 == w { print $3, $4 }' <<<"$plan")
   case "$step" in
     lint)
-      if [ ${#crates[@]} -gt 0 ]; then
-        echo "== $workspace: clippy on ${crates[*]}" >&2
-        cargo clippy --locked --all-targets "${crates[@]}" -- -D warnings
+      if [ ${#reached[@]} -gt 0 ]; then
+        echo "== $workspace: clippy on ${reached[*]}" >&2
+        cargo clippy --locked --all-targets "${reached[@]}" -- -D warnings
       fi
       while read -r package name; do
         [ -n "$package" ] || continue
+        case "$dependents" in *" $package "*) continue ;; esac
         echo "== $workspace: clippy on $package's test $name" >&2
         one=$(select_packages "$package")
         # shellcheck disable=SC2086 # one argument a line, none with a space

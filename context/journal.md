@@ -4,6 +4,14 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **The plan's review mended (m3-plan-fix, PR 55).** The review found four must-fix gaps, each reproduced. Mended:
+  `touched.py` reads git's paths NUL-separated (`-z`), so a name outside ASCII, which git quotes, plans its crate and
+  is read by the include scan; `layered.sh` lints the crates that changed and their dependents, not the changed alone
+  (a cargo shim's log: `-p native-tokens` before, `-p native-tokens -p native-egui -p native-components` after);
+  `mise.toml` and the top `.cargo/` build every sample; `.gitattributes` is policy; CI runs the scripts step, and so
+  the table, on every pull request. The table grew from 18 to 27 rows (with subtests), one for each guard no row held.
+  Eleven faults, one each: ten failed their rows; the one that makes a sample's test file a workspace `testfile`
+  survives, because the guard that builds a sample from any of its files gives the same plan.
 - **The plan's gaps closed (m3-plan-fix).** A review after PR 48's merge found seven ways a broken change merged green.
   `scripts/check/test_plan.py`, in the scripts step, holds a table of 18 diffs on a fixture repository against
   `touched.py`'s lines and `plan.sh`'s outputs; the rows for findings 1 to 4 failed first. Mended: renames read as a
