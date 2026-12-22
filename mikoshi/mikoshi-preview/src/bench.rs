@@ -325,7 +325,11 @@ impl Bench {
                 self.change = Some((Change::Width, frame, None));
             }
             1 => {
-                app.size_text(if odd { TextSize::Regular } else { TextSize::Large });
+                app.size_text(if odd {
+                    TextSize::Regular
+                } else {
+                    TextSize::Large
+                });
                 self.change = Some((Change::Size, frame, Some(frame)));
             }
             _ => {

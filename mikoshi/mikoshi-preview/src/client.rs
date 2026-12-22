@@ -234,7 +234,9 @@ impl Client {
 
     /// Chooses this text size, for a bench.
     pub(crate) fn size_text(&mut self, size: TextSize) {
-        self.ask(Asked::Settings(settings::Command::Set(Setting::TextSize(size))));
+        self.ask(Asked::Settings(settings::Command::Set(Setting::TextSize(
+            size,
+        ))));
     }
 
     /// Chooses the dark scheme where it is light, and the light one where it is dark, for a bench.
@@ -243,7 +245,9 @@ impl Client {
             Scheme::Dark => Scheme::Light,
             Scheme::Light | Scheme::System => Scheme::Dark,
         };
-        self.ask(Asked::Settings(settings::Command::Set(Setting::Scheme(scheme))));
+        self.ask(Asked::Settings(settings::Command::Set(Setting::Scheme(
+            scheme,
+        ))));
     }
 
     /// How many rows the tree has, for a bench.
