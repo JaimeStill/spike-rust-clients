@@ -6,7 +6,7 @@ use std::fs;
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::{Path, PathBuf};
 
-use mikoshi_fixture::server::{SOON, Service};
+use mikoshi_fixture::server::{SOON, Service, runtime};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::command::{Change, Command, Field};
 use mikoshi_state::disk::{Disk, Left};
@@ -511,6 +511,17 @@ fn a_search_is_kept_as_its_context_and_its_words_reach_no_file() {
         })
         .collect();
     assert!(told.is_empty(), "{told:?}");
+}
+
+#[test]
+fn the_disk_itself_keeps_no_words_of_a_search() {
+    let place = Place::new("kept-search-disk", Store::new(4, |it| it));
+    let search = Location::read(&format!("{}/search?q=clandestine", share()));
+    let (disk, _) = Disk::open(&place.folders(), place.service.client());
+    runtime().block_on(disk.keep_place(&search)).unwrap();
+    assert_eq!(left(&place, &place.service).0, Location::read(&share()));
+    let mut held = files(&place.folder).into_iter();
+    assert!(held.all(|(_, text)| !text.contains("clandestine")));
 }
 
 /// Where a client of `service` was left, and what it is told of that.

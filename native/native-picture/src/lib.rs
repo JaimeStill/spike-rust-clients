@@ -180,7 +180,8 @@ pub fn read(bytes: &[u8]) -> Result<Picture, Error> {
 }
 
 /// The picture in `bytes`, for as long as `is_wanted` says that it is: it is asked before each piece of the bytes that a
-/// decoder takes, and between the steps after. Once it isn't, this ends with [`Error::Unwanted`].
+/// decoder takes, and between the steps after. Once it isn't, this ends with [`Error::Unwanted`]. `is_wanted` has
+/// to stay false once it is false: a decoder can take one refusal for the end of the file, and go on.
 pub fn read_while(bytes: &[u8], is_wanted: impl Fn() -> bool) -> Result<Picture, Error> {
     let go_on = || is_wanted().then_some(()).ok_or(Error::Unwanted);
     let fed = Fed {

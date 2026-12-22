@@ -135,12 +135,13 @@ impl Disk {
         (disk, left)
     }
 
-    /// Keeps `at` as where the client was left at this service: a place as [`Location::to_keep`] gives it.
+    /// Keeps `at` as where the client was left at this service, and of it no more than [`Location::to_keep`] gives, whoever
+    /// asks: a search's words reach no file.
     pub async fn keep_place(&self, at: &Location) -> Result<(), Error> {
         let Some(place) = &self.place else {
             return Ok(());
         };
-        let at = Values::default().with(PLACE, at.to_string());
+        let at = Values::default().with(PLACE, at.to_keep().to_string());
         place.change(at).await?;
         Ok(())
     }

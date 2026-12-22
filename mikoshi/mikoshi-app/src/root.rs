@@ -473,11 +473,12 @@ struct Front {
     stop: Stop,
 }
 
-/// Waits for the person's choices, and where they are, to reach the disk, for `limit` at most, and says whether they did or were
-/// refused there, which the app has told already. It blocks, so it is for shutting down.
+/// Waits for the person's choices, and where they are, to reach the disk, for `limit` at most, and says whether the choices did
+/// or were refused there, which the app has told already. Nobody is told of a place that was late, as of one that couldn't be
+/// written. It blocks, so it is for shutting down.
 pub fn keep_last(app: &mut App, limit: Duration) -> bool {
     app.wait_until(limit, |state| !state.is_keeping());
-    !app.state().is_keeping()
+    !app.state().is_keeping_choices()
 }
 
 /// The screen, and the orders the Reactors send it, which it runs at the start of a frame, on its own thread.

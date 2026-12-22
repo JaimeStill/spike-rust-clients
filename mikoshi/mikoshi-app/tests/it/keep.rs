@@ -10,6 +10,7 @@ use mikoshi_fixture::server::{Service as Server, runtime};
 use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
 use mikoshi_state::disk::Disk;
+use mikoshi_state::location::Location;
 use mikoshi_state::service::Options;
 use mikoshi_state::settings::{self, Scheme, SetName, Setting};
 use mikoshi_state::state::Start;
@@ -71,6 +72,19 @@ fn the_last_choices_are_written_before_the_app_lets_go() {
         assert_eq!(left.settings.scheme, Scheme::Dark);
         assert_eq!(left.settings.palette, SetName::new("everforest"));
     }
+}
+
+#[test]
+fn a_place_that_is_late_is_no_choice_that_was_lost() {
+    let server = Server::routed(|_| (404, String::new()));
+    let folders = folders("late");
+    let mut app = open(&folders, &server);
+    assert_eq!(app.run(Command::Open(Location::Signals)), Ok(()));
+    assert!(app.state().is_keeping());
+    assert!(keep_last(&mut app, Duration::ZERO));
+    let dark = settings::Command::Set(Setting::Scheme(Scheme::Dark));
+    assert_eq!(app.run(Command::Settings(dark)), Ok(()));
+    assert!(!keep_last(&mut app, Duration::ZERO));
 }
 
 #[test]

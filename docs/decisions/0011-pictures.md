@@ -53,7 +53,8 @@ each left out.
   only by what it reads, so its bytes are given 16 KB at a time and end once nobody waits, and the steps after it ask too.
   In a release build, of pictures of 38 million pixels, each stopped at five or six moments: a PNG, a GIF, a JPEG and a
   WebP without loss ended within 0.25 s. **A WebP with loss can't be stopped while it is decoded,** since its decoder takes
-  all of the bytes first: 0.76 s of 1.29 at the most.
+  all of the bytes first: 0.76 s of 1.29 at the most. Nor can **a tiny file that claims to be huge,** since it is read in
+  one piece: a JPEG of 2 KB that comes in 64 steps ended 2.1 to 2.3 s after its start (the reviewer's measure).
 - **What it says of itself isn't believed:** the bytes tell the format, not the name or the media type.
 
 `reading::*` in `native-picture` holds these, with 2,000 damaged pictures and each format cut short at up to 300 places.
