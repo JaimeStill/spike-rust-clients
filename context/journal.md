@@ -1,9 +1,17 @@
 # Journal
 
-Newest first. Failures and dead ends stay in.
+Newest first. Failures and dead ends stay in. An entry once on `main` is never reworded: a new entry corrects it, since
+a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **Icons as thin as the web's** (issue 45). `native-egui` filled a path by lyon and then drew a line around it to smooth
+  its edge, so each stroke grew by about a pixel at 16 px. It now draws a path as a letter is drawn, by how much of each
+  pixel it covers, with `vello_cpu`, which egui already carries; lyon left the tree. Over five icons the ink is within
+  0.8% of Chrome's at scale 1 and 0.3% at scale 2. 50 icons take 0.56 ms and 0.97 ms, with no cache to own. A path as
+  high as a 4K window takes 10.8 ms, over the frame's 4: nothing draws one, and one drawn in every frame would need its
+  mesh kept. `native-own` now leaves an open outline open and draws a line of two points. The contract counts coverage by
+  itself, pixel by pixel; the old one passed over the very line that made icons bold.
 - **One stand-in Mikoshi for the tests** ([0009](../docs/decisions/0009-tighten-then-screens.md), B). The tree of contexts
   was held five times and sessions twice, each copy answering a little otherwise; `mikoshi_fixture::store::Store` now
   holds them, with the items and uploads, and a test scripts only what differs. Two conversations,
