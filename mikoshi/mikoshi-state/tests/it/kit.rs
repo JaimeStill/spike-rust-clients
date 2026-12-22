@@ -82,12 +82,15 @@ fn roles() -> Vec<(Kind<Word>, Means)> {
         chosen: Some(0),
         options: vec![("only".to_owned(), "only")],
     };
-    // Up is this one's own, and letters stand for it and for Left.
+    // Up is this one's own, and letters stand for it and for Left, as Right does. The last stands for Right, which stands
+    // for another, and so means nothing.
     let steered = |chosen| Kind::Choice {
         keys: vec![
             (Key::Up, OwnKey::Sends("above")),
             (Key::Char('k'), OwnKey::Is(Key::Up)),
             (Key::Char('h'), OwnKey::Is(Key::Left)),
+            (Key::Right, OwnKey::Is(Key::Left)),
+            (Key::Char('x'), OwnKey::Is(Key::Right)),
         ],
         chosen,
         options: options.clone(),
@@ -97,7 +100,7 @@ fn roles() -> Vec<(Kind<Word>, Means)> {
             (Key::Up, "above"),
             (Key::Char('k'), "above"),
             (Key::Down, down),
-            (Key::Right, down),
+            (Key::Right, left),
             (Key::Left, left),
             (Key::Char('h'), left),
         ]

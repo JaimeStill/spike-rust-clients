@@ -114,6 +114,8 @@ pub enum OwnKey<C> {
     /// It sends this.
     Sends(C),
     /// It stands for this key, and means whatever that does here, as a letter that a person chose to steer by does.
+    /// It goes one hop: it means nothing where this key stands for another in turn, so that no two keys can stand for
+    /// each other without end.
     Is(Key),
 }
 
@@ -253,8 +255,11 @@ impl<C> Kind<C> {
                     Some((_, OwnKey::Is(other))) => *other,
                     _ => key,
                 };
-                if let Some((_, OwnKey::Sends(command))) = own(key) {
-                    return Some(command);
+                match own(key) {
+                    Some((_, OwnKey::Sends(command))) => return Some(command),
+                    // It stands for another, and was reached by one that stands for it, or for itself.
+                    Some((_, OwnKey::Is(_))) => return None,
+                    None => {}
                 }
                 // As a radio group does (WAI-ARIA APG): past the last comes the first, and before the first the last.
                 let count = options.len();
