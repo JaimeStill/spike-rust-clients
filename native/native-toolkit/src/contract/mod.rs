@@ -1274,6 +1274,8 @@ pub struct Watched<A: App> {
     wants: usize,
     focus: Option<A::Id>,
     is_marked: bool,
+    /// The lists whose regions the toolkit makes stops, which a rule asks the page for.
+    unreached: Vec<&'static str>,
     drawn: Vec<Seen<A::Id>>,
     marks: Vec<Mark>,
     /// The window, when they were painted.
@@ -1296,6 +1298,7 @@ impl<A: App> Watched<A> {
             wants: 0,
             focus: None,
             is_marked: false,
+            unreached: Vec::new(),
             drawn: Vec::new(),
             marks: Vec::new(),
             window: Rect::sized(Point::ZERO, 0.0, 0.0),
@@ -1342,7 +1345,9 @@ impl<A: App> App for Watched<A> {
     }
 
     fn page(&self) -> Page<'_, A::Id, A::Command> {
-        self.app.page()
+        let mut page = self.app.page();
+        page.stop_at(&self.unreached);
+        page
     }
 
     fn run(&mut self, command: A::Command, backend: &mut dyn Backend) {
@@ -1369,6 +1374,7 @@ impl<A: App> App for Watched<A> {
         self.took = self.started.elapsed();
         self.focus.clone_from(&toolkit.focus);
         self.is_marked = toolkit.is_marked;
+        self.unreached.clone_from(&toolkit.unreached);
         let place = |it: &Drawn<A::Id>| Seen {
             id: it.id.clone(),
             rect: it.rect,

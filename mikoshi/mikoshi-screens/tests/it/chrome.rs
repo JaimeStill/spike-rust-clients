@@ -205,3 +205,65 @@ fn a_glyph_s_name_shows_after_half_a_second_of_the_pointer_or_the_keyboard_and_g
         assert_eq!(drawn(&window, "Help"), 0, "at {width}");
     }
 }
+
+/// Every stop Tab makes in the open dialog, from the first after its title.
+fn stops(window: &mut Window<Screen<Bare>>) -> Vec<Id> {
+    let mut stops = Vec::new();
+    loop {
+        window.tab(false);
+        window.frame();
+        window.rest();
+        let now = window.app().focus().cloned();
+        let now = now.unwrap_or_else(|| panic!("no focus"));
+        if stops.contains(&now) {
+            return stops;
+        }
+        stops.push(now);
+        assert!(stops.len() < 20, "{stops:?}");
+    }
+}
+
+#[test]
+fn the_keyboard_reaches_the_end_of_the_help_where_it_doesn_t_fit_its_window() {
+    let body = Id::Region(Region::Body);
+    let mut window = open(Start::default(), silent, 390.0);
+    press(&mut window, Key::Char('?'));
+    let close = Id::Dialog(InDialog::Close);
+    assert_eq!(stops(&mut window), [close.clone()], "all of it shows");
+    window.resize((390.0, 420.0));
+    window.frame();
+    window.rest();
+    let around = stops(&mut window);
+    assert!(
+        around.contains(&body) && around.contains(&close),
+        "{around:?}"
+    );
+    while window.app().focus() != Some(&body) {
+        window.tab(false);
+        window.frame();
+    }
+    // The note under the keys, and the dialog's part that scrolls.
+    let note = |window: &Window<Screen<Bare>>| {
+        let marks = window.app().marks().iter();
+        let mut notes = marks.filter_map(|mark| match mark {
+            Mark::Text(it) if it.text.starts_with("Screen readers") => Some(it.rect.bottom),
+            _ => None,
+        });
+        notes.next().unwrap_or_else(|| panic!("no note"))
+    };
+    let view = place(&window, &body).unwrap_or_else(|| panic!("no body"));
+    assert!(note(&window) > view.bottom, "the end shows already");
+    press(&mut window, Key::End);
+    assert!(note(&window) <= view.bottom, "{} {view:?}", note(&window));
+}
+
+#[test]
+fn the_settings_whose_last_control_is_at_their_end_have_no_stop_of_their_own() {
+    let mut window = open(Start::default(), silent, 390.0);
+    window.resize((390.0, 420.0));
+    press(&mut window, Key::Char('s'));
+    window.rest();
+    let around = stops(&mut window);
+    assert!(around.len() > 6, "{around:?}");
+    assert!(!around.contains(&Id::Region(Region::Body)), "{around:?}");
+}

@@ -66,6 +66,8 @@ pub struct Page<'a, I, C> {
     pub fallback: Option<Fallback<I>>,
     /// The layers that are open over the rest, the outermost first: see [`Page::layer`].
     pub(crate) layers: Vec<(I, u64, Option<I>)>,
+    /// The lists whose regions are stops by [`Page::stop_at`].
+    stopped_at: Vec<&'static str>,
     /// Regions whose controls are new ones whenever their generation changes: see [`Page::generation`].
     pub(crate) generations: Vec<(I, u64)>,
 }
@@ -90,10 +92,14 @@ impl<I, C> Default for Page<'_, I, C> {
             on_focus: None,
             fallback: None,
             layers: Vec::new(),
+            stopped_at: Vec::new(),
             generations: Vec::new(),
         }
     }
 }
+
+/// A region, or a control, with the list that shows it.
+type Shown<'p, I> = (&'p I, Option<&'static str>);
 
 /// What stands where in the accessibility tree.
 pub(crate) enum Entry<'p, I, C> {
@@ -125,9 +131,92 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     }
 
     /// Says that the list with this name shows the open region, so that the wheel over a control in it is that
-    /// list's. It isn't needed for a list whose rows are controls.
+    /// list's, and so are the keys that scroll, where nothing else hears them. While the list has more than it shows and
+    /// Tab can't reach its end, the region is a stop, as a browser's scroller is, and what shows it marks it as any other
+    /// ([`Ui::is_marked`](crate::Ui::is_marked)). It isn't needed for a list whose rows are controls.
     pub fn scrolls(&mut self, list: &'static str) {
         self.push(Item::Scrolls(list));
+    }
+
+    /// Makes stops of the regions that these lists show: the toolkit's own doing, by [`Self::unreached`].
+    pub(crate) fn stop_at(&mut self, lists: &[&'static str]) {
+        for list in lists {
+            let Some(region) = self.region_of(list) else {
+                continue;
+            };
+            if let (_, Item::Open(_, control, _)) = &mut self.items[region]
+                && control.stop != Stop::Tab
+            {
+                control.stop = Stop::Tab;
+                self.stopped_at.push(list);
+            }
+        }
+    }
+
+    /// Where the region begins that a list shows.
+    fn region_of(&self, list: &str) -> Option<usize> {
+        let mut open = Vec::new();
+        for (index, (_, item)) in self.items.iter().enumerate() {
+            match item {
+                Item::Open(..) => open.push(index),
+                Item::Close => _ = open.pop(),
+                Item::Scrolls(own) if *own == list => return open.last().copied(),
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// Of the lists that have more than they show, each with how low a stop has to end for a person who goes there to
+    /// see the list's end, those whose end no stop reaches. `drawn` is each control that was drawn, with its bottom.
+    pub(crate) fn unreached<'d>(
+        &self,
+        ends: &[(&'static str, f32)],
+        drawn: impl Iterator<Item = (&'d I, f32)> + Clone,
+    ) -> Vec<&'static str>
+    where
+        I: 'd,
+    {
+        let is_unreached = |(list, least): &&(&'static str, f32)| {
+            let Some(region) = self.region_of(list) else {
+                return false;
+            };
+            let Item::Open(_, control, _) = &self.items[region].1 else {
+                return false;
+            };
+            if control.stop == Stop::Tab && !self.stopped_at.contains(list) {
+                // It is a stop of its own, and has its own keys.
+                return false;
+            }
+            let mut depth = 1;
+            let inside = self.items[region + 1..].iter().take_while(|(_, item)| {
+                match item {
+                    Item::Open(..) => depth += 1,
+                    Item::Close => depth -= 1,
+                    _ => {}
+                }
+                depth > 0
+            });
+            let stops: Vec<_> = inside.filter(|item| self.stops_in(item) > 0).collect();
+            let is_stop = |id: &I| {
+                stops.iter().any(|(_, item)| match item {
+                    Item::Open(own, ..) | Item::One(own, _) => own == id,
+                    Item::Many(_, many) => many.index(id).is_some(),
+                    _ => false,
+                })
+            };
+            !drawn
+                .clone()
+                .any(|(id, bottom)| bottom >= *least && is_stop(id))
+        };
+        let unreached = ends.iter().filter(is_unreached);
+        unreached.map(|(list, _)| *list).collect()
+    }
+
+    /// The innermost list that shows a region around a control, itself included.
+    pub(crate) fn scroller_of(&self, id: &I) -> Option<&'static str> {
+        let (around, _) = self.shown_around(id);
+        around.iter().rev().find_map(|(_, list)| *list)
     }
 
     /// Adds a control.
@@ -425,8 +514,18 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
 
     /// The regions around a control, itself included, and the lists that it's in or that are in it.
     pub(crate) fn reach(&self, id: &I) -> (Vec<I>, Vec<&'static str>) {
-        // Each with the list that shows it.
-        let mut around: Vec<(&I, Option<&'static str>)> = Vec::new();
+        let (around, mut lists) = self.shown_around(id);
+        lists.extend(around.iter().filter_map(|(_, list)| *list));
+        (
+            around.into_iter().map(|(id, _)| id.clone()).collect(),
+            lists,
+        )
+    }
+
+    /// The regions around a control, itself included, each with the list that shows it, and the lists of controls that
+    /// it's in or that are in it.
+    fn shown_around(&self, id: &I) -> (Vec<Shown<'_, I>>, Vec<&'static str>) {
+        let mut around: Vec<Shown<'_, I>> = Vec::new();
         let mut lists = Vec::new();
         // How deep the control itself is, where it's a region.
         let mut own = None;
@@ -461,11 +560,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
                 Item::One(..) => {}
             }
         }
-        lists.extend(around.iter().filter_map(|(_, list)| *list));
-        (
-            around.into_iter().map(|(id, _)| id.clone()).collect(),
-            lists,
-        )
+        (around, lists)
     }
 
     /// What a press means to the regions around a control, from the innermost out.

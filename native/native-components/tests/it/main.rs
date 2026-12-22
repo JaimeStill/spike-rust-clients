@@ -13,6 +13,7 @@ mod literals;
 mod pointer;
 mod regions;
 mod rows;
+mod scroller;
 mod stepper;
 mod table;
 mod theme;

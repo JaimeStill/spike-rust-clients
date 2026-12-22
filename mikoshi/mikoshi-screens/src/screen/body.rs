@@ -1,7 +1,7 @@
 //! What scrolls as one row: the open dialog's body, and the main view where it shows no conversation.
 
 use super::Id;
-use native_components::Theme;
+use native_components::{Theme, ring};
 use native_markdown as markdown;
 use native_toolkit::{Backend, List, Rect, Ui};
 
@@ -28,6 +28,22 @@ impl Body {
             height: 0.0,
             warnings: 0.0,
             focus: None,
+        }
+    }
+
+    /// Shows what the body has beside what scrolls in it: the scroll bar, and, while the body itself has the keyboard, a
+    /// ring around it, inside the `edges` at its left and right.
+    pub(super) fn frame(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        id: &Id,
+        (view, edges): (Rect, f32),
+    ) {
+        let (_, track) = List::<u8, ()>::divide(view);
+        self.list.paint_bar(ui, track);
+        if ui.is_marked(id) {
+            ring(ui, theme, view.inset(edges, 0.0));
         }
     }
 

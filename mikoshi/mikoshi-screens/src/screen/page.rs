@@ -22,6 +22,8 @@ const UNREACHABLE: &str =
 const READ_ONLY: &str = "Read only: this client looks at this service, and changes nothing there.";
 /// What reads again what failed.
 const TRY_AGAIN: &str = "Try again";
+/// What the part of a dialog that scrolls is called, where a person stops there to scroll it.
+const CONTENT: &str = "Content";
 /// What is said of something that the client will have, and this screen hasn't.
 const MISSING: &str = "This screen doesn't have that yet.";
 
@@ -84,6 +86,8 @@ impl<F: Feed> Screen<F> {
         let left = state.place(&Focus::Elsewhere).leave;
         let mut open = None;
         let mut has_talk = self.has_conversation();
+        // Whether the open dialog's body is being declared.
+        let mut has_body = false;
         for at in state.order() {
             let Some(id) = name(state, &at) else {
                 continue;
@@ -92,6 +96,9 @@ impl<F: Feed> Screen<F> {
             if open != Some(around) {
                 if open == Some(Region::View) && std::mem::take(&mut has_talk) {
                     self.talk(&mut page);
+                }
+                if std::mem::take(&mut has_body) {
+                    page.close();
                 }
                 if open.is_some() {
                     page.close();
@@ -105,9 +112,6 @@ impl<F: Feed> Screen<F> {
                 }
                 open = Some(around);
                 page.open(Id::Region(around), self.region(around), Vec::new());
-                if around == Region::Dialog {
-                    page.scrolls(BODY);
-                }
                 if around == Region::View && !self.has_conversation() {
                     page.scrolls(VIEW);
                 }
@@ -137,8 +141,10 @@ impl<F: Feed> Screen<F> {
                 id if is_below(id) && std::mem::take(&mut has_talk) => self.talk(&mut page),
                 _ => {}
             }
+            if id == Id::Dialog(InDialog::Confirm) && std::mem::take(&mut has_body) {
+                page.close();
+            }
             if let Some(control) = self.control(&at) {
-                let is_title = id == Id::Dialog(InDialog::Top);
                 if id == Id::Dialog(InDialog::Warnings) {
                     // A region that scrolls, as the idiom has it: a stop whose arrows, Page keys, Home and End move it.
                     page.open(id, control, scroll_keys());
@@ -163,11 +169,20 @@ impl<F: Feed> Screen<F> {
                     page.close();
                     continue;
                 }
+                let is_head = id == Id::Dialog(InDialog::Close);
                 page.add(id, control);
-                if is_title && state.dialog() == Some(&Dialog::Help) {
-                    self.declare_help(&mut page);
-                }
-                if is_title {
+                if is_head {
+                    // What follows, up to the button that goes ahead, scrolls between them.
+                    has_body = true;
+                    page.open(
+                        Id::Region(Region::Body),
+                        self.region(Region::Body),
+                        Vec::new(),
+                    );
+                    page.scrolls(BODY);
+                    if state.dialog() == Some(&Dialog::Help) {
+                        self.declare_help(&mut page);
+                    }
                     for (said, there) in [
                         (Region::Subject, self.subject().is_some()),
                         (Region::Trouble, state.trouble().is_some()),
@@ -181,6 +196,9 @@ impl<F: Feed> Screen<F> {
         }
         if open == Some(Region::View) && has_talk {
             self.talk(&mut page);
+        }
+        if has_body {
+            page.close();
         }
         page.close();
         let control = Modifiers {
@@ -289,6 +307,7 @@ impl<F: Feed> Screen<F> {
                     .map_or("", |dialog| dialog.title());
                 (title.to_owned(), Role::Dialog)
             }
+            Region::Body => (CONTENT.to_owned(), Role::Group),
             Region::Subject => (self.subject().unwrap_or_default(), Role::Text),
             Region::Trouble => (self.feed.state().trouble().unwrap_or_default(), Role::Alert),
             Region::Unreachable => {

@@ -12,7 +12,7 @@ use native_components::{
     Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button_size, preview, preview_height,
     ring,
 };
-use native_toolkit::{Job, Laid, List, Point, Rect, Style, Ui};
+use native_toolkit::{Job, Laid, Point, Rect, Style, Ui};
 use std::rc::Rc;
 
 /// How wide the body is at least, in em, for the settings' preview to stand beside their rows.
@@ -118,9 +118,11 @@ impl<F: Feed> Screen<F> {
 
         let top = within.top + head + theme.space.m - reach;
         let view = Rect::sized(Point::new(sheet.left, top), width, shown);
+        let body = Id::Region(Region::Body);
+        ui.place(&body, view);
         self.show_inside(ui, &theme, &inside, (view, within.left, reach));
-        let (_, track) = List::<u8, ()>::divide(view);
-        self.body.list.paint_bar(ui, track);
+        let edges = theme.width.thin + reach;
+        self.body.frame(ui, &theme, &body, (view, edges));
     }
 
     /// Shows a dialog's body in its view, scrolled to what has the focus.

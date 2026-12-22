@@ -1,0 +1,226 @@
+//! A region that scrolls, by the keyboard: Tab stops at one whose end no other stop reaches, and the keys that nothing
+//! else hears move the innermost one around the focus.
+
+use crate::reading::usual;
+use native_components::{Kind, Theme, button, ring};
+use native_toolkit::contract::{Driver, WIDTH, Watched, keep};
+use native_toolkit::controls::aria::Role;
+use native_toolkit::controls::{Key, Modifiers};
+use native_toolkit::{App, Backend, Control, List, Page, Point, Rect, Ui};
+
+on_each_backend!(
+    a_region_that_scrolls_is_a_stop_only_while_no_other_stop_reaches_its_end,
+    each_key_that_scrolls_a_page_scrolls_the_region_around_the_focus,
+    a_region_that_is_a_stop_keeps_the_contract,
+);
+
+const HEIGHT: f32 = 300.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Id {
+    Top,
+    Body,
+    Inside,
+}
+
+/// A button above a region of lines, with a button in the region, or none.
+struct Sheet {
+    theme: Theme,
+    list: List<u8, ()>,
+    lines: u8,
+    /// How far down the region its button stands, in lines.
+    button: Option<u8>,
+}
+
+impl Sheet {
+    fn new(lines: u8, button: Option<u8>) -> Self {
+        Self {
+            theme: usual(false),
+            list: List::new("body", false),
+            lines,
+            button,
+        }
+    }
+
+    /// How far it is scrolled.
+    fn offset(&self) -> f64 {
+        self.list.distance(HEIGHT) - f64::from(HEIGHT) + f64::from(self.view().top)
+    }
+
+    fn view(&self) -> Rect {
+        Rect::new(10.0, 60.0, WIDTH.min(300.0), HEIGHT - 10.0)
+    }
+}
+
+const LINE: f32 = 30.0;
+
+impl App for Sheet {
+    type Id = Id;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, Id, ()> {
+        let mut page = Page::default();
+        page.add(Id::Top, Control::button("Close", ()));
+        page.open(Id::Body, Control::inert("Notes", Role::Region), Vec::new());
+        page.scrolls("body");
+        if self.button.is_some() {
+            page.add(Id::Inside, Control::button("More", ()));
+        }
+        page.close();
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, Id>) {
+        let theme = self.theme.clone();
+        ui.backend.fill(ui.window(), 0.0, theme.bg.base);
+        button(ui, &theme, Kind::Plain, &Id::Top, |_, _| {
+            Point::new(10.0, 10.0)
+        });
+        let view = self.view();
+        ui.place(&Id::Body, view);
+        let height = LINE * f32::from(self.lines);
+        if self.list.rows().is_empty() {
+            self.list.replace(0..0, vec![(0, height, (0.0, 0.0))]);
+        }
+        let look = theme.look(view.width());
+        let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;
+        self.list.settle(ui.budget(), view, &look, &mut lay);
+        self.list.scroll(ui, view);
+        let part = self.button.map(|it| {
+            let top = f32::from(it) * LINE;
+            (top, top + LINE)
+        });
+        if ui.has_gone() && ui.focus() == Some(&Id::Inside) {
+            self.list.reveal(ui.budget(), 0, &mut lay, |()| part);
+        }
+        self.list.settle(ui.budget(), view, &look, &mut lay);
+        let top = self.list.top(0);
+        ui.within(view, |ui| {
+            for line in 0..self.lines {
+                let at = Point::new(view.left + 8.0, top + LINE * f32::from(line));
+                if self.button == Some(line) {
+                    button(ui, &theme, Kind::Plain, &Id::Inside, |_, _| at);
+                } else {
+                    let words = ui.words(&format!("Line {line}"), theme.words(theme.ink));
+                    ui.backend.text(at, &words, None);
+                }
+            }
+        });
+        let (_, track) = List::<u8, ()>::divide(view);
+        self.list.paint_bar(ui, track);
+        if ui.is_marked(&Id::Body) {
+            ring(ui, &theme, view);
+        }
+    }
+}
+
+fn open<D: Driver<Sheet>>(lines: u8, button: Option<u8>) -> D {
+    let mut window = D::open((WIDTH, HEIGHT), Watched::new(Sheet::new(lines, button)));
+    window.frame();
+    window.rest();
+    window
+}
+
+/// Every stop of Tab, from the first.
+fn stops<D: Driver<Sheet>>(window: &mut D) -> Vec<Id> {
+    let mut stops: Vec<Id> = Vec::new();
+    for _ in 0..4 {
+        let now = window.app().focus().copied();
+        let now = now.unwrap_or_else(|| panic!("no focus"));
+        if stops.contains(&now) {
+            break;
+        }
+        stops.push(now);
+        window.tab(false);
+        window.frame();
+        window.rest();
+    }
+    stops
+}
+
+fn a_region_that_scrolls_is_a_stop_only_while_no_other_stop_reaches_its_end<D: Driver<Sheet>>() {
+    for (lines, button, expected, why) in [
+        (30, None, &[Id::Top, Id::Body][..], "nothing in it"),
+        (3, None, &[Id::Top], "all of it shows"),
+        (30, Some(29), &[Id::Top, Id::Inside], "a button at its end"),
+        (
+            30,
+            Some(2),
+            &[Id::Top, Id::Body, Id::Inside],
+            "lines after its button",
+        ),
+    ] {
+        let mut window = open::<D>(lines, button);
+        assert_eq!(stops(&mut window), expected, "{why}");
+    }
+    // Once the window shows all of it, it is no stop, and the focus isn't left on it.
+    let mut window = open::<D>(12, None);
+    window.tab(false);
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::Body));
+    window.app_mut().app.lines = 3;
+    window.app_mut().app.list = List::new("body", false);
+    for _ in 0..3 {
+        window.frame();
+    }
+    assert_eq!(window.app().focus(), Some(&Id::Top));
+}
+
+fn each_key_that_scrolls_a_page_scrolls_the_region_around_the_focus<D: Driver<Sheet>>() {
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    };
+    // From its own stop, and from a link's or button's in it, whose Space is its own.
+    for (tabs, is_own) in [(1, true), (2, false)] {
+        let mut window = open::<D>(30, Some(2));
+        for _ in 0..tabs {
+            window.tab(false);
+            window.frame();
+        }
+        let on = window.app().focus().copied();
+        assert_eq!(on, Some(if is_own { Id::Body } else { Id::Inside }));
+        let press = |window: &mut D, key, held| {
+            window.press(key, held);
+            window.rest();
+            window.app().app.offset()
+        };
+        let none = Modifiers::NONE;
+        let end = press(&mut window, Key::End, none);
+        let view = window.app().app.view().height();
+        assert!((end - f64::from(30.0 * LINE - view)).abs() < 1.0, "{end}");
+        assert!(press(&mut window, Key::Home, none).abs() < 0.5);
+        let line = press(&mut window, Key::Down, none);
+        assert!(line > 0.0 && line < f64::from(view) / 2.0, "{line}");
+        assert!(press(&mut window, Key::Up, none).abs() < 0.5);
+        let page = press(&mut window, Key::PageDown, none);
+        assert!(page > line && page < f64::from(view), "{page}");
+        assert!(press(&mut window, Key::PageUp, none).abs() < 0.5);
+        let space = press(&mut window, Key::Space, none);
+        let expected = if is_own { page } else { 0.0 };
+        assert!((space - expected).abs() < 0.5, "{space}");
+        assert!(press(&mut window, Key::Space, shift).abs() < 0.5);
+        // Held with another key it isn't one of these.
+        let control = Modifiers {
+            control: true,
+            ..none
+        };
+        assert!(press(&mut window, Key::End, control).abs() < 0.5);
+        assert_eq!(window.app().focus().copied(), on);
+    }
+    // Outside of the region they are nothing.
+    let mut window = open::<D>(30, None);
+    window.press(Key::End, Modifiers::NONE);
+    window.rest();
+    assert!(window.app().app.offset().abs() < 0.5);
+}
+
+fn a_region_that_is_a_stop_keeps_the_contract<D: Driver<Sheet>>() {
+    keep::<D, _>(|look| Sheet {
+        theme: usual(look.dark),
+        // More than the contract's window shows.
+        ..Sheet::new(60, None)
+    });
+}

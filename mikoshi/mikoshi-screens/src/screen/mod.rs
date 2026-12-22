@@ -110,6 +110,8 @@ pub enum Region {
     ReadOnly,
     /// The open dialog.
     Dialog,
+    /// The part of the open dialog between its header and its foot, which scrolls.
+    Body,
     /// What the open dialog is about, and why it couldn't go ahead.
     Subject,
     /// Why the open dialog's last attempt failed.
