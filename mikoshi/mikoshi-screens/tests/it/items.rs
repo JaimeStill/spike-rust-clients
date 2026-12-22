@@ -523,7 +523,7 @@ mod stress {
     /// no more than gate 2's 4 ms (docs/foundation-proof.md) on the drawing thread but for the first, which has the 16.7
     /// ms of a frame. Whatever else the machine does only adds to them, so each is the least of five runs. A measure, so
     /// it runs alone and in release: `mise run stress`.
-    /// On 2026-12-22, on the development laptop: first 7.9 ms, scrolling median 0.83 ms, worst 0.94 ms at 1280.
+    /// On 2026-12-22, on the development laptop: first 8.0 ms, of which laying out all hundred is 7.3, scrolling median 0.83 ms, worst 0.94 ms at 1280.
     #[test]
     #[ignore = "a measure, in release"]
     fn a_hundred_items_open_and_scroll_within_a_frame() {

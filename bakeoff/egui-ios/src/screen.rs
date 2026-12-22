@@ -94,6 +94,7 @@ impl App for Screen {
         ui.edit(
             &Id::Draft,
             Field {
+                is_centered: false,
                 name: "Draft",
                 text: &mut self.draft.clone(),
                 rect: field,
