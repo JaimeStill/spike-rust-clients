@@ -1,6 +1,7 @@
 //! Tool rules: which calls of the agent's tools run, which are refused, and which wait for a person.
 
-use native_sdk::client::Client;
+use native_core::request::Write;
+use native_http::client::Client;
 use serde::{Deserialize, Serialize};
 
 use crate::entry::{Entry, Listed, rows};
@@ -144,7 +145,12 @@ impl Rules {
 /// Commands, which change what the service holds.
 impl Rules {
     /// Adds a rule to a context. Sending it twice adds two. Undoing it is a [`remove`](Self::remove).
-    pub async fn add(&self, context: ContextId, rule: &NewRule) -> Result<Rule, Error> {
+    pub async fn add(
+        &self,
+        context: ContextId,
+        rule: &NewRule,
+        write: &Write,
+    ) -> Result<Rule, Error> {
         #[derive(Serialize)]
         struct Sent<'a> {
             tool: &'a str,
@@ -162,15 +168,20 @@ impl Rules {
             effect: rule.effect.as_str(),
         };
         let path = ["contexts", &context.to_string(), "rules"];
-        Ok(self.client.post(&path, &sent).await?)
+        Ok(self.client.post(&path, &sent, write).await?)
     }
 
     /// Removes a rule from its context.
     ///
     /// It is safe to send twice: the second is refused, and
     /// [`Operation::was_done`](crate::operation::Operation::was_done) says that it was done.
-    pub async fn remove(&self, context: ContextId, rule: RuleId) -> Result<(), Error> {
+    pub async fn remove(
+        &self,
+        context: ContextId,
+        rule: RuleId,
+        write: &Write,
+    ) -> Result<(), Error> {
         let path = ["contexts", &context.to_string(), "rules", &rule.to_string()];
-        Ok(self.client.delete(&path, &[]).await?)
+        Ok(self.client.delete(&path, &[], write).await?)
     }
 }

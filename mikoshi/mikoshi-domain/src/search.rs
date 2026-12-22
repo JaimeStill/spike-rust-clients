@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::num::NonZeroU16;
 
-use native_sdk::client::Client;
+use native_http::client::Client;
 use serde::Deserialize;
 
 use crate::digest::Sha256;

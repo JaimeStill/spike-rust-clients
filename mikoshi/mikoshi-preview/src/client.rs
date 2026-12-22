@@ -306,13 +306,13 @@ fn answer() -> String {
 /// Where a person's sets and the system's are read from, from the lowest precedence up.
 /// `PREVIEW_THEMES` names the person's folder in place of the data folder, for captures and tests.
 pub(crate) fn folders() -> Vec<(Whose, std::path::PathBuf)> {
-    let mut folders: Vec<_> = native_sdk::folders::system_data("mikoshi")
+    let mut folders: Vec<_> = native_http::folders::system_data("mikoshi")
         .into_iter()
         .map(|it| (Whose::System, it.join("themes")))
         .collect();
     let person = std::env::var_os("PREVIEW_THEMES")
         .map(std::path::PathBuf::from)
-        .or_else(|| native_sdk::folders::Folders::of("mikoshi").map(|it| it.data.join("themes")));
+        .or_else(|| native_http::folders::Folders::of("mikoshi").map(|it| it.data.join("themes")));
     folders.extend(person.map(|it| (Whose::Person, it)));
     folders
 }

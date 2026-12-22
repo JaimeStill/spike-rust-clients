@@ -13,7 +13,7 @@ use mikoshi_state::disk::Disk;
 use mikoshi_state::service::Options;
 use mikoshi_state::settings::{self, Scheme, SetName, Setting};
 use mikoshi_state::state::Start;
-use native_sdk::folders::Folders;
+use native_http::folders::Folders;
 
 fn folders(name: &str) -> Folders {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);

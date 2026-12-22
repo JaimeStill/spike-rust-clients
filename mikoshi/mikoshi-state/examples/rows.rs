@@ -14,7 +14,7 @@ use mikoshi_state::focus::Focus;
 use mikoshi_state::request::{Answer, Request};
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{RowKey, TreeId};
-use native_sdk::page::Page;
+use native_core::page::Page;
 
 const ROWS: u32 = 5_000;
 const VISIBLE: usize = 40;

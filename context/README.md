@@ -5,11 +5,19 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** step 4's second half, its last slice ([0008](../docs/decisions/0008-foundation-corrections.md);
-issues labelled `step-4b`): `screen.rs` split by concern, one integration-test binary per crate (issue 50), the
-contract tests' time (49) and the stress settle limit (65). Then step 5 (platform; `step-5`). No new screen is built
-until step 4 is done. Then settings at parity and the web client's chrome
-([0007](../docs/decisions/0007-parity-first.md)). Carried items are
+**Next action:** review step 5's two slices ([0008](../docs/decisions/0008-foundation-corrections.md); issues
+labelled `step-5`), each by a fresh `architect-reviewer` briefed on the files that carry the change:
+[#70](https://github.com/JaimeStill/spike-rust-clients/pull/70), the network crate split into `native-core` and
+`native-http` with keyed writes, and [#71](https://github.com/JaimeStill/spike-rust-clients/pull/71), one
+accessibility vocabulary in `native-controls`. #70 sends and stores a person's work: its `mutants` run covered 40 of
+149 native mutants and none of mikoshi's (two hanging mutants took 300 s each), so run it again over the write path
+alone (`native-core/src/request.rs`, `native-http`'s client write and settings, `mikoshi-state`'s service and chat)
+with a short per-mutant timeout. Two points for #70's review: "expected version" has two owners (`mikoshi-state`'s
+`alter` and the SDK's `If-Match`), and a setting named `format` is dropped in release by an untested path. #71's
+renames make `mutants --in-diff` test untouched code; its targeted run caught all 32 viable. The two branches touch
+`deny.toml`, `docs/layers.md` and `STANDARDS.md` both: whichever merges second is brought up to main first. Then
+the rest of step 5 (the composition root, decision 4; issues 43, 44, 67, 68, 69), then settings at parity and the
+web client's chrome ([0007](../docs/decisions/0007-parity-first.md)). Carried items are
 [issues](https://github.com/JaimeStill/spike-rust-clients/issues), labelled by the slice that mends them.
 
 **Blockers:** none.

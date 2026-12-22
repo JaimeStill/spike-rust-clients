@@ -12,7 +12,7 @@ You build one bounded piece of the interface, on the branch you are given.
 - Look at what you build: capture each screen you change at 1280px and 390px, light and dark, open the images, and compare them with the web client's. Fix what looks wrong before you call it done.
 - Every control is reachable by keyboard and named in the accessibility tree, where the framework has one.
 - Try long names, empty lists, loading, and errors.
-- Run `mise run check` before you finish, and commit your work.
+- Run `.agent/scripts/bounded.sh mise run check` before you finish, and commit your work.
 
 Return what you built, the captures' paths, and any difference from the web client with its reason.
 

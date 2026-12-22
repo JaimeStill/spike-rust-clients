@@ -9,7 +9,7 @@ use mikoshi_fixture::answers::problem;
 use mikoshi_fixture::server::respond;
 use mikoshi_fixture::store::Store;
 use mikoshi_fixture::uploads::Fault;
-use native_sdk::upload::Ticket;
+use native_http::upload::Ticket;
 
 #[test]
 fn a_file_is_sent_and_placed() {

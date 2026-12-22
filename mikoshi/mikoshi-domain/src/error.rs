@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-use native_sdk::error::Error as ServiceError;
-use native_sdk::problem::Problem;
+use native_core::error::Error as ServiceError;
+use native_core::problem::Problem;
 
 use crate::items::IngestState;
 

@@ -22,7 +22,8 @@ native-fixture = { path = "../native/native-fixture" }
 native-markdown = { path = "../native/native-markdown" }
 native-own = { path = "../native/native-own" }
 native-controls = { path = "../native/native-controls" }
-native-sdk = { path = "../native/native-sdk" }
+native-core = { path = "../native/native-core" }
+native-http = { path = "../native/native-http" }
 native-toolkit = { path = "../native/native-toolkit" }
 # How AccessKit's own adapters read a tree, for tests that hear what a screen reader hears. The adapters bring it.
 # Windows has no time zone database of its own, so jiff builds `jiff-tzdb` in and its rules are fixed

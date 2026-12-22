@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 #MISE description="Run the check's lint step alone: scripts/check/lint.sh, arguments passed on"
 set -euo pipefail
-exec scripts/check/lint.sh "$@"
+exec .agent/scripts/bounded.sh scripts/check/lint.sh "$@"

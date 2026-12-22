@@ -5,7 +5,7 @@ use std::net::TcpStream;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use native_sdk::digest::Digest;
+use native_http::digest::Digest;
 
 use crate::server::{Received, reply};
 
@@ -275,7 +275,7 @@ fn create(
     let open = Open {
         length: request.header("upload-length").unwrap().parse().unwrap(),
         digest: request.header("repr-digest").unwrap().to_owned(),
-        name: native_sdk::escape::unescape(name).unwrap(),
+        name: native_core::escape::unescape(name).unwrap(),
         media_type: request.header("content-type").unwrap().to_owned(),
         bytes: Vec::new(),
     };

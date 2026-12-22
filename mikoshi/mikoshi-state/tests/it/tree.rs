@@ -12,7 +12,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request};
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{RowKey, Shows, TreeId};
-use native_sdk::page::{Page, PageRequest};
+use native_core::page::{Page, PageRequest};
 
 const SIDE: TreeId = TreeId::Side;
 

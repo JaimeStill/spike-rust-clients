@@ -4,6 +4,33 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-22
 
+- **One accessibility vocabulary** (step 5, pull request 71). `native-router` became `native-controls`, which holds
+  WAI-ARIA's roles, states and properties, and `native-toolkit`'s `adapter.rs` alone names AccessKit. The first review
+  found that the tests read the tree through the adapter's own translation, so a wrong one agreed with itself: `Heard`
+  now keeps the nodes a backend handed over, and roles are held against AccessKit's own in a literal table, both ways.
+  A text field's node is still the backend's (issue 37), and small leftovers are issue 74. The memory failure of
+  2026-12-22 ended the fixer before its report; its commits held the work, and the second review took each item from the
+  diff. A fixer's commits should each name the item they close.
+- **Step 5, two slices at once (m3-net, PR 70; m3-a11y, PR 71).** Built in parallel in two worktrees, each about
+  3 hours against an hour's brief, most of it waiting on long runs under the shared lock. *Network:* the probe found
+  that Mikoshi at `ce3a365` reads neither `Idempotency-Key` nor `If-Match`, and no record has a version: a repeated
+  message send is queued and answered twice. So the client does its half by the IETF draft (one key per intended
+  write, kept across attempts, tested against `native-fixture`'s new ledger), what protects a person today stays the
+  rule that a write not safe to repeat is never sent again after any network error or timeout (an ambiguous send is
+  told as maybe sent and looked for), and
+  the server's half is a proposal (`docs/proposals/safe-writes.md`). Issue 40's convention stays, with why. The live
+  test `a_context_made_over_a_connection_that_breaks_is_sent_once_and_held_once` passed against our own Mikoshi; a
+  message is proven against fixtures only, since a live message may cost money. `native-core` builds for wasm32 in
+  2.3 s, now in the targets check. *Accessibility:* public items naming AccessKit went from 17 across the toolkit to
+  6 in its one `adapter` module; egui's 8 are left to issue 69. One tree update (issue 37). A reader's view of the
+  real screen, dumped at 1280 and 390 before and after, is identical. A tree row's level and open state were already
+  in the tree; Orca's gap is upstream. *Look back:* two builders at once worked, and neither stepped on the other;
+  the lock queued their builds. Both overran the hour waiting on full runs, and both `mutants` runs ran out of time
+  (hangs at 300 s each; renames counted as changed lines). The one change worth making: a slice that renames or
+  stores a person's work names its mutation files in the brief, with a short per-mutant timeout.
+- **The model changes.** The lead session moves from Opus 5.5 to Opus 5.6 here, by `claude --continue` and
+  `/model`. The records above, the README's next action and the open pull requests carry the work; the new lead is
+  asked first to read them and say what it would do differently.
 - **Step 4's last slice (m3-screens-split).** *One test binary per crate* (issue 50): every crate's integration
   tests are `tests/it/main.rs` with each file a module, the house idiom of `templates/crate` and `native-catalog`
   (a `tests/main.rs` beside the files would still be found as separate targets). `touched.py` maps a changed test

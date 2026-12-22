@@ -14,7 +14,7 @@ use std::process::ExitCode;
 
 use mikoshi_app::root::{self, Entry, OWN, Outcome, access_to};
 use native_catalog::Source;
-use native_sdk::folders::{Folders, system_data};
+use native_http::folders::{Folders, system_data};
 
 const NAME: &str = "mikoshi";
 

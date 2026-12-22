@@ -4,10 +4,11 @@ use std::collections::HashSet;
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::time::Duration;
 
-use native_sdk::client::Client;
-use native_sdk::error::Error as ServiceError;
-use native_sdk::gather::gather;
-use native_sdk::page::{Page, PageRequest};
+use native_core::error::Error as ServiceError;
+use native_core::page::{Page, PageRequest};
+use native_core::request::Write;
+use native_http::client::Client;
+use native_http::gather::gather;
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
@@ -426,10 +427,15 @@ impl Items {
     ///
     /// Undoing it is a [`withdraw`](Self::withdraw), unless the item was there before, which the
     /// answer doesn't say. A caller keeps that from before, from the item's placements.
-    pub async fn place(&self, item: ItemId, context: ContextId) -> Result<(), Error> {
+    pub async fn place(
+        &self,
+        item: ItemId,
+        context: ContextId,
+        write: &Write,
+    ) -> Result<(), Error> {
         let placement = placement(item, context);
         let placement = placement.each_ref().map(String::as_str);
-        Ok(self.client.put(&placement, &()).await?)
+        Ok(self.client.put(&placement, &(), write).await?)
     }
 
     /// Takes `item` out of `context`, and leaves the item itself. When it isn't there, nothing
@@ -437,19 +443,24 @@ impl Items {
     ///
     /// Undoing it is a [`place`](Self::place), if the item was there before, which the answer doesn't
     /// say. It then comes last among the item's placements.
-    pub async fn withdraw(&self, item: ItemId, context: ContextId) -> Result<(), Error> {
+    pub async fn withdraw(
+        &self,
+        item: ItemId,
+        context: ContextId,
+        write: &Write,
+    ) -> Result<(), Error> {
         let placement = placement(item, context);
         let placement = placement.each_ref().map(String::as_str);
-        Ok(self.client.delete(&placement, &[]).await?)
+        Ok(self.client.delete(&placement, &[], write).await?)
     }
 
     /// Deletes an item, and takes it out of every context.
     ///
     /// It can't be undone. It is safe to send twice: the second is refused, and
     /// [`Operation::was_done`](crate::operation::Operation::was_done) says that it was done.
-    pub async fn delete(&self, id: ItemId) -> Result<(), Error> {
+    pub async fn delete(&self, id: ItemId, write: &Write) -> Result<(), Error> {
         let id = id.to_string();
-        Ok(self.client.delete(&["items", &id], &[]).await?)
+        Ok(self.client.delete(&["items", &id], &[], write).await?)
     }
 
     /// Starts the ingest of an item's content again. [`Error::NotRetryable`] names the state of one
@@ -457,9 +468,9 @@ impl Items {
     ///
     /// It isn't safe to send twice. When the first did happen, the second is refused, or starts the
     /// ingest once more if it has failed again.
-    pub async fn retry(&self, id: ItemId) -> Result<Retried, Error> {
+    pub async fn retry(&self, id: ItemId, write: &Write) -> Result<Retried, Error> {
         let path = ["items", &id.to_string(), "ingest", "retry"];
-        let retried = self.client.post(&path, &()).await;
+        let retried = self.client.post(&path, &(), write).await;
         retried.map_err(|error| {
             let state = match &error {
                 ServiceError::Refused(problem) if problem.status == 409 => problem.member("state"),

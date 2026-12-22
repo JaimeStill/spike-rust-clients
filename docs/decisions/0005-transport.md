@@ -3,6 +3,9 @@
 Settled on 2026-12-19 by the lead session, after `architect-reviewer` challenged it. `core-engineer`
 proposed it with the first slice of `native-sdk`.
 
+Since step 5 of [0008](0008-foundation-corrections.md), `native-sdk` is two crates: `native-core`, the requests and
+answers as plain data, and `native-http`, which this record is about and where `transport.rs` and `runtime.rs` are.
+
 `native-sdk` sends requests with hyper, on Tokio, over rustls. TLS trusts what the operating system
 trusts. No type of theirs is public: the HTTP and TLS libraries are named in `src/transport.rs` alone,
 and Tokio in `src/runtime.rs` alone.

@@ -16,8 +16,8 @@ use mikoshi_state::command::Command;
 use mikoshi_state::disk::Disk;
 use mikoshi_state::settings::{self, Scheme, SetName, Setting};
 use native_catalog::Themes;
-use native_sdk::client::Client;
-use native_sdk::folders::Folders;
+use native_http::client::Client;
+use native_http::folders::Folders;
 
 /// How the window ends.
 #[derive(Clone, Copy, Debug)]

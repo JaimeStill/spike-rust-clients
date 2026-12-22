@@ -22,7 +22,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Source};
 use mikoshi_state::state::{Live, State};
 use mikoshi_state::view::{ItemView, View};
-use native_sdk::content::Kind;
+use native_core::content::Kind;
 
 fn shown(state: &State) -> &ItemView {
     let View::Item(view) = state.view() else {

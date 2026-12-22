@@ -9,14 +9,17 @@
 //! to [`Jobs::acknowledge`]. The state applies the answer between the two, so once its work has ended, no order of
 //! `keep` and the answer can send a write that isn't idempotent twice: the request is either running, or delivered
 //! and held, or done. Before then, a request that `keep` is told nobody wants is cancelled, and wanted again it is
-//! started again: so a state must not stop wanting a write in flight. That rule is still kept by convention, until
-//! writes carry idempotency keys.
+//! started again: so a state must not stop wanting a write in flight. That rule is still kept by convention (issue
+//! 40). Every write now carries an `Idempotency-Key`, minted once for each run of its work and kept across that run's
+//! attempts, but the service doesn't keep the keys it saw (`docs/proposals/safe-writes.md`), so a write started again
+//! would be applied again. Once it does, the key moves into the request a state waits on, and starting it again is
+//! safe.
 
 use std::fmt;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use native_sdk::runtime::{Runtime, Task};
+use native_http::runtime::{Runtime, Task};
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 

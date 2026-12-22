@@ -1,7 +1,8 @@
 //! An answer as it arrives, one update at a time.
 
-use native_sdk::error::Error as ServiceError;
-use native_sdk::events::{Event, EventStream};
+use native_core::error::Error as ServiceError;
+use native_core::events::Event;
+use native_http::events::EventStream;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 

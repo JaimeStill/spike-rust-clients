@@ -21,10 +21,10 @@ use mikoshi_state::request::{Heard, Listen, Source};
 use mikoshi_state::service::Options;
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::uploads::{Upload, UploadId};
-use native_sdk::client::Client;
-use native_sdk::events::Reconnect;
-use native_sdk::folders::Folders;
-use native_sdk::upload;
+use native_core::events::Reconnect;
+use native_http::client::Client;
+use native_http::folders::Folders;
+use native_http::upload;
 
 use super::chat::hear;
 use super::service::usual;

@@ -2088,8 +2088,9 @@ dependencies = [
  "mikoshi-state",
  "native-catalog",
  "native-components",
+ "native-core",
  "native-egui",
- "native-sdk",
+ "native-http",
  "native-toolkit",
  "signal-hook",
 ]
@@ -2100,7 +2101,9 @@ version = "0.1.0"
 dependencies = [
  "jiff",
  "mikoshi-fixture",
- "native-sdk",
+ "native-core",
+ "native-fixture",
+ "native-http",
  "serde",
  "serde_json",
  "uuid",
@@ -2111,7 +2114,7 @@ name = "mikoshi-fixture"
 version = "0.1.0"
 dependencies = [
  "native-fixture",
- "native-sdk",
+ "native-http",
  "serde_json",
 ]
 
@@ -2125,10 +2128,11 @@ dependencies = [
  "mikoshi-state",
  "native-catalog",
  "native-components",
+ "native-core",
  "native-egui",
+ "native-http",
  "native-markdown",
  "native-own",
- "native-sdk",
  "native-toolkit",
  "rustix 1.1.6",
  "serde_json",
@@ -2144,9 +2148,10 @@ dependencies = [
  "mikoshi-state",
  "native-catalog",
  "native-components",
+ "native-core",
+ "native-http",
  "native-markdown",
  "native-own",
- "native-sdk",
  "native-toolkit",
 ]
 
@@ -2157,7 +2162,9 @@ dependencies = [
  "mikoshi-domain",
  "mikoshi-fixture",
  "native-controls",
- "native-sdk",
+ "native-core",
+ "native-fixture",
+ "native-http",
  "serde",
  "serde_json",
 ]
@@ -2264,6 +2271,15 @@ name = "native-controls"
 version = "0.1.0"
 
 [[package]]
+name = "native-core"
+version = "0.1.0"
+dependencies = [
+ "http",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "native-egui"
 version = "0.1.0"
 dependencies = [
@@ -2285,8 +2301,26 @@ dependencies = [
 name = "native-fixture"
 version = "0.1.0"
 dependencies = [
- "native-sdk",
+ "native-core",
+ "native-http",
  "serde_json",
+]
+
+[[package]]
+name = "native-http"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "native-core",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -2307,22 +2341,6 @@ dependencies = [
  "native-toolkit",
  "parley",
  "skrifa 0.44.0",
-]
-
-[[package]]
-name = "native-sdk"
-version = "0.1.0"
-dependencies = [
- "aws-lc-rs",
- "futures-util",
- "http-body-util",
- "hyper",
- "hyper-rustls",
- "hyper-util",
- "rustls",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]

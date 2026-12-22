@@ -13,11 +13,12 @@ use mikoshi_domain::items::Items;
 use mikoshi_domain::rules::Rules;
 use mikoshi_domain::search::Searches;
 use mikoshi_domain::uploads::{Reached, Uploads};
-use native_sdk::error::Error as ServiceError;
-use native_sdk::events::Reconnect;
-use native_sdk::gather::gather;
-use native_sdk::page::PageRequest;
-use native_sdk::upload::{self, Ticket};
+use native_core::error::Error as ServiceError;
+use native_core::events::Reconnect;
+use native_core::page::PageRequest;
+use native_http::client::Client;
+use native_http::gather::gather;
+use native_http::upload::{self, Ticket};
 
 use crate::command::{Address, Change};
 use crate::disk::Disk;
@@ -68,6 +69,8 @@ impl Default for Options {
 /// data. It needs no state and no UI. It sends again what got no answer, where that is safe.
 #[derive(Debug, Clone)]
 pub struct Service {
+    /// What each write's key comes from.
+    client: Client,
     contexts: Contexts,
     items: Items,
     searches: Searches,
@@ -86,6 +89,7 @@ impl Service {
     pub fn new(disk: Disk, options: Options) -> Self {
         let client = disk.client().clone();
         Self {
+            client: client.clone(),
             contexts: Contexts::new(client.clone()),
             items: Items::new(client.clone()),
             searches: Searches::new(client.clone()),
@@ -225,23 +229,30 @@ impl Service {
             Source::Message(address, message) => {
                 let (context, session) = match address {
                     Address::Session(context, session) => (context, session),
-                    Address::New(context) => match self.sessions.create(context).await {
-                        Ok(session) => {
-                            let id = session.id;
-                            sink.send(Heard::Made(session)).await;
-                            (context, id)
+                    Address::New(context) => {
+                        match self.sessions.create(context, &self.client.write()).await {
+                            Ok(session) => {
+                                let id = session.id;
+                                sink.send(Heard::Made(session)).await;
+                                (context, id)
+                            }
+                            Err(error) => {
+                                let refused = Heard::Refused(Trouble::NotSent(error));
+                                sink.send(refused).await;
+                                return sink;
+                            }
                         }
-                        Err(error) => {
-                            let refused = Heard::Refused(Trouble::NotSent(error));
-                            sink.send(refused).await;
-                            return sink;
-                        }
-                    },
+                    }
                 };
-                self.sessions.send(context, session, &message).await
+                self.sessions
+                    .send(context, session, &message, &self.client.write())
+                    .await
             }
             Source::Decisions(context, session, decisions) => {
-                let sent = self.sessions.decide(context, session, &decisions).await;
+                let sent = self
+                    .sessions
+                    .decide(context, session, &decisions, &self.client.write())
+                    .await;
                 sent.map(Reply::Answer)
             }
             Source::Upload(id, order) => {
@@ -387,16 +398,18 @@ impl Service {
         change: &Change,
         expected: Option<&Context>,
     ) -> Result<Outcome, Trouble> {
+        // One write, whose key every attempt below carries.
+        let write = self.client.write();
         match change {
             Change::CreateContext(new) => {
                 let created = self.send(change, None, |_| async {
-                    Ok(self.contexts.create(new).await?)
+                    Ok(self.contexts.create(new, &write).await?)
                 });
                 created.await.map(Outcome::Created)
             }
             Change::RenameContext(id, name) => {
                 let wanted = |before: &Context| (before.parent(), name.clone());
-                let rename = || self.contexts.rename(*id, name);
+                let rename = || self.contexts.rename(*id, name, &write);
                 self.alter(change, *id, expected, wanted, rename).await
             }
             Change::MoveContext(id, to) => {
@@ -404,30 +417,33 @@ impl Service {
                     let name = to.name.as_ref().unwrap_or(before.name());
                     (Some(to.parent), name.clone())
                 };
-                let relocate = || self.contexts.relocate(*id, to);
+                let relocate = || self.contexts.relocate(*id, to, &write);
                 self.alter(change, *id, expected, wanted, relocate).await
             }
             Change::DeleteContext {
                 context,
                 descendants,
             } => {
-                let delete = |_| async { Ok(self.contexts.delete(*context, *descendants).await?) };
+                let delete =
+                    |_| async { Ok(self.contexts.delete(*context, *descendants, &write).await?) };
                 self.send(change, Some(()), delete).await?;
                 Ok(Outcome::Deleted)
             }
             Change::DeleteItem(item) => {
-                let delete = |_| async { Ok(self.items.delete(*item).await?) };
+                let delete = |_| async { Ok(self.items.delete(*item, &write).await?) };
                 self.send(change, Some(()), delete).await?;
                 Ok(Outcome::ItemDeleted)
             }
             Change::RetryIngest(item) => {
-                let retry = |_| async { Ok(self.items.retry(*item).await?) };
+                let retry = |_| async { Ok(self.items.retry(*item, &write).await?) };
                 let retried = self.send(change, None, retry).await?;
                 Ok(Outcome::Retried(retried.state))
             }
             Change::SaveSession(context, session, is_saved) => {
                 let save = |_| async {
-                    let saved = self.sessions.set_saved(*context, *session, *is_saved);
+                    let saved = self
+                        .sessions
+                        .set_saved(*context, *session, *is_saved, &write);
                     Ok(saved.await?)
                 };
                 self.send(change, None, save).await?;
@@ -441,19 +457,20 @@ impl Service {
             } => {
                 let save = |_| async {
                     let sessions = &self.sessions;
-                    let saved = sessions.save_answer(*context, *session, *seq, name.as_deref());
+                    let saved =
+                        sessions.save_answer(*context, *session, *seq, name.as_deref(), &write);
                     Ok(saved.await?)
                 };
                 let item = self.send(change, None, save).await?;
                 Ok(Outcome::AnswerSaved(Box::new(item)))
             }
             Change::AddRule(context, rule) => {
-                let add = |_| async { Ok(self.rules.add(*context, rule).await?) };
+                let add = |_| async { Ok(self.rules.add(*context, rule, &write).await?) };
                 let added = self.send(change, None, add).await?;
                 Ok(Outcome::RuleAdded(Box::new(added)))
             }
             Change::RemoveRule(context, rule) => {
-                let remove = |_| async { Ok(self.rules.remove(*context, *rule).await?) };
+                let remove = |_| async { Ok(self.rules.remove(*context, *rule, &write).await?) };
                 self.send(change, Some(()), remove).await?;
                 Ok(Outcome::RuleRemoved)
             }

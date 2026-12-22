@@ -17,8 +17,8 @@ use mikoshi_domain::rules::{Rule, RuleSet, Tool};
 use mikoshi_domain::search::{Matches, Search, Semantic};
 use mikoshi_domain::stages::Progress;
 use mikoshi_domain::uploads::{Cancelled, Now, Order, Placed};
-use native_sdk::error::Error as ServiceError;
-use native_sdk::page::{Page, PageRequest};
+use native_core::error::Error as ServiceError;
+use native_core::page::{Page, PageRequest};
 
 use crate::command::{Address, Change};
 use crate::disk::Noted;

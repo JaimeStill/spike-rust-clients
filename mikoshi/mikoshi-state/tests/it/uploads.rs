@@ -26,7 +26,7 @@ use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::uploads::Stage;
-use native_sdk::error::Error as ServiceError;
+use native_core::error::Error as ServiceError;
 
 fn files(names: &[&str]) -> Vec<PathBuf> {
     names.iter().map(PathBuf::from).collect()

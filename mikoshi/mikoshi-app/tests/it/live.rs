@@ -11,7 +11,8 @@ use mikoshi_state::disk::Disk;
 use mikoshi_state::service::Options;
 use mikoshi_state::state::Start;
 use mikoshi_state::tree::{Rest, Shows, TreeId};
-use native_sdk::client::{Access, Client};
+use native_core::request::Access;
+use native_http::client::Client;
 
 /// Its address is fixed, so that no test can reach another.
 const OWN: &str = "http://127.0.0.1:18080/api";
@@ -22,7 +23,7 @@ fn the_app_lists_the_contexts_of_the_running_service() {
     let client = Client::new(
         OWN,
         Access::ReadOnly,
-        native_sdk::client::Options::default(),
+        native_http::client::Options::default(),
     )
     .unwrap();
     let start = Start {

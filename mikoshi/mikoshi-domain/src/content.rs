@@ -5,12 +5,12 @@
 
 use std::path::{Path, PathBuf};
 
-use native_sdk::cache::Cache;
-use native_sdk::content::{Kind, decode, format_json, sniff};
-use native_sdk::digest::Digest;
-use native_sdk::download::{Download, Promise};
-use native_sdk::error::Error as ServiceError;
-use native_sdk::leftovers::Leftovers;
+use native_core::content::{Kind, decode, format_json, sniff};
+use native_core::error::Error as ServiceError;
+use native_http::cache::Cache;
+use native_http::digest::Digest;
+use native_http::download::{Download, Promise};
+use native_http::leftovers::Leftovers;
 
 use crate::error::Error;
 use crate::items::{Item, Items};
@@ -97,7 +97,7 @@ impl Items {
     }
 
     /// Writes `item`'s content to the file `to`, which is replaced once all of it has arrived and is what the
-    /// item promises. A person chooses `to`: [`safe_name`](native_sdk::file::safe_name) makes a name to suggest
+    /// item promises. A person chooses `to`: [`safe_name`](native_http::file::safe_name) makes a name to suggest
     /// out of the item's. `written` is told how many bytes have come.
     ///
     /// What a crash leaves of it is for `leftovers` to remove.
