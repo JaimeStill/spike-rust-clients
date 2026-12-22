@@ -72,9 +72,30 @@ impl<F: Feed> Screen<F> {
             most
         };
         let inner = (width - 2.0 * edge).max(1.0);
-        title.width = (inner - close.0 - theme.space.s).max(1.0);
+        // The ring around what has the keyboard needs some room.
+        let reach = theme.focus_reach + theme.width.thick;
+        // Close stands beside the title where the title's longest word has room, for which it may go into the sheet's
+        // edge, as in the web client; else the title has a row of its own under it.
+        let longest = ui.backend.lay(title.clone()).longest_word();
+        let far = (edge - theme.width.thin - reach).max(0.0);
+        let beside = inner - close.0 - theme.space.s;
+        let most_beside = inner + far - close.0 - theme.space.xs2;
+        let is_beside = longest <= most_beside;
+        let (wide, over) = if is_beside {
+            (beside.max(longest), (longest - beside).clamp(0.0, far))
+        } else {
+            (inner, 0.0)
+        };
+        title.width = wide.max(1.0);
         let title = ui.backend.lay(title);
-        let head = title.height.max(close.1);
+        // The row that Close is in, how far down the title stands, and how high both are.
+        let (row, down) = if is_beside {
+            let row = title.height.max(close.1);
+            (row, ((row - title.height) / 2.0).round())
+        } else {
+            (close.1, close.1 + theme.space.xs2)
+        };
+        let head = row.max(down + title.height);
 
         let confirm = of(InDialog::Confirm);
         let foot = if ui.control(&confirm).is_some() {
@@ -83,8 +104,6 @@ impl<F: Feed> Screen<F> {
             0.0
         };
         let inside = self.inside(ui, inner);
-        // The ring around what has the keyboard needs some room.
-        let reach = theme.focus_reach + theme.width.thick;
         let height = inside.height + 2.0 * reach;
         let around = 2.0 * (edge - reach) + head + theme.space.m + foot;
         // As a browser caps a modal dialog: by the window less 2em and 6 pixels.
@@ -99,12 +118,12 @@ impl<F: Feed> Screen<F> {
         let within = sheet.inset(edge, edge);
 
         let place = Rect::sized(within.corner(), title.width.ceil(), title.height);
-        let place = place.moved(0.0, ((head - title.height) / 2.0).round());
+        let place = place.moved(0.0, down);
         ui.place(&of(InDialog::Top), place);
         ui.backend.text(place.corner(), &title, None);
         let at = Point::new(
-            within.right - close.0,
-            within.top + ((head - close.1) / 2.0).round(),
+            within.right + over - close.0,
+            within.top + ((row - close.1) / 2.0).round(),
         );
         let place = Rect::sized(at, close.0, close.1);
         let id = of(InDialog::Close);

@@ -39,8 +39,8 @@ fn format(style: &Style, families: &Families) -> TextFormat {
     format
 }
 
-/// The job as egui takes it.
-pub fn job(job: &Job, families: &Families) -> LayoutJob {
+/// The job as egui takes it, with `text` for its own, which is as long.
+pub fn job(job: &Job, text: &str, families: &Families) -> LayoutJob {
     let mut own = LayoutJob {
         wrap: TextWrapping {
             max_width: job.width,
@@ -49,9 +49,121 @@ pub fn job(job: &Job, families: &Families) -> LayoutJob {
         ..LayoutJob::default()
     };
     for (range, style) in &job.styles {
-        own.append(&job.text[range.clone()], 0.0, format(style, families));
+        own.append(&text[range.clone()], 0.0, format(style, families));
     }
     own
+}
+
+/// A letter, or what else a font draws for one: where it is in the text, and how far it goes.
+struct Letter {
+    at: usize,
+    letter: char,
+    wide: f32,
+}
+
+/// Every letter of a text laid out, in its paragraphs.
+fn paragraphs(text: &str, galley: &Galley) -> Vec<Vec<Letter>> {
+    let mut letters = text.char_indices().peekable();
+    let mut all = vec![Vec::new()];
+    for placed in &galley.rows {
+        let glyphs = &placed.row.glyphs;
+        for (index, glyph) in glyphs.iter().enumerate() {
+            let next = glyphs.get(index + 1);
+            let wide = next.map_or(glyph.advance_width, |it| it.pos.x - glyph.pos.x);
+            let own = letters.next_if(|(_, letter)| *letter == glyph.chr);
+            let paragraph = all.last_mut();
+            if let (Some((at, letter)), Some(paragraph)) = (own, paragraph) {
+                paragraph.push(Letter { at, letter, wide });
+            } else if let Some(before) = all.last_mut().and_then(|it| it.last_mut()) {
+                // A glyph that stands for no letter of its own belongs to the one before.
+                before.wide += wide;
+            }
+        }
+        if placed.ends_with_newline {
+            letters.next();
+            all.push(Vec::new());
+        }
+    }
+    all
+}
+
+/// Whether egui broke a line otherwise than CSS does, which lets a space at a line's end hang beyond it: egui counts it,
+/// and so starts the next line with that space, or with a word that had room.
+fn is_broken_early(galley: &Galley, width: f32) -> bool {
+    galley.rows.windows(2).any(|rows| {
+        let [row, next] = rows else {
+            return false;
+        };
+        let (glyphs, after) = (&row.row.glyphs, &next.row.glyphs);
+        let (Some(last), Some(first)) = (glyphs.last(), after.first()) else {
+            return false;
+        };
+        if row.ends_with_newline {
+            return false;
+        }
+        if first.chr == ' ' {
+            return true;
+        }
+        let word = after.iter().take_while(|it| it.chr != ' ').last();
+        let word = word.map_or(0.0, |it| it.pos.x + it.advance_width - first.pos.x);
+        last.chr == ' ' && last.pos.x + last.advance_width + word <= width
+    })
+}
+
+/// Where Chinese, Japanese and Korean begin, whose lines break between letters: egui's own way is kept for them.
+const CJK: char = '\u{2e80}';
+
+/// The text with a line break in place of each space where CSS breaks a line to fit the width, where egui breaks one
+/// otherwise. A word is broken only where it is wider than its line, by egui's own rule.
+pub fn broken(job: &Job, galley: &Galley) -> Option<String> {
+    if !is_broken_early(galley, job.width) {
+        return None;
+    }
+    let mut text = job.text.clone();
+    for letters in paragraphs(&job.text, galley) {
+        if letters.iter().any(|it| it.letter >= CJK) {
+            continue;
+        }
+        let (mut x, mut space) = (0.0, None);
+        for run in letters.chunk_by(|one, other| (one.letter == ' ') == (other.letter == ' ')) {
+            let wide: f32 = run.iter().map(|it| it.wide).sum();
+            if run.iter().all(|it| it.letter == ' ') {
+                // One that begins a paragraph is no place to break it.
+                space = run.last().map(|it| it.at).filter(|_| x > 0.0);
+                x += wide;
+                continue;
+            }
+            if x + wide > job.width
+                && let Some(at) = space.take()
+            {
+                text.replace_range(at..=at, "\n");
+                x = 0.0;
+            }
+            x = if x + wide > job.width {
+                rest_of(run, job.width)
+            } else {
+                x + wide
+            };
+        }
+    }
+    Some(text)
+}
+
+/// How wide the last line is of a word that is wider than a line: egui breaks it after its last hyphen that fits, or
+/// else after its last other mark, or else anywhere.
+fn rest_of(word: &[Letter], width: f32) -> f32 {
+    let (mut start, mut x) = (0, 0.0);
+    for (index, own) in word.iter().enumerate() {
+        if x + own.wide > width && index > start {
+            let line = &word[start..index];
+            let last = line.iter().rposition(|it| it.letter == '-');
+            let mark = || line.iter().rposition(|it| it.letter.is_ascii_punctuation());
+            start += last.or_else(mark).map_or(line.len(), |it| it + 1);
+            x = word[start..index].iter().map(|it| it.wide).sum();
+        }
+        x += own.wide;
+    }
+    x
 }
 
 pub fn laid(job: Job, galley: Arc<Galley>) -> Laid {
@@ -81,16 +193,21 @@ impl Shaped for Text {
             }
             let at = letters.peek().map_or(text.len(), |(at, _)| *at);
             stops.push((at, end));
+            let mut hard = false;
             if placed.ends_with_newline {
-                letters.next();
+                let ending = letters.next();
                 starts.next();
+                // A line that was broken to fit ends in the text's own space, which hangs, and so has no width here.
+                let space = ending.filter(|(_, letter)| *letter == ' ');
+                hard = space.is_none();
+                stops.extend(space.map(|(at, _)| (at + 1, end)));
             }
             let y = placed.rect().y_range();
             lines.push(Line {
                 top: y.min,
                 bottom: y.max,
                 stops,
-                hard: placed.ends_with_newline,
+                hard,
             });
         }
         if let Some(stop) = lines.last_mut().and_then(|line| line.stops.last_mut()) {
@@ -100,14 +217,18 @@ impl Shaped for Text {
     }
 
     fn longest_word(&self) -> f32 {
-        let glyphs = self.0.rows.iter().flat_map(|row| &row.row.glyphs);
         let (mut start, mut longest) = (None, 0.0_f32);
-        for glyph in glyphs {
-            if glyph.chr.is_whitespace() {
+        for placed in &self.0.rows {
+            for glyph in &placed.row.glyphs {
+                if glyph.chr.is_whitespace() {
+                    start = None;
+                } else {
+                    let start = *start.get_or_insert(glyph.pos.x);
+                    longest = longest.max(glyph.pos.x + glyph.advance_width - start);
+                }
+            }
+            if placed.ends_with_newline {
                 start = None;
-            } else {
-                let start = *start.get_or_insert(glyph.pos.x);
-                longest = longest.max(glyph.pos.x + glyph.advance_width - start);
             }
         }
         longest.ceil() + 1.0

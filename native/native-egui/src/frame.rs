@@ -47,10 +47,14 @@ fn area(rect: Rect) -> Box2 {
 impl Backend for Frame<'_> {
     fn lay(&mut self, job: Job) -> Rc<Laid> {
         let families = fonts::families(self.ui.ctx());
-        let galley = self
-            .ui
-            .ctx()
-            .fonts_mut(|fonts| fonts.layout_job(shaped::job(&job, &families)));
+        let galley = self.ui.ctx().fonts_mut(|fonts| {
+            let own = fonts.layout_job(shaped::job(&job, &job.text, &families));
+            // egui keeps both, so each is laid out once.
+            let text = shaped::broken(&job, &own);
+            text.map_or(own, |text| {
+                fonts.layout_job(shaped::job(&job, &text, &families))
+            })
+        });
         Rc::new(shaped::laid(job, galley))
     }
 

@@ -713,3 +713,35 @@ fn a_named_scheme_stands_in_for_the_system_s_from_the_first_frame_and_no_other_n
         assert_eq!(window.app().app.theme().dark, is_dark, "{name}");
     }
 }
+
+/// Where a text on the screen breaks within a word, of every text there is.
+fn broken_words(window: &Window<Screen<Bare>>) -> Vec<(String, usize)> {
+    let texts = window.app().marks().iter().filter_map(|mark| match mark {
+        Mark::Text(it) => Some(it),
+        _ => None,
+    });
+    let mut broken = Vec::new();
+    for text in texts {
+        let starts = text.lines.iter().skip(1);
+        for start in starts.filter_map(|line| Some(line.stops.first()?.0)) {
+            let before = text.text[..start].chars().next_back();
+            // After a hyphen or a slash in running words is a place to break too; no name or cell here has one.
+            if before.is_some_and(char::is_alphanumeric) {
+                broken.push((text.text.clone(), start));
+            }
+        }
+    }
+    broken
+}
+
+#[test]
+fn no_word_of_the_settings_or_the_help_is_broken_at_the_largest_text_and_390_px() {
+    // At 320 px the settings' picture has no room for the longest word of each column of its table.
+    for (width, key) in [(390.0, 's'), (390.0, '?'), (320.0, '?')] {
+        let mut window = sized(width, TextSize::Largest);
+        // All that is in the dialog's body shows, so that all of it is looked at.
+        window.resize((width, 2400.0));
+        press(&mut window, Key::Char(key));
+        assert_eq!(broken_words(&window), [], "{key} at {width}");
+    }
+}

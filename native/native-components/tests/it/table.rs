@@ -120,6 +120,21 @@ fn a_table_s_columns_are_as_wide_as_their_words_or_as_the_room_has_it<D: Driver<
         }
     }
     assert!(breaks > 0, "nothing broke");
+    // With no room for its longest words and the space around them, the space goes first.
+    // The longest is "Contexts", all of the first column's; the second's is no longer.
+    let longest = own[0] - around;
+    let most = 2.0 * (longest + theme.width.thin) + 4.0 * theme.space.xs3;
+    let (tight, written) = columns::<D>(0.0, most);
+    assert!(
+        tight.iter().sum::<f32>() <= most + 0.1,
+        "{tight:?} in {most}"
+    );
+    for (row, texts) in written.iter().zip(ROWS) {
+        for (cell, text) in row.iter().zip(texts) {
+            let mut starts = cell.starts.iter();
+            assert!(starts.all(|it| &text[it - 1..*it] == " "), "{text:?}");
+        }
+    }
     // With less than its longest words, it is still no wider than the room.
     let (least, _) = columns::<D>(0.0, 60.0);
     assert!(is_near(least.iter().sum(), 60.0), "{least:?}");

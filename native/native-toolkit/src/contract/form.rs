@@ -112,6 +112,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     a_field_that_opens_anew_starts_at_its_end::<D>();
     a_field_shows_its_text::<D>();
     what_is_asked_for_comes_out::<D>();
+    lines_break_between_words::<D>();
     styles_come_out::<D>();
     paths_come_out::<D>();
 }
@@ -388,6 +389,48 @@ fn what_is_asked_for_comes_out<D: Driver<Form>>() {
         said(|backend| backend.close()).is_closed(),
         "close: it goes on"
     );
+}
+
+/// A line breaks between two words, where the next has no room, as CSS breaks it: the space between them hangs, whether
+/// it has room or not. A word breaks only where it alone is wider than its line.
+fn lines_break_between_words<D: Driver<Form>>() {
+    const TEXT: &str = "Text size of the keyboard shortcuts, one by one";
+    let mut window = form::<D>(None);
+    window.app_mut().app.say = Some(|backend| {
+        let mut wide = |text: &str| backend.lay(Job::new(text, INK)).width;
+        let ends = |from: usize| {
+            let after = TEXT.get(from..).unwrap_or_default();
+            after.find(' ').map_or(TEXT.len(), |it| from + it)
+        };
+        // As wide as each word, and as each run of words from the first: where a space has no room.
+        let words = TEXT.split(' ').map(&mut wide).collect::<Vec<_>>();
+        let runs = TEXT.match_indices(' ').map(|(at, _)| wide(&TEXT[..at]));
+        let widths = words.iter().copied().chain(runs.collect::<Vec<_>>());
+        for width in widths.map(|it| it.ceil() + 1.0) {
+            let mut job = Job::new(TEXT, INK);
+            job.width = width;
+            let laid = backend.lay(job);
+            let starts = laid.lines().iter().filter_map(|it| it.stops.first());
+            let starts: Vec<usize> = starts.map(|it| it.0).collect();
+            let mut wide = |text: &str| backend.lay(Job::new(text, INK)).width;
+            for pair in starts.windows(2) {
+                let (from, to) = (pair[0], pair[1]);
+                let begins = TEXT[..to].rfind(' ').map_or(0, |it| it + 1);
+                let word = &TEXT[begins..ends(begins)];
+                let is_whole = begins == to && !word.is_empty();
+                assert!(
+                    is_whole || wide(word) > width,
+                    "text: {word:?} is broken at {to} in {width}, where it has room"
+                );
+                let more = &TEXT[from..ends(to)];
+                assert!(
+                    !is_whole || wide(more) > width - 1.0,
+                    "text: {more:?} is broken before {word:?} in {width}, where it has room"
+                );
+            }
+        }
+    });
+    window.frame();
 }
 
 /// Letters come out as large, heavy, and slanted as they were asked for, where the backend says they are, also
