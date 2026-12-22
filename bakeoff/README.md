@@ -41,7 +41,7 @@ Below 720px, one region at a time, with a control to change it. Nothing reaches 
   named `Context 7 `, then `with a long name ` repeated and cut at 120 characters.
 - **List:** row *n*, from 1, is `document-00001.pdf`, its size `(n * 7919) % 5000` KB, and its status
   `ready`, `running`, or `failed` by `n % 3` of 1, 2, or 0.
-- **Answer:** `fixture/answer.md`, 1,158 characters. Its link, `item:carrier`, writes its target to
+- **Answer:** `fixture/answer.md`, 1,158 characters. Its link, `/doc/carrier`, writes its target to
   standard output.
 - **Refusal:** `You can't read this context. Ask its owner for access.`
 

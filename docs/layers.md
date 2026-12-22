@@ -5,7 +5,7 @@ Every crate stands in one layer and depends only on layers beneath it. The check
 crate allowed to depend on it, from this table, and for egui, eframe, hyper, tokio and AccessKit the layers they may
 sit beneath; a dev-dependency that crosses is marked as a test edge, with the step of
 [0008](decisions/0008-foundation-corrections.md) that removes it, and may not cross as a normal one. Beside the bans,
-the toolkit may depend on accesskit, its consumer (for the contract's reader), and `native-controls` alone, a crate that re-exports a banned one is banned beneath the same layers ([issue 42](https://github.com/JaimeStill/spike-rust-clients/issues/42)), and no platform crate reaches `mikoshi/`, by a
+the toolkit may depend on accesskit, its consumer (for the contract's reader), `native-controls`, and `url` with `icu_properties`, by which it reads a web address, alone, a crate that re-exports a banned one is banned beneath the same layers ([issue 42](https://github.com/JaimeStill/spike-rust-clients/issues/42)), and no platform crate reaches `mikoshi/`, by a
 dependency or a file. `mikoshi-app` and `mikoshi-preview` are held by a metadata check that nothing depends on them, since cargo-deny refuses a banned crate with no parent. Each crate's documentation says what it owns, derives, and keeps (C14). The layers are a draft from the crates as they
 are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them into the standard.
 

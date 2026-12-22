@@ -607,6 +607,7 @@ impl App for Hinted {
             ground: DARK,
             pad: (4.0, 2.0),
             gap: 4.0,
+            waits: true,
         };
         ui.hint(&0, place, hint);
         ui.backend.fill(ui.window(), 0.0, HALF);

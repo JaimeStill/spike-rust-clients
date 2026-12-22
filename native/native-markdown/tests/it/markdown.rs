@@ -83,7 +83,7 @@ fn letters_keep_their_looks() {
         panic!()
     };
     let link = look(last, "the carrier agreement").link.as_ref().unwrap();
-    assert_eq!(link.target.as_ref(), "item:carrier");
+    assert_eq!(link.target.as_ref(), "/doc/carrier");
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn a_place_names_the_same_letter_after_more_arrives() {
             "Period",
             " |\n|---|---|\n| Carrier | 7 |",
         ),
-        ("see [the car", "car", "rier](item:carrier)"),
+        ("see [the car", "car", "rier](/doc/carrier)"),
         ("a `SEL", "SEL", "ECT` b"),
         ("Words\n-", "ords", "--\n\nmore"),
     ];

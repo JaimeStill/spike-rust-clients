@@ -565,12 +565,8 @@ fn why_something_failed_is_shown_in_the_service_s_words_and_what_was_said_stays(
 fn a_citation_opens_its_item_and_only_a_page_of_the_web_opens_in_the_browser() {
     let links = [
         ("[a](https://example.com/a)", Some("https://example.com/a")),
-        ("[a](HTTP://example.com)", Some("HTTP://example.com")),
-        ("[a](file:///etc/passwd)", None),
-        ("[a](javascript:alert(1))", None),
-        ("[a](//example.com/a)", None),
+        ("[a](HTTP://example.com)", Some("http://example.com/")),
         ("[a](/nowhere/at/all)", None),
-        ("[a](mailto:a@example.com)", None),
     ];
     for (text, page) in links {
         keeps(&Held {
@@ -583,6 +579,26 @@ fn a_citation_opens_its_item_and_only_a_page_of_the_web_opens_in_the_browser() {
         follow_a_link(&mut window);
         assert_eq!(window.visited().as_deref(), page, "{text}");
         assert_eq!(window.app().app.state().location(), before, "{text}");
+    }
+    for text in [
+        "[a](file:///etc/passwd)",
+        "[a](https://[zz]/../../etc/passwd)",
+        "[a](javascript:alert(1))",
+        "[a](//example.com/a)",
+        "[a](mailto:a@example.com)",
+    ] {
+        keeps(&Held {
+            turns: vec![fixture::turn(1, &[answered(text)])],
+            ..Held::default()
+        });
+        let mut window = at(1280.0);
+        for _ in 0..60 {
+            window.tab(false);
+            frame(&mut window);
+            let focus = window.app().focus();
+            assert!(!matches!(focus, Some(Id::Link(_))), "{text} is no link");
+        }
+        assert_eq!(window.visited(), None, "{text}");
     }
     keeps(&Held {
         turns: vec![citing(1, &[answered("So [h1].")])],

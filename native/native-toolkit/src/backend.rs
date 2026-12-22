@@ -1,7 +1,7 @@
 //! What lies beneath the toolkit: the one interface that a backend has to fill.
 
 use crate::adapter::Update;
-use crate::{Color, Drag, Job, Laid, Paint, Path, Point, Rect, Style};
+use crate::{Color, Drag, Job, Laid, Paint, Path, Point, Rect, Style, WebAddress};
 use native_controls::Press;
 use native_controls::aria::{Action, NodeId};
 use std::any::Any;
@@ -40,7 +40,8 @@ pub trait Backend {
     fn point(&mut self, shape: Shape);
     /// Puts a text on the clipboard.
     fn copy(&mut self, text: String);
-    /// Opens a page of the web in the person's own browser. The system does it, and says nothing of how it went.
+    /// Opens a page of the web in the person's own browser: [`WebAddress::as_str`] and nothing else, since that is what
+    /// they were shown. The system does it, and says nothing of how it went.
     fn visit(&mut self, page: &WebAddress);
     /// Asks for another frame after a time, or earlier.
     fn wake_after(&mut self, time: Duration);
@@ -52,31 +53,6 @@ pub trait Backend {
     fn close(&mut self);
     /// Hands an accessibility tree update to the system: the nodes that have changed, and the one with the focus.
     fn update(&mut self, update: Update);
-}
-
-/// The address of a page of the web, by `http` or `https`. A backend opens nothing else, so that no link in what a
-/// person reads can start a program of the system's, whoever wrote it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WebAddress(String);
-
-impl WebAddress {
-    /// The address a link leads to, where it is one of these: a scheme and a host, with nothing in it that an address
-    /// can't have.
-    pub fn read(target: &str) -> Option<Self> {
-        let (scheme, rest) = target.split_once("://")?;
-        let is_web = ["http", "https"]
-            .iter()
-            .any(|it| scheme.eq_ignore_ascii_case(it));
-        let has_host = rest.starts_with(|first: char| first.is_alphanumeric() || first == '[');
-        let is_strange = |letter: char| letter.is_control() || letter.is_whitespace();
-        let is_one = is_web && has_host && !rest.contains(is_strange);
-        is_one.then(|| Self(target.to_owned()))
-    }
-
-    /// As it is written.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
 }
 
 /// The shape of the pointer.

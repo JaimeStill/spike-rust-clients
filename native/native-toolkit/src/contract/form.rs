@@ -551,9 +551,11 @@ fn what_is_asked_for_comes_out<D: Driver<Form>>() {
         window.frame();
         window
     };
-    const PAGE: &str = "https://example.com/a?b=c#d";
+    // A backend opens the address as it was read and shown, not as the link had it.
+    const LINK: &str = "HTTPS://例え.jp:443/a b?c=d#e";
+    const PAGE: &str = "https://xn--r8jz45g.jp/a%20b?c=d#e";
     let mut window = said(|backend| {
-        if let Some(page) = WebAddress::read(PAGE) {
+        if let Some(page) = WebAddress::read(LINK) {
             backend.visit(&page);
         }
     });

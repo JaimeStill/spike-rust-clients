@@ -1,5 +1,6 @@
 //! One block, laid out and painted.
 
+use super::lead::leads;
 use super::title;
 use crate::Theme;
 use native_markdown::{Align, Block, Kind, Look, Speaker, Text};
@@ -285,8 +286,8 @@ impl Shaped {
             if shown.bottom < clip.top || shown.top > clip.bottom {
                 continue;
             }
-            for (range, look) in text.spans().iter().filter(|(_, look)| look.code) {
-                let color = behind(is_quoted || look.link.is_some());
+            for (range, _) in text.spans().iter().filter(|(_, look)| look.code) {
+                let color = behind(is_quoted || set.is_link(range.start));
                 for rect in set.behind(range, theme.space.xs3 * 0.75) {
                     backend.fill(
                         rect.moved(x, y).inset(0.0, 1.0),
@@ -303,8 +304,7 @@ impl Shaped {
             }
             let at = set.origin.moved(x, y);
             backend.text(at, &set.laid, None);
-            let is_linked = || text.spans().iter().any(|(_, look)| look.link.is_some());
-            if !marked.is_empty() && (self.is_tinted || is_linked()) {
+            if !marked.is_empty() && (self.is_tinted || set.has_link()) {
                 for rect in &marked {
                     backend.clip(rect.cut(&clip));
                     backend.text(at, &set.laid, Some(theme.ink));
@@ -316,6 +316,18 @@ impl Shaped {
 }
 
 impl Set {
+    /// Whether the letter at an offset was laid out as a link's, by the line that only a link has under it. Which links
+    /// can be followed is asked when a text is laid out, and not in each frame.
+    fn is_link(&self, offset: usize) -> bool {
+        let styles = &self.laid.job.styles;
+        let at = styles.partition_point(|(range, _)| range.end <= offset);
+        styles.get(at).is_some_and(|(_, style)| style.underline)
+    }
+
+    fn has_link(&self) -> bool {
+        self.laid.job.styles.iter().any(|(_, it)| it.underline)
+    }
+
     fn hit(&self, point: Point) -> Option<Hit> {
         let Point { x, y } = point.moved(-self.origin.x, -self.origin.y);
         let off = |line: &Line| (line.top - y).max(y - line.bottom).max(0.0);
@@ -498,11 +510,16 @@ impl<'a> Base<'a> {
             width,
         };
         let mut at = 0;
+        let links = leads(text);
         for (range, look) in text.spans() {
+            let link = links.partition_point(|(link, ..)| link.end <= range.start);
+            let is_link = links
+                .get(link)
+                .is_some_and(|it| it.0.contains(&range.start));
             if at < range.start {
                 job.push(&letters[at..range.start], self.style.clone());
             }
-            job.push(&letters[range.clone()], self.styled(look));
+            job.push(&letters[range.clone()], self.styled(look, is_link));
             at = range.end;
         }
         if at < letters.len() || letters.is_empty() {
@@ -511,9 +528,8 @@ impl<'a> Base<'a> {
         job
     }
 
-    fn styled(&self, look: &Look) -> Style {
+    fn styled(&self, look: &Look, is_link: bool) -> Style {
         let own = self.style.clone();
-        let is_link = look.link.is_some();
         let is_code = own.family == self.theme.font.code;
         Style {
             size: if look.code && !is_code {

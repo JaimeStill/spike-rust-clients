@@ -140,6 +140,8 @@ fn drags<D: Driver<Window>>(size: (f32, f32), seed: u64, rounds: usize) {
                 }
             }
             let what = drag(&mut random, &mut reading, &mut arriving, size);
+            // Off any link, whose hint would cover what is read.
+            reading.point(Point::new(1.0, 1.0));
             let text = copied(&mut reading);
             let told = format!("round {round}: {what}");
             let (read, lit) = highlighted(&mut reading, size, &told);
@@ -449,7 +451,7 @@ fn a_program_sends_the_commands_that_keys_do<D: Driver<Window>>() {
     assert_eq!(ask(Command::SelectAll).0.as_deref(), Some(WHOLE));
     assert_eq!(ask(Command::ClearSelection).0, None);
     assert_eq!(
-        ask(Command::Open("item:carrier".into())).1,
-        ["item:carrier"]
+        ask(Command::Open("/doc/carrier".into())).1,
+        ["/doc/carrier"]
     );
 }

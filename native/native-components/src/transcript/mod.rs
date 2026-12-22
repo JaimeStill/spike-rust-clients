@@ -3,6 +3,7 @@
 //! The selection, its highlight, and what is copied are in [`native_markdown::Selection`].
 
 mod describe;
+mod lead;
 mod pointer;
 mod rows;
 mod shaped;
@@ -10,6 +11,7 @@ mod title;
 
 use crate::{Grip, Theme, declare_grips, ring, show_grips};
 use describe::Describing;
+use lead::lead;
 use native_markdown::{
     At, Block, Change, Command, Content, Conversation, Reference, Scroll, Selection, Speaker, Title,
 };
@@ -320,6 +322,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         let folds = self.conversation.messages()[message].is_open().is_some();
         let fold = (folds && from == 0).then_some(Held::Fold(message));
         let links = self.conversation.links(message, from).into_iter();
+        let links = links.filter(|link| lead(&link.words, &link.target).is_some());
         let more: Vec<_> = fold.into_iter().chain(links.map(Held::Link)).collect();
         self.held.splice(start..end, more);
         self.version += 1;
@@ -674,9 +677,11 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             let rects = self.rects_of(view, held);
             if let (Held::Link(link), Some(around)) =
                 (held, rects.iter().copied().reduce(Rect::join))
+                && !is_dragging
                 && (ui.pointer_on(&id).is_some() || ui.is_marked(&id))
+                && let Some(lead) = lead(&link.words, &link.target)
             {
-                tell_where(ui, theme, view, &id, around, &link.target);
+                tell_where(ui, theme, view, &id, around, &lead.shown);
             }
             for rect in rects {
                 ui.place(&id, rect);
@@ -784,17 +789,18 @@ fn lay<'a>(
     }
 }
 
-/// Tells where a link leads while a person rests on it, as a browser's status line does before it is followed.
+/// Shows where a link leads as soon as a person is on it, as a browser's status line does, so that they have seen it
+/// before they follow it.
 fn tell_where<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     view: View,
     id: &I,
     around: Rect,
-    target: &str,
+    shown: &str,
 ) {
     let mut job = Job::new(
-        target,
+        shown,
         Style {
             color: theme.bg.base,
             ..theme.notes()
@@ -806,6 +812,7 @@ fn tell_where<I: Clone + PartialEq + Hash>(
         ground: theme.ink,
         pad: (theme.space.xs2, theme.space.xs3),
         gap: theme.space.xs3,
+        waits: false,
     };
     ui.hint(id, around, hint);
 }
