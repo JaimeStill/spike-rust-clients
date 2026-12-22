@@ -2,6 +2,7 @@
 
 use crate::Program;
 use crate::fonts::{self, Families};
+use crate::shaped::Text;
 use eframe::egui::accesskit::{ActionRequest, TreeId};
 use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
@@ -15,8 +16,8 @@ use native_toolkit::adapter::{Update, accesskit_action, accesskit_id};
 use native_toolkit::contract::{self, Area, Driver, Heard, Ink, Letters, Out, Watched};
 use native_toolkit::controls::aria::{Action, NodeId};
 use native_toolkit::controls::{self, Key};
-use native_toolkit::{App, Budget, Color, Point, Rect, Wheel};
-use std::sync::LazyLock;
+use native_toolkit::{App, Budget, Color, Laid, Point, Rect, Wheel};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 /// The shipped faces alone, the same on every machine; a stack is drawn in the shipped face of its kind.
@@ -363,6 +364,15 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         program
             .unwrap_or_else(|| panic!("the program starts in the first frame"))
             .set_budget(budget);
+    }
+
+    fn is_kept(one: &Laid, other: &Laid) -> bool {
+        // What it hands on is made anew each time, around the galley that egui keeps.
+        let galley = |laid: &Laid| {
+            let text = laid.shaped().downcast_ref::<Text>();
+            text.map(|text| Arc::as_ptr(&text.0))
+        };
+        galley(one).is_some() && galley(one) == galley(other)
     }
 
     fn wakes(&self) -> Option<Duration> {
