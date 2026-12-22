@@ -6,7 +6,7 @@ use crate::text::Fonts;
 use native_toolkit::accesskit::{Action, NodeId};
 use native_toolkit::contract::{self, Driver, Heard, Out, Watched};
 use native_toolkit::router::{Key, Modifiers, Press};
-use native_toolkit::{App, Event, Input, Own, Point, ROOT, Rect, Shape, Toolkit, Wheel};
+use native_toolkit::{App, Budget, Event, Input, Own, Point, ROOT, Rect, Shape, Toolkit, Wheel};
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -190,6 +190,10 @@ impl<A: App> Driver<A> for Window<A> {
 
     fn copied(&mut self) -> Option<String> {
         self.kit.copied.take()
+    }
+
+    fn set_budget(&mut self, budget: Budget) {
+        self.toolkit.set_budget(budget);
     }
 
     fn is_closed(&self) -> bool {

@@ -13,7 +13,7 @@ use egui_kittest::Harness;
 use native_catalog::{Feed, Fonts};
 use native_toolkit::contract::{self, Area, Driver, Heard, Ink, Letters, Out, Watched};
 use native_toolkit::router::{self, Key};
-use native_toolkit::{App, Color, Point, Rect, Wheel};
+use native_toolkit::{App, Budget, Color, Point, Rect, Wheel};
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -353,6 +353,13 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
             read(&shown.shape, &families, &mut add);
         }
         screen
+    }
+
+    fn set_budget(&mut self, budget: Budget) {
+        let program = self.window.state_mut().as_mut();
+        program
+            .unwrap_or_else(|| panic!("the program starts in the first frame"))
+            .set_budget(budget);
     }
 
     fn wakes(&self) -> Option<Duration> {

@@ -77,6 +77,9 @@ pub trait Driver<A: App>: Sized {
     fn copied(&mut self) -> Option<String>;
     /// Whether the window was told to close.
     fn is_closed(&self) -> bool;
+    /// Counts what each frame has for work that can wait by `budget`, from the next frame on. A driver opens with
+    /// [`budget`], in steps.
+    fn set_budget(&mut self, budget: Budget);
 
     /// Shows frames until the window rests.
     ///
@@ -251,8 +254,8 @@ const FRAME: Duration = Duration::from_millis(if cfg!(debug_assertions) { 40 } e
 const PATIENCE: usize = 600;
 /// What a test's window does of the work that can wait in each frame, in steps, such as rows measured. Counted in
 /// steps and not in time, so that the frames it takes, and so whether it rests within [`PATIENCE`], depend on the work
-/// alone, and not on the machine or the build (issue 65): 5,000 rows rest in about 160 frames. Few enough that a frame
-/// of a debug build keeps [`FRAME`]: at 100, a frame of the 5,000-row tree took 48 ms there.
+/// alone, and not on the machine or the build (issue 65): 5,000 rows rest in about 160 frames. The rule on how long a
+/// frame takes counts in time, as a person's window does.
 pub const STEPS: usize = 32;
 
 /// The budget a [`Driver`] gives its window, counted in steps.
@@ -1007,6 +1010,8 @@ fn a_key_marks_the_focus<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
 /// Frames take their time and no more while keys are held on each control, and while the width changes.
 fn frames_are_quick<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> (Duration, Duration) {
     let mut window = start::<D, A>(open);
+    // Timed as a person's window has them: what can wait is counted in time, so each frame does only what fits.
+    window.set_budget(Budget::default());
     let mut took = Vec::new();
     let stops = window.app().page().stops().min(6);
     for _ in 0..stops {

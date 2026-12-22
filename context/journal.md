@@ -2,6 +2,32 @@
 
 Newest first. Failures and dead ends stay in.
 
+## 2026-12-22
+
+- **Step 4's last slice (m3-screens-split).** *One test binary per crate* (issue 50): every crate's integration
+  tests are `tests/it/main.rs` with each file a module, the house idiom of `templates/crate` and `native-catalog`
+  (a `tests/main.rs` beside the files would still be found as separate targets). `touched.py` maps a changed test
+  file to its binary, and to its module alone (`-E 'test(/^MOD::/)'`) unless another file of the binary names that
+  module by a path; the table grew from 27 to 32 rows, a fault planted in each new row failed it. The probe found
+  that a lone link is cheap now (rust-lld): the cost was parallel links. For a `native-toolkit` change, the test
+  build of it and its dependents went from 80 to 140 s (`native/`) and 44 to 94 s (`mikoshi/`), with 11 to 15 linkers
+  at once and 4.4 to 5.9 GB more memory in use, to 3 to 8 s and 6 to 7 s, at most 4 linkers and 0.5 to 1.7 GB (three
+  runs each, against a worktree at `9f30f38`, `.agent/scratch/build-deps.sh`). `check:fast` now runs the plan's
+  table only when the plan is `all`: `--own` on a `screen.rs` change went from 36.0 to 21.2 s, on a toolkit change
+  from 21.0 to 7.1 s. The move found a fault: `native-sdk`'s TLS test runs itself again by its `--exact` name, which
+  now needs its module; the child had run no test, and the parent waited out a 5 s timeout. *The screen by concern*:
+  `screen.rs` (1,708 lines) is `screen/` with `names`, `page`, `focus`, `outbox`, `look`, `body`, `header`, `pane`,
+  `view`, `over` and `controls`; behaviour and public interface unchanged. *The settle limit* (issue 65): a test's
+  window counts a frame's work that can wait in steps (`Budget::steps`, `contract::budget`, 32 rows a frame) where a
+  real window counts time. With a probe in `rest`, the 5,000-row stress test's rests took the same frames in debug
+  and in release, on both backends (own: 21 at 148, 1 at 152, 3 at 155). That count showed half the steps measuring
+  nothing: the list alternated above and below with nothing left above; now a step goes the way that has rows
+  (`each_step_of_a_frame_measures_a_row_until_none_is_left`: 20 frames for 640 rows, 38 with the old alternation). A
+  frame of fixed work is slow in a debug build: the first full check failed the contract's frame-time rule (47 to
+  82 ms against 40) on six of `mikoshi-preview`'s own-backend screens, so that rule now times its frames with the
+  time budget a person's window has (`Driver::set_budget`), and the rest of the contract counts steps. Release times
+  of the stress test: own 8.7 s, egui 26.9 s (8.5 and 25.3 before). Issue 49 not taken up; the 13.4 s settings test is noted there.
+
 ## 2026-12-21
 
 - **Parity on the real screens (PR 63).** The parity and tree contract tests left the demo's own window for
