@@ -335,7 +335,10 @@ impl State {
     /// Gives a message back to where it was written, and says why. It isn't sent again by itself: it may have
     /// arrived, and only reading the session tells.
     fn refuse(&mut self, post: &Post, trouble: Trouble) {
-        let text = trouble.to_string();
+        let text = match post.message() {
+            Some(_) => trouble.of_message().to_string(),
+            None => trouble.to_string(),
+        };
         let was_not_made = matches!(trouble, Trouble::NotMade(_));
         let agent = post.message().and_then(NewMessage::agent);
         if let Some(message) = post.message().cloned() {

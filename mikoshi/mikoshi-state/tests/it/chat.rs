@@ -334,7 +334,7 @@ fn a_message_that_came_back_is_noticed_from_another_side_until_the_person_goes_t
     hear(&mut state, &post, [failed()]);
     let key = NoticeKey::Unsent(waiting(), Some(paused()));
     let notice = state.notices().get(&key).unwrap().clone();
-    assert!(notice.text.contains("may have been done"), "{notice:?}");
+    assert!(notice.text.contains("it may have arrived"), "{notice:?}");
     assert_eq!(state.returned(), None, "it isn't this side's");
     run(&mut state, [Command::Open(notice.to)]);
     assert_eq!(state.notices().get(&key), None);

@@ -420,18 +420,39 @@ impl Trouble {
 
 impl fmt::Display for Trouble {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.tell("been done", f)
+    }
+}
+
+/// A [`Trouble`] of a message, in the words for one.
+struct OfMessage<'a>(&'a Trouble);
+
+impl fmt::Display for OfMessage<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.tell("arrived", f)
+    }
+}
+
+impl Trouble {
+    /// The same of a message, which may have arrived where a change may have been done.
+    pub fn of_message(&self) -> impl fmt::Display + '_ {
+        OfMessage(self)
+    }
+
+    /// Says it, with what may have happened to it all the same.
+    fn tell(&self, happened: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Failed(error) if is_unanswered(error) => {
-                write!(f, "No answer came, so it may have been done: {error}.")
+                write!(f, "No answer came, so it may have {happened}: {error}.")
             }
             Self::Failed(error) if self.may_be_done() => {
-                write!(f, "It may have been done: {error}.")
+                write!(f, "It may have {happened}: {error}.")
             }
-            Self::Failed(error) => error.fmt(f),
+            Self::Failed(error) => fmt::Display::fmt(error, f),
             Self::Unsure(error) => {
                 write!(
                     f,
-                    "No answer came, so it may have been done. Trying again failed: {error}."
+                    "No answer came, so it may have {happened}. Trying again failed: {error}."
                 )
             }
             Self::NotSent(error) => write!(f, "Nothing was changed: {error}."),
@@ -453,7 +474,7 @@ impl fmt::Display for Trouble {
             Self::Arrived => {
                 f.write_str("Your message did arrive. What is written here now wasn't sent.")
             }
-            Self::Died => f.write_str("The work for it ended early, so it may have been done."),
+            Self::Died => write!(f, "The work for it ended early, so it may have {happened}."),
         }
     }
 }

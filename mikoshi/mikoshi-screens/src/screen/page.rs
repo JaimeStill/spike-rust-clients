@@ -482,7 +482,7 @@ impl<F: Feed> Screen<F> {
     /// service's words.
     fn failure(&self) -> Option<String> {
         if let Some(trouble) = self.feed.state().returned() {
-            return Some(trouble.to_string());
+            return Some(trouble.of_message().to_string());
         }
         let chat = self.feed.state().shown_chat()?;
         if let Some(trouble) = chat.trouble() {
