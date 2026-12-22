@@ -92,6 +92,16 @@ a merge keeps both sides' lines (`.gitattributes`).
   - A role this client doesn't know was first shown as the agent's. It is named by its own word now.
   - Where an answer is under way its mark never rests, so `mise run look` calls the picture unfinished: its last picture,
     `*-failed.png`, is the capture.
+- **Checkpoint 1 of M3, Make it yours:** settings, help, the header and the keys, checked in the running app beside the
+  web client. 10 of its 11 rows pass and P7 differs, as Jaime accepted; 14 of 94 pass in all, from 6.
+  - **The screen was built in about an hour, and made right in about three.** Use found what no test had: Help's end out of
+    a keyboard's reach, words broken at the largest text, keys heard with Super held, a long name cut, a dialog opening
+    where another was scrolled to. Reviews found what use hadn't: a scheme no longer followed after a slow start, an
+    icon that can't be seen passing the contract, and text copied wrongly after a combining mark.
+  - **Most of the mending was in the platform,** so later screens have it: a region that scrolls is reached by keyboard,
+    hints show by themselves, lines break by UAX #14, and each kind of dialog keeps its own place.
+  - **What to change:** a brief for a screen now names the largest text at 390, a 390 by 500 window, long names, and the
+    keyboard alone, so that the builder tries them before anyone else does.
 - **The first screens at parity: Settings, Help and the header** (m3-chrome; [parity](parity.md) S1, S3, S7, S8, P1 to P8).
   What was built, and what it taught:
   - Regular text went from 15 to 16 px, as a browser's root text, first and alone, so that every size compares.

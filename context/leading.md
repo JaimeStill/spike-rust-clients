@@ -30,6 +30,8 @@ screens.
 - **What decides goes first.** Measure or try the riskiest thing before polishing anything around it.
 - **A brief has one outcome** (Jaime, 2026-12-20), at most five items, what ends it, what is left out, and the probe it
   opens with. **The agent reports within about an hour,** finished or not, so that the lead can redirect it.
+- **A brief for a screen names what its builder tries by use** before handing back: the largest text at 390, a 390 by 500
+  window, long names, and the keyboard alone. Checkpoint 1's faults were found there, by someone else and later.
 - **Mend now only** what blocks the milestone, loses or leaks a person's work, or would be copied into later code. The
   rest is an issue, one each, labelled with the slice that will mend it and closed by its pull request.
 - **Mend at the source** (Jaime, 2026-12-22): find the operation's owner, or the one it lacks, before changing a symptom.
