@@ -175,14 +175,18 @@ fn a_full_disk_leaves_what_was_there() {
     let Ok(folder) = std::env::var(MARK) else {
         let folder = folder("full-disk");
         fs::write(folder.join("a"), "older").unwrap();
-        let script =
-            r#"trap "" XFSZ; ulimit -f 1; exec "$0" --exact a_full_disk_leaves_what_was_there"#;
+        let script = r#"trap "" XFSZ; ulimit -f 1; exec "$0" --exact files::a_full_disk_leaves_what_was_there"#;
         let mut again = std::process::Command::new("sh");
         again
             .args(["-c", script])
             .arg(std::env::current_exe().unwrap());
         let output = again.env(MARK, &folder).output().unwrap();
         assert!(output.status.success(), "{output:?}");
+        // The child ran this test, and not none, as a name that no longer matches it would.
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains(" 1 passed"),
+            "{output:?}"
+        );
         assert_eq!(names(&folder), ["a"]);
         assert_eq!(fs::read_to_string(folder.join("a")).unwrap(), "older");
         return;

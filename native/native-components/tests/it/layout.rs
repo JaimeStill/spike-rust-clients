@@ -236,30 +236,37 @@ fn fingers_move_it_at_once_and_a_wheel_in_a_few_frames<D: Driver<Window>>() {
 }
 
 /// A test's window measures [`STEPS`] rows a frame, counted in rows rather than in time (issue 65), so the frames a
-/// long transcript takes to rest depend on its rows alone: none is spent where one way, above or below, has no more.
-/// On the own backend alone, whose frames are the test's own: egui's harness runs frames of its own as it opens.
+/// long transcript takes to rest depend on its rows alone: none is spent where one way, above or below, has no more,
+/// whether the view is at the end, where a transcript opens, or at the top. On the own backend alone, whose frames are
+/// the test's own: egui's harness runs frames of its own as it opens.
 #[test]
 fn each_step_of_a_frame_measures_a_row_until_none_is_left() {
     const ROWS: usize = 20 * STEPS;
-    let mut transcript = reading::transcript();
-    for _ in 0..ROWS {
-        let message = transcript.add(Speaker::Person);
-        transcript.push(message, "A line.");
+    for at_top in [false, true] {
+        let mut transcript = reading::transcript();
+        for _ in 0..ROWS {
+            let message = transcript.add(Speaker::Person);
+            transcript.push(message, "A line.");
+        }
+        let mut reading: native_own::Window<Window> = open(LOOK.size, transcript);
+        if at_top {
+            reading.point(Point::new(300.0, 200.0));
+            reading.wheel(fingers(1.0e7));
+        }
+        let mut taken = 0;
+        while reading
+            .wakes()
+            .is_some_and(|time| time < Duration::from_secs(1))
+            && taken < 10 * ROWS
+        {
+            reading.frame();
+            taken += 1;
+        }
+        // Alternating with a way that has none left took about twice as many.
+        let rows_a_frame = ROWS / STEPS;
+        assert!(
+            (rows_a_frame - 2..=rows_a_frame + 2).contains(&taken),
+            "{taken} frames for {ROWS} rows, at the top: {at_top}"
+        );
     }
-    let mut reading: native_own::Window<Window> = open(LOOK.size, transcript);
-    let mut taken = 0;
-    while reading
-        .wakes()
-        .is_some_and(|time| time < Duration::from_secs(1))
-        && taken < 10 * ROWS
-    {
-        reading.frame();
-        taken += 1;
-    }
-    // Alternating with a way that has none left took about twice as many.
-    let rows_a_frame = ROWS / STEPS;
-    assert!(
-        (rows_a_frame - 2..=rows_a_frame + 2).contains(&taken),
-        "{taken} frames for {ROWS} rows"
-    );
 }

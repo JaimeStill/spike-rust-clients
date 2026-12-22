@@ -41,10 +41,9 @@ fn a_service_the_trust_store_vouches_for_is_accepted() {
         .env_remove("SSL_CERT_DIR")
         .output()
         .unwrap();
-    assert!(
-        child.status.success(),
-        "{}",
-        String::from_utf8_lossy(&child.stdout)
-    );
+    let said = String::from_utf8_lossy(&child.stdout);
+    assert!(child.status.success(), "{said}");
+    // The child ran this test, and not none, as a name that no longer matches it would.
+    assert!(said.contains(" 1 passed"), "{said}");
     assert!(service.was_asked());
 }

@@ -14,6 +14,8 @@ use super::SOON;
 
 pub struct Secure {
     address: SocketAddr,
+    /// What a trust store is given, where a process can name its own: Linux alone.
+    #[cfg(target_os = "linux")]
     certificate: String,
     asked: Receiver<bool>,
 }
@@ -40,6 +42,7 @@ impl Secure {
         });
         Self {
             address,
+            #[cfg(target_os = "linux")]
             certificate: made.cert.pem(),
             asked,
         }
@@ -55,6 +58,7 @@ impl Secure {
     }
 
     /// Writes the certificate where a trust store can be read from.
+    #[cfg(target_os = "linux")]
     pub fn certificate_file(&self, name: &str) -> PathBuf {
         let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
         std::fs::write(&path, &self.certificate).unwrap();

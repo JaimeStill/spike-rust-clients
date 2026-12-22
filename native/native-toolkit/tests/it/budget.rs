@@ -33,3 +33,16 @@ fn work_that_ends_within_a_budget_in_steps_says_none_is_left_and_leaves_the_rest
     assert!(!is_more);
     assert!(budget.is_left());
 }
+
+#[test]
+fn a_budget_in_time_works_until_its_time_is_spent() {
+    let mut budget = Budget::default();
+    let mut done = 0_u64;
+    // Time passes with each step, so it ends; a budget that never ran out would stop here instead.
+    assert!(budget.work(|| {
+        done += 1;
+        done < 1_000_000_000
+    }));
+    assert!(done > 0);
+    assert!(!budget.is_left());
+}
