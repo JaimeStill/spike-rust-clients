@@ -32,6 +32,6 @@ ingest is untested.
 ## Read next
 
 [Leading](leading.md), [milestones](milestones.md), [parity](parity.md), [questions](questions.md), [journal](journal.md),
-[reports](reports.md), [costs](costs.md), [factory](factory.md), [horizons](horizons.md), and in `docs/` the
-[decisions](../docs/decisions/), [layers](../docs/layers.md), [tokens](../docs/tokens.md), and
-[hosts](../docs/hosts.md).
+[reports](reports.md), [costs](costs.md), [factory](factory.md), [horizons](horizons.md), [improvements for
+Mikoshi](mikoshi.md), and in `docs/` the [decisions](../docs/decisions/), [layers](../docs/layers.md),
+[tokens](../docs/tokens.md), and [hosts](../docs/hosts.md).
