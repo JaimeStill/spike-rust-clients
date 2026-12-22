@@ -21,7 +21,7 @@ native-egui = { path = "../native/native-egui" }
 native-fixture = { path = "../native/native-fixture" }
 native-markdown = { path = "../native/native-markdown" }
 native-own = { path = "../native/native-own" }
-native-router = { path = "../native/native-router" }
+native-controls = { path = "../native/native-controls" }
 native-sdk = { path = "../native/native-sdk" }
 native-toolkit = { path = "../native/native-toolkit" }
 # How AccessKit's own adapters read a tree, for tests that hear what a screen reader hears. The adapters bring it.

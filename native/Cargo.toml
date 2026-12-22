@@ -17,11 +17,12 @@ native-egui = { path = "native-egui" }
 native-fixture = { path = "native-fixture" }
 native-markdown = { path = "native-markdown" }
 native-own = { path = "native-own" }
-native-router = { path = "native-router" }
+native-controls = { path = "native-controls" }
 native-sdk = { path = "native-sdk" }
 native-toolkit = { path = "native-toolkit" }
 native-tokens = { path = "native-tokens" }
 accesskit = "0.25.2"
+accesskit_consumer = "0.39.3"
 accesskit_winit = "0.34.3"
 # The rest of its features are named in native-egui, for each system.
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "wgpu"] }

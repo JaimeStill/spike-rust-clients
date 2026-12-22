@@ -10,8 +10,8 @@ mod shaped;
 use crate::{Grip, Theme, declare_grips, ring, show_grips};
 use describe::Describing;
 use native_markdown::{At, Command, Conversation, Reference, Scroll, Selection, Speaker};
-use native_toolkit::accesskit::{Node, Role as Access};
-use native_toolkit::router::{Key, Modifiers, Press, Role};
+use native_toolkit::controls::aria::{Node, Role};
+use native_toolkit::controls::{Key, Modifiers, Press, Kind};
 use native_toolkit::{
     Backend, Control, Groups, List, Many, Page, Point, Rect, Shape, Stop, Ui, node_id,
 };
@@ -212,7 +212,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         keys.push((Key::Escape.into(), wrap(Command::ClearSelection)));
         let whole = Control {
             stop: Stop::Tab,
-            ..Control::inert("Conversation", Access::Log)
+            ..Control::inert("Conversation", Role::Log)
         };
         page.open(self.names.whole.clone(), whole, keys);
         page.add_many(
@@ -297,7 +297,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         if ui.is_marked(&self.names.whole) {
             ring(ui, theme, rect.inset(4.0, 4.0));
         }
-        self.tell(ui, theme, view);
+        self.describe(ui, theme, view);
         let mut lay = lay(&self.conversation, theme, view.width);
         if self.list.measure(ui.budget(), &mut lay) {
             ui.backend.wake();
@@ -383,26 +383,27 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         self.settle(ui, theme, view);
     }
 
-    fn tell(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, view: View) {
+    fn describe(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, view: View) {
         let messages = self.conversation.messages();
         let groups = Groups {
             starts: &self.starts,
             node: &|message| {
-                let mut node = Node::new(Access::Article);
-                node.set_label(match messages[message].speaker {
+                let mut node = Node::new(Role::Article);
+                let label = match messages[message].speaker {
                     Speaker::Person => "You",
                     Speaker::Answer => "Answer",
                     Speaker::Refusal => "Refusal",
-                });
+                };
+                node.label = Some(label.to_owned());
                 node
             },
-            part: Access::Section,
+            part: Role::Section,
             moving: 4,
         };
         let (name, names) = (self.name, &self.names);
         let id = |key: &(usize, usize)| node_id(&(name, *key));
         self.list
-            .tell(ui, view.left, &groups, id, |key, shaped, nodes| {
+            .describe(ui, view.left, &groups, id, |key, shaped, nodes| {
                 let (message, block) = *key;
                 let link = |source| node_id(&(names.link)(LinkKey { message, source }));
                 let describing = Describing {
@@ -415,10 +416,8 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 let mut node = describing.block();
                 let speaker = messages[message].speaker;
                 if speaker == Speaker::Refusal {
-                    node.set_role(Access::Alert);
-                    if let Some(live) = native_toolkit::politeness(Access::Alert) {
-                        node.set_live(live);
-                    }
+                    node.role = Role::Alert;
+                    node.live = Role::Alert.live();
                 }
                 (node, inset(theme, speaker))
             });
@@ -568,7 +567,7 @@ impl<I: Clone + PartialEq + Hash, C> Many<I, C> for Links<'_, I, C> {
     fn control(&self, index: usize) -> Control<C> {
         let link = &self.transcript.links[index];
         let open = (self.wrap)(Command::Open(link.target.clone()));
-        Control::new(link.words.as_str(), Role::Link(open))
+        Control::new(link.words.as_str(), Kind::Link(open))
     }
 
     fn version(&self) -> u64 {

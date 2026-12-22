@@ -18,7 +18,7 @@ use native_sdk::page::{At, Page};
 use native_toolkit::accesskit::{Action, Role};
 use native_toolkit::contract::Driver;
 use native_toolkit::node_id;
-use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{Point, Wheel};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -147,7 +147,7 @@ fn heard(window: &Window<Screen<Bare>>, number: u32) -> Reading {
 /// What a tool hears of a row: its level, its place among its siblings and their count, and whether it is open.
 fn place(window: &Window<Screen<Bare>>, number: u32) -> (usize, (usize, usize), Option<bool>) {
     let read = heard(window, number);
-    assert_eq!(read.role, Role::TreeItem, "{read:?}");
+    assert_eq!(read.kind, Role::TreeItem, "{read:?}");
     let level = read
         .level
         .unwrap_or_else(|| panic!("{read:?} has no level"));

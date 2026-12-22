@@ -9,7 +9,7 @@ use native_components::{
     Kind, button_size, button_size_within, button_within, check, check_size, choice, choice_height,
     field, field_height, flow,
 };
-use native_toolkit::router::Role;
+use native_toolkit::controls::Kind;
 use native_toolkit::{Job, Rect, Style, Ui};
 
 impl<F: Feed> Screen<F> {
@@ -33,21 +33,21 @@ impl<F: Feed> Screen<F> {
         let Some(control) = ui.control(id) else {
             return (0.0, 0.0);
         };
-        match control.role {
-            Role::Check { .. } => {
+        match control.kind {
+            Kind::Check { .. } => {
                 let width = if width > 0.0 { width } else { f32::INFINITY };
                 check_size(ui, theme, id, width)
             }
-            Role::Choice { .. } => (width, choice_height(ui, theme, id, width)),
-            Role::Field { .. } | Role::Area { .. } => (width, field_height(theme, 1, true)),
-            Role::Inert if *id == Id::Dialog(InDialog::Warnings) => {
+            Kind::Choice { .. } => (width, choice_height(ui, theme, id, width)),
+            Kind::Field { .. } | Kind::Area { .. } => (width, field_height(theme, 1, true)),
+            Kind::Inert if *id == Id::Dialog(InDialog::Warnings) => {
                 // Set in from its ring, which goes round it.
                 let pad = theme.space.xs;
                 let mut job = Job::new(control.about.unwrap_or_default(), self.running());
                 job.width = (width - 2.0 * pad).max(1.0);
                 (width, ui.backend.lay(job).height.ceil() + 2.0 * pad)
             }
-            Role::Inert => {
+            Kind::Inert => {
                 let words = ui.words(&control.name, self.heading());
                 (words.width.ceil(), words.height)
             }
@@ -75,17 +75,17 @@ impl<F: Feed> Screen<F> {
             return;
         };
         let at = |_, _| rect.corner();
-        match control.role {
-            Role::Button(()) => {
+        match control.kind {
+            Kind::Button(()) => {
                 let goes_on = matches!(id, Id::View(InView::Send) | Id::Dialog(InDialog::Confirm));
                 let kind = if goes_on { Kind::Primary } else { Kind::Plain };
                 button_within(ui, &theme, kind, id, rect.width(), at);
             }
-            Role::Link(()) => drop(button_within(ui, &theme, Kind::Link, id, rect.width(), at)),
-            Role::Check { .. } => check(ui, &theme, id, rect),
-            Role::Choice { .. } => choice(ui, &theme, id, rect),
-            Role::Field { .. } | Role::Area { .. } => self.edit(ui, id, rect),
-            Role::Inert | Role::Row { .. } => {
+            Kind::Link(()) => drop(button_within(ui, &theme, Kind::Link, id, rect.width(), at)),
+            Kind::Check { .. } => check(ui, &theme, id, rect),
+            Kind::Choice { .. } => choice(ui, &theme, id, rect),
+            Kind::Field { .. } | Kind::Area { .. } => self.edit(ui, id, rect),
+            Kind::Inert | Kind::Row { .. } => {
                 let is_said = *id == Id::Dialog(InDialog::Warnings);
                 let style = if is_said {
                     self.running()

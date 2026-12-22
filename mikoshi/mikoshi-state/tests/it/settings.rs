@@ -13,7 +13,7 @@ use mikoshi_fixture::store::Store;
 use mikoshi_state::command::{Command, NoticeKey, Refusal};
 use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::{Focus, InDialog, InView};
-use mikoshi_state::kit::router::{Key, Press, Role, route};
+use mikoshi_state::kit::controls::{Key, Press, Kind, route};
 use mikoshi_state::request::{Answer, Request, Wait};
 use mikoshi_state::settings::{
     self, CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize,
@@ -194,10 +194,10 @@ fn shortcuts_that_are_off_are_not_heard() {
     );
     run(&mut state, [Command::ShowSettings]);
     let switch = state.control(&Focus::Dialog(InDialog::Shortcuts)).unwrap();
-    let Role::Check {
+    let Kind::Check {
         checked: true,
         toggle,
-    } = switch.role
+    } = switch.kind
     else {
         panic!("{switch:?}");
     };
@@ -322,7 +322,7 @@ fn options(state: &State, control: InDialog) -> (Vec<String>, Option<usize>) {
     let Some(control) = state.control(&Focus::Dialog(control)) else {
         panic!("{control:?} isn't there");
     };
-    let Role::Choice { chosen, options } = control.role else {
+    let Kind::Choice { chosen, options } = control.kind else {
         panic!("{control:?} is no choice");
     };
     (

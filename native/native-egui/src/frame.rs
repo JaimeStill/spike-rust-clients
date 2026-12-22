@@ -3,7 +3,6 @@
 use crate::bridge::{self, theirs};
 use crate::fonts;
 use crate::shaped::{self, Text, color};
-use eframe::egui::accesskit::{Node, NodeId};
 use eframe::egui::containers::scroll_area::ScrollSource;
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::text_edit::TextEditState;
@@ -12,6 +11,8 @@ use eframe::egui::{
     Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind, TextEdit, Theme, Ui, UiBuilder,
     ViewportCommand, pos2,
 };
+use native_toolkit::adapter::{Update, accesskit_id};
+use native_toolkit::controls::aria::NodeId;
 use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape};
 use std::rc::Rc;
 use std::time::Duration;
@@ -103,7 +104,7 @@ impl Backend for Frame<'_> {
             }
         });
         bridge::with(self.ui.ctx(), |bridge| {
-            bridge.shows((node, id, field.name.to_owned()), typed.is_some());
+            bridge.shows((accesskit_id(node), id, field.name.to_owned()), typed.is_some());
         });
         if doing.is_new {
             // egui keeps what it knew of a field by its name, which another may have had.
@@ -177,7 +178,7 @@ impl Backend for Frame<'_> {
         self.ui.ctx().send_viewport_cmd(ViewportCommand::Close);
     }
 
-    fn tell(&mut self, nodes: Vec<(NodeId, Node)>, focus: NodeId) {
-        bridge::with(self.ui.ctx(), |bridge| bridge.tell(nodes, focus));
+    fn update(&mut self, update: Update) {
+        bridge::with(self.ui.ctx(), |bridge| bridge.keep_update(update));
     }
 }

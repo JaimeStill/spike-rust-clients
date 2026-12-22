@@ -16,7 +16,7 @@ use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, SubagentId};
 
 use crate::command::{Command, NoticeKey, Refusal, Task};
-use crate::kit::router::{Place, Role, Shortcut};
+use crate::kit::controls::{Place, Kind, Shortcut};
 use crate::location::{Location, Terms};
 use crate::state::State;
 use crate::tree::{RowKey, Tree, TreeId};
@@ -251,7 +251,7 @@ pub struct Control {
     /// Its name.
     pub label: String,
     /// What it is, and the command each way of using it sends.
-    pub role: Role<Offer>,
+    pub kind: Kind<Offer>,
 }
 
 impl State {
@@ -330,10 +330,10 @@ impl State {
     pub fn place(&self, focus: &Focus) -> Place<Offer> {
         let has_modal = self.has_modal();
         let control = self.control(focus);
-        let role = control.map_or(Role::Inert, |control| control.role);
+        let role = control.map_or(Kind::Inert, |control| control.kind);
         let is_search = *focus == Focus::Header(InHeader::Search);
         Place {
-            role: if self.covers(focus) {
+            kind: if self.covers(focus) {
                 role.map(|_| Err(Refusal::Covered))
             } else {
                 role
@@ -385,14 +385,14 @@ impl State {
     fn button(&self, label: impl Into<String>, command: Command) -> Control {
         Control {
             label: label.into(),
-            role: Role::Button(self.offer(command)),
+            kind: Kind::Button(self.offer(command)),
         }
     }
 
     fn link(&self, label: impl Into<String>, location: Location) -> Control {
         Control {
             label: label.into(),
-            role: Role::Link(self.offer(Command::Open(location))),
+            kind: Kind::Link(self.offer(Command::Open(location))),
         }
     }
 
@@ -401,7 +401,7 @@ impl State {
             InHeader::Contexts => self.button("Contexts", Command::ToggleContexts),
             InHeader::Search => Control {
                 label: "Search".to_owned(),
-                role: Role::Field {
+                kind: Kind::Field {
                     submit: self.search(),
                 },
             },
@@ -461,7 +461,7 @@ impl State {
             // What is wrong with the look is told in the settings, where its sets are chosen.
             InNotices::Follow(NoticeKey::Look) => Control {
                 label: notice.text.clone(),
-                role: Role::Link(self.offer(Command::ShowSettings)),
+                kind: Kind::Link(self.offer(Command::ShowSettings)),
             },
             InNotices::Follow(_) => self.link(&notice.text, notice.to.clone()),
             InNotices::Dismiss(_) => self.button("Dismiss", Command::Dismiss(key.clone())),

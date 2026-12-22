@@ -9,7 +9,7 @@ use mikoshi_state::focus::{Focus, InDialog, InHeader, InNotices, InPane, Offer};
 use mikoshi_state::view::View;
 use native_markdown as markdown;
 use native_toolkit::accesskit::Role as Access;
-use native_toolkit::router::{Key, Modifiers, Press, Role, Shortcut};
+use native_toolkit::controls::{Key, Modifiers, Press, Kind, Shortcut};
 use native_toolkit::{Control, Page, Stop};
 
 /// What a banner says while the service can't be reached. It stays the same while that holds, so that it is told
@@ -24,17 +24,17 @@ const TRY_AGAIN: &str = "Try again";
 const MISSING: &str = "This screen doesn't have that yet.";
 
 /// Why none of what a control offers can be done.
-fn refusal(role: &Role<Offer>) -> Option<&Refusal> {
+fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
     let offer = match role {
-        Role::Inert => return None,
-        Role::Button(offer) | Role::Link(offer) => offer,
-        Role::Check { toggle, .. } => toggle,
-        Role::Field { submit } | Role::Area { submit, .. } => submit,
-        Role::Choice { options, .. } => options
+        Kind::Inert => return None,
+        Kind::Button(offer) | Kind::Link(offer) => offer,
+        Kind::Check { toggle, .. } => toggle,
+        Kind::Field { submit } | Kind::Area { submit, .. } => submit,
+        Kind::Choice { options, .. } => options
             .iter()
             .map(|(_, offer)| offer)
             .find(|it| it.is_err())?,
-        Role::Row { activate, .. } => activate.as_ref()?,
+        Kind::Row { activate, .. } => activate.as_ref()?,
     };
     offer.as_ref().err()
 }
@@ -231,16 +231,16 @@ impl<F: Feed> Screen<F> {
         let refused = if is_missing(at) {
             Some(MISSING.to_owned())
         } else {
-            refusal(&own.role).map(ToString::to_string)
+            refusal(&own.kind).map(ToString::to_string)
         };
         let is_heading = self.feed.state().is_heading(at);
         let stop = if is_heading { Stop::Program } else { Stop::Tab };
         Some(Control {
             refused,
             stop,
-            access: is_heading.then_some(Access::Heading),
+            role: is_heading.then_some(Access::Heading),
             about,
-            ..Control::new(label, own.role.map(offered))
+            ..Control::new(label, own.kind.map(offered))
         })
     }
 

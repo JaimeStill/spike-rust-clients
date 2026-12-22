@@ -3,7 +3,7 @@
 use super::{Mark, Painted, Seen, Watched};
 use crate::toolkit::Part;
 use crate::{App, Color, Family, Generic, Paint, Path, Point, Rect, Style};
-use native_router::Role;
+use native_controls::Kind;
 use std::collections::HashMap;
 use std::fmt::Debug;
 
@@ -385,14 +385,14 @@ pub(super) fn apart<A: App<Id: Debug>>(app: &Watched<A>) -> Option<String> {
         let Some(control) = page.find(&it.id) else {
             return false;
         };
-        let name = match (&it.part, &control.role) {
-            (Part::Whole, Role::Field { .. } | Role::Area { .. }) => {
+        let name = match (&it.part, &control.kind) {
+            (Part::Whole, Kind::Field { .. } | Kind::Area { .. }) => {
                 return !app.marks.iter().any(
                     |mark| matches!(mark, Mark::Edge(edge, ..) if is_in(edge, &it.rect) && is_in(&it.rect, edge)),
                 );
             }
-            (Part::Whole, Role::Inert) | (Part::Key(_), _) => return false,
-            (Part::Option(index), Role::Choice { options, .. }) => &options[*index].0,
+            (Part::Whole, Kind::Inert) | (Part::Key(_), _) => return false,
+            (Part::Option(index), Kind::Choice { options, .. }) => &options[*index].0,
             _ => &control.name,
         };
         let mut texts = app.marks.iter().filter_map(|mark| match mark {

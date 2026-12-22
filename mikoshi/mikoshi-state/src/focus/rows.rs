@@ -7,7 +7,7 @@ use mikoshi_domain::contexts::Contents;
 use super::{Control, Focus, Offer};
 use crate::command::{Command, RuleEdit};
 use crate::dialog::Dialog;
-use crate::kit::router::{Key, Role};
+use crate::kit::controls::{Key, Kind};
 use crate::location::Location;
 use crate::state::State;
 use crate::tree::{Rest, Row, RowKey, Shows, Tree, TreeId};
@@ -101,7 +101,7 @@ impl State {
         };
         Some(Control {
             label,
-            role: Role::Row {
+            kind: Kind::Row {
                 activate,
                 moves,
                 acts,

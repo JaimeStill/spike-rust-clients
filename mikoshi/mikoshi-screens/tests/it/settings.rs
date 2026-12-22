@@ -12,7 +12,7 @@ use native_own::Window;
 use native_toolkit::Rect;
 use native_toolkit::accesskit::{Node, Role, Toggled};
 use native_toolkit::contract::{Driver, Ink};
-use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::controls::{Key, Modifiers};
 
 /// The node a tool is told has the focus, and the radio group it is in.
 fn heard_focus(window: &Window<Screen<Bare>>) -> (Node, Option<Node>) {

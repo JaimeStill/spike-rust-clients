@@ -6,13 +6,19 @@ use eframe::egui::{
     self, Color32, Context, FontId, FullOutput, Galley, Id, ImeEvent, Key as Pressed, Modifiers,
     MouseWheelUnit, Plugin, PointerButton, Pos2, RawInput, TouchPhase,
 };
-use native_toolkit::router::{self, Key, Press};
-use native_toolkit::{Event, Own, Point, ROOT, Wheel};
+use native_toolkit::controls::{self, Key, Press};
+use native_toolkit::adapter::{Update, accesskit_id, aria_action, aria_id};
+use native_toolkit::{Event, Own, Point, Wheel};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// How many of a wheel's lines count as a page.
 const PAGE: f32 = 12.0;
+
+/// The window's node, as AccessKit names it.
+fn root() -> NodeId {
+    accesskit_id(native_toolkit::ROOT)
+}
 
 /// Both directions, and what is kept between frames for them.
 #[derive(Default)]
@@ -72,7 +78,9 @@ impl Bridge {
         self.is_typing |= is_focused;
     }
 
-    pub fn tell(&mut self, nodes: Vec<(NodeId, Node)>, focus: NodeId) {
+    /// Keeps an accessibility tree update for the end of the frame, where egui's own nodes join it.
+    pub fn keep_update(&mut self, update: Update) {
+        let (nodes, focus) = update.into_accesskit();
         self.nodes.extend(nodes);
         self.focus = Some(focus);
     }
@@ -184,7 +192,9 @@ impl Bridge {
                     self.keep(event);
                     return false;
                 }
-                self.events.push(Event::Asked(request.action, node));
+                if let Some(action) = aria_action(request.action) {
+                    self.events.push(Event::Asked(action, aria_id(node)));
+                }
                 // A part of a field, such as a run of its text, is egui's.
                 field.is_none() && !is_ours
             }
@@ -206,7 +216,7 @@ impl Bridge {
         let (modifiers, repeated) = self.last;
         self.events.push(Event::Key(Press {
             key,
-            modifiers: router::Modifiers {
+            modifiers: controls::Modifiers {
                 shift: modifiers.shift,
                 control: modifiers.ctrl || modifiers.command,
                 alt: modifiers.alt,
@@ -320,7 +330,7 @@ impl Plugin for Bridge {
         }
         let scale = output.pixels_per_point;
         for (id, node) in nodes {
-            if id == ROOT {
+            if id == root() {
                 self.root = Some((node, 0.0));
             } else {
                 update.nodes.push((id, node));
@@ -331,9 +341,9 @@ impl Plugin for Bridge {
         {
             *told = scale;
             root.set_transform(Affine::scale(f64::from(scale)));
-            update.nodes.push((ROOT, root.clone()));
+            update.nodes.push((self::root(), root.clone()));
         }
-        update.tree = Some(TreeInfo::new(ROOT));
-        update.focus = self.focus.unwrap_or(ROOT);
+        update.tree = Some(TreeInfo::new(root()));
+        update.focus = self.focus.unwrap_or_else(root);
     }
 }

@@ -128,7 +128,7 @@ fn the_dialog_opens_on_the_selected_context_or_on_the_root() {
         let confirm = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
         assert_eq!(confirm.label, "Choose files");
         let pick = Command::Pick(Pick::Files(target));
-        assert_eq!(confirm.role.click(), Some(&Ok(pick.clone())));
+        assert_eq!(confirm.kind.click(), Some(&Ok(pick.clone())));
         run(&mut state, [pick]);
         assert_eq!(state.take().pick, Some(Pick::Files(target)));
         assert_eq!(state.take().pick, None);
@@ -154,7 +154,7 @@ fn a_query_context_takes_no_file_and_says_why() {
     world.run(&mut state, Command::Begin(Task::Upload));
     run(&mut state, [Command::ChooseTarget(context(VIEWS))]);
     let confirm = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
-    let Some(Err(refusal)) = confirm.role.click() else {
+    let Some(Err(refusal)) = confirm.kind.click() else {
         panic!("{confirm:?}");
     };
     assert!(refusal.to_string().starts_with("A query context's items"));
@@ -262,11 +262,11 @@ fn what_is_cancelled_goes_away_or_says_that_it_was_too_late() {
     };
     let open = Command::Open(place);
     let control = state.control(&link).unwrap();
-    assert_eq!(control.role.click(), Some(&Ok(open.clone())));
+    assert_eq!(control.kind.click(), Some(&Ok(open.clone())));
     let clear = Command::Clear(named(&state, "b").id());
     let button = Focus::Dialog(InDialog::Cancel(named(&state, "b").id()));
     let button = state.control(&button).unwrap();
-    assert_eq!(button.role.click(), Some(&Ok(clear.clone())));
+    assert_eq!(button.kind.click(), Some(&Ok(clear.clone())));
     run(&mut state, [clear]);
     assert_eq!(state.check(&open), Err(Refusal::Covered));
     assert_eq!(state.uploads().len(), 1);

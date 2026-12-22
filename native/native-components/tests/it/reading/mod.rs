@@ -2,7 +2,7 @@
 use native_components::{Grip, LinkKey, Names, Theme};
 use native_markdown::Command;
 use native_toolkit::contract::{Driver, Ink, Mark, Watched, look};
-use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{App, Backend, Input, Page, Point, Rect, Ui, Wheel};
 
 /// Makes a test on each backend of a function that takes one.

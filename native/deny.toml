@@ -92,6 +92,7 @@ deny = [
     "accesskit_macos",
     "accesskit_windows",
     "kittest",
+    "native-toolkit",  # its contract's reader, which reads the tree as AccessKit's adapters do
   ] },
   { crate = "accesskit_winit", wrappers = [
     "egui-winit",
@@ -116,8 +117,8 @@ deny = [
     "native-own",
     "native-components",
   ] },
-  # native-router: layer 1.
-  { crate = "native-router", wrappers = [
+  # native-controls: layer 1.
+  { crate = "native-controls", wrappers = [
     "native-sdk",
     "native-fixture",
     "native-toolkit",

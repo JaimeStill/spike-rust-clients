@@ -5,8 +5,7 @@
 //! selects a word.
 
 use crate::{Kind, Theme, button};
-use native_toolkit::accesskit::Role as Access;
-use native_toolkit::router::Role;
+use native_toolkit::controls::{self, aria::Role};
 use native_toolkit::{Control, Page, Point, Rect, Stop, Ui};
 use std::hash::Hash;
 
@@ -34,13 +33,13 @@ pub fn declare_grips<'a, I: Clone + PartialEq + Hash + 'a, C: Clone + 'a>(
         (Grip::Start, "Selection start"),
         (Grip::End, "Selection end"),
     ] {
-        page.add(name(grip), Control::inert(label, Access::Button));
+        page.add(name(grip), Control::inert(label, Role::Button));
     }
     // A tap on it leaves the focus where it was, as it's gone once it has copied, and the focus would
     // otherwise go on to the next control and bring that into view.
     let copy = Control {
         stop: Stop::Never,
-        ..Control::new("Copy", Role::Button(copy))
+        ..Control::new("Copy", controls::Kind::Button(copy))
     };
     page.add(name(Grip::Copy), copy);
 }

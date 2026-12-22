@@ -129,8 +129,8 @@ deny = [
     "mikoshi-app",
     "mikoshi-preview",
   ] },
-  # native-router: layer 1.
-  { crate = "native-router", wrappers = [
+  # native-controls: layer 1.
+  { crate = "native-controls", wrappers = [
     "native-sdk",
     "native-fixture",
     "native-toolkit",

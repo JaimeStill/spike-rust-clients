@@ -218,7 +218,7 @@ fn every_command_says_whether_it_writes_and_a_client_that_only_reads_refuses_eac
     let begin = state.control(&mikoshi_state::focus::Focus::Pane(
         mikoshi_state::focus::InPane::Begin(Task::CreateContext),
     ));
-    let offered = begin.map(|it| it.role.click().cloned());
+    let offered = begin.map(|it| it.kind.click().cloned());
     assert_eq!(offered, Some(Some(Err(Refusal::ReadOnly))));
 }
 
@@ -332,7 +332,7 @@ fn a_path_that_fails_while_the_listening_holds_shows_why_and_try_again() {
     );
     assert_eq!(state.path().error(), Some(&silence()));
     let again = state.control(&Focus::View(InView::Reload));
-    let again = again.map(|it| (it.label, it.role.click().cloned()));
+    let again = again.map(|it| (it.label, it.kind.click().cloned()));
     let said = format!("Try again: {}", silence());
     assert_eq!(again, Some((said, Some(Ok(Command::Reload)))));
     let waits = state.waits_for();

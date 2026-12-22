@@ -68,9 +68,9 @@ fn slide<D: Driver<Window>>(reading: &mut D, from: Point, to: Point) {
 /// Where a part is placed, from what an accessibility tool is told.
 fn place<D: Driver<Window>>(reading: &D, grip: Grip) -> Point {
     let node = native_toolkit::node_id(&Id::Grip(grip));
-    let rect = reading.told(|heard| heard.nodes[&node].bounds()).unwrap();
+    let rect = reading.told(|heard| heard.nodes[&node].bounds).unwrap();
     let middle = |from: f64, to: f64| ((from + to) / 2.0) as f32;
-    Point::new(middle(rect.x0, rect.x1), middle(rect.y0, rect.y1))
+    Point::new(middle(rect.left, rect.right), middle(rect.top, rect.bottom))
 }
 
 fn a_finger_held_still_selects_a_word_and_a_tap_does_not<D: Driver<Window>>() {

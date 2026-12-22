@@ -1,182 +1,10 @@
 //! The controls there are, declared once: the order of Tab, what a key or a click sends, and what an
 //! accessibility tool reads all come from here, and none of it from what is drawn.
 
-use accesskit::{Action, Live, Node, NodeId, Role as Access};
-use native_router::{Press, Role, Shortcut};
+use native_controls::aria::NodeId;
+use native_controls::{Control, Kind, Press, Shortcut, Stop};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
-
-/// A control as it is now.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Control<C> {
-    /// Its name, for an accessibility tool, and for its text where it has no other.
-    pub name: String,
-    /// What it is, and the command each way of using it sends.
-    pub role: Role<C>,
-    /// Why it can't be used now.
-    pub refused: Option<String>,
-    /// What can take the focus there.
-    pub stop: Stop,
-    /// What it is to an accessibility tool, where `role` doesn't say.
-    pub access: Option<Access>,
-    /// Its place, where it's a row of a tree.
-    pub branch: Option<Branch>,
-    /// What more a tool reads of it, after its name and after why it can't be used: a live region's detail,
-    /// which may change without its being told again.
-    pub about: Option<String>,
-}
-
-/// How a tool tells a node of this role when it comes or its name changes, by ARIA's implicit live regions: a
-/// status when a person is free, an alert at once. A tool tells one when it comes and when its name changes, so a
-/// lasting one is told once. The one place that decides it, for every node that is either.
-pub fn politeness(role: Access) -> Option<Live> {
-    match role {
-        Access::Status => Some(Live::Polite),
-        Access::Alert => Some(Live::Assertive),
-        _ => None,
-    }
-}
-
-/// What can take the focus to a control.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stop {
-    /// Tab, a click, and the program.
-    Tab,
-    /// The program alone, as to a heading where reading starts. Tab goes on from there.
-    Program,
-    /// Nothing.
-    Never,
-}
-
-/// Where a row stands in its tree.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Branch {
-    /// How deep it is, counted from 1.
-    pub level: usize,
-    /// Its place among its siblings, counted from 1.
-    pub position: usize,
-    /// How many siblings there are, itself included.
-    pub siblings: usize,
-    /// Whether it is open, where there is something to open.
-    pub is_open: Option<bool>,
-    /// Whether it is the chosen one.
-    pub is_chosen: bool,
-}
-
-impl<C> Control<C> {
-    /// A control where Tab stops.
-    pub fn new(name: impl Into<String>, role: Role<C>) -> Self {
-        Self {
-            name: name.into(),
-            role,
-            refused: None,
-            stop: Stop::Tab,
-            access: None,
-            branch: None,
-            about: None,
-        }
-    }
-
-    /// A button.
-    pub fn button(name: impl Into<String>, command: C) -> Self {
-        Self::new(name, Role::Button(command))
-    }
-
-    /// Something to read, or a region around others, which Tab passes by.
-    pub fn inert(name: impl Into<String>, access: Access) -> Self {
-        Self {
-            stop: Stop::Never,
-            access: Some(access),
-            ..Self::new(name, Role::Inert)
-        }
-    }
-
-    /// Whether a click gives it the focus.
-    pub(crate) fn takes_focus(&self) -> bool {
-        self.stop == Stop::Tab
-    }
-
-    /// What an accessibility tool is told of it.
-    pub fn node(&self) -> Node {
-        let role = self.access.unwrap_or(match &self.role {
-            Role::Inert => Access::Group,
-            Role::Button(_) => Access::Button,
-            Role::Link(_) => Access::Link,
-            Role::Check { .. } => Access::CheckBox,
-            Role::Field { .. } => Access::TextInput,
-            Role::Area { .. } => Access::MultilineTextInput,
-            Role::Choice { .. } => Access::RadioGroup,
-            Role::Row { .. } => Access::TreeItem,
-        });
-        let mut node = Node::new(role);
-        if role == Access::Label {
-            node.set_value(self.name.as_str());
-        } else if !self.name.is_empty() {
-            node.set_label(self.name.as_str());
-        }
-        if let Role::Check { checked, .. } = self.role {
-            node.set_toggled(checked.into());
-        }
-        // AccessKit reads a set's size from the set, its options' container, and not from each option.
-        if let Role::Choice { options, .. } = &self.role {
-            node.set_size_of_set(options.len());
-        }
-        if role == Access::Dialog {
-            node.set_modal();
-        }
-        if let Some(live) = politeness(role) {
-            node.set_live(live);
-        }
-        if self.stop != Stop::Never {
-            node.add_action(Action::Focus);
-        }
-        let about = match (&self.refused, &self.about) {
-            (Some(reason), Some(about)) => Some(format!("{reason} {about}")),
-            (Some(said), None) | (None, Some(said)) => Some(said.clone()),
-            (None, None) => None,
-        };
-        if let Some(about) = about {
-            node.set_description(about);
-        }
-        if self.refused.is_some() {
-            node.set_disabled();
-        } else if self.role.click().is_some() {
-            node.add_action(Action::Click);
-        }
-        if let Some(branch) = self.branch {
-            node.set_level(branch.level);
-            // AccessKit counts the place from 0 where ARIA counts it from 1, and its adapters add the 1.
-            node.set_position_in_set(branch.position.saturating_sub(1));
-            node.set_size_of_set(branch.siblings);
-            node.set_selected(branch.is_chosen);
-            if let Some(is_open) = branch.is_open {
-                node.set_expanded(is_open);
-                let change = if is_open {
-                    Action::Collapse
-                } else {
-                    Action::Expand
-                };
-                node.add_action(change);
-            }
-        }
-        node
-    }
-}
-
-impl<C: Clone> Control<C> {
-    /// The same without its commands.
-    fn plain(&self) -> Control<()> {
-        Control {
-            name: self.name.clone(),
-            role: self.role.clone().map(|_| ()),
-            refused: self.refused.clone(),
-            stop: self.stop,
-            access: self.access,
-            branch: self.branch,
-            about: self.about.clone(),
-        }
-    }
-}
 
 /// Many controls in a [`List`](crate::List), each asked for only when it's needed.
 pub trait Many<I, C> {
@@ -268,7 +96,7 @@ impl<I, C> Default for Page<'_, I, C> {
 }
 
 /// What stands where in the accessibility tree.
-pub(crate) enum Told<'p, I, C> {
+pub(crate) enum Entry<'p, I, C> {
     Open(&'p I, &'p Control<C>),
     Close,
     One(&'p I, &'p Control<C>),
@@ -395,13 +223,14 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         self.detours.push((from, to));
     }
 
-    pub(crate) fn told(&self) -> impl Iterator<Item = Told<'_, I, C>> {
+    /// What stands where in the accessibility tree, in order.
+    pub(crate) fn entries(&self) -> impl Iterator<Item = Entry<'_, I, C>> {
         self.items.iter().filter_map(|(_, item)| {
             Some(match item {
-                Item::Open(id, control, _) => Told::Open(id, control),
-                Item::Close => Told::Close,
-                Item::One(id, control) => Told::One(id, control),
-                Item::Many(list, many) => Told::List(list, &**many),
+                Item::Open(id, control, _) => Entry::Open(id, control),
+                Item::Close => Entry::Close,
+                Item::One(id, control) => Entry::One(id, control),
+                Item::Many(list, many) => Entry::List(list, &**many),
                 Item::Scrolls(_) => return None,
             })
         })
@@ -483,8 +312,8 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     pub(crate) fn named(&self, node: NodeId) -> Option<I> {
         // A choice's options name the choice, which has the focus for each of them.
         let single = self.singles().find(|(id, control, _)| {
-            let options = match &control.role {
-                Role::Choice { options, .. } => options.len(),
+            let options = match &control.kind {
+                Kind::Choice { options, .. } => options.len(),
                 _ => 0,
             };
             node_id(*id) == node || (0..options).any(|index| option_id(id, index) == node)
@@ -500,12 +329,12 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     /// The command that an accessibility tool means by a click on one of a choice's options.
     pub(crate) fn picked(&self, node: NodeId) -> Option<C> {
         self.singles().find_map(|(id, control, cover)| {
-            let Role::Choice { options, .. } = &control.role else {
+            let Kind::Choice { options, .. } = &control.kind else {
                 return None;
             };
             let is_usable = cover.is_none() && control.refused.is_none();
             let index = (0..options.len()).find(|index| option_id(id, *index) == node)?;
-            control.role.pick(index).filter(|_| is_usable).cloned()
+            control.kind.pick(index).filter(|_| is_usable).cloned()
         })
     }
 
@@ -675,8 +504,8 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
 /// chosen option, as a radio group's focus is on its checked radio (WAI-ARIA APG), so that a tool reads the group's
 /// value with its name; otherwise its own.
 pub fn focus_node<C>(id: &impl Hash, control: Option<&Control<C>>) -> NodeId {
-    match control.map(|control| &control.role) {
-        Some(Role::Choice {
+    match control.map(|control| &control.kind) {
+        Some(Kind::Choice {
             chosen: Some(index),
             ..
         }) => option_id(id, *index),

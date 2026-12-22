@@ -22,7 +22,7 @@ use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::{Focus, InDialog, InPane};
 use mikoshi_state::kit::bell::Bell;
-use mikoshi_state::kit::router::{Key, Press};
+use mikoshi_state::kit::controls::{Key, Press};
 use mikoshi_state::kit::streams::{Sink, Streams};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::Heard;

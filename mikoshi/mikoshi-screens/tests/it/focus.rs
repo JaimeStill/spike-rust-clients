@@ -12,7 +12,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::state::Start;
 use native_own::Window;
 use native_toolkit::contract::Driver;
-use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::controls::{Key, Modifiers};
 
 fn press(window: &mut Window<Screen<Bare>>, key: Key) {
     window.press(key, Modifiers::NONE);

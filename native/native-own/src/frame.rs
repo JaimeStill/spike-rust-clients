@@ -2,7 +2,9 @@
 
 use crate::field::Kept;
 use crate::text::{Fonts, Text, is_italic};
-use native_toolkit::accesskit::{Node, NodeId};
+use accesskit::{Node, NodeId};
+use native_toolkit::adapter::{Update, accesskit_id};
+use native_toolkit::controls::aria;
 use native_toolkit::contract::{Ink, Letters, Out};
 use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape};
 use parley::{Layout, PositionedLayoutItem};
@@ -130,8 +132,9 @@ impl Backend for Frame<'_> {
         }
     }
 
-    fn edit(&mut self, node: NodeId, mut field: Field<'_>, doing: Doing<'_>) -> bool {
+    fn edit(&mut self, node: aria::NodeId, mut field: Field<'_>, doing: Doing<'_>) -> bool {
         let Doing { typed, drags, .. } = doing;
+        let node = accesskit_id(node);
         let kit = &mut *self.kit;
         let kept = kit.fields.remove(&node).filter(|_| !doing.is_new);
         let mut kept = kept.unwrap_or_else(|| Kept::new(&mut kit.fonts, &field));
@@ -178,7 +181,8 @@ impl Backend for Frame<'_> {
         self.kit.is_closed = true;
     }
 
-    fn tell(&mut self, nodes: Vec<(NodeId, Node)>, focus: NodeId) {
+    fn update(&mut self, update: Update) {
+        let (nodes, focus) = update.into_accesskit();
         self.kit.nodes.extend(nodes);
         self.kit.focus = focus;
     }

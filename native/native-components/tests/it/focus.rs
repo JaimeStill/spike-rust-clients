@@ -67,7 +67,7 @@ impl App for Focusing {
         }
         page.open(
             Id::View,
-            Control::inert("View", native_toolkit::accesskit::Role::Main),
+            Control::inert("View", native_toolkit::controls::aria::Role::Main),
             Vec::new(),
         );
         for &it in &self.shown {
@@ -88,7 +88,7 @@ impl App for Focusing {
         if self.is_open {
             page.open(
                 Id::Layer,
-                Control::inert("Layer", native_toolkit::accesskit::Role::Dialog),
+                Control::inert("Layer", native_toolkit::controls::aria::Role::Dialog),
                 Vec::new(),
             );
             page.add(Id::First, Control::button("Close", Command::Close));

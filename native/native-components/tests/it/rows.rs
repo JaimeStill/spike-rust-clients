@@ -55,7 +55,7 @@ fn a_name_that_comes_twice_is_told_of_once<D: Driver<Rows>>() {
         window.rest();
         let count = |row: char| {
             window.told(|heard| {
-                let children = heard.nodes.values().flat_map(|node| node.children());
+                let children = heard.nodes.values().flat_map(|node| node.children.iter());
                 children.filter(|id| **id == node_id(&row)).count()
             })
         };

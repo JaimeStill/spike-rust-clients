@@ -14,10 +14,10 @@ use native_sdk::error::Error as ServiceError;
 use native_toolkit::App as _;
 use native_toolkit::accesskit::{Live, Node, Role};
 use native_toolkit::contract::{Driver, Heard};
-use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::controls::{Key, Modifiers};
 
 /// The nodes an accessibility tool knows, of a role, now in the tree.
-fn of_role(heard: &Heard, role: Role) -> Vec<Node> {
+fn of_role(heard: &Heard, kind: Role) -> Vec<Node> {
     let mut nodes: Vec<Node> = heard
         .nodes
         .values()
@@ -254,7 +254,7 @@ fn lose(window: &mut Window<Screen<Bare>>, detail: &str) {
 /// The nodes of a role with their name, politeness, and description.
 fn told_of(
     window: &Window<Screen<Bare>>,
-    role: Role,
+    kind: Role,
 ) -> Vec<(String, Option<Live>, Option<String>)> {
     window.told(|heard| {
         let nodes = of_role(heard, role);

@@ -2,7 +2,7 @@
 
 use super::shaped::Shaped;
 use native_markdown::{Block, Kind, Text};
-use native_toolkit::accesskit::{Action, Node, NodeId, Role};
+use native_toolkit::controls::aria::{Action, Bounds, Node, NodeId, Role};
 use native_toolkit::{Rect, node_id};
 use std::ops::Range;
 
@@ -26,23 +26,23 @@ impl Describing<'_> {
         match &block.kind {
             Kind::Heading(level, text) => {
                 let mut node = Node::new(Role::Heading);
-                node.set_level(usize::from(*level));
-                node.set_label(text.as_str());
-                node.set_children(self.links(marked, text));
+                node.level = Some(usize::from(*level));
+                node.label = Some(text.as_str().to_owned());
+                node.children = self.links(marked, text);
                 node
             }
             Kind::Table { rows, .. } => self.table(marked, rows),
-            Kind::Rule => Node::new(Role::Splitter),
+            Kind::Rule => Node::new(Role::Separator),
             Kind::Image { words, .. } => {
                 let mut node = Node::new(Role::Image);
-                node.set_label(words.as_str());
-                node.set_children(self.links(marked, words));
+                node.label = Some(words.as_str().to_owned());
+                node.children = self.links(marked, words);
                 node
             }
             Kind::Code { lines, .. } => {
                 let lines: Vec<&str> = lines.iter().map(Text::as_str).collect();
                 let mut node = Node::new(Role::Code);
-                node.set_children([self.label(0, &lines.join("\n"))]);
+                node.children = vec![self.text(0, &lines.join("\n"))];
                 node
             }
             Kind::Paragraph(text) => {
@@ -53,16 +53,16 @@ impl Describing<'_> {
                 } else {
                     Role::Paragraph
                 });
-                node.set_children(self.pieces(marked, text));
+                node.children = self.pieces(marked, text);
                 node
             }
         }
     }
 
-    fn label(&mut self, number: usize, text: &str) -> NodeId {
+    fn text(&mut self, number: usize, text: &str) -> NodeId {
         let id = node_id(&(self.id.0, "part", number));
-        let mut node = Node::new(Role::Label);
-        node.set_value(text);
+        let mut node = Node::new(Role::Text);
+        node.value = Some(text.to_owned());
         self.nodes.push((id, node));
         id
     }
@@ -77,13 +77,13 @@ impl Describing<'_> {
             before += &text.as_str()[at..range.start];
             at = range.end;
             if !before.is_empty() {
-                children.push(self.label(children.len(), &std::mem::take(&mut before)));
+                children.push(self.text(children.len(), &std::mem::take(&mut before)));
             }
             children.push(self.link(index, text, range, target, source));
         }
         before += &text.as_str()[at..];
         if !before.is_empty() {
-            children.push(self.label(children.len(), &before));
+            children.push(self.text(children.len(), &before));
         }
         children
     }
@@ -105,14 +105,13 @@ impl Describing<'_> {
     ) -> NodeId {
         let id = (self.link)(source);
         let mut node = Node::new(Role::Link);
-        node.set_label(&text.as_str()[range.clone()]);
-        node.set_url(target);
-        node.add_action(Action::Click);
-        node.add_action(Action::Focus);
+        node.label = Some(text.as_str()[range.clone()].to_owned());
+        node.url = Some(target.to_owned());
+        node.actions = vec![Action::Click, Action::Focus];
         if let Some(shaped) = self.shaped {
             let rects = shaped.rects(index, &range);
             if let Some(whole) = rects.into_iter().reduce(Rect::join) {
-                node.set_bounds(whole.into());
+                node.bounds = Some(Bounds::from(whole));
             }
         }
         self.nodes.push((id, node));
@@ -122,11 +121,11 @@ impl Describing<'_> {
     fn table(&mut self, marked: usize, rows: &[Vec<Text>]) -> Node {
         let columns = rows.first().map_or(0, Vec::len);
         let mut table = Node::new(Role::Table);
-        table.set_row_count(rows.len());
-        table.set_column_count(columns);
+        table.row_count = Some(rows.len());
+        table.column_count = Some(columns);
         for (index, cells) in rows.iter().enumerate() {
             let mut row = Node::new(Role::Row);
-            row.set_row_index(index);
+            row.row = Some(index + 1);
             for (column, text) in cells.iter().enumerate() {
                 let number = marked + index * columns + column;
                 let mut cell = Node::new(if index == 0 {
@@ -134,20 +133,20 @@ impl Describing<'_> {
                 } else {
                     Role::Cell
                 });
-                cell.set_label(text.as_str());
-                cell.set_row_index(index);
-                cell.set_column_index(column);
-                cell.set_children(self.links(number, text));
+                cell.label = Some(text.as_str().to_owned());
+                cell.row = Some(index + 1);
+                cell.column = Some(column + 1);
+                cell.children = self.links(number, text);
                 if let Some(area) = self.shaped.and_then(|shaped| shaped.area(number)) {
-                    cell.set_bounds(area.into());
+                    cell.bounds = Some(Bounds::from(area));
                 }
                 let id = node_id(&(self.id.0, "cell", number));
                 self.nodes.push((id, cell));
-                row.push_child(id);
+                row.children.push(id);
             }
             let id = node_id(&(self.id.0, "row", index));
             self.nodes.push((id, row));
-            table.push_child(id);
+            table.children.push(id);
         }
         table
     }

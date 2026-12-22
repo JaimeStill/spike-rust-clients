@@ -4,7 +4,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use super::{Control, InView, path_label};
 use crate::command::{Change, Command, Refusal, Task};
-use crate::kit::router::Role;
+use crate::kit::controls::Kind;
 use crate::location::Location;
 use crate::state::State;
 use crate::view::{ItemView, SearchView, View};
@@ -42,7 +42,7 @@ impl State {
     pub(super) fn view_control(&self, control: &InView) -> Option<Control> {
         let top = |label: &str| Control {
             label: label.to_owned(),
-            role: Role::Inert,
+            kind: Kind::Inert,
         };
         // The way down failing is every view's trouble too, and says why, as a tree's failed row does.
         let reload = |has_failed: bool| match self.path().error() {
@@ -90,7 +90,7 @@ impl State {
             let offer = command.map_or(Err(Refusal::NotThere), |command| self.offer(command));
             Control {
                 label: String::from(label),
-                role: Role::Button(offer),
+                kind: Kind::Button(offer),
             }
         };
         Some(match control {
@@ -119,7 +119,7 @@ impl State {
                 };
                 Control {
                     label: "Items a page".to_owned(),
-                    role: Role::Choice {
+                    kind: Kind::Choice {
                         chosen: sizes.iter().position(|size| Some(size.get()) == shown),
                         options: sizes.iter().map(option).collect(),
                     },

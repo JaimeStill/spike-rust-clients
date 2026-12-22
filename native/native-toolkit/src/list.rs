@@ -4,7 +4,7 @@
 //! that isn't measured for the present width, scale, and fonts has an estimate, which a little of each frame
 //! replaces. The view holds on to a row, so it doesn't move meanwhile.
 
-use crate::access::{Teller, Told};
+use crate::access::{Placed, Teller};
 use crate::{Backend, Budget, Color, Event, Laid, Many, Point, Rect, Ui, node_id};
 use std::hash::Hash;
 use std::ops::Range;
@@ -49,7 +49,7 @@ pub struct Row<K, T> {
     /// The looks it was measured and laid out in, counted from 1.
     measured: u64,
     drawn: u64,
-    pub(crate) told: Option<Told>,
+    pub(crate) placed: Option<Placed>,
 }
 
 /// What the view holds on to.
@@ -168,7 +168,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 around,
                 measured: 0,
                 drawn: 0,
-                told: None,
+                placed: None,
             }
         });
         let rows: Vec<_> = rows.collect();
@@ -212,8 +212,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             // What it says may be another thing now.
             row.measured = 0;
             row.drawn = 0;
-            if let Some(told) = &mut row.told {
-                told.is_stale = true;
+            if let Some(placed) = &mut row.placed {
+                placed.is_stale = true;
             }
         }
         self.unmeasured = true;
@@ -344,8 +344,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         if old.to_bits() == height.to_bits() {
             return;
         }
-        if let Some(told) = &mut own.told {
-            told.has_parts = false;
+        if let Some(placed) = &mut own.placed {
+            placed.has_parts = false;
         }
         // The line at the top of the view stays there, about as far down its row as it was.
         if let Anchor::Row(held, shift) = &mut self.anchor
@@ -644,7 +644,7 @@ impl<K: Clone + PartialEq + Hash> List<K, Option<Rc<Laid>>> {
             }
         });
         self.paint_bar(ui, track);
-        self.tell_controls(ui, many);
+        self.describe_controls(ui, many);
         if self.measure(ui.budget(), &mut lay) {
             ui.backend.wake();
         }

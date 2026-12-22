@@ -1,0 +1,405 @@
+//! The one module that names AccessKit: it turns the toolkit's WAI-ARIA vocabulary ([`aria`](crate::controls::aria))
+//! into the accessibility tree update that every backend hands to the system, and reads one back.
+//!
+//! AccessKit counts places in a set, rows, and columns from 0, where ARIA counts them from 1; its adapters add the
+//! 1 again. This module alone knows that.
+
+use crate::controls::aria::{Action, Bounds, Live, Node, NodeId, Role};
+use accesskit as ak;
+
+/// An accessibility tree update: the nodes that have changed, and the one with the focus. A backend hands it to the
+/// system as AccessKit's.
+#[derive(Clone, Debug)]
+pub struct Update {
+    nodes: Vec<(ak::NodeId, ak::Node)>,
+    focus: ak::NodeId,
+}
+
+impl Update {
+    /// The update for these nodes, with the focus on one of them.
+    #[must_use]
+    pub fn new(nodes: Vec<(NodeId, Node)>, focus: NodeId) -> Self {
+        Self {
+            nodes: nodes
+                .into_iter()
+                .map(|(id, node)| (accesskit_id(id), accesskit_node(&node)))
+                .collect(),
+            focus: accesskit_id(focus),
+        }
+    }
+
+    /// The same, as AccessKit's nodes and focus, for a backend to hand to the system.
+    #[must_use]
+    pub fn into_accesskit(self) -> (Vec<(ak::NodeId, ak::Node)>, ak::NodeId) {
+        (self.nodes, self.focus)
+    }
+
+    /// What a backend's framework hands to the system, which may hold its own nodes beside the toolkit's, for a test
+    /// to read.
+    #[must_use]
+    pub fn from_accesskit(nodes: Vec<(ak::NodeId, ak::Node)>, focus: ak::NodeId) -> Self {
+        Self { nodes, focus }
+    }
+
+    /// Its nodes, read back in ARIA's terms.
+    pub fn nodes(&self) -> impl Iterator<Item = (NodeId, Node)> + '_ {
+        let read = |(id, node): &(ak::NodeId, ak::Node)| (NodeId(id.0), aria_node(node));
+        self.nodes.iter().map(read)
+    }
+
+    /// The node with the focus.
+    #[must_use]
+    pub fn focus(&self) -> NodeId {
+        NodeId(self.focus.0)
+    }
+}
+
+/// AccessKit's name for a node.
+#[must_use]
+pub fn accesskit_id(id: NodeId) -> ak::NodeId {
+    ak::NodeId(id.0)
+}
+
+/// A node's name, from AccessKit's.
+#[must_use]
+pub fn aria_id(id: ak::NodeId) -> NodeId {
+    NodeId(id.0)
+}
+
+/// What a tool asks, from AccessKit's action, where the toolkit answers it.
+#[must_use]
+pub fn aria_action(action: ak::Action) -> Option<Action> {
+    Some(match action {
+        ak::Action::Focus => Action::Focus,
+        ak::Action::Click => Action::Click,
+        ak::Action::Expand => Action::Expand,
+        ak::Action::Collapse => Action::Collapse,
+        ak::Action::ScrollIntoView => Action::ScrollIntoView,
+        _ => return None,
+    })
+}
+
+/// AccessKit's action for what a tool asks.
+#[must_use]
+pub fn accesskit_action(action: Action) -> ak::Action {
+    match action {
+        Action::Focus => ak::Action::Focus,
+        Action::Click => ak::Action::Click,
+        Action::Expand => ak::Action::Expand,
+        Action::Collapse => ak::Action::Collapse,
+        Action::ScrollIntoView => ak::Action::ScrollIntoView,
+    }
+}
+
+/// Each role and AccessKit's for it, in both directions.
+const ROLES: [(Role, ak::Role); 34] = [
+    (Role::None, ak::Role::Unknown),
+    (Role::Window, ak::Role::Window),
+    (Role::Generic, ak::Role::GenericContainer),
+    (Role::Group, ak::Role::Group),
+    (Role::Section, ak::Role::Section),
+    (Role::Region, ak::Role::Region),
+    (Role::Banner, ak::Role::Header),
+    (Role::Main, ak::Role::Main),
+    (Role::Navigation, ak::Role::Navigation),
+    (Role::Dialog, ak::Role::Dialog),
+    (Role::Article, ak::Role::Article),
+    (Role::Log, ak::Role::Log),
+    (Role::Status, ak::Role::Status),
+    (Role::Alert, ak::Role::Alert),
+    (Role::Heading, ak::Role::Heading),
+    (Role::Paragraph, ak::Role::Paragraph),
+    (Role::Blockquote, ak::Role::Blockquote),
+    (Role::ListItem, ak::Role::ListItem),
+    (Role::Code, ak::Role::Code),
+    (Role::Image, ak::Role::Image),
+    (Role::Separator, ak::Role::Splitter),
+    (Role::Table, ak::Role::Table),
+    (Role::Row, ak::Role::Row),
+    (Role::ColumnHeader, ak::Role::ColumnHeader),
+    (Role::Cell, ak::Role::Cell),
+    (Role::Text, ak::Role::Label),
+    (Role::Button, ak::Role::Button),
+    (Role::Link, ak::Role::Link),
+    (Role::Checkbox, ak::Role::CheckBox),
+    (Role::Textbox, ak::Role::TextInput),
+    (Role::RadioGroup, ak::Role::RadioGroup),
+    (Role::Radio, ak::Role::RadioButton),
+    (Role::Tree, ak::Role::Tree),
+    (Role::TreeItem, ak::Role::TreeItem),
+];
+
+fn accesskit_role(role: Role, multiline: bool) -> ak::Role {
+    if role == Role::Textbox && multiline {
+        return ak::Role::MultilineTextInput;
+    }
+    let found = ROLES.iter().find(|(ours, _)| *ours == role);
+    found.map_or(ak::Role::Unknown, |(_, theirs)| *theirs)
+}
+
+/// A role, and whether it is a textbox of many lines, from AccessKit's; one the toolkit doesn't speak of is none.
+fn aria_role(role: ak::Role) -> (Role, bool) {
+    if role == ak::Role::MultilineTextInput {
+        return (Role::Textbox, true);
+    }
+    let found = ROLES.iter().find(|(_, theirs)| *theirs == role);
+    (found.map_or(Role::None, |(ours, _)| *ours), false)
+}
+
+/// What AccessKit is told of a node.
+fn accesskit_node(node: &Node) -> ak::Node {
+    let mut it = ak::Node::new(accesskit_role(node.role, node.multiline));
+    if let Some(label) = &node.label {
+        it.set_label(label.as_str());
+    }
+    if let Some(value) = &node.value {
+        it.set_value(value.as_str());
+    }
+    if let Some(description) = &node.description {
+        it.set_description(description.as_str());
+    }
+    if let Some(level) = node.level {
+        it.set_level(level);
+    }
+    if let Some(position) = node.position {
+        it.set_position_in_set(position.saturating_sub(1));
+    }
+    if let Some(size) = node.size {
+        it.set_size_of_set(size);
+    }
+    if let Some(expanded) = node.expanded {
+        it.set_expanded(expanded);
+    }
+    if let Some(selected) = node.selected {
+        it.set_selected(selected);
+    }
+    if let Some(checked) = node.checked {
+        it.set_toggled(checked.into());
+    }
+    if node.disabled {
+        it.set_disabled();
+    }
+    if node.modal {
+        it.set_modal();
+    }
+    if node.hidden {
+        it.set_hidden();
+    }
+    if let Some(live) = node.live {
+        it.set_live(match live {
+            Live::Polite => ak::Live::Polite,
+            Live::Assertive => ak::Live::Assertive,
+        });
+    }
+    if let Some(count) = node.row_count {
+        it.set_row_count(count);
+    }
+    if let Some(count) = node.column_count {
+        it.set_column_count(count);
+    }
+    if let Some(row) = node.row {
+        it.set_row_index(row.saturating_sub(1));
+    }
+    if let Some(column) = node.column {
+        it.set_column_index(column.saturating_sub(1));
+    }
+    if let Some(url) = &node.url {
+        it.set_url(url.as_str());
+    }
+    for action in &node.actions {
+        it.add_action(accesskit_action(*action));
+    }
+    if !node.children.is_empty() {
+        it.set_children(node.children.iter().copied().map(accesskit_id).collect::<Vec<_>>());
+    }
+    if let Some(Bounds {
+        left,
+        top,
+        right,
+        bottom,
+    }) = node.bounds
+    {
+        it.set_bounds(ak::Rect::new(left, top, right, bottom));
+    }
+    if let Some(offset) = node.offset {
+        it.set_transform(ak::Affine::translate(offset));
+    }
+    it
+}
+
+/// A node read back from AccessKit's, as far as ARIA's terms reach.
+fn aria_node(node: &ak::Node) -> Node {
+    let (role, multiline) = aria_role(node.role());
+    let actions = [
+        Action::Focus,
+        Action::Click,
+        Action::Expand,
+        Action::Collapse,
+        Action::ScrollIntoView,
+    ];
+    let has = |action: &Action| node.supports_action(accesskit_action(*action));
+    Node {
+        role,
+        label: node.label().map(str::to_owned),
+        value: node.value().map(str::to_owned),
+        description: node.description().map(str::to_owned),
+        level: node.level(),
+        position: node.position_in_set().map(|it| it + 1),
+        size: node.size_of_set(),
+        expanded: node.is_expanded(),
+        selected: node.is_selected(),
+        checked: node.toggled().map(|it| it == ak::Toggled::True),
+        disabled: node.is_disabled(),
+        modal: node.is_modal(),
+        hidden: node.is_hidden(),
+        multiline,
+        live: node.live().and_then(|live| match live {
+            ak::Live::Polite => Some(Live::Polite),
+            ak::Live::Assertive => Some(Live::Assertive),
+            ak::Live::Off => None,
+        }),
+        row_count: node.row_count(),
+        column_count: node.column_count(),
+        row: node.row_index().map(|it| it + 1),
+        column: node.column_index().map(|it| it + 1),
+        url: node.url().map(str::to_owned),
+        actions: actions.into_iter().filter(has).collect(),
+        children: node.children().iter().copied().map(aria_id).collect(),
+        bounds: node.bounds().map(|it| Bounds {
+            left: it.x0,
+            top: it.y0,
+            right: it.x1,
+            bottom: it.y1,
+        }),
+        offset: node.transform().map(|it| {
+            let [.., x, y] = it.as_coeffs();
+            (x, y)
+        }),
+    }
+}
+
+/// What a tool hears of a node, read as AccessKit's own adapters read what they are told: a place in a set counted
+/// from 1, a set's size taken from its container, and a node left out where the adapters leave it out.
+#[cfg(feature = "contract")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reading {
+    /// What it is.
+    pub role: Role,
+    /// Its name.
+    pub name: String,
+    /// Its place in its set and the set's size, as AT-SPI's `posinset` and `setsize` say them, where it has both.
+    pub place: Option<(usize, usize)>,
+    /// How deep it is in a tree, from 1. UI Automation and macOS read it; AccessKit's AT-SPI adapter doesn't yet
+    /// (AccessKit issue 824).
+    pub level: Option<usize>,
+    /// Whether it is open, where it opens. UI Automation and macOS read it; AccessKit's AT-SPI adapter doesn't yet
+    /// (AccessKit issue 824, pull request 665).
+    pub expanded: Option<bool>,
+    /// Whether it is the selected one, where it can be.
+    pub selected: Option<bool>,
+    /// Whether a tool is shown it at all: not where it, or what it is in, is hidden.
+    pub is_shown: bool,
+    /// Whether it says it is modal, as a dialog does that hides the rest.
+    pub is_modal: bool,
+}
+
+/// What a tool hears of node `id`, of all it has been told, read through AccessKit's consumer as its adapters read
+/// it, or `None` where the node isn't in the tree.
+#[cfg(feature = "contract")]
+#[must_use]
+pub fn read(heard: &crate::contract::Heard, id: NodeId) -> Option<Reading> {
+    use accesskit_consumer::{FilterResult, Tree, common_filter};
+    let nodes = heard.nodes.iter();
+    let update = ak::TreeUpdate {
+        nodes: nodes
+            .map(|(id, node)| (accesskit_id(*id), accesskit_node(node)))
+            .collect(),
+        tree: Some(ak::TreeInfo::new(accesskit_id(crate::ROOT))),
+        tree_id: ak::TreeId::ROOT,
+        focus: accesskit_id(
+            heard
+                .focus
+                .filter(|it| heard.nodes.contains_key(it))
+                .unwrap_or(crate::ROOT),
+        ),
+    };
+    let tree = Tree::new(update, true);
+    let node = tree
+        .state()
+        .node_by_tree_local_id(accesskit_id(id), ak::TreeId::ROOT)?;
+    let position = node.position_in_set().map(|it| it + 1);
+    let size = node.size_of_set_from_container(&common_filter);
+    let data = node.data();
+    Some(Reading {
+        role: aria_role(node.role()).0,
+        name: data.label().unwrap_or_default().to_owned(),
+        place: position.zip(size),
+        level: node.level(),
+        expanded: data.is_expanded(),
+        selected: node.is_selected(),
+        is_shown: common_filter(&node) != FilterResult::ExcludeSubtree,
+        is_modal: node.is_modal(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every role goes to AccessKit's and comes back the same, and no two share one of AccessKit's.
+    #[test]
+    fn each_role_is_told_and_read_back_as_itself() {
+        for (role, theirs) in ROLES {
+            assert_eq!(accesskit_role(role, false), theirs, "{role:?}");
+            assert_eq!(aria_role(theirs), (role, false), "{role:?}");
+        }
+        assert_eq!(
+            accesskit_role(Role::Textbox, true),
+            ak::Role::MultilineTextInput
+        );
+        assert_eq!(aria_role(ak::Role::MultilineTextInput), (Role::Textbox, true));
+    }
+
+    /// ARIA counts a place in a set, a row, and a column from 1, and AccessKit from 0; a node comes back as it went.
+    #[test]
+    fn places_are_counted_from_1_and_told_from_0() {
+        let node = Node {
+            role: Role::TreeItem,
+            label: Some("Docs".to_owned()),
+            value: Some("v".to_owned()),
+            description: Some("d".to_owned()),
+            level: Some(2),
+            position: Some(3),
+            size: Some(4),
+            expanded: Some(false),
+            selected: Some(true),
+            checked: Some(true),
+            disabled: true,
+            modal: true,
+            hidden: true,
+            multiline: false,
+            live: Some(Live::Assertive),
+            row_count: Some(5),
+            column_count: Some(6),
+            row: Some(1),
+            column: Some(2),
+            url: Some("u".to_owned()),
+            actions: vec![Action::Focus, Action::Expand],
+            children: vec![NodeId(7)],
+            bounds: Some(Bounds {
+                left: 1.0,
+                top: 2.0,
+                right: 3.0,
+                bottom: 4.0,
+            }),
+            offset: Some((5.0, 6.0)),
+        };
+        let theirs = accesskit_node(&node);
+        assert_eq!(theirs.position_in_set(), Some(2));
+        assert_eq!(theirs.row_index(), Some(0));
+        assert_eq!(theirs.column_index(), Some(1));
+        assert_eq!(theirs.level(), Some(2));
+        assert_eq!(theirs.is_expanded(), Some(false));
+        assert_eq!(aria_node(&theirs), node);
+    }
+}

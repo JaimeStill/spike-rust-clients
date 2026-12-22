@@ -3,7 +3,7 @@
 # crossing between layers, in each workspace's deny.toml. Then four refusals cargo-deny can't make alone:
 # - a normal dependency that crosses where only a test edge may: the app's bans again, without dev-dependencies and
 #   without the wrappers marked `# test edge:`;
-# - the toolkit depending on anything but accesskit and native-router;
+# - the toolkit depending on anything but accesskit and native-controls;
 # - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
 # - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link.
 # A wrapper that no crate uses yet is allowed: each list names every crate its layer admits, not only today's.
@@ -30,9 +30,9 @@ for package in graph["packages"]:
         print("deps: the platform depends on", package["manifest_path"], "outside native/", file=sys.stderr)
         failed = True
     if package["name"] == "native-toolkit":
-        extra = sorted({d["name"] for d in package["dependencies"]} - {"accesskit", "native-router"})
+        extra = sorted({d["name"] for d in package["dependencies"]} - {"accesskit", "native-controls"})
         if extra:
-            print(f"deps: native-toolkit may depend on accesskit and native-router alone, not {extra}", file=sys.stderr)
+            print(f"deps: native-toolkit may depend on accesskit and native-controls alone, not {extra}", file=sys.stderr)
             failed = True
 sys.exit(1 if failed else 0)
 '

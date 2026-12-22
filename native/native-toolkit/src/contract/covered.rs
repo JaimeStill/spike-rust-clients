@@ -4,8 +4,8 @@
 use super::{Driver, Heard, LINES, Open, Seen, controls, focus, settle, start};
 use crate::toolkit::Part;
 use crate::{App, Point, ROOT, Stop, Wheel, node_id};
-use accesskit::{Action, Node, NodeId, Role as Access};
-use native_router::{Key, Modifiers, Role};
+use native_controls::aria::{Action, Node, NodeId, Role};
+use native_controls::{Key, Modifiers, Kind};
 use std::collections::HashSet;
 use std::fmt::Debug;
 
@@ -38,11 +38,11 @@ where
         else {
             continue;
         };
-        let key = match (it.part, &control.role) {
+        let key = match (it.part, &control.kind) {
             (Part::Key(key), _) => key,
-            (Part::Whole, Role::Check { .. }) => Key::Space,
+            (Part::Whole, Kind::Check { .. }) => Key::Space,
             (Part::Whole, role) if role.click().is_some() => Key::Enter,
-            (Part::Option(index), Role::Choice { chosen, .. }) => match chosen {
+            (Part::Option(index), Kind::Choice { chosen, .. }) => match chosen {
                 Some(chosen) if index == chosen + 1 => Key::Right,
                 Some(chosen) if index + 1 == *chosen => Key::Left,
                 _ => continue,
@@ -50,7 +50,7 @@ where
             _ => continue,
         };
         // Tab stops at each, so a person gets there with the keyboard alone.
-        let is_row = matches!(control.role, Role::Row { .. });
+        let is_row = matches!(control.kind, Kind::Row { .. });
         assert!(
             control.stop == Stop::Tab || is_row || page.covers(&it.id),
             "keys: no Tab stops at {:?}",
@@ -177,7 +177,7 @@ where
     // What is in a list may be no control, such as a text. Hidden, it is still in the tree, and a tool can still ask.
     let beneath: Vec<NodeId> = window.told(|heard| {
         let nodes = heard.nodes.iter();
-        let mut modal = nodes.filter(|(_, node)| node.role() == Access::Dialog && node.is_modal());
+        let mut modal = nodes.filter(|(_, node)| node.role == Role::Dialog && node.modal);
         let over = modal.next().map(|(id, _)| within(heard, *id));
         let all = everything(heard, ROOT).into_iter();
         over.map_or(Vec::new(), |over| {
@@ -214,7 +214,7 @@ where
             let page = window.app().page();
             let control = page.find(&hit.id);
             let is_ground =
-                control.is_some_and(|it| it.stop != Stop::Tab && matches!(it.role, Role::Inert));
+                control.is_some_and(|it| it.stop != Stop::Tab && matches!(it.kind, Kind::Inert));
             (is_ground, page.covers(&hit.id))
         }
     };
@@ -290,7 +290,7 @@ fn is_in_modal(heard: &Heard) -> bool {
         return false;
     };
     heard.nodes.iter().any(|(id, node)| {
-        let is_modal = node.role() == Access::Dialog && node.is_modal();
+        let is_modal = node.role == Role::Dialog && node.modal;
         is_modal && within(heard, *id).contains(&focus)
     })
 }
@@ -302,7 +302,7 @@ fn shown(heard: &Heard) -> HashSet<NodeId> {
 
 /// What a tool is shown beneath `top`: hidden nodes are left out, with all beneath them.
 fn within(heard: &Heard, top: NodeId) -> HashSet<NodeId> {
-    gather(heard, top, |node| !node.is_hidden())
+    gather(heard, top, |node| !node.hidden)
 }
 
 /// Everything beneath `top`, hidden or not.
@@ -316,7 +316,7 @@ fn gather(heard: &Heard, top: NodeId, is_in: impl Fn(&Node) -> bool) -> HashSet<
     while let Some(id) = left.pop() {
         if let Some(node) = heard.nodes.get(&id).filter(|node| is_in(node)) {
             found.insert(id);
-            left.extend(node.children());
+            left.extend(node.children.iter().copied());
         }
     }
     found

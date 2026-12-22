@@ -17,7 +17,7 @@ use mikoshi_state::kit::list::{Growing, Rest, again};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::kit::notices::{Notice, Notices};
 use mikoshi_state::kit::resend::resend;
-use mikoshi_state::kit::router::{Key, Modifiers, Place, Press, Role, Shortcut, route};
+use mikoshi_state::kit::controls::{Key, Modifiers, Place, Press, Kind, Shortcut, route};
 use mikoshi_state::kit::streams::{End, Piece, Sink, Streams, Taken};
 use native_sdk::error::Error as ServiceError;
 use native_sdk::page::{At, Page, PageRequest};
@@ -66,39 +66,39 @@ fn ended(jobs: &mut Jobs<u8, u8>, bell: &Bell) -> Ended<u8, u8> {
 /// What each key means on a control.
 type Means = Vec<(Key, Word)>;
 
-fn roles() -> Vec<(Role<Word>, Means)> {
+fn roles() -> Vec<(Kind<Word>, Means)> {
     let options = ["one", "two", "three"]
         .map(|it| (it.to_owned(), it))
         .to_vec();
-    let choice = |chosen| Role::Choice {
+    let choice = |chosen| Kind::Choice {
         chosen,
         options: options.clone(),
     };
-    let alone = Role::Choice {
+    let alone = Kind::Choice {
         chosen: Some(0),
         options: vec![("only".to_owned(), "only")],
     };
     vec![
-        (Role::Inert, vec![]),
+        (Kind::Inert, vec![]),
         (alone, vec![]),
         (
-            Role::Button("press"),
+            Kind::Button("press"),
             vec![(Key::Enter, "press"), (Key::Space, "press")],
         ),
-        (Role::Link("follow"), vec![(Key::Enter, "follow")]),
+        (Kind::Link("follow"), vec![(Key::Enter, "follow")]),
         (
-            Role::Check {
+            Kind::Check {
                 checked: true,
                 toggle: "toggle",
             },
             vec![(Key::Space, "toggle")],
         ),
         (
-            Role::Field { submit: "submit" },
+            Kind::Field { submit: "submit" },
             vec![(Key::Enter, "submit")],
         ),
         (
-            Role::Area {
+            Kind::Area {
                 submit: "submit",
                 urgent: "urgent",
             },
@@ -141,7 +141,7 @@ fn roles() -> Vec<(Role<Word>, Means)> {
             ],
         ),
         (
-            Role::Row {
+            Kind::Row {
                 activate: Some("choose"),
                 moves: vec![(Key::Up, "above"), (Key::End, "last")],
                 acts: vec![(Key::Right, "open")],
@@ -179,7 +179,7 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
             (Some("leave"), true),
         ] {
             let place = Place {
-                role: role.clone(),
+                kind: role.clone(),
                 leave,
                 hears_shortcuts,
             };
@@ -200,7 +200,7 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
                         let is_command = !modifiers.shift
                             && !modifiers.alt
                             && (modifiers.control != modifiers.meta);
-                        let is_area = matches!(role, Role::Area { .. });
+                        let is_area = matches!(role, Kind::Area { .. });
                         let is_urgent = is_area && is_command && key == Key::Enter;
                         let own = if is_urgent { Some("urgent") } else { own };
                         let goes_on = ["one", "two", "three", "above", "last"];
@@ -209,7 +209,7 @@ fn every_key_in_every_place_means_one_thing_or_nothing() {
                             ..modifiers
                         } == Modifiers::NONE;
                         let takes_letters =
-                            is_area || matches!(role, Role::Field { .. } | Role::Choice { .. });
+                            is_area || matches!(role, Kind::Field { .. } | Kind::Choice { .. });
                         let anywhere = match key {
                             Key::Escape if is_plain => leave,
                             Key::Char('t' | 'T') if is_plain => Some("tree"),
@@ -246,9 +246,9 @@ fn a_click_and_enter_send_the_same_command() {
         };
         assert!(
             means.iter().any(|(_, command)| *command == clicked),
-            "{role:?}"
+            "{kind:?}"
         );
-        let key = if matches!(role, Role::Check { .. }) {
+        let key = if matches!(role, Kind::Check { .. }) {
             Key::Space
         } else {
             Key::Enter
@@ -265,7 +265,7 @@ fn a_click_and_enter_send_the_same_command() {
 #[test]
 fn a_choice_is_made_by_picking_one_of_its_options() {
     for (role, _) in roles() {
-        let is_choice = matches!(&role, Role::Choice { options, .. } if options.len() > 1);
+        let is_choice = matches!(&role, Kind::Choice { options, .. } if options.len() > 1);
         assert_eq!(role.pick(1).copied(), is_choice.then_some("two"));
         assert_eq!(role.pick(3), None);
     }
@@ -275,7 +275,7 @@ fn a_choice_is_made_by_picking_one_of_its_options() {
 fn a_changed_role_keeps_every_way_of_using_it() {
     for (role, means) in roles() {
         let place = Place {
-            role: role.map(str::len),
+            kind: role.map(str::len),
             leave: None,
             hears_shortcuts: false,
         };

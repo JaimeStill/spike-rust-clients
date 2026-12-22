@@ -7,7 +7,7 @@ use mikoshi_state::focus::{InDialog, InHeader, InPane, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use native_toolkit::contract::{Driver, Mark, Watched};
-use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{App as _, Point, Rect, Wheel};
 
 on_each_backend!(

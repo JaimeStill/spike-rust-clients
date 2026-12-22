@@ -5,7 +5,7 @@ use eframe::egui_wgpu::WgpuSetup;
 use eframe::wgpu::DeviceDescriptor;
 use native_components::{Grip, LinkKey, Names, Theme, Transcript};
 use native_markdown::{Command, Speaker};
-use native_router::Role;
+use native_controls::Kind;
 use native_toolkit::{App, Backend, Control, Effect, Field, Page, Rect, Style, Ui};
 use std::sync::Arc;
 
@@ -48,7 +48,7 @@ impl App for Screen {
     fn page(&self) -> Page<'_, Id, Act> {
         let mut page = Page::default();
         self.transcript.declare(&mut page, Act::Read);
-        let role = Role::Area {
+        let role = Kind::Area {
             submit: Act::Write(String::new()),
             urgent: Act::Write(String::new()),
         };

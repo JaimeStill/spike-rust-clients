@@ -1,8 +1,8 @@
 //! A tree of named things, such as contexts.
 
 use crate::Theme;
-use native_toolkit::accesskit::Role as Access;
-use native_toolkit::router::Key;
+use native_toolkit::controls::aria::Role;
+use native_toolkit::controls::Key;
 use native_toolkit::{
     Backend, Branch, Control, Job, Laid, List, Many, Page, Painter, Point, Rect, Style, Ui,
 };
@@ -67,7 +67,7 @@ impl<I: Clone + PartialEq + Hash> Tree<I> {
         (id, label): (I, &str),
         rows: impl Rows<I, C> + 'a,
     ) {
-        page.open(id, Control::inert(label, Access::Tree), Vec::new());
+        page.open(id, Control::inert(label, Role::Tree), Vec::new());
         page.add_many(self.name, rows);
         page.close();
     }

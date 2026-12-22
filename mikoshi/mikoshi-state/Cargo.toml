@@ -10,7 +10,7 @@ publish.workspace = true
 
 [dependencies]
 mikoshi-domain.workspace = true
-native-router.workspace = true
+native-controls.workspace = true
 native-sdk.workspace = true
 serde.workspace = true
 

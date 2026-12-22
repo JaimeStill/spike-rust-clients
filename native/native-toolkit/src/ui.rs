@@ -4,8 +4,8 @@ use crate::toolkit::{Drag, Drawn, Part, Toolkit};
 use crate::{
     Backend, Budget, Control, Doing, Field, Input, Job, Laid, Point, Rect, Style, node_id,
 };
-use accesskit::{Action, Node, NodeId};
-use native_router::Key;
+use native_controls::aria::{Action, Node, NodeId};
+use native_controls::Key;
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -211,7 +211,8 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         (self.toolkit.frame, self.toolkit.listener(self.input))
     }
 
-    pub(crate) fn tell(&mut self, list: &'static str, nodes: Vec<(NodeId, Node)>) {
+    /// Adds a list's nodes to this frame's accessibility tree update.
+    pub(crate) fn add_nodes(&mut self, list: &'static str, nodes: Vec<(NodeId, Node)>) {
         self.toolkit.lists.insert(list);
         self.toolkit.nodes.extend(nodes);
     }

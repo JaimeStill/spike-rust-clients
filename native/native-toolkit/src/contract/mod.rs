@@ -10,14 +10,15 @@ mod screen;
 pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out, is_painted};
 
-use crate::control::Told;
+use crate::control::Entry;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page,
     Paint, Path, Point, ROOT, Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
 };
-use accesskit::{Action, Node, NodeId};
-use native_router::{Key, Modifiers, Place, Press, Role, route};
+use crate::adapter::Update;
+use native_controls::aria::{Action, Node, NodeId};
+use native_controls::{Key, Modifiers, Place, Press, Kind, route};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -181,8 +182,8 @@ impl Heard {
     /// # Panics
     ///
     /// If it's told of a node that isn't in the tree, or not of one that is. The system ends the program for it.
-    pub fn hear(&mut self, nodes: impl IntoIterator<Item = (NodeId, Node)>, focus: NodeId) {
-        self.focus = Some(focus);
+    pub fn hear(&mut self, update: &Update) {
+        self.focus = Some(update.focus());
         if !self.nodes.contains_key(&ROOT) {
             // What was there before the toolkit had said anything is the backend's own.
             self.nodes.clear();
@@ -190,14 +191,14 @@ impl Heard {
         let mut told = Vec::new();
         let mut named = HashSet::new();
         let mut is_less = false;
-        for (id, node) in nodes {
+        for (id, node) in update.nodes() {
             self.sent += 1;
             let old = self.nodes.get(&id);
             is_less |= old.is_some_and(|old| {
-                let now: HashSet<_> = node.children().iter().collect();
-                old.children().iter().any(|child| !now.contains(child))
+                let now: HashSet<_> = node.children.iter().collect();
+                old.children.iter().any(|child| !now.contains(child))
             });
-            named.extend(node.children().iter().copied());
+            named.extend(node.children.iter().copied());
             told.push((id, old.is_some()));
             self.nodes.insert(id, node);
         }
@@ -235,7 +236,7 @@ impl Heard {
                 return Err(format!("{id:?} is in two places"));
             }
             match self.nodes.get(&id) {
-                Some(node) => left.extend(node.children()),
+                Some(node) => left.extend(node.children.iter().copied()),
                 None => return Err(format!("{id:?} is named as a child, and isn't told of")),
             }
         }
@@ -395,15 +396,15 @@ fn focus<A: App<Id: Debug>>(window: &impl Driver<A>, after: &str) -> A::Id {
 /// Every stop, in the order they are declared in.
 fn declared<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec<I> {
     let mut stops = Vec::new();
-    for told in page.told() {
-        match told {
-            Told::Open(id, control) | Told::One(id, control)
+    for entry in page.entries() {
+        match entry {
+            Entry::Open(id, control) | Entry::One(id, control)
                 if control.stop == Stop::Tab && !page.covers(id) =>
             {
                 stops.push(id.clone());
             }
-            Told::List(_, many) if many.count() > 0 && page.covers(&many.id(0)) => {}
-            Told::List(_, many) => match many.stop() {
+            Entry::List(_, many) if many.count() > 0 && page.covers(&many.id(0)) => {}
+            Entry::List(_, many) => match many.stop() {
                 Some(stop) => stops.push(many.id(stop)),
                 None => stops.extend((0..many.count()).map(|index| many.id(index))),
             },
@@ -507,7 +508,7 @@ fn own<A: App>(page: &Page<'_, A::Id, A::Command>, focus: &A::Id, press: &Press)
     let control = page.find(focus)?;
     let is_refused = control.refused.is_some();
     let place = Place {
-        role: control.role,
+        kind: control.kind,
         leave: None,
         hears_shortcuts: false,
     };
@@ -604,7 +605,7 @@ fn letters_that_are_commands_type_nothing<D: Driver<A>, A: App<Id: Debug>>(open:
         for _ in 0..stops {
             let app = window.app();
             let control = app.focus.as_ref().and_then(|id| app.page().find(id));
-            let is_in_field = control.is_some_and(|control| is_text(&control.role));
+            let is_in_field = control.is_some_and(|control| is_text(&control.kind));
             if !is_in_field {
                 break;
             }
@@ -633,7 +634,7 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     let stops = declared(&start::<D, A>(open).app().page());
     for (stop, id) in stops.iter().enumerate() {
         let mut window = start_at::<D, A>(open, stop);
-        let is_text = |control: &Control<A::Command>| is_text(&control.role);
+        let is_text = |control: &Control<A::Command>| is_text(&control.kind);
         if !(window.app().page().find(id).as_ref()).is_some_and(is_text) {
             continue;
         }
@@ -654,7 +655,7 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
                 "text: {text:?} in {id:?} sent something"
             );
             window.told(|heard| {
-                let said = heard.nodes.get(&node_id(id)).and_then(Node::value);
+                let said = heard.nodes.get(&node_id(id)).and_then(|node| node.value.as_deref());
                 assert!(
                     said.is_some_and(|said| said.contains(text)),
                     "accessibility: {text:?} is in {id:?}, and a tool is told {said:?}"
@@ -706,7 +707,7 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         let is_usable = control.refused.is_none();
         let due = match hit.part {
             Part::Key(key) => own::<A>(&page, &hit.id, &key.into()),
-            Part::Whole => (control.role.click()).map(|_| usize::from(is_usable)),
+            Part::Whole => (control.kind.click()).map(|_| usize::from(is_usable)),
             Part::Option(_) => Some(usize::from(is_usable)),
         };
         // What the click made anew, as a view that opens, has the focus no more.
@@ -795,16 +796,16 @@ fn everything_is_told<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> (u
 /// Every control that does something.
 fn controls<I: Clone + PartialEq + Hash, C: Clone>(page: &Page<'_, I, C>) -> Vec<(I, Control<C>)> {
     let mut all = Vec::new();
-    for told in page.told() {
-        match told {
-            Told::Open(id, control) | Told::One(id, control) => {
+    for entry in page.entries() {
+        match entry {
+            Entry::Open(id, control) | Entry::One(id, control) => {
                 all.push((id.clone(), control.clone()))
             }
-            Told::List(_, many) => all.extend(each(many)),
-            Told::Close => {}
+            Entry::List(_, many) => all.extend(each(many)),
+            Entry::Close => {}
         }
     }
-    all.retain(|(_, control)| control.stop != Stop::Never || !matches!(control.role, Role::Inert));
+    all.retain(|(_, control)| control.stop != Stop::Never || !matches!(control.kind, Kind::Inert));
     all
 }
 
@@ -827,8 +828,8 @@ fn untold<A: App<Id: Debug>>(app: &Watched<A>, heard: &Heard) -> Option<String> 
         let Some(node) = node.filter(|_| reached.contains(&node_id(&id))) else {
             return Some(format!("{id:?} isn't told of"));
         };
-        if control.name.is_empty() || node.label() != Some(control.name.as_str()) {
-            return Some(format!("{id:?} is called {:?}", node.label()));
+        if control.name.is_empty() || node.label.as_deref() != Some(control.name.as_str()) {
+            return Some(format!("{id:?} is called {:?}", node.label));
         }
     }
     None
@@ -999,7 +1000,7 @@ fn a_key_marks_the_focus<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
         window.press(Key::Left, Modifiers::NONE);
         let now = focus(&window, "a click and a key");
         let control = window.app().page().find(&now);
-        let is_text = control.is_some_and(|control| is_text(&control.role));
+        let is_text = control.is_some_and(|control| is_text(&control.kind));
         assert!(
             is_text || window.app().is_marked,
             "focus: a click on {id:?} and a key left it on {now:?}, which isn't marked"
@@ -1339,7 +1340,7 @@ impl Backend for Eyes<'_> {
     fn close(&mut self) {
         self.backend.close();
     }
-    fn tell(&mut self, nodes: Vec<(NodeId, Node)>, focus: NodeId) {
-        self.backend.tell(nodes, focus);
+    fn update(&mut self, update: Update) {
+        self.backend.update(update);
     }
 }

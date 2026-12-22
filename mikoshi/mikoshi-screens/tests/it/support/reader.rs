@@ -11,7 +11,7 @@ use native_toolkit::contract::Heard;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reading {
     /// What it is.
-    pub role: Role,
+    pub kind: Role,
     /// Its name.
     pub name: String,
     /// Its place in its set and the set's size, as AT-SPI's `posinset` and `setsize` say them, where it has both.
@@ -52,7 +52,7 @@ pub fn read(heard: &Heard, id: NodeId) -> Option<Reading> {
     let size = node.size_of_set_from_container(&common_filter);
     let data = node.data();
     Some(Reading {
-        role: node.role(),
+        kind: node.role(),
         name: data.label().unwrap_or_default().to_owned(),
         place: position.zip(size),
         level: node.level(),
