@@ -267,6 +267,11 @@ fn the_focus_and_what_is_open_stay_through_each_change<D: Driver<Window>>() {
             let are_open: Vec<_> = [5, 6, 9].map(|it| messages[it].is_open()).into();
             assert_eq!(are_open, [Some(true), Some(false), Some(true)], "{name}");
         }
+        // A step that says something else itself stays open too.
+        let step = &mut change(&mut reading).transcript;
+        say(step, Some(5), Speaker::Step, "{}", &Citations::default());
+        let is_open = step.conversation().messages()[5].is_open();
+        assert_eq!(is_open, Some(true), "{name}");
     }
 }
 
@@ -503,6 +508,8 @@ fn messages_that_go_take_their_selection_and_controls_along<D: Driver<Window>>()
     );
     let has = |id: Id| reading.told(|heard| heard.nodes.contains_key(&node_id(&id)));
     assert!(has(Id::Fold(6)) && !reading.app().places().any(|(id, ..)| *id == Id::Fold(9)));
+    let gone = native_toolkit::App::page(reading.app()).find(&Id::Fold(9));
+    assert!(gone.is_none(), "Tab would come to it");
     // Messages that come after are new ones, and not selected.
     session(&mut change(&mut reading).transcript);
     rest(&mut reading);

@@ -23,6 +23,7 @@ fn a_page_of_the_web_is_an_address_and_nothing_else_is() {
         "/contexts/1",
         "item:carrier",
         "file:///etc/passwd",
+        "file://host/share",
         "javascript:alert(1)",
         "mailto:a@b.c",
         "ftp://a.example",

@@ -91,6 +91,7 @@ fn a_citation_that_resolves_late_reads_as_if_it_had_been_known() {
     let mut whole = Conversation::default();
     whole.add(Speaker::Answer);
     whole.set(0, &answer(text, &cited()));
+    assert!(links(&whole, 0).len() > 3, "its citations are links");
     for known in 0..=text.len() {
         let mut conversation = Conversation::default();
         conversation.add(Speaker::Answer);

@@ -507,3 +507,25 @@ fn stress_a_word_into_two_hundred_turns() {
         );
     }
 }
+
+#[test]
+fn an_answer_goes_on_while_another_view_shows() {
+    keeps(&Held::default());
+    let mut window = at(1280.0);
+    let post = send(&mut window, "Why?");
+    hear(
+        &mut window,
+        &post,
+        [Heard::Started, takes("Why?"), says("Because ")],
+    );
+    let session = window.app().app.state().location();
+    let elsewhere = Location::Context(SHARE.parse().unwrap());
+    window.app_mut().app.ask(Command::Open(elsewhere));
+    hear(&mut window, &post, [says("it *is*")]);
+    let listens = window.app().app.state().listens();
+    assert!(listens.contains(&post), "it is still listened to");
+    window.app_mut().app.ask(Command::Open(session));
+    hear(&mut window, &post, [says(" so.")]);
+    assert_eq!(titles(&window), ["User", "Assistant Streaming"]);
+    assert_eq!(said(&window)[1].2, "Because it is so.");
+}

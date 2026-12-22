@@ -5,6 +5,18 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **A session as the web client shows it** (m3-ask, the first of two rounds; [parity](parity.md) H1 to H4, part of H8).
+  - A message of the conversation changes in one way, `Transcript::set`, whether a word comes, a turn is kept, a citation
+    resolves or a call opens. The reader's place, the focus and what is open stay. A selection stays on the letters a
+    person selected, or is let go where they changed; it never moves to others.
+  - A word into a session of 200 turns, release, the whole screen's frame on the own backend: a median of 0.65 ms, a
+    95th percentile of 0.88, the most 1.2; into 2 turns 0.49, 0.71 and 1.2 (`session::stress_a_word_into_two_hundred_turns`).
+  - An answer's link to the web opens in the person's browser by `Backend::visit`, http and https alone, after it was
+    told where it leads. egui's window needed eframe's `links` feature for it.
+  - JSON set out by its depth would have made gigabytes of twenty thousand brackets. It is set in 32 levels at the most.
+  - A role this client doesn't know was first shown as the agent's. It is named by its own word now.
+  - Where an answer is under way its mark never rests, so `mise run look` calls the picture unfinished: its last picture,
+    `*-failed.png`, is the capture.
 - **The first screens at parity: Settings, Help and the header** (m3-chrome; [parity](parity.md) S1, S3, S7, S8, P1 to P8).
   What was built, and what it taught:
   - Regular text went from 15 to 16 px, as a browser's root text, first and alone, so that every size compares.

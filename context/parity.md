@@ -117,14 +117,14 @@ difference with its reason.
 
 | # | Feature | Status | Evidence |
 |---|---------|--------|----------|
-| H1 | Turns as Markdown, with tool calls and outputs | To do | |
-| H2 | The answer streams in place; errors show in the alert | To do | |
-| H3 | The thread follows its end unless the reader scrolled up | To do | |
-| H4 | Answers keep streaming while another view shows | To do | |
+| H1 | Turns as Markdown, with tool calls and outputs | Built | Built (m3-ask): each part of a turn in the web's order, titled as the web titles it, calls, outputs and reasoning folded; JSON set out by line; what can't be read, and a speaker this client doesn't know, shown as such: mikoshi-screens' `session::every_part_of_a_turn_shows_in_its_order_and_nothing_goes_missing`, `session::a_call_that_gave_thousands_of_brackets_costs_little_more_than_they_do`. Beside the web's: `.state/shots/app/ask1-{1280,390}/*-session.png` and `.state/shots/ask-web/session-*.png`. |
+| H2 | The answer streams in place; errors show in the alert | Built | Built (m3-ask): mikoshi-screens' `session::an_answer_shows_as_it_comes_and_each_thing_once` and `session::why_something_failed_is_shown_in_the_service_s_words_and_what_was_said_stays`; `.state/shots/preview/ask-working-*/`, `ask-failing/`, `ask-failed/`. Made-up streams; no real answer was asked for yet. |
+| H3 | The thread follows its end unless the reader scrolled up | Built | Built (m3-ask), on both backends: `replacing::{a_reader_s_place_stays_through_each_change,opening_a_step_moves_nothing_above_it_and_the_end_is_followed_again,the_keys_of_a_page_move_a_conversation_and_its_end_follows}` in native-components. A person who sends goes to the end. |
+| H4 | Answers keep streaming while another view shows | Built | Built (m3-ask): mikoshi-screens' `session::an_answer_goes_on_while_another_view_shows`. |
 | H5 | Composer keys: Enter, Ctrl or Cmd+Enter, Shift+Enter, Escape; none while an input method composes | To do | |
 | H6 | Queued messages strip, interrupting and sub-agent ones marked | To do | |
 | H7 | Stop, keeping what was committed | To do | |
-| H8 | Citations link to items; the Citations dialog lists every occurrence | To do | |
+| H8 | Citations link to items; the Citations dialog lists every occurrence | To do | In part (m3-ask): a handle in the text opens its item, mikoshi-screens' `session::a_citation_opens_its_item_and_only_a_page_of_the_web_opens_in_the_browser`. The Citations dialog has yet to take the web's form. |
 | H9 | Agent select with status; one agent's thread at a time, kept in the location | To do | |
 | H10 | Sub-agent result lines, live and after a reload | To do | |
 | H11 | Messages sent to a sub-agent; ended ones disable the composer | To do | |
