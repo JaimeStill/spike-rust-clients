@@ -194,9 +194,12 @@ fn a_notice_is_dismissed_by_keyboard_and_stays_dismissed() {
         Some("No notices")
     );
     // With none left, the focus is on the bell, and Escape closes the list and leaves it there, as the web's
-    // popover does: the focus wasn't in the list.
+    // popover does: the focus wasn't in the list. A person has rested on the bell, so the first Escape hides its hint.
     let bell = Id::Header(mikoshi_state::focus::InHeader::Notices);
     assert_eq!(window.app().focus(), Some(&bell));
+    window.press(Key::Escape, Modifiers::NONE);
+    window.rest();
+    assert!(window.app().app.state().shows_notices());
     window.press(Key::Escape, Modifiers::NONE);
     window.rest();
     assert!(!window.app().app.state().shows_notices());
