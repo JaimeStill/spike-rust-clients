@@ -2,9 +2,14 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
+use std::fs;
 use std::num::{NonZeroU16, NonZeroU64};
+use std::path::{Path, PathBuf};
 
+use mikoshi_fixture::server::{SOON, Service};
+use mikoshi_fixture::store::Store;
 use mikoshi_state::command::{Change, Command, Field};
+use mikoshi_state::disk::{Disk, Left};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
@@ -14,8 +19,10 @@ use mikoshi_state::view::View;
 use native_core::page::At;
 
 use crate::support::chat::{chat_path, plain, quiet, said, waiting};
+use crate::support::files::{Place, share};
+use crate::support::finished;
 use crate::support::states::{at, of_item};
-use crate::support::{ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, World, context, gone, item};
+use crate::support::{ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, World, context, gone, item, silence};
 
 fn go(world: &World, state: &mut State, path: &str) {
     world.run(state, Command::Open(Location::read(path)));
@@ -432,4 +439,153 @@ fn words_typed_in_the_search_and_not_asked_come_back_with_their_place() {
         world.run(&mut state, Command::Back);
         assert_eq!(state.query(), own, "{path}");
     }
+}
+
+/// Every file under `folder`, as text.
+fn files(folder: &Path) -> Vec<(PathBuf, String)> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .flat_map(|entry| match entry.path() {
+            path if path.is_dir() => files(&path),
+            path => {
+                let bytes = fs::read(&path).unwrap();
+                vec![(path, String::from_utf8_lossy(&bytes).into_owned())]
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_search_is_kept_as_its_context_and_its_words_reach_no_file() {
+    let place = Place::new("kept-search", Store::new(4, |it| it));
+    let search = format!("{}/search?q=clandestine&route[eq]=clandestine", share());
+    let mut app = place.open(&search);
+    finished(&mut app, SOON);
+    drop(app);
+    assert_eq!(left(&place, &place.service).0, Location::read(&share()));
+    // Nor does an address that leads nowhere, which may be a search that can't be read.
+    let mut app = place.open(&format!("{}/search?q=clandestine&no=such", share()));
+    finished(&mut app, SOON);
+    drop(app);
+    let held = files(&place.folder);
+    let told: Vec<_> = held
+        .iter()
+        .filter(|(path, text)| {
+            text.contains("clandestine") || path.to_string_lossy().contains("clandestine")
+        })
+        .collect();
+    assert!(told.is_empty(), "{told:?}");
+}
+
+/// Where a client of `service` was left, and what it is told of that.
+fn left(place: &Place, service: &Service) -> (Location, Vec<String>) {
+    let (_, left) = Disk::open(&place.folders(), service.client());
+    (left.place, left.news)
+}
+
+#[test]
+fn where_the_client_was_left_is_kept_for_its_own_service_and_no_other() {
+    let place = Place::new("kept-place", Store::new(4, |it| it));
+    let other = Place::new("kept-place-other", Store::new(4, |it| it));
+    let (here, there) = (&place.service, &other.service);
+    let mut app = place.open("/");
+    let step = Location::read(&share());
+    assert_eq!(app.run(Command::Open(step.clone())), Ok(()));
+    finished(&mut app, SOON);
+    assert_eq!(left(&place, here).0, step);
+    assert_eq!(
+        left(&place, there),
+        (Location::HOME, vec![]),
+        "another service"
+    );
+    let mut app = place.open_at("/signals", &there.client());
+    finished(&mut app, SOON);
+    assert_eq!(left(&place, there).0, Location::Signals);
+    assert_eq!(left(&place, here).0, step, "each its own");
+}
+
+#[test]
+fn a_file_of_the_place_that_is_damaged_costs_the_place_and_is_mended_by_the_next() {
+    let place = Place::new("kept-damaged", Store::new(4, |it| it));
+    let mut app = place.open("/signals");
+    finished(&mut app, SOON);
+    let kept = files(&place.folders().state).into_iter();
+    let mut kept = kept.filter(|(_, text)| text.contains("/signals"));
+    let (path, _) = kept.next().unwrap();
+    fs::write(path, r#"{"place":"/sig"#).unwrap();
+    let (at_first, news) = left(&place, &place.service);
+    assert_eq!(at_first, Location::HOME);
+    assert_eq!(news, ["Where you left off last time couldn't be read."]);
+    let mut app = place.open("/signals");
+    finished(&mut app, SOON);
+    assert_eq!(left(&place, &place.service), (Location::Signals, vec![]));
+}
+
+/// The writes of where the client is that are under way.
+fn place_writes(state: &State) -> Vec<(Location, Wait)> {
+    let waits = state.waits_for().into_iter();
+    let writes = waits.filter_map(|wait| match &wait.request {
+        Request::Place(at) => Some((at.clone(), wait.clone())),
+        _ => None,
+    });
+    writes.collect()
+}
+
+fn place_written(state: &mut State, written: Result<(), mikoshi_domain::error::Error>) {
+    let (_, wait) = place_writes(state).remove(0);
+    state.answer(&wait, Answer::Place(written));
+}
+
+#[test]
+fn where_the_client_is_goes_to_the_disk_one_write_at_a_time_and_a_refusal_tells_nobody() {
+    let world = World::new();
+    let mut state = world.open("/");
+    assert_eq!(place_writes(&state), [], "it is where it opens");
+    let step = Location::read(&at(PSYOPS));
+    assert_eq!(state.run(Command::Open(step.clone())), Ok(()));
+    // Two steps while one is written are one write more, of the last.
+    for command in [
+        Command::Open(Location::HOME),
+        Command::Open(Location::Signals),
+    ] {
+        assert_eq!(state.run(command), Ok(()));
+        let writes: Vec<_> = place_writes(&state).into_iter().map(|it| it.0).collect();
+        assert_eq!(writes, [step.clone()]);
+    }
+    place_written(&mut state, Ok(()));
+    assert_eq!(place_writes(&state)[0].0, Location::Signals);
+    assert!(state.is_keeping());
+    state.events();
+    place_written(&mut state, Err(silence()));
+    assert_eq!(place_writes(&state), [], "not again until it is elsewhere");
+    assert!(!state.is_keeping());
+    assert_eq!(state.events(), [], "nobody chose it");
+    // A search is the context it is of, so it isn't written for each question.
+    let search = Location::read(&format!("{}/search?q=tape", at(PSYOPS)));
+    assert_eq!(state.run(Command::Open(search)), Ok(()));
+    assert_eq!(place_writes(&state)[0].0, step);
+    place_written(&mut state, Ok(()));
+    let again = Location::read(&format!("{}/search?q=decoy", at(PSYOPS)));
+    assert_eq!(state.run(Command::Open(again)), Ok(()));
+    assert_eq!(place_writes(&state), []);
+}
+
+#[test]
+fn a_kept_place_that_is_gone_is_not_opened_again_the_next_time() {
+    let world = World::new();
+    let place = Location::read(&of_item(PLAIN));
+    let mut state = State::new(Start {
+        location: place.clone(),
+        left: Left {
+            place,
+            ..Left::default()
+        },
+        ..Start::default()
+    });
+    assert_eq!(place_writes(&state), []);
+    state
+        .settle_with(|request| matches!(request, Request::Item(_)).then(|| request.failed(gone())));
+    assert!(matches!(state.view(), View::Unknown(_)));
+    assert_eq!(place_writes(&state)[0].0, Location::HOME);
+    world.settle(&mut state);
 }

@@ -811,6 +811,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                 writes(&|it| matches!(it, Request::Settings(_))) <= 1,
                 "{told}"
             );
+            assert!(writes(&|it| matches!(it, Request::Place(_))) <= 1, "{told}");
             for upload in state.uploads() {
                 let is_of = |it: &Request| matches!(it, Request::Note(id, _) if *id == upload.id());
                 assert!(writes(&is_of) <= 1, "{told}: two notes at once");

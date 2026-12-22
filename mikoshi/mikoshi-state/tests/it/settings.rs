@@ -555,30 +555,24 @@ fn the_look_is_told_once_for_each_text_by_the_settings_module() {
 }
 
 #[test]
-fn where_the_client_was_left_is_kept_by_each_window_and_a_write_that_fails_tells_nobody() {
-    let world = World::new();
-    let mut state = world.open("/");
-    assert_eq!(writes(&state), [], "it is where it opens");
-    let psyops = Location::Context(context(PSYOPS));
-    run(&mut state, [Command::Open(psyops.clone())]);
-    let place = |at: &Location| Setting::Place(at.to_string());
-    assert_eq!(writes(&state)[0].0, [place(&psyops)]);
-    // Two steps while one is written are one write more, of the last.
-    run(
-        &mut state,
-        [Command::Open(Location::Signals), Command::Back],
-    );
-    let elsewhere = Settings::default().with(place(&Location::Signals));
-    written(&mut state, Ok(Some(elsewhere)));
-    assert_eq!(state.settings().place, psyops.to_string(), "its own");
-    assert_eq!(writes(&state)[0].0, [place(&psyops)]);
-    let _ = state.told();
-    written(&mut state, Err(silence()));
-    assert_eq!(state.told(), [""; 0], "nobody chose it");
-    assert_eq!(state.settings_trouble(), Some(&silence()));
-    // With something chosen among them it is told.
-    run(&mut state, [Command::Open(Location::Signals), set(DARK)]);
-    written(&mut state, Err(silence()));
-    written(&mut state, Err(silence()));
-    assert_eq!(state.told().len(), 1);
+fn a_place_an_earlier_version_kept_among_the_settings_is_no_choice_and_goes_with_the_next_change() {
+    let search = format!("/contexts/{}/search?q=clandestine", context(PSYOPS));
+    for (index, format) in [r#""format":1,"#, ""].into_iter().enumerate() {
+        let place = Place::new(&format!("earlier-place-{index}"), Store::new(4, |it| it));
+        let file = place.folders().settings.join("settings.json");
+        fs::create_dir_all(place.folders().settings).unwrap();
+        let earlier = format!(r#"{{{format}"palette":"github","place":"{search}","later":1}}"#);
+        fs::write(&file, earlier).unwrap();
+        let (_, left) = Disk::open(&place.folders(), place.service.client());
+        assert_eq!(left.place, Location::HOME, "it isn't carried over");
+        let mut app = place.open("/");
+        assert_eq!(app.run(set(DARK)), Ok(()));
+        finished(&mut app, SOON);
+        let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(kept.get("place"), None, "{kept}");
+        assert_eq!(
+            (&kept["palette"], &kept["later"]),
+            (&"github".into(), &1.into())
+        );
+    }
 }

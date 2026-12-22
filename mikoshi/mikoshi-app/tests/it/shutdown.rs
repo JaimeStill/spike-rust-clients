@@ -133,8 +133,7 @@ fn run(
 
 fn kept(folders: &Folders, server: &Server) -> (Scheme, SetName, Location) {
     let (_, left) = Disk::open(folders, server.client());
-    let place = Location::read(&left.settings.place);
-    (left.settings.scheme, left.settings.palette, place)
+    (left.settings.scheme, left.settings.palette, left.place)
 }
 
 #[test]
@@ -176,4 +175,23 @@ fn a_window_that_keeps_the_state_is_a_failure_and_not_a_quiet_end() {
         panic!("{failures:?}");
     };
     assert!(said.contains("didn't give the state back"), "{said}");
+}
+
+#[test]
+fn another_service_opens_at_its_own_start_and_not_where_this_one_was_left() {
+    let routes = |_: &_| (404, String::new());
+    let (one, other) = (Server::routed(routes), Server::routed(routes));
+    let folders = folders("shutdown-services");
+    // Each round's window checks where it opened, and goes to the signals.
+    for (server, at) in [
+        (&one, Location::HOME),
+        (&other, Location::HOME),
+        (&one, Location::Signals),
+    ] {
+        let ran = run(&folders, server, Ends::Closes, &at);
+        let Ok(Ended::Ran(ran, failures)) = ran else {
+            panic!("it ended otherwise");
+        };
+        assert_eq!((ran, failures), (Ok(()), vec![]));
+    }
 }

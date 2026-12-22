@@ -14,8 +14,7 @@ use crate::dialog::Dialog;
 use crate::focus::{Focus, InView};
 use crate::kit::load::Load;
 use crate::location::Location;
-use crate::request::Covered;
-use crate::settings::{self, Setting};
+use crate::request::{Covered, Pace, Request, Wait};
 use crate::tree::RowKey;
 use crate::view::{SearchView, View};
 
@@ -32,6 +31,26 @@ pub(super) struct Step {
     pub(super) view: View,
     /// What was typed in the search and not asked.
     unasked: Option<String>,
+}
+
+/// Where the client was left, as the disk has it, for the next time this service is used.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Kept {
+    /// What was written last, or refused.
+    at: Location,
+    /// What is being written, by the write's number.
+    writing: Option<(u64, Location)>,
+}
+
+impl Kept {
+    /// What the client before this one left.
+    pub(super) fn new(at: Location) -> Self {
+        Self { at, writing: None }
+    }
+
+    pub(super) fn is_keeping(&self) -> bool {
+        self.writing.is_some()
+    }
 }
 
 impl State {
@@ -156,14 +175,31 @@ impl State {
         if was_covered {
             self.request_focus(Focus::View(InView::Top));
         }
-        self.keep_place();
     }
 
-    /// Has the settings keep where the client is, for the next time it opens.
-    fn keep_place(&mut self) {
-        let place = self.location().to_string();
-        if Location::read(&self.settings().place).to_string() != place {
-            self.apply_settings(settings::Command::Set(Setting::Place(place)));
+    /// Has the disk follow where the client is, one write at a time.
+    pub(super) fn keep_place(&mut self) {
+        let at = self.location().to_keep();
+        if self.kept.writing.is_none() && self.kept.at != at {
+            let turn = self.next_turn();
+            self.kept.writing = Some((turn, at));
+        }
+    }
+
+    pub(super) fn place_write(&self) -> Option<Wait> {
+        let (turn, at) = self.kept.writing.clone()?;
+        Some(Wait {
+            turn,
+            request: Request::Place(at),
+            pace: Pace::Now,
+        })
+    }
+
+    /// A place that couldn't be written isn't tried again until the client is elsewhere, and nobody is told: nobody
+    /// chose it, and all it costs is a step or two the next time.
+    pub(super) fn place_written(&mut self) {
+        if let Some((_, at)) = self.kept.writing.take() {
+            self.kept.at = at;
         }
     }
 

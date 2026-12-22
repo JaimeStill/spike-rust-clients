@@ -59,8 +59,8 @@ pub struct Format {
     pub number: u32,
     /// What values kept in the format given, lower than `number`, mean in this one; `None` for a file that has
     /// no format, which is also so for a file that is missing or damaged, whose values are then empty. It is
-    /// applied on each read, and to the file's values before a change is put beside them. It can add and replace
-    /// values, and can't remove one, since [`Values`] has no way to.
+    /// applied on each read, and to the file's values before a change is put beside them, so a value it leaves out
+    /// goes from the file with the next change.
     pub migrate: fn(Option<u32>, Values) -> Values,
 }
 
@@ -97,6 +97,12 @@ impl Values {
         if let Ok(value) = serde_json::to_value(value) {
             self.held.insert(name.to_owned(), value);
         }
+        self
+    }
+
+    /// These with nothing called `name`.
+    pub fn without(mut self, name: &str) -> Self {
+        self.held.remove(name);
         self
     }
 

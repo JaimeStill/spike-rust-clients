@@ -169,6 +169,7 @@ impl Service {
                 self.noted.tell(id, noted.map(|noted| noted.order.reached));
                 Answer::Note(written.map_err(Error::from))
             }
+            Request::Place(at) => Answer::Place(self.disk.keep_place(&at).await),
             Request::Settings(settings::Request::Write(choices)) => {
                 let Some(settings) = &self.disk.settings else {
                     return Answer::Settings(Ok(None));

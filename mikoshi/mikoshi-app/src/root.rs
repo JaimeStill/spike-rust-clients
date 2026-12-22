@@ -391,8 +391,8 @@ impl Start for Keeper {
         let runtime = self.runtime.get();
         // Told at launch, and every write refused before it is filled in, not only by the service's client.
         let is_read_only = disk.client().access() == Access::ReadOnly;
-        let kept = || Location::read(&left.settings.place);
-        let location = self.location.clone().unwrap_or_else(kept);
+        let location = self.location.clone();
+        let location = location.unwrap_or_else(|| left.place.clone());
         let opening = Opening {
             left,
             is_read_only,
@@ -418,7 +418,7 @@ impl Shutdown for Keeper {
                     .to_owned(),
             ));
         };
-        if keep_settings(&mut app, KEEPING) {
+        if keep_last(&mut app, KEEPING) {
             Ok(())
         } else {
             Err(Failure::Failed(
@@ -473,11 +473,11 @@ struct Front {
     stop: Stop,
 }
 
-/// Waits for the person's choices to reach the disk, for `limit` at most, and says whether they did or were
+/// Waits for the person's choices, and where they are, to reach the disk, for `limit` at most, and says whether they did or were
 /// refused there, which the app has told already. It blocks, so it is for shutting down.
-pub fn keep_settings(app: &mut App, limit: Duration) -> bool {
-    app.wait_until(limit, |state| !state.is_keeping_settings());
-    !app.state().is_keeping_settings()
+pub fn keep_last(app: &mut App, limit: Duration) -> bool {
+    app.wait_until(limit, |state| !state.is_keeping());
+    !app.state().is_keeping()
 }
 
 /// The screen, and the orders the Reactors send it, which it runs at the start of a frame, on its own thread.

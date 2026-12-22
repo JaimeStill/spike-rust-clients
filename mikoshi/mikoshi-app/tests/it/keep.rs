@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use mikoshi_app::root::keep_settings;
+use mikoshi_app::root::keep_last;
 use mikoshi_fixture::server::{Service as Server, runtime};
 use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
@@ -49,7 +49,7 @@ fn the_last_choices_are_written_before_the_app_lets_go() {
             )))),
             Ok(())
         );
-        assert!(keep_settings(&mut app, Duration::from_secs(10)));
+        assert!(keep_last(&mut app, Duration::from_secs(10)));
         drop(app);
         let mut app = open(&folders, &server);
         // Closed the moment after the choices, as a person closes the window.
@@ -63,9 +63,9 @@ fn the_last_choices_are_written_before_the_app_lets_go() {
             )))),
             Ok(())
         );
-        assert!(app.state().is_keeping_settings());
-        assert!(keep_settings(&mut app, Duration::from_secs(10)));
-        assert!(!app.state().is_keeping_settings());
+        assert!(app.state().is_keeping());
+        assert!(keep_last(&mut app, Duration::from_secs(10)));
+        assert!(!app.state().is_keeping());
         drop(app);
         let (_, left) = Disk::open(&folders, server.client());
         assert_eq!(left.settings.scheme, Scheme::Dark);
@@ -87,7 +87,7 @@ fn a_disk_that_refuses_the_write_does_not_hold_up_the_shutdown() {
         )))),
         Ok(())
     );
-    assert!(keep_settings(&mut app, Duration::from_secs(10)));
+    assert!(keep_last(&mut app, Duration::from_secs(10)));
     assert!(
         app.state().settings_trouble().is_some(),
         "and the person is told"
