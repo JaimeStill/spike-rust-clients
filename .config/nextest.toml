@@ -2,3 +2,8 @@
 # 192 seconds on CI's slowest machine, and this is twelve times that.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 40 }
+
+# The check while working leaves out the slowest families, which are about three quarters of all test time: the drags
+# in native-components' copying and the screen contracts in native-demo. The full check and CI run them.
+[profile.fast]
+default-filter = "not (test(/five_hundred_drags/) | test(/^contract::on_(egui|own)::/))"
