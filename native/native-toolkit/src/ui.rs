@@ -138,7 +138,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         self.toolkit.is_marked && self.focus() == Some(id)
     }
 
-    /// Whether the focus has just gone somewhere that may be out of view.
+    /// Whether the focus has just gone somewhere that may be out of view, or was typed in there: it comes into view then.
     pub fn has_gone(&self) -> bool {
         self.toolkit.has_gone
     }

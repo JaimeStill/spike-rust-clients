@@ -159,7 +159,7 @@ pub struct Toolkit<I> {
     pub(crate) is_marked: bool,
     /// Whether the last thing a person did was on the keyboard.
     is_by_keyboard: bool,
-    /// Whether it has just gone somewhere that may be out of view.
+    /// Whether it has just gone somewhere that may be out of view, or was typed in there.
     pub(crate) has_gone: bool,
     /// What was drawn last, the topmost last.
     pub(crate) drawn: Vec<Drawn<I>>,
@@ -435,9 +435,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
         if is_edited {
             // What was written may ask for the focus; it moves in the next frame, which the wake above brings.
-            let has_gone = self.has_gone;
             self.keep_focus(app, backend);
-            self.has_gone |= has_gone;
+            // And the field that is written in comes into view then, as in a browser, wherever it was scrolled to.
+            self.has_gone = true;
         }
         self.find_unreached(app, backend);
         let page = self.page(app);

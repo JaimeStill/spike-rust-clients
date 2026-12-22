@@ -15,8 +15,8 @@ use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_core::page::Page;
 use native_own::Window;
-use native_toolkit::Rect;
-use native_toolkit::contract::Driver;
+use native_toolkit::contract::{Driver, Ink};
+use native_toolkit::{Rect, Wheel};
 
 type Shown = Window<Screen<Bare>>;
 
@@ -58,10 +58,14 @@ fn service(request: &Request) -> Option<Answer> {
 }
 
 fn at(path: &str, height: f32) -> Shown {
+    opened(path, height, true)
+}
+
+fn opened(path: &str, height: f32, is_read_only: bool) -> Shown {
     let mut start = Start {
         location: Location::read(path),
         is_wide: false,
-        is_read_only: true,
+        is_read_only,
         downloads: Some("/downloads".into()),
         ..Start::default()
     };
@@ -136,5 +140,68 @@ fn a_banner_stays_unless_it_would_take_more_than_half_of_the_room() {
         window.rest();
         let after = place(&window, &banner);
         assert_eq!(before == after, stays, "{height}: {before:?} {after:?}");
+    }
+}
+
+/// A message scrolled away from comes back with its caret as a person types on, whether or not the field grows by it, and by
+/// the wheel alone it doesn't.
+#[test]
+fn what_is_typed_brings_the_field_into_view_and_the_wheel_alone_does_not() {
+    let message = Id::View(InView::Message);
+    let path = format!("/contexts/{SHARE}/chat");
+    let whole = opened(&path, 3000.0, false);
+    let line = place(&whole, &message).height();
+    for typed in ["x", &format!("{}x", "words\n".repeat(12))] {
+        for height in [500.0, 440.0] {
+            let mut window = opened(&path, height, false);
+            for _ in 0..60 {
+                if window.app().focus() == Some(&message) {
+                    break;
+                }
+                window.tab(false);
+                window.frame();
+                window.rest();
+            }
+            assert_eq!(window.app().focus(), Some(&message));
+            window.text("one ");
+            window.frame();
+            window.rest();
+            let view = place(&window, &Id::Region(Region::View));
+            window.point(view.center());
+            window.frame();
+            for points in [2000.0, -2000.0] {
+                window.wheel(Wheel {
+                    points,
+                    ..Wheel::default()
+                });
+                window.frame();
+                window.rest();
+                if place(&window, &message).height() < line - 1.0 {
+                    break;
+                }
+            }
+            let away = place(&window, &message);
+            assert!(away.height() < line - 1.0, "at {height} it shows: {away:?}");
+            window.text(typed);
+            window.frame();
+            window.rest();
+            let field = place(&window, &message);
+            assert!(field.height() > line - 1.0, "at {height}: {field:?}");
+            assert!(field.bottom <= height, "at {height}: {field:?}");
+            // The caret shows in it, whole.
+            let screen = window.screen();
+            let mut carets = screen.iter().filter_map(|out| match out.what {
+                Ink::Fill(at, _) if at.width() < 4.0 && at.height() > 10.0 => {
+                    Some(at.cut(&out.clip))
+                }
+                _ => None,
+            });
+            let caret = carets.find(|at| field.contains(at.center()));
+            let caret = caret.unwrap_or_else(|| panic!("at {height}: no caret in {field:?}"));
+            assert!(
+                caret.height() > 15.0 && caret.bottom <= field.bottom,
+                "{caret:?}"
+            );
+        }
     }
 }

@@ -14,7 +14,8 @@ use mikoshi_state::focus::InView;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::{
-    Sheet, Theme, area_height, busy, flow, glyph_button, glyph_button_size, link, mark_button, ring,
+    Sheet, Theme, area_height, busy, field_height, flow, glyph_button, glyph_button_size, link,
+    mark_button, ring,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Laid, List, Picture, Point, Rect, Segment, Ui};
@@ -268,7 +269,7 @@ impl<F: Feed> Screen<F> {
         top = end.max(top + if wide > 0.0 { glyph.1 } else { 0.0 }) + gap;
         // What stands beneath the conversation, by how high it is.
         let failure = failed(ui, theme, Region::Failure, width);
-        let (composer, composer_height) = self.composer(ui, theme, width);
+        let (composer, composer_height) = self.composer(ui, theme, (width, inside.height()));
         let status = theme.small(theme.muted).line;
         let close = theme.space.xs3;
         let mut below = close + status + close + composer_height;
@@ -299,12 +300,13 @@ impl<F: Feed> Screen<F> {
         placed
     }
 
-    /// The message to send, with its button beside it at the bottom, and how high they are.
+    /// The message to send, with its button beside it at the bottom, and how high they are: no higher than the view, so that
+    /// the field shows whole, and with it the caret, which the field itself keeps in view.
     pub(super) fn composer(
         &mut self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
-        width: f32,
+        (width, most): (f32, f32),
     ) -> (Vec<(Id, Rect)>, f32) {
         let message = Id::View(InView::Message);
         let (fields, buttons): (Vec<Id>, Vec<Id>) = self
@@ -327,7 +329,10 @@ impl<F: Feed> Screen<F> {
         let mut height = sizes.iter().map(|it| it.1).fold(0.0, f32::max);
         if !fields.is_empty() {
             let draft = self.feed.state().draft();
-            height = height.max(area_height(ui, theme, draft, room, LINES));
+            let mut counts = (1..=LINES).rev();
+            let is_fit = |lines: &u16| field_height(theme, *lines, false) <= most - 2.0 * around;
+            let lines = counts.find(is_fit).unwrap_or(1);
+            height = height.max(area_height(ui, theme, draft, room, lines));
         }
         let mut placed = Vec::new();
         let place = |left: f32, top: f32, right: f32| {
@@ -476,18 +481,19 @@ impl<F: Feed> Screen<F> {
                 .or_else(under)
                 .map(|it| (it.top - reach, it.bottom + reach))
         });
-        let (_, wanted) = self
-            .here
-            .listed
-            .wanted(ui, over.bottom + under.bottom, focus);
-        let sheet = Sheet {
-            over: over.bottom,
-            under: under.bottom,
-            inset: reach,
-            wanted,
-        };
-        let (top, bottom) = self.here.transcript.show_in(ui, theme, view, sheet);
-        self.here.listed.leave(top - over.bottom, view);
+        let height = over.bottom + under.bottom;
+        let transcript = &mut self.here.transcript;
+        let held = &mut self.here.listed.held;
+        held.keep(ui, view, (height, focus), |ui, _, wanted| {
+            let sheet = Sheet {
+                over: over.bottom,
+                under: under.bottom,
+                inset: reach,
+                wanted,
+            };
+            transcript.show_in(ui, theme, view, sheet).0 - over.bottom
+        });
+        let (top, bottom) = self.here.transcript.span();
         let (within, _) = List::<u8, ()>::divide(view);
         ui.within(view, |ui| {
             let place = Rect::new(view.left + reach, top, within.right - reach, bottom);

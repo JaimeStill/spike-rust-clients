@@ -521,3 +521,49 @@ fn a_download_that_ends_leaves_a_person_where_they_have_scrolled() {
         assert!(painted(&window, "Download notes.md").is_some());
     }
 }
+
+/// The link beneath what is said of the download has the focus, and why that failed comes to stand over it, on several lines.
+#[test]
+fn a_link_that_shows_stays_in_view_as_what_is_over_it_grows_and_one_scrolled_away_stays_away() {
+    for goes_away in [false, true] {
+        let it = Heard::Preview(Preview::Unshown(None));
+        let mut window = holding(analysis, (390.0, 520.0), it);
+        go_to(&mut window, &Id::View(InView::Save));
+        window.press(Key::Enter, Modifiers::NONE);
+        rest(&mut window);
+        let listens = window.app().app.state().listens().into_iter();
+        let mut listens = listens.filter(|it| matches!(it.source, Source::Save(..)));
+        let saving = listens.next().unwrap();
+        let link = Id::View(InView::Origin(0));
+        go_to(&mut window, &link);
+        let list = place(&window, &Id::Region(Region::Listed));
+        let high = place(&window, &link).height();
+        let is_shown = |window: &Shown| {
+            let at = place(window, &link);
+            (at.height() - high).abs() < 1.0 && at.top >= list.top && at.bottom <= list.bottom
+        };
+        assert!(high > 10.0 && is_shown(&window));
+        if goes_away {
+            window.point(list.center());
+            window.frame();
+            window.wheel(Wheel {
+                points: 2000.0,
+                ..Wheel::default()
+            });
+            rest(&mut window);
+            assert!(!is_shown(&window), "it isn't scrolled away");
+        }
+        let name = painted(&window, "failed.json");
+        let why = Error::Service(ServiceError::Network("a reason ".repeat(20)));
+        let state = &mut window.app_mut().app.feed_mut().state;
+        state.hear(&saving, Heard::Failed(why));
+        rest(&mut window);
+        let said = told(&window, Region::Saved).unwrap();
+        assert!(said.contains("wasn't saved"), "{said}");
+        assert_eq!(window.app().focus(), Some(&link));
+        assert_eq!(is_shown(&window), !goes_away, "{:?}", place(&window, &link));
+        if goes_away {
+            assert_eq!(painted(&window, "failed.json"), name, "nothing moves");
+        }
+    }
+}

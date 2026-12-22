@@ -43,7 +43,7 @@ impl<F: Feed> Screen<F> {
         placed.said.push((place.corner(), words));
         top = place.bottom + space.xs;
 
-        let (composer, height) = self.composer(ui, theme, width);
+        let (composer, height) = self.composer(ui, theme, (width, inside.height()));
         let composer = composer.into_iter();
         placed
             .controls

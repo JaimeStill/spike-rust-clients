@@ -4,17 +4,22 @@ use super::Id;
 use native_components::{Theme, ring};
 use native_toolkit::{Backend, List, Rect, Ui};
 
-/// What of the open dialog scrolls, as one row.
+/// What scrolls as one row, such as the open dialog's body.
 pub(super) struct Body {
     pub(super) list: List<u8, ()>,
+    pub(super) held: Held,
+}
+
+/// Which place of what scrolls is kept in view: that of what has the focus. What moves, by a choice or by the text growing,
+/// or what is in a body that changed its height, is brought into view as the focus going to it is, where it showed before.
+/// What a person has scrolled away from stays away, until they go to it or type in it. What they have just pressed isn't
+/// brought, as in a browser: it would leave the pointer before they let go.
+#[derive(Default)]
+pub(super) struct Held {
     height: f32,
-    /// What had the focus in the last frame, and where it was from the body's top: what moves, by a choice or by the text
-    /// growing, or what is in a body that changed its height, is brought into view as the focus going to it is. What a
-    /// person has just pressed isn't, as in a browser: it would leave the pointer before they let go.
-    focus: Option<(Id, (f32, f32))>,
-    /// Whether that showed as the last frame ended. What a person has scrolled away from isn't brought back by a change
-    /// of what is around it.
-    was_shown: bool,
+    /// What had the focus in the last frame, where it was from the top of all that scrolls, and whether it showed as that
+    /// frame ended.
+    focus: Option<(Id, (f32, f32), bool)>,
 }
 
 pub(super) const BODY: &str = "dialog";
@@ -32,9 +37,7 @@ impl Body {
     pub(super) fn new(name: &'static str) -> Self {
         Self {
             list: List::new(name, false),
-            height: 0.0,
-            focus: None,
-            was_shown: true,
+            held: Held::default(),
         }
     }
 
@@ -63,53 +66,53 @@ impl Body {
         height: f32,
         focus: Option<(f32, f32)>,
     ) -> f32 {
-        let (has_grown, wanted) = self.wanted(ui, height, focus);
-        if has_grown {
-            let old = self.list.rows().len();
-            self.list.replace(0..old, vec![(0, height, (0.0, 0.0))], 0);
-        }
-        let look = theme.look(view.width());
-        let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;
-        self.list.settle(ui.budget(), view, &look, &mut lay);
-        self.list.scroll(ui, view);
-        if let Some(part) = wanted {
-            self.list.reveal(ui.budget(), 0, &mut lay, |()| Some(part));
-        }
-        self.list.settle(ui.budget(), view, &look, &mut lay);
-        let top = self.list.top(0);
-        self.leave(top, view);
-        top
+        let Self { list, held } = self;
+        held.keep(ui, view, (height, focus), |ui, has_grown, wanted| {
+            if has_grown {
+                let old = list.rows().len();
+                list.replace(0..old, vec![(0, height, (0.0, 0.0))], 0);
+            }
+            let look = theme.look(view.width());
+            let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;
+            list.settle(ui.budget(), view, &look, &mut lay);
+            list.scroll(ui, view);
+            if let Some(part) = wanted {
+                list.reveal(ui.budget(), 0, &mut lay, |()| Some(part));
+            }
+            list.settle(ui.budget(), view, &look, &mut lay);
+            list.top(0)
+        })
     }
 }
 
-impl Body {
-    /// Whether what scrolls, this high now, has another height than in the last frame, and the place of the focus where it
-    /// comes into view. [`Self::leave`] says where all of it then came to be.
-    pub(super) fn wanted(
+impl Held {
+    /// Shows what scrolls, this high now, by `show`: it takes whether that is another height than in the last frame, and the
+    /// part that comes into view, and returns where the top of it all came to be on the screen, as this does.
+    pub(super) fn keep(
         &mut self,
-        ui: &Ui<'_, Id>,
-        height: f32,
-        focus: Option<(f32, f32)>,
-    ) -> (bool, Option<(f32, f32)>) {
+        ui: &mut Ui<'_, Id>,
+        view: Rect,
+        (height, focus): (f32, Option<(f32, f32)>),
+        show: impl FnOnce(&mut Ui<'_, Id>, bool, Option<(f32, f32)>) -> f32,
+    ) -> f32 {
         let has_grown = self.height.to_bits() != height.to_bits();
         self.height = height;
         let now = ui.focus().cloned().zip(focus);
         let has_moved = match (&self.focus, &now) {
-            (Some((old, before)), Some((own, now))) => old == own && bits(*before) != bits(*now),
-            _ => false,
+            (Some((old, before, was_shown)), Some((own, now))) if old == own => {
+                *was_shown && (has_grown || bits(*before) != bits(*now))
+            }
+            _ => has_grown,
         };
-        self.focus = now;
-        let wanted = focus.filter(|_| ui.has_gone() || self.was_shown && (has_moved || has_grown));
-        (has_grown, wanted)
-    }
-
-    /// Takes in where the top of what scrolls is on the screen as a frame ends, for the next.
-    pub(super) fn leave(&mut self, top: f32, view: Rect) {
-        self.was_shown = self.focus.as_ref().is_none_or(|(_, (first, last))| {
+        let wanted = focus.filter(|_| ui.has_gone() || has_moved);
+        let top = show(ui, has_grown, wanted);
+        self.focus = now.map(|(id, (first, last))| {
             let shows = (top + last).min(view.bottom) - (top + first).max(view.top);
             // One higher than the view never shows whole.
-            shows > 0.0 && (shows > last - first - 1.0 || last - first > view.height())
+            let is_whole = shows > last - first - 1.0 || last - first > view.height();
+            (id, (first, last), shows > 0.0 && is_whole)
         });
+        top
     }
 }
 
