@@ -5,7 +5,7 @@ name: ios
 on:
   push:
     branches: [m2-ios]
-    paths: ["bakeoff/egui-ios/**", "native/native-egui/Cargo.toml", ".github/workflows/ios.yml"]
+    paths: ["bakeoff/egui-ios/**", "native/native-egui/Cargo.toml", "native/Cargo.lock", ".github/workflows/ios.yml"]
   # Every pull request, so that its gate, the job named ios, always reports and can be required; the simulator runs
   # only when the plan, scripts/check/plan.sh, says the pull request touches what it builds.
   pull_request:
@@ -50,7 +50,7 @@ jobs:
       - run: rustup target add aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: bakeoff/egui-ios
+          workspaces: native -> ../bakeoff/egui-ios/target
       - run: cargo deny --locked --all-features check
         working-directory: bakeoff/egui-ios
       - run: bakeoff/egui-ios/ci/build.sh

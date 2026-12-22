@@ -3,6 +3,9 @@
 # See docs/decisions/0003-licenses.md
 [graph]
 all-features = true
+# The phone samples share this workspace's lock file and not its layers: they are apps, above every crate here. Each is
+# held to its own deny.toml, by its workflow.
+exclude = ["bakeoff-egui-android", "bakeoff-egui-ios"]
 
 [licenses]
 allow = [
