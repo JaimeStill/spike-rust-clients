@@ -18,6 +18,7 @@ on_each_backend!(
     a_drag_that_starts_on_a_link_shows_no_ring,
     enter_sends_a_draft_and_shift_with_it_starts_a_line,
     the_click_that_goes_to_a_field_puts_the_caret_there,
+    tab_selects_the_one_line_it_comes_to_and_nothing_of_several,
     a_field_with_keys_of_its_own_is_told_by_the_backend_alone,
     the_systems_ways_back_and_forward_work_in_a_field_once_it_has_what_was_typed,
 );
@@ -39,6 +40,8 @@ struct Form {
     travelled: Vec<(bool, String)>,
     /// Whether the draft is a region with a key of its own, as a search field that Escape leaves is.
     has_keys: bool,
+    /// Whether it is one line.
+    is_line: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -93,7 +96,7 @@ impl App for Form {
             rect: Rect::new(20.0, 80.0, ui.window().width() - 100.0, 140.0),
             style: theme.words(theme.ink),
             marks: (theme.primary.tint, theme.primary.ink),
-            lines: true,
+            lines: !self.is_line,
         };
         ui.edit(&Id::Draft, field);
     }
@@ -240,6 +243,28 @@ fn the_click_that_goes_to_a_field_puts_the_caret_there<D: Driver<Form>>() {
     page.text(" out");
     page.frame();
     assert_eq!(form(&page).draft, "in one two out");
+}
+
+fn tab_selects_the_one_line_it_comes_to_and_nothing_of_several<D: Driver<Form>>() {
+    for (is_line, then) in [(true, "new"), (false, "one twonew")] {
+        let form_of = Form {
+            draft: "one two".to_owned(),
+            is_line,
+            ..Form::default()
+        };
+        let mut page = D::open((400.0, 200.0), Watched::new(form_of));
+        page.rest();
+        page.tab(false);
+        page.frame();
+        // What is typed in the same frame as the Tab that comes to it is as good.
+        page.tab(true);
+        page.text("n");
+        page.frame();
+        page.text("ew");
+        page.frame();
+        page.rest();
+        assert_eq!(form(&page).draft, then, "one line: {is_line}");
+    }
 }
 
 /// A page that names a control twice is wrong, and the contract says so. A person isn't caught by it all the same.

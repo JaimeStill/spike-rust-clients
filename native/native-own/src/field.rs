@@ -57,7 +57,7 @@ impl Kept {
         &mut self,
         fonts: &mut Fonts,
         field: &mut Field<'_>,
-        (typed, drags): (Option<&[Event]>, &[Drag]),
+        (typed, drags, is_whole): (Option<&[Event]>, &[Drag], bool),
         copy: &mut dyn FnMut(String),
     ) -> bool {
         if self.style != field.style {
@@ -73,6 +73,9 @@ impl Kept {
         self.editor.wrap(fonts, self.inner().width());
         for drag in drags {
             self.drag(fonts, *drag);
+        }
+        if is_whole {
+            self.editor.select_all(fonts);
         }
         for event in typed.unwrap_or_default() {
             match event {

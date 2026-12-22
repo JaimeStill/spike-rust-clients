@@ -96,6 +96,8 @@ pub struct Doing<'a> {
     /// Whether the last frame didn't show it. It starts with the caret at its end then, and keeps nothing of what
     /// was shown under its name before.
     pub is_new: bool,
+    /// Whether all of its text is to be selected before what was typed.
+    pub is_whole: bool,
 }
 
 /// What happened since the last frame, and how things stand.

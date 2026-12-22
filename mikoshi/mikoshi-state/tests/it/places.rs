@@ -98,3 +98,31 @@ fn a_way_that_was_left_for_another_keeps_nothing() {
     go(&world, &mut state, &chat_path(waiting()));
     assert!(state.chat(plain()).is_none(), "nothing leads there now");
 }
+
+#[test]
+fn a_typed_page_number_shows_the_nearest_page_there_is() {
+    use mikoshi_state::command::Field;
+    let world = World::new();
+    let mut state = world.open(&format!("/contexts/{ROOT}"));
+    let typed = |state: &State| match state.view() {
+        View::Context(view) => view.number(),
+        _ => String::new(),
+    };
+    for (text, shown) in [
+        ("9", 2),
+        ("0", 1),
+        (" 2 ", 2),
+        ("two", 2),
+        ("", 2),
+        ("-1", 2),
+    ] {
+        world.run(&mut state, Command::Write(Field::Page, text.to_owned()));
+        assert_eq!(typed(&state), text);
+        world.run(&mut state, Command::ShowTypedPage);
+        assert_eq!(page(&state).0, shown, "{text:?}");
+        assert_eq!(typed(&state), shown.to_string(), "{text:?}");
+    }
+    // Where there is one page, there is nothing to type.
+    let mut state = world.open(&at(PSYOPS));
+    assert!(state.run(Command::ShowTypedPage).is_err());
+}

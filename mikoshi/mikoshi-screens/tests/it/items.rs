@@ -1,0 +1,395 @@
+//! The items of a context as a person finds them: what is said of each, of the list, and the page's foot.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use crate::support::{Bare, open};
+use mikoshi_domain::contexts::Name;
+use mikoshi_domain::entry::Unreadable;
+use mikoshi_domain::error::Error;
+use mikoshi_fixture::answers::{SHARE, item};
+use mikoshi_screens::Screen;
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::command::Command;
+use mikoshi_state::focus::InView;
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Covered, Request};
+use mikoshi_state::state::Start;
+use mikoshi_state::view::View;
+use native_core::error::Error as ServiceError;
+use native_core::page::{At, Page};
+use native_own::Window;
+use native_toolkit::contract::{Driver, Mark};
+use native_toolkit::controls::{Key, Kind, Modifiers};
+use native_toolkit::{App, Rect, Wheel};
+
+type Shown = Window<Screen<Bare>>;
+type Service = fn(&Request) -> Option<Answer>;
+
+fn at(path: &str, service: Service, size: (f32, f32)) -> Shown {
+    let start = Start {
+        location: Location::read(path),
+        is_wide: size.0 > 700.0,
+        ..Start::default()
+    };
+    let mut window = open(start, service, size.0);
+    window.resize(size);
+    rest(&mut window);
+    window
+}
+
+fn list(service: Service, size: (f32, f32)) -> Shown {
+    at(&format!("/contexts/{SHARE}"), service, size)
+}
+
+fn rest(window: &mut Shown) {
+    window.frame();
+    window.rest();
+}
+
+fn numbered(number: usize) -> String {
+    format!("01a28f30-0000-7000-8000-{number:012}")
+}
+
+fn row(number: usize) -> Id {
+    Id::View(InView::Item(numbered(number).parse().unwrap()))
+}
+
+/// A page of a list of 45, twenty to a page.
+fn many(request: &Request) -> Option<Answer> {
+    let Request::Covered(_, page) = request else {
+        return None;
+    };
+    let number = match page.at {
+        At::Number(number) => usize::try_from(number.get()).unwrap(),
+        _ => 1,
+    };
+    let from = (number - 1) * 20 + 1;
+    let items = (from..=45.min(from + 19)).map(|it| item(&numbered(it), &format!("file-{it}.pdf")));
+    Some(covered(items.collect(), number, 45))
+}
+
+fn covered(items: Vec<String>, number: usize, total: usize) -> Answer {
+    let items = items.iter().map(|it| Ok(serde_json::from_str(it).unwrap()));
+    let items: Vec<_> = items.collect();
+    Answer::Covered(Ok(Covered {
+        below: vec![None; items.len()],
+        page: Page {
+            items,
+            size: 20,
+            more: number * 20 < total,
+            next: None,
+            page: u64::try_from(number).ok(),
+            total: u64::try_from(total).ok(),
+        },
+    }))
+}
+
+/// One of each way an ingest stands, the last of a context below this one, and one that can't be read.
+fn varied(request: &Request) -> Option<Answer> {
+    let Request::Covered(..) = request else {
+        return None;
+    };
+    let stands = [
+        "running",
+        "completed",
+        "incomplete",
+        "failed",
+        "pending",
+        "cancelled",
+    ];
+    let items = stands.iter().enumerate().map(|(at, stands)| {
+        let own = item(&numbered(at + 1), &format!("{stands}.pdf"));
+        own.replace(r#""completed""#, &format!(r#""{stands}""#))
+    });
+    let Answer::Covered(Ok(mut list)) = covered(items.collect(), 1, 7) else {
+        return None;
+    };
+    let below = ["psyops", "tapes"].map(|name| Name::new(name).unwrap());
+    list.below[5] = Some(below.to_vec());
+    list.page.items.push(Err(Unreadable {
+        id: None,
+        reason: "no size".to_owned(),
+    }));
+    list.below.push(None);
+    Some(Answer::Covered(Ok(list)))
+}
+
+/// Where these words are painted, whole, right of the side pane.
+fn painted(window: &Shown, words: &str) -> Option<Rect> {
+    let mut marks = window.app().marks().iter();
+    marks.find_map(|mark| match mark {
+        Mark::Text(text) if text.text == words => Some(text.rect),
+        _ => None,
+    })
+}
+
+fn told(window: &Shown, region: Region) -> Option<String> {
+    let page = window.app().page();
+    page.find(&Id::Region(region)).map(|it| it.name)
+}
+
+fn place(window: &Shown, id: &Id) -> Rect {
+    let mut places = window.app().places();
+    places.find(|(own, _, _)| *own == id).unwrap().1
+}
+
+fn number(window: &Shown) -> u64 {
+    let View::Context(view) = window.app().app.state().view() else {
+        panic!("no context shows");
+    };
+    view.covered().shown().unwrap().number().get()
+}
+
+fn go_to(window: &mut Shown, id: &Id) {
+    for _ in 0..80 {
+        if window.app().focus() == Some(id) {
+            return;
+        }
+        window.tab(false);
+        window.frame();
+    }
+    panic!("Tab doesn't come to {id:?}");
+}
+
+#[test]
+fn each_item_says_how_it_stands_its_size_its_type_with_where_it_is_and_its_date() {
+    let window = list(varied, (1280.0, 720.0));
+    let page = window.app().page();
+    let said = |number| {
+        let row = page.find(&row(number)).unwrap();
+        (row.name, row.about.unwrap())
+    };
+    let (name, about) = said(2);
+    assert_eq!(name, "completed.pdf");
+    assert!(
+        about.starts_with("completed, 745.8 kB, application/pdf, Dec 19, 2026, "),
+        "{about}"
+    );
+    let (_, about) = said(6);
+    let below = "application/pdf \u{b7} in psyops/tapes";
+    assert!(
+        about.starts_with(&format!("cancelled, 745.8 kB, {below}, Dec 19")),
+        "{about}"
+    );
+    for words in [
+        "completed.pdf",
+        "completed",
+        "745.8 kB",
+        "application/pdf",
+        below,
+    ] {
+        assert!(painted(&window, words).is_some(), "{words}");
+    }
+    let theme = window.app().app.theme().clone();
+    let color = |words: &str| {
+        let mut marks = window.app().marks().iter();
+        marks.find_map(|mark| match mark {
+            Mark::Text(text) if text.text == words => text.inks().next(),
+            _ => None,
+        })
+    };
+    for (stands, tone) in [
+        ("running", theme.accent.ink),
+        ("completed", theme.success.ink),
+        ("incomplete", theme.warning.ink),
+        ("failed", theme.danger.ink),
+        ("pending", theme.muted),
+        ("cancelled", theme.muted),
+    ] {
+        assert_eq!(color(stands), Some(tone), "{stands}");
+    }
+    let unread = "can't read an entry: no size";
+    assert_eq!(told(&window, Region::Damaged(6)).as_deref(), Some(unread));
+}
+
+#[test]
+fn the_head_and_the_foot_stay_while_the_items_scroll() {
+    for size in [(1280.0, 720.0), (390.0, 844.0)] {
+        let mut window = list(many, size);
+        let fixed = [
+            InView::Context,
+            InView::Chat,
+            InView::PageSize,
+            InView::NextPage,
+        ];
+        let fixed = fixed.map(Id::View);
+        let before: Vec<Rect> = fixed.iter().map(|id| place(&window, id)).collect();
+        let first = place(&window, &row(1));
+        assert!(before[0].bottom < first.top, "{size:?}");
+        assert!(before[3].bottom <= size.1, "{size:?}: {:?}", before[3]);
+        window.point(first.center());
+        window.frame();
+        window.wheel(Wheel {
+            points: -300.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        let after: Vec<Rect> = fixed.iter().map(|id| place(&window, id)).collect();
+        assert_eq!(before, after, "{size:?}");
+        let gone = painted(&window, "file-1.pdf").is_none_or(|it| it.top < first.top - 200.0);
+        assert!(gone, "{size:?}");
+    }
+}
+
+#[test]
+fn a_low_window_scrolls_as_one_and_each_control_comes_into_view() {
+    let mut window = list(many, (390.0, 500.0));
+    for id in [
+        row(3),
+        Id::View(InView::PageSize),
+        Id::View(InView::NextPage),
+    ] {
+        go_to(&mut window, &id);
+        rest(&mut window);
+        let place = place(&window, &id);
+        assert!(
+            place.top > 100.0 && place.bottom <= 500.0,
+            "{id:?}: {place:?}"
+        );
+    }
+}
+
+#[test]
+fn what_there_is_to_say_of_the_list_is_said_over_it() {
+    let cases: [(Service, Option<&str>, Option<&str>); 4] = [
+        (|_| None, Some("Loading documents\u{2026}"), None),
+        (
+            |request| matches!(request, Request::Covered(..)).then(|| covered(Vec::new(), 1, 0)),
+            Some("No documents."),
+            None,
+        ),
+        (many, Some("Showing 1\u{2013}20 of 45"), None),
+        (
+            |request| Some(request.failed(Error::Service(ServiceError::Timeout))),
+            None,
+            Some("Couldn't load the documents. "),
+        ),
+    ];
+    for (service, standing, trouble) in cases {
+        let window = list(service, (1280.0, 720.0));
+        assert_eq!(told(&window, Region::Standing).as_deref(), standing);
+        let why = told(&window, Region::Unlisted);
+        assert_eq!(why.is_some(), trouble.is_some());
+        if let Some((why, start)) = why.zip(trouble) {
+            // What failed, and then the reason.
+            assert!(why.starts_with(start) && why.len() > start.len(), "{why}");
+            let page = window.app().page();
+            let again = page.find(&Id::View(InView::Reload)).unwrap();
+            assert_eq!((again.name.as_str(), again.refused), ("Try again", None));
+        }
+        if let Some(words) = standing {
+            assert!(painted(&window, words).is_some(), "{words}");
+        }
+    }
+}
+
+#[test]
+fn the_page_on_view_stays_while_the_next_is_read() {
+    let mut window = list(
+        |request| match request {
+            Request::Covered(_, page) if matches!(page.at, At::Number(it) if it.get() > 1) => None,
+            _ => many(request),
+        },
+        (1280.0, 720.0),
+    );
+    let next = place(&window, &Id::View(InView::NextPage)).center();
+    // A quick second press asks for the same page again, and not for the one after it.
+    for _ in 0..2 {
+        window.click(next);
+    }
+    rest(&mut window);
+    let said = "Showing 1\u{2013}20 of 45 \u{b7} Loading documents\u{2026}";
+    assert_eq!(told(&window, Region::Standing).as_deref(), Some(said));
+    assert!(painted(&window, "file-1.pdf").is_some());
+}
+
+#[test]
+fn a_page_is_stepped_to_typed_or_sized() {
+    let mut window = list(many, (1280.0, 720.0));
+    let field = Id::View(InView::PageNumber);
+    let page = window.app().page();
+    let refused = |id| page.find(&Id::View(id)).unwrap().refused.is_some();
+    assert!(refused(InView::PreviousPage) && !refused(InView::NextPage));
+    drop(page);
+    window.click(place(&window, &Id::View(InView::NextPage)).center());
+    rest(&mut window);
+    assert_eq!(number(&window), 2);
+    assert!(painted(&window, "file-21.pdf").is_some());
+    assert!(painted(&window, "/ 3").is_some());
+
+    // The field has what it held selected, so what is typed takes its place.
+    go_to(&mut window, &field);
+    window.text("0");
+    rest(&mut window);
+    assert_eq!(number(&window), 2, "before Enter");
+    window.press(Key::Enter, Modifiers::NONE);
+    rest(&mut window);
+    assert_eq!(number(&window), 1, "the first is the nearest to 0");
+    go_to(&mut window, &Id::View(InView::PageSize));
+    go_to(&mut window, &field);
+    window.text("9");
+    window.press(Key::Enter, Modifiers::NONE);
+    rest(&mut window);
+    assert_eq!(number(&window), 3, "the last is the nearest to 9");
+    assert_eq!(
+        told(&window, Region::Standing).unwrap(),
+        "Showing 41\u{2013}45 of 45"
+    );
+
+    // Left, it holds too.
+    go_to(&mut window, &Id::View(InView::PageSize));
+    go_to(&mut window, &field);
+    window.text("1");
+    window.tab(true);
+    rest(&mut window);
+    assert_eq!(number(&window), 1);
+}
+
+#[test]
+fn a_list_comes_back_where_it_was_scrolled_with_the_focus_on_what_was_opened() {
+    let mut window = list(many, (1280.0, 720.0));
+    go_to(&mut window, &row(15));
+    rest(&mut window);
+    let there = |window: &Shown| painted(window, "file-15.pdf");
+    let before = there(&window);
+    assert!(before.is_some());
+    window.press(Key::Enter, Modifiers::NONE);
+    rest(&mut window);
+    let state = |window: &Shown| matches!(window.app().app.state().view(), View::Item(_));
+    assert!(state(&window));
+    window.travel(true, true);
+    rest(&mut window);
+    assert!(!state(&window));
+    assert_eq!(window.app().focus(), Some(&row(15)));
+    assert_eq!(there(&window), before);
+    // Another context's list starts at its top.
+    let other = Location::read("/contexts/00000000-0000-0000-0000-000000000000");
+    window.app_mut().app.ask(Command::Open(other));
+    rest(&mut window);
+    assert_ne!(there(&window), before);
+}
+
+#[test]
+fn an_address_where_nothing_lives_says_so_and_has_a_way_out() {
+    let mut window = at("/nowhere/at/all", many, (390.0, 720.0));
+    let why = "Nothing in the app lives at this address.";
+    assert_eq!(told(&window, Region::Empty).as_deref(), Some(why));
+    let [title, said, link] =
+        ["Not found", why, "Go to the root context"].map(|words| painted(&window, words).unwrap());
+    assert!(title.bottom <= said.top && said.bottom <= link.top);
+    let home = window.app().page().find(&Id::View(InView::Home)).unwrap();
+    assert!(matches!(home.kind, Kind::Link(_)));
+    window.click(link.center());
+    rest(&mut window);
+    assert!(painted(&window, "Items").is_some());
+}
+
+#[test]
+fn a_context_that_cant_be_read_is_named_by_its_id() {
+    let window = list(
+        |request| Some(request.failed(Error::Service(ServiceError::Timeout))),
+        (1280.0, 720.0),
+    );
+    assert_eq!(told(&window, Region::Path).as_deref(), Some(SHARE));
+    assert!(painted(&window, SHARE).is_some());
+}

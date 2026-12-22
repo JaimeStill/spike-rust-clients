@@ -174,6 +174,9 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
 
     /// Shows a field for a control, which is named in the accessibility tree by the backend. What a person changes
     /// in it is run as the command that [`Page::write`](crate::Page::write) makes of it, once everything is shown.
+    ///
+    /// One line that Tab comes to is selected whole, so that what is typed next takes its place, as in a browser and in
+    /// the systems' own fields.
     pub fn edit(&mut self, id: &I, field: Field<'_>) {
         self.place_drag(id, field.rect);
         let drags = self.drags(id);
@@ -190,6 +193,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
             drags: &drags,
             is_under: is_covered || at.is_some() && self.pointer_on(id).is_none(),
             is_new,
+            is_whole: typed.is_some() && self.toolkit.is_tabbed && !field.lines,
         };
         let Field { text, .. } = field;
         let field = Field {

@@ -2,6 +2,7 @@
 
 mod chrome;
 mod focus;
+mod items;
 mod literals;
 mod live;
 mod page;

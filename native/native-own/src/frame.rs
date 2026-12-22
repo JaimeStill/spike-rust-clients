@@ -137,13 +137,18 @@ impl Backend for Frame<'_> {
     }
 
     fn edit(&mut self, node: aria::NodeId, mut field: Field<'_>, doing: Doing<'_>) -> bool {
-        let Doing { typed, drags, .. } = doing;
+        let Doing {
+            typed,
+            drags,
+            is_whole,
+            ..
+        } = doing;
         let node = accesskit_id(node);
         let kit = &mut *self.kit;
         let kept = kit.fields.remove(&node).filter(|_| !doing.is_new);
         let mut kept = kept.unwrap_or_else(|| Kept::new(&mut kit.fonts, &field));
         let copy = &mut |text| kit.copied = Some(text);
-        let is_changed = kept.follow(&mut kit.fonts, &mut field, (typed, drags), copy);
+        let is_changed = kept.follow(&mut kit.fonts, &mut field, (typed, drags, is_whole), copy);
         kept.tell(node, field.name, field.lines, &mut kit.nodes);
 
         let (inner, origin, editor) = (kept.inner(), kept.origin(), kept.editor());

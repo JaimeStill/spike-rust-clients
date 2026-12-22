@@ -215,6 +215,13 @@ impl Backend for Frame<'_> {
         } else {
             follow(self.ui.ctx(), id, field.text);
         }
+        if doing.is_whole {
+            let end = CCursor::new(field.text.chars().count());
+            let mut state = TextEditState::load(self.ui.ctx(), id).unwrap_or_default();
+            let all = CCursorRange::two(CCursor::new(0), end);
+            state.cursor.set_char_range(Some(all));
+            state.store(self.ui.ctx(), id);
+        }
         let is_typed = typed.is_some();
         let mut before = None;
         if let Some(typed) = typed {

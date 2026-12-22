@@ -215,6 +215,8 @@ pub struct Toolkit<I> {
     pub(crate) unreached: Vec<&'static str>,
     /// Which of the frame's events the control with the focus got while it had it.
     pub(crate) own: usize,
+    /// Whether Tab brought it the focus in this frame.
+    pub(crate) is_tabbed: bool,
     /// The page's controls in this frame, but for those in lists, without their commands, and whether something
     /// covers them.
     pub(crate) controls: Vec<(I, Control<()>, bool)>,
@@ -262,6 +264,7 @@ impl<I> Default for Toolkit<I> {
             ends: Vec::new(),
             unreached: Vec::new(),
             own: 0,
+            is_tabbed: false,
             controls: Vec::new(),
         }
     }
@@ -346,7 +349,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.turns.clear();
         app.begin(&input, backend);
         self.keep_focus(app, backend);
-        self.own = 0;
+        (self.own, self.is_tabbed) = (0, false);
         let mut is_typed = false;
         let mut dropped = Vec::new();
         // Each event finds the program as the one before left it.
@@ -391,6 +394,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             self.keep_focus(app, backend);
             if self.focus != before {
                 self.own = index + 1;
+                self.is_tabbed = matches!(event, Event::Tab { .. });
             }
         }
         for index in dropped.into_iter().rev() {
