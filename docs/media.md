@@ -11,7 +11,7 @@ so. How the screen shows a file that can only be downloaded is worked out with J
 | MP3, FLAC, WAV, Vorbis | Decodes, by a trial; playing it is untried | `symphonia` 0.6, MPL-2.0, without its `aac` feature; to play, `cpal`, Apache-2.0 | Little: ALSA, on Linux, is [allowed](decisions/0003-licenses.md) |
 | Opus | Decodes, by a trial; playing it is untried | `symphonia-adapter-libopus` 0.3, MIT or Apache-2.0, over C's `libopus`, BSD-3, built with the app | It needs CMake and a C compiler on every system CI builds for |
 | AAC, M4A | Download | | A royalty: the licensor asks one of who ships a decoder |
-| Video | Download, or the system's own player | | H.264 and AAC royalties; GStreamer and FFmpeg are LGPL or GPL; Linux has no decoder of its own |
+| Video | Download, or the system's own player; in the app where the system has GStreamer, a proposal | | H.264 and AAC royalties, if we shipped a decoder; on Linux the library may be missing ([0010](decisions/0010-system-libraries.md)) |
 
 **The PDF trial** (2026-12-22, the development laptop, release, one page at a time at 150 dpi). The demo tree's 21 PDFs,
 up to 12 pages of each spread over it, 194 in all, each compared with poppler's drawing in blocks of 8 by 8 pixels.

@@ -42,7 +42,8 @@ memory.
 **C. Probe what could overturn the strategy:** showing PDF, audio and video under 0003's licenses; picking and dropping
 files; one real answer from the model, by the rules of [questions](../../context/questions.md).
 
-**D. Build screens,** one view for each slice, about ten rows, in this order: settings and the web client's chrome; the
+**D. Build screens,** by the nine checkpoints of [milestones](../../context/milestones.md), which replaced this first order on
+2026-12-22: one view for each slice, about ten rows, in this order: settings and the web client's chrome; the
 chat session; the context and the item; a context's actions; search and filters; uploads; the rest of chat; tool rules;
 stages and signal flow; media; what holds across every view. Each slice's record says how many rows have passed.
 

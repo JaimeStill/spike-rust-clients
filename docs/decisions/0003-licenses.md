@@ -8,8 +8,8 @@ Settled with Jaime on 2026-12-19. Replaces the license line of
 | MIT, Apache-2.0, BSD, and the others `deny.toml` lists | Allowed | Permissive |
 | MPL-2.0 | Allowed for any crate | Its terms stay with its own files; the app keeps its own license |
 | OFL-1.1 | Allowed for bundled fonts only | It covers the font, not the code beside it |
-| LGPL | Refused | Static linking, Rust's default, means letting people relink the app |
-| LGPL, for ALSA alone | Allowed | On Linux it is the system's own library, linked dynamically and never shipped with the app (Jaime, 2026-12-22) |
+| LGPL, kept apart from the app | Allowed | The system's own library, or a file of its own beside the app that a person can replace. Its license stays with it (Jaime, 2026-12-22) |
+| LGPL, built into the app | Refused | Static linking, Rust's default, means letting people relink the app: every LGPL crate, then |
 | GPL, AGPL | Refused | They would reach the whole app |
 | Royalty-bearing or commercial-only | Refused | Slint stays out |
 
@@ -17,6 +17,10 @@ A crate that offers a choice passes on its allowed option.
 
 ## What follows
 
+- `deny.toml` still refuses LGPL, since what it reads is crates, which are built in. A C library that a crate binds isn't
+  seen by it: who adds one says so here, with how it is kept apart. ALSA is the first. Such libraries are optional
+  ([0010](0010-system-libraries.md)).
+- A license isn't a patent's royalty. FFmpeg would be shipped by us, with its decoders' royalties: it stays out.
 - `deny.toml` allows MPL-2.0 everywhere. OFL-1.1 is never in its general list: each crate that
   bundles a font gets its own exception there.
 - Each package carries a generated third-party notices file, which says where to get the source of
