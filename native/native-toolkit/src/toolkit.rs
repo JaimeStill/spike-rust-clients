@@ -785,7 +785,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             let Some((id, mut node, children, is_first)) = open.pop() else {
                 return;
             };
-            // A field that is a region, as one with keys of its own, is still the backend's to tell.
+            // The backend tells of a field itself, with the text in it, even where the field is a region.
             if is_first && !fields.contains(&id) {
                 node.set_children(children);
                 add(id, node);
@@ -815,14 +815,14 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                     around.push(node_id(id));
                     let mut node = node_of(&self.drawn, id, control);
                     beneath(page, id, &mut node, is_hidden);
+                    let mut inside = Vec::new();
                     for (option, told) in options(&self.drawn, id, control) {
-                        node.push_child(option);
+                        inside.push(option);
                         add(option, told);
                     }
-                    // The backend tells of a field itself, with the text in it.
-                    if !fields.contains(&node_id(id)) {
-                        add(node_id(id), node);
-                    }
+                    // A control alone is a region with only its options in it, so that one place tells it.
+                    open.push((node_id(id), node, inside, true));
+                    shut(&mut open, &mut add);
                 }
                 Told::List(list, many) => {
                     if lists.contains(list) {
