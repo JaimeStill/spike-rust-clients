@@ -1,5 +1,7 @@
 //! Back and Forward: a place comes back as it was left, at once, and is read again.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use std::num::NonZeroU64;
 
 use mikoshi_state::command::Command;

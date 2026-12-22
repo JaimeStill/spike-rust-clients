@@ -27,8 +27,7 @@ fn service(request: &Request) -> Option<Answer> {
     Some(match request {
         Request::Session(_, session) => {
             let id = session.to_string();
-            let mut held = Held::default();
-            held.turns = (1..=40)
+            let turns = (1..=40)
                 .map(|seq| {
                     let cites = format!(
                         r#""citations":[{{"handle":"h1","occurrences":[{}]}}]"#,
@@ -41,6 +40,10 @@ fn service(request: &Request) -> Option<Answer> {
                     fixture::turn(seq, &said).replace(r#""citations":[]"#, &cites)
                 })
                 .collect();
+            let held = Held {
+                turns,
+                ..Held::default()
+            };
             let read = fixture::transcript(&id, &held);
             Answer::Session(Box::new(Ok(serde_json::from_str(&read).unwrap())))
         }
