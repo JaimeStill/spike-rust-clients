@@ -1,12 +1,14 @@
 //! The tree of contexts, as Mikoshi's `domain/contexts` at `ce3a365` keeps and serves it: children by name, a name
 //! once among siblings, nothing beneath a query context, a root that stays, and a delete that has to name how many
-//! go with it. Its cursors are plain numbers, where the service's say nothing to a reader.
+//! go with it.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
 use crate::answers::{ROOT, problem};
+use crate::pages::{List, Part, param};
 use crate::server::Received;
 
 /// A context that [`Contexts`] holds.
@@ -56,17 +58,6 @@ impl Context {
     }
 }
 
-/// Some of a context's children.
-#[derive(Debug, Clone)]
-pub struct Children {
-    /// Those asked for, by name.
-    pub here: Vec<Context>,
-    /// How many there are in all.
-    pub total: usize,
-    /// Where the rest begins, when there is more.
-    pub next: Option<usize>,
-}
-
 /// The status and the body of a refusal.
 pub type Refusal = (u16, String);
 
@@ -74,7 +65,9 @@ pub type Refusal = (u16, String);
 #[derive(Clone)]
 pub struct Contexts {
     held: Arc<Mutex<Vec<Context>>>,
-    /// The id of a context made when there are so many.
+    /// The number of the next one made. It only goes up, so that no id comes twice.
+    next: Arc<AtomicUsize>,
+    /// The id of a context by its number.
     mint: fn(usize) -> String,
 }
 
@@ -135,13 +128,23 @@ fn replace(held: &mut [Context], changed: Context) -> Result<Context, Refusal> {
 
 /// What a test does to them, as if someone else had.
 impl Contexts {
-    /// The root and `contexts`. One made later has the id that `mint` gives for the number there are by then.
+    /// The root and `contexts`. One made later has the id that `mint` gives for its number, which goes up from how many
+    /// these are.
     pub fn new(contexts: impl IntoIterator<Item = Context>, mint: fn(usize) -> String) -> Self {
-        let held = std::iter::once(Context::root()).chain(contexts).collect();
-        Self {
-            held: Arc::new(Mutex::new(held)),
+        let new = Self {
+            held: Arc::default(),
+            next: Arc::default(),
             mint,
-        }
+        };
+        new.fill(contexts);
+        new
+    }
+
+    /// Puts the root and `contexts` in the place of all there are, and counts from them again.
+    pub fn fill(&self, contexts: impl IntoIterator<Item = Context>) {
+        let mut held = self.held.lock().unwrap();
+        *held = std::iter::once(Context::root()).chain(contexts).collect();
+        self.next.store(held.len(), Ordering::Relaxed);
     }
 
     /// Adds `context`, or puts it in the place of the one with its id.
@@ -166,6 +169,25 @@ impl Contexts {
         found.ok_or_else(missing)
     }
 
+    /// Refuses a context that isn't there as the reads of what is in one do, which say more than a read of the
+    /// context itself.
+    pub(crate) fn check(&self, id: &str) -> Result<(), Refusal> {
+        let found = self.find(id);
+        found.map_err(|_| problem(404, "the context does not exist", ""))?;
+        Ok(())
+    }
+
+    /// Refuses a context that no item can be placed in.
+    pub(crate) fn check_explicit(&self, id: &str) -> Result<(), Refusal> {
+        self.check(id)?;
+        if self.find(id)?.filter.is_some() {
+            let chosen =
+                "a query context's contents are what its filter selects; no item is placed in one";
+            return Err(problem(409, chosen, ""));
+        }
+        Ok(())
+    }
+
     /// The way from the root down to a context.
     pub fn path(&self, id: &str) -> Result<Vec<Context>, Refusal> {
         let mut path = vec![self.find(id)?];
@@ -176,27 +198,24 @@ impl Contexts {
         Ok(path)
     }
 
-    /// `size` of a context's children at most, from the one at `from` on.
-    pub fn children(&self, parent: &str, from: usize, size: usize) -> Result<Children, Refusal> {
+    /// A context's children, in the order they were made.
+    pub fn children(&self, parent: &str) -> Result<Vec<Context>, Refusal> {
         self.find(parent)?;
         let held = self.held.lock().unwrap();
         let below = held
             .iter()
             .filter(|it| it.parent.as_deref() == Some(parent));
-        let mut below: Vec<&Context> = below.collect();
-        below.sort_by(|a, b| a.name.cmp(&b.name));
-        let to = from.saturating_add(size).min(below.len());
-        let here = below.get(from..to).unwrap_or_default();
-        Ok(Children {
-            here: here.iter().map(|&it| it.clone()).collect(),
-            total: below.len(),
-            next: (to < below.len()).then_some(to),
-        })
+        Ok(below.cloned().collect())
     }
 
-    /// The ids of a context and of all beneath it.
-    pub fn subtree(&self, id: &str) -> Vec<String> {
-        subtree(&self.held.lock().unwrap(), id)
+    /// A context and all beneath it.
+    pub fn subtree(&self, id: &str) -> Vec<Context> {
+        let held = self.held.lock().unwrap();
+        let ids = subtree(&held, id);
+        held.iter()
+            .filter(|it| ids.contains(&it.id))
+            .cloned()
+            .collect()
     }
 
     /// Makes a context.
@@ -212,7 +231,7 @@ impl Contexts {
         if held.iter().any(is_taken) {
             return Err(taken());
         }
-        let id = (self.mint)(held.len());
+        let id = (self.mint)(self.next.fetch_add(1, Ordering::Relaxed));
         let made = Context {
             filter,
             ..Context::new(&id, parent, name)
@@ -266,24 +285,29 @@ impl Contexts {
         Ok(())
     }
 
-    /// The status and the body that answer `request`, or `None` when it isn't about contexts alone.
-    pub fn answer(&self, request: &Received) -> Option<(u16, String)> {
+    /// The status and the body that answer `request`, or `None` when it isn't about contexts alone. A page holds
+    /// `usual` children when the request names no size.
+    pub fn answer(&self, request: &Received, usual: usize) -> Option<(u16, String)> {
         let (method, target) = request.line.split_once(' ')?;
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let parts: Vec<&str> = path.split('/').skip(2).collect();
         let sent = || serde_json::from_str::<Value>(&request.body).unwrap();
-        let text = |sent: &Value, name: &str| sent[name].as_str().map(str::to_owned);
+        // The client always sends these, so a body without one is a fault of the test or of the client.
+        let text = |sent: &Value, name: &str| match sent[name].as_str() {
+            Some(text) => text.to_owned(),
+            None => panic!("{} names no {name}: {sent}", request.line),
+        };
         let answer = match (method, &parts[..]) {
             ("POST", ["contexts"]) => {
                 let sent = sent();
-                let (parent, name) = (text(&sent, "parent_id")?, text(&sent, "name")?);
+                let (parent, name) = (text(&sent, "parent_id"), text(&sent, "name"));
                 let filter = Some(sent["filter"].clone()).filter(|it| !it.is_null());
                 self.create(&parent, &name, filter)
                     .map(|it| (201, it.json()))
             }
             ("GET", ["contexts", id]) => self.find(id).map(|it| (200, it.json())),
             ("PUT", ["contexts", id]) => {
-                let name = text(&sent(), "name")?;
+                let name = text(&sent(), "name");
                 self.rename(id, &name).map(|it| (200, it.json()))
             }
             ("DELETE", ["contexts", id]) => {
@@ -292,75 +316,25 @@ impl Contexts {
             }
             ("POST", ["contexts", id, "move"]) => {
                 let sent = sent();
-                let (parent, name) = (text(&sent, "parent_id")?, text(&sent, "name"));
-                self.relocate(id, &parent, name.as_deref())
+                let parent = text(&sent, "parent_id");
+                self.relocate(id, &parent, sent["name"].as_str())
                     .map(|it| (200, it.json()))
             }
             ("GET", ["contexts", id, "path"]) => self.path(id).map(|path| {
                 let path: Vec<String> = path.iter().map(Context::json).collect();
                 (200, format!("[{}]", path.join(",")))
             }),
-            ("GET", ["contexts", id, "children"]) => {
-                let part = Part::of(query);
-                self.children(id, part.from, part.size).map(|children| {
-                    let here: Vec<String> = children.here.iter().map(Context::json).collect();
-                    (200, part.page(&here, children.total))
-                })
-            }
+            ("GET", ["contexts", id, "children"]) => Part::of(query, usual).and_then(|part| {
+                let children = List {
+                    base: "children",
+                    all: self.children(id)?,
+                    key: |it| vec![it.name.clone(), it.id.clone()],
+                    is_descending: false,
+                };
+                Ok((200, part.answer(children, Context::json)?))
+            }),
             _ => return None,
         };
         Some(answer.unwrap_or_else(|refusal| refusal))
-    }
-}
-
-/// The parameter `name` of `query`, which holds nothing encoded.
-pub(crate) fn param<'a>(query: &'a str, name: &str) -> Option<&'a str> {
-    let pairs = query.split('&').filter_map(|it| it.split_once('='));
-    pairs.into_iter().find(|it| it.0 == name).map(|it| it.1)
-}
-
-/// The part of a list that a query asks for, by the number of a page or by a cursor, as `web.ParseQuery` reads it
-/// with the limits of `config.json`.
-pub(crate) struct Part {
-    pub from: usize,
-    pub size: usize,
-    page: Option<usize>,
-}
-
-impl Part {
-    pub fn of(query: &str) -> Self {
-        let number = |name| param(query, name).map(|it| it.parse::<usize>().unwrap());
-        let size = number("size").unwrap_or(20);
-        match number("cursor") {
-            Some(from) => Self {
-                from,
-                size,
-                page: None,
-            },
-            None => {
-                let page = number("page").unwrap_or(1);
-                Self {
-                    from: (page - 1) * size,
-                    size,
-                    page: Some(page),
-                }
-            }
-        }
-    }
-
-    /// The answer that holds `here`, the part of a list of `total`. A read by cursor is counted too, and has no number.
-    pub fn page(&self, here: &[String], total: usize) -> String {
-        let (size, next) = (self.size, self.from + here.len());
-        let number = self
-            .page
-            .map_or(String::new(), |page| format!(r#","page":{page}"#));
-        let more = next < total;
-        let next = if more {
-            format!(r#","next":"{next}""#)
-        } else {
-            String::new()
-        };
-        let here = here.join(",");
-        format!(r#"{{"items":[{here}],"size":{size},"total":{total},"more":{more}{number}{next}}}"#)
     }
 }

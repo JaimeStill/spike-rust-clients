@@ -1,8 +1,10 @@
 //! Sessions and rules in memory, and what a client hears of them.
 
+use std::sync::{Arc, Mutex};
+
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::turn::Part;
-use mikoshi_domain::chat::{NewMessage, Queued, Session, SubagentTranscript, Transcript};
+use mikoshi_domain::chat::{NewMessage, Queued, Session, SubagentTranscript};
 use mikoshi_domain::entry::{Entry, Unreadable};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::{self, Event, Happening};
@@ -17,9 +19,8 @@ use mikoshi_fixture::sessions::{Kept, Sessions};
 use mikoshi_state::command::{Address, Command};
 use mikoshi_state::request::{Heard, Listen, Source};
 use mikoshi_state::state::State;
-use native_core::page::{At, Page, PageRequest};
 
-use super::{PAGE, PSYOPS, SHARE, TOUR, context, gone, item, refused};
+use super::{PSYOPS, SHARE, TOUR, context, gone, item};
 
 /// What the model wrote to start a sub-agent.
 const START: &str = r#"{"target":"share/tour","instruction":"survey","name":"Survey"}"#;
@@ -73,7 +74,8 @@ pub fn say(address: Address, text: &str) -> Command {
 }
 
 pub struct Chats {
-    pub sessions: Sessions,
+    /// The store's.
+    pub sessions: Arc<Mutex<Sessions>>,
     pub workers: Vec<(SubagentId, String, Vec<String>)>,
     pub rules: Vec<Rule>,
     /// The number of the last rule made.
@@ -86,7 +88,8 @@ fn rule(number: u32, on: ContextId, tool: &str) -> Rule {
 }
 
 impl Chats {
-    pub fn new() -> Self {
+    /// These, with a few sessions put among the store's.
+    pub fn new(sessions: Arc<Mutex<Sessions>>) -> Self {
         let tour = context(TOUR).to_string();
         let done = child(AGENT, "call-1", &tour, "finished");
         let done = done.replace(r#""item_id":null"#, &format!(r#""item_id":"{}""#, item(2)));
@@ -138,15 +141,16 @@ impl Chats {
             is_saved: true,
             ..kept(waiting(), waits)
         };
+        *sessions.lock().unwrap() = Sessions {
+            all: vec![
+                kept(self::quiet(), quiet),
+                waits,
+                kept(self::plain(), plain),
+            ],
+            made: 100,
+        };
         Self {
-            sessions: Sessions {
-                all: vec![
-                    kept(self::quiet(), quiet),
-                    waits,
-                    kept(self::plain(), plain),
-                ],
-                made: 100,
-            },
+            sessions,
             workers: vec![
                 (agent(), done, vec![worked.clone()]),
                 (paused(), stopped, vec![halted]),
@@ -159,39 +163,14 @@ impl Chats {
         }
     }
 
-    pub fn read(&self, on: ContextId, id: SessionId) -> Result<Transcript, Error> {
-        let kept = self.sessions.find(&on.to_string(), &id.to_string());
-        Ok(parse(&kept.map_err(refused)?.json()))
-    }
-
-    /// Every session, the newest first.
-    pub fn ids(&self) -> impl Iterator<Item = SessionId> {
-        self.sessions.all.iter().map(|it| it.id.parse().unwrap())
-    }
-
-    pub fn held(&mut self, id: SessionId) -> &mut Held {
-        self.sessions.held(&id.to_string())
-    }
-
-    pub fn page(&self, on: ContextId, page: &PageRequest) -> Page<Entry<Session, SessionId>> {
-        let from = match &page.at {
-            At::After(cursor) => cursor.parse().unwrap(),
-            _ => 0,
-        };
-        let size = page.size.map_or(PAGE.get(), |size| size.get().into());
-        let all = self.sessions.of(&on.to_string());
-        let to = (from + size).min(all.len());
-        Page {
-            items: all[from..to]
-                .iter()
-                .map(|it| Ok(parse(&it.row())))
-                .collect(),
-            size,
-            more: to < all.len(),
-            next: (to < all.len()).then(|| to.to_string()),
-            page: None,
-            total: None,
-        }
+    /// Every session.
+    pub fn ids(&self) -> Vec<SessionId> {
+        let sessions = self.sessions.lock().unwrap();
+        sessions
+            .all
+            .iter()
+            .map(|it| it.id.parse().unwrap())
+            .collect()
     }
 
     pub fn subagent(&self, _: SessionId, id: SubagentId) -> Result<SubagentTranscript, Error> {
@@ -202,12 +181,13 @@ impl Chats {
 
     /// Makes another session, the newest.
     pub fn make(&mut self) -> Session {
-        parse(&self.sessions.create(&context(PSYOPS).to_string()).row())
+        let mut sessions = self.sessions.lock().unwrap();
+        parse(&sessions.create(&context(PSYOPS).to_string()).row())
     }
 
     pub fn save(&mut self, id: SessionId, is_saved: bool) {
         let id = id.to_string();
-        for session in &mut self.sessions.all {
+        for session in &mut self.sessions.lock().unwrap().all {
             if session.id == id {
                 session.is_saved = is_saved;
             }

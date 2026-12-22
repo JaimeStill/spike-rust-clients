@@ -3,7 +3,8 @@
 
 use crate::answers::{SHARE, problem};
 use crate::chat::{Held, numbered, session, transcript};
-use crate::contexts::{Part, Refusal};
+use crate::contexts::{Contexts, Refusal};
+use crate::pages::{List, Part};
 
 /// A session that [`Sessions`] holds.
 #[derive(Debug, Clone)]
@@ -31,11 +32,10 @@ impl Kept {
 
     fn placed(&self, json: &str) -> String {
         let (context, is_saved) = (&self.context, self.is_saved);
-        json.replacen(
-            &format!(r#""context_id":"{SHARE}","saved":false"#),
-            &format!(r#""context_id":"{context}","saved":{is_saved}"#),
-            1,
-        )
+        let usual = format!(r#""context_id":"{SHARE}","saved":false"#);
+        assert!(json.contains(&usual), "{json}");
+        let own = format!(r#""context_id":"{context}","saved":{is_saved}"#);
+        json.replacen(&usual, &own, 1)
     }
 
     /// The session as a list has it.
@@ -49,18 +49,22 @@ impl Kept {
     }
 }
 
+fn missing() -> Refusal {
+    problem(404, "the session does not exist", "")
+}
+
 /// The sessions a service holds.
 #[derive(Debug, Clone, Default)]
 pub struct Sessions {
-    /// All of them, the newest first.
+    /// All of them, in any order.
     pub all: Vec<Kept>,
     /// The number of the last one made, whose id is [`numbered`] by it.
     pub made: u32,
 }
 
 impl Sessions {
-    /// Those in `context`, the newest first.
-    pub fn of(&self, context: &str) -> Vec<&Kept> {
+    /// Those in `context`, in any order.
+    fn of(&self, context: &str) -> Vec<&Kept> {
         self.all.iter().filter(|it| it.context == context).collect()
     }
 
@@ -68,7 +72,7 @@ impl Sessions {
     pub fn find(&self, context: &str, id: &str) -> Result<&Kept, Refusal> {
         let mut all = self.all.iter();
         let found = all.find(|it| it.context == context && it.id == id);
-        found.ok_or_else(|| problem(404, "the session does not exist", ""))
+        found.ok_or_else(missing)
     }
 
     /// What is in the session `id`, for a test to change as if it had happened there.
@@ -81,30 +85,38 @@ impl Sessions {
     pub fn create(&mut self, context: &str) -> &Kept {
         self.made += 1;
         let made = Kept::new(&numbered(self.made), context, Held::default());
-        self.all.insert(0, made);
-        &self.all[0]
+        self.all.push(made);
+        &self.all[self.all.len() - 1]
     }
 
     /// The status and the body that answer `method` on `parts` of a path beneath `/api`, or `None` when they aren't
-    /// about sessions alone.
+    /// about sessions alone. A page holds `usual` sessions when `query` names no size.
     pub(crate) fn answer(
         &mut self,
-        method: &str,
-        parts: &[&str],
-        query: &str,
-    ) -> Option<(u16, String)> {
+        contexts: &Contexts,
+        (method, parts, query): (&str, &[&str], &str),
+        usual: usize,
+    ) -> Option<Result<(u16, String), Refusal>> {
         Some(match (method, parts) {
-            ("POST", ["contexts", context, "sessions"]) => (201, self.create(context).row()),
-            ("GET", ["contexts", context, "sessions"]) => {
-                let (all, part) = (self.of(context), Part::of(query));
-                let here = all.iter().skip(part.from).take(part.size);
-                let here: Vec<String> = here.map(|it| it.row()).collect();
-                (200, part.page(&here, all.len()))
+            ("POST", ["contexts", context, "sessions"]) => contexts
+                .check(context)
+                .map(|()| (201, self.create(context).row())),
+            ("GET", ["contexts", context, "sessions"]) => Part::of(query, usual).and_then(|part| {
+                contexts.check(context)?;
+                let sessions = List {
+                    base: "sessions",
+                    all: self.of(context),
+                    key: |it| vec![it.id.clone()],
+                    is_descending: true,
+                };
+                Ok((200, part.answer(sessions, |it| it.row())?))
+            }),
+            ("GET", ["contexts", context, "sessions", id]) => {
+                // A session goes with its context.
+                let there = contexts.find(context).map_err(|_| missing());
+                let found = there.and_then(|_| self.find(context, id));
+                found.map(|kept| (200, kept.json()))
             }
-            ("GET", ["contexts", context, "sessions", id]) => match self.find(context, id) {
-                Ok(kept) => (200, kept.json()),
-                Err(refusal) => refusal,
-            },
             _ => return None,
         })
     }

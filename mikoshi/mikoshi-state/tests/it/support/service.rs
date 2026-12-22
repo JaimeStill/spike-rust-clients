@@ -8,6 +8,7 @@ use mikoshi_domain::contexts::{Name, NewContext};
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_fixture::answers::{PDF, ROOT, SHARE, TOUR, problem};
 use mikoshi_fixture::contexts::Context;
+use mikoshi_fixture::pages::USUAL;
 use mikoshi_fixture::server::{Received, SOON, Service, respond, runtime};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::app::App;
@@ -88,7 +89,7 @@ pub fn shared(others: bool, loses: bool) -> Service {
         if !request.line.starts_with("PUT") || renames.fetch_add(1, Ordering::SeqCst) > 0 {
             return false;
         }
-        let (status, body) = contexts.answer(request).unwrap();
+        let (status, body) = contexts.answer(request, USUAL).unwrap();
         if others {
             contexts.rename(TOUR, "theirs").unwrap();
         }
@@ -110,7 +111,7 @@ pub fn moving(works: bool, refuses: bool) -> Service {
         let is_move = request.line.starts_with("POST");
         if is_move && moves.fetch_add(1, Ordering::SeqCst) == 0 {
             if works {
-                contexts.answer(request).unwrap();
+                contexts.answer(request, USUAL).unwrap();
             }
             return true;
         }

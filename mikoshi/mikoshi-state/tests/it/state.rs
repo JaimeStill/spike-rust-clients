@@ -302,7 +302,7 @@ fn the_same_commands_need_no_dialog() {
     let moving = Command::Change(Change::MoveContext(context(PSYOPS), to));
     world.run(&mut state, moving);
     assert_eq!(state.told(), ["Moved psyops."]);
-    let below = world.path(context(TAPES)).unwrap();
+    let below = world.path(context(TAPES));
     let names: Vec<&str> = below.names().map(|name| name.as_str()).collect();
     assert_eq!(names, ["zulu", "psyops", "tapes"]);
     for (change, refusal) in [
@@ -377,7 +377,7 @@ fn a_delete_asks_with_the_count_and_is_sent_again_with_it() {
     );
     assert_eq!(state.run(create(PSYOPS, "late")), Err(Refusal::Covered));
     let late = held(context(50), context(PSYOPS), "late");
-    world.contexts.put(late);
+    world.store.contexts.put(late);
     world.run(&mut state, second);
     assert_eq!(state.told(), ["the context has 3 descendants"]);
     assert_eq!(confirm(&state).0, "Delete it and its 3 descendants");
@@ -809,7 +809,7 @@ fn what_someone_else_changed_shows_as_they_left_it() {
         assert_eq!(state.run(Command::Change(change)), Ok(()));
         let wait = state.waits_for().remove(0);
         let theirs = held(context(PSYOPS), context(parent), text);
-        world.contexts.put(theirs);
+        world.store.contexts.put(theirs);
         let parent = Some(context(parent));
         let now = make(context(PSYOPS), parent, text, Contents::Explicit);
         state.answer(&wait, Answer::Change(Err(Trouble::Changed { now })));

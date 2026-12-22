@@ -30,7 +30,6 @@ fn labels(state: &State) -> Vec<String> {
 fn every_place_that_is_cited_is_listed_by_its_handle() {
     let world = World::new();
     {
-        let mut chats = world.chats.borrow_mut();
         let at = |item, start| {
             let at = mikoshi_fixture::answers::occurrence(item, "output");
             let (before, rest) = at.split_once(r#""start":"#).unwrap();
@@ -45,7 +44,7 @@ fn every_place_that_is_cited_is_listed_by_its_handle() {
             at(PDF, 2),
         );
         let cites = turn(1, &[asked("a"), answered("b")]).replace(r#""citations":[]"#, &cited);
-        chats.held(plain()).turns = vec![cites];
+        world.keeps(plain(), |held| held.turns = vec![cites]);
     }
     let mut state = world.open(&chat_path(plain()));
     run(&mut state, [Command::Begin(Task::Citations)]);
@@ -113,13 +112,11 @@ fn an_answer_is_saved_by_the_number_the_service_gave_it() {
     run(&mut state, [Command::Begin(Task::Answers)]);
     assert_eq!(labels(&state).len(), 1);
     hear(&mut state, &post, [ended(Ending::Done)]);
-    {
-        // Someone else's turn came between.
-        let mut chats = world.chats.borrow_mut();
-        let held = chats.held(plain());
+    // Someone else's turn came between.
+    world.keeps(plain(), |held| {
         held.turns.push(turn(2, &[asked("theirs"), answered("no")]));
         held.turns.push(turn(3, &[asked("next"), answered("well")]));
-    }
+    });
     world.settle(&mut state);
     assert_eq!(
         labels(&state)[1..],

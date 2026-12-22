@@ -186,7 +186,7 @@ fn a_message_with_no_answer_that_arrived_after_all_leaves_the_draft_again() {
             if let Request::Session(..) = wait.request {
                 if reads == arrives_at {
                     let turn = turn(3, &[asked("again")]);
-                    world.chats.borrow_mut().held(quiet()).turns.push(turn);
+                    world.keeps(quiet(), |held| held.turns.push(turn));
                 }
                 reads += 1;
             }
@@ -212,7 +212,7 @@ fn a_message_with_no_answer_is_told_from_the_same_words_said_before() {
         hear(&mut state, &post, [failed()]);
         if arrives {
             let turn = turn(3, &[asked(words)]);
-            world.chats.borrow_mut().held(quiet()).turns.push(turn);
+            world.keeps(quiet(), |held| held.turns.push(turn));
         }
         world.settle(&mut state);
         assert_eq!(state.draft(), if arrives { "" } else { words });
@@ -262,17 +262,15 @@ fn a_message_with_no_answer_is_told_from_one_like_it_that_is_still_to_be_taken()
 fn a_read_that_a_message_cancels_is_asked_for_again_once_the_message_waits() {
     let world = World::new();
     let mut state = world.open(&chat_path(waiting()));
-    world.chats.borrow_mut().held(waiting()).pending.clear();
+    world.keeps(waiting(), |held| held.pending.clear());
     let events = the_events(&state);
     state.hear(&events, happened(Happening::Decided(waiting())));
     assert!(!state.waits_for().is_empty(), "the event asks for a read");
     run(&mut state, [say(here(waiting()), "hm")]);
     let post = posts(&state).remove(0);
     let waits = waits(70, "hm");
-    let mut chats = world.chats.borrow_mut();
-    let held = &mut chats.held(waiting()).queued;
-    held.push(queued(&waits.id.to_string(), "hm"));
-    drop(chats);
+    let queued = queued(&waits.id.to_string(), "hm");
+    world.keeps(waiting(), |held| held.queued.push(queued));
     hear(&mut state, &post, [Heard::Queued(waits)]);
     world.settle(&mut state);
     let chat = state.shown_chat().unwrap();
@@ -301,10 +299,8 @@ fn stopping_keeps_the_words_and_hears_no_more() {
         "what had no answer yet may not have arrived"
     );
     assert!(said(&state, quiet(), None).ends_with("|one "));
-    let mut chats = world.chats.borrow_mut();
     let kept = turn(3, &[asked("go"), answered("one two")]);
-    chats.held(quiet()).turns.push(kept);
-    drop(chats);
+    world.keeps(quiet(), |held| held.turns.push(kept));
     world.settle(&mut state);
     let said = said(&state, quiet(), None);
     assert!(said.ends_with("A ghost.|go|one two"), "{said}");
@@ -597,7 +593,7 @@ fn calls_that_another_client_decided_stop_asking_and_take_their_choices_along() 
         chat.trouble().unwrap().to_string(),
         "the session holds no call awaiting a decision"
     );
-    world.chats.borrow_mut().held(waiting()).pending.remove(0);
+    world.keeps(waiting(), |held| drop(held.pending.remove(0)));
     world.settle(&mut state);
     let chat = state.shown_chat().unwrap();
     assert_eq!(chat.chosen(main).approves, None);
@@ -627,7 +623,7 @@ fn a_session_that_waits_for_decisions_is_told_of_once() {
     world.run(&mut state, Command::Dismiss(key.clone()));
     world.run(&mut state, Command::Reload);
     assert!(state.notices().is_empty(), "it was taken away");
-    world.chats.borrow_mut().held(waiting()).pending.remove(0);
+    world.keeps(waiting(), |held| drop(held.pending.remove(0)));
     world.run(&mut state, Command::Reload);
     let notice = state.notices().get(&key).unwrap();
     assert_eq!(
@@ -636,7 +632,7 @@ fn a_session_that_waits_for_decisions_is_told_of_once() {
     );
     let side = format!("{}?agent={}", chat_path(waiting()), paused());
     assert_eq!(notice.to.to_string(), side);
-    world.chats.borrow_mut().held(waiting()).pending.clear();
+    world.keeps(waiting(), |held| held.pending.clear());
     world.run(&mut state, Command::Reload);
     assert!(state.notices().is_empty());
 }
@@ -770,11 +766,8 @@ fn a_read_under_way_when_a_message_goes_out_tells_nothing_twice() {
             committed(),
         ],
     );
-    {
-        let mut chats = world.chats.borrow_mut();
-        let kept = turn(2, &[asked("next"), answered("well")]);
-        chats.held(plain()).turns.push(kept);
-    }
+    let kept = turn(2, &[asked("next"), answered("well")]);
+    world.keeps(plain(), |held| held.turns.push(kept));
     let late = world.answer(&read.request).unwrap();
     state.answer(&read, late);
     hear(&mut state, &post, [text(None, "more")]);
