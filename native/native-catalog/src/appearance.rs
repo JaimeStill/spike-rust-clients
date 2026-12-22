@@ -171,14 +171,14 @@ mod portal {
         fn the_scheme_is_told_as_it_is_and_as_it_changes_until_what_follows_it_is_dropped() {
             let (here, there) = UnixStream::pair().unwrap();
             let served = std::thread::spawn(move || {
-                let builder = Builder::unix_stream(there).server(zbus::Guid::generate());
+                let builder = Builder::async_io_unix_stream(there).server(zbus::Guid::generate());
                 let builder = builder.unwrap().p2p();
                 let path = "/org/freedesktop/portal/desktop";
                 builder.serve_at(path, Portal).unwrap().build().unwrap()
             });
             let following = Following::default();
             let (tell, told) = mpsc::channel();
-            let builder = Builder::unix_stream(here).p2p();
+            let builder = Builder::async_io_unix_stream(here).p2p();
             spawn(Some(builder), &following.0, move |it| tell.send(it).is_ok());
             let desktop = served.join().unwrap();
             assert_eq!(told.recv_timeout(BOUND), Ok(Scheme::Dark), "as it is");
