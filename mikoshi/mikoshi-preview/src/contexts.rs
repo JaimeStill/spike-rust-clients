@@ -1,5 +1,6 @@
 //! The made-up service's contexts, and its answers to what the state asks of them.
 
+use crate::item::Held;
 use crate::session::{self, Talk};
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, NewContext, Path};
 use mikoshi_domain::entry::Entry;
@@ -102,15 +103,18 @@ fn items(talk: Talk) -> Option<Covered> {
 pub struct Service {
     stock: Stock,
     talk: Talk,
+    /// What is in the item that it has.
+    held: Option<Held>,
     has_failed: Cell<bool>,
     /// The contexts that were made since.
     made: RefCell<Vec<Context>>,
 }
 
 impl Service {
-    /// One with this stock of contexts, and this conversation in its session.
-    pub fn talking(stock: Stock, talk: Talk) -> Self {
+    /// One with this stock of contexts, this conversation in its session, and this in its item.
+    pub fn talking(stock: Stock, talk: Talk, held: Option<Held>) -> Self {
         Self {
+            held,
             stock,
             talk,
             has_failed: Cell::new(false),
@@ -140,6 +144,7 @@ impl Service {
             }
             Request::Pause(_) => Some(Answer::Paused),
             Request::Covered(..) => Some(Answer::Covered(Ok(items(self.talk)?))),
+            Request::Item(_) => Some(Answer::Item(Box::new(Ok(self.held?.detail()?)))),
             Request::Session(..) => Some(Answer::Session(Box::new(session::read(self.talk)?))),
             Request::Change(Change::CreateContext(new), _) => {
                 Some(Answer::Change(self.make(new)?.map_err(Trouble::Failed)))

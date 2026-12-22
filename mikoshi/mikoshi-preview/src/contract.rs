@@ -8,6 +8,7 @@
 
 use crate::client::{self, Client, Open};
 use crate::contexts::Stock;
+use crate::item::Held;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use native_components::tokens::Scheme;
@@ -133,6 +134,12 @@ each_state! {
     the_settings: screen(WIDE, Open::Settings), |it| it.alike > 10, |it| it.controls > 10;
     the_settings_on_a_phone: screen(PHONE, Open::Settings), |it| it.alike > 5, |it| it.controls > 5;
     the_help: screen(WIDE, Open::Help), |it| it.sent > 0, |it| it.controls > 20;
+    an_item: screen(WIDE, Open::Item(Held::Markdown)), |it| it.alike > 20, |it| it.controls > 20;
+    an_item_on_a_phone: screen(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
+    an_item_of_json: screen(PHONE, Open::Item(Held::Json)), |it| it.alike > 5, |it| it.controls > 5;
+    a_picture: screen(PHONE, Open::Item(Held::Picture)), |it| it.alike > 5, |it| it.controls > 5;
+    an_item_that_cant_be_shown: screen(PHONE, Open::Item(Held::Unshown)), |it| it.alike > 5, |it| it.controls > 5;
+    an_item_that_is_loading: screen(PHONE, Open::Item(Held::Unread)), |it| it.alike > 5, |it| it.controls > 5;
     a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
     a_dialog_on_a_phone: screen(PHONE, Open::Dialog), |it| it.sent > 0, |it| it.controls > 0;

@@ -3,9 +3,11 @@
 
 use crate::bench::{Bench, Measure};
 use crate::contexts::{Service, Stock};
+use crate::item::Held;
 use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Part;
+use mikoshi_domain::content::Preview;
 use mikoshi_fixture::chat::called;
 use mikoshi_screens::Feed;
 use mikoshi_screens::screen::rows;
@@ -43,6 +45,8 @@ pub(crate) enum Open {
     Settings,
     /// The keys.
     Help,
+    /// The item with this in it, in place of the conversation.
+    Item(Held),
 }
 
 impl Default for Options {
@@ -114,15 +118,21 @@ pub struct Client {
 
 impl Client {
     pub(crate) fn new(options: Options, themes: Themes, adapter: &str) -> Self {
+        let held = match options.open {
+            Open::Item(held) => Some(held),
+            _ => None,
+        };
         let mut start = Start {
-            location: options.location,
+            location: held
+                .and_then(|_| Held::location())
+                .unwrap_or(options.location),
             is_wide: options.is_wide,
             ..Start::default()
         };
         start.left.settings = options.settings;
         let feed = Fixture {
             state: State::new(start),
-            service: Service::talking(options.stock, options.talk),
+            service: Service::talking(options.stock, options.talk, held),
         };
         let mut client = Self {
             screen: mikoshi_screens::Screen::new(feed, themes, options.system),
@@ -130,7 +140,7 @@ impl Client {
             answer: Vec::new().into_iter(),
         };
         let opening: &[Asked] = match options.open {
-            Open::Nothing => &[],
+            Open::Nothing | Open::Item(_) => &[],
             Open::Drawer => &[Asked::ToggleContexts],
             Open::Dialog => &[Asked::Begin(Task::CreateContext)],
             Open::Query => &[
@@ -144,10 +154,22 @@ impl Client {
         for command in opening {
             client.ask(command.clone());
         }
+        if let Some(content) = held.and_then(Held::preview) {
+            client.give(content);
+        }
         if matches!(options.talk, Talk::Working | Talk::Failing) {
             client.work(options.talk == Talk::Failing);
         }
         client
+    }
+
+    /// Has this be what is in the item that shows.
+    pub(crate) fn give(&mut self, content: Preview) {
+        self.screen.feed_mut().settle();
+        let is_content = |it: &Listen| matches!(it.source, Source::Content(..));
+        if let Some(listen) = self.state().listens().into_iter().find(is_content) {
+            self.hear(&listen, Heard::Preview(content));
+        }
     }
 
     /// Has an answer on its way that has called for something and been given it, and has said a little. It goes no

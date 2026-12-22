@@ -2155,6 +2155,7 @@ dependencies = [
  "native-egui",
  "native-http",
  "native-own",
+ "native-picture",
  "native-toolkit",
  "rustix 1.1.6",
  "serde_json",

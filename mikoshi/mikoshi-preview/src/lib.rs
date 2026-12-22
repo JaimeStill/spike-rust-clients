@@ -40,6 +40,7 @@ pub mod client;
 mod contexts;
 #[cfg(test)]
 mod contract;
+mod item;
 #[cfg(test)]
 mod looks;
 #[cfg(test)]
@@ -51,6 +52,7 @@ mod session;
 use bench::Measure;
 use client::{Open, Options};
 use contexts::{DEEP, Stock, name_of};
+use item::Held;
 use mikoshi_screens::scheme_named;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{SetName, Setting, TextSize};
@@ -120,6 +122,11 @@ fn options() -> Result<Options, String> {
         "notices" => options.open = Open::Notices,
         "settings" => options.open = Open::Settings,
         "help" => options.open = Open::Help,
+        "item" => options.open = Open::Item(Held::Markdown),
+        "json" => options.open = Open::Item(Held::Json),
+        "picture" => options.open = Open::Item(Held::Picture),
+        "unshown" => options.open = Open::Item(Held::Unshown),
+        "unread" => options.open = Open::Item(Held::Unread),
         "long" => options.talk = Talk::Long,
         "working" => options.talk = Talk::Working,
         "failing" => options.talk = Talk::Failing,
