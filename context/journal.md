@@ -15,6 +15,11 @@ a merge keeps both sides' lines (`.gitattributes`).
     is gone. The client was right, and it gives the not-found view however a person comes to it.
   - A fault planted in how egui draws a picture went unseen until the crate that runs the contract was asked. A
     plant that matches no test says nothing about the test.
+  - The review of those mends found more. A failed download's sentence was held twice, in its place and in the notices, and
+    the two came apart when one was dismissed or forgotten; the notice is made of the other now. What had the focus was
+    brought back into view whenever the height of what is around it changed, so a download's end pulled a person back to the
+    top of a long text; now only what showed is kept in view. A test that a row shows whole held it to a constant, which a
+    row cut by 24 pixels still met; it is held to the row's own height now.
 - **The items are the toolkit's list, and a text stands in one box** (m3-find, on the next entry; [parity](parity.md) S4, I2, I3;
   [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)).
   - The list lays out only the items that show; laying out all of them is gone. The first frame of 100 fell from 8.0 to
