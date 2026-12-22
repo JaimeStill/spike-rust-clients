@@ -412,6 +412,15 @@ fn lines_break_between_words<D: Driver<Form>>() {
             let laid = backend.lay(job);
             let starts = laid.lines().iter().filter_map(|it| it.stops.first());
             let starts: Vec<usize> = starts.map(|it| it.0).collect();
+            // The space that hangs keeps its width, so that a selection that ends before it isn't one that ends after it.
+            for line in laid.lines() {
+                let is_apart = |pair: &[(usize, f32)]| pair[1].1 > pair[0].1;
+                let stops = &line.stops;
+                assert!(
+                    stops.windows(2).all(is_apart),
+                    "text: a letter of no width in {stops:?}"
+                );
+            }
             let mut wide = |text: &str| backend.lay(Job::new(text, INK)).width;
             for pair in starts.windows(2) {
                 let (from, to) = (pair[0], pair[1]);

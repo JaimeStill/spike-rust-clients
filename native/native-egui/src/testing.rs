@@ -395,7 +395,7 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         // What it hands on is made anew each time, around the galley that egui keeps.
         let galley = |laid: &Laid| {
             let text = laid.shaped().downcast_ref::<Text>();
-            text.map(|text| Arc::as_ptr(&text.0))
+            text.map(|text| Arc::as_ptr(&text.galley))
         };
         galley(one).is_some() && galley(one) == galley(other)
     }

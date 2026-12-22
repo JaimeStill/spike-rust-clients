@@ -9,7 +9,11 @@ use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// What is kept of a text.
-pub struct Text(pub Arc<Galley>);
+pub struct Text {
+    pub galley: Arc<Galley>,
+    /// How wide each space is that hangs at the end of a line, where a line break stands for it in the galley.
+    hung: Vec<f32>,
+}
 
 pub fn color(color: Color) -> Color32 {
     let [red, green, blue, alpha] = color.parts();
@@ -114,12 +118,13 @@ fn is_broken_early(galley: &Galley, width: f32) -> bool {
 const CJK: char = '\u{2e80}';
 
 /// The text with a line break in place of each space where CSS breaks a line to fit the width, where egui breaks one
-/// otherwise. A word is broken only where it is wider than its line, by egui's own rule.
-pub fn broken(job: &Job, galley: &Galley) -> Option<String> {
+/// otherwise, and how wide each of those spaces is. A word is broken only where it is wider than its line, by egui's own
+/// rule.
+pub fn broken(job: &Job, galley: &Galley) -> Option<(String, Vec<f32>)> {
     if !is_broken_early(galley, job.width) {
         return None;
     }
-    let mut text = job.text.clone();
+    let (mut text, mut hung) = (job.text.clone(), Vec::new());
     for letters in paragraphs(&job.text, galley) {
         if letters.iter().any(|it| it.letter >= CJK) {
             continue;
@@ -129,14 +134,15 @@ pub fn broken(job: &Job, galley: &Galley) -> Option<String> {
             let wide: f32 = run.iter().map(|it| it.wide).sum();
             if run.iter().all(|it| it.letter == ' ') {
                 // One that begins a paragraph is no place to break it.
-                space = run.last().map(|it| it.at).filter(|_| x > 0.0);
+                space = run.last().map(|it| (it.at, it.wide)).filter(|_| x > 0.0);
                 x += wide;
                 continue;
             }
             if x + wide > job.width
-                && let Some(at) = space.take()
+                && let Some((at, wide)) = space.take()
             {
                 text.replace_range(at..=at, "\n");
+                hung.push(wide);
                 x = 0.0;
             }
             x = if x + wide > job.width {
@@ -146,7 +152,7 @@ pub fn broken(job: &Job, galley: &Galley) -> Option<String> {
             };
         }
     }
-    Some(text)
+    Some((text, hung))
 }
 
 /// How wide the last line is of a word that is wider than a line: egui breaks it after its last hyphen that fits, or
@@ -166,9 +172,14 @@ fn rest_of(word: &[Letter], width: f32) -> f32 {
     x
 }
 
-pub fn laid(job: Job, galley: Arc<Galley>) -> Laid {
+pub fn laid(job: Job, galley: Arc<Galley>, hung: Vec<f32>) -> Laid {
     let (size, count) = (galley.size(), galley.rows.len());
-    Laid::new(job, (size.x, size.y), count, Box::new(Text(galley)))
+    Laid::new(
+        job,
+        (size.x, size.y),
+        count,
+        Box::new(Text { galley, hung }),
+    )
 }
 
 impl Shaped for Text {
@@ -176,8 +187,9 @@ impl Shaped for Text {
     fn lines(&self, text: &str) -> Vec<Line> {
         let mut starts = text.grapheme_indices(true).map(|(at, _)| at).peekable();
         let mut letters = text.char_indices().peekable();
-        let mut lines: Vec<Line> = Vec::with_capacity(self.0.rows.len());
-        for placed in &self.0.rows {
+        let mut hung = self.hung.iter();
+        let mut lines: Vec<Line> = Vec::with_capacity(self.galley.rows.len());
+        for placed in &self.galley.rows {
             let mut stops = Vec::with_capacity(placed.row.glyphs.len() + 1);
             let mut end = placed.pos.x;
             for glyph in &placed.row.glyphs {
@@ -197,10 +209,10 @@ impl Shaped for Text {
             if placed.ends_with_newline {
                 let ending = letters.next();
                 starts.next();
-                // A line that was broken to fit ends in the text's own space, which hangs, and so has no width here.
+                // A line that was broken to fit ends in the text's own space, which hangs beyond it.
                 let space = ending.filter(|(_, letter)| *letter == ' ');
                 hard = space.is_none();
-                stops.extend(space.map(|(at, _)| (at + 1, end)));
+                stops.extend(space.map(|(at, _)| (at + 1, end + hung.next().unwrap_or(&0.0))));
             }
             let y = placed.rect().y_range();
             lines.push(Line {
@@ -218,7 +230,7 @@ impl Shaped for Text {
 
     fn longest_word(&self) -> f32 {
         let (mut start, mut longest) = (None, 0.0_f32);
-        for placed in &self.0.rows {
+        for placed in &self.galley.rows {
             for glyph in &placed.row.glyphs {
                 if glyph.chr.is_whitespace() {
                     start = None;
