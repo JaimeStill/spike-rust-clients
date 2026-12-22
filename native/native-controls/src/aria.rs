@@ -11,9 +11,10 @@ pub struct NodeId(pub u64);
 /// What a node is: WAI-ARIA's role, by its own name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Role {
-    /// `none`: nothing to a tool but what is in it.
+    /// Something whose role isn't known, which a tool still tells of as an object. ARIA names none; its own `none`
+    /// is another thing, an element a tool passes over, which this vocabulary doesn't have.
     #[default]
-    None,
+    Unknown,
     /// The window itself, the tree's root, which the platforms call a frame. ARIA, inside a page, names none.
     Window,
     /// `generic`: a container with no meaning of its own.
@@ -79,8 +80,7 @@ pub enum Role {
     Radio,
     /// `tree`.
     Tree,
-    /// `treeitem`, with [`Node::level`], [`Node::position`], [`Node::size`], and, where it opens,
-    /// [`Node::expanded`].
+    /// `treeitem`, with [`Node::level`], [`Node::position`], and, where it opens, [`Node::expanded`].
     TreeItem,
 }
 
@@ -94,8 +94,9 @@ pub enum Live {
 }
 
 impl Role {
-    /// The `aria-live` that this role implies, as ARIA's live region roles have one: a status when a person is free,
-    /// an alert at once. A tool tells one when it comes and when its name changes, so a lasting one is told once.
+    /// The `aria-live` that this role implies, by ARIA: a status when a person is free, an alert at once. The
+    /// toolkit's adapter applies it to every node, so nothing that builds one does. ARIA gives [`Role::Log`] one too,
+    /// which isn't implied here. A tool tells one when it comes and when its name changes, so a lasting one is told once.
     #[must_use]
     pub fn live(self) -> Option<Live> {
         match self {
@@ -149,7 +150,9 @@ pub struct Node {
     pub level: Option<usize>,
     /// `aria-posinset`, from 1.
     pub position: Option<usize>,
-    /// `aria-setsize`.
+    /// `aria-setsize`, which goes on the container (the tree, the group of a row's children, the radio group), and
+    /// not on each item as ARIA has it: a tool is told an item's set size from what holds the set. A tree's row may
+    /// carry it too, and it isn't read as the row's.
     pub size: Option<usize>,
     /// `aria-expanded`, where it opens.
     pub expanded: Option<bool>,
@@ -165,7 +168,8 @@ pub struct Node {
     pub hidden: bool,
     /// `aria-multiline`.
     pub multiline: bool,
-    /// `aria-live`, where it differs from what its role implies.
+    /// `aria-live`, where it differs from what its role implies ([`Role::live`]). A node read back from the system
+    /// has the one it was told with, its role's included.
     pub live: Option<Live>,
     /// `aria-rowcount`.
     pub row_count: Option<usize>,

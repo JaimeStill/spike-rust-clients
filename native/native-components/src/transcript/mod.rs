@@ -417,7 +417,6 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 let speaker = messages[message].speaker;
                 if speaker == Speaker::Refusal {
                     node.role = Role::Alert;
-                    node.live = Role::Alert.live();
                 }
                 (node, inset(theme, speaker))
             });

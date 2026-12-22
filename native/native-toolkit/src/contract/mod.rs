@@ -10,14 +10,14 @@ mod screen;
 pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out, is_painted};
 
-use crate::adapter::Update;
+use crate::adapter::{HeardNode, Update};
 use crate::control::Entry;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
     App, Backend, Budget, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page,
     Paint, Path, Point, ROOT, Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
 };
-use native_controls::aria::{Action, Node, NodeId};
+use native_controls::aria::{Action, NodeId};
 use native_controls::{Key, Kind, Modifiers, Place, Press, route};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
@@ -168,8 +168,8 @@ impl Keys {
 /// What an accessibility tool knows.
 #[derive(Clone, Debug, Default)]
 pub struct Heard {
-    /// Every node it was ever told of, as it was told last.
-    pub nodes: HashMap<NodeId, Node>,
+    /// Every node it was ever told of, as the backend handed it over last.
+    pub nodes: HashMap<NodeId, HeardNode>,
     /// What has the focus.
     pub focus: Option<NodeId>,
     /// How many nodes it has been sent, over every update: what the system's adapter has had to read.

@@ -51,7 +51,7 @@ fn control<C>(control: mikoshi_state::focus::Control, wrap: fn(Offer) -> C) -> C
         acts,
     } = control.kind
     else {
-        return Control::inert(control.label, native_toolkit::controls::aria::Role::None);
+        return Control::inert(control.label, native_toolkit::controls::aria::Role::Unknown);
     };
     let refused = match &activate {
         Some(Err(refusal)) => Some(refusal.to_string()),
@@ -85,7 +85,7 @@ impl<I, C> Many<I, C> for Contexts<'_, I, C> {
     fn control(&self, index: usize) -> Control<C> {
         let mut rows = self.state.row_controls(SIDE, index..index + 1);
         let Some((_, own)) = rows.pop() else {
-            return Control::inert("", native_toolkit::controls::aria::Role::None);
+            return Control::inert("", native_toolkit::controls::aria::Role::Unknown);
         };
         Control {
             branch: Some(self.branch(index)),

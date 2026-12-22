@@ -110,12 +110,10 @@ impl<C> Control<C> {
         if let Kind::Check { checked, .. } = self.kind {
             node.checked = Some(checked);
         }
-        // A tool reads a set's size from the set, its options' container, and not from each option.
         if let Kind::Choice { options, .. } = &self.kind {
             node.size = Some(options.len());
         }
         node.modal = role == Role::Dialog;
-        node.live = role.live();
         if self.stop != Stop::Never {
             node.actions.push(Action::Focus);
         }
