@@ -141,8 +141,8 @@ pub fn glyph_button_size<I: Clone + PartialEq + Hash>(
     )
 }
 
-/// Shows a control of the page as a glyph and the key that does the same, where one does, in a place of [`glyph_button_size`]. Its name
-/// is its hint, which shows under it while a person rests on it, and an accessibility tool is told it.
+/// Shows a control of the page as a glyph and the key that does the same, where one does, in a place of
+/// [`glyph_button_size`]. Its name is its hint, with what is said about it where no key is shown, which shows under it while a person rests on it, and an accessibility tool is told it.
 pub fn glyph_button<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
@@ -176,7 +176,13 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
         ring(ui, theme, rect);
     }
     if is_under || ui.is_marked(id) {
-        hint(ui, theme, id, (&control.name, rect));
+        // What has no room beside the glyph, such as the name of a chord, stands with the name.
+        let about = control.about.filter(|_| key.is_none());
+        let said = match about {
+            Some(about) => format!("{} ({about})", control.name),
+            None => control.name,
+        };
+        hint(ui, theme, id, (&said, rect));
     }
 }
 

@@ -19,7 +19,11 @@ fn only_the_experiments_own_service_is_written_to() {
 
 #[test]
 fn asked_only_to_read_it_writes_nowhere() {
-    for address in [OWN, "http://127.0.0.1:18080/api/", "https://mikoshi.example/api"] {
+    for address in [
+        OWN,
+        "http://127.0.0.1:18080/api/",
+        "https://mikoshi.example/api",
+    ] {
         assert_eq!(access_to(address, true), Access::ReadOnly, "{address}");
     }
 }

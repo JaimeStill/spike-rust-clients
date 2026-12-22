@@ -51,11 +51,12 @@ fn folders(name: &str) -> Folders {
     }
 }
 
-/// Runs the state's part of the root, and a window that chooses a palette and a dark scheme, then ends so.
+/// Runs the state's part of the root, which opens where it was left, at `at`, and a window that goes to the signals, chooses a palette and a dark scheme, then ends so.
 fn run(
     folders: &Folders,
     server: &Server,
     ends: Ends,
+    at: &Location,
 ) -> std::thread::Result<Ended<Result<(), String>>> {
     let mut lifecycle = Lifecycle::default();
     let client = lifecycle.late("client");
@@ -85,7 +86,7 @@ fn run(
     let keeper = Keeper::new(
         disk.for_("state"),
         runtime.for_("state"),
-        Location::HOME,
+        None,
         wake.clone(),
         state.clone(),
     );
@@ -93,6 +94,10 @@ fn run(
     let lent = state.for_("window");
     let window = || {
         let mut app = lent.take();
+        if app.state().location() != *at {
+            return Err(format!("it opened at {}", app.state().location()));
+        }
+        assert_eq!(app.run(Command::Open(Location::Signals)), Ok(()));
         let forest = Setting::Palette(SetName::new("everforest"));
         assert_eq!(
             app.run(Command::Settings(settings::Command::Set(forest))),
@@ -126,19 +131,20 @@ fn run(
     }))
 }
 
-fn kept(folders: &Folders, server: &Server) -> (Scheme, SetName) {
+fn kept(folders: &Folders, server: &Server) -> (Scheme, SetName, Location) {
     let (_, left) = Disk::open(folders, server.client());
-    (left.settings.scheme, left.settings.palette)
+    let place = Location::read(&left.settings.place);
+    (left.settings.scheme, left.settings.palette, place)
 }
 
 #[test]
 fn the_last_choices_are_kept_however_the_window_ends() {
     let server = Server::routed(|_| (404, String::new()));
-    let chosen = (Scheme::Dark, SetName::new("everforest"));
+    let chosen = (Scheme::Dark, SetName::new("everforest"), Location::Signals);
     for round in 0..5 {
         for ends in [Ends::Closes, Ends::Fails, Ends::Panics] {
             let folders = folders(&format!("shutdown-{ends:?}"));
-            let ran = run(&folders, &server, ends);
+            let ran = run(&folders, &server, ends, &Location::HOME);
             match (ends, ran) {
                 (Ends::Closes, Ok(Ended::Ran(Ok(()), failures))) => assert_eq!(failures, []),
                 (Ends::Fails, Ok(Ended::Ran(Err(_), failures))) => assert_eq!(failures, []),
@@ -146,6 +152,13 @@ fn the_last_choices_are_kept_however_the_window_ends() {
                 (ends, ran) => panic!("{ends:?}: {:?}", ran.map(|it| format!("{it:?}"))),
             }
             assert_eq!(kept(&folders, &server), chosen, "round {round}, {ends:?}");
+            // The next one opens where this one was left.
+            let ran = run(&folders, &server, Ends::Closes, &Location::Signals);
+            assert!(
+                matches!(&ran, Ok(Ended::Ran(Ok(()), failures)) if failures.is_empty()),
+                "{:?}",
+                ran.map(|it| format!("{it:?}"))
+            );
         }
     }
 }
@@ -154,7 +167,9 @@ fn the_last_choices_are_kept_however_the_window_ends() {
 fn a_window_that_keeps_the_state_is_a_failure_and_not_a_quiet_end() {
     let server = Server::routed(|_| (404, String::new()));
     let folders = folders("shutdown-kept");
-    let Ok(Ended::Ran(Ok(()), failures)) = run(&folders, &server, Ends::KeepsTheState) else {
+    let Ok(Ended::Ran(Ok(()), failures)) =
+        run(&folders, &server, Ends::KeepsTheState, &Location::HOME)
+    else {
         panic!("the edge returned");
     };
     let [("state", Failure::Failed(said))] = failures.as_slice() else {

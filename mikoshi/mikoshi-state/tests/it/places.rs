@@ -7,12 +7,12 @@ use std::num::NonZeroU64;
 use mikoshi_state::command::Command;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::Request;
-use mikoshi_state::state::State;
+use mikoshi_state::state::{Start, State};
 use mikoshi_state::view::View;
 
 use crate::support::chat::{chat_path, plain, quiet, said, waiting};
 use crate::support::states::{at, of_item};
-use crate::support::{PLAIN, PSYOPS, ROOT, World};
+use crate::support::{PLAIN, PSYOPS, ROOT, World, gone};
 
 fn go(world: &World, state: &mut State, path: &str) {
     world.run(state, Command::Open(Location::read(path)));
@@ -127,4 +127,41 @@ fn a_typed_page_number_shows_the_nearest_page_there_is() {
     // Where there is one page, there is nothing to type.
     let mut state = world.open(&at(PSYOPS));
     assert!(state.run(Command::ShowTypedPage).is_err());
+}
+
+#[test]
+fn a_place_that_is_gone_before_any_of_it_showed_is_one_where_nothing_lives() {
+    let world = World::new();
+    let nowhere = |state: &State, path: &str| {
+        matches!(state.view(), View::Unknown(_)) && state.location().to_string() == path
+    };
+    let asked = |request: &Request| matches!(request, Request::Path(_) | Request::Item(_));
+    for path in [at(PSYOPS), of_item(PLAIN)] {
+        let mut state = State::new(Start {
+            location: Location::read(&path),
+            ..Start::default()
+        });
+        state.run(Command::ShowHelp).unwrap();
+        state.settle_with(|request| {
+            let is_gone = asked(request) && !matches!(request, Request::Path(it) if *it == ROOT);
+            is_gone.then(|| request.failed(gone()))
+        });
+        assert!(nowhere(&state, &path), "{path}: {:?}", state.view());
+        assert!(state.dialog().is_some(), "it closes nothing");
+        assert_eq!(state.selected(), ROOT, "{path}");
+        state.run(Command::Close).unwrap();
+        world.settle(&mut state);
+        assert!(state.path().shown().is_some());
+        // Its way out, and back to it.
+        world.run(&mut state, Command::Open(Location::HOME));
+        world.run(&mut state, Command::Back);
+        assert!(nowhere(&state, &path), "{path}");
+    }
+    // What has shown stays where it is, and says why it can't be read again.
+    let path = at(PSYOPS);
+    let mut state = world.open(&path);
+    state.run(Command::Reload).unwrap();
+    state.settle_with(|request| Some(request.failed(gone())));
+    assert_eq!(state.location(), Location::read(&path));
+    assert!(state.path().error().is_some());
 }

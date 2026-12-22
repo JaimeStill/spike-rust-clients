@@ -563,7 +563,7 @@ fn what_a_person_opened_stays_open_wherever_it_comes_to_stand() {
     turn_over(&mut window, 5);
     let second = "Function call search c2";
     assert_eq!(opened(&window), [first, second]);
-    for _ in 0..20 {
+    for _ in 0..30 {
         if focused(&window).as_deref() == Some(second) {
             break;
         }

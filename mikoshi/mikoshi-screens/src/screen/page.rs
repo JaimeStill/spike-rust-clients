@@ -11,7 +11,7 @@ use mikoshi_domain::occurrence::Occurrence;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Address, Command as Asked, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
-use mikoshi_state::focus::{Focus, InDialog, InHeader, InNotices, InPane, InView, Offer};
+use mikoshi_state::focus::{BINDINGS, Focus, InDialog, InHeader, InNotices, InPane, InView, Offer};
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::request::Covered;
 use mikoshi_state::view::{ContextView, View};
@@ -342,6 +342,11 @@ impl<F: Feed> Screen<F> {
                 .notices()
                 .get(key)
                 .map(|it| it.text.clone()),
+            // Its key isn't drawn beside it: the hint has it.
+            Focus::Header(way @ (InHeader::Back | InHeader::Forward)) => {
+                let binding = BINDINGS.iter().find(|it| it.control == *way);
+                binding.map(|it| it.key())
+            }
             // The warnings are read as what the stop is about, and drawn as running text.
             Focus::Dialog(InDialog::Warnings) => Some(self.warned()?.to_owned()),
             Focus::Dialog(InDialog::Occurrence(cited)) => {

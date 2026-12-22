@@ -89,8 +89,8 @@ pub struct Entry {
     pub fonts: Vec<PathBuf>,
     /// What stands in for the scheme the system prefers, which is asked where this is `None`.
     pub scheme: Option<Scheme>,
-    /// Where the app opens. A launch that hands over to a running copy takes that one nowhere.
-    pub location: Location,
+    /// Where the app opens, or `None` for where it was left. A launch that hands over to a running copy takes that one nowhere.
+    pub location: Option<Location>,
     /// The host's request that the app stop, which the entrypoint traps.
     pub stop: Stop,
     /// The token the launcher gave this launch to take the focus with (`XDG_ACTIVATION_TOKEN`), which a launch
@@ -356,17 +356,18 @@ impl Start for Opened {
 pub struct Keeper {
     disk: Need<(Disk, Left)>,
     runtime: Need<Arc<Runtime>>,
-    location: Location,
+    location: Option<Location>,
     wake: Arc<dyn Fn() + Send + Sync>,
     out: Late<App>,
 }
 
 impl Keeper {
-    /// The subsystem that opens the state's app on `disk` and `runtime` at `location`, woken by `wake`, and puts it in `out`.
+    /// The subsystem that opens the state's app on `disk` and `runtime` at `location`, or
+    /// where it was left, woken by `wake`, and puts it in `out`.
     pub fn new(
         disk: Need<(Disk, Left)>,
         runtime: Need<Arc<Runtime>>,
-        location: Location,
+        location: Option<Location>,
         wake: Arc<dyn Fn() + Send + Sync>,
         out: Late<App>,
     ) -> Self {
@@ -386,10 +387,12 @@ impl Start for Keeper {
         let runtime = self.runtime.get();
         // Told at launch, and every write refused before it is filled in, not only by the service's client.
         let is_read_only = disk.client().access() == Access::ReadOnly;
+        let kept = || Location::read(&left.settings.place);
+        let location = self.location.clone().unwrap_or_else(kept);
         let opening = Opening {
             left,
             is_read_only,
-            location: self.location.clone(),
+            location,
             ..Opening::default()
         };
         let wake = Arc::clone(&self.wake);

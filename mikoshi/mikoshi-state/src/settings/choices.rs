@@ -148,6 +148,9 @@ pub struct Settings {
     pub has_shortcuts: bool,
     /// Whether the side pane shows where there is room for it.
     pub shows_contexts: bool,
+    /// Where the client was left, as [`Location`](crate::location::Location) shows it, or nothing where it was never
+    /// anywhere but where it opens. It names a place of one service, and at another it may lead nowhere.
+    pub place: String,
 }
 
 /// One choice.
@@ -169,6 +172,8 @@ pub enum Setting {
     Shortcuts(bool),
     /// For [`Settings::shows_contexts`].
     Contexts(bool),
+    /// For [`Settings::place`].
+    Place(String),
 }
 
 impl Default for Settings {
@@ -190,6 +195,7 @@ impl Settings {
             code_lines: values.get("code_lines").unwrap_or_default(),
             has_shortcuts: values.get("shortcuts").unwrap_or(true),
             shows_contexts: values.get("contexts").unwrap_or(true),
+            place: values.get("place").unwrap_or_default(),
         }
     }
 
@@ -204,6 +210,7 @@ impl Settings {
             Setting::CodeLines(it) => self.code_lines = it,
             Setting::Shortcuts(it) => self.has_shortcuts = it,
             Setting::Contexts(it) => self.shows_contexts = it,
+            Setting::Place(it) => self.place = it,
         }
         self
     }
@@ -234,6 +241,14 @@ fn migrate(format: Option<u32>, values: Values) -> Values {
 }
 
 impl Setting {
+    /// What is this window's own, which another window's doesn't take the place of while both run.
+    pub(super) fn own(settings: &Settings) -> [Self; 2] {
+        [
+            Self::Contexts(settings.shows_contexts),
+            Self::Place(settings.place.clone()),
+        ]
+    }
+
     /// Whether `other` is a choice of the same thing.
     pub fn is_same_as(&self, other: &Self) -> bool {
         std::mem::discriminant(self) == std::mem::discriminant(other)
@@ -249,6 +264,7 @@ impl Setting {
             Self::CodeLines(it) => values.with("code_lines", it),
             Self::Shortcuts(it) => values.with("shortcuts", it),
             Self::Contexts(it) => values.with("contexts", it),
+            Self::Place(it) => values.with("place", it),
         }
     }
 

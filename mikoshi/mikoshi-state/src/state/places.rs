@@ -14,6 +14,7 @@ use crate::focus::{Focus, InView};
 use crate::kit::load::Load;
 use crate::location::Location;
 use crate::request::Covered;
+use crate::settings::{self, Setting};
 use crate::tree::RowKey;
 use crate::view::{Asked, View};
 
@@ -140,6 +141,31 @@ impl State {
         if was_covered {
             self.request_focus(Focus::View(InView::Top));
         }
+        self.keep_place();
+    }
+
+    /// Has the settings keep where the client is, for the next time it opens.
+    fn keep_place(&mut self) {
+        let place = self.location().to_string();
+        if Location::read(&self.settings().place).to_string() != place {
+            self.apply_settings(settings::Command::Set(Setting::Place(place)));
+        }
+    }
+
+    /// Shows that nothing lives where the client is, once the service says that what the place names is gone and none of
+    /// it has shown: as when it opens where it was left, and somebody has deleted that since. It closes nothing that is
+    /// open over it. A session that is gone isn't one: words that a person wrote there, or that may not have arrived,
+    /// stay with it, and it says why it can't be read, under the way to its context.
+    pub(super) fn find_nowhere(&mut self, is_context: bool) {
+        self.view = View::Unknown(self.location().lost());
+        self.query.clear();
+        if is_context {
+            // What acts on the selected context has one that is there.
+            self.selected = ContextId::ROOT;
+            self.path = Load::Reading(None);
+            self.tree.go_to(RowKey::Context(ContextId::ROOT));
+        }
+        self.visits += 1;
     }
 
     pub(super) fn reload(&mut self) {
@@ -229,7 +255,18 @@ impl State {
     }
 
     pub(super) fn take_path(&mut self, path: Result<Path, Error>) {
+        let is_gone = path.as_ref().is_err_and(Error::is_gone) && self.path.shown().is_none();
         self.path.settle(path);
+        // One that spans every context is there without the one that was selected, and the root is where the way out
+        // leads.
+        let is_in_one = self
+            .location()
+            .context()
+            .is_some_and(|it| it != ContextId::ROOT);
+        if is_gone && is_in_one && !matches!(self.view, View::Session(_)) {
+            self.find_nowhere(true);
+            return;
+        }
         if let Load::Ready(path) = &self.path {
             self.tree.reveal(path);
         }

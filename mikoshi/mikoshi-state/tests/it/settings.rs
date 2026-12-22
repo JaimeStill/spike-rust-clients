@@ -6,7 +6,7 @@ use crate::support::Frame;
 use crate::support::files::Place;
 use crate::support::finished;
 use crate::support::states::run;
-use crate::support::{World, silence};
+use crate::support::{PSYOPS, World, context, silence};
 use mikoshi_domain::error::Error;
 use mikoshi_fixture::server::SOON;
 use mikoshi_fixture::store::Store;
@@ -14,6 +14,7 @@ use mikoshi_state::command::{Command, NoticeKey, Refusal};
 use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::kit::controls::{Key, Kind, Press, route};
+use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request, Wait};
 use mikoshi_state::settings::{
     self, CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize,
@@ -551,4 +552,33 @@ fn the_look_is_told_once_for_each_text_by_the_settings_module() {
     model.apply(settings::Command::Offer(offered.clone()));
     assert_eq!(model.events(), []);
     assert_eq!(model.offered(), &offered);
+}
+
+#[test]
+fn where_the_client_was_left_is_kept_by_each_window_and_a_write_that_fails_tells_nobody() {
+    let world = World::new();
+    let mut state = world.open("/");
+    assert_eq!(writes(&state), [], "it is where it opens");
+    let psyops = Location::Context(context(PSYOPS));
+    run(&mut state, [Command::Open(psyops.clone())]);
+    let place = |at: &Location| Setting::Place(at.to_string());
+    assert_eq!(writes(&state)[0].0, [place(&psyops)]);
+    // Two steps while one is written are one write more, of the last.
+    run(
+        &mut state,
+        [Command::Open(Location::Signals), Command::Back],
+    );
+    let elsewhere = Settings::default().with(place(&Location::Signals));
+    written(&mut state, Ok(Some(elsewhere)));
+    assert_eq!(state.settings().place, psyops.to_string(), "its own");
+    assert_eq!(writes(&state)[0].0, [place(&psyops)]);
+    let _ = state.told();
+    written(&mut state, Err(silence()));
+    assert_eq!(state.told(), [""; 0], "nobody chose it");
+    assert_eq!(state.settings_trouble(), Some(&silence()));
+    // With something chosen among them it is told.
+    run(&mut state, [Command::Open(Location::Signals), set(DARK)]);
+    written(&mut state, Err(silence()));
+    written(&mut state, Err(silence()));
+    assert_eq!(state.told().len(), 1);
 }

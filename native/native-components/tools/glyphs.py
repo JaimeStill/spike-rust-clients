@@ -22,6 +22,13 @@ ICONS = [
     ("NOTE", "note", "The answers that can be saved."),
     ("BOOKMARK", "bookmark", "Keeps something."),
     ("BOOKMARK_FILL", "bookmark-fill", "It is kept."),
+    ("ARROW_LEFT", "arrow-left", "Goes back."),
+    ("ARROW_RIGHT", "arrow-right", "Goes forward."),
+    ("PLUS", "plus", "Makes a new one."),
+    ("PENCIL", "pencil", "Renames."),
+    ("MOVE", "file-moved", "Moves it elsewhere."),
+    ("TRASH", "trash", "Deletes."),
+    ("SHIELD", "shield", "What tools may do."),
 ]
 COUNT = {"m": 2, "l": 2, "h": 1, "v": 1, "c": 6, "s": 4, "q": 4, "t": 2, "a": 7, "z": 0}
 

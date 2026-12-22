@@ -54,7 +54,7 @@ pub struct Terms {
     pub conditions: Conditions,
 }
 
-/// A path that leads nowhere. Only [`Location::read`] makes one.
+/// A path that leads nowhere: one that can't be read, or one whose context or item is gone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnknownPath(String);
 
@@ -67,6 +67,11 @@ impl fmt::Display for UnknownPath {
 impl Location {
     /// Where a client opens when it isn't told: the root context.
     pub const HOME: Self = Self::Context(ContextId::ROOT);
+
+    /// This place, once it turns out that nothing lives there.
+    pub(crate) fn lost(&self) -> UnknownPath {
+        UnknownPath(self.to_string())
+    }
 
     /// Reads a path, such as `/contexts/{id}/search?q=tape`. One that leads nowhere is
     /// [`Unknown`](Self::Unknown), one with a search condition that can't be read among them, since leaving
