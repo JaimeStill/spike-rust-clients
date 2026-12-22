@@ -83,11 +83,16 @@ mod stress {
         the_longest_text_opens_before_a_person_notices,
     );
 
+    /// Within this what follows a click is felt to follow at once (Nielsen, "Usability Engineering", 1993).
+    const NOTICED: Duration = Duration::from_millis(100);
+
     /// This again and again, as much of it as is ever shown.
     fn filled(with: &str) -> String {
         with.repeat(TEXT_LIMIT / with.len())
     }
 
+    /// As long as a text may be, it opens within [`NOTICED`], and each frame after that has the 16.7 ms of one, with a tool
+    /// listening. Whatever else the machine does only adds to them, so each is of the best of five runs.
     fn the_longest_text_opens_before_a_person_notices<D: Driver<Client>>() {
         let deep = format!("{}1{}", "{\"a\":[".repeat(50), "]}".repeat(50));
         let one = format_json(&deep).unwrap_or_default();
@@ -101,6 +106,11 @@ mod stress {
                 Kind::Markdown,
                 head.to_owned() + &filled("| 1 | 2 | 3 | 4 |\n"),
             ),
+            (
+                "a table of words",
+                Kind::Markdown,
+                head.to_owned() + &filled("| some words | of a cell | that wrap on | a phone |\n"),
+            ),
             ("a paragraph", Kind::Markdown, filled("a word and ")),
             (
                 "a block of code",
@@ -113,29 +123,31 @@ mod stress {
                 filled("a *word* and\n\n"),
             ),
         ] {
-            let mut five: Vec<_> = (0..5).map(|_| opened::<D>(kind, &text)).collect();
-            five.sort_by_key(|(first, _)| *first);
-            let (first, rest) = &five[0];
-            eprintln!(
-                "{what}: first {first:?}; the worst after it {:?}, scrolling {:?}",
-                rest[0], rest[1]
-            );
+            for width in [1280.0, 390.0] {
+                let mut five: Vec<_> = (0..5).map(|_| opened::<D>(width, kind, &text)).collect();
+                five.sort_by_key(|(first, _)| *first);
+                let (first, [after, scrolling]) = five[0];
+                eprintln!("{what} at {width}: {first:?}, then {after:?}, scrolling {scrolling:?}");
+                assert!(first < NOTICED, "{what} at {width}: {first:?}");
+                assert!(after.max(scrolling) < Duration::from_micros(16_700));
+            }
         }
     }
 
     /// Opens a text in a window that rests, and returns what the first frame of it took, and what the worst of the next
     /// did, while it rests and then as it scrolls.
-    fn opened<D: Driver<Client>>(kind: Kind, text: &str) -> (Duration, [Duration; 2]) {
+    fn opened<D: Driver<Client>>(width: f32, kind: Kind, text: &str) -> (Duration, [Duration; 2]) {
         let options = Options {
             open: Open::Item(Held::Unread),
+            is_wide: width > 700.0,
             ..Options::default()
         };
         let app = Watched::new(Client::new(options, shipped(), "none"));
-        let mut window = D::open((1280.0, 720.0), app);
+        let mut window = D::open((width, 720.0), app);
         window.set_budget(Budget::default());
         window.frame();
         window.rest();
-        window.point(Point::new(700.0, 500.0));
+        window.point(Point::new(width * 0.7, 600.0));
         window.frame();
         let content = Preview::Text(Text {
             kind,
