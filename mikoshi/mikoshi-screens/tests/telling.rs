@@ -191,13 +191,15 @@ fn a_notice_is_dismissed_by_keyboard_and_stays_dismissed() {
         notices_heard(&window).map(|it| it.0).as_deref(),
         Some("No notices")
     );
-    // With none left, the focus is on the bell, and Escape goes back to where it was before the list opened.
+    // With none left, the focus is on the bell, and Escape closes the list and leaves it there, as the web's
+    // popover does: the focus wasn't in the list.
     let bell = Id::Header(mikoshi_state::focus::InHeader::Notices);
     assert_eq!(window.app().focus(), Some(&bell));
     window.press(Key::Escape, Modifiers::NONE);
     window.rest();
     assert!(!window.app().app.state().shows_notices());
-    assert_eq!(window.app().focus(), Some(&before));
+    assert_eq!(window.app().focus(), Some(&bell));
+    assert_ne!(before, bell);
 
     // Told again of the same, it isn't news.
     window
@@ -477,15 +479,10 @@ fn a_view_that_failed_says_why_beside_a_try_again_that_fits_at_every_width() {
 }
 
 #[test]
-fn where_the_state_asks_for_the_focus_holds_until_the_toolkit_takes_it() {
-    use mikoshi_state::focus::{Focus, InHeader, InView};
+fn where_the_state_asks_for_the_focus_the_toolkit_goes_at_once() {
+    use mikoshi_state::focus::InHeader;
     let mut window = open(Start::default(), silent, 1280.0);
-    let screen = &mut window.app_mut().app;
-    screen.ask(Command::EditSearch);
-    // The toolkit tells where its focus was before it takes the state's ask, as after an edit.
-    screen.focus_is(&Id::View(InView::Top));
-    assert_eq!(screen.state().focus(), &Focus::Header(InHeader::Search));
-    assert_eq!(screen.take_focus(), Some(Id::Header(InHeader::Search)));
-    screen.focus_is(&Id::View(InView::Top));
-    assert_eq!(screen.state().focus(), &Focus::View(InView::Top));
+    window.app_mut().app.ask(Command::EditSearch);
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&Id::Header(InHeader::Search)));
 }

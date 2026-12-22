@@ -12,7 +12,6 @@ use super::State;
 use super::fresh::Topic;
 use crate::chat::{Chat, LOOKS, Standing, Unsure};
 use crate::command::{Address, Choice, NoticeKey, Refusal};
-use crate::focus::{Focus, InView};
 use crate::kit::load::Load;
 use crate::location::Location;
 use crate::request::{Heard, Listen, Source, Trouble};
@@ -260,7 +259,6 @@ impl State {
         if !is_there || self.has_modal() || self.shows_notices() {
             return self.touch(&[Topic::View]);
         }
-        let was_writing = self.focus == Focus::View(InView::Message);
         let since = self.draft().to_owned();
         self.set_draft((Address::New(context), None), String::new());
         self.open(Location::Session {
@@ -269,9 +267,6 @@ impl State {
             agent: None,
         });
         self.set_draft((Address::Session(context, id), None), since);
-        if was_writing {
-            self.ask_focus(Focus::View(InView::Message));
-        }
     }
 
     fn queued(&mut self, post: &Post, message: Queued) {

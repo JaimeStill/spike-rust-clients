@@ -85,8 +85,6 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             false,
         ),
         (Command::SetWide(true), false),
-        (Command::FocusTaken, false),
-        (Command::FocusIs(Focus::View(InView::Top)), false),
         (Command::EditSearch, false),
         (Command::LeaveSearch, false),
         (Command::Expand(TreeId::Side, share), false),
@@ -163,8 +161,6 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::ShowSettings
             | Command::Settings(_)
             | Command::SetWide(_)
-            | Command::FocusIs(_)
-            | Command::FocusTaken
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Expand(..)
@@ -363,8 +359,8 @@ fn a_launch_that_never_connects_says_the_service_is_out_of_reach_at_once() {
 }
 
 #[test]
-fn after_a_dismissal_the_focus_goes_to_the_next_notice_else_the_one_before_else_the_bell() {
-    use mikoshi_state::focus::{Focus, InHeader, InNotices, InView};
+fn a_dismissal_makes_the_list_anew_and_asks_nothing_of_the_focus() {
+    use mikoshi_state::focus::{Focus, InNotices};
     let world = World::new();
     let mut state = world.open("/");
     let mut keys = Vec::new();
@@ -374,35 +370,22 @@ fn after_a_dismissal_the_focus_goes_to_the_next_notice_else_the_one_before_else_
         state.settle_with(|request| Some(request.failed(refusal(403, "no"))));
         keys.push(NoticeKey::Failed(change));
     }
-    state.tell_of_look(Some("c.toml: not TOML".to_owned()));
-    keys.push(NoticeKey::Look);
     let held: Vec<_> = state.notices().iter().map(|(key, _)| key.clone()).collect();
     assert_eq!(held, keys);
-    let before = Focus::View(InView::Top);
-    state.focus_is(before.clone());
     assert_eq!(state.run(Command::ToggleNotices), Ok(()));
-    let follow = |key: &NoticeKey| Focus::Notices(InNotices::Follow(key.clone()));
+    let first = Focus::Notices(InNotices::Follow(keys[0].clone()));
     assert_eq!(
-        state.take().focus,
-        Some(follow(&keys[0])),
+        state.first_control(),
+        Some(first),
         "the list opens on its first"
     );
-    let follow = |key: &NoticeKey| Focus::Notices(InNotices::Follow(key.clone()));
-    let dismiss = |state: &mut State, key: &NoticeKey| {
-        state.focus_is(Focus::Notices(InNotices::Dismiss(key.clone())));
-        assert_eq!(state.run(Command::Dismiss(key.clone())), Ok(()));
-        state.take().focus
-    };
-    // The middle one: the next.
-    assert_eq!(dismiss(&mut state, &keys[1]), Some(follow(&keys[2])));
-    // The last: the one before.
-    assert_eq!(dismiss(&mut state, &keys[2]), Some(follow(&keys[0])));
-    // The only one: the bell, with the list open; Escape goes back to where it was.
-    let bell = Focus::Header(InHeader::Notices);
-    assert_eq!(dismiss(&mut state, &keys[0]), Some(bell));
-    assert!(state.shows_notices());
-    assert_eq!(state.run(Command::Close), Ok(()));
-    assert_eq!(state.focus(), &before);
+    state.take();
+    let version = state.notices().version();
+    assert_eq!(state.run(Command::Dismiss(keys[0].clone())), Ok(()));
+    // The web makes the list anew, and the focus in it is gone: the UI takes it on, as the page declares.
+    assert_eq!(state.notices().version(), version + 1);
+    assert_eq!(state.take().focus, None);
+    assert!(state.shows_notices(), "the list stays open");
 }
 
 #[test]
@@ -413,8 +396,6 @@ fn what_the_window_and_the_catalog_tell_reaches_through_any_dialog_and_writes_no
     assert!(state.dialog().is_some());
     let told = [
         Command::SetWide(false),
-        Command::FocusIs(Focus::View(InView::Top)),
-        Command::FocusTaken,
         Command::Settings(settings::Command::Offer(Offered::default())),
         Command::Settings(settings::Command::TellOfLook(Some(
             "a.toml: not TOML".into(),
@@ -438,7 +419,7 @@ fn what_the_window_and_the_catalog_tell_reaches_through_any_dialog_and_writes_no
 }
 
 #[test]
-fn every_event_leaves_by_the_outbox_once_in_order_with_the_focus_last() {
+fn every_event_leaves_by_the_outbox_once_in_order() {
     let world = World::new();
     let mut state = world.open("/");
     assert_eq!(state.events(), [], "the opening's were taken");
@@ -450,12 +431,7 @@ fn every_event_leaves_by_the_outbox_once_in_order_with_the_focus_last() {
     let target = state.marked(TreeId::Target).unwrap();
     assert_eq!(state.run(Command::Pick(Pick::Files(target))), Ok(()));
     let events = state.events();
-    let [
-        Event::Told(told),
-        Event::PickWanted(Pick::Files(picked)),
-        Event::FocusMoved(_),
-    ] = &events[..]
-    else {
+    let [Event::Told(told), Event::PickWanted(Pick::Files(picked))] = &events[..] else {
         panic!("{events:?}");
     };
     assert_eq!((told.as_str(), *picked), ("a.toml: not TOML", target));
@@ -463,39 +439,16 @@ fn every_event_leaves_by_the_outbox_once_in_order_with_the_focus_last() {
 }
 
 #[test]
-fn the_focus_the_ui_tells_counts_for_nothing_until_it_acknowledges_the_state_s_ask() {
+fn each_ask_for_the_focus_is_handed_out_once_in_order() {
     let world = World::new();
     let mut state = world.open("/");
     assert_eq!(state.run(Command::EditSearch), Ok(()));
-    let asked = Focus::Header(InHeader::Search);
-    let elsewhere = Focus::View(InView::Top);
-    assert_eq!(state.run(Command::FocusIs(elsewhere.clone())), Ok(()));
-    assert_eq!(state.focus(), &asked);
-    assert_eq!(state.events(), [Event::FocusMoved(asked.clone())]);
-    assert_eq!(state.events(), [], "it is handed out once");
-    // Handed out, and not yet acknowledged: the UI may still tell where it was.
-    assert_eq!(state.run(Command::FocusIs(elsewhere.clone())), Ok(()));
-    assert_eq!(state.focus(), &asked);
-    assert_eq!(state.run(Command::FocusTaken), Ok(()));
-    assert_eq!(state.run(Command::FocusIs(elsewhere.clone())), Ok(()));
-    assert_eq!(state.focus(), &elsewhere);
-}
-
-#[test]
-fn an_ask_raised_after_one_was_handed_out_outlives_the_first_one_s_acknowledgement() {
-    let world = World::new();
-    let mut state = world.open("/");
-    assert_eq!(state.run(Command::EditSearch), Ok(()));
-    let [Event::FocusMoved(_)] = &state.events()[..] else {
-        panic!("no ask");
-    };
     assert_eq!(state.run(Command::LeaveSearch), Ok(()));
-    assert_eq!(state.run(Command::FocusTaken), Ok(()));
+    let search = Focus::Header(InHeader::Search);
     let top = Focus::View(InView::Top);
     assert_eq!(
-        state.run(Command::FocusIs(Focus::Header(InHeader::Search))),
-        Ok(())
+        state.events(),
+        [Event::FocusRequested(search), Event::FocusRequested(top)]
     );
-    assert_eq!(state.focus(), &top, "the second ask still holds");
-    assert_eq!(state.events(), [Event::FocusMoved(top)]);
+    assert_eq!(state.events(), [], "each is handed out once");
 }

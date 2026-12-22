@@ -265,7 +265,7 @@ impl State {
                 }),
             ) => {
                 *asked = *descendants;
-                self.ask_focus(Focus::Dialog(InDialog::Top));
+                self.request_focus(Focus::Dialog(InDialog::Top));
             }
             (Origin::ClosedDialog, _) => {}
             (_, Some(_)) => return false,

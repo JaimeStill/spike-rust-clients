@@ -106,7 +106,7 @@ fn an_upload_holds_back_neither_a_change_nor_a_dialog_and_outlives_both() {
     assert_eq!(state.told(), told);
     let sent = upload(&state, "sent").unwrap();
     run(&mut state, [Command::Close]);
-    assert_eq!(state.focus(), &Focus::Header(InHeader::Upload));
+    assert_eq!(state.dialog(), None);
     let rename = Change::RenameContext(context(SHARE), support::name("shared"));
     world.run(&mut state, Command::Change(rename));
     let told = state.told();
@@ -125,7 +125,7 @@ fn the_dialog_opens_on_the_selected_context_or_on_the_root() {
         world.run(&mut state, Command::Begin(Task::Upload));
         assert_eq!(state.marked(TreeId::Target), Some(target));
         let row = Focus::Dialog(InDialog::Row(RowKey::Context(target)));
-        assert_eq!(state.focus(), &row);
+        assert_eq!(state.first_control(), Some(row));
         let confirm = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
         assert_eq!(confirm.label, "Choose files");
         let pick = Command::Pick(Pick::Files(target));

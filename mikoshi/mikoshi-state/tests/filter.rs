@@ -36,7 +36,7 @@ fn filters_are_edited_from_the_search_and_applied_as_a_new_place() {
     let before = state.location();
     begin(&mut state, Task::FilterSearch);
     let first = Focus::Dialog(InDialog::Filter(InFilter::Field(0)));
-    assert_eq!(state.take().focus, Some(first));
+    assert_eq!(state.first_control(), Some(first));
     edit(&mut state, FilterEdit::Add);
     edit(&mut state, FilterEdit::Field(1, "duration".into()));
     edit(&mut state, FilterEdit::Op(1, Op::Ge));
@@ -69,7 +69,7 @@ fn what_is_unfinished_is_marked_and_cannot_be_applied() {
     let mut state = world.open(&format!("/contexts/{}/search", context(SHARE)));
     begin(&mut state, Task::FilterSearch);
     let add = Focus::Dialog(InDialog::Filter(InFilter::Add));
-    assert_eq!(state.take().focus, Some(add));
+    assert_eq!(state.first_control(), Some(add));
     for _ in 0..3 {
         edit(&mut state, FilterEdit::Add);
         assert!(state.take().focus.is_some());

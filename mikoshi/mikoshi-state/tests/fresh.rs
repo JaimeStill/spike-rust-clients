@@ -14,6 +14,7 @@ use mikoshi_state::request::{Heard, Pace, Request};
 use mikoshi_state::state::{Live, State};
 use mikoshi_state::tree::TreeId;
 use mikoshi_state::view::View;
+use support::Frame;
 use support::chat::{
     chat_path, damaged, ended, happened, here, paused, posts, quiet, said, say, the_events, waiting,
 };
@@ -226,7 +227,8 @@ fn an_event_neither_waits_for_a_dialog_nor_closes_it() {
             Command::Write(Field::Name, "half".into()),
         ],
     );
-    let (dialog, focus) = (state.dialog().cloned(), state.focus().clone());
+    let dialog = state.dialog().cloned();
+    state.take();
     let kept = turn(3, &[asked("and now?")]);
     world.chats.borrow_mut().held(quiet()).turns.push(kept);
     for heard in [happened(turned()), damaged()] {
@@ -234,7 +236,9 @@ fn an_event_neither_waits_for_a_dialog_nor_closes_it() {
         world.settle(&mut state);
     }
     assert!(said(&state, quiet(), None).ends_with("and now?"));
-    assert_eq!((state.dialog().cloned(), state.focus()), (dialog, &focus));
+    // The dialog stays as it was, and nothing asks to move the focus out of it.
+    assert_eq!(state.dialog().cloned(), dialog);
+    assert_eq!(state.take().focus, None);
 }
 
 #[test]

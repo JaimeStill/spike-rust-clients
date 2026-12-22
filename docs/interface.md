@@ -261,6 +261,11 @@ Jaime** is larger.
     session's view.
 26. **For Jaime: the context actions move into a menu** on the side head (or the tree row's context menu), with
     labels, instead of five glyphs. It changes how every context action is reached.
+27. **Differs, for M5's variants: the composer keeps the focus when the first message of a new chat opens its
+    session.** The web mounts the session's view anew, and so does the native client for parity: the focus goes to its
+    heading, and a person who sent the first message loses their place in the composer. Proposed by the focus
+    iteration (lead, 2026-12-21); not built. Built, the session would go on in the same view generation
+    (`State::visits`), which needs no focus fact.
 
 ## What the standards should say (proposals for web-elemental, read-only here)
 

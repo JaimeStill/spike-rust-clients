@@ -54,8 +54,10 @@ applies this frame or ignores; the page declares each modal's first control, a c
 covered, and the command a control sends on receiving focus (a tree's row selects as focus lands); each press carries
 the focused id. The state then keeps no focus of its own. Its own iteration, between step 4's two halves, with
 acceptance tests for Tab order, a dialog's first control and return, a control that goes or is covered, and a screen
-reader moving focus. Other operations known to lack one owner are issues labelled `one-owner`. Until then the state holds its ask until the screen acknowledges it (`FocusTaken`), and the screen
-and the demo buffer what they were handed: the interim. What that iteration carries is issue 35.
+reader moving focus. Other operations known to lack one owner are issues labelled `one-owner`. Done in PR 47: the state keeps no focus and
+asks by `FocusRequested`; the toolkit's `keep_focus` is the only place focus moves; the page declares on-focus
+commands, fallbacks, layers with their own key, first control and return to the opener, and generations; what is left
+is issue 51.
 
 ## Carried to later steps
 

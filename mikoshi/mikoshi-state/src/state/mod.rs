@@ -88,17 +88,6 @@ impl Default for Start {
     }
 }
 
-/// Where the state's own ask for the focus stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Ask {
-    /// There is none.
-    None,
-    /// Raised, and not yet in the outbox.
-    Raised,
-    /// Handed out by the outbox, and not yet acknowledged.
-    Handed,
-}
-
 /// What happened, which the state hands the frame loop by its outbox, [`State::events`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -109,8 +98,9 @@ pub enum Event {
     /// The shell is to ask the person for this with the system's own dialog. Its answer comes back as a command
     /// that carries all of it.
     PickWanted(Pick),
-    /// The UI is to move the focus here.
-    FocusMoved(Focus),
+    /// The UI is to move the focus here, at once where the control is there and can have it, and otherwise not at
+    /// all, as the DOM's `focus()` does. The UI owns the focus; the state keeps none.
+    FocusRequested(Focus),
 }
 
 impl std::fmt::Display for Event {
@@ -119,7 +109,7 @@ impl std::fmt::Display for Event {
         match self {
             Self::Reported(report) => report.fmt(f),
             Self::Told(text) => f.write_str(text),
-            Self::PickWanted(_) | Self::FocusMoved(_) => Ok(()),
+            Self::PickWanted(_) | Self::FocusRequested(_) => Ok(()),
         }
     }
 }
@@ -129,7 +119,7 @@ impl Event {
     pub fn told(&self) -> Option<String> {
         match self {
             Self::Reported(_) | Self::Told(_) => Some(self.to_string()),
-            Self::PickWanted(_) | Self::FocusMoved(_) => None,
+            Self::PickWanted(_) | Self::FocusRequested(_) => None,
         }
     }
 }
@@ -158,8 +148,10 @@ pub struct State {
     undo: Vec<Undo>,
     turns: u64,
     asked_in: u64,
-    focus: Focus,
-    asks_focus: Ask,
+    /// How many views have opened: a view's controls are new ones in each.
+    visits: u64,
+    /// How many dialogs have opened: each is a layer of its own.
+    dialogs: u64,
     chats: Vec<Chat>,
     posts: Vec<Post>,
     drafts: Vec<(Draft, String)>,
@@ -212,8 +204,8 @@ impl State {
             undo: Vec::new(),
             turns: 0,
             asked_in: 0,
-            focus: Focus::View(InView::Top),
-            asks_focus: Ask::None,
+            visits: 0,
+            dialogs: 0,
             chats: Vec::new(),
             posts: Vec::new(),
             drafts: Vec::new(),
@@ -342,16 +334,9 @@ impl State {
         posts.chain(files).collect()
     }
 
-    /// What happened since this was last asked, oldest first, each once: the frame loop's outbox. Where the UI is
-    /// to move the focus comes last, once for each time the state asks. The ask is held until the UI acknowledges
-    /// it with [`Command::FocusTaken`]: until then, the [`Command::FocusIs`] it sends counts for nothing.
+    /// What happened since this was last asked, oldest first, each once: the frame loop's outbox.
     pub fn events(&mut self) -> Vec<Event> {
-        let mut events = std::mem::take(&mut self.outbox);
-        if self.asks_focus == Ask::Raised {
-            self.asks_focus = Ask::Handed;
-            events.push(Event::FocusMoved(self.focus.clone()));
-        }
-        events
+        std::mem::take(&mut self.outbox)
     }
 
     /// Tells a person `text`, by the outbox.
@@ -398,8 +383,6 @@ impl State {
             | Command::ShowHelp
             | Command::ShowSettings
             | Command::SetWide(_)
-            | Command::FocusIs(_)
-            | Command::FocusTaken
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
@@ -478,14 +461,12 @@ impl State {
             Command::ShowSettings => self.ask(Dialog::Settings),
             Command::Settings(command) => self.apply_settings(command),
             Command::SetWide(is_wide) => self.fit_width(is_wide),
-            Command::FocusIs(focus) => self.see_focus(focus),
-            Command::FocusTaken => self.focus_taken(),
             Command::Close => self.close(),
             Command::EditSearch => {
                 self.overlay = None;
-                self.ask_focus(Focus::Header(InHeader::Search));
+                self.request_focus(Focus::Header(InHeader::Search));
             }
-            Command::LeaveSearch => self.ask_focus(Focus::View(InView::Top)),
+            Command::LeaveSearch => self.request_focus(Focus::View(InView::Top)),
             Command::Expand(tree, id) => self.with_tree(tree, |tree| tree.open(id)),
             Command::Collapse(tree, id) => self.with_tree(tree, |tree| tree.close(id)),
             Command::ReadMore(tree, id) => self.with_tree(tree, |tree| tree.read_more(id)),
@@ -578,7 +559,6 @@ impl State {
         self.drop_pins();
         self.start_uploads();
         self.keep_notes();
-        self.keep_focus();
     }
 
     fn take(&mut self, wait: &Wait, answer: Answer) -> Option<Report> {

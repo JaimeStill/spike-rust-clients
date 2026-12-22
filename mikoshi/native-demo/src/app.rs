@@ -6,7 +6,7 @@ use mikoshi_screens::tree::Contexts;
 use mikoshi_state::focus::{Focus, InPane, Offer};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::{Event as Happened, Start, State};
-use mikoshi_state::tree::RowKey;
+use mikoshi_state::tree::{RowKey, TreeId};
 use native_catalog::{Themes, Wanted};
 use native_components::tokens::Scheme;
 use native_components::{
@@ -16,7 +16,7 @@ use native_markdown::{self as markdown, Speaker};
 use native_toolkit::accesskit::Role as Access;
 use native_toolkit::router::{Key, Modifiers, Press, Role};
 use native_toolkit::{
-    Backend, Control, Event, Field, Input, Many as _, Page, Point, Rect, Style, Ui,
+    Backend, Control, Effect, Event, Field, Input, Many as _, Page, Point, Rect, Style, Ui,
 };
 
 pub const ANSWER: &str = include_str!("../../../bakeoff/fixture/answer.md");
@@ -98,6 +98,9 @@ pub enum Command {
     Enlarge(f32),
     /// The message being written says this now.
     Write(String),
+    /// The focus has landed on a control: a row becomes the tree's current one, and the message leaves no text
+    /// selected elsewhere.
+    Focused(Id),
     /// Send the draft.
     Send,
     Quit,
@@ -117,9 +120,6 @@ pub struct Side {
     pub state: State,
     service: Service,
     tree: Tree<Id>,
-    /// Where the state's outbox asked the focus to move, until the toolkit takes it. A second copy of a focus
-    /// fact, and the interim: C14 asks one owner for keyboard focus, and the toolkit will own it, as the DOM does (`mikoshi-state`'s documentation).
-    focus_to: Option<Focus>,
 }
 
 pub struct App {
@@ -410,6 +410,15 @@ impl native_toolkit::App for App {
         };
         page.hear(quit, Command::Quit);
         page.write = Some(|_, text| Some(Command::Write(text)));
+        page.on_focus = Some(|id| match id {
+            Id::Row(_) | Id::Message => Some(Command::Focused(*id)),
+            _ => None,
+        });
+        page.fallback = Some(|id| match id {
+            // A row that is gone gives the focus to the tree's current one.
+            Id::Row(_) => vec![Id::Contexts],
+            _ => Vec::new(),
+        });
         page
     }
 
@@ -438,6 +447,16 @@ impl native_toolkit::App for App {
                 self.look.text = (self.look.text + by).clamp(Theme::SMALLEST, Theme::LARGEST);
             }
             Command::Write(text) => self.draft = text,
+            Command::Focused(Id::Row(key)) => {
+                if let Some(side) = &mut self.side {
+                    side.run(Ok(mikoshi_state::command::Command::GoToRow(
+                        TreeId::Side,
+                        key,
+                    )));
+                }
+            }
+            Command::Focused(Id::Message) => self.transcript.deselect(),
+            Command::Focused(_) => {}
             Command::Send if self.draft.trim().is_empty() => {}
             Command::Send => println!("sent {:?}", std::mem::take(&mut self.draft)),
             Command::Quit => backend.close(),
@@ -445,34 +464,10 @@ impl native_toolkit::App for App {
         backend.wake();
     }
 
-    fn take_focus(&mut self) -> Option<Id> {
-        let side = self.side.as_mut();
-        let asked = side.and_then(|side| {
-            let asked = side.focus_to.take()?;
-            // The window moves there now, which acknowledges the state's ask.
-            let _ = side.state.run(mikoshi_state::command::Command::FocusTaken);
-            Some(asked)
-        });
-        let row = asked.and_then(|focus| match focus {
-            Focus::Pane(InPane::Row(key)) => Some(Id::Row(key)),
-            // What the rest of the client would show isn't here.
-            _ => None,
-        });
-        row.or_else(|| self.wanted.take())
-    }
-
-    fn focus_is(&mut self, id: &Id) {
-        if let Some(side) = &mut self.side {
-            let at = match id {
-                Id::Row(key) => Focus::Pane(InPane::Row(*key)),
-                _ => Focus::Elsewhere,
-            };
-            let _ = side.state.run(mikoshi_state::command::Command::FocusIs(at));
-        }
-        if *id == Id::Message {
-            // Text is selected there now, and nowhere else.
-            self.transcript.deselect();
-        }
+    fn events(&mut self) -> Vec<Effect<Id>> {
+        let mut events: Vec<_> = self.wanted.take().map(Effect::Focus).into_iter().collect();
+        events.extend(self.side.as_mut().map(Side::events).unwrap_or_default());
+        events
     }
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
@@ -572,7 +567,6 @@ impl Side {
             state: State::new(start),
             service: Service::new(stock),
             tree: Tree::new("contexts"),
-            focus_to: None,
         };
         side.settle();
         side
@@ -581,12 +575,17 @@ impl Side {
     fn settle(&mut self) {
         let service = &self.service;
         self.state.settle_with(|request| service.answer(request));
-        // Only the focus is the window's: it tells nothing.
-        for event in self.state.events() {
-            if let Happened::FocusMoved(at) = event {
-                self.focus_to = Some(at);
-            }
-        }
+    }
+
+    /// Takes the state's outbox. Of it, only where the focus is asked to go is the window's, and of that only a
+    /// row of the tree, since the rest of the client isn't here: it tells nothing.
+    fn events(&mut self) -> Vec<Effect<Id>> {
+        let events = self.state.events().into_iter();
+        let rows = events.filter_map(|event| match event {
+            Happened::FocusRequested(Focus::Pane(InPane::Row(key))) => Some(Id::Row(key)),
+            _ => None,
+        });
+        rows.map(Effect::Focus).collect()
     }
 
     fn run(&mut self, offer: Offer) {

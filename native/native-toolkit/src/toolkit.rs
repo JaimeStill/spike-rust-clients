@@ -25,12 +25,24 @@ pub trait App {
     /// Shows itself.
     fn show(&mut self, ui: &mut Ui<'_, Self::Id>);
 
-    /// Where the program wants the focus to go, once for each time it does.
-    fn take_focus(&mut self) -> Option<Self::Id> {
-        None
+    /// Does what a control's [`Page::on_focus`] asks as the focus lands on it: what [`run`](Self::run) does,
+    /// unless it says otherwise. No person asked for it.
+    fn landed(&mut self, command: Self::Command, backend: &mut dyn Backend) {
+        self.run(command, backend);
     }
-    /// Told where the focus is, whenever it has moved.
-    fn focus_is(&mut self, _id: &Self::Id) {}
+    /// What it asks of the toolkit since it was last asked, oldest first, each once: its outbox. The toolkit asks
+    /// after each frame begins and after each command.
+    fn events(&mut self) -> Vec<Effect<Self::Id>> {
+        Vec::new()
+    }
+}
+
+/// What a program asks of the toolkit.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect<I> {
+    /// Moves the focus to a control, as the DOM's `focus()` does: at once where it can have it, and otherwise
+    /// not at all. Nothing waits.
+    Focus(I),
 }
 
 /// Where a control was drawn, and what a click there does.
@@ -107,8 +119,20 @@ const LONG: f64 = 0.5;
 type Reach<I> = (Vec<I>, Vec<&'static str>);
 
 /// What outlives the frames: the focus, and what has been drawn and told.
+///
+/// The toolkit is the one owner of the focus, as the DOM is on the web. A program asks for it by
+/// [`Effect::Focus`], and hears of it only by the command its page declares for a control as the focus lands there
+/// ([`Page::on_focus`]); a press is routed from where it is. Nothing else keeps where it is.
 pub struct Toolkit<I> {
     pub(crate) focus: Option<I>,
+    /// Where the program last heard the focus was, by its control's [`Page::on_focus`].
+    heard: Option<I>,
+    /// Where it goes from the control that has it, should that go: as the page said in the last frame that had it.
+    fallbacks: Vec<I>,
+    /// The keyed regions around it then.
+    keys: Vec<(I, u64)>,
+    /// The layers that are open, each with what had the focus as it opened, and where that falls back to.
+    layers: Vec<Layer<I>>,
     /// Where it stood among the stops, for when it's gone.
     place: usize,
     /// Whether the keyboard took it there, so that it's marked.
@@ -167,6 +191,10 @@ impl<I> Default for Toolkit<I> {
     fn default() -> Self {
         Self {
             focus: None,
+            heard: None,
+            fallbacks: Vec::new(),
+            keys: Vec::new(),
+            layers: Vec::new(),
             place: 0,
             is_marked: false,
             is_by_keyboard: false,
@@ -199,6 +227,20 @@ impl<I> Default for Toolkit<I> {
         }
     }
 }
+
+/// A layer that is open, and what to give the focus back to as it closes.
+struct Layer<I> {
+    id: I,
+    key: u64,
+    opener: Option<I>,
+    fallbacks: Vec<I>,
+}
+
+/// How often in a row the focus may move by what its control's command asked, before it stays where it is. What
+/// the command of the last landing asks for then is dropped, not left for the next frame: a cycle of controls that
+/// each ask for the next would otherwise move the focus in every frame without end, and a request would wait a frame,
+/// which [`Effect::Focus`] says none does.
+const HEARD: usize = 4;
 
 /// What came of an event.
 enum Outcome<I, C> {
@@ -233,7 +275,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.asked.clear();
         self.drags.clear();
         app.begin(&input, backend);
-        self.keep_focus(app);
+        self.keep_focus(app, backend);
         self.own = 0;
         let mut is_typed = false;
         let mut dropped = Vec::new();
@@ -268,12 +310,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                     self.spent = letter(event).or(self.spent);
                     app.run(command, backend);
                 }
-                Outcome::Focus(id, by_keyboard) => {
-                    app.focus_is(&id);
-                    self.go(id, by_keyboard);
-                }
+                Outcome::Focus(id, by_keyboard) => self.go(id, by_keyboard),
             }
-            self.keep_focus(app);
+            self.keep_focus(app, backend);
             if self.focus != before {
                 self.own = index + 1;
             }
@@ -300,10 +339,11 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         drop(page);
         self.drawn.clear();
         self.cramped.clear();
-        let before = self.focus.clone();
         app.show(&mut Ui::new(self, &input, backend));
         self.has_gone = false;
-        for (id, text) in std::mem::take(&mut self.edits) {
+        let edits = std::mem::take(&mut self.edits);
+        let is_edited = !edits.is_empty();
+        for (id, text) in edits {
             let write = app.page().write;
             if let Some(command) = write.and_then(|write| write(&id, text)) {
                 app.run(command, backend);
@@ -311,10 +351,11 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             // Others may look otherwise for it, and so does the field where the text wasn't taken.
             backend.wake();
         }
-        if self.focus != before
-            && let Some(focus) = &self.focus
-        {
-            app.focus_is(focus);
+        if is_edited {
+            // What was written may ask for the focus; it moves in the next frame, which the wake above brings.
+            let has_gone = self.has_gone;
+            self.keep_focus(app, backend);
+            self.has_gone |= has_gone;
         }
         let page = app.page();
         if self.reach(&page) != self.under {
@@ -388,30 +429,122 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.focus = Some(id);
         self.is_marked = by_keyboard;
         self.has_gone = by_keyboard;
+        self.keys.clear();
     }
 
-    /// Goes where the program wants the focus, and from a control that is gone to the one that now stands
-    /// where it did.
-    fn keep_focus<A: App<Id = I>>(&mut self, app: &mut A) {
-        if let Some(id) = app.take_focus() {
-            self.focus = Some(id);
-            self.is_marked = self.is_by_keyboard;
-            self.has_gone = true;
+    /// Moves the focus where the program or a layer sends it, which may be out of view.
+    fn send(&mut self, id: I) {
+        self.focus = Some(id);
+        self.is_marked = self.is_by_keyboard;
+        self.has_gone = true;
+        self.keys.clear();
+    }
+
+    /// Keeps the focus on what can have it: goes where a layer that opens or closes, or the program, sends it, and
+    /// from a control that is gone or covered to its fallback, then tells the program where it landed by the command
+    /// that control declares, which may send it on.
+    fn keep_focus<A: App<Id = I>>(&mut self, app: &mut A, backend: &mut dyn Backend) {
+        for _ in 0..HEARD {
+            let asked = app.events();
+            let page = app.page();
+            self.follow_layers(&page);
+            for Effect::Focus(id) in asked {
+                // As the DOM's `focus()`, it does nothing on what has the focus already, nor brings it into view.
+                if self.focus.as_ref() != Some(&id) && page.place(&id).is_some() {
+                    self.send(id);
+                }
+            }
+            self.fall_back(&page);
+            let landed = self
+                .focus
+                .clone()
+                .filter(|focus| self.heard.as_ref() != Some(focus));
+            self.heard.clone_from(&self.focus);
+            let command = landed.and_then(|id| page.on_focus.and_then(|on| on(&id)));
+            drop(page);
+            let Some(command) = command else {
+                return;
+            };
+            app.landed(command, backend);
         }
-        let page = app.page();
-        let place = self.focus.as_ref().and_then(|id| page.place(id));
-        if let Some(place) = place {
-            self.place = place;
+        // What the last landing asked for is dropped, as `HEARD` says.
+        for Effect::Focus(_) in app.events() {}
+    }
+
+    /// Takes the focus into each layer that has opened, and back out of each that has closed.
+    fn follow_layers<C: Clone>(&mut self, page: &Page<'_, I, C>) {
+        let kept = self.layers.iter().zip(&page.layers);
+        let kept = kept
+            .take_while(|(layer, (id, key, _))| layer.id == *id && layer.key == *key)
+            .count();
+        let mut closed = self.layers.split_off(kept).into_iter();
+        let outermost = closed.next();
+        let mut gives_back = outermost
+            .as_ref()
+            .map(|it| (it.opener.clone(), it.fallbacks.clone()));
+        for (id, key, first) in &page.layers[kept..] {
+            // A layer that takes another's place gives the focus back where that one would have.
+            let (opener, fallbacks) = gives_back
+                .take()
+                .unwrap_or_else(|| (self.focus.clone(), self.fallbacks.clone()));
+            self.layers.push(Layer {
+                id: id.clone(),
+                key: *key,
+                opener,
+                fallbacks,
+            });
+            if let Some(first) = first.as_ref().and_then(|first| page.resolve(first)) {
+                self.send(first);
+            }
+        }
+        let is_lost = self
+            .focus
+            .as_ref()
+            .is_none_or(|id| page.place(id).is_none());
+        if let Some((opener, fallbacks)) = gives_back.filter(|_| is_lost) {
+            let back = opener
+                .iter()
+                .chain(&fallbacks)
+                .find_map(|id| page.resolve(id));
+            if let Some(back) = back {
+                self.send(back);
+            }
+        }
+    }
+
+    /// Moves the focus from a control that is gone or covered to its fallback, else to the first control of the
+    /// top layer, else to the one that now stands where it did; and notes where it would fall back to from here.
+    fn fall_back<C: Clone>(&mut self, page: &Page<'_, I, C>) {
+        let is_kept = |id: &I| page.place(id).is_some() && page.has_keys(&self.keys);
+        if !self.focus.as_ref().is_some_and(is_kept) {
+            let fallbacks = self.fallbacks.iter().find_map(|id| page.resolve(id));
+            let first = || {
+                let top = self.layers.last()?;
+                let (.., first) = page
+                    .layers
+                    .iter()
+                    .find(|(id, key, _)| *id == top.id && *key == top.key)?;
+                page.resolve(first.as_ref()?)
+            };
+            let nearest = || page.stop(self.place.min(page.stops().saturating_sub(1)));
+            let found = fallbacks.or_else(first).or_else(nearest);
+            if found.is_some() {
+                // Only a key goes looking for where the focus went: a tap that took its control away leaves the view.
+                self.has_gone = self.is_by_keyboard;
+            }
+            self.focus = found;
+        }
+        let Some(focus) = &self.focus else {
             return;
+        };
+        if let Some(place) = page.place(focus) {
+            self.place = place;
         }
-        let nearest = page.stop(self.place.min(page.stops().saturating_sub(1)));
-        drop(page);
-        if let Some(id) = &nearest {
-            app.focus_is(id);
-            // Only a key goes looking for where the focus went: a tap that took its control away leaves the view.
-            self.has_gone = self.is_by_keyboard;
-        }
-        self.focus = nearest;
+        self.fallbacks = page
+            .fallback
+            .map(|fallback| fallback(focus))
+            .unwrap_or_default();
+        self.keys = page.keys_of(focus);
     }
 
     fn take<C: Clone>(&mut self, event: &Event, now: f64, page: &Page<'_, I, C>) -> Outcome<I, C> {

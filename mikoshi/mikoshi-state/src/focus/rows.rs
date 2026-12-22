@@ -82,7 +82,7 @@ impl State {
                 }
                 TreeId::Target => Command::ChooseParent(context),
             })),
-            RowKey::More(context) => Some(self.offer(Command::ReadMore(id, context))),
+            RowKey::More(context, _) => Some(self.offer(Command::ReadMore(id, context))),
             RowKey::Unreadable(..) => None,
         };
         let label = match &row.shows {

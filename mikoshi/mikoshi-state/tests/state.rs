@@ -270,7 +270,7 @@ fn a_context_is_made_from_its_dialog_and_opens() {
     let world = World::new();
     let mut state = world.open(&at(SHARE).to_string());
     assert_eq!(state.run(Command::Begin(Task::CreateContext)), Ok(()));
-    assert_eq!(state.take().focus, Some(Focus::Dialog(InDialog::Name)));
+    assert_eq!(state.first_control(), Some(Focus::Dialog(InDialog::Name)));
     let confirm = Focus::Dialog(InDialog::Confirm);
     let offer = |state: &State| state.place(&confirm).role.click().cloned().unwrap();
     assert!(matches!(offer(&state), Err(Refusal::Unfinished(_))));
@@ -354,7 +354,7 @@ fn a_delete_asks_with_the_count_and_is_sent_again_with_it() {
     let world = World::new();
     let mut state = world.open(&at(SHARE).to_string());
     assert_eq!(state.run(Command::Begin(Task::DeleteContext)), Ok(()));
-    assert_eq!(state.take().focus, Some(Focus::Dialog(InDialog::Top)));
+    assert_eq!(state.first_control(), Some(Focus::Dialog(InDialog::Top)));
     let confirm = |state: &State| {
         let control = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
         (
@@ -367,7 +367,6 @@ fn a_delete_asks_with_the_count_and_is_sent_again_with_it() {
         (label.as_str(), &first),
         ("Delete", &Command::Change(delete(SHARE, 0)))
     );
-    state.focus_is(Focus::Dialog(InDialog::Confirm));
     world.run(&mut state, first);
     let top = Some(Focus::Dialog(InDialog::Top));
     assert_eq!(state.take().focus, top, "a second Enter confirms nothing");
@@ -390,9 +389,12 @@ fn a_delete_asks_with_the_count_and_is_sent_again_with_it() {
     assert_eq!(confirm(&state).0, "Delete it and its 3 descendants");
     let (_, third) = confirm(&state);
     world.run(&mut state, third);
-    assert_eq!(state.told(), ["Deleted the context."]);
+    let taken = state.take();
+    assert_eq!(taken.told, ["Deleted the context."]);
     assert_eq!((state.location(), state.dialog()), (Location::HOME, None));
-    assert_eq!(state.focus(), &Focus::View(InView::Top));
+    // The dialog closed as its change was made, and the UI gives the focus back to its opener, as the web's dialog
+    // does; the state asks for nothing.
+    assert_eq!(taken.focus, None);
 }
 
 #[test]
@@ -447,7 +449,6 @@ fn only_an_ingest_that_ended_unfinished_is_retried() {
     let mut failed = open(FAILED);
     let control = failed.control(&Focus::View(InView::Retry)).unwrap();
     assert_eq!(control.role.click(), Some(&Ok(retry(FAILED))));
-    failed.focus_is(Focus::View(InView::Retry));
     world.run(&mut failed, retry(FAILED));
     let events = failed.events();
     assert_eq!(told_of(events.clone()), ["The ingest is pending."]);
@@ -456,10 +457,13 @@ fn only_an_ingest_that_ended_unfinished_is_retried() {
     };
     let ingest = &view.detail().shown().unwrap().item.ingest;
     assert_eq!(ingest, &IngestState::Pending);
-    assert_eq!(
-        events.last(),
-        Some(&Event::FocusMoved(Focus::View(InView::Top)))
-    );
+    // Retry is gone, and the UI takes the focus from it to the view's heading, as the page declares: the state
+    // asks for nothing.
+    assert_eq!(failed.control(&Focus::View(InView::Retry)), None);
+    let asked = events
+        .iter()
+        .any(|event| matches!(event, Event::FocusRequested(_)));
+    assert!(!asked, "{events:?}");
 }
 
 #[test]
@@ -517,8 +521,8 @@ fn a_closed_dialog_still_learns_of_its_change_and_moves_nobody() {
     };
     let mut state = world.open(&at(SHARE).to_string());
     send(&mut state);
-    let opener = Focus::Pane(InPane::Begin(Task::CreateContext));
-    assert_eq!(state.take().focus, Some(opener));
+    // The UI gives the focus back to the opener as the dialog closes: the state asks for nothing.
+    assert_eq!(state.take().focus, None);
     state.settle_with(|request| Some(request.failed(gone())));
     assert_eq!(state.told(), ["gone"]);
     let Command::Change(change) = create(SHARE, "alpha") else {
@@ -580,14 +584,14 @@ fn the_side_pane_is_beside_the_view_or_a_drawer_over_it() {
     let world = World::new();
     let mut state = world.open("/");
     assert!(state.shows_contexts() && !state.has_drawer());
-    state.focus_is(Focus::Pane(InPane::Begin(Task::CreateContext)));
     assert_eq!(state.run(Command::ToggleContexts), Ok(()));
-    assert_eq!(state.take().focus, Some(Focus::View(InView::Top)));
+    // What had the focus in the pane is gone: the UI takes it from there, as the page declares.
+    assert_eq!(state.take().focus, None);
     state.set_wide(false);
     assert!(!state.shows_contexts());
     assert_eq!(state.run(Command::ToggleContexts), Ok(()));
     let row = Focus::Pane(InPane::Row(mikoshi_state::tree::RowKey::Context(ROOT)));
-    assert_eq!(state.take().focus, Some(row));
+    assert_eq!(state.first_control(), Some(row));
     world.run(&mut state, Command::Open(at(TOUR)));
     assert!(!state.shows_contexts(), "going somewhere closes the drawer");
     state.set_wide(true);
@@ -636,22 +640,6 @@ fn a_kind_is_chosen_without_losing_the_filter() {
     world.run(&mut state, Command::ChooseKind(Kind::Query));
     let text = state.dialog().unwrap().text(Field::Condition(0));
     assert_eq!(text, Some("audio"));
-}
-
-#[test]
-fn the_focus_the_state_asked_for_outlasts_an_old_report() {
-    let world = World::new();
-    let mut state = world.open("/");
-    let was = Focus::Header(InHeader::Help);
-    state.focus_is(was.clone());
-    assert_eq!(state.run(Command::EditSearch), Ok(()));
-    state.focus_is(was.clone());
-    let asked = Focus::Header(InHeader::Search);
-    assert_eq!(state.focus(), &asked);
-    assert_eq!(state.take().focus, Some(asked));
-    assert_eq!(state.take().focus, None);
-    state.focus_is(was.clone());
-    assert_eq!(state.focus(), &was);
 }
 
 #[test]

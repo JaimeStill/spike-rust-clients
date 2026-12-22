@@ -58,7 +58,7 @@ impl State {
             _ => None,
         };
         if let Some(focus) = focus {
-            self.ask_focus(Focus::Dialog(InDialog::Filter(focus)));
+            self.request_focus(Focus::Dialog(InDialog::Filter(focus)));
         }
     }
 }

@@ -13,8 +13,8 @@ pub use screen::{Area, Ink, Letters, Out, is_painted};
 use crate::control::Told;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
-    App, Backend, Color, Control, Doing, Field, Input, Job, Laid, Line, Many, Page, Paint, Path,
-    Point, ROOT, Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
+    App, Backend, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page, Paint,
+    Path, Point, ROOT, Rect, Shape, Stop, Style, Ui, Wheel, focus_node, node_id,
 };
 use accesskit::{Action, Node, NodeId};
 use native_router::{Key, Modifiers, Place, Press, Role, route};
@@ -696,6 +696,8 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
             Part::Whole => (control.role.click()).map(|_| usize::from(is_usable)),
             Part::Option(_) => Some(usize::from(is_usable)),
         };
+        // What the click made anew, as a view that opens, has the focus no more.
+        let generations = page.keys_of(&hit.id);
         drop(page);
         let takes_focus = control.takes_focus();
         let before = (app.ran, app.wants, focus(&window, "it opened"));
@@ -718,7 +720,10 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         );
         let now = focus(&window, &format!("a click on {:?}", hit.id));
         let app = window.app();
-        let is_moved = app.wants != before.1 || app.page().place(&hit.id).is_none();
+        let page = app.page();
+        let is_moved =
+            app.wants != before.1 || page.place(&hit.id).is_none() || !page.has_keys(&generations);
+        drop(page);
         let due = if takes_focus { &hit.id } else { &before.2 };
         assert!(
             is_moved || now == *due,
@@ -1204,18 +1209,16 @@ impl<A: App> App for Watched<A> {
         self.drawn = toolkit.drawn.iter().map(place).collect();
     }
 
-    fn take_focus(&mut self) -> Option<A::Id> {
-        if let Some(id) = self.goes.take() {
-            self.app.focus_is(&id);
-            return Some(id);
-        }
-        let id = self.app.take_focus();
-        self.wants += usize::from(id.is_some());
-        id
+    fn landed(&mut self, command: A::Command, backend: &mut dyn Backend) {
+        // No person asked for it, so it's none of what a press or a click sent.
+        self.app.landed(command, backend);
     }
 
-    fn focus_is(&mut self, id: &A::Id) {
-        self.app.focus_is(id);
+    fn events(&mut self) -> Vec<Effect<A::Id>> {
+        let mut events = self.app.events();
+        self.wants += events.len();
+        events.extend(self.goes.take().map(Effect::Focus));
+        events
     }
 }
 

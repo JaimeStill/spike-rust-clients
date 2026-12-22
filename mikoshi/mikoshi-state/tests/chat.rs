@@ -33,12 +33,14 @@ fn failed() -> Heard {
     Heard::Refused(Trouble::Failed(silence()))
 }
 
+/// What a key means in the message being written, where the focus is.
 fn press(state: &State, key: Key, modifiers: Modifiers) -> Option<Result<Command, Refusal>> {
     let press = Press {
         modifiers,
         ..Press::from(key)
     };
-    route(&press, &state.place(state.focus()), &state.shortcuts())
+    let message = Focus::View(InView::Message);
+    route(&press, &state.place(&message), &state.shortcuts())
 }
 
 /// The text that waits in the queue of the session that shows.
@@ -384,13 +386,13 @@ fn a_first_message_makes_its_session_and_goes_there() {
     let list = format!("{}/chat", at(PSYOPS));
     for leaves in [false, true] {
         let mut state = world.open(&list);
-        state.focus_is(Focus::View(InView::Message));
         let address = Address::New(context(PSYOPS));
         run(
             &mut state,
             [write("hi"), say(address, "hi"), write("and more")],
         );
         let post = posts(&state).remove(0);
+        let visits = state.visits();
         if leaves {
             run(&mut state, [Command::Begin(Task::RenameContext)]);
         }
@@ -406,7 +408,8 @@ fn a_first_message_makes_its_session_and_goes_there() {
         assert_eq!(is_there, !leaves);
         assert_eq!(state.draft(), "and more");
         if !leaves {
-            assert_eq!(state.focus(), &Focus::View(InView::Message));
+            // The session's view is another, as the web mounts it anew: what had the focus in the view is gone.
+            assert_eq!(state.visits(), visits + 1);
             run(&mut state, [Command::Back]);
             assert_eq!(state.location().to_string(), list);
             assert_eq!(state.draft(), "");
@@ -645,7 +648,6 @@ fn a_session_that_waits_for_decisions_is_told_of_once() {
 fn the_keys_of_the_composer_send_queue_interrupt_and_stop() {
     let world = World::new();
     let mut state = world.open(&chat_path(quiet()));
-    state.focus_is(Focus::View(InView::Message));
     let command = Modifiers {
         control: true,
         ..Modifiers::NONE
@@ -668,11 +670,10 @@ fn the_keys_of_the_composer_send_queue_interrupt_and_stop() {
         repeated: true,
         ..Press::from(Key::Enter)
     };
-    let place = state.place(state.focus());
+    let place = state.place(&Focus::View(InView::Message));
     assert_eq!(route(&held, &place, &state.shortcuts()), None);
 
     let mut state = answering(&world);
-    state.focus_is(Focus::View(InView::Message));
     run(&mut state, [write("next")]);
     assert_eq!(
         press(&state, Key::Enter, Modifiers::NONE),
@@ -719,11 +720,12 @@ fn an_answer_is_saved_once_the_service_says_so() {
     };
     assert_eq!((name.as_deref(), *seq), (Some("ghosts.md"), 2));
     world.run(&mut state, save);
-    assert_eq!(state.told(), ["Saved item 2."]);
+    let taken = state.take();
+    assert_eq!(taken.told, ["Saved item 2."]);
+    // The UI gives the focus back to the opener as the dialog closes; the state asks for none.
+    assert_eq!(taken.focus, None);
     assert!(state.dialog().is_none());
     assert!(state.shown_chat().unwrap().saved_as(2).is_some());
-    let opener = Focus::View(InView::SaveAnswer(2));
-    assert_eq!(state.focus(), &opener);
 
     let keep = Focus::View(InView::Keep);
     let toggle = state.place(&keep).role.click().cloned().unwrap().unwrap();

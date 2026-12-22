@@ -52,7 +52,7 @@ impl State {
 
     pub(super) fn go_to_row(&mut self, tree: TreeId, key: RowKey) {
         self.with_tree(tree, |tree| tree.go_to(key));
-        self.ask_focus(Focus::row(tree, key));
+        self.request_focus(Focus::row(tree, key));
     }
 
     pub(super) fn take_children(
@@ -62,13 +62,10 @@ impl State {
         page: &PageRequest,
         children: Result<Page<Entry<Context, ContextId>>, Error>,
     ) {
-        let mut went_to = None;
-        self.with_tree(tree, |tree| went_to = tree.answer(parent, page, children));
-        if let Some(key) = went_to
-            && self.focus == Focus::row(tree, RowKey::More(parent))
-        {
-            self.ask_focus(Focus::row(tree, key));
-        }
+        // Where the row that read them was current, the first of them is now. The focus isn't asked for: where it was
+        // on that row, which is gone, the toolkit gives it to the row's fallback, the tree's current row; and where it
+        // has gone elsewhere since, it stays there.
+        self.with_tree(tree, |tree| tree.answer(parent, page, children));
     }
 }
 

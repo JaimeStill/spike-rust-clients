@@ -70,7 +70,7 @@ impl State {
         if was_added {
             draft.tool = None;
             draft.target = None;
-            self.ask_focus(Focus::Dialog(InDialog::Tool));
+            self.request_focus(Focus::Dialog(InDialog::Tool));
         }
     }
 

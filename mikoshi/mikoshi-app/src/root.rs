@@ -41,7 +41,7 @@ use native_egui::Waker;
 use native_sdk::client::{Access, Client};
 use native_sdk::folders::Folders;
 use native_sdk::runtime::Runtime;
-use native_toolkit::{Backend, Input, Page, Ui};
+use native_toolkit::{Backend, Effect, Input, Page, Ui};
 
 use crate::instance::{Instance, Launch};
 use crate::lifecycle::{Ended, Failure, Late, Lifecycle, Need, Part, Shutdown, Start, Subsystem};
@@ -527,13 +527,7 @@ impl native_toolkit::App for Shell {
         }
     }
 
-    fn take_focus(&mut self) -> Option<Self::Id> {
-        self.screen.as_mut().and_then(Screen::take_focus)
-    }
-
-    fn focus_is(&mut self, id: &Self::Id) {
-        if let Some(screen) = &mut self.screen {
-            screen.focus_is(id);
-        }
+    fn events(&mut self) -> Vec<Effect<Self::Id>> {
+        self.screen.as_mut().map(Screen::events).unwrap_or_default()
     }
 }

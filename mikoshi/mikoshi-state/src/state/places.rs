@@ -68,8 +68,11 @@ impl State {
         self.open_chat();
         let was_covered = self.close_drawer() || self.overlay.is_some();
         self.drop_overlay();
-        if was_covered || matches!(self.focus, Focus::View(_) | Focus::Dialog(_)) {
-            self.ask_focus(Focus::View(InView::Top));
+        // The view's controls are new ones: the focus on one is gone, and the UI takes it to the new heading. What
+        // was over the view goes too, and the focus with it, which goes to the heading as well.
+        self.visits += 1;
+        if was_covered {
+            self.request_focus(Focus::View(InView::Top));
         }
     }
 

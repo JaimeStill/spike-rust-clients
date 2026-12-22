@@ -10,7 +10,7 @@ use mikoshi_fixture::server::SOON;
 use mikoshi_fixture::store::Store;
 use mikoshi_state::command::{Command, NoticeKey, Refusal};
 use mikoshi_state::disk::Disk;
-use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
+use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::kit::router::{Key, Press, Role, route};
 use mikoshi_state::request::{Answer, Request, Wait};
 use mikoshi_state::settings::{
@@ -57,7 +57,10 @@ fn name(name: &str) -> SetName {
 fn a_choice_holds_at_once_and_only_one_write_is_under_way() {
     let mut state = World::new().open("/");
     run(&mut state, [Command::ShowSettings]);
-    assert_eq!(state.focus(), &Focus::Dialog(InDialog::Palette));
+    assert_eq!(
+        state.first_control(),
+        Some(Focus::Dialog(InDialog::Palette))
+    );
     run(&mut state, [DARK, forest(), LIGHT].map(set));
     assert_eq!(state.settings().scheme, Scheme::Light);
     let first = writes(&state);
@@ -202,7 +205,7 @@ fn shortcuts_that_are_off_are_not_heard() {
         panic!("{switch:?}");
     };
     run(&mut state, [toggle.unwrap(), Command::Close]);
-    assert_eq!(state.focus(), &Focus::Header(InHeader::Settings));
+    assert_eq!(state.dialog(), None);
     assert_eq!(hears(&state, Key::Char('s')), None);
     assert_eq!(state.check(&Command::ShowSettings), Ok::<_, Refusal>(()));
 }

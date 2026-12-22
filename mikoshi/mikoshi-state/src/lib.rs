@@ -41,27 +41,23 @@
 //! app.settle();
 //! for event in app.events() {
 //!     match event {
-//!         Event::FocusMoved(focus) => {
-//!             page.request_focus(focus);
-//!             app.run(Command::FocusTaken);
-//!         }
+//!         Event::FocusRequested(focus) => toolkit.focus(focus),
 //!         Event::PickWanted(pick) => ask_the_system(pick),
 //!         told => announce(told.to_string()),
 //!     }
 //! }
 //! // What the window knows comes in as commands, which no dialog covers.
-//! if width_changed { app.run(Command::SetWide(width >= WIDE)); }
-//! app.run(Command::FocusIs(page.focus()));
-//! for press in page.presses(ui) { app.press(&press); }
+//! if app.state().is_wide() != (width >= WIDE) { app.run(Command::SetWide(width >= WIDE)); }
+//! for press in toolkit.presses(ui) { app.press(&toolkit.focus(), &press); }
 //! if let Some(control) = app.state().control(&focus) { /* draw it; when clicked: */ app.click(&focus); }
 //! ```
 //!
-//! The state holds its ask for the focus until the UI acknowledges a [`FocusMoved`](state::Event::FocusMoved) with
-//! [`Command::FocusTaken`](command::Command::FocusTaken); until then, the focus the UI tells counts for nothing.
-//! This is the interim. C14 asks for one owner of each operation, and keyboard focus is held in three layers here:
-//! the state, the toolkit, and the screen that buffers a `FocusMoved` until the toolkit pulls it. The toolkit will
-//! own focus, as the DOM does: the state will ask for it with an outbox effect, and the page will declare each
-//! modal's first control, each control's fallback, and the command it runs on focus. A
+//! The UI owns the focus, as the DOM does on the web, and the state keeps none (C14). The state asks for it by
+//! [`FocusRequested`](state::Event::FocusRequested), which the UI does at once or not at all, as `focus()` does; a
+//! press carries where the focus is. The page declares the rest: what an overlay focuses as it opens
+//! ([`State::first_control`](state::State::first_control)), giving the focus back as it closes; where the focus
+//! goes from a control that is gone; that the view's controls are new ones in each [visit](state::State::visits);
+//! and the command a control sends as the focus lands on it, such as a tree's row that becomes the current one. A
 //! system's own dialog, such as the one for files, isn't the state's: a [`PickWanted`](state::Event::PickWanted)
 //! says when one is wanted, and its answer comes back as a command that carries all of it.
 //!

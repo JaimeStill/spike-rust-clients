@@ -136,10 +136,10 @@ impl App {
         Some(offer.and_then(|command| self.run(command)))
     }
 
-    /// Does what `press` means where the focus is. `None` when it means nothing there, and the toolkit may use
-    /// it.
-    pub fn press(&mut self, press: &Press) -> Option<Result<(), Refusal>> {
-        let place = self.state.place(self.state.focus());
+    /// Does what `press` means on the control `focus` names, which has the focus: the UI owns it, and says where
+    /// it is with each press. `None` when it means nothing there, and the toolkit may use it.
+    pub fn press(&mut self, focus: &Focus, press: &Press) -> Option<Result<(), Refusal>> {
+        let place = self.state.place(focus);
         let offer = route(press, &place, &self.state.shortcuts())?;
         Some(offer.and_then(|command| self.run(command)))
     }
