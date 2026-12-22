@@ -17,6 +17,23 @@ Newest first. Failures and dead ends stay in.
   `pages`, reads a page's query and writes the page. Its cursor names the last entry read, as the service's does; the
   old one was an offset, and a tree test expected the entry it skipped. A world's client takes 12 ms to make, so the walk of
   400 seeds fills one world again rather than make 400: it takes 6.4 s, where it took 4.6. The live tests pass, 10 of 10.
+- **What could overturn the strategy, most of it tried** ([0009](../docs/decisions/0009-tighten-then-screens.md), C).
+  The demo's 21 PDFs show well by `hayro`. Its two Vorbis files, and MP3, FLAC, WAV and Opus made from one, decode well
+  by `symphonia` and `libopus`; nothing was played. AAC and video are downloads, by their licenses
+  ([media](../docs/media.md)). One real answer came through the client whole, its citations with it: 12.2 s to the first
+  word and 64 ms at most between two pieces, so the chat screen must show the searches meanwhile (issue 84). winit
+  0.30's source gives no dropped files on Wayland (issue 82): read, not run. Dropping and picking files are both
+  untried, and the uploads slice opens with both. Nothing found so far changes the strategy.
+- **`main` was red after pull request 71**, on the tree's opening: 17.7 ms against 16.7 on CI's machine. Measured before
+  and after it on the laptop, five times each: 7.0 to 8.2 ms and 7.2 to 8.0, so the code is no slower. The review found
+  that the measure, which says it runs alone, ran beside two heavy tests: the stress profile now runs one at a time. The
+  measure is the least of five openings too, and a stress test that passes shows its numbers. No earlier run did, so
+  what CI's machine usually takes isn't known yet.
+- **Two faults of the runner of heavy work,** found by the settings slice's first captures. `look` built inside a sandbox
+  with process ids of its own, from which systemd gives no scope, so no target could be built: `look` now runs every
+  target's build by `bounded.sh`, outside the sandbox, and the build ends when `look` does, killed or not. And systemd put
+  its own values for each `${NAME}` in the command it was given, and `$` for `$$`: a script given to `bounded.sh` in its
+  arguments could run otherwise than written. It is told not to. `look:test`'s promises all hold, a new one for that too.
 - **Scripts and CI small enough to trust** ([0009](../docs/decisions/0009-tighten-then-screens.md), B). The samples not
   chosen are gone, 36,143 lines, and the tag `bakeoff-samples` holds them. One script, `copy-work.sh`, copies the work.
   `plant` had reported an unseen fault as seen, on the last fault's build: of two plants in a row, the old script called

@@ -8,5 +8,7 @@ slow-timeout = { period = "60s", terminate-after = 40 }
 # release, ignored ones included, since a measure is ignored in a debug build.
 default-filter = "not test(/(^|::)stress::/)"
 
+# One at a time: a measure read beside another test measures that test too.
 [profile.stress]
+test-threads = 1
 default-filter = "test(/(^|::)stress::/)"
