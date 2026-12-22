@@ -35,7 +35,7 @@ pub use kbd::{kbd, kbd_size};
 pub use link::{link, link_size};
 pub use native_tokens as tokens;
 pub use preview::{preview, preview_height};
-pub use stepper::{stepper, stepper_height, stepper_width};
+pub use stepper::{stepper, stepper_height, stepper_inline, stepper_inline_size};
 pub use table::{Cell, Table, TableLaid};
 pub use theme::{
     Durations, Families, Leading, Radii, Scale, Sizes, Spaces, Surfaces, Theme, Widths,

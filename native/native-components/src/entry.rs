@@ -54,7 +54,7 @@ fn lay<I: Clone + PartialEq + Hash>(
     // On the name's first line: the letters of both stand on it.
     let first = (theme.size.m * theme.leading.ui).round();
     let down = if is_beside {
-        ((first - status.height) / 2.0).round() + 1.0
+        ((first - status.height) / 2.0).round()
     } else {
         name.height + gap
     };

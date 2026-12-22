@@ -11,8 +11,9 @@ use mikoshi_domain::items::{IngestState, Item, size_in_words};
 use mikoshi_state::focus::InView;
 use mikoshi_state::request::Covered;
 use mikoshi_state::view::View;
-use native_components::{Entry, Theme, entry_height, field_height, mark_button_size};
-use native_components::{stepper_height, stepper_width};
+use native_components::{
+    Entry, Theme, entry_height, field_height, mark_button_size, stepper_inline_size,
+};
 use native_toolkit::{Color, Job, List, Point, Rect, Ui};
 
 /// How many items show at the least. Where the window is too low for them between the head and the foot, all of it scrolls
@@ -222,10 +223,8 @@ impl<F: Feed> Screen<F> {
         let top = rule + theme.width.thin + space.xs;
         let high = field_height(theme, 1, false);
         let size = Id::View(InView::PageSize);
-        let wide = stepper_width(ui, theme, &size).min(width);
-        let own = stepper_height(ui, theme, &size, wide);
-        // Its words begin at its own space within, which stands where the web client's label does.
-        let first = Rect::sized(Point::new(0.0, top), wide, own);
+        let (wide, own) = stepper_inline_size(ui, theme, &size);
+        let first = Rect::sized(Point::new(reach, top), wide, own);
 
         let number = self.number();
         let digits = ui.words(&number, theme.control(theme.ink)).width;
@@ -237,7 +236,7 @@ impl<F: Feed> Screen<F> {
         let said = count.as_ref().map_or(0.0, |it| it.width.ceil() + gap);
         let all = 2.0 * (step.0 + gap) + field.ceil() + said;
         let right = width - reach;
-        let is_beside = wide + space.xs + all <= right;
+        let is_beside = first.right + space.xs + all <= right;
         let line = if is_beside {
             Rect::new(right - all, top, right, top + own.max(high))
         } else {
@@ -269,7 +268,7 @@ impl<F: Feed> Screen<F> {
         let place = put(step.0, step.1);
         foot.marks
             .push((Id::View(InView::NextPage), ARROWS[1], place));
-        (foot, line.bottom.max(first.bottom))
+        (foot, line.bottom.max(first.bottom) + space.s)
     }
 
     /// The number of the page, as its field has it.

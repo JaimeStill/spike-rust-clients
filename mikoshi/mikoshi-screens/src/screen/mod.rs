@@ -45,9 +45,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
 use native_catalog::{Event, Themes};
 use native_components::tokens::Scheme;
-use native_components::{
-    Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Transcript, Tree,
-};
+use native_components::{Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
 use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui};
 use std::collections::HashMap;
 use std::mem::Discriminant;
@@ -256,7 +254,7 @@ impl<F: Feed> Screen<F> {
 
     /// The conversation as it is shown, for tests.
     #[cfg(feature = "testing")]
-    pub fn transcript(&self) -> &Transcript<Id> {
+    pub fn transcript(&self) -> &native_components::Transcript<Id> {
         &self.here.transcript
     }
 
