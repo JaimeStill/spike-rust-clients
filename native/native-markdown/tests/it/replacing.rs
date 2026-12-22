@@ -215,7 +215,18 @@ fn a_selection_over_other_messages_stays_when_one_between_them_is_replaced() {
     assert_eq!(after, selection);
     let range = after.range(&conversation).unwrap();
     assert_eq!(conversation.copy(range), "ne\n\nanother\n\nth");
-    assert!(selection.is_in(2) && !selection.is_in(3));
+    assert_eq!(selection.moved(2, 1, 0), None);
+    assert_eq!(selection.moved(3, 1, 0), Some(selection));
+    // One goes from between its ends, and two come before it: it is on the same letters.
+    conversation.remove(1..2);
+    let after = selection.moved(1, 1, 0).unwrap();
+    conversation.insert(0, 7, Speaker::Answer);
+    conversation.insert(1, 8, Speaker::Answer);
+    let after = after.moved(0, 0, 2).unwrap();
+    assert_eq!(
+        conversation.copy(after.range(&conversation).unwrap()),
+        "ne\n\nth"
+    );
 }
 
 #[test]

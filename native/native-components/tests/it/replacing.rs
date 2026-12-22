@@ -16,6 +16,7 @@ on_each_backend!(
     a_selection_over_other_messages_stays_through_each_change,
     a_selection_in_a_message_stays_on_its_letters_or_goes,
     the_focus_and_what_is_open_stay_through_each_change,
+    a_message_keeps_what_a_person_did_with_it_wherever_it_comes_to_stand,
     a_title_folds_a_step_by_key_click_and_tool,
     opening_a_step_moves_nothing_above_it_and_the_end_is_followed_again,
     what_a_person_wrote_stands_at_the_right_in_a_box_as_wide_as_it_needs,
@@ -277,6 +278,89 @@ fn the_focus_and_what_is_open_stay_through_each_change<D: Driver<Window>>() {
     }
 }
 
+/// Messages come and go by their keys, each before the ones that a person reads, has open, selected, and is at.
+fn a_message_keeps_what_a_person_did_with_it_wherever_it_comes_to_stand<D: Driver<Window>>() {
+    let cases: [(&str, &[u64]); 5] = [
+        ("one went", &[0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11]),
+        ("the first went", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+        (
+            "others came",
+            &[90, 0, 1, 2, 3, 4, 91, 92, 5, 6, 7, 8, 9, 10, 11],
+        ),
+        (
+            "some came where some went",
+            &[0, 1, 90, 91, 92, 5, 6, 7, 8, 9, 10, 11],
+        ),
+        ("the last went", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
+    ];
+    for (name, keys) in cases {
+        let mut reading: D = wake(written());
+        change(&mut reading).asked.push(Command::Fold(5));
+        change(&mut reading)
+            .asked
+            .push(Command::Scroll(Scroll::Start));
+        rest(&mut reading);
+        reading.ask(Action::Focus, node_id(&Id::Fold(5)));
+        rest(&mut reading);
+        reading.point(Point::new(300.0, 200.0));
+        let place = |reading: &D| {
+            let all = reading.app().places();
+            let mut own = all.filter(|(id, ..)| **id == Id::Fold(5));
+            own.next().map(|it| it.1.top)
+        };
+        // It stands at the top, so that all that comes and goes before it is out of view.
+        let top = place(&reading).unwrap();
+        reading.wheel(reading::fingers(5.0 - top));
+        rest(&mut reading);
+        let seen = painted(&reading);
+        // It is open, and what is selected in it stands on the screen.
+        let (from, to) = (seen.find("\"que|ry\""), seen.find("\"rec|ords\""));
+        reading.drag(from, to);
+        reading.ask(Action::Focus, node_id(&Id::Fold(5)));
+        rest(&mut reading);
+        let (before, selected) = (place(&reading), shown(&reading).transcript.selected());
+        assert!(
+            before.is_some() && selected.is_some(),
+            "{before:?} {selected:?}"
+        );
+        let none = Citations::default();
+        let transcript = &mut change(&mut reading).transcript;
+        transcript.arrange(0, keys);
+        for (index, key) in keys.iter().enumerate().filter(|(_, key)| **key >= 90) {
+            let said = format!("New {key}.");
+            say(transcript, Some(index), Speaker::Answer, &said, &none);
+        }
+        rest(&mut reading);
+        let messages = shown(&reading).transcript.conversation().messages();
+        let now: Vec<u64> = messages.iter().map(|it| it.key).collect();
+        assert_eq!(now, keys, "{name}");
+        let open = messages.iter().filter(|it| it.is_open() == Some(true));
+        assert_eq!(open.map(|it| it.key).collect::<Vec<_>>(), [5], "{name}");
+        assert_eq!(reading.app().focus(), Some(&Id::Fold(5)), "{name}");
+        assert_eq!(shown(&reading).transcript.selected(), selected, "{name}");
+        let after = place(&reading);
+        let moved = before
+            .zip(after)
+            .map(|(before, after)| (before - after).abs());
+        assert!(
+            moved.is_some_and(|it| it < 1.5),
+            "{name}: {before:?} {after:?}"
+        );
+        // Each link leads from the message it is in.
+        let links = messages.iter().enumerate();
+        for (index, message) in links.filter(|(_, it)| it.speaker == Speaker::Answer) {
+            for link in shown(&reading).transcript.conversation().links(index, 0) {
+                let id = Id::Link(LinkKey {
+                    message: message.key,
+                    source: link.source,
+                });
+                let control = native_toolkit::App::page(reading.app()).find(&id);
+                assert_eq!(control.map(|it| it.name), Some(link.words), "{name}");
+            }
+        }
+    }
+}
+
 fn a_title_folds_a_step_by_key_click_and_tool<D: Driver<Window>>() {
     let mut transcript = reading::transcript();
     session(&mut transcript);
@@ -340,7 +424,7 @@ fn opening_a_step_moves_nothing_above_it_and_the_end_is_followed_again<D: Driver
     let mut reading: D = wake(transcript);
     let top = |reading: &D| {
         let all = reading.app().places();
-        let mut own = all.filter(|(id, ..)| **id == Id::Fold(step));
+        let mut own = all.filter(|(id, ..)| **id == Id::Fold(step as u64));
         own.next().map(|it| it.1.top)
     };
     let sees = |reading: &D, words: &str| {
@@ -350,7 +434,7 @@ fn opening_a_step_moves_nothing_above_it_and_the_end_is_followed_again<D: Driver
             .any(|it| it.words() == words && it.rect.top < SIZE.1)
     };
     let before = top(&reading);
-    change(&mut reading).asked.push(Command::Fold(step));
+    change(&mut reading).asked.push(Command::Fold(step as u64));
     rest(&mut reading);
     assert_eq!(top(&reading), before);
     assert!(!sees(&reading, "Done."));
@@ -364,7 +448,7 @@ fn opening_a_step_moves_nothing_above_it_and_the_end_is_followed_again<D: Driver
     );
     rest(&mut reading);
     assert_eq!(top(&reading), before);
-    change(&mut reading).asked.push(Command::Fold(step));
+    change(&mut reading).asked.push(Command::Fold(step as u64));
     rest(&mut reading);
     let more = "Done, really.\n\n".to_owned() + &"And on.\n\n".repeat(30) + "The end.";
     say(

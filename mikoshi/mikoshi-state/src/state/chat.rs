@@ -187,6 +187,7 @@ impl State {
     }
 
     pub(super) fn take_session(&mut self, session: SessionId, read: Result<Transcript, Error>) {
+        let origin = self.next_turn();
         let Some(chat) = self.chat_mut(session) else {
             return;
         };
@@ -198,6 +199,7 @@ impl State {
             }
             (Ok(read), thread) => {
                 *thread = Load::Ready(Thread::new(read));
+                chat.origin = origin;
                 chat.stale = None;
             }
             (Err(error), Load::Reading(Some(thread))) if !error.is_gone() => {

@@ -199,6 +199,15 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         self.unmeasured = true;
     }
 
+    /// Names the rows from this one on anew, each as the same row that it was.
+    pub fn rename(&mut self, from: usize, name: impl Fn(&K) -> K) {
+        for row in &mut self.rows[from..] {
+            row.key = name(&row.key);
+        }
+        let changed = self.teller.changed.unwrap_or(usize::MAX);
+        self.teller.changed = Some(changed.min(from));
+    }
+
     /// Changes the space around a row.
     pub fn set_around(&mut self, row: usize, around: (f32, f32)) {
         self.rows[row].around = around;

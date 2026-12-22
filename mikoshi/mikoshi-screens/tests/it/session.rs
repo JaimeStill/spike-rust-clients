@@ -94,7 +94,9 @@ fn frame(window: &mut Shown) {
 
 /// Opens or folds a step, as a tool asks for it.
 fn turn_over(window: &mut Shown, message: usize) {
-    let fold = native_toolkit::node_id(&Id::Fold(message));
+    let transcript = window.app().app.transcript();
+    let key = transcript.conversation().messages()[message].key;
+    let fold = native_toolkit::node_id(&Id::Fold(key));
     window.ask(native_toolkit::controls::aria::Action::Click, fold);
     frame(window);
 }
@@ -404,8 +406,120 @@ fn a_message_that_waits_stands_at_the_end_until_it_is_taken() {
         ..Held::default()
     };
     keeps(&held);
-    let window = at(1280.0);
+    let mut window = at(1280.0);
     assert_eq!(titles(&window), ["User", "Assistant", "User Queued"]);
+    let post = send(&mut window, "Three?");
+    let sent = ["User", "Assistant", "User Queued", "User Sending"];
+    assert_eq!(titles(&window), sent);
+    // The next answer takes the one that waited, and the other goes on waiting.
+    hear(&mut window, &post, [Heard::Started, takes("Two?")]);
+    let said = said(&window);
+    let last: Vec<_> = said[2..]
+        .iter()
+        .map(|(title, _, text)| (title.as_str(), text.as_str()))
+        .collect();
+    assert_eq!(
+        last,
+        [("User", "Two?")],
+        "it stands once, and waits no more"
+    );
+}
+
+#[test]
+fn a_message_that_waits_and_can_t_be_read_says_so() {
+    keeps(&Held {
+        queued: vec![
+            r#"{"id":7}"#.to_owned(),
+            fixture::queued(&fixture::numbered(61), "Two?"),
+        ],
+        ..Held::default()
+    });
+    let window = at(1280.0);
+    assert_eq!(titles(&window), ["Unreadable", "User Queued"]);
+    assert!(!said(&window)[0].2.is_empty(), "and why");
+    assert_eq!(told(&window, Region::Empty), None);
+}
+
+/// What the control with the focus is called.
+fn focused(window: &Shown) -> Option<String> {
+    let watched = window.app();
+    let page = watched.page();
+    page.find(watched.focus()?).map(|control| control.name)
+}
+
+/// Which steps are open, by their titles.
+fn opened(window: &Shown) -> Vec<String> {
+    let all = said(window).into_iter();
+    all.filter(|(_, is_open, _)| *is_open == Some(true))
+        .map(|(title, ..)| title)
+        .collect()
+}
+
+/// An answer that fails gives back the message it took, and a session that is read again can say more in its midst. What
+/// a person opened, and where the keyboard is, go with the step and not with its number.
+#[test]
+fn what_a_person_opened_stays_open_wherever_it_comes_to_stand() {
+    let turn = |first: &[String]| {
+        let own = [
+            called("c1", "search", "{}"),
+            returned("c1", "[1]"),
+            answered("One."),
+        ];
+        fixture::turn(1, &[first, &own].concat())
+    };
+    let before = [asked("One?")];
+    keeps(&Held {
+        turns: vec![turn(&before)],
+        ..Held::default()
+    });
+    let mut window = at(1280.0);
+    turn_over(&mut window, 1);
+    let first = "Function call search c1";
+    assert_eq!(opened(&window), [first]);
+    let post = send(&mut window, "Two?");
+    let came = [
+        Heard::Started,
+        takes("Two?"),
+        calls("c2", "search", "{}"),
+        gives("c2", "[2]"),
+    ];
+    hear(&mut window, &post, came);
+    turn_over(&mut window, 5);
+    let second = "Function call search c2";
+    assert_eq!(opened(&window), [first, second]);
+    for _ in 0..20 {
+        if focused(&window).as_deref() == Some(second) {
+            break;
+        }
+        window.tab(false);
+        frame(&mut window);
+    }
+    assert_eq!(focused(&window).as_deref(), Some(second));
+    // The service has more of the first turn by now, before the call in it.
+    let thought = r#"{"type":"reasoning","content":[]}"#.to_owned();
+    keeps(&Held {
+        turns: vec![turn(&[asked("One?"), thought])],
+        ..Held::default()
+    });
+    let failed = Ending::Failed {
+        reason: Reason::Model,
+        message: "The model is away.".to_owned(),
+    };
+    hear(&mut window, &post, [Heard::Update(Update::Ended(failed))]);
+    window.rest();
+    let now = [
+        "User",
+        "Reasoning",
+        first,
+        "Function output search c1",
+        "Assistant",
+        second,
+        "Function output search c2 Incomplete",
+        "User Queued",
+    ];
+    assert_eq!(titles(&window), now);
+    assert_eq!(opened(&window), [first, second]);
+    assert_eq!(focused(&window).as_deref(), Some(second));
 }
 
 #[test]
@@ -432,6 +546,14 @@ fn why_something_failed_is_shown_in_the_service_s_words_and_what_was_said_stays(
         told(&window, Region::Failure).as_deref(),
         Some("The model is away.")
     );
+    window.rest();
+    let said = said(&window);
+    let said: Vec<_> = said
+        .iter()
+        .map(|(title, _, text)| (title.as_str(), text.as_str()))
+        .collect();
+    let stays = [("Assistant Incomplete", "Beca"), ("User Queued", "Why?")];
+    assert_eq!(said, stays, "what came stays, and the message waits, once");
     let failure = Id::Region(Region::Failure);
     let words = window.app().marks().iter().any(|mark| {
         matches!(mark, native_toolkit::contract::Mark::Text(text) if text.text == "The model is away.")

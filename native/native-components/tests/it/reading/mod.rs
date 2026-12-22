@@ -32,7 +32,7 @@ pub enum Id {
     Whole,
     Link(LinkKey),
     /// What opens and folds a message.
-    Fold(usize),
+    Fold(u64),
     /// What selects by touch.
     Grip(Grip),
 }

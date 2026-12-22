@@ -72,7 +72,7 @@ pub enum Id {
     /// A link in the conversation.
     Link(LinkKey),
     /// What opens and folds a step of the conversation, by its message there.
-    Fold(usize),
+    Fold(u64),
     /// A row of the help's table of keys, by its place there, or one of its cells, by its column.
     Key(usize, Option<usize>),
     /// What selects by touch.

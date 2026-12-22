@@ -74,9 +74,17 @@ impl Selection {
         conversation.find(self.anchor.0.min(self.focus.0))
     }
 
-    /// Whether an end of it is in a message from `from` on.
-    pub fn is_in(&self, from: usize) -> bool {
-        self.spots().iter().any(|spot| spot.message() >= from)
+    /// The same selection where this many messages went from `at` on, and as many others came there. Nothing, where an
+    /// end of it was in one that went.
+    pub fn moved(&self, at: usize, gone: usize, came: usize) -> Option<Self> {
+        let moved = |(start, end): (Spot, Spot)| {
+            Some((start.moved(at, gone, came)?, end.moved(at, gone, came)?))
+        };
+        Some(Self {
+            anchor: moved(self.anchor)?,
+            focus: moved(self.focus)?,
+            ..*self
+        })
     }
 
     fn spots(&self) -> [Spot; 4] {

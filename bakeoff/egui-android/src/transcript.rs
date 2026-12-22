@@ -13,7 +13,7 @@ const ANSWER: &str = include_str!("../../fixture/answer.md");
 pub enum Id {
     Whole,
     Link(LinkKey),
-    Fold(usize),
+    Fold(u64),
     Grip(Grip),
 }
 

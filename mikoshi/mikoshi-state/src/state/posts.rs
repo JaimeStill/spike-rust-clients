@@ -254,7 +254,9 @@ impl State {
         let (context, id) = (session.context, session.id);
         self.posts[index].address = Address::Session(context, id);
         let thread = Load::Ready(Thread::started(session));
-        self.chats.push(Chat::new(context, id, thread));
+        let mut chat = Chat::new(context, id, thread);
+        chat.origin = self.next_turn();
+        self.chats.push(chat);
         let is_there = matches!(self.view, View::Sessions(_)) && self.selected == context;
         if !is_there || self.has_modal() || self.shows_notices() {
             return self.touch(&[Topic::View]);

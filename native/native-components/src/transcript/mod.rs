@@ -13,7 +13,7 @@ use describe::Describing;
 use native_markdown::{
     At, Block, Change, Command, Content, Conversation, Reference, Scroll, Selection, Speaker, Title,
 };
-use native_toolkit::controls::aria::{Node, Role};
+use native_toolkit::controls::aria::{Node, NodeId, Role};
 use native_toolkit::controls::{Key, Kind, Modifiers, Press};
 use native_toolkit::{
     Backend, Control, Groups, Hint, Job, List, Many, Page, Point, Rect, Shape, Stop, Style, Ui,
@@ -33,7 +33,7 @@ const TOGETHER: usize = 12;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LinkKey {
     /// The message's number.
-    pub message: usize,
+    pub message: u64,
     /// The link's place in it.
     pub source: usize,
 }
@@ -43,8 +43,8 @@ pub struct LinkKey {
 pub enum Inside {
     /// A link.
     Link(LinkKey),
-    /// The title that opens and folds the message with this number.
-    Fold(usize),
+    /// The title that opens and folds the message with this key.
+    Fold(u64),
 }
 
 /// Something to use in it, as it stands now.
@@ -66,13 +66,15 @@ impl Held {
         }
     }
 
-    fn key(&self) -> Inside {
+    /// What names it, in this conversation.
+    fn key(&self, conversation: &Conversation) -> Inside {
+        let message = conversation.messages()[self.at().message].key;
         match self {
             Self::Link(link) => Inside::Link(LinkKey {
-                message: link.at.message,
+                message,
                 source: link.source,
             }),
-            Self::Fold(message) => Inside::Fold(*message),
+            Self::Fold(_) => Inside::Fold(message),
         }
     }
 }
@@ -84,8 +86,8 @@ pub struct Names<I> {
     pub whole: I,
     /// A link in it.
     pub link: fn(LinkKey) -> I,
-    /// What opens and folds a message, by the message's number.
-    pub fold: fn(usize) -> I,
+    /// What opens and folds a message, by the message's key.
+    pub fold: fn(u64) -> I,
     /// What a name is of.
     pub read: fn(&I) -> Option<Inside>,
     /// What selects by touch.
@@ -172,16 +174,62 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         self.list.follow();
     }
 
-    /// Starts a message, and returns its number.
+    /// Starts a message at the end, whose key is its number, and returns that.
     pub fn add(&mut self, speaker: Speaker) -> usize {
-        let message = self.conversation.add(speaker);
-        self.starts.push(self.list.rows().len());
-        self.changed(message, Change { from: 0, kept: 0 });
-        if let Some(row) = self.starts[message].checked_sub(1) {
+        let at = self.starts.len();
+        self.insert(at, at as u64, speaker);
+        at
+    }
+
+    /// Makes the messages from this number on the ones of these keys. One that was there goes on: a person's place, what
+    /// they have selected in it, and whether they opened it are its own. One that wasn't says nothing yet.
+    ///
+    /// # Panics
+    ///
+    /// If there are fewer messages than that.
+    pub fn arrange(&mut self, from: usize, keys: &[u64]) {
+        for (index, key) in keys.iter().enumerate() {
+            let at = from + index;
+            let rest = &self.conversation.messages()[at..];
+            match rest.iter().position(|it| it.key == *key) {
+                Some(gone) => self.remove(at..at + gone),
+                None => self.insert(at, *key, Speaker::Answer),
+            }
+        }
+        self.truncate(from + keys.len());
+    }
+
+    fn insert(&mut self, at: usize, key: u64, speaker: Speaker) {
+        let row = self.starts.get(at).copied();
+        let row = row.unwrap_or(self.list.rows().len());
+        self.conversation.insert(at, key, speaker);
+        self.starts.insert(at, row);
+        self.renumber(at, 0, 1);
+        self.changed(at, Change { from: 0, kept: 0 });
+        if let Some(row) = row.checked_sub(1) {
             // It isn't the last any more.
             self.space(row);
         }
-        message
+    }
+
+    /// Follows the messages from `at` on, of which this many went and as many others came, by their new numbers.
+    fn renumber(&mut self, at: usize, gone: usize, came: usize) {
+        self.selection = self.selection.and_then(|it| it.moved(at, gone, came));
+        self.is_touched &= self.selection.is_some();
+        let next = self.held.partition_point(|it| it.at().message < at + gone);
+        for held in &mut self.held[next..] {
+            let (Held::Link(Reference {
+                at: At { message, .. },
+                ..
+            })
+            | Held::Fold(message)) = held;
+            *message = *message - gone + came;
+        }
+        if let Some(row) = self.starts.get(at + came) {
+            let name = |(message, block): &(usize, usize)| (*message - gone + came, *block);
+            self.list.rename(*row, name);
+        }
+        self.version += 1;
     }
 
     /// Adds text to a message.
@@ -215,28 +263,38 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
 
     /// Takes away the messages from this one on.
     pub fn truncate(&mut self, count: usize) {
-        if count >= self.starts.len() {
+        self.remove(count..self.starts.len());
+    }
+
+    fn remove(&mut self, messages: Range<usize>) {
+        if messages.is_empty() {
             return;
         }
-        if self.selection.is_some_and(|it| it.is_in(count)) {
-            self.deselect();
+        let Range { start: at, end } = messages;
+        let rows = self.starts[at]..self.rows_of(end - 1).end;
+        let from = self.held.partition_point(|it| it.at().message < at);
+        let to = self.held.partition_point(|it| it.at().message < end);
+        self.held.drain(from..to);
+        self.conversation.remove(at..end);
+        self.list.replace(rows.clone(), Vec::new(), 0);
+        self.starts.drain(at..end);
+        for start in &mut self.starts[at..] {
+            *start -= rows.len();
         }
-        self.conversation.truncate(count);
-        let first = self.starts[count];
-        self.starts.truncate(count);
-        self.list
-            .replace(first..self.list.rows().len(), Vec::new(), 0);
-        let end = self.held.partition_point(|it| it.at().message < count);
-        self.held.truncate(end);
-        self.version += 1;
-        if let Some(row) = first.checked_sub(1) {
-            // It is the last again.
-            self.space(row);
+        self.renumber(at, end - at, 0);
+        // What stood on either side stands beside another now, or is the last.
+        for row in [rows.start.checked_sub(1), Some(rows.start)] {
+            if let Some(row) = row.filter(|row| *row < self.list.rows().len()) {
+                self.space(row);
+            }
         }
     }
 
     /// Opens a message that its title folds, or folds it. What a person reads stays where it is.
-    fn fold(&mut self, message: usize) {
+    fn fold(&mut self, key: u64) {
+        let Some(message) = self.conversation.number_of(key) else {
+            return;
+        };
         if !self.conversation.fold(message) {
             return;
         }
@@ -358,7 +416,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
     }
 
     fn name_of(&self, held: &Held) -> I {
-        match held.key() {
+        match held.key(&self.conversation) {
             Inside::Link(key) => (self.names.link)(key),
             Inside::Fold(message) => (self.names.fold)(message),
         }
@@ -367,11 +425,12 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
     fn held(&self, id: &I) -> Option<usize> {
         let key = (self.names.read)(id)?;
         let (Inside::Link(LinkKey { message, .. }) | Inside::Fold(message)) = key;
+        let message = self.conversation.number_of(message)?;
         let from = |message| self.held.partition_point(|it| it.at().message < message);
         let own = from(message)..from(message + 1);
         let place = self.held[own.clone()]
             .iter()
-            .position(|it| it.key() == key)?;
+            .position(|it| it.key(&self.conversation) == key)?;
         Some(own.start + place)
     }
 
@@ -480,8 +539,8 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             (self.starts[at.message] + at.block, part)
         } else {
             let mut rows = self.list.rows().iter();
-            let is_it = |key| Some(node_id(&(self.name, key))) == wanted;
-            let Some(row) = wanted.and_then(|_| rows.position(|row| is_it(row.key))) else {
+            let is_it = |key| Some(row_id(self.name, &self.conversation, key)) == wanted;
+            let Some(row) = wanted.and_then(|_| rows.position(|row| is_it(&row.key))) else {
                 return;
             };
             (row, None)
@@ -517,11 +576,17 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             moving: 4,
         };
         let (name, names) = (self.name, &self.names);
-        let id = |key: &(usize, usize)| node_id(&(name, *key));
+        let id = |key: &(usize, usize)| row_id(name, &self.conversation, key);
         self.list
             .describe(ui, view.left, &groups, id, |key, shaped, nodes| {
                 let (message, block) = *key;
-                let link = |source| node_id(&(names.link)(LinkKey { message, source }));
+                let own = messages[message].key;
+                let link = |source| {
+                    node_id(&(names.link)(LinkKey {
+                        message: own,
+                        source,
+                    }))
+                };
                 let is_open = messages[message].is_open().filter(|_| block == 0);
                 // The same whether it is in view or not, so the box of what a person wrote is told as the widest it gets.
                 let content = &messages[message].blocks()[block];
@@ -530,7 +595,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 let describing = Describing {
                     id: id(key),
                     shift: shaped.map_or(0.0, |it| it.inset - beside.0),
-                    fold: is_open.map(|_| node_id(&(names.fold)(message))),
+                    fold: is_open.map(|_| node_id(&(names.fold)(own))),
                     is_open: is_open == Some(true),
                     link: &link,
                     block: content,
@@ -674,6 +739,15 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
     }
 }
 
+/// What a tool knows a block by: the same as long as its message is there.
+fn row_id(
+    name: &'static str,
+    conversation: &Conversation,
+    (message, block): &(usize, usize),
+) -> NodeId {
+    node_id(&(name, conversation.messages()[*message].key, *block))
+}
+
 /// Lays a block out, as a list asks for it.
 fn lay<'a>(
     conversation: &'a Conversation,
@@ -763,8 +837,9 @@ impl<I: Clone + PartialEq + Hash, C> Many<I, C> for Inner<'_, I, C> {
             }
             Held::Fold(message) => {
                 let messages = self.transcript.conversation.messages();
-                let title = messages[*message].title().map(Title::words);
-                let fold = (self.wrap)(Command::Fold(*message));
+                let message = &messages[*message];
+                let title = message.title().map(Title::words);
+                let fold = (self.wrap)(Command::Fold(message.key));
                 Control::button(title.unwrap_or_default(), fold)
             }
         }

@@ -25,6 +25,8 @@ pub struct Chat {
     pub(crate) context: ContextId,
     pub(crate) id: SessionId,
     pub(crate) thread: Load<Thread, Error>,
+    /// A number that no other thread has had, of this session or another.
+    pub(crate) origin: u64,
     pub(crate) stale: Option<Error>,
     pub(crate) side: Option<(SubagentId, Load<(), Error>)>,
     pub(crate) chosen: Vec<(InteractionId, Chosen)>,
@@ -102,6 +104,7 @@ impl Chat {
             context,
             id,
             thread,
+            origin: 0,
             stale: None,
             side: None,
             chosen: Vec::new(),
@@ -112,6 +115,12 @@ impl Chat {
             saved: Vec::new(),
             told: None,
         }
+    }
+
+    /// Which text its thread has: another each time something else than growth happened to it, also where one thread
+    /// took another's place. While it stays, what a view has read of the thread still stands.
+    pub fn edition(&self) -> Option<(u64, u64)> {
+        Some((self.origin, self.thread.shown()?.edition()))
     }
 
     /// The context it is in.

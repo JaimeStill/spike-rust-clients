@@ -19,7 +19,7 @@ const FIELD: f32 = 56.0;
 pub enum Id {
     Whole,
     Link(LinkKey),
-    Fold(usize),
+    Fold(u64),
     Draft,
     Grip(Grip),
 }

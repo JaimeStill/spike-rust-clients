@@ -43,6 +43,8 @@ pub struct Content<'a> {
 
 /// Something said.
 pub struct Message {
+    /// What names it, wherever it stands: what a person opened, selected, or is at goes with it.
+    pub key: u64,
     /// Who said it.
     pub speaker: Speaker,
     document: Document,
@@ -102,6 +104,16 @@ impl Spot {
     pub(crate) fn message(self) -> usize {
         self.message
     }
+
+    /// The same place, where this many messages went from there on and as many others came. Nothing, where its own went.
+    pub(crate) fn moved(self, at: usize, gone: usize, came: usize) -> Option<Self> {
+        let message = if self.message < at {
+            self.message
+        } else {
+            (self.message - at).checked_sub(gone)? + at + came
+        };
+        Some(Self { message, ..self })
+    }
 }
 
 /// A place as it stands now. Ats compare in reading order, and one is good until a message grows.
@@ -141,14 +153,26 @@ pub struct Reference {
 }
 
 impl Conversation {
-    /// Starts a message, and returns its number.
+    /// Starts a message at the end, whose key is its number, and returns that.
     pub fn add(&mut self, speaker: Speaker) -> usize {
-        self.messages.push(Message {
+        let at = self.messages.len();
+        self.insert(at, at as u64, speaker);
+        at
+    }
+
+    /// Puts a message that says nothing yet before the one of this number, or at the end.
+    ///
+    /// # Panics
+    ///
+    /// If there are fewer messages than that.
+    pub fn insert(&mut self, at: usize, key: u64, speaker: Speaker) {
+        let message = Message {
+            key,
             speaker,
             document: Document::default(),
             is_open: false,
-        });
-        self.messages.len() - 1
+        };
+        self.messages.insert(at, message);
     }
 
     /// Adds text to a message. Returns which of its blocks changed.
@@ -208,9 +232,18 @@ impl Conversation {
         true
     }
 
-    /// Takes away the messages from this one on.
-    pub fn truncate(&mut self, count: usize) {
-        self.messages.truncate(count);
+    /// Takes messages away.
+    ///
+    /// # Panics
+    ///
+    /// If there are none of these numbers.
+    pub fn remove(&mut self, messages: Range<usize>) {
+        self.messages.drain(messages);
+    }
+
+    /// The number of the message with this key.
+    pub fn number_of(&self, key: u64) -> Option<usize> {
+        self.messages.iter().position(|it| it.key == key)
     }
 
     /// Every message.
