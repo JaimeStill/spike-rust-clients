@@ -2,17 +2,19 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use std::num::NonZeroU64;
+use std::num::{NonZeroU16, NonZeroU64};
 
-use mikoshi_state::command::Command;
+use mikoshi_state::command::{Change, Command, Field};
+use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::Request;
+use mikoshi_state::request::{Answer, Request, Wait};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 
 use crate::support::chat::{chat_path, plain, quiet, said, waiting};
 use crate::support::states::{at, of_item};
-use crate::support::{PLAIN, PSYOPS, ROOT, World};
+use crate::support::{ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, World, context, item};
 
 fn go(world: &World, state: &mut State, path: &str) {
     world.run(state, Command::Open(Location::read(path)));
@@ -103,7 +105,6 @@ fn a_way_that_was_left_for_another_keeps_nothing() {
 
 #[test]
 fn a_typed_page_number_shows_the_nearest_page_there_is() {
-    use mikoshi_state::command::Field;
     let world = World::new();
     let mut state = world.open(&format!("/contexts/{ROOT}"));
     let typed = |state: &State| match state.view() {
@@ -127,4 +128,117 @@ fn a_typed_page_number_shows_the_nearest_page_there_is() {
     // Where there is one page, there is nothing to type.
     let mut state = world.open(&at(PSYOPS));
     assert!(state.run(Command::ShowTypedPage).is_err());
+}
+
+/// Another window deletes an item.
+fn deletes(world: &World, number: u32) {
+    let delete = Request::Change(Change::DeleteItem(item(number)), None);
+    let deleted = world.answer(&delete);
+    assert!(
+        matches!(deleted, Some(Answer::Change(Ok(_)))),
+        "{deleted:?}"
+    );
+}
+
+/// The last of three pages, with an item on each.
+fn on_the_last_page(world: &World) -> State {
+    let mut state = world.open(&format!("/contexts/{ROOT}"));
+    world.run(&mut state, Command::ShowPageSize(NonZeroU16::MIN));
+    world.run(&mut state, Command::ShowPage(NonZeroU64::new(3).unwrap()));
+    assert_eq!(page(&state), (3, 1, false));
+    state
+}
+
+#[test]
+fn a_page_that_is_beyond_the_end_gives_the_last_there_is() {
+    let ways: [&[Command]; 4] = [
+        &[Command::Reload],
+        &[
+            Command::Open(Location::read(&of_item(PLAIN))),
+            Command::Back,
+        ],
+        &[Command::ShowPage(NonZeroU64::new(2).unwrap())],
+        &[
+            Command::Write(Field::Page, "2".to_owned()),
+            Command::ShowTypedPage,
+        ],
+    ];
+    for way in ways {
+        let world = World::new();
+        let mut state = on_the_last_page(&world);
+        deletes(&world, FAILED);
+        deletes(&world, ANALYSIS);
+        for command in way {
+            assert_eq!(state.run(command.clone()), Ok(()));
+        }
+        world.settle(&mut state);
+        assert_eq!(page(&state), (1, 1, false), "{way:?}");
+        let View::Context(view) = state.view() else {
+            panic!("{way:?}");
+        };
+        let covered = view.covered().shown().unwrap();
+        assert_eq!(covered.range(), Some((1, 1, 1)));
+    }
+}
+
+/// It is asked for once. Where the list has shrunk again by then, that shows, with a way out.
+#[test]
+fn a_list_that_keeps_shrinking_is_not_chased_and_leaves_a_way_back() {
+    let world = World::new();
+    let place = [&*context(PSYOPS).to_string()];
+    world.store.add("more", "text/plain", b"more", &place);
+    let mut state = on_the_last_page(&world);
+    world.run(&mut state, Command::ShowPage(NonZeroU64::new(4).unwrap()));
+    deletes(&world, FAILED);
+    assert_eq!(state.run(Command::Reload), Ok(()));
+    let is_list = |wait: &Wait| matches!(wait.request, Request::Covered(..));
+    let next = |state: &State| state.waits_for().into_iter().find(is_list);
+    let first = next(&state).unwrap();
+    world.give(&mut state, &first);
+    assert_eq!(page(&state), (4, 1, true), "what there was shows meanwhile");
+    let second = next(&state).unwrap();
+    deletes(&world, ANALYSIS);
+    deletes(&world, PLAIN);
+    world.give(&mut state, &second);
+    assert_eq!(next(&state), None);
+    assert_eq!(page(&state), (3, 0, false));
+    let View::Context(view) = state.view() else {
+        panic!("{:?}", state.view());
+    };
+    assert_eq!(view.covered().shown().unwrap().range(), None);
+    let offer = |control| match state.control(&Focus::View(control)).unwrap().kind {
+        Kind::Button(offer) | Kind::Field { submit: offer } => offer,
+        other => panic!("{other:?}"),
+    };
+    let previous = offer(InView::PreviousPage).unwrap();
+    assert_eq!(previous, Command::ShowPage(NonZeroU64::MIN));
+    assert!(offer(InView::PageNumber).is_ok());
+    assert!(offer(InView::NextPage).is_err());
+    world.run(&mut state, previous);
+    assert_eq!(page(&state), (1, 1, false));
+}
+
+/// Once is for each time that a page is asked for: by a person, or by coming back.
+#[test]
+fn a_page_asked_for_while_the_last_is_on_its_way_may_be_beyond_the_end_too() {
+    let ways: [&[Command]; 2] = [
+        &[Command::Open(Location::Signals), Command::Back],
+        &[Command::ShowPage(NonZeroU64::new(2).unwrap())],
+    ];
+    for way in ways {
+        let world = World::new();
+        let mut state = on_the_last_page(&world);
+        deletes(&world, FAILED);
+        assert_eq!(state.run(Command::Reload), Ok(()));
+        let mut waits = state.waits_for().into_iter();
+        let first = waits.find(|wait| matches!(wait.request, Request::Covered(..)));
+        world.give(&mut state, &first.unwrap());
+        deletes(&world, ANALYSIS);
+        for command in way {
+            let ran = state.run(command.clone());
+            assert!(ran.is_ok(), "{command:?}: {ran:?}");
+        }
+        world.settle(&mut state);
+        assert_eq!(page(&state), (1, 1, false), "{way:?}");
+    }
 }

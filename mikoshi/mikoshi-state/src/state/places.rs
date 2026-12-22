@@ -15,7 +15,7 @@ use crate::kit::load::Load;
 use crate::location::Location;
 use crate::request::Covered;
 use crate::tree::RowKey;
-use crate::view::{Asked, View};
+use crate::view::{SearchView, View};
 
 /// How many steps away, each way, a place is kept whole for coming back to: with the sessions it shows, and with what the
 /// UI keeps of it. What is further gives only its view back, whose rest is read anew.
@@ -123,14 +123,7 @@ impl State {
             self.tree.go_to(RowKey::Context(context));
         }
         self.view = view;
-        self.query = match &self.view {
-            View::Search(view) => {
-                let asked = view.asked.as_ref();
-                let query = asked.map(|Asked { query, .. }| query.as_str().to_owned());
-                query.unwrap_or_default()
-            }
-            _ => String::new(),
-        };
+        self.query = asked_in(&self.view).to_owned();
         self.open_chat();
         let was_covered = self.close_drawer() || self.overlay.is_some();
         self.drop_overlay();
@@ -182,7 +175,7 @@ impl State {
             return Err(Refusal::NotThere);
         };
         let shown = view.covered.shown().ok_or(Refusal::NotThere)?;
-        let is_only = shown.pages() == Some(NonZeroU64::MIN);
+        let is_only = shown.pages() == Some(NonZeroU64::MIN) && shown.last_instead().is_none();
         (!is_only).then_some(()).ok_or(Refusal::NotThere)
     }
 
@@ -211,7 +204,7 @@ impl State {
 
     pub(super) fn show_page(&mut self, number: NonZeroU64) {
         if let View::Context(view) = &mut self.view {
-            view.typed = None;
+            (view.typed, view.is_instead) = (None, false);
             view.page.at = At::Number(number);
             view.covered.again();
         }
@@ -219,7 +212,7 @@ impl State {
 
     pub(super) fn show_page_size(&mut self, size: NonZeroU16) {
         if let View::Context(view) = &mut self.view {
-            view.typed = None;
+            (view.typed, view.is_instead) = (None, false);
             view.page = PageRequest {
                 at: At::Number(NonZeroU64::MIN),
                 size: Some(size),
@@ -235,9 +228,27 @@ impl State {
         }
     }
 
+    /// The list can have become shorter since its page was chosen. Beyond its end the last page is asked for instead, once:
+    /// where the list is shorter still by then, that empty page shows, and Previous leads to the last there is.
     pub(super) fn take_covered(&mut self, covered: Result<Covered, Error>) {
-        if let View::Context(view) = &mut self.view {
-            view.covered.settle(covered);
+        let View::Context(view) = &mut self.view else {
+            return;
+        };
+        let was_instead = std::mem::take(&mut view.is_instead);
+        let last = covered.as_ref().ok().and_then(Covered::last_instead);
+        match last.filter(|_| !was_instead) {
+            Some(last) => (view.page.at, view.is_instead) = (At::Number(last), true),
+            None => view.covered.settle(covered),
         }
+    }
+}
+
+/// The search that a view is of, as its field has it.
+fn asked_in(view: &View) -> &str {
+    match view {
+        View::Search(SearchView {
+            asked: Some(asked), ..
+        }) => asked.query.as_str(),
+        _ => "",
     }
 }

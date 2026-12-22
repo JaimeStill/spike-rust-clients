@@ -43,6 +43,8 @@ pub struct ContextView {
     /// The page's number as it is being typed, until it is asked for.
     pub(crate) typed: Option<String>,
     pub(crate) covered: Load<Covered, Error>,
+    /// Whether the page being read is the last there was, asked for in the place of one beyond the end.
+    pub(crate) is_instead: bool,
 }
 
 /// One item.
@@ -285,6 +287,7 @@ impl View {
                 page: PageRequest::default(),
                 typed: None,
                 covered: Load::Reading(None),
+                is_instead: false,
             }),
             Location::Item { item, .. } => Self::Item(Box::new(ItemView {
                 id: item,
@@ -355,7 +358,7 @@ impl View {
     pub(crate) fn put_away(&mut self) {
         match self {
             Self::Item(view) => (view.content, view.stages) = (None, None),
-            Self::Context(view) => view.typed = None,
+            Self::Context(view) => (view.typed, view.is_instead) = (None, false),
             _ => {}
         }
     }
