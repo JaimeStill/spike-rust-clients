@@ -60,6 +60,13 @@ impl<F: Feed> Screen<F> {
 
     /// What a control does as the focus lands on it. Returns whether something looks otherwise for it.
     pub(super) fn focused(&mut self, id: &Id) -> bool {
+        let number = Id::View(InView::PageNumber);
+        if self.here.focus.as_ref() == Some(&number) && *id != number {
+            // What was typed there holds once it is left, as in the web client. Where there is nothing to show, nothing
+            // is told: the person asked for something else.
+            let _ = self.feed.run(Asked::ShowTypedPage);
+            self.settle();
+        }
         self.note_focus(id);
         let row = match id {
             Id::Pane(InPane::Row(key)) => Some((TreeId::Side, *key)),

@@ -22,7 +22,7 @@ pub(super) struct Place {
     pub(super) listed: Body,
     /// The control of the view that has the focus, or had it as the place was left; none while the focus is elsewhere,
     /// where Back leaves it.
-    focus: Option<Id>,
+    pub(super) focus: Option<Id>,
 }
 
 impl Place {

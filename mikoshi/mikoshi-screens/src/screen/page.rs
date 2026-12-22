@@ -34,6 +34,8 @@ const READING: &str = "Reading the session\u{2026}";
 /// What the list of sessions says in which there is none, as the web client has it, and what while it is read.
 const NO_SESSIONS: &str = "No sessions yet: send a message to start one.";
 const READING_SESSIONS: &str = "Reading the sessions\u{2026}";
+/// What is said where nothing lives at the address, as the web client says it.
+const NOWHERE: &str = "Nothing in the app lives at this address.";
 /// What a tool is told the items are called, as the web client has it, and what is said while they are read, where there
 /// are none, and where they can't be read.
 const ITEMS: &str = "Documents";
@@ -239,9 +241,12 @@ impl<F: Feed> Screen<F> {
                 let is_head = id == Id::Dialog(InDialog::Close);
                 let is_top = id == Id::View(InView::Top);
                 page.add(id, control);
+                if is_top && self.is_nowhere() {
+                    page.add(Id::Region(Region::Empty), self.region(Region::Empty));
+                }
                 if is_top
                     && (self.has_conversation() || self.has_list())
-                    && state.path_shown().is_some()
+                    && state.path_said().is_some()
                 {
                     page.add(Id::Region(Region::Path), self.region(Region::Path));
                 }
@@ -389,9 +394,10 @@ impl<F: Feed> Screen<F> {
             Region::View => (self.main_name().to_owned(), Role::Main),
             Region::Conversation => ("Conversation".to_owned(), Role::Log),
             Region::Path => (
-                self.feed.state().path_shown().unwrap_or_default(),
+                self.feed.state().path_said().unwrap_or_default(),
                 Role::Text,
             ),
+            Region::Empty if self.is_nowhere() => (NOWHERE.to_owned(), Role::Text),
             Region::Empty => (EMPTY.to_owned(), Role::Text),
             Region::Sessions => (SESSIONS.to_owned(), Role::Heading),
             Region::Listed => {
@@ -573,6 +579,11 @@ impl<F: Feed> Screen<F> {
             Dialog::CreateContext { parent, .. } => Some(format!("Under {parent}")),
             _ => None,
         }
+    }
+
+    /// Whether nothing lives at the address that shows.
+    pub(super) fn is_nowhere(&self) -> bool {
+        matches!(self.feed.state().view(), View::Unknown(_))
     }
 
     /// Whether the items of a context show.

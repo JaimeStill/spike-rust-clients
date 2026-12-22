@@ -133,14 +133,13 @@ impl<F: Feed> Screen<F> {
         };
         if listed.bottom > 0.0 {
             let own = listed.entries.first().map_or(0.0, |(_, it)| it.height());
-            let least = (LEAST * (own + space.xs3)).min(listed.bottom);
-            let room = (inside.height() - top - foot_height).max(least).floor();
+            let least = LEAST * (own + space.xs3);
+            // As high as its items, so that the foot follows a short list, as in the web client.
+            let room = (inside.height() - top - foot_height).max(least);
+            let room = room.min(listed.bottom).floor();
             let place = Rect::new(0.0, top, width, top + room);
             top = place.bottom;
             placed.listed = Some((place, Box::new(listed)));
-        } else {
-            // The foot stays where it is while there are none.
-            top = top.max(inside.height() - foot_height).floor();
         }
         placed.append(foot, top);
         placed.bottom = top + foot_height;

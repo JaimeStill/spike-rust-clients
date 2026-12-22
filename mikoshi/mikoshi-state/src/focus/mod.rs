@@ -440,6 +440,12 @@ impl State {
         self.path().shown().map(path_label)
     }
 
+    /// What stands for the context atop its views: its path, or its id where that can't be read.
+    pub fn path_said(&self) -> Option<String> {
+        let unread = || self.path().error().map(|_| self.selected().to_string());
+        self.path_shown().or_else(unread)
+    }
+
     /// What a control offers, whatever covers it.
     fn offer(&self, command: Command) -> Offer {
         self.check_uncovered(&command).map(|()| command)

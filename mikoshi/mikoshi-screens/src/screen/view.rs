@@ -2,10 +2,11 @@
 //! `session`, and a context's lists are in `sessions` and `items`.
 
 use super::names::is_below;
+use super::session::Placed;
 use super::{Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::InView;
-use native_components::flow;
+use native_components::{Theme, flow, link_size};
 use native_toolkit::{Job, Point, Rect, Ui};
 
 impl<F: Feed> Screen<F> {
@@ -14,7 +15,7 @@ impl<F: Feed> Screen<F> {
         let space = self.theme.space;
         let mut inside = view.inset(if is_wide { space.s } else { space.xs }, space.xs);
         inside.top = self.banners(ui, inside);
-        let is_chat = self.has_conversation() || self.has_list();
+        let is_chat = self.has_conversation() || self.has_list() || self.is_nowhere();
         let tools = self.ids(|id| matches!(id, Id::View(_)) && !(is_chat && is_below(id)));
         if is_chat {
             self.session(ui, (view, inside), tools);
@@ -67,6 +68,46 @@ impl<F: Feed> Screen<F> {
         self.here
             .scrolled
             .frame(ui, &theme, &main, (shown, theme.focus_reach));
+    }
+
+    /// Finds the place of what is said where nothing lives at the address, and of the way out.
+    pub(super) fn arrange_nowhere(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        width: f32,
+        tools: Vec<Id>,
+    ) -> Placed {
+        let mut placed = Placed::default();
+        let (reach, space) = (theme.focus_reach, theme.space);
+        let mut top = space.m;
+        for id in tools {
+            let name = ui.control(&id).map(|it| it.name).unwrap_or_default();
+            if id != Id::View(InView::Top) {
+                let (wide, high) = link_size(ui, theme, &id, width - 2.0 * reach);
+                let place = Rect::sized(Point::new(reach, top), wide, high);
+                top = place.bottom + space.s;
+                placed.links.push((id, place));
+                continue;
+            }
+            let mut job = Job::new(&name, theme.title(theme.size.xl2));
+            job.width = width;
+            let words = ui.backend.lay(job);
+            let place = Rect::sized(Point::new(0.0, top), words.width.ceil(), words.height);
+            placed.said.push((place.corner(), words));
+            placed.controls.push((id, place));
+            top = place.bottom + space.xs2;
+            if let Some(why) = ui.control(&Id::Region(Region::Empty)) {
+                let mut job = Job::new(&why.name, theme.reading(theme.ink));
+                job.width = width - 2.0 * reach;
+                let words = ui.backend.lay(job);
+                let bottom = top + words.height;
+                placed.said.push((Point::new(reach, top), words));
+                top = bottom + space.s;
+            }
+        }
+        placed.bottom = top;
+        placed
     }
 
     /// Shows what holds atop the main view, each across it, and returns the bottom of the last.

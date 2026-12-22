@@ -116,7 +116,9 @@ impl<F: Feed> Screen<F> {
             top: inside.top - reach,
             ..view
         };
-        let placed = if self.has_items() {
+        let placed = if self.is_nowhere() {
+            self.arrange_nowhere(ui, &theme, inside.width(), tools)
+        } else if self.has_items() {
             self.arrange_items(ui, &theme, inside, tools)
         } else if self.has_sessions() {
             self.arrange_sessions(ui, &theme, inside, tools)
@@ -157,10 +159,11 @@ impl<F: Feed> Screen<F> {
         let mut placed = Placed::default();
         let mut top = 0.0;
         let quiet = theme.reading(theme.muted);
-        // Until the path is read, the heading's own words stand there.
+        // Until the path is read, the heading's own words stand there, or none where the heading has its own place.
         let path = ui.control(&Id::Region(Region::Path));
         if let Some(path) = path.or_else(|| ui.control(&Id::View(InView::Top))) {
-            let mut job = Job::new(&path.name, quiet);
+            let is_blank = self.has_items() && self.feed.state().path_said().is_none();
+            let mut job = Job::new(if is_blank { " " } else { &path.name }, quiet);
             job.width = width;
             let words = ui.backend.lay(job);
             placed.controls.push((
