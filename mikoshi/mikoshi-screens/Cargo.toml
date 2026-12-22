@@ -21,7 +21,6 @@ native-markdown.workspace = true
 native-toolkit.workspace = true
 
 [dev-dependencies]
-accesskit_consumer.workspace = true
 mikoshi-fixture.workspace = true
 # Its own reads of what a frame was drawn with.
 mikoshi-screens = { workspace = true, features = ["testing"] }

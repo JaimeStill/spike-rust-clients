@@ -246,7 +246,7 @@ fn a_click_and_enter_send_the_same_command() {
         };
         assert!(
             means.iter().any(|(_, command)| *command == clicked),
-            "{kind:?}"
+            "{role:?}"
         );
         let key = if matches!(role, Kind::Check { .. }) {
             Key::Space
@@ -254,7 +254,7 @@ fn a_click_and_enter_send_the_same_command() {
             Key::Enter
         };
         let place = Place {
-            role,
+            kind: role,
             leave: None,
             hears_shortcuts: true,
         };

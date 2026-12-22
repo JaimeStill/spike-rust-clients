@@ -19,11 +19,11 @@ use native_sdk::client::{Access, Client};
 const OWN: &str = "http://127.0.0.1:18080/api";
 const LONG: Duration = Duration::from_secs(30);
 
-pub fn client(role: Access) -> Client {
+pub fn client(access: Access) -> Client {
     Client::new(OWN, access, native_sdk::client::Options::default()).unwrap()
 }
 
-pub fn app(role: Access) -> App {
+pub fn app(access: Access) -> App {
     let runtime = Arc::new(runtime());
     let folder = concat!(env!("CARGO_TARGET_TMPDIR"), "/live-content");
     let mut disk = Disk::none(client(access));

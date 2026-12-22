@@ -210,7 +210,7 @@ fn a_search_keeps_its_filters_on_the_search_view_and_starts_with_none_elsewhere(
     let field = Focus::Header(InHeader::Search);
     let submit = |state: &State| match state.control(&field).unwrap().kind {
         mikoshi_state::kit::controls::Kind::Field { submit } => submit,
-        role => panic!("{kind:?}"),
+        kind => panic!("{kind:?}"),
     };
     assert!(matches!(submit(&state), Err(Refusal::Unfinished(_))));
     world.run(&mut state, Command::Write(Field::Search, "  ".into()));

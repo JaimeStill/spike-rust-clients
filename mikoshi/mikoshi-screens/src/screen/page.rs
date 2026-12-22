@@ -8,7 +8,7 @@ use mikoshi_state::command::{Command as Asked, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InNotices, InPane, Offer};
 use mikoshi_state::view::View;
 use native_markdown as markdown;
-use native_toolkit::accesskit::Role as Access;
+use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Modifiers, Press, Kind, Shortcut};
 use native_toolkit::{Control, Page, Stop};
 
@@ -25,7 +25,7 @@ const MISSING: &str = "This screen doesn't have that yet.";
 
 /// Why none of what a control offers can be done.
 fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
-    let offer = match role {
+    let offer = match kind {
         Kind::Inert => return None,
         Kind::Button(offer) | Kind::Link(offer) => offer,
         Kind::Check { toggle, .. } => toggle,
@@ -183,10 +183,10 @@ impl<F: Feed> Screen<F> {
         page.hear(quit, Command::Quit);
         page.write = Some(|id, text| Some(asked(Asked::Write(field_of(id)?, text))));
         if let Some((count, why)) = self.refusal.paged() {
-            page.add(Id::Refused(count), Control::inert(why, Access::Alert));
+            page.add(Id::Refused(count), Control::inert(why, Role::Alert));
         }
         if let Some((count, said)) = self.said.paged() {
-            page.add(Id::Said(count), Control::inert(said, Access::Status));
+            page.add(Id::Said(count), Control::inert(said, Role::Status));
         }
         let place = state.place(&Focus::Elsewhere);
         page.leave = place.leave.map(offered);
@@ -238,7 +238,7 @@ impl<F: Feed> Screen<F> {
         Some(Control {
             refused,
             stop,
-            role: is_heading.then_some(Access::Heading),
+            role: is_heading.then_some(Role::Heading),
             about,
             ..Control::new(label, own.kind.map(offered))
         })
@@ -246,27 +246,27 @@ impl<F: Feed> Screen<F> {
 
     fn region(&self, region: Region) -> Control<Command> {
         let (label, access) = match region {
-            Region::Header => ("Header".to_owned(), Access::Header),
+            Region::Header => ("Header".to_owned(), Role::Banner),
             Region::Pane => {
                 // As a drawer it covers the rest, as a dialog does.
                 let access = if self.feed.state().has_drawer() {
-                    Access::Dialog
+                    Role::Dialog
                 } else {
-                    Access::Navigation
+                    Role::Navigation
                 };
                 ("Contexts".to_owned(), access)
             }
-            Region::Contexts => ("Context tree".to_owned(), Access::Tree),
-            Region::View => (self.main_name().to_owned(), Access::Main),
-            Region::Conversation => ("Conversation".to_owned(), Access::Log),
-            Region::Standing => (self.standing(), Access::Label),
+            Region::Contexts => ("Context tree".to_owned(), Role::Tree),
+            Region::View => (self.main_name().to_owned(), Role::Main),
+            Region::Conversation => ("Conversation".to_owned(), Role::Log),
+            Region::Standing => (self.standing(), Role::Text),
             Region::Notices => {
                 let name = if self.feed.state().notices().is_empty() {
                     "No notices"
                 } else {
                     "Notices"
                 };
-                (name.to_owned(), Access::Region)
+                (name.to_owned(), Role::Region)
             }
             Region::Dialog => {
                 let title = self
@@ -274,21 +274,21 @@ impl<F: Feed> Screen<F> {
                     .state()
                     .dialog()
                     .map_or("", |dialog| dialog.title());
-                (title.to_owned(), Access::Dialog)
+                (title.to_owned(), Role::Dialog)
             }
-            Region::Subject => (self.subject().unwrap_or_default(), Access::Label),
+            Region::Subject => (self.subject().unwrap_or_default(), Role::Text),
             Region::Trouble => (
                 self.feed.state().trouble().unwrap_or_default(),
-                Access::Alert,
+                Role::Alert,
             ),
             Region::Unreachable => {
                 let why = self.feed.state().unreachable().map(ToString::to_string);
                 return Control {
                     about: why.map(|why| format!("Why: {why}")),
-                    ..Control::inert(UNREACHABLE, Access::Alert)
+                    ..Control::inert(UNREACHABLE, Role::Alert)
                 };
             }
-            Region::ReadOnly => (READ_ONLY.to_owned(), Access::Status),
+            Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),
         };
         Control::inert(label, access)
     }

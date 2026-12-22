@@ -10,7 +10,7 @@ use mikoshi_state::state::Start;
 use native_catalog::Themes;
 use native_own::Window;
 use native_toolkit::Rect;
-use native_toolkit::accesskit::{Node, Role, Toggled};
+use native_toolkit::controls::aria::{Node, Role};
 use native_toolkit::contract::{Driver, Ink};
 use native_toolkit::controls::{Key, Modifiers};
 
@@ -21,8 +21,8 @@ fn heard_focus(window: &Window<Screen<Bare>>) -> (Node, Option<Node>) {
         let node = heard.nodes.get(&focus).cloned();
         let node = node.unwrap_or_else(|| panic!("the focus is on a node not in the tree"));
         let mut groups = heard.nodes.values();
-        let group = groups.find(|it| it.children().contains(&focus));
-        let group = group.filter(|it| it.role() == Role::RadioGroup);
+        let group = groups.find(|it| it.children.contains(&focus));
+        let group = group.filter(|it| it.role == Role::RadioGroup);
         (node, group.cloned())
     })
 }
@@ -32,22 +32,22 @@ fn heard_focus(window: &Window<Screen<Bare>>) -> (Node, Option<Node>) {
 /// the group.
 fn checked_focus(window: &Window<Screen<Bare>>) -> (String, String, usize, usize) {
     let (node, group) = heard_focus(window);
-    assert_eq!(node.role(), Role::RadioButton, "{node:?}");
-    assert_eq!(node.toggled(), Some(Toggled::True), "{node:?}");
+    assert_eq!(node.role, Role::Radio, "{node:?}");
+    assert_eq!(node.checked, Some(true), "{node:?}");
     let group = group.unwrap_or_else(|| panic!("{node:?} is in no radio group"));
-    let place = (node.position_in_set(), group.size_of_set());
+    let place = (node.position, group.size);
     let (Some(at), Some(of)) = place else {
         panic!("{node:?} doesn't say where it stands in {group:?}");
     };
     assert_eq!(
         of,
-        group.children().len(),
+        group.children.len(),
         "the size told is the group's options"
     );
     (
-        node.label().unwrap_or_default().to_owned(),
-        group.label().unwrap_or_default().to_owned(),
-        at + 1,
+        node.label.as_deref().unwrap_or_default().to_owned(),
+        group.label.as_deref().unwrap_or_default().to_owned(),
+        at,
         of,
     )
 }
@@ -94,13 +94,13 @@ fn zen_is_offered_once_as_the_default() {
     let options = window.told(|heard| {
         let mut nodes = heard.nodes.values();
         let palette =
-            nodes.find(|it| it.role() == Role::RadioGroup && it.label() == Some("Palette"));
+            nodes.find(|it| it.role == Role::RadioGroup && it.label.as_deref() == Some("Palette"));
         let palette = palette.unwrap_or_else(|| panic!("no palette group"));
         let options = palette
-            .children()
+            .children
             .iter()
             .filter_map(|id| heard.nodes.get(id));
-        let labels = options.filter_map(|it| it.label().map(str::to_owned));
+        let labels = options.filter_map(|it| it.label.as_deref().map(str::to_owned));
         labels.collect::<Vec<_>>()
     });
     let zen: Vec<_> = options
@@ -347,8 +347,8 @@ fn listed_warnings(window: &Window<Screen<Bare>>, palette: &str) -> String {
     let listed = window.told(|heard| {
         let name = format!("Warnings of {palette}");
         let mut nodes = heard.nodes.values();
-        let listed = nodes.find(|it| it.label() == Some(name.as_str()));
-        listed.and_then(|it| it.description().map(str::to_owned))
+        let listed = nodes.find(|it| it.label.as_deref() == Some(name.as_str()));
+        listed.and_then(|it| it.description.as_deref().map(str::to_owned))
     });
     listed.unwrap_or_else(|| panic!("the warnings aren't in the tree"))
 }
@@ -403,15 +403,15 @@ fn a_palette_that_only_extends_zen_adds_no_warnings_and_lists_zen_s_apart() {
     let (labels, _) = window.told(|heard| {
         let mut nodes = heard.nodes.values();
         let palette =
-            nodes.find(|it| it.role() == Role::RadioGroup && it.label() == Some("Palette"));
+            nodes.find(|it| it.role == Role::RadioGroup && it.label.as_deref() == Some("Palette"));
         let palette = palette.unwrap_or_else(|| panic!("no palette group"));
         let options = palette
-            .children()
+            .children
             .iter()
             .filter_map(|id| heard.nodes.get(id));
         (
             options
-                .filter_map(|it| it.label().map(str::to_owned))
+                .filter_map(|it| it.label.as_deref().map(str::to_owned))
                 .collect::<Vec<_>>(),
             (),
         )
@@ -588,7 +588,7 @@ fn a_palette_s_label_its_list_and_its_notice_count_the_same_warnings_and_a_missi
     // The label counts the warnings the list does; the missing parent is a notice of its own.
     let label = window.told(|heard| {
         let mut nodes = heard.nodes.values();
-        let label = nodes.find_map(|it| it.label().filter(|label| label.starts_with("orphan (")));
+        let label = nodes.find_map(|it| it.label.as_deref().filter(|label| label.starts_with("orphan (")));
         label.map(str::to_owned)
     });
     assert_eq!(

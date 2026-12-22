@@ -8,7 +8,7 @@ use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::state::Start;
 use native_own::Window;
-use native_toolkit::accesskit::Role;
+use native_toolkit::controls::aria::Role;
 use native_toolkit::contract::Driver;
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{ROOT, node_id};
@@ -29,9 +29,9 @@ fn the_window_is_named_and_the_main_region_by_the_view_it_shows() {
     let window = open(Start::default(), silent, 1280.0);
     let frame = window.told(|heard| read(heard, ROOT));
     let frame = frame.unwrap_or_else(|| panic!("no window"));
-    assert_eq!((frame.kind, frame.name.as_str()), (Role::Window, "Mikoshi"));
+    assert_eq!((frame.role, frame.name.as_str()), (Role::Window, "Mikoshi"));
     let main = heard(&window, &Id::Region(Region::View));
-    assert_eq!((main.kind, main.name.as_str()), (Role::Main, "Context"));
+    assert_eq!((main.role, main.name.as_str()), (Role::Main, "Context"));
 }
 
 #[test]

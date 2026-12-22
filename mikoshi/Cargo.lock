@@ -2138,7 +2138,6 @@ dependencies = [
 name = "mikoshi-screens"
 version = "0.1.0"
 dependencies = [
- "accesskit_consumer",
  "mikoshi-domain",
  "mikoshi-fixture",
  "mikoshi-screens",
@@ -2157,7 +2156,7 @@ version = "0.1.0"
 dependencies = [
  "mikoshi-domain",
  "mikoshi-fixture",
- "native-router",
+ "native-controls",
  "native-sdk",
  "serde",
  "serde_json",
@@ -2261,6 +2260,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-controls"
+version = "0.1.0"
+
+[[package]]
 name = "native-egui"
 version = "0.1.0"
 dependencies = [
@@ -2298,16 +2301,13 @@ dependencies = [
 name = "native-own"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
  "fontique 0.12.0",
  "native-catalog",
  "native-toolkit",
  "parley",
  "skrifa 0.44.0",
 ]
-
-[[package]]
-name = "native-router"
-version = "0.1.0"
 
 [[package]]
 name = "native-sdk"
@@ -2337,7 +2337,8 @@ name = "native-toolkit"
 version = "0.1.0"
 dependencies = [
  "accesskit",
- "native-router",
+ "accesskit_consumer",
+ "native-controls",
 ]
 
 [[package]]

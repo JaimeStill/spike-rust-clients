@@ -92,12 +92,18 @@ deny = [
     "accesskit_macos",
     "accesskit_windows",
     "kittest",
-    "mikoshi-screens",  # test edge: step 5 gives the toolkit one accessibility vocabulary
+    "native-toolkit",  # its contract's reader, which reads the tree as AccessKit's adapters do
   ] },
   { crate = "accesskit_winit", wrappers = [
     "egui-winit",
     "native-egui",
   ] },
+  # Crates that re-export a banned one are banned beneath the same layers, so that no crate reaches it through them
+  # (issue 42): egui-winit and egui-wgpu re-export egui, kittest AccessKit, and egui_kittest both.
+  { crate = "egui-winit", wrappers = ["eframe"] },
+  { crate = "egui-wgpu", wrappers = ["eframe"] },
+  { crate = "kittest", wrappers = ["egui_kittest"] },
+  { crate = "egui_kittest", wrappers = ["native-egui"] },
   # Our own crates, by layer: each beneath the ones above it that may use it. A crate nothing here depends on
   # can't be listed, since cargo-deny bans a crate with no parent: mikoshi-app, mikoshi-preview.
   # native-tokens: layer 1.

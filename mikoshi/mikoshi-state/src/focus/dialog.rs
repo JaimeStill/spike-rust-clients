@@ -7,7 +7,7 @@ use super::{Control, Focus, InDialog, InFilter, Offer, path_label};
 use crate::command::{Change, Command, Field, FilterEdit, Kind, RuleEdit};
 use crate::dialog::{Dialog, RuleDraft};
 use crate::filter::FilterDraft;
-use crate::kit::controls::Kind;
+use crate::kit::controls::Kind as Does;
 use crate::request::Ruled;
 use crate::state::State;
 use crate::tree::TreeId;
@@ -53,14 +53,14 @@ impl State {
         Some(match control {
             InDialog::Top => Control {
                 label: dialog.title().to_owned(),
-                kind: Kind::Inert,
+                kind: Does::Inert,
             },
             InDialog::Close => self.button("Close", Command::Close),
             InDialog::Name => {
                 dialog.text(Field::Name)?;
                 Control {
                     label: "Name".to_owned(),
-                    kind: Kind::Field {
+                    kind: Does::Field {
                         submit: self.confirm(dialog),
                     },
                 }
@@ -75,7 +75,7 @@ impl State {
                 };
                 Control {
                     label: "Kind".to_owned(),
-                    kind: Kind::Choice {
+                    kind: Does::Choice {
                         chosen: options.iter().position(|(_, option)| option == kind),
                         options: options.into_iter().map(option).collect(),
                     },
@@ -100,7 +100,7 @@ impl State {
             InDialog::Filter(control) => self.filter_control(dialog, control)?,
             InDialog::Confirm => Control {
                 label: dialog.action()?,
-                kind: Kind::Button(self.confirm(dialog)),
+                kind: Does::Button(self.confirm(dialog)),
             },
         })
     }
@@ -118,7 +118,7 @@ impl State {
             let options = options.into_iter();
             Control {
                 label: label.to_owned(),
-                kind: Kind::Choice {
+                kind: Does::Choice {
                     chosen,
                     options: options
                         .map(|(label, edit)| (label, self.offer(Command::EditRule(edit))))
@@ -162,7 +162,7 @@ impl State {
         let edit = |edit| self.offer(Command::EditFilter(edit));
         let choice = |label: String, options: Vec<(&str, FilterEdit)>, chosen: &str| Control {
             label,
-            kind: Kind::Choice {
+            kind: Does::Choice {
                 chosen: options.iter().position(|(option, _)| *option == chosen),
                 options: options
                     .into_iter()
@@ -202,7 +202,7 @@ impl State {
                     }
                     _ => Control {
                         label,
-                        kind: Kind::Field {
+                        kind: Does::Field {
                             submit: self.confirm(dialog),
                         },
                     },
@@ -214,7 +214,7 @@ impl State {
                 match draft.field().kind {
                     FieldKind::Word(words) if is_list && words.contains(&word) => Control {
                         label: format!("{word}, condition {}", number(index)),
-                        kind: Kind::Check {
+                        kind: Does::Check {
                             checked: draft.has(word),
                             toggle: edit(FilterEdit::Toggle(index, word.to_owned())),
                         },
@@ -226,12 +226,12 @@ impl State {
                 draft(index)?;
                 Control {
                     label: format!("Remove condition {}", number(index)),
-                    kind: Kind::Button(edit(FilterEdit::Remove(index))),
+                    kind: Does::Button(edit(FilterEdit::Remove(index))),
                 }
             }
             InFilter::Add => Control {
                 label: "Add condition".to_owned(),
-                kind: Kind::Button(edit(FilterEdit::Add)),
+                kind: Does::Button(edit(FilterEdit::Add)),
             },
         })
     }
