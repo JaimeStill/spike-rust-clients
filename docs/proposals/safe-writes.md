@@ -1,8 +1,8 @@
 # Proposal: writes that are safe to send again, on Mikoshi's side
 
 A proposal to Mikoshi, whose clone here is read-only. It was written at step 5 of
-[0008](../decisions/0008-foundation-corrections.md), when the client began to carry an `Idempotency-Key` on every write
-and an `If-Match` where it holds a version. Mikoshi at `ce3a365` reads neither, so today they do nothing.
+[0008](../decisions/0008-foundation-corrections.md), when the client began to carry an `Idempotency-Key` on every JSON
+write and an `If-Match` where it holds a version. Mikoshi at `ce3a365` reads neither, so today they do nothing.
 
 ## What the server offers today
 
@@ -37,7 +37,7 @@ A rename or a move reads the context first and compares, which leaves the moment
 ## The proposal
 
 1. **Keep the keys,** after the IETF HTTPAPI draft "The Idempotency-Key HTTP Header Field": for every `POST` above,
-   store the key, a fingerprint of the request, and the answer, for at least a day, scoped to the caller. A key seen
+   store the key (a Structured Field String, so in quotes), a fingerprint of the request, and the answer, for at least a day, scoped to the caller. A key seen
    again with the same request is answered with the stored answer and does nothing; with another request, 422; while
    the first is still running, 409. A missing key on a route that requires one, 400. For a message, the stored answer
    is the queued message or the answer's opening events up to `message_started`, so that a client that reconnects reads
@@ -48,7 +48,10 @@ A rename or a move reads the context first and compares, which leaves the moment
 3. **Versions on contexts,** RFC 9110's conditional requests: a context read answers an `ETag`, its row's version, and
    a rename, a move and a delete take `If-Match`, refusing with 412 when the context has changed. The client already
    reads an `ETag` (`Client::get_tagged`) and sends an `If-Match` (`Write::expecting`), and tells a 412
-   (`Error::is_stale`); `mikoshi-state`'s read-then-compare would give way to it.
+   (`Error::is_stale`). That closes the moment between `mikoshi-state`'s read and its write, and nothing more: the
+   client still compares what the person saw, a row of a list, with the context as read. For that comparison to give
+   way too, a list has to carry each context's version, so the version is better a field of the context, with the
+   `ETag` made from it.
 
 What it changes in the client: the convention in `mikoshi-state`'s `Jobs`, that a state must not stop wanting a write in
 flight (issue 40), becomes safe by the protocol once the key is kept in the request the state waits on, and the reads

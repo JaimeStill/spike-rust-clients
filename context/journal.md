@@ -9,7 +9,8 @@ Newest first. Failures and dead ends stay in.
   that Mikoshi at `ce3a365` reads neither `Idempotency-Key` nor `If-Match`, and no record has a version: a repeated
   message send is queued and answered twice. So the client does its half by the IETF draft (one key per intended
   write, kept across attempts, tested against `native-fixture`'s new ledger), what protects a person today stays the
-  rule that nothing is sent again once a byte went out (an ambiguous send is told as maybe sent and looked for), and
+  rule that a write not safe to repeat is never sent again after any network error or timeout (an ambiguous send is
+  told as maybe sent and looked for), and
   the server's half is a proposal (`docs/proposals/safe-writes.md`). Issue 40's convention stays, with why. The live
   test `a_context_made_over_a_connection_that_breaks_is_sent_once_and_held_once` passed against our own Mikoshi; a
   message is proven against fixtures only, since a live message may cost money. `native-core` builds for wasm32 in

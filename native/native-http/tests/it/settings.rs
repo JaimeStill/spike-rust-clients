@@ -195,24 +195,26 @@ fn kept(path: &Path) -> serde_json::Value {
 }
 
 #[test]
-fn the_file_owns_its_format_and_no_value_is_read_as_it() {
+fn the_file_owns_its_format_and_no_change_can_name_it() {
     let path = folder("settings-format-owned").join("settings.json");
     let settings = SettingsFile::at(&path, SECOND);
-    let held = runtime().block_on(settings.change(Values::default().with("palette", "zen")));
-    let held = held.unwrap();
+    let change = Values::default()
+        .with(FORMAT_KEY, 99)
+        .with("palette", "zen");
+    let held = runtime().block_on(settings.change(change)).unwrap();
     assert_eq!(kept(&path)[FORMAT_KEY], 2, "{}", kept(&path));
     assert_eq!(held.get::<u32>(FORMAT_KEY), None, "it is no value");
     assert_eq!(held.get("palette"), Some("zen".to_owned()));
-    let read = SettingsFile::at(&path, SECOND).read_now().unwrap();
+    // Nor is it read as one, or changed by a migration.
+    let naming = Format {
+        number: 3,
+        migrate: |_, values| values.with(FORMAT_KEY, 0),
+    };
+    let read = SettingsFile::at(&path, naming).read_now().unwrap();
     assert_eq!(read.get::<u32>(FORMAT_KEY), None);
-}
-
-/// A program that names a setting as the file's format fails its tests, which run with debug assertions.
-#[test]
-#[cfg(debug_assertions)]
-#[should_panic(expected = "the settings file's format is no setting")]
-fn a_setting_named_as_the_format_is_a_mistake_that_fails_the_tests() {
-    _ = Values::default().with(FORMAT_KEY, 99);
+    let changed = runtime().block_on(SettingsFile::at(&path, naming).change(Values::default()));
+    assert_eq!(changed.unwrap().get::<u32>(FORMAT_KEY), None);
+    assert_eq!(kept(&path)[FORMAT_KEY], 3, "{}", kept(&path));
 }
 
 #[test]

@@ -1,13 +1,15 @@
 //! The service with no state and no UI, as a command line would use it.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::support::service::{id, lines, moving, name, usual};
 use mikoshi_domain::contexts::{Move, Name};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
-use mikoshi_fixture::answers::{SHARE, TOUR};
-use mikoshi_fixture::server::{Service as Server, runtime};
+use mikoshi_fixture::answers::{SHARE, TOUR, problem};
+use mikoshi_fixture::chat::numbered;
+use mikoshi_fixture::server::{Service as Server, respond, runtime};
 use mikoshi_state::command::Change;
 use mikoshi_state::disk::Disk;
 use mikoshi_state::request::{Answer, Outcome, Request, Trouble};
@@ -76,6 +78,47 @@ fn a_move_that_got_no_answer_is_looked_up_before_it_is_sent_again() {
     let unsure = unsure.unwrap_err();
     assert!(matches!(unsure, Trouble::Unsure(_)), "{unsure:?}");
     assert!(unsure.may_be_done());
+}
+
+/// What `change` comes to when its first attempt gets no answer and each later one gets `later`, or none.
+fn after_no_answer(change: &Change, later: Option<(u16, String)>) -> Result<Outcome, Trouble> {
+    let sent = AtomicUsize::new(0);
+    let server = Server::handled(move |_, stream| {
+        if sent.fetch_add(1, Ordering::SeqCst) > 0
+            && let Some((status, body)) = &later
+        {
+            respond(stream, *status, body);
+        }
+    });
+    let result = runtime().block_on(service(&server).change(change, None));
+    assert!(lines(&server).len() > 1, "{change:?} was sent again");
+    result
+}
+
+#[test]
+fn a_refusal_of_a_change_sent_again_says_only_what_it_shows_of_the_first() {
+    let delete = Change::DeleteContext {
+        context: id(TOUR),
+        descendants: 0,
+    };
+    let keep = Change::SaveSession(id(TOUR), numbered(1).parse().unwrap(), true);
+    // It is gone, so the first deleted it.
+    let gone = || Some(problem(404, "gone", ""));
+    assert_eq!(after_no_answer(&delete, gone()), Ok(Outcome::Deleted));
+    // Any other refusal doesn't say whether the first did.
+    for change in [&delete, &keep] {
+        let refused = after_no_answer(change, Some(problem(403, "no", "")));
+        assert!(matches!(refused, Err(Trouble::Unsure(_))), "{refused:?}");
+    }
+    // One that says how things are now settles it: nothing was deleted, and nothing is there to keep.
+    let counted = after_no_answer(&delete, Some(problem(409, "2", r#","descendants":2"#)));
+    let unconfirmed = Error::Unconfirmed { descendants: 2 };
+    assert_eq!(counted, Err(Trouble::Failed(unconfirmed)));
+    let missing = after_no_answer(&keep, gone());
+    assert!(matches!(missing, Err(Trouble::Failed(_))), "{missing:?}");
+    // With no answer to any, nobody was refused.
+    let silent = after_no_answer(&delete, None);
+    assert!(matches!(silent, Err(Trouble::Failed(_))), "{silent:?}");
 }
 
 #[test]

@@ -58,13 +58,13 @@ pub enum Access {
 }
 
 impl Access {
-    /// Refuses a request that this access doesn't send. It names what may pass, so a new verb is refused until
-    /// someone decides it reads.
+    /// Refuses a request that this access doesn't send. [`Verb::is_safe`] names what may pass, so a new verb is
+    /// refused until someone decides it reads.
     pub fn allows(self, verb: Verb) -> Result<(), Error> {
-        match (self, verb) {
-            (Self::ReadWrite, _) | (Self::ReadOnly, Verb::Get | Verb::Head) => Ok(()),
-            (Self::ReadOnly, _) => Err(Error::ReadOnly),
+        if self == Self::ReadWrite || verb.is_safe() {
+            return Ok(());
         }
+        Err(Error::ReadOnly)
     }
 }
 
@@ -73,13 +73,16 @@ impl Access {
 ///
 /// It is the client's run, which `origin` names at random, and the write's number in that run, which the
 /// caller counts. Two runs never share an origin, so two writes never share a key.
+///
+/// It is held as it is sent, quotes and all: the IETF HTTPAPI draft makes the header a Structured Field, RFC 8941,
+/// whose value must be a String.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct IdempotencyKey(String);
 
 impl IdempotencyKey {
     /// The key of the write numbered `write` in the run named `origin`.
     pub fn new(origin: u128, write: u64) -> Self {
-        Self(format!("{origin:032x}-{write}"))
+        Self(format!("\"{origin:032x}-{write}\""))
     }
 
     /// The key as it is sent.
@@ -135,7 +138,9 @@ impl Write {
         }
     }
 
-    /// The same write, sent only while the resource is still at `version`.
+    /// The same write, sent only while the resource is still at `version`. One tried again with a newer version,
+    /// after a 412, is a new write with a key of its own: a service that keeps keys answers this one with the same
+    /// 412 for as long as it keeps it.
     #[must_use]
     pub fn expecting(self, version: Option<EntityTag>) -> Self {
         Self {

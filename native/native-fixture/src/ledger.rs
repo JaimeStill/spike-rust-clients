@@ -7,8 +7,8 @@
 //! - `POST /api/notes` adds the note its body holds, a JSON string, and answers 201 with the notes' count.
 //! - `PUT /api/notes` replaces the notes with its body, a JSON list, and answers 200 with the count.
 //!
-//! A write without a key is refused with 400; a key sent again with another request, with 422; both as the draft
-//! says. A test can have the ledger lose the answers to the first few writes it applies, as a connection that
+//! A write without a key, or with one that isn't a Structured Field String (RFC 8941), is refused with 400; a key
+//! sent again with another request, with 422; as the draft says. A test can have the ledger lose the answers to the first few writes it applies, as a connection that
 //! breaks after the service has done the work and before its answer arrives.
 
 use std::collections::HashMap;
@@ -79,6 +79,7 @@ fn handle(book: &Mutex<Book>, request: &Received, stream: &mut TcpStream) {
             let fingerprint = format!("{}\n{}", request.line, request.body);
             match request.header("idempotency-key") {
                 None => problem(400, "a write needs an Idempotency-Key"),
+                Some(key) if !is_string(key) => problem(400, "an Idempotency-Key is a String"),
                 Some(key) => match book.seen.get(key) {
                     Some((sent, status, body)) if *sent == fingerprint => (*status, body.clone()),
                     Some(_) => problem(422, "the key was sent with another request"),
@@ -109,6 +110,16 @@ fn handle(book: &Mutex<Book>, request: &Received, stream: &mut TcpStream) {
     };
     let headers = [("Content-Type", media_type), ("ETag", &tag(&book))];
     reply(stream, status, &headers, body.as_bytes());
+}
+
+/// Whether `value` is a Structured Field String, RFC 8941 §3.3.3. One with an escape is none here, though the
+/// standard has it, since no client of ours sends one.
+fn is_string(value: &str) -> bool {
+    let inner = value.strip_prefix('"').and_then(|it| it.strip_suffix('"'));
+    inner.is_some_and(|it| {
+        it.bytes()
+            .all(|byte| matches!(byte, 0x20..=0x7E) && byte != b'"' && byte != b'\\')
+    })
 }
 
 fn apply(book: &mut Book, request: &Received) -> (u16, String) {

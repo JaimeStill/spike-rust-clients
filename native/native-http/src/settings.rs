@@ -15,9 +15,8 @@
 //!
 //! How a change rewrites a person's file, decided in issue 41:
 //!
-//! - **[`FORMAT_KEY`] is the file's, not a setting's.** A program that names a setting so has made a mistake, which
-//!   fails its tests: [`Values::with`] asserts it in a build with debug assertions. A build without them drops the
-//!   value, so the file's format stays right.
+//! - **[`FORMAT_KEY`] is the file's, not a setting's.** A value a program calls so is
+//!   dropped, in every build, so the file's format stays right.
 //! - **The file is written whole, in one form:** its keys sorted, indented by two spaces, and ended with a newline.
 //!   The same settings are always the same bytes. What a person wrote by hand is kept by name and value, and its
 //!   order, spacing and comments are not: JSON has no comments, and the file is the program's to write.
@@ -91,12 +90,7 @@ impl Values {
 
     /// These with `value` called `name`, in the place of one already there. One that JSON can't hold changes
     /// nothing, and neither does one called [`FORMAT_KEY`], which is the file's own.
-    ///
-    /// # Panics
-    ///
-    /// With debug assertions, when `name` is [`FORMAT_KEY`]: no setting may be called so.
     pub fn with(mut self, name: &str, value: impl Serialize) -> Self {
-        debug_assert_ne!(name, FORMAT_KEY, "the settings file's format is no setting");
         if name == FORMAT_KEY {
             return self;
         }

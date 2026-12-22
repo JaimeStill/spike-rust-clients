@@ -92,9 +92,10 @@ pub enum Reply<T> {
 /// request the service may have seen is never sent again, and a redirect isn't followed: it arrives as
 /// a refusal. Asking for `()` takes any success as the answer, and leaves its body unread.
 ///
-/// Every request that writes carries a [`Write`]: the key of the write it is an attempt at, which
+/// Every write but an upload carries a [`Write`]: the key of the write it is an attempt at, which
 /// [`write`](Self::write) makes, and the version it expects, when there is one. A caller that sends a write
 /// again sends the same `Write`, so that a service that keeps the keys it saw applies it once.
+/// An upload needs none: each part it sends names the offset it goes at, which the service checks.
 ///
 /// # Panics
 ///

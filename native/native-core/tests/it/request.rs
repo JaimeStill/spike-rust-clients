@@ -9,7 +9,8 @@ use native_core::request::{
 #[test]
 fn a_key_names_its_run_and_its_write_and_no_other() {
     let key = IdempotencyKey::new(0xAB, 7);
-    assert_eq!(key.as_str(), format!("{:032x}-7", 0xAB));
+    // A Structured Field String, as the draft requires: in quotes.
+    assert_eq!(key.as_str(), "\"000000000000000000000000000000ab-7\"");
     assert_eq!(key, IdempotencyKey::new(0xAB, 7));
     assert_ne!(key, IdempotencyKey::new(0xAB, 8));
     assert_ne!(key, IdempotencyKey::new(0xAC, 7));
