@@ -5,8 +5,10 @@
 //! [`client::Fixture`] answers at once from made-up contexts and a made-up conversation.
 //!
 //! `LOOK_SCREEN` names what is open or how the service is, `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette
-//! set, `PREVIEW_TEXT` the text size, `PREVIEW_THEMES` the folder of a person's sets, and `PREVIEW_ROWS` how many
-//! contexts there are. `BENCH_COPIES` puts that many answers, which differ from each other, before the last.
+//! set, `PREVIEW_TEXT` the text size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many
+//! contexts there are, and `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a
+//! context three pages down its parent's children. `BENCH_COPIES` puts that many answers, which differ from each
+//! other, before the last.
 //!
 //! `BENCH` measures: `live` while an answer streams beside the tree, `scroll` from the first message to the last,
 //! `changes` around each change of width, text size, and scheme while an answer streams, `tree`, `dialog`, and, in a
@@ -99,6 +101,15 @@ fn options() -> Result<Options, String> {
     if let Some(copies) = number("BENCH_COPIES")? {
         options.talk = Talk::Many(copies);
     }
+    match env::var("PREVIEW_AT").as_deref() {
+        Err(_) | Ok("talk") => {}
+        Ok("home") => options.location = Location::HOME,
+        Ok("deep") => {
+            options.stock = Stock::Deep;
+            options.location = name_of(DEEP).map_or(Location::HOME, Location::Context);
+        }
+        Ok(name) => return Err(format!("no place '{name}'")),
+    }
     let screen = env::var("LOOK_SCREEN").unwrap_or_default();
     match screen.as_str() {
         "" | "main" => {}
@@ -107,11 +118,6 @@ fn options() -> Result<Options, String> {
         "query" => options.open = Open::Query,
         "notices" => options.open = Open::Notices,
         "long" => options.talk = Talk::Long,
-        "home" => options.location = Location::HOME,
-        "deep" => {
-            options.stock = Stock::Deep;
-            options.location = name_of(DEEP).map_or(Location::HOME, Location::Context);
-        }
         "empty" => (options.stock, options.talk) = (Stock::Empty, Talk::Empty),
         "loading" => (options.stock, options.talk) = (Stock::Silent, Talk::Silent),
         "failed" => (options.stock, options.talk) = (Stock::Broken, Talk::Broken),
