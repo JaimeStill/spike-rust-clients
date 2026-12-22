@@ -306,6 +306,11 @@ fn the_sessions_scroll_beneath_a_head_that_stays() {
             })
         };
         assert!(shown(&window, &first) && !shown(&window, &last));
+        if width > 700.0 {
+            // As far apart as a browser sets them.
+            let tops = [1, 2, 3].map(|it| place(&window, &row(it)).unwrap().top);
+            assert_eq!([tops[1] - tops[0], tops[2] - tops[1]], [37.5; 2]);
+        }
         window.point(place(&window, &first).unwrap().center());
         window.wheel(Wheel {
             points: -9000.0,

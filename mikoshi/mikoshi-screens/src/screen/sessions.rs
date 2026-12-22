@@ -12,8 +12,8 @@ use native_toolkit::{Job, List, Point, Rect, Ui};
 /// How many sessions show at the least. Where the window is too low for them under what stands over them, all of it
 /// scrolls as one, as a session does.
 const LEAST: f32 = 3.0;
-/// By how much a browser's row of a link and smaller words is higher than its line, of the text's size.
-const MORE: f32 = 1.5 / 16.0;
+/// By how much a browser's row is higher than its line, of the text's size, where smaller words stand on that line too.
+const MORE: f32 = 1.0 / 16.0;
 
 impl<F: Feed> Screen<F> {
     /// Finds the place of everything, from the top left of `inside` down.
