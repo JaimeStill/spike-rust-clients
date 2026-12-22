@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 use crate::support::saving::names;
@@ -378,7 +379,7 @@ fn downloads_go_where_a_browser_puts_them() {
             |name| ["HOME", "USERPROFILE"].contains(&name).then(|| home.into()),
             |path| {
                 assert!(path.ends_with(".config/user-dirs.dirs"), "{path:?}");
-                dirs.map(str::to_owned)
+                dirs.map(str::as_bytes)
             },
         )
         .map(|it| it.to_string_lossy().replace('\\', "/"))
@@ -404,4 +405,34 @@ fn downloads_go_where_a_browser_puts_them() {
         is("C:/Users/a/Downloads")
     );
     assert_eq!(on(System::Xdg, "home", None), None);
+}
+
+/// It is read before there is a window, so a file with no end would be a program that never opens.
+#[test]
+fn a_file_of_the_folders_that_never_ends_is_passed_over() {
+    let named = b"XDG_DOWNLOAD_DIR=\"/data/in\"\n";
+    let endless = named.chain(std::io::repeat(b'#')).take(1 << 24);
+    let read = std::cell::Cell::new(0);
+    let opened = std::cell::Cell::new(Some(endless));
+    let found = downloads_on(
+        System::Xdg,
+        |name| (name == "HOME").then(|| "/home/a".into()),
+        |_| {
+            let endless = opened.take()?;
+            Some(Counted(endless, &read))
+        },
+    );
+    assert_eq!(found, Some("/home/a/Downloads".into()));
+    assert!(read.get() <= 1 << 20, "{} bytes", read.get());
+}
+
+/// What counts the bytes that are read of it.
+struct Counted<'a, R>(R, &'a std::cell::Cell<usize>);
+
+impl<R: Read> Read for Counted<'_, R> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.0.read(into)?;
+        self.1.set(self.1.get() + count);
+        Ok(count)
+    }
 }

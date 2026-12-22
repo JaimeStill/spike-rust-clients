@@ -396,13 +396,16 @@ pub fn read_whole(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, Error> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(failed("read", path, &error)),
     };
+    let bytes = read_all(file, limit).map_err(|error| failed("read", path, &error))?;
+    bytes.map(Some).ok_or(Error::TooLarge { limit })
+}
+
+/// All that `from` gives, or `None` when that is more than `limit` bytes, of which one more is read at the most.
+pub(crate) fn read_all(from: impl io::Read, limit: usize) -> io::Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
-    let mut start = io::Read::take(file, limit as u64 + 1);
-    io::Read::read_to_end(&mut start, &mut bytes).map_err(|error| failed("read", path, &error))?;
-    if bytes.len() > limit {
-        return Err(Error::TooLarge { limit });
-    }
-    Ok(Some(bytes))
+    let mut start = io::Read::take(from, limit as u64 + 1);
+    io::Read::read_to_end(&mut start, &mut bytes)?;
+    Ok(Some(bytes).filter(|it| it.len() <= limit))
 }
 
 pub(crate) fn failed(what: &str, path: &Path, error: &io::Error) -> Error {
