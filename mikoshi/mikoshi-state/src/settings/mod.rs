@@ -171,7 +171,7 @@ impl Model {
     }
 
     /// Takes the answer to the write `wait` names: all there is by now, or `None` when nothing is kept. It takes
-    /// over what another window chose since, but for whether its side pane shows and where it is; whatever was chosen here since the
+    /// over what another window chose since, but for whether its side pane shows; whatever was chosen here since the
     /// write began holds. An answer to any other write, such as one that came late, changes nothing.
     pub fn answer(&mut self, wait: &Wait<Request>, written: Result<Option<Settings>, Error>) {
         let Request::Write(_) = &wait.request;
@@ -187,22 +187,18 @@ impl Model {
                 self.unsaved.trouble = None;
                 if let Some(read) = read {
                     let own = Setting::own(&self.settings);
-                    let since = self.unsaved.choices.iter().chain(&own);
+                    let since = self.unsaved.choices.iter().chain([&own]);
                     self.settings = since.fold(read, |all, choice| all.with(choice.clone()));
                 }
             }
             Err(error) => {
-                let is_chosen = choices.iter().any(|it| !matches!(it, Setting::Place(_)));
                 let has_newer = !self.unsaved.choices.is_empty();
                 let newer = std::mem::replace(&mut self.unsaved.choices, choices);
                 newer
                     .into_iter()
                     .for_each(|choice| self.unsaved.add(choice));
                 self.unsaved.rests = !has_newer;
-                // Where the client is, nobody chose: that it isn't kept interrupts nobody, and the settings say it.
-                if is_chosen {
-                    self.outbox.push(Event::NotKept(error.clone()));
-                }
+                self.outbox.push(Event::NotKept(error.clone()));
                 self.unsaved.trouble = Some(error);
             }
         }

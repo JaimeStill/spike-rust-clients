@@ -434,8 +434,7 @@ impl<F: Feed> Screen<F> {
             }
             _ => (own.label, about),
         };
-        let is_unbuilt = *at == Focus::View(InView::Fetch) && self.is_unbuilt();
-        let refused = if is_missing(at) || is_unbuilt {
+        let refused = if is_missing(at) {
             Some(MISSING.to_owned())
         } else {
             refusal(&own.kind).map(ToString::to_string)

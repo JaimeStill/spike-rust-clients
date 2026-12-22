@@ -2,12 +2,13 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
+use std::cell::Cell;
 use std::io::Cursor;
 use std::time::{Duration, Instant};
 
 use image::codecs::jpeg::JpegEncoder;
-use image::{ImageFormat, Rgba, RgbaImage};
-use native_picture::{Error, KEPT, read};
+use image::{GrayImage, ImageFormat, Luma, Rgba, RgbaImage};
+use native_picture::{Error, KEPT, Picture, read, read_while};
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 const BLUE: [u8; 4] = [0, 0, 255, 255];
@@ -39,7 +40,7 @@ const ALL: [ImageFormat; 4] = [
     ImageFormat::WebP,
 ];
 
-fn at(picture: &native_picture::Picture, x: u32, y: u32) -> [u8; 4] {
+fn at(picture: &Picture, x: u32, y: u32) -> [u8; 4] {
     let largest = &picture.levels()[0];
     let from = 4 * (y * largest.size().0 + x) as usize;
     largest.pixels()[from..from + 4].try_into().unwrap()
@@ -126,6 +127,64 @@ fn a_larger_one_than_is_kept_is_made_smaller_and_keeps_its_shape() {
     assert!(u64::from(wide) * u64::from(high) <= KEPT);
     assert!(wide > 4800 && (wide as f32 / high as f32 - 1.5).abs() < 0.001);
     assert!(is_near(at(&picture, wide - 2, high - 2), BLUE));
+}
+
+/// One that is all length can't become smaller on its short side.
+#[test]
+fn one_a_pixel_wide_is_kept_within_the_same_room() {
+    let high = 17_000_000;
+    let flat = GrayImage::from_pixel(1, high, Luma([90]));
+    let mut bytes = Cursor::new(Vec::new());
+    flat.write_to(&mut bytes, ImageFormat::Png).unwrap();
+    let picture = read(bytes.get_ref()).unwrap();
+    assert_eq!(picture.size(), (1, high));
+    assert_eq!(picture.levels()[0].size(), (1, KEPT as u32));
+    assert_eq!(at(&picture, 0, 0), [90, 90, 90, 255]);
+}
+
+/// Nobody can stop a decoder but by what it reads, so each is stopped partway through its bytes.
+#[test]
+fn one_that_is_not_wanted_any_more_ends_before_it_is_read_through() {
+    let mut seed = 7_u32;
+    let noise = RgbaImage::from_fn(800, 600, |_, _| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        Rgba([(seed >> 24) as u8, (seed >> 16) as u8, 90, 255])
+    });
+    let few = RgbaImage::from_fn(900, 900, |x, y| {
+        let shade = (noise.get_pixel(x % 800, y % 600).0[0] >> 5) << 5;
+        Rgba([shade, 0, 0, 255])
+    });
+    for format in ALL {
+        let bytes = written(
+            if format == ImageFormat::Gif {
+                &few
+            } else {
+                &noise
+            },
+            format,
+        );
+        let asked = |most: usize| {
+            let times = Cell::new(0);
+            let ended = read_while(&bytes, || {
+                times.set(times.get() + 1);
+                times.get() <= most
+            });
+            (times.get(), ended)
+        };
+        let (all, ended) = asked(usize::MAX);
+        assert_eq!(ended, read(&bytes), "{format:?}");
+        assert!(all > 5, "{format:?} is asked for {all} times");
+        for most in [0, all / 4, all / 2, all - 1] {
+            let (times, ended) = asked(most);
+            assert_eq!(
+                ended,
+                Err(Error::Unwanted),
+                "{format:?} after {most} of {all}"
+            );
+            // A decoder may try again a few times before it gives up.
+            assert!(times <= most + 64, "{format:?}: {times} after {most}");
+        }
+    }
 }
 
 /// Every other pixel is white and the rest black, so that a painter which passed over some would show one or the other.

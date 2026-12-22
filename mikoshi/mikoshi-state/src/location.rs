@@ -105,6 +105,20 @@ impl Location {
         })
     }
 
+    /// This place as it is kept on disk: a search is its context alone, since what a person looks for is theirs,
+    /// and a path that leads nowhere, which can hold such words too, is [`HOME`](Self::HOME).
+    pub fn to_keep(&self) -> Self {
+        match self {
+            Self::Search { context, .. } => Self::Context(*context),
+            Self::Unknown(_) => Self::HOME,
+            Self::Context(_)
+            | Self::Item { .. }
+            | Self::Sessions(_)
+            | Self::Session { .. }
+            | Self::Signals => self.clone(),
+        }
+    }
+
     /// The context it is in, or `None` for a place that spans every context.
     pub fn context(&self) -> Option<ContextId> {
         match self {
@@ -115,6 +129,13 @@ impl Location {
             | Self::Session { context, .. } => Some(*context),
             Self::Signals | Self::Unknown(_) => None,
         }
+    }
+}
+
+impl Default for Location {
+    /// [`HOME`](Self::HOME).
+    fn default() -> Self {
+        Self::HOME
     }
 }
 

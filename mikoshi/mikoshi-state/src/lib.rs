@@ -15,8 +15,8 @@
 //!   says what changed, and the state reads that again.
 //! - An [`Upload`](uploads::Upload), a [`Save`](state::Save), and the [content](view::ContentView) that shows are
 //!   listened to as well, so none of them holds back a change or another of its kind.
-//! - A [`Disk`](disk::Disk) is what the client keeps on this machine: the [`settings`], and the
-//!   uploads to go on with after a restart.
+//! - A [`Disk`](disk::Disk) is what the client keeps on this machine: the [`settings`], and, for
+//!   each service, where it was left and the uploads to go on with after a restart.
 //! - [`Service`](service::Service) answers a request from Mikoshi, and sends again what is safe to.
 //! - [`App`](app::App) owns a state, and has the service answer what the state waits for and listens to.
 //! - [`Focus`](focus::Focus) names every control there is. A state says what each one is and which command it

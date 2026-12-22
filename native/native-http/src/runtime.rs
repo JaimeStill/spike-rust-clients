@@ -7,7 +7,7 @@
 
 use std::future::{Future, poll_fn};
 use std::pin::pin;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use std::task::Poll;
 use std::time::Duration;
 
@@ -34,20 +34,37 @@ impl Default for Bench {
     }
 }
 
+/// Whether anybody still waits for work that has begun, for the work to ask as it goes.
+#[derive(Debug)]
+pub struct Wanted(Weak<()>);
+
+impl Wanted {
+    /// Whether somebody does. Once nobody does, nobody will again.
+    pub fn is_so(&self) -> bool {
+        self.0.strong_count() > 0
+    }
+}
+
 impl Bench {
-    /// Runs `work` once what came before it is done. Work that is dropped while it waits never begins. Once it has begun
-    /// it goes on to its end, whoever waits for it.
+    /// Runs `work` once what came before it is done. Work that is dropped while it waits never begins. A thread can't be
+    /// stopped from outside, so work that has begun holds up the next until it ends, and asks what it is given whether it
+    /// is still [`Wanted`].
     pub async fn run<T: Send + 'static>(
         &self,
-        work: impl FnOnce() -> Result<T, Error> + Send + 'static,
+        work: impl FnOnce(&Wanted) -> Result<T, Error> + Send + 'static,
     ) -> Result<T, Error> {
         let turn = Arc::clone(&self.turn).acquire_owned().await;
         let turn = turn.map_err(|error| Error::Setup(error.to_string()))?;
-        blocking(move || {
+        // It goes with whoever waits here.
+        let waits = Arc::new(());
+        let wanted = Wanted(Arc::downgrade(&waits));
+        let done = blocking(move || {
             let _turn = turn;
-            work()
-        })
-        .await
+            work(&wanted)
+        });
+        let done = done.await;
+        drop(waits);
+        done
     }
 }
 

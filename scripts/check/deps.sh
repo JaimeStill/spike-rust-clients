@@ -8,7 +8,8 @@
 # - a crate depending on an app, which cargo-deny can't ban, since it refuses a banned crate with no parent;
 # - a platform crate reaching a crate of this repository outside native/, by a path a manifest writes;
 # - a file in native/ naming mikoshi/ by a path, include!, #[path], or a link;
-# - a build in which what opens a link would open a file too.
+# - a build in which what opens a link would open a file too;
+# - a JPEG's decoder built with other routines than decision 0011 says, for each system.
 # A wrapper that no crate uses yet is allowed: each list names every crate its layer admits, not only today's.
 set -euo pipefail
 # shellcheck source=scripts/check/workspaces.sh
@@ -77,3 +78,22 @@ for name in sorted(name for name, is_hardened in found.items() if not is_hardene
     print("deps:", name, "is built without its feature hardened, and would open a file", file=sys.stderr)
 sys.exit(0 if found and all(found.values()) else 1)
 '
+
+# zune-jpeg's features x86 and neon build its routines of unsafe code, which native-picture never calls (decision 0011).
+# Ours leaves them out, and another crate can turn them on: on macOS arboard does, by tiff, since egui-winit asks for its
+# pictures. This holds what is built for each system; that no call uses it, native-picture asserts in its own tests.
+echo "== both: which routines a JPEG's decoder is built with, for each system" >&2
+for workspace in native mikoshi; do
+  for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-linux-android aarch64-apple-ios \
+    aarch64-apple-darwin; do
+    expected=std
+    [ "$target" != aarch64-apple-darwin ] || expected=default,neon,std,x86
+    # What only tests use isn't in what is shipped, and theirs has them all, by the encoder of native-picture's.
+    found=$(cd "$workspace" && cargo tree --locked --workspace --target "$target" --edges normal,build \
+      --invert zune-jpeg --depth 0 --prefix none --format '{f}')
+    if [ "$found" != "$expected" ]; then
+      echo "deps: $workspace on $target builds zune-jpeg with '$found', where decision 0011 says '$expected'" >&2
+      exit 1
+    fi
+  done
+done

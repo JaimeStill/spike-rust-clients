@@ -334,7 +334,8 @@ fn what_can_t_be_shown_says_why_and_offers_the_file_there() {
         let why = painted(&window, "This content type can't be shown.").unwrap();
         assert!(save.top > why.bottom && (save.left - why.left).abs() < 1.0);
     }
-    let window = at(answer::<3>, SIZES[0]);
+    let it = Heard::Preview(Preview::NotYet(Kind::Video));
+    let window = holding(answer::<3>, SIZES[0], it);
     let said = told(&window, Region::Standing).unwrap();
     assert_eq!(said, "This client doesn't play video yet.");
 }

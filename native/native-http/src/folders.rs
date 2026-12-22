@@ -1,7 +1,14 @@
 //! Where each system wants a program's own files.
 
 use std::ffi::{OsStr, OsString};
+use std::fs::File;
+use std::io::Read;
 use std::path::{Path, PathBuf};
+
+use crate::file::read_all;
+
+/// The longest `user-dirs.dirs` that is read: a desktop writes eight lines there. It is read before there is a window.
+const DIRS: usize = 64 << 10;
 
 /// A program's folders for one person. None is made before something is written there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,15 +119,16 @@ pub fn downloads() -> Option<PathBuf> {
     downloads_on(
         System::here()?,
         |variable| std::env::var_os(variable),
-        |path| std::fs::read_to_string(path).ok(),
+        |path| File::open(path).ok(),
     )
 }
 
-/// That folder on `system`, whose environment `variable` reads, and whose small files `read` does.
-pub fn downloads_on(
+/// That folder on `system`, whose environment `variable` reads, and whose files `open` opens. One that names it in a file
+/// longer than a desktop writes is as one that names none.
+pub fn downloads_on<R: Read>(
     system: System,
     variable: impl Fn(&str) -> Option<OsString>,
-    read: impl Fn(&Path) -> Option<String>,
+    open: impl Fn(&Path) -> Option<R>,
 ) -> Option<PathBuf> {
     let path = |it: &str| {
         variable(it)
@@ -134,7 +142,8 @@ pub fn downloads_on(
     })?;
     let named = || {
         let settings = path("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
-        let dirs = read(&settings.join("user-dirs.dirs"))?;
+        let dirs = open(&settings.join("user-dirs.dirs"))?;
+        let dirs = String::from_utf8(read_all(dirs, DIRS).ok()??).ok()?;
         // A line is XDG_DOWNLOAD_DIR="$HOME/yyy" or ="/yyy", and nothing else is allowed.
         let line = dirs
             .lines()

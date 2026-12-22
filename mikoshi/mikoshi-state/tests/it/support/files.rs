@@ -210,7 +210,7 @@ impl Place {
     }
 }
 
-/// Every note under `state`.
+/// Every note of an upload under `state`.
 fn notes_in(state: &Path) -> Vec<String> {
     fn files(folder: &Path, found: &mut Vec<String>) {
         for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
@@ -223,7 +223,7 @@ fn notes_in(state: &Path) -> Vec<String> {
         }
     }
     let mut found = Vec::new();
-    files(state, &mut found);
+    files(&state.join("uploads"), &mut found);
     found
 }
 

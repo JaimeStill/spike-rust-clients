@@ -11,7 +11,8 @@
 //!
 //! # Queries, commands, events, reactors
 //!
-//! One query: [`read`]. It takes as long as the picture is large, so it is run off the thread that draws.
+//! One query: [`read`], or [`read_while`] for whoever may stop waiting for it. It takes as long as the picture is
+//! large, so it is run off the thread that draws.
 //!
 //! # Lets through
 //!
@@ -22,20 +23,20 @@
 //! - **What it takes:** a picture of [`MOST`] pixels, told from its head before memory is taken for it. Decoding takes at
 //!   the most twelve bytes for each, 480 MB, and lets go of all but the picture.
 //! - **What it gives:** a picture of [`KEPT`] pixels at the most, 64 MB, a larger one made smaller, and a third as much
-//!   again for the smaller ones made from it.
+//!   again for the smaller ones made from it. Of one that is a single pixel across they take as much again as it does.
 //! - **What it doesn't do:** it shows the first frame of one that moves, and takes its colors to be sRGB, whatever
 //!   profile is in it.
 //!
-//! No decoder here runs unsafe code of its own on what comes in: see `docs/decisions/0011-pictures.md`.
+//! No decoder here runs unsafe code of its own on what comes in. The checksums beneath PNG do, in
+//! `simd-adler32` and `crc32fast`: see `docs/decisions/0011-pictures.md`.
 
 use std::fmt;
-use std::io::Cursor;
+use std::io::{self, BufRead, Cursor, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbaImage, imageops};
 use zune_jpeg::JpegDecoder;
-use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
@@ -106,6 +107,8 @@ pub enum Error {
     TooLarge(u32, u32),
     /// It can't be decoded, for this reason.
     Damaged(String),
+    /// It wasn't wanted any more before it was done.
+    Unwanted,
 }
 
 impl fmt::Display for Error {
@@ -120,20 +123,80 @@ impl fmt::Display for Error {
                 )
             }
             Self::Damaged(why) => write!(f, "it can't be decoded: {why}"),
+            Self::Unwanted => f.write_str("it wasn't wanted any more"),
         }
     }
 }
 
 impl std::error::Error for Error {}
 
+/// The bytes of a picture as a decoder is fed them: a little at a time, and none once the picture isn't wanted, which
+/// is the only way to stop a decoder that is under way.
+struct Fed<'a, F> {
+    bytes: Cursor<&'a [u8]>,
+    is_wanted: &'a F,
+    /// How many more there are before it is asked again.
+    piece: usize,
+}
+
+/// How many bytes a decoder is given before it is asked again whether the picture is wanted.
+const PIECE: usize = 16 << 10;
+
+impl<F: Fn() -> bool> BufRead for Fed<'_, F> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if self.piece == 0 {
+            if !(self.is_wanted)() {
+                return Err(io::Error::other(Error::Unwanted));
+            }
+            self.piece = PIECE;
+        }
+        let rest = self.bytes.fill_buf()?;
+        Ok(&rest[..rest.len().min(self.piece)])
+    }
+
+    fn consume(&mut self, amount: usize) {
+        self.piece = self.piece.saturating_sub(amount);
+        self.bytes.consume(amount);
+    }
+}
+
+impl<F: Fn() -> bool> Read for Fed<'_, F> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        let count = self.fill_buf()?.read(into)?;
+        self.consume(count);
+        Ok(count)
+    }
+}
+
+impl<F> Seek for Fed<'_, F> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.bytes.seek(to)
+    }
+}
+
 /// The picture in `bytes`.
 pub fn read(bytes: &[u8]) -> Result<Picture, Error> {
+    read_while(bytes, || true)
+}
+
+/// The picture in `bytes`, for as long as `is_wanted` says that it is: it is asked before each piece of the bytes that a
+/// decoder takes, and between the steps after. Once it isn't, this ends with [`Error::Unwanted`].
+pub fn read_while(bytes: &[u8], is_wanted: impl Fn() -> bool) -> Result<Picture, Error> {
+    let go_on = || is_wanted().then_some(()).ok_or(Error::Unwanted);
+    let fed = Fed {
+        bytes: Cursor::new(bytes),
+        is_wanted: &is_wanted,
+        piece: 0,
+    };
     let format = image::guess_format(bytes).map_err(|_| Error::Unknown)?;
-    let mut picture = match format {
-        ImageFormat::Jpeg => jpeg(bytes)?,
-        ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP => other(bytes, format)?,
+    let picture = match format {
+        ImageFormat::Jpeg => jpeg(fed),
+        ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP => other(fed, format),
         _ => return Err(Error::Unknown),
     };
+    // A decoder says why it stopped in words of its own, or takes what it has for all there is.
+    go_on()?;
+    let mut picture = picture?;
     for pixel in picture.pixels_mut() {
         let [red, green, blue, opacity] = pixel.0;
         if opacity < u8::MAX {
@@ -142,15 +205,14 @@ pub fn read(bytes: &[u8]) -> Result<Picture, Error> {
         }
     }
     let size = picture.dimensions();
-    let (wide, high) = size;
-    let all = u64::from(wide) * u64::from(high);
-    if all > KEPT {
-        let part = (KEPT as f64 / all as f64).sqrt();
-        let smaller = |side: u32| ((f64::from(side) * part) as u32).max(1);
-        picture = imageops::thumbnail(&picture, smaller(wide), smaller(high));
+    let (wide, high) = kept_at(size);
+    if (wide, high) != size {
+        go_on()?;
+        picture = imageops::thumbnail(&picture, wide, high);
     }
     let mut levels = Vec::new();
     loop {
+        go_on()?;
         let size = picture.dimensions();
         let smaller =
             (size.0.max(size.1) > LEAST).then(|| [size.0, size.1].map(|side| (side / 2).max(1)));
@@ -161,6 +223,25 @@ pub fn read(bytes: &[u8]) -> Result<Picture, Error> {
         picture = next;
     }
     Ok(Picture { size, levels })
+}
+
+/// The size at which a picture is kept: its own, or one of the same shape with [`KEPT`] pixels at the most. A side is one
+/// pixel at the least, and then the other has all of the room.
+fn kept_at((wide, high): (u32, u32)) -> (u32, u32) {
+    let all = u64::from(wide) * u64::from(high);
+    if all <= KEPT {
+        return (wide, high);
+    }
+    let part = (KEPT as f64 / all as f64).sqrt();
+    let smaller = |side: u32| (f64::from(side) * part) as u32;
+    let short = smaller(wide.min(high)).max(1);
+    let room = u32::try_from(KEPT / u64::from(short)).unwrap_or(u32::MAX);
+    let long = smaller(wide.max(high)).min(room);
+    if wide < high {
+        (short, long)
+    } else {
+        (long, short)
+    }
 }
 
 /// Refuses a picture by what its head says of it, before there is memory for it.
@@ -185,8 +266,8 @@ fn turned(picture: DynamicImage, way: Orientation) -> RgbaImage {
     picture.into_rgba8()
 }
 
-fn other(bytes: &[u8], format: ImageFormat) -> Result<RgbaImage, Error> {
-    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+fn other(bytes: impl BufRead + Seek, format: ImageFormat) -> Result<RgbaImage, Error> {
+    let mut reader = ImageReader::with_format(bytes, format);
     let mut limits = Limits::default();
     limits.max_alloc = Some(MOST * DEEP);
     reader.limits(limits);
@@ -198,7 +279,7 @@ fn other(bytes: &[u8], format: ImageFormat) -> Result<RgbaImage, Error> {
     Ok(turned(picture, way))
 }
 
-fn jpeg(bytes: &[u8]) -> Result<RgbaImage, Error> {
+fn jpeg(bytes: impl BufRead + Seek) -> Result<RgbaImage, Error> {
     let side = usize::from(u16::MAX);
     let options = DecoderOptions::default()
         .set_use_unsafe(false)
@@ -207,7 +288,9 @@ fn jpeg(bytes: &[u8]) -> Result<RgbaImage, Error> {
         .set_max_height(side)
         .jpeg_set_max_scans(SCANS)
         .jpeg_set_out_colorspace(ColorSpace::RGBA);
-    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    // The routines are built where another crate turns them on, as `arboard` does on macOS and these tests' encoder does.
+    debug_assert!(!options.use_avx2() && !options.use_neon());
+    let mut decoder = JpegDecoder::new_with_options(bytes, options);
     decoder.decode_headers().map_err(damaged)?;
     let sides = decoder.dimensions().unwrap_or_default();
     let [wide, high] = [sides.0, sides.1].map(|it| u32::try_from(it).unwrap_or(u32::MAX));

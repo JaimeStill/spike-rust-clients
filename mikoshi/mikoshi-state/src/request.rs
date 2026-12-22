@@ -24,6 +24,7 @@ use native_core::problem::Problem;
 
 use crate::command::{Address, Change};
 use crate::disk::Noted;
+use crate::location::Location;
 use crate::settings::Settings;
 use crate::tree::TreeId;
 use crate::uploads::UploadId;
@@ -164,6 +165,8 @@ pub enum Request {
     Rules(ContextId),
     /// Note on this machine how far an upload is, or, with nothing to note, drop what is noted.
     Note(UploadId, Option<Box<Noted>>),
+    /// Keep on this machine that the client is here, for the next time this service is used.
+    Place(Location),
     /// Keep these choices on this machine.
     Settings(crate::settings::Request),
     /// Only that this much time goes by. A state has no clock of its own, so it waits for time as for anything else.
@@ -197,6 +200,8 @@ pub enum Answer {
     Rules(Box<Result<Ruled, Error>>),
     /// For [`Request::Note`].
     Note(Result<(), Error>),
+    /// For [`Request::Place`].
+    Place(Result<(), Error>),
     /// For [`Request::Settings`]: all there is by now, or `None` when nothing is kept.
     Settings(Result<Option<Settings>, Error>),
     /// For [`Request::Pause`]: the time is over.
@@ -220,6 +225,7 @@ impl Request {
             Self::Subagent(..) => Answer::Subagent(Box::new(Err(error))),
             Self::Rules(_) => Answer::Rules(Box::new(Err(error))),
             Self::Note(..) => Answer::Note(Err(error)),
+            Self::Place(_) => Answer::Place(Err(error)),
             Self::Settings(_) => Answer::Settings(Err(error)),
             // Nobody can wait for it any longer.
             Self::Pause(_) => Answer::Paused,

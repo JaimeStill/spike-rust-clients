@@ -78,21 +78,42 @@ fn each_type_is_shown_as_what_it_is() {
 }
 
 #[test]
-fn what_a_player_opens_is_fetched_once_into_a_file() {
+fn what_is_not_shown_yet_is_not_fetched_whatever_its_size_and_is_saved_all_the_same() {
     let shelf = shelf("content-media");
-    let item = shelf.item("audio/flac", b"fLaC...");
-    let first = shelf.show(&item).unwrap();
-    let Preview::File { kind, path } = &first else {
-        panic!("{first:?}");
-    };
-    assert_eq!(
-        (*kind, fs::read(path).unwrap()),
-        (Kind::Audio, b"fLaC...".to_vec())
-    );
-    assert_eq!(shelf.show(&item), Ok(first));
+    let items = Items::new(shelf.service.client());
+    for (media_type, kind) in [
+        ("application/pdf", Kind::Pdf),
+        ("audio/flac", Kind::Audio),
+        ("video/mp4", Kind::Video),
+    ] {
+        for bytes in [&[7; 7][..], &[7; 101]] {
+            let item = shelf.item(media_type, bytes);
+            assert_eq!(shelf.show(&item), Ok(Preview::NotYet(kind)));
+            // Asked for whatever its length, with a folder or without, it is the same.
+            let asked = items.preview(&item, None, u64::MAX, |_| {});
+            assert_eq!(shelf.service.wait(asked), Ok(Preview::NotYet(kind)));
+            let is_asked = !shelf.service.arrived().is_empty();
+            assert!(!is_asked, "{media_type} is fetched");
+            let to = folder("content-media-saved").join("a");
+            let saved = items.save(&item, &to, None, |_| {});
+            assert_eq!(shelf.service.wait(saved), Ok(()));
+            assert_eq!(fs::read(&to).unwrap(), bytes);
+            assert_eq!(shelf.service.arrived().len(), 1);
+        }
+        assert_eq!(shelf.show(&shelf.item(media_type, b"")), Ok(Preview::Empty));
+    }
+}
+
+#[test]
+fn a_picture_is_fetched_once_and_a_large_one_only_when_it_is_asked_for() {
+    let shelf = shelf("content-once");
+    let item = shelf.item("image/gif", RED);
+    let first = shelf.show(&item);
+    assert!(matches!(first, Ok(Preview::Picture(_))), "{first:?}");
+    assert_eq!(shelf.show(&item), first);
     assert_eq!(shelf.service.arrived().len(), 1);
-    let large = shelf.item("video/mp4", &[7; 101]);
-    assert_eq!(shelf.show(&large), Ok(Preview::Large(Kind::Video)));
+    let large = shelf.item("image/gif", &[RED, &[0; 101]].concat());
+    assert_eq!(shelf.show(&large), Ok(Preview::Large(Kind::Image)));
     assert!(shelf.service.arrived().is_empty(), "it isn't asked for");
 }
 

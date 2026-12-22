@@ -50,7 +50,7 @@ use changes::{Sending, Undo};
 use drafts::{Draft, Returned, Said};
 use fresh::Pin;
 use overlay::{Overlay, Pane};
-use places::Step;
+use places::{Kept, Step};
 use posts::Post;
 use uploads::Notes;
 
@@ -135,6 +135,8 @@ impl Event {
 pub struct State {
     zone: Zone,
     history: History<Step>,
+    /// What the disk has of where the client is.
+    kept: Kept,
     /// The step that shows: the visit that first opened it.
     step: u64,
     selected: ContextId,
@@ -185,12 +187,14 @@ impl State {
     pub fn new(start: Start) -> Self {
         let Left {
             settings,
+            place,
             uploads,
             news,
         } = start.left;
         let mut state = Self {
             zone: start.zone,
             history: History::default(),
+            kept: Kept::new(place),
             step: 0,
             selected: ContextId::ROOT,
             path: Load::Reading(None),
@@ -312,7 +316,8 @@ impl State {
             .settings
             .effects()
             .map(|wait| wait.map(Request::Settings));
-        let writes = settings.into_iter().chain(self.note_writes());
+        let writes = settings.into_iter().chain(self.place_write());
+        let writes = writes.chain(self.note_writes());
         let sends = self.sends().into_iter().chain(writes);
         sends.chain(reads).chain(self.unseen()).collect()
     }
@@ -576,6 +581,7 @@ impl State {
         self.drop_pins();
         self.start_uploads();
         self.keep_notes();
+        self.keep_place();
     }
 
     fn take(&mut self, wait: &Wait, answer: Answer) -> Option<Report> {
@@ -599,6 +605,7 @@ impl State {
             }
             (Request::Cited(items), Answer::Names(names)) => self.take_cited(items, names),
             (Request::Note(id, _), Answer::Note(written)) => self.note_written(*id, written),
+            (Request::Place(_), Answer::Place(_)) => self.place_written(),
             (Request::Settings(request), Answer::Settings(written)) => {
                 self.settings
                     .answer(&wait.clone().map(|_| request.clone()), written);

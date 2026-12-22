@@ -148,9 +148,6 @@ pub struct Settings {
     pub has_shortcuts: bool,
     /// Whether the side pane shows where there is room for it.
     pub shows_contexts: bool,
-    /// Where the client was left, as [`Location`](crate::location::Location) shows it, or nothing where it was never
-    /// anywhere but where it opens. It names a place of one service, and at another it may lead nowhere.
-    pub place: String,
 }
 
 /// One choice.
@@ -172,8 +169,6 @@ pub enum Setting {
     Shortcuts(bool),
     /// For [`Settings::shows_contexts`].
     Contexts(bool),
-    /// For [`Settings::place`].
-    Place(String),
 }
 
 impl Default for Settings {
@@ -195,7 +190,6 @@ impl Settings {
             code_lines: values.get("code_lines").unwrap_or_default(),
             has_shortcuts: values.get("shortcuts").unwrap_or(true),
             shows_contexts: values.get("contexts").unwrap_or(true),
-            place: values.get("place").unwrap_or_default(),
         }
     }
 
@@ -210,7 +204,6 @@ impl Settings {
             Setting::CodeLines(it) => self.code_lines = it,
             Setting::Shortcuts(it) => self.has_shortcuts = it,
             Setting::Contexts(it) => self.shows_contexts = it,
-            Setting::Place(it) => self.place = it,
         }
         self
     }
@@ -218,35 +211,36 @@ impl Settings {
 
 impl Settings {
     /// The format these are kept in now. Their file owns it: it is no choice, and no command names it.
-    pub const FORMAT: u32 = 1;
+    pub const FORMAT: u32 = 2;
 }
 
 /// What settings kept in an earlier format mean in this one: a space `regular` and a type `mono`, words of the
 /// version before sets had names, are the set `default`. Each word under its own key alone, so a palette named `mono`
-/// stays chosen. The file applies it on each read, and writes what it gives with the next change, stamped with this
+/// stays chosen. Format 1 also held where the client was left, which could be a search with its words, for every
+/// service alike: it is dropped, and is no choice any more ([`Disk::keep_place`](crate::disk::Disk::keep_place)).
+/// The file applies it on each read, and writes what it gives with the next change, stamped with this
 /// format, so it is migrated once: a person's own set named `regular` chosen since stays chosen.
 fn migrate(format: Option<u32>, values: Values) -> Values {
     let format = format.unwrap_or_else(|| earlier_format(&values));
-    // The one step there is so far, from 0 to 1; a later format adds its own after it.
-    if format >= 1 {
-        return values;
-    }
     let mut values = values;
-    for (key, word) in [("space", "regular"), ("letters", "mono")] {
-        if values.get::<String>(key).as_deref() == Some(word) {
-            values = values.with(key, SetName::default_set());
+    if format < 1 {
+        for (key, word) in [("space", "regular"), ("letters", "mono")] {
+            if values.get::<String>(key).as_deref() == Some(word) {
+                values = values.with(key, SetName::default_set());
+            }
         }
+    }
+    // A later format adds its own step after this one.
+    if format < 2 {
+        values = values.without("place");
     }
     values
 }
 
 impl Setting {
     /// What is this window's own, which another window's doesn't take the place of while both run.
-    pub(super) fn own(settings: &Settings) -> [Self; 2] {
-        [
-            Self::Contexts(settings.shows_contexts),
-            Self::Place(settings.place.clone()),
-        ]
+    pub(super) fn own(settings: &Settings) -> Self {
+        Self::Contexts(settings.shows_contexts)
     }
 
     /// Whether `other` is a choice of the same thing.
@@ -264,7 +258,6 @@ impl Setting {
             Self::CodeLines(it) => values.with("code_lines", it),
             Self::Shortcuts(it) => values.with("shortcuts", it),
             Self::Contexts(it) => values.with("contexts", it),
-            Self::Place(it) => values.with("place", it),
         }
     }
 
@@ -290,13 +283,13 @@ fn palette(values: &Values) -> SetName {
 }
 
 /// The format of settings kept without one: 0, the earlier, when they hold a space or type an
-/// earlier version may have named by a word now migrated; otherwise this one, since there is
-/// nothing to migrate, as for a person's first start.
+/// earlier version may have named by a word now migrated; otherwise 1, whose words are this one's, as for a
+/// person's first start.
 fn earlier_format(values: &Values) -> u32 {
     let earlier = ["space", "letters"]
         .iter()
         .any(|key| values.get::<String>(key).is_some());
-    if earlier { 0 } else { Settings::FORMAT }
+    if earlier { 0 } else { 1 }
 }
 
 /// The file they are in, in the folder for settings.
