@@ -778,6 +778,21 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 nodes.push((id, node));
             }
         };
+        // Ends the region that began last: it is told with what is in it, where it was first told here; otherwise
+        // what is in it goes to the region around it.
+        let shut = |open: &mut Vec<(NodeId, Node, Vec<NodeId>, bool)>,
+                    add: &mut dyn FnMut(NodeId, Node)| {
+            let Some((id, mut node, children, is_first)) = open.pop() else {
+                return;
+            };
+            // A field that is a region, as one with keys of its own, is still the backend's to tell.
+            if is_first && !fields.contains(&id) {
+                node.set_children(children);
+                add(id, node);
+            } else if let Some((_, _, around, _)) = open.last_mut() {
+                around.extend(children);
+            }
+        };
         let mut focus = None;
         for told in page.told() {
             let Some((_, _, around, _)) = open.last_mut() else {
@@ -831,28 +846,15 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                     }
                 }
                 Told::Close => {
-                    if open.len() > 1
-                        && let Some((id, mut node, children, is_first)) = open.pop()
-                    {
+                    if open.len() > 1 {
                         hiding.pop();
-                        // A field that is a region, as one with keys of its own, is still the backend's to tell.
-                        if is_first && !fields.contains(&id) {
-                            node.set_children(children);
-                            add(id, node);
-                        } else if let Some((_, _, around, _)) = open.last_mut() {
-                            around.extend(children);
-                        }
+                        shut(&mut open, &mut add);
                     }
                 }
             }
         }
-        while let Some((id, mut node, children, is_first)) = open.pop() {
-            if is_first && !fields.contains(&id) {
-                node.set_children(children);
-                add(id, node);
-            } else if let Some((_, _, around, _)) = open.last_mut() {
-                around.extend(children);
-            }
+        while !open.is_empty() {
+            shut(&mut open, &mut add);
         }
         // What is gone is told anew if it comes back, since a tool has forgotten it.
         self.told.retain(|id, _| there.contains(id));
