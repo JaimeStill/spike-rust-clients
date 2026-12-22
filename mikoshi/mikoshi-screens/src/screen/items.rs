@@ -319,7 +319,11 @@ impl<F: Feed> Screen<F> {
         let digits = ui.words(&number, theme.control(theme.ink)).width;
         let digit = ui.words("0", theme.control(theme.ink)).width;
         let field = digits.max(3.0 * digit) + 2.0 * (space.xs2 + theme.width.thin) + 2.0;
-        let count = self.covered().and_then(Covered::pages);
+        let paging = match self.feed.state().view() {
+            View::Context(view) => view.paging(),
+            _ => None,
+        };
+        let count = paging.and_then(|it| it.pages());
         let count = count.map(|it| ui.words(&format!("/ {it}"), theme.small(theme.muted)));
         let step = mark_button_size(ui, theme);
         let said = count.as_ref().map_or(0.0, |it| it.width.ceil() + gap);

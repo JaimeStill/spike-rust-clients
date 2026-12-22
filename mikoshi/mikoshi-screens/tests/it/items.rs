@@ -137,7 +137,7 @@ fn number(window: &Shown) -> u64 {
     let View::Context(view) = window.app().app.state().view() else {
         panic!("no context shows");
     };
-    view.covered().shown().unwrap().number().get()
+    view.paging().unwrap().number.get()
 }
 
 fn go_to(window: &mut Shown, id: &Id) {
@@ -253,6 +253,36 @@ fn a_low_window_scrolls_as_one_and_each_control_comes_into_view() {
             (shown.height() - high).abs() < 0.5,
             "{id:?}: {shown:?}, not {high}"
         );
+    }
+}
+
+#[test]
+fn a_page_that_cant_be_read_keeps_the_foot_and_the_way_back() {
+    for size in [(1280.0, 720.0), (390.0, 844.0)] {
+        let mut window = list(many, size);
+        window.app_mut().app.feed_mut().answer = |request| match request {
+            Request::Covered(_, page) if page.at == At::Number(3.try_into().unwrap()) => {
+                Some(request.failed(Error::Service(ServiceError::Timeout)))
+            }
+            _ => many(request),
+        };
+        let (next, back) = (Id::View(InView::NextPage), Id::View(InView::PreviousPage));
+        for _ in 0..2 {
+            window.click(place(&window, &next).center());
+            rest(&mut window);
+        }
+        assert!(told(&window, Region::Unlisted).is_some());
+        assert_eq!(number(&window), 3);
+        assert!(painted(&window, "/ 3").is_some(), "of how many");
+        let refused =
+            |window: &Shown, id: &Id| window.app().page().find(id).unwrap().refused.is_some();
+        assert!(refused(&window, &next) && !refused(&window, &back));
+        assert_eq!(window.app().focus(), Some(&next), "it stays there");
+        window.click(place(&window, &back).center());
+        rest(&mut window);
+        assert_eq!(number(&window), 2);
+        assert!(painted(&window, "file-21.pdf").is_some());
+        assert!(told(&window, Region::Unlisted).is_none());
     }
 }
 

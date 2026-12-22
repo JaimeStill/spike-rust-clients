@@ -15,7 +15,7 @@ use native_core::page::{At, PageRequest};
 use crate::kit::list::{Growing, again};
 use crate::kit::load::Load;
 use crate::location::{Location, Terms, UnknownPath};
-use crate::request::{Covered, Found, Names, Request};
+use crate::request::{Covered, Found, Names, Paging, Request};
 use crate::state::Live;
 
 /// What the main pane shows. The context it is in is the state's selected one, and isn't repeated here.
@@ -45,6 +45,8 @@ pub struct ContextView {
     /// The page's number as it is being typed, until it is asked for.
     pub(crate) typed: Option<String>,
     pub(crate) covered: Load<Covered, Error>,
+    /// The page that was read last: what is known of the others where one can't be read.
+    pub(crate) last: Option<Paging>,
     /// Which answer the items came in.
     pub(crate) edition: u64,
     /// Whether the page being read is the last there was, asked for in the place of one beyond the end.
@@ -155,9 +157,30 @@ impl ContextView {
         &self.page
     }
 
+    /// Which page shows, or which was asked for where that can't be read. `None` until a page has been.
+    pub fn paging(&self) -> Option<Paging> {
+        self.covered.shown().map(Covered::paging).or_else(|| {
+            let last = self.last?;
+            let number = match self.page.at {
+                At::Number(number) => number,
+                At::First => NonZeroU64::MIN,
+                At::After(_) => last.number,
+            };
+            let size = self.page.size.map_or(last.size, |it| it.get().into());
+            // What follows is known of the page that was read alone.
+            let is_last = (number, size) == (last.number, last.size);
+            Some(Paging {
+                number,
+                size,
+                has_more: is_last && last.has_more,
+                ..last
+            })
+        })
+    }
+
     /// The page's number as its field has it: what is being typed, or the one that shows.
     pub fn number(&self) -> String {
-        let shown = self.covered.shown().map(Covered::number);
+        let shown = self.paging().map(|it| it.number);
         let typed = self.typed.clone();
         typed.unwrap_or_else(|| shown.map_or(String::new(), |number| number.to_string()))
     }
@@ -324,6 +347,7 @@ impl View {
                 page: PageRequest::default(),
                 typed: None,
                 covered: Load::Reading(None),
+                last: None,
                 edition: 0,
                 is_instead: false,
             }),

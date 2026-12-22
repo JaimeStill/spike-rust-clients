@@ -241,11 +241,11 @@ impl State {
         let View::Context(view) = &self.view else {
             return Err(Refusal::NotThere);
         };
-        let shown = view.covered.shown().ok_or(Refusal::NotThere)?;
-        let is_known = number <= shown.pages().unwrap_or_else(|| shown.number());
-        let is_next = shown.page.more && shown.number().checked_add(1) == Some(number);
+        let shown = view.paging().ok_or(Refusal::NotThere)?;
+        let is_known = number <= shown.pages().unwrap_or(shown.number);
+        let is_next = shown.has_more && shown.number.checked_add(1) == Some(number);
         let is_known = is_known || is_next;
-        let is_other = is_known && number != shown.number();
+        let is_other = is_known && number != shown.number;
         is_other.then_some(()).ok_or(Refusal::NotThere)
     }
 
@@ -259,8 +259,9 @@ impl State {
         let View::Context(view) = &self.view else {
             return Err(Refusal::NotThere);
         };
-        let shown = view.covered.shown().ok_or(Refusal::NotThere)?;
-        let is_only = shown.pages() == Some(NonZeroU64::MIN) && shown.last_instead().is_none();
+        let shown = view.paging().ok_or(Refusal::NotThere)?;
+        let first = NonZeroU64::MIN;
+        let is_only = shown.pages() == Some(first) && shown.number == first;
         (!is_only).then_some(()).ok_or(Refusal::NotThere)
     }
 
@@ -274,7 +275,7 @@ impl State {
         let View::Context(view) = &mut self.view else {
             return;
         };
-        let Some((typed, shown)) = view.typed.take().zip(view.covered.shown()) else {
+        let Some((typed, shown)) = view.typed.take().zip(view.paging()) else {
             return;
         };
         let last = shown.pages().unwrap_or(NonZeroU64::MAX);
@@ -282,7 +283,7 @@ impl State {
             Ok(number) => NonZeroU64::new(number).unwrap_or(NonZeroU64::MIN).min(last),
             Err(_) => return,
         };
-        if number != shown.number() {
+        if number != shown.number {
             self.show_page(number);
         }
     }
@@ -340,6 +341,7 @@ impl State {
                     view.edition = edition;
                 }
                 view.covered.settle(covered);
+                view.last = view.paging();
             }
         }
     }

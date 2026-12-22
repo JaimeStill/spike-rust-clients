@@ -89,7 +89,7 @@ fn each_control_that_the_focus_comes_to_shows_whole() {
         (format!("/contexts/{SHARE}/chat"), 9),
     ] {
         let whole = at(&path, 3000.0);
-        for height in [676.0, 620.0, 500.0] {
+        for height in [676.0, 620.0, 500.0, 440.0] {
             let mut window = at(&path, height);
             let mut seen = Vec::new();
             for _ in 0..60 {

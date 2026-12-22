@@ -264,22 +264,19 @@ impl Covered {
             .unwrap_or(NonZeroU64::MIN)
     }
 
-    /// How many pages there are, one at the least, where the service says how many items.
-    pub fn pages(&self) -> Option<NonZeroU64> {
-        let total = self.page.total?;
-        let size = NonZeroU64::new(self.page.size.try_into().ok()?)?;
-        NonZeroU64::new(total.div_ceil(size.get()).max(1))
-    }
-
-    /// The page that Previous goes to: the one before, or the last there is where this one is beyond the end.
-    pub fn previous(&self) -> Option<NonZeroU64> {
-        let before = NonZeroU64::new(self.number().get() - 1)?;
-        Some(self.pages().map_or(before, |last| before.min(last)))
+    /// Which page it is, among those there are.
+    pub fn paging(&self) -> Paging {
+        Paging {
+            number: self.number(),
+            size: self.page.size,
+            total: self.page.total,
+            has_more: self.page.more,
+        }
     }
 
     /// The last page there is, where this one is beyond it and so has nothing.
     pub(crate) fn last_instead(&self) -> Option<NonZeroU64> {
-        let last = self.pages()?;
+        let last = self.paging().pages()?;
         (self.page.items.is_empty() && self.number() > last).then_some(last)
     }
 
@@ -291,6 +288,33 @@ impl Covered {
         let first = (number - 1).saturating_mul(size).saturating_add(1);
         let last = number.saturating_mul(size).min(total);
         (size > 0).then_some((first.min(total), last, total))
+    }
+}
+
+/// Which page of the items is asked for or shows, among those there are, as the foot of their list says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Paging {
+    /// Its number, counted from 1.
+    pub number: NonZeroU64,
+    /// How many items a page has at the most.
+    pub size: usize,
+    /// How many items there are, where the service says so.
+    pub total: Option<u64>,
+    /// Whether another page follows.
+    pub has_more: bool,
+}
+
+impl Paging {
+    /// How many pages there are, one at the least, where the service says how many items.
+    pub fn pages(&self) -> Option<NonZeroU64> {
+        let size = NonZeroU64::new(self.size.try_into().ok()?)?;
+        NonZeroU64::new(self.total?.div_ceil(size.get()).max(1))
+    }
+
+    /// The page that Previous goes to: the one before, or the last there is where this one is beyond the end.
+    pub fn previous(&self) -> Option<NonZeroU64> {
+        let before = NonZeroU64::new(self.number.get() - 1)?;
+        Some(self.pages().map_or(before, |last| before.min(last)))
     }
 }
 
