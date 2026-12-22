@@ -3,8 +3,8 @@
 use crate::Theme;
 use native_markdown::{Block, Conversation, Kind, Speaker};
 
-/// Between what the person wrote and the edges of its box: `space.xs`, at a list's scale of 1.
-const PADDING: f32 = 0.75 * Theme::SPACE;
+/// Between what the person wrote, with its title, and the top and bottom of its box: `space.2xs`, at a list's scale of 1.
+const PADDING: f32 = 0.5 * Theme::SPACE;
 /// Between a quote and the top and bottom of its box: `space.2xs`.
 const QUOTED: f32 = 0.5 * Theme::SPACE;
 /// Between two messages: `space.s`.
@@ -30,23 +30,28 @@ pub fn estimate(block: &Block, width: f32, text: f32) -> f32 {
     height.ceil()
 }
 
-/// The widest that what a person wrote gets, of the room there is.
+/// The widest that the box of what a person wrote gets, of the room there is.
 const SHARE: f32 = 0.85;
 
+/// The space between the box of what a person wrote and what is in it: at its sides, and at its top and bottom.
+pub fn boxed(theme: &Theme) -> (f32, f32) {
+    (theme.space.s, theme.space.xs2)
+}
+
 /// How wide a message's blocks may be, where there is room for this.
-pub fn room(theme: &Theme, speaker: Speaker, block: &Block, width: f32) -> f32 {
-    if speaker == Speaker::Person && !is_title(block) {
-        (width * SHARE).floor() - 2.0 * theme.space.xs
+pub fn room(theme: &Theme, speaker: Speaker, width: f32) -> f32 {
+    if speaker == Speaker::Person {
+        (width * SHARE).floor() - 2.0 * boxed(theme).0
     } else {
         width
     }
 }
 
 /// The space at the left and the right of the widest that a block gets.
-pub fn beside(theme: &Theme, speaker: Speaker, block: &Block, width: f32) -> (f32, f32) {
-    if speaker == Speaker::Person && !is_title(block) {
-        let pad = theme.space.xs;
-        (width - room(theme, speaker, block, width) - pad, pad)
+pub fn beside(theme: &Theme, speaker: Speaker, width: f32) -> (f32, f32) {
+    if speaker == Speaker::Person {
+        let pad = boxed(theme).0;
+        (width - room(theme, speaker, width) - pad, pad)
     } else {
         (0.0, 0.0)
     }
@@ -71,13 +76,13 @@ pub fn around(conversation: &Conversation, message: usize, block: usize) -> (f32
     let padding = |is_edge| if is_edge { QUOTED } else { 0.0 };
     let mut above = padding(own && !is_quoted(before));
     let mut below = padding(own && !is_quoted(Some(after)));
-    let person = if said.speaker == Speaker::Person && !is_title(&blocks[block]) {
+    let person = if said.speaker == Speaker::Person {
         PADDING
     } else {
         0.0
     };
     above += match before {
-        Some(before) if is_title(&blocks[before]) => person + UNDER,
+        Some(before) if is_title(&blocks[before]) => UNDER,
         Some(_) => space_above(&blocks[block]),
         None => person + if message == 0 { EDGE } else { APART },
     };

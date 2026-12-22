@@ -40,6 +40,8 @@ pub struct Shaped {
     pub reach: f32,
     /// How far it is set in from the conversation's left edge.
     pub inset: f32,
+    /// How far the box it is in is set in, for what a person wrote.
+    pub boxed: f32,
     /// What a title was laid out as.
     title: Option<Rc<Laid>>,
     /// Whether its text has a color that can't be read on the selection's, as a link's can't either.

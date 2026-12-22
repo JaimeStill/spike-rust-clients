@@ -260,6 +260,39 @@ fn the_citations_list_every_place_under_its_handle() {
     }
 }
 
+/// What comes back and what is typed then meet in one field, on each backend's own.
+#[test]
+fn a_person_types_on_after_what_came_back_and_where_they_were_in_what_they_had_typed_since() {
+    for (since, left, due) in [
+        ("", 0, "hello more"),
+        ("ab", 0, "hello\n\nab more"),
+        ("ab", 1, "hello\n\na moreb"),
+    ] {
+        let mut window = list(two);
+        go_to(&mut window, &Id::View(InView::Message));
+        window.text("hello");
+        window.frame();
+        window.press(Key::Enter, Modifiers::NONE);
+        window.frame();
+        window.text(since);
+        window.frame();
+        for _ in 0..left {
+            window.press(Key::Left, Modifiers::NONE);
+        }
+        window.frame();
+        let listens = window.app().app.state().listens().into_iter();
+        let mut posts = listens.filter(|it| matches!(it.source, Source::Message(..)));
+        let post = posts.next().unwrap();
+        let refused = Heard::Refused(Trouble::Failed(silence()));
+        window.app_mut().app.feed_mut().state.hear(&post, refused);
+        window.frame();
+        window.text(" more");
+        window.frame();
+        window.frame();
+        assert_eq!(window.app().app.state().draft(), due);
+    }
+}
+
 /// What fits is no stop on Tab's way, wherever in the window rounding puts it.
 #[test]
 fn a_dialog_that_fits_does_not_scroll() {
