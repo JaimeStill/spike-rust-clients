@@ -5,6 +5,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, SessionId};
+use mikoshi_domain::search::Query;
 use native_core::page::{At, PageRequest};
 
 use super::{Live, State};
@@ -28,6 +29,8 @@ pub(super) struct Step {
     /// The context that was selected.
     context: ContextId,
     pub(super) view: View,
+    /// What was typed in the search and not asked.
+    unasked: Option<String>,
 }
 
 impl State {
@@ -58,6 +61,7 @@ impl State {
             number: self.step,
             context: self.selected,
             view,
+            unasked: (self.query != asked_in(&self.view)).then(|| self.query.clone()),
         }
     }
 
@@ -98,18 +102,27 @@ impl State {
             number,
             context,
             view,
+            unasked,
         }: Step,
     ) {
         let is_in_one = view.location(context).context().is_some();
         self.go(is_in_one.then_some(context), view);
         self.step = number;
         self.view.read_again();
+        if let Some(unasked) = unasked {
+            self.query = unasked;
+        }
     }
 
     /// Goes to `location` as a new step of the history. Opening where the client already is reads it again.
     pub(super) fn open(&mut self, location: Location) {
         if self.location() != location {
-            self.history.leave(self.leave());
+            let mut left = self.leave();
+            if let Location::Search { terms, .. } = &location {
+                let typed = Query::new(&self.query).ok();
+                left.unasked.take_if(|_| typed == terms.query);
+            }
+            self.history.leave(left);
             self.let_go_of_far();
         }
         self.show(location);

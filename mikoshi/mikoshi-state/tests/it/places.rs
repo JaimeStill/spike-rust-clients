@@ -357,3 +357,34 @@ fn whether_a_person_opened_the_stages_comes_back_with_the_item() {
         assert_eq!(shows(&state), !was_open, "{steps}");
     }
 }
+
+#[test]
+fn words_typed_in_the_search_and_not_asked_come_back_with_their_place() {
+    let world = World::new();
+    let asked = format!("{}/search?q=ghost", at(PSYOPS));
+    for (path, own) in [(at(PSYOPS), ""), (asked, "ghost")] {
+        let mut state = world.open(&path);
+        assert_eq!(state.query(), own);
+        let types = |state: &mut State| {
+            let typed = Command::Write(Field::Search, "tapes".to_owned());
+            assert_eq!(state.run(typed), Ok(()));
+        };
+        types(&mut state);
+        go(&world, &mut state, &of_item(PLAIN));
+        assert_eq!(state.query(), "");
+        world.run(&mut state, Command::Back);
+        assert_eq!(state.query(), "tapes", "{path}");
+        world.run(&mut state, Command::Forward);
+        assert_eq!(state.query(), "");
+        world.run(&mut state, Command::Back);
+        // Once they are asked, they are the search's.
+        go(
+            &world,
+            &mut state,
+            &format!("{}/search?q=tapes", at(PSYOPS)),
+        );
+        assert_eq!(state.query(), "tapes");
+        world.run(&mut state, Command::Back);
+        assert_eq!(state.query(), own, "{path}");
+    }
+}
