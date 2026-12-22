@@ -19,6 +19,10 @@
 #   move X Y                click X Y [left|middle|right]
 #   drag X Y X2 Y2          scroll X Y up|down|left|right [NOTCHES]
 #   wait SECONDS            shot NAME                tree NAME
+#   moves                   stills
+#
+# After `moves`, as while an answer streams, a step waits for no still picture and a shot is what shows then; `stills`
+# goes back.
 #
 # Captures replace the last run's in .state/shots/TARGET/NAME/: WIDTH-THEME.png after the steps,
 # WIDTH-THEME-SHOT.png for each shot step, sheet.png with all of them, and the program's log.
@@ -111,6 +115,10 @@ settle() {
     check_health
     grim -t ppm /tmp/picture.ppm || fail "sway gave no picture"
     now="$(sha256sum </tmp/picture.ppm)"
+    if [ -n "$moves" ]; then
+      seen="$now"
+      return
+    fi
     if [ "$now" != "$last" ]; then
       last="$now" same=0 fault="the picture kept changing"
     fi
@@ -225,6 +233,8 @@ run_step() {
       pointer move "$x" "$y"
       pointer scroll "${args[2]}" "${args[3]:-3}"
       ;;
+    moves) moves=yes ;;
+    stills) moves='' ;;
     wait) sleep "$rest" || fail "step '$step': not a number of seconds" ;;
     shot | tree)
       is_name "$rest" || fail "step '$step': it needs a plain name"
@@ -233,10 +243,10 @@ run_step() {
     *) fail "step '$step': no such step" ;;
   esac
   case "$verb" in
-    wait | shot | tree) ;;
+    wait | shot | tree | moves | stills) ;;
     *)
       settle
-      if [ "$seen" = "$before" ]; then
+      if [ -z "$moves" ] && [ "$seen" = "$before" ]; then
         echo "look: $LOOK_SCREEN $variant: note: step '$step' left the picture unchanged" >&2
       fi
       ;;
@@ -265,7 +275,7 @@ PROFILE
 
 session() {
   width=$1 height=$2 timeout=$3 ime=$4 want_tree=$5 command=$6
-  variant="$width-$LOOK_THEME" filled='' seen=''
+  variant="$width-$LOOK_THEME" filled='' seen='' moves=''
   local line
 
   log=/tmp/bus.log
