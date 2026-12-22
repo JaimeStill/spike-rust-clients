@@ -118,6 +118,6 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | N7c | Two facts, each answered by one function, say whether a control can be used now: what it offers, or why not; and whether a dialog or drawer makes it inert. Drawing reads both, and what runs a command refuses by both | Tests | Testing |
 | N7d | Each command says whether it is idempotent; one that isn't is never sent again without a key the service honors | Tests | Testing |
 | N7e | A write that sets a value says what it expects to find, and never overwrites someone else's change | Tests | Testing |
-| N7g | Where a write can't be repeated and the service gives it no id, the code says how its arrival is recognised, and what stays in doubt | Tests | Partly: a new session whose answer was lost is told as not sent (issue 73) |
+| N7g | Where a write can't be repeated and the service gives it no id, the code says how its arrival is recognised, and what stays in doubt | Tests | Testing: `drafts` in `mikoshi-state` says it for a message; for a new session, that an empty one may have been made |
 | N7f | A command that needs confirming fails with an error that carries what to confirm, and is sent again with it | Tests | Testing |
 | N8 | A program behaves as its host expects, by open standards first, and by the host's published contract where none exists ([hosts](docs/hosts.md)) | Look targets | Testing: Linux alone so far |

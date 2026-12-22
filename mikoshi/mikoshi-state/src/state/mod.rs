@@ -40,13 +40,13 @@ use crate::kit::history::History;
 use crate::kit::load::Load;
 use crate::kit::notices::Notices;
 use crate::location::Location;
-use crate::request::{Answer, Heard, Listen, Report, Request, Source, Trouble, Wait};
+use crate::request::{Answer, Heard, Listen, Report, Request, Source, Wait};
 use crate::settings;
 use crate::tree::{Tree, TreeId};
 use crate::uploads::Upload;
 use crate::view::View;
 use changes::{Sending, Undo};
-use drafts::Draft;
+use drafts::{Draft, Returned};
 use fresh::Pin;
 use overlay::{Overlay, Pane};
 use posts::Post;
@@ -155,7 +155,7 @@ pub struct State {
     chats: Vec<Chat>,
     posts: Vec<Post>,
     drafts: Vec<(Draft, String)>,
-    new_troubles: Vec<(ContextId, Trouble)>,
+    returned: Vec<(Draft, Returned)>,
     /// What happened since the frame loop last asked, for [`State::events`].
     outbox: Vec<Event>,
     is_live: bool,
@@ -209,7 +209,7 @@ impl State {
             chats: Vec::new(),
             posts: Vec::new(),
             drafts: Vec::new(),
-            new_troubles: Vec::new(),
+            returned: Vec::new(),
             outbox: news.into_iter().map(Event::Told).collect(),
             is_live: start.is_live,
             is_read_only: start.is_read_only,
@@ -386,7 +386,7 @@ impl State {
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
-            Command::GoToSetting(control) => self.check_setting(*control),
+            Command::GoToSetting(control) => self.check_setting(control.clone()),
             Command::Settings(command) => self.settings.check(command),
             Command::Back => self.check_back(),
             Command::Forward => self.check_forward(),

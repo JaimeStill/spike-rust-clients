@@ -41,9 +41,10 @@ use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
 use native_catalog::{Event, Themes};
 use native_components::tokens::Scheme;
-use native_components::{Grip, Inside, LinkKey, Names, Theme, Transcript, Tree};
-use native_markdown as markdown;
-use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui, WebAddress};
+use native_components::{
+    Command as Reading, Destination, Grip, Inside, Lead, LinkKey, Names, Theme, Transcript, Tree,
+};
+use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui};
 use std::collections::HashMap;
 use std::mem::Discriminant;
 
@@ -148,7 +149,7 @@ pub enum Command {
     /// What the state offers, or why it doesn't.
     Mikoshi(Box<Offer>),
     /// Something in the conversation.
-    Conversation(markdown::Command),
+    Conversation(Reading),
     /// Closes the window.
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
@@ -281,15 +282,14 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Follows a link of the conversation's: a place of this client's opens here, as a citation's item does, and a page
-    /// of the web in the person's browser. Any other goes nowhere: whoever wrote it, no link starts a program.
-    fn open(&mut self, target: &str, backend: &mut dyn Backend) {
-        if target.starts_with('/') {
-            match Location::read(target) {
+    /// of the web in the person's browser. The transcript has decided that it can be followed.
+    fn open(&mut self, lead: &Lead, backend: &mut dyn Backend) {
+        match lead.to() {
+            Destination::Page(page) => backend.visit(page),
+            Destination::Own(path) => match Location::read(path) {
                 Location::Unknown(_) => {}
                 place => self.ask(Asked::Open(place)),
-            }
-        } else if let Some(page) = WebAddress::read(target) {
-            backend.visit(&page);
+            },
         }
     }
 
@@ -336,8 +336,8 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             },
             Command::Conversation(command) => {
                 let left = self.transcript.run(command, backend);
-                if let Some(markdown::Command::Open(target)) = left {
-                    self.open(&target, backend);
+                if let Some(Reading::Open(lead)) = left {
+                    self.open(&lead, backend);
                 }
             }
             Command::Quit => backend.close(),

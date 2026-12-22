@@ -5,7 +5,6 @@
 
 mod builder;
 mod citation;
-mod command;
 mod conversation;
 mod document;
 mod parser;
@@ -14,7 +13,6 @@ mod text;
 mod title;
 
 pub use citation::{Citations, Cited};
-pub use command::{Command, Scroll};
 pub use conversation::{At, Content, Conversation, Message, Reference, Speaker, Spot};
 pub use document::{Change, Document, Form};
 pub use selection::{Grain, Selection, Stood};

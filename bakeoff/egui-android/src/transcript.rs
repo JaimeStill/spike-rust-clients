@@ -1,8 +1,8 @@
 //! The fixture's answer in the transcript component, on our toolkit: what selection by touch is shown on.
 
 use eframe::egui::Context;
-use native_components::{Grip, Inside, LinkKey, Names, Theme, Transcript};
-use native_markdown::{Command, Scroll, Speaker};
+use native_components::{Command, Grip, Inside, LinkKey, Names, Scroll, Theme, Transcript};
+use native_markdown::Speaker;
 use native_toolkit::{App, Backend, Input, Page, Rect, Ui};
 
 /// The answer every sample shows.
@@ -80,8 +80,8 @@ impl App for Reading {
     }
 
     fn run(&mut self, command: Command, backend: &mut dyn Backend) {
-        if let Some(Command::Open(target)) = self.transcript.run(command, backend) {
-            log::info!("open {target}");
+        if let Some(Command::Open(lead)) = self.transcript.run(command, backend) {
+            log::info!("open {}", lead.url());
         }
     }
 

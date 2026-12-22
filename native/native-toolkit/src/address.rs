@@ -6,6 +6,11 @@
 //! Three things are ours, since a browser lets through what only a person is misled by: what the standard mends or
 //! takes for a mistake at the host is refused, the lengths have limits, and words that name another address are told
 //! ([`WebAddress::fits`]).
+//!
+//! What guards a person is that the true address shows, whole up to its host, while the pointer or the keyboard is on a
+//! link (a tap shows nothing first yet). The check of a link's words is a help beside that and not the guard: it reads
+//! the addresses that words write out, and words can mislead in ways that no check reads, by a site's name alone or by
+//! letters that look like others.
 
 use icu_properties::CodePointMapData;
 use icu_properties::props::GeneralCategory;
@@ -72,7 +77,7 @@ impl WebAddress {
         Some(host.strip_prefix("www.").unwrap_or(host))
     }
 
-    /// Whether a link's words can stand for this address: they name no address of another host's, nor one that can't
+    /// Whether a link's words can stand for this address, which is a help and not the guard: they name no address of another host's, nor one that can't
     /// be read. A leading `www.` makes no other host, since a site is commonly reached with it and without.
     pub fn fits(&self, words: &str) -> bool {
         let mut named = words.split_whitespace().filter_map(named);

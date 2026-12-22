@@ -14,6 +14,7 @@ mod view;
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, SubagentId};
+use mikoshi_domain::occurrence::Occurrence;
 
 use crate::command::{Command, NoticeKey, Refusal, Task};
 use crate::kit::controls::{Kind, Place, Shortcut};
@@ -219,8 +220,17 @@ pub enum InNotices {
     Dismiss(NoticeKey),
 }
 
+/// A place that is cited, named by what it is, so that it stays the same one when more is cited beside it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CitedPlace {
+    /// The handle that cites it.
+    pub handle: String,
+    /// The place.
+    pub at: Occurrence,
+}
+
 /// A control of the open dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum InDialog {
     /// The heading.
     Top,
@@ -266,8 +276,8 @@ pub enum InDialog {
     Cancel(UploadId),
     /// The link to the item an upload became.
     Uploaded(UploadId),
-    /// A place that is cited, by its number among them all.
-    Occurrence(usize),
+    /// A place that is cited.
+    Occurrence(Box<CitedPlace>),
     /// The button that starts saving the answer of a turn.
     Answer(u32),
 }
@@ -322,7 +332,7 @@ impl State {
             Focus::View(control) => self.view_control(control),
             Focus::Notices(control) if self.shows_notices() => self.notice_control(control),
             Focus::Notices(_) => None,
-            Focus::Dialog(control) => self.dialog_control(self.dialog()?, *control),
+            Focus::Dialog(control) => self.dialog_control(self.dialog()?, control.clone()),
         }
     }
 

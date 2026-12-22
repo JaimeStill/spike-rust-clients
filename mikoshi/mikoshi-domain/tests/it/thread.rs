@@ -2,15 +2,18 @@
 
 use std::collections::BTreeMap;
 
+use crate::support::TOUR;
 use crate::support::chat::{
-    Kept, agent, answer, before, committed, opened, parse, text, told, took, words,
+    Kept, agent, answer, before, committed, message, opened, parse, text, told, took, words,
 };
 use mikoshi_domain::chat::answer::{Ending, Update};
-use mikoshi_domain::chat::thread::Thread;
+use mikoshi_domain::chat::thread::{Thread, Told};
 use mikoshi_domain::chat::turn::{Author, Part};
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::id::SubagentId;
-use mikoshi_fixture::chat::{answered, asked, numbered, queued, turn};
+use mikoshi_fixture::chat::{
+    AGENT, Held, SESSION, answered, asked, child, numbered, queued, transcript, turn,
+};
 
 /// The rules: after a cut at any point, however much further the service came without telling, and whether or
 /// not it had noticed by the first read, (1) every word told still shows, (2) no word shows twice, and (3)
@@ -247,4 +250,83 @@ fn a_cut_turn_says_where_each_message_it_had_taken_stood() {
     assert_eq!(stood(&thread), places, "as long as the words show");
     thread.take(took(None, 8, "first"));
     assert_eq!(stood(&thread), []);
+}
+
+/// Both rules of a cut hold together: the message stands over its words while it waits, and once the service has kept
+/// their turn after all, it neither waits nor leaves its words behind.
+#[test]
+fn a_message_over_its_cut_words_goes_with_them_once_the_turn_is_kept() {
+    let mut kept = Kept {
+        main: vec![turn(1, &[asked("before"), answered("long ago")])],
+        ..Kept::default()
+    };
+    let mut thread = opened(&kept);
+    thread.take(took(None, 8, "late"));
+    thread.take(text(None, "It is"));
+    thread.cut();
+    thread.renew(kept.read(true).0);
+    let lane = |thread: &Thread| thread.lane(None).unwrap().clone();
+    let id = numbered(8).parse().unwrap();
+    assert_eq!(lane(&thread).asked(), [(0, id)]);
+    let waits = thread.queued()[0].as_ref().unwrap();
+    assert_eq!(waits.message.id, id);
+    let turn = turn(2, &[asked("late"), answered("It is so.")]);
+    kept.main.push(turn);
+    thread.renew(kept.read(true).0);
+    assert_eq!(words(&thread)["late"], 1);
+    assert!(thread.queued().is_empty() && !thread.is_unsettled());
+    let lane = lane(&thread);
+    assert!(lane.asked().is_empty() && lane.arriving().is_empty() && !lane.is_cut());
+}
+
+/// The turns are counted here while an answer streams, so what comes after a cut takes the number that the service gave
+/// to the turn it kept after all.
+#[test]
+fn a_message_kept_after_a_cut_waits_no_more_whatever_was_said_before_the_next_read() {
+    let first = turn(1, &[asked("before"), answered("long ago")]);
+    let mut kept = Kept {
+        main: vec![first],
+        ..Kept::default()
+    };
+    let mut thread = opened(&kept);
+    thread.take(took(None, 8, "late"));
+    thread.cut();
+    thread.take(took(None, 9, "more"));
+    thread.take(committed(None));
+    thread.take(Update::Ended(Ending::Done));
+    assert!(thread.is_unsettled());
+    kept.main.push(turn(2, &[asked("late")]));
+    kept.main.push(turn(3, &[asked("more")]));
+    thread.renew(kept.read(true).0);
+    assert_eq!(words(&thread)["late"], 1);
+    assert!(thread.queued().is_empty() && !thread.is_unsettled());
+}
+
+#[test]
+fn what_an_agent_was_told_is_counted_apart_from_the_others() {
+    let mut thread = Thread::new(parse(&{
+        let held = Held {
+            turns: vec![turn(1, &[asked("go")])],
+            queued: vec![queued(&numbered(8), "go")],
+            children: vec![child(AGENT, "call-1", TOUR, "paused")],
+            ..Held::default()
+        };
+        transcript(SESSION, &held)
+    }));
+    let main = message("go");
+    let side = message("go").to(Some(agent()));
+    let told = |sure, unclear, is_all| Told {
+        sure,
+        unclear,
+        is_all,
+    };
+    assert_eq!(thread.told(&main), told(1, 1, true));
+    let unread = told(0, 1, false);
+    assert_eq!(thread.told(&side), unread, "its turns weren't read");
+    thread.wait(parse(&queued(&numbered(9), "go")), None);
+    assert_eq!(thread.told(&main), told(2, 1, true));
+    assert_eq!(thread.told(&side), unread);
+    thread.take(took(Some(agent()), 8, "go"));
+    assert_eq!(thread.told(&main), told(2, 0, true));
+    assert_eq!(thread.told(&side), told(1, 0, false));
 }

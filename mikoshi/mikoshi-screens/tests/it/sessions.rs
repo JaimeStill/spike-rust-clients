@@ -9,7 +9,7 @@ use mikoshi_fixture::chat::{Held, answered, asked, numbered, session, transcript
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Command, Task};
-use mikoshi_state::focus::{InDialog, InView};
+use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Names, Request, Source, Trouble};
 use mikoshi_state::state::Start;
@@ -108,10 +108,10 @@ fn each_session_says_when_it_was_made_and_used_and_whether_it_is_saved() {
     assert!(name.starts_with("Session of Dec "), "{name}");
     assert!(name.ends_with(" AM") || name.ends_with(" PM"), "{name}");
     assert!(about.starts_with("active Dec "), "{about}");
-    assert!(about.ends_with(", saved"), "{about}");
-    assert!(!said(2).1.contains("saved"));
+    assert!(about.ends_with(", Saved"), "{about}");
+    assert!(!said(2).1.contains("Saved"));
     let mut above = 0.0;
-    let used = about.strip_suffix(", saved").unwrap();
+    let used = about.strip_suffix(", Saved").unwrap();
     let words = ["Chat", "Sessions", &name, used, "Saved"];
     for (index, words) in words.into_iter().enumerate() {
         let place = painted(&window, words).unwrap();
@@ -233,11 +233,12 @@ fn the_citations_list_every_place_under_its_handle() {
         window.frame();
         window.frame();
         let page = window.app().page();
-        let rows = (0..4).map(|index| page.find(&Id::Dialog(InDialog::Occurrence(index))));
-        let rows: Vec<_> = rows
-            .flatten()
-            .map(|it| (it.name, it.about.unwrap()))
-            .collect();
+        let state = window.app().app.state();
+        let rows = state.controls().into_iter().filter_map(|it| match it {
+            Focus::Dialog(row @ InDialog::Occurrence(_)) => page.find(&Id::Dialog(row)),
+            _ => None,
+        });
+        let rows: Vec<_> = rows.map(|it| (it.name, it.about.unwrap())).collect();
         let names: Vec<_> = rows.iter().map(|(name, _)| name.as_str()).collect();
         let other = numbered(9);
         assert_eq!(names, [LONG, &other, LONG]);

@@ -5,8 +5,8 @@
 use crate::reading;
 
 use crate::reading::{Id, Transcript, Window, change, open, painted, shown};
-use native_components::Grip;
-use native_markdown::{Command, Scroll, Speaker};
+use native_components::{Command, Grip, Scroll};
+use native_markdown::Speaker;
 use native_toolkit::Point;
 use native_toolkit::contract::Driver;
 

@@ -12,7 +12,7 @@ use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::contexts::Name;
 use mikoshi_domain::events::Happening;
 use mikoshi_domain::id::SessionId;
-use mikoshi_fixture::chat::{answered, asked, queued, turn};
+use mikoshi_fixture::chat::{answered, asked, numbered, queued, turn};
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Focus, InView};
@@ -162,8 +162,7 @@ fn a_message_that_was_refused_comes_back_before_what_was_written_since() {
     let refused = Heard::Refused(Trouble::Failed(refusal(422, "too long")));
     hear(&mut state, &post, [refused]);
     assert_eq!(state.draft(), "first\n\nsecond");
-    let chat = state.shown_chat().unwrap();
-    assert_eq!(chat.trouble().unwrap().to_string(), "too long");
+    assert_eq!(state.returned().unwrap().to_string(), "too long");
     world.settle(&mut state);
     assert_eq!(state.draft(), "first\n\nsecond");
     assert_eq!(posts(&state), [], "it isn't sent again by itself");
@@ -196,9 +195,202 @@ fn a_message_with_no_answer_that_arrived_after_all_leaves_the_draft_again() {
         assert_eq!(reads, if is_found { arrives_at + 1 } else { 4 });
         let expected = if is_found { "more" } else { "again\n\nmore" };
         assert_eq!(state.draft(), expected, "{arrives_at}");
-        let trouble = state.shown_chat().unwrap().trouble();
+        let trouble = state.returned();
         assert_eq!(trouble.is_none(), is_found, "{arrives_at}");
     }
+}
+
+/// The doubt about a message belongs to the draft it came back to. What is sent from another one ends nothing of it.
+#[test]
+fn a_message_with_no_answer_stays_in_doubt_whatever_is_sent_from_another_draft() {
+    let world = World::new();
+    let main = chat_path(waiting());
+    let side = format!("{main}?agent={}", paused());
+    let go = |state: &mut State, to: &str| {
+        run(state, [Command::Open(Location::read(to))]);
+    };
+    let mut state = world.open(&side);
+    let to_side = Command::Say(here(waiting()), message("m").to(Some(paused())));
+    run(&mut state, [write("m"), to_side]);
+    let post = posts(&state).remove(0);
+    // The service takes it, and nothing that it says after that arrives.
+    let kept = queued(&numbered(70), "m");
+    world.keeps(waiting(), |held| held.queued.push(kept));
+    hear(&mut state, &post, [failed()]);
+    state.settle_with(|request| Some(request.failed(silence())));
+    assert_eq!(state.draft(), "m");
+    assert!(state.returned().is_some());
+    go(&mut state, &main);
+    assert_eq!(state.returned(), None, "nothing came back to this draft");
+    run(&mut state, [write("n"), say(here(waiting()), "n")]);
+    let post = posts(&state).remove(0);
+    let kept = queued(&numbered(71), "n");
+    world.keeps(waiting(), |held| held.queued.push(kept));
+    hear(&mut state, &post, [Heard::Queued(waits(71, "n"))]);
+    world.settle(&mut state);
+    assert_eq!(queue(&state), ["And then?", "m", "n"]);
+    go(&mut state, &side);
+    world.settle(&mut state);
+    assert_eq!(
+        state.draft(),
+        "",
+        "it arrived, and Enter would send it twice"
+    );
+    assert_eq!(state.returned(), None);
+}
+
+/// A state whose message "m" got no answer, though it arrived, and came back to the main draft.
+fn in_doubt(world: &World) -> State {
+    let mut state = world.open(&chat_path(quiet()));
+    run(&mut state, [write("m"), say(here(quiet()), "m")]);
+    let post = posts(&state).remove(0);
+    let turn = turn(3, &[asked("m")]);
+    world.keeps(quiet(), |held| held.turns.push(turn));
+    hear(&mut state, &post, [failed()]);
+    state
+}
+
+#[test]
+fn what_was_changed_of_a_message_that_arrived_stays_and_is_told() {
+    let world = World::new();
+    let mut state = in_doubt(&world);
+    run(&mut state, [write("my m")]);
+    world.settle(&mut state);
+    assert_eq!(state.draft(), "my m", "the person's own words");
+    assert_eq!(state.returned(), Some(&Trouble::Arrived));
+    run(&mut state, [say(here(quiet()), "my m")]);
+    assert_eq!((state.draft(), state.returned()), ("", None));
+}
+
+#[test]
+fn a_doubt_ends_once_the_draft_was_cleared_for_other_words_and_not_by_an_undo() {
+    let world = World::new();
+    let mut state = in_doubt(&world);
+    run(&mut state, [write("")]);
+    assert_eq!(state.returned(), None, "nothing is there to send twice");
+    run(&mut state, [write("m")]);
+    assert!(state.returned().is_some());
+    run(&mut state, [write(""), write("x")]);
+    assert_eq!(state.returned(), None);
+    world.settle(&mut state);
+    assert_eq!(state.draft(), "x");
+}
+
+#[test]
+fn a_message_that_came_back_is_noticed_from_another_side_until_the_person_goes_there() {
+    let world = World::new();
+    let main = chat_path(waiting());
+    let side = format!("{main}?agent={}", paused());
+    let mut state = world.open(&side);
+    let to_side = Command::Say(here(waiting()), message("m").to(Some(paused())));
+    run(&mut state, [write("m"), to_side]);
+    let post = posts(&state).remove(0);
+    world.run(&mut state, Command::Open(Location::read(&main)));
+    hear(&mut state, &post, [failed()]);
+    let key = NoticeKey::Unsent(waiting(), Some(paused()));
+    let notice = state.notices().get(&key).unwrap().clone();
+    assert!(notice.text.contains("may have been done"), "{notice:?}");
+    assert_eq!(state.returned(), None, "it isn't this side's");
+    run(&mut state, [Command::Open(notice.to)]);
+    assert_eq!(state.notices().get(&key), None);
+    assert_eq!(state.draft(), "m");
+    assert!(state.returned().is_some());
+}
+
+/// Its own turns alone tell whether an agent took a message.
+#[test]
+fn a_sub_agent_s_side_is_read_again_when_a_person_comes_back_to_it() {
+    let world = World::new();
+    let main = chat_path(waiting());
+    let mut state = world.open(&format!("{main}?agent={}", paused()));
+    world.run(&mut state, Command::Open(Location::read(&main)));
+    let side = Location::read(&format!("{main}?agent={}", paused()));
+    run(&mut state, [Command::Open(side)]);
+    let mut reads = 0;
+    while let Some(wait) = state.waits_for().first().cloned() {
+        reads += usize::from(matches!(wait.request, Request::Subagent(..)));
+        world.give(&mut state, &wait);
+    }
+    assert_eq!(reads, 1);
+}
+
+/// A state on the main side with "go" in doubt there and on the sub-agent's, of which one arrived and waits.
+fn in_doubt_twice(world: &World) -> State {
+    let main = chat_path(waiting());
+    let mut state = world.open(&format!("{main}?agent={}", paused()));
+    let to_side = Command::Say(here(waiting()), message("go").to(Some(paused())));
+    run(&mut state, [write("go"), to_side]);
+    let post = posts(&state).remove(0);
+    hear(&mut state, &post, [failed()]);
+    world.settle(&mut state);
+    world.run(&mut state, Command::Open(Location::read(&main)));
+    run(&mut state, [write("go"), say(here(waiting()), "go")]);
+    let post = posts(&state).remove(0);
+    let kept = queued(&numbered(70), "go");
+    world.keeps(waiting(), |held| held.queued.push(kept));
+    hear(&mut state, &post, [failed()]);
+    world.settle(&mut state);
+    state
+}
+
+/// The sub-agent's draft still holds "go", and says that it is in doubt.
+fn check_side_in_doubt(world: &World, state: &mut State) {
+    let side = format!("{}?agent={}", chat_path(waiting()), paused());
+    world.run(state, Command::Open(Location::read(&side)));
+    assert_eq!(state.draft(), "go");
+    assert!(state.returned().is_some_and(Trouble::may_be_done));
+}
+
+#[test]
+fn the_same_words_to_two_agents_stay_in_doubt_until_one_takes_them() {
+    let world = World::new();
+    let mut state = in_doubt_twice(&world);
+    assert_eq!(state.draft(), "go", "the queue doesn't say for whom it is");
+    let took = turn(2, &[asked("go")]);
+    world.keeps(waiting(), |held| {
+        held.queued.pop();
+        held.turns.push(took);
+    });
+    world.run(&mut state, Command::Reload);
+    assert_eq!(state.draft(), "");
+    check_side_in_doubt(&world, &mut state);
+}
+
+#[test]
+fn a_message_sent_again_leaves_the_first_one_no_sign_of_the_same_words_elsewhere() {
+    let world = World::new();
+    let mut state = in_doubt_twice(&world);
+    run(&mut state, [say(here(waiting()), "go")]);
+    let post = posts(&state).remove(0);
+    let kept = queued(&numbered(71), "go");
+    world.keeps(waiting(), |held| held.queued.push(kept));
+    hear(&mut state, &post, [Heard::Queued(waits(71, "go"))]);
+    world.settle(&mut state);
+    check_side_in_doubt(&world, &mut state);
+}
+
+#[test]
+fn words_that_an_agent_was_told_before_its_turns_were_read_are_no_sign_that_a_message_arrived() {
+    let world = World::new();
+    let side = format!("{}?agent={}", chat_path(waiting()), paused());
+    let mut state = State::new(Start {
+        location: Location::read(&side),
+        ..Start::default()
+    });
+    while let Some(wait) = state.waits_for().first().cloned() {
+        if matches!(wait.request, Request::Subagent(..)) {
+            break;
+        }
+        world.give(&mut state, &wait);
+    }
+    let to_side = Command::Say(here(waiting()), message("survey").to(Some(paused())));
+    run(&mut state, [write("survey"), to_side]);
+    let post = posts(&state).remove(0);
+    hear(&mut state, &post, [failed()]);
+    world.settle(&mut state);
+    assert_eq!(said(&state, waiting(), Some(paused())), "survey");
+    assert_eq!(state.draft(), "survey", "it may not have arrived");
+    assert!(state.returned().is_some_and(Trouble::may_be_done));
 }
 
 #[test]
@@ -216,7 +408,7 @@ fn a_message_with_no_answer_is_told_from_the_same_words_said_before() {
         }
         world.settle(&mut state);
         assert_eq!(state.draft(), if arrives { "" } else { words });
-        let trouble = state.shown_chat().unwrap().trouble();
+        let trouble = state.returned();
         assert_eq!(trouble.is_none(), arrives);
     }
 }
@@ -230,11 +422,11 @@ fn a_message_with_no_answer_is_known_once_the_answer_under_way_takes_it() {
     hear(&mut state, &second, [failed()]);
     hear(&mut state, &first, [committed(), took(62, "other")]);
     assert_eq!(state.draft(), "next");
-    assert!(state.shown_chat().unwrap().trouble().is_some());
+    assert!(state.returned().is_some());
     hear(&mut state, &first, [took(63, "next"), text(None, "yes")]);
     assert!(said(&state, quiet(), None).ends_with("next|yes"));
     assert_eq!(state.draft(), "");
-    assert!(state.shown_chat().unwrap().trouble().is_none());
+    assert!(state.returned().is_none());
 }
 
 #[test]
@@ -417,7 +609,7 @@ fn a_first_message_makes_its_session_and_goes_there() {
     let refused = Heard::Refused(Trouble::NotSent(silence()));
     hear(&mut state, &post, [refused]);
     assert_eq!(state.draft(), "hi");
-    assert!(state.new_trouble().is_some());
+    assert!(state.returned().is_some());
 }
 
 #[test]

@@ -4,8 +4,8 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading::{self, ANSWER, Id, Transcript, Window, change, frames, open, painted, shown};
-use native_components::LinkKey;
-use native_markdown::{Citations, Command, Content, Form, Scroll, Speaker, Title, Tone};
+use native_components::{Command, LinkKey, Scroll};
+use native_markdown::{Citations, Content, Form, Speaker, Title, Tone};
 use native_toolkit::contract::{Driver, Ink};
 use native_toolkit::controls::aria::{Action, Role};
 use native_toolkit::controls::{Key, Modifiers};

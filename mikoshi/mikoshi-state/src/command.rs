@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use mikoshi_domain::chat::{Decided, NewMessage};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::filter::Op;
-use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId};
+use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, SubagentId};
 use mikoshi_domain::items::Item;
 use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule};
@@ -356,8 +356,10 @@ pub enum NoticeKey {
     Failed(Change),
     /// A session that waits for a person's decisions.
     Waits(SessionId),
-    /// A session whose message or answer went wrong while something else showed.
+    /// A session whose answer or decisions went wrong while something else showed.
     Broke(SessionId),
+    /// A message to an agent of a session that came back to its draft while something else showed.
+    Unsent(SessionId, Option<SubagentId>),
     /// An upload that failed with nothing open to say so.
     Upload(UploadId),
     /// An item whose content couldn't be saved to the disk.

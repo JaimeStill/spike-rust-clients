@@ -359,6 +359,8 @@ pub enum Trouble {
     },
     /// The work ended before its answer, so it may have been done.
     Died,
+    /// A message that nobody knew of did arrive. What came back to its draft was changed since, so that is still there.
+    Arrived,
 }
 
 impl Trouble {
@@ -388,7 +390,7 @@ impl Trouble {
                 );
                 is_unread || is_unanswered(error)
             }
-            Self::Unsure(_) | Self::Died => true,
+            Self::Unsure(_) | Self::Died | Self::Arrived => true,
             Self::NotSent(_) | Self::NotMade(_) | Self::Changed { .. } => false,
         }
     }
@@ -427,6 +429,9 @@ impl fmt::Display for Trouble {
                     "Someone else has changed {} since, so it was left as it is.",
                     now.name()
                 )
+            }
+            Self::Arrived => {
+                f.write_str("Your message did arrive. What is written here now wasn't sent.")
             }
             Self::Died => f.write_str("The work for it ended early, so it may have been done."),
         }

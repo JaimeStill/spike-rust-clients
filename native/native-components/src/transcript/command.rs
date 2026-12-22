@@ -1,6 +1,6 @@
 //! What a person can do with a conversation, however they ask for it.
 
-use std::sync::Arc;
+use super::lead::Lead;
 
 /// One thing to do. A click, a key, a menu, an accessibility tool, and a test all send the same.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -11,8 +11,8 @@ pub enum Command {
     SelectAll,
     /// Select nothing.
     ClearSelection,
-    /// Follow a link to its target.
-    Open(Arc<str>),
+    /// Follow a link to where it leads, which [`Lead`] alone decides.
+    Open(Lead),
     /// Open what a message's title folds away, or fold it.
     Fold(u64),
     /// Move the view.

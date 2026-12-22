@@ -9,7 +9,7 @@ use super::page::place_of;
 use super::{DIALOG, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::dialog::Dialog;
-use mikoshi_state::focus::{BINDINGS, InDialog};
+use mikoshi_state::focus::{BINDINGS, CitedPlace, InDialog};
 use native_components::{
     Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button, glyph_button_size, link,
     link_size, preview, preview_height, ring,
@@ -364,7 +364,7 @@ impl<F: Feed> Screen<F> {
         let mut count = 0;
         let mut last = None;
         let mut top = 0.0;
-        for (index, (handle, at)) in occurrences.into_iter().enumerate() {
+        for (handle, at) in occurrences {
             if last != Some(handle) {
                 last = Some(handle);
                 count += 1;
@@ -387,7 +387,11 @@ impl<F: Feed> Screen<F> {
                 top + ((line - dot) / 2.0).round(),
             );
             inside.parts.push((Rect::sized(ring, dot, dot), Part::Ring));
-            let id = Id::Dialog(InDialog::Occurrence(index));
+            let cited = CitedPlace {
+                handle: handle.to_owned(),
+                at: at.clone(),
+            };
+            let id = Id::Dialog(InDialog::Occurrence(Box::new(cited)));
             let body = Rect::new(2.0 * inset, top, width, top);
             let named = link_size(ui, theme, &id, body.width());
             let place = self.lines(ui, &place_of(at), theme.small(theme.muted), body.width());

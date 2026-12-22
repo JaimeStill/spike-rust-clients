@@ -2124,7 +2124,6 @@ dependencies = [
  "native-core",
  "native-egui",
  "native-http",
- "native-markdown",
  "native-own",
  "native-toolkit",
  "rustix 1.1.6",

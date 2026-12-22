@@ -5,7 +5,7 @@ use std::fmt;
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::chat::thread::Thread;
 use mikoshi_domain::chat::turn::CallId;
-use mikoshi_domain::chat::{Decided, Decision, NewMessage, Pending};
+use mikoshi_domain::chat::{Decided, Decision, Pending};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, InteractionId, ItemId, SessionId, SubagentId};
 
@@ -31,20 +31,11 @@ pub struct Chat {
     pub(crate) side: Option<(SubagentId, Load<(), Error>)>,
     pub(crate) chosen: Vec<(InteractionId, Chosen)>,
     pub(crate) trouble: Option<Trouble>,
-    pub(crate) unsure: Option<Unsure>,
     pub(crate) ending: Option<Ending>,
     pub(crate) looks: u8,
     pub(crate) saved: Vec<(u32, ItemId)>,
     /// What its notice last said.
     pub(crate) told: Option<String>,
-}
-
-/// A message that may have been sent.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Unsure {
-    pub(crate) message: NewMessage,
-    /// How often the session held the same words before.
-    pub(crate) known: usize,
 }
 
 /// What a person chose on a call so far.
@@ -109,7 +100,6 @@ impl Chat {
             side: None,
             chosen: Vec::new(),
             trouble: None,
-            unsure: None,
             ending: None,
             looks: 0,
             saved: Vec::new(),
@@ -149,7 +139,8 @@ impl Chat {
         self.side.as_ref().map(|(_, side)| side)
     }
 
-    /// Why the last message or the last decisions weren't sent, or may not have been.
+    /// Why the last decisions weren't sent, or may not have been. A message's is the draft's it came back to, which
+    /// [`State::returned`](crate::state::State::returned) says.
     pub fn trouble(&self) -> Option<&Trouble> {
         self.trouble.as_ref()
     }

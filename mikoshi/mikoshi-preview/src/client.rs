@@ -18,9 +18,9 @@ use mikoshi_state::settings::{self, Scheme, Setting, Settings, TextSize};
 use mikoshi_state::state::{Event as Happened, Start, State};
 use native_catalog::Source as Whose;
 use native_catalog::Themes;
+use native_components::Scroll;
 #[cfg(test)]
 use native_components::{Theme, Transcript};
-use native_markdown::Scroll;
 use native_toolkit::controls::Key;
 use native_toolkit::{Backend, Effect, Input, Many as _, Page, Ui};
 
@@ -228,7 +228,7 @@ impl Client {
 
     /// Scrolls the conversation, for a bench.
     pub(crate) fn scroll(&mut self, way: Scroll, backend: &mut dyn Backend) {
-        let scroll = Command::Conversation(native_markdown::Command::Scroll(way));
+        let scroll = Command::Conversation(native_components::Command::Scroll(way));
         native_toolkit::App::run(&mut self.screen, scroll, backend);
     }
 

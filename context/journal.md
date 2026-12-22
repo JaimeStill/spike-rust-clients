@@ -5,6 +5,19 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **A message that may have arrived could go twice** (m3-doubt), found by reading and then by
+  `chat::a_message_with_no_answer_stays_in_doubt_whatever_is_sent_from_another_draft`. The doubt was one for a session, and
+  a message from the main side ended that of a sub-agent's. It is the draft's now; `state/drafts.rs` says what ends it and
+  what stays in doubt.
+  - The model behind `kept::*` had claimed any order and knew one agent in one session. It has a sub-agent, two sessions and
+    one that is made, old reads, another window, cut turns that are kept, sessions that go, and drafts changed or cleared
+    now. It found four faults more. The same words, sent and written again before the refusal, came back once and not twice.
+    A message kept after a cut waited forever once another answer had ended before the next read. A sub-agent's side wasn't
+    read again on coming back to it. And the first mend took an undo of a cleared draft for a new message.
+  - Every order goes two steps deep from eleven beginnings, where it went three from four; 600 walks of 50 steps go on from
+    there. 20,000 of them passed once, in 200 seconds.
+  - A link's command carries what the transcript decided of it, so the app reads no address again. A row of the Citations
+    dialog is named by what it cites and not by its number.
 - **A link in an answer is safe to follow** (m3-links). A review found, by reading, that `Backend::visit`'s promise didn't
   hold; tests that open nothing confirmed what it let through, and `webbrowser`'s source what becomes of it.
   - A hand-written check let through what no browser can read, such as `https://[zz]/../..`, and `webbrowser` takes that

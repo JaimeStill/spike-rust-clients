@@ -213,7 +213,9 @@ fn later<'a>(
     }
     later.extend(asked.filter_map(|(_, id)| waits(*id)));
     later.extend(thread.queued().iter().filter_map(|it| match it {
-        Ok(it) => (it.to == agent && !is_asked(it.message.id)).then_some(Later::Waits(it)),
+        Ok(it) => {
+            (it.to.flatten() == agent && !is_asked(it.message.id)).then_some(Later::Waits(it))
+        }
         // Nobody knows whom it is for, so it shows on the main agent's side.
         Err(unreadable) => agent.is_none().then_some(Later::Unreadable(unreadable)),
     }));

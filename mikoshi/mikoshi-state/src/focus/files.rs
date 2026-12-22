@@ -1,8 +1,9 @@
 //! What is kept, sent, and written: the settings, the uploads, an item's content, and what a session cites.
 
 use mikoshi_domain::content::Preview;
+use mikoshi_domain::occurrence::Occurrence;
 
-use super::{Control, InDialog, InView, Offer};
+use super::{CitedPlace, Control, InDialog, InView, Offer};
 use crate::command::{Command, Pick, Refusal, Task};
 use crate::dialog::Dialog;
 use crate::kit::controls::{Key, Kind, OwnKey};
@@ -57,8 +58,13 @@ impl State {
                 ids.flat_map(row).collect()
             }
             Dialog::Citations { .. } => {
-                let count = self.occurrences().len();
-                (0..count).map(InDialog::Occurrence).collect()
+                let places = self.occurrences().into_iter();
+                let row = |(handle, at): (&str, &Occurrence)| CitedPlace {
+                    handle: handle.to_owned(),
+                    at: at.clone(),
+                };
+                let rows = places.map(|it| InDialog::Occurrence(Box::new(row(it))));
+                rows.collect()
             }
             Dialog::Answers => {
                 let answers = self.answers().into_iter();
@@ -189,8 +195,10 @@ impl State {
         options: Vec<(String, Offer)>,
     ) -> Control {
         let at = ROWS.iter().position(|it| *it == control).unwrap_or(0);
-        let before = self.offer(Command::GoToSetting(ROWS[at.saturating_sub(1)]));
-        let after = self.offer(Command::GoToSetting(ROWS[(at + 1).min(ROWS.len() - 1)]));
+        let before = self.offer(Command::GoToSetting(ROWS[at.saturating_sub(1)].clone()));
+        let after = self.offer(Command::GoToSetting(
+            ROWS[(at + 1).min(ROWS.len() - 1)].clone(),
+        ));
         let keys = vec![
             (Key::Up, OwnKey::Sends(before)),
             (Key::Down, OwnKey::Sends(after)),
@@ -272,8 +280,10 @@ impl State {
 
     pub(super) fn session_row(&self, dialog: &Dialog, control: InDialog) -> Option<Control> {
         Some(match (dialog, control) {
-            (Dialog::Citations { names, .. }, InDialog::Occurrence(index)) => {
-                let (_, at) = self.occurrences().into_iter().nth(index)?;
+            (Dialog::Citations { names, .. }, InDialog::Occurrence(cited)) => {
+                let mut places = self.occurrences().into_iter();
+                let (_, at) =
+                    places.find(|(handle, at)| *handle == cited.handle && **at == cited.at)?;
                 let name = names.items.iter().find(|(item, _)| *item == at.item);
                 let name = name.map_or_else(|| at.item.to_string(), |(_, name)| name.clone());
                 let (context, item) = (self.selected(), at.item);

@@ -1,6 +1,5 @@
 //! A transcript in a window without a screen, with a pointer, and eyes that read what is painted.
-use native_components::{Grip, Inside, LinkKey, Names, Theme};
-use native_markdown::Command;
+use native_components::{Command, Grip, Inside, LinkKey, Names, Theme};
 use native_toolkit::contract::{Driver, Ink, Mark, Watched, look};
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{App, Backend, Input, Page, Point, Rect, Ui, Wheel};
@@ -81,8 +80,8 @@ impl App for Window {
     }
 
     fn run(&mut self, command: Command, backend: &mut dyn Backend) {
-        if let Some(Command::Open(target)) = self.transcript.run(command, backend) {
-            self.opened.push(target.to_string());
+        if let Some(Command::Open(lead)) = self.transcript.run(command, backend) {
+            self.opened.push(lead.url().to_owned());
         }
     }
 
