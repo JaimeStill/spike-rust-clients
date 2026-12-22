@@ -48,10 +48,12 @@ hear (3, 4, 5, 6, and 8). They have one cause: egui knows a control only while i
 What an accessibility tool reads is said once, in WAI-ARIA's names: roles such as `button`, `checkbox`, `textbox`,
 `tree`, and `treeitem`, and states and properties such as `aria-level`, `aria-expanded`, and `aria-selected`, counted
 from 1 ([0008](decisions/0008-foundation-corrections.md), decision 5). `native-controls` holds them as plain data, so
-that the state could declare a page without the toolkit. The toolkit's `adapter` module is the one place that names
-AccessKit: it turns the toolkit's nodes into the accessibility tree update every backend hands to the system, and its
-contract reads one back as AccessKit's own adapters do. A backend names AccessKit only where its framework's interface
-does, as egui's does.
+that the state could declare a page without the toolkit. In the toolkit the `adapter` module alone names AccessKit:
+it turns the toolkit's nodes into the accessibility tree update every backend hands to the system, and its
+contract reads one back as AccessKit's own adapters do. A backend hands that update on in AccessKit's names. It also
+names AccessKit for a text field, whose node it builds itself or takes from its framework, past the toolkit's update:
+so a refused field's disabled state and its reason reach no tool yet
+([issue 37](https://github.com/JaimeStill/spike-rust-clients/issues/37)).
 
 1. **egui:** lays out text, paints, opens the window.
 2. **Our own:** `shell`, `draw`, and `text` from [`bakeoff/own`](../bakeoff/own/README.md), 1,417 lines, none of
