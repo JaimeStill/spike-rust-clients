@@ -12,6 +12,20 @@
 //! version's format is never lowered, and its values are never migrated. Nor are those of a file whose format is
 //! there and isn't one this program can read, such as `2.0` or `"2"`: it may be a later version's, so it is
 //! written back as it was.
+//!
+//! How a change rewrites a person's file, decided in issue 41:
+//!
+//! - **[`FORMAT_KEY`] is the file's, not a setting's.** A program that names a setting so has made a mistake, which
+//!   fails its tests: [`Values::with`] asserts it in a build with debug assertions. A build without them drops the
+//!   value, so the file's format stays right.
+//! - **The file is written whole, in one form:** its keys sorted, indented by two spaces, and ended with a newline.
+//!   The same settings are always the same bytes. What a person wrote by hand is kept by name and value, and its
+//!   order, spacing and comments are not: JSON has no comments, and the file is the program's to write.
+//! - **Replacing the file keeps its permissions.** One that a person made readable by others stays so, and a new
+//!   one is readable by its user alone.
+//! - **`settings.lock` stays beside the file.** Whoever changes the settings locks it, and it is never removed:
+//!   removing it would let one window lock a file another has just removed while a third locks a new one, so that
+//!   two change the settings at once. Its name stays the same in every version, which all share it.
 
 use std::fs;
 use std::path::PathBuf;
@@ -21,7 +35,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use crate::file::{entries, failed, is_partial, lock, read_whole, write_whole};
+use crate::file::{Partial, entries, failed, is_partial, lock, read_whole};
 use crate::runtime::blocking;
 use native_core::error::Error;
 
@@ -77,7 +91,12 @@ impl Values {
 
     /// These with `value` called `name`, in the place of one already there. One that JSON can't hold changes
     /// nothing, and neither does one called [`FORMAT_KEY`], which is the file's own.
+    ///
+    /// # Panics
+    ///
+    /// With debug assertions, when `name` is [`FORMAT_KEY`]: no setting may be called so.
     pub fn with(mut self, name: &str, value: impl Serialize) -> Self {
+        debug_assert_ne!(name, FORMAT_KEY, "the settings file's format is no setting");
         if name == FORMAT_KEY {
             return self;
         }
@@ -186,8 +205,12 @@ impl SettingsFile {
         let mut kept = values.held.clone();
         kept.insert(FORMAT_KEY.to_owned(), format);
         let detail = |error: serde_json::Error| Error::File(error.to_string());
-        let text = serde_json::to_vec_pretty(&kept).map_err(detail)?;
-        write_whole(&self.path, &text)?;
+        let mut text = serde_json::to_vec_pretty(&kept).map_err(detail)?;
+        text.push(b'\n');
+        let mut partial = Partial::create(&self.path)?;
+        partial.keep_permissions()?;
+        partial.write(&text)?;
+        partial.keep()?;
         Ok(values)
     }
 }

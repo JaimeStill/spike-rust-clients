@@ -79,6 +79,29 @@ fn a_move_that_got_no_answer_is_looked_up_before_it_is_sent_again() {
 }
 
 #[test]
+fn a_change_sent_again_carries_the_key_of_its_first_attempt() {
+    let to = Move {
+        parent: id(SHARE),
+        name: None,
+    };
+    let change = Change::MoveContext(id(TOUR), to);
+    let server = moving(false, false);
+    let moved = runtime().block_on(service(&server).change(&change, None));
+    assert!(moved.is_ok(), "{moved:?}");
+    let writes = server
+        .arrived()
+        .into_iter()
+        .filter(|it| it.line.starts_with("POST"));
+    let keys: Vec<_> = writes
+        .map(|it| it.header("idempotency-key").map(str::to_owned))
+        .collect();
+    let [Some(first), Some(again)] = keys.as_slice() else {
+        panic!("{keys:?}");
+    };
+    assert_eq!(first, again, "one write, two attempts");
+}
+
+#[test]
 fn a_change_whose_first_read_fails_says_that_nothing_was_sent() {
     let server = Server::handled(|_, _| {});
     let rename = Change::RenameContext(id(TOUR), name("b"));

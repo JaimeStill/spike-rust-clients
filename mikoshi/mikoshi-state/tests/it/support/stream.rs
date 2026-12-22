@@ -259,9 +259,20 @@ impl Desk {
 
     /// The bodies of the messages that arrived since this was last asked.
     pub fn messages(&self) -> Vec<String> {
+        self.posts().into_iter().map(|(body, _)| body).collect()
+    }
+
+    /// The messages that arrived since this was last asked, each with the key of the write it was an attempt at.
+    pub fn posts(&self) -> Vec<(String, Option<String>)> {
         let arrived = self.service.arrived().into_iter();
         let posts = arrived.filter(|it| it.line.starts_with("POST"));
-        posts.map(|it| it.body).collect()
+        let key = |it: &mikoshi_fixture::server::Received| {
+            it.header("idempotency-key").map(str::to_owned)
+        };
+        posts
+            .map(|it| (key(&it), it.body))
+            .map(|(key, body)| (body, key))
+            .collect()
     }
 }
 

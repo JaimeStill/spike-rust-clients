@@ -274,6 +274,16 @@ impl Partial {
         })
     }
 
+    /// Gives it the permissions of the file it is to replace, when there is one, so that replacing a file
+    /// doesn't change who may read it. A new file stays readable by this user alone.
+    pub fn keep_permissions(&mut self) -> Result<(), Error> {
+        let (Some(file), Ok(replaced)) = (&self.file, fs::metadata(&self.to)) else {
+            return Ok(());
+        };
+        file.set_permissions(replaced.permissions())
+            .map_err(|error| failed("write", &self.to, &error))
+    }
+
     /// Adds `bytes` to it.
     pub fn write(&mut self, bytes: &[u8]) -> Result<(), Error> {
         let Some(file) = &mut self.file else {

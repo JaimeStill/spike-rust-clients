@@ -195,26 +195,84 @@ fn kept(path: &Path) -> serde_json::Value {
 }
 
 #[test]
-fn the_file_owns_its_format_and_no_change_can_name_it() {
+fn the_file_owns_its_format_and_no_value_is_read_as_it() {
     let path = folder("settings-format-owned").join("settings.json");
     let settings = SettingsFile::at(&path, SECOND);
-    let change = Values::default()
-        .with(FORMAT_KEY, 99)
-        .with("palette", "zen");
-    let held = runtime().block_on(settings.change(change)).unwrap();
+    let held = runtime().block_on(settings.change(Values::default().with("palette", "zen")));
+    let held = held.unwrap();
     assert_eq!(kept(&path)[FORMAT_KEY], 2, "{}", kept(&path));
     assert_eq!(held.get::<u32>(FORMAT_KEY), None, "it is no value");
     assert_eq!(held.get("palette"), Some("zen".to_owned()));
-    // Nor is it read as one, or changed by a migration.
-    let naming = Format {
-        number: 3,
-        migrate: |_, values| values.with(FORMAT_KEY, 0),
-    };
-    let read = SettingsFile::at(&path, naming).read_now().unwrap();
+    let read = SettingsFile::at(&path, SECOND).read_now().unwrap();
     assert_eq!(read.get::<u32>(FORMAT_KEY), None);
-    let changed = runtime().block_on(SettingsFile::at(&path, naming).change(Values::default()));
-    assert_eq!(changed.unwrap().get::<u32>(FORMAT_KEY), None);
-    assert_eq!(kept(&path)[FORMAT_KEY], 3, "{}", kept(&path));
+}
+
+/// A program that names a setting as the file's format fails its tests, which run with debug assertions.
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "the settings file's format is no setting")]
+fn a_setting_named_as_the_format_is_a_mistake_that_fails_the_tests() {
+    _ = Values::default().with(FORMAT_KEY, 99);
+}
+
+#[test]
+fn a_change_writes_the_file_in_one_form_whatever_form_it_was_in() {
+    let path = folder("settings-form").join("settings.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "{\"zeta\":  1,\n\t\"alpha\" : [1,2]}").unwrap();
+    let settings = SettingsFile::at(&path, UNCHANGED);
+    runtime()
+        .block_on(settings.change(Values::default().with("mid", "x")))
+        .unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    let form = "{\n  \"alpha\": [\n    1,\n    2\n  ],\n  \"format\": 1,\n  \"mid\": \"x\",\n  \"zeta\": 1\n}\n";
+    assert_eq!(text, form);
+    runtime()
+        .block_on(settings.change(Values::default().with("mid", "x")))
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        form,
+        "the same settings are the same bytes"
+    );
+}
+
+#[test]
+fn a_change_leaves_the_file_and_its_lock_and_nothing_else() {
+    let folder = folder("settings-beside");
+    let path = folder.join("settings.json");
+    let settings = SettingsFile::at(&path, UNCHANGED);
+    for value in 0..3 {
+        runtime()
+            .block_on(settings.change(Values::default().with("n", value)))
+            .unwrap();
+    }
+    let mut left: Vec<OsString> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|it| it.unwrap().file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["settings.json", "settings.lock"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_change_keeps_who_may_read_the_file_and_a_new_one_is_its_users_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let path = folder("settings-mode").join("settings.json");
+    let settings = SettingsFile::at(&path, UNCHANGED);
+    runtime()
+        .block_on(settings.change(Values::default().with("n", 1)))
+        .unwrap();
+    assert_eq!(mode(&path), 0o600, "a new file");
+    for chosen in [0o644, 0o640, 0o600] {
+        fs::set_permissions(&path, fs::Permissions::from_mode(chosen)).unwrap();
+        runtime()
+            .block_on(settings.change(Values::default().with("n", 2)))
+            .unwrap();
+        assert_eq!(mode(&path), chosen, "{chosen:o}");
+    }
 }
 
 #[test]
