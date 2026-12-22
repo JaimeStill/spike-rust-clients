@@ -28,7 +28,7 @@ pub enum Error {
     FileChanged,
     /// What was read isn't what its digest or its length promised. None of it is kept.
     Corrupt(String),
-    /// The connection could not be made, or broke.
+    /// The connection could not be made, or broke: which, in words for a person, and why.
     Network(String),
     /// The service took too long to answer, or a stream went silent.
     Timeout,
@@ -74,10 +74,9 @@ impl fmt::Display for Error {
             Self::Refused(problem) => problem.fmt(f),
             Self::UnknownCursor(_) => f.write_str("the service no longer knows where to resume"),
             Self::UnknownUpload => f.write_str("the service no longer holds the upload"),
-            Self::File(detail) => f.write_str(detail),
+            Self::File(detail) | Self::Network(detail) => f.write_str(detail),
             Self::FileChanged => f.write_str("the file changed while it was being sent"),
             Self::Corrupt(detail) => write!(f, "what arrived isn't what was sent: {detail}"),
-            Self::Network(detail) => write!(f, "network error: {detail}"),
             Self::Timeout => f.write_str("the service took too long"),
             Self::TooLarge { limit } => {
                 write!(f, "the service sent more than {limit} bytes at once")

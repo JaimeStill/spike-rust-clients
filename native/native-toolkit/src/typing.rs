@@ -1,5 +1,5 @@
 //! What every backend's field does alike: where its text stands, and what a key takes of a letter that is several
-//! characters.
+//! characters, and where the caret is once the program has changed the text.
 //!
 //! What is erased is as in Chrome, measured on 2026-12-22. Delete takes a whole letter. Backspace takes a whole emoji,
 //! however many characters it is, and of any other letter only its last character: a mark, or a sound of a syllable, may
@@ -35,5 +35,17 @@ pub fn taken_back(letter: &str) -> usize {
         letter.len()
     } else {
         letter.chars().next_back().map_or(0, char::len_utf8)
+    }
+}
+
+/// Where the caret goes that was at `at` of a text, once the program shows another in its place, in bytes. Where only
+/// what stands before the text came or went, as a message that is given back does, it stays at its letters. Else it goes to
+/// the end, as a browser's does.
+pub fn caret_after(was: &str, now: &str, at: usize) -> usize {
+    let after = was.len().saturating_sub(at);
+    if now.ends_with(was) || was.ends_with(now) {
+        now.len().saturating_sub(after)
+    } else {
+        now.len()
     }
 }

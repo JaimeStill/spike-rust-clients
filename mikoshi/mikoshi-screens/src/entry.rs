@@ -18,6 +18,8 @@ pub(crate) enum Stands {
     Sending,
     /// One that waits for the answer under way.
     Queued,
+    /// One that waits, and stops the answer under way at the next step.
+    Interrupts,
 }
 
 /// One message of the conversation.
@@ -164,6 +166,7 @@ fn title(pieces: &[(Tone, &str)], stands: Stands, folds: bool) -> Title {
         Stands::Cut => Some((Tone::Cut, "Incomplete")),
         Stands::Sending => Some((Tone::Busy, "Sending")),
         Stands::Queued => Some((Tone::Quiet, "Queued")),
+        Stands::Interrupts => Some((Tone::Urgent, "Interrupt")),
     };
     let pieces = pieces.iter().copied().chain(state);
     Title {

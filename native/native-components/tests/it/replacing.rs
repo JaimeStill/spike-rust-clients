@@ -6,7 +6,7 @@
 use crate::reading::{self, ANSWER, Id, Transcript, Window, change, frames, open, painted, shown};
 use native_components::{Command, LinkKey, Scroll};
 use native_markdown::{Citations, Content, Form, Speaker, Title, Tone};
-use native_toolkit::contract::{Driver, Ink};
+use native_toolkit::contract::{Driver, Ink, Mark};
 use native_toolkit::controls::aria::{Action, Role};
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{Point, node_id};
@@ -21,6 +21,7 @@ on_each_backend!(
     a_title_folds_a_step_by_key_click_and_tool,
     opening_a_step_moves_nothing_above_it_and_the_end_is_followed_again,
     what_a_person_wrote_stands_at_the_right_in_a_box_as_wide_as_it_needs,
+    who_wrote_it_stands_in_its_box_at_the_right,
     what_is_under_way_moves_and_asks_for_frames_only_in_view,
     the_keys_of_a_page_move_a_conversation_and_its_end_follows,
     messages_that_go_take_their_selection_and_controls_along,
@@ -547,6 +548,66 @@ fn what_a_person_wrote_stands_at_the_right_in_a_box_as_wide_as_it_needs<D: Drive
     );
     let word = painted(&reading).find("|Short.");
     assert!(short.contains(word), "{word:?} in {short:?}");
+}
+
+/// The box is as wide as what is in it, the title too, whatever of it is in view.
+fn who_wrote_it_stands_in_its_box_at_the_right<D: Driver<Window>>() {
+    let none = Citations::default();
+    let boxes = |text: &str| {
+        let mut transcript = reading::transcript();
+        let filler = "And on.\n\n".repeat(30);
+        say(&mut transcript, None, Speaker::Answer, &filler, &none);
+        let message = transcript.add(Speaker::Person);
+        let content = Content {
+            speaker: Speaker::Person,
+            title: Some(&title("Call", "")),
+            text: (Form::Lines, text),
+            citations: &none,
+        };
+        transcript.set(message, &content);
+        say(&mut transcript, None, Speaker::Answer, &filler, &none);
+        let mut reading: D = wake(transcript);
+        reading.tab(false);
+        reading.press(Key::Home, Modifiers::NONE);
+        rest(&mut reading);
+        let raised = shown(&reading).theme.bg.raised;
+        let mut seen = Vec::new();
+        for _ in 0..200 {
+            let screen = reading.screen();
+            let found = screen.iter().find_map(|out| match &out.what {
+                Ink::Fill(rect, color) if *color == raised => Some(*rect),
+                _ => None,
+            });
+            let mut marks = reading.app().marks().iter();
+            let name = marks.find_map(|mark| match mark {
+                Mark::Text(it) if it.text == "Call" => Some(it.rect),
+                _ => None,
+            });
+            seen.extend(found.map(|rect| (rect, name)));
+            reading.press(Key::Down, Modifiers::NONE);
+            rest(&mut reading);
+        }
+        seen
+    };
+    for text in ["I", "A longer question than its title is, by far."] {
+        let seen = boxes(text);
+        assert!(seen.len() > 5, "it came into view: {}", seen.len());
+        assert!(
+            seen.iter().any(|(_, name)| name.is_some()),
+            "with its title"
+        );
+        let (first, _) = seen[0];
+        for (rect, name) in &seen {
+            let same = (rect.left - first.left).abs() + (rect.right - first.right).abs();
+            assert!(same < 0.5, "{text}: {rect:?}, not {first:?}");
+            if let Some(name) = name {
+                assert!(name.left >= rect.left + 8.0, "{name:?} in {rect:?}");
+                let side = rect.right - name.right;
+                assert!((15.0..18.0).contains(&side), "{name:?} in {rect:?}");
+                assert!(name.top >= rect.top && name.bottom <= rect.bottom);
+            }
+        }
+    }
 }
 
 fn what_is_under_way_moves_and_asks_for_frames_only_in_view<D: Driver<Window>>() {

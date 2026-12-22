@@ -25,7 +25,7 @@ use native_toolkit::{
     node_id,
 };
 use pointer::Pointer;
-use rows::{around, beside, estimate, is_title, room};
+use rows::{around, beside, boxed, estimate, is_title, room};
 use shaped::Shaped;
 use std::hash::Hash;
 use std::ops::Range;
@@ -604,7 +604,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 // The same whether it is in view or not, so the box of what a person wrote is told as the widest it gets.
                 let content = &messages[message].blocks()[block];
                 let speaker = messages[message].speaker;
-                let beside = beside(theme, speaker, content, view.width);
+                let beside = beside(theme, speaker, view.width);
                 let describing = Describing {
                     id: id(key),
                     shift: shaped.map_or(0.0, |it| it.inset - beside.0),
@@ -719,12 +719,8 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             let (message, _) = rows[next].key;
             let own = self.rows_of(message);
             let is_person = self.conversation.messages()[message].speaker == Speaker::Person;
-            let (from, to) = if is_title(block(next)) {
-                next += 1;
-                continue;
-            } else if is_person {
-                let titled = usize::from(is_title(block(own.start)));
-                (own.start + titled, own.end)
+            let (from, to) = if is_person {
+                (own.start, own.end)
             } else if block(next).quotes > 0 {
                 let is_quoted = |row: &usize| block(*row).quotes > 0;
                 let before = (own.start..next).rev().take_while(is_quoted).count();
@@ -736,8 +732,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             };
             let depth = (from..to).map(|row| block(row).depth).min().unwrap_or(0);
             let (padding, left) = if is_person {
-                let inset = rows[next].laid.inset;
-                (theme.space.xs, inset - theme.space.xs)
+                (boxed(theme).1, rows[next].laid.boxed)
             } else {
                 (theme.space.xs2, shaped::list_indent(theme, depth))
             };
@@ -773,26 +768,24 @@ fn lay<'a>(
         let block = &said.blocks()[*block];
         let earlier = std::mem::take(shaped);
         let shape = |backend: &mut dyn Backend, block: &Block, earlier: Shaped| {
-            let room = room(theme, said.speaker, block, width);
+            let room = room(theme, said.speaker, width);
             let who = (said.speaker, said.is_open() == Some(true));
             Shaped::new(backend, theme, who, block, room, earlier)
         };
         *shaped = shape(backend, block, earlier);
         if said.speaker == Speaker::Person {
-            // At the right, in a box as wide as the widest of its blocks.
+            // At the right, in a box as wide as the widest of its blocks, its title at the right of that.
             let own = shaped.reach;
-            if is_title(block) {
-                shaped.inset = width - own;
+            let wide = if said.blocks().len() > TOGETHER {
+                room(theme, said.speaker, width)
             } else {
-                let all = said.blocks().iter().filter(|it| !is_title(it));
-                let wide = if all.clone().count() > TOGETHER {
-                    room(theme, said.speaker, block, width)
-                } else {
-                    all.map(|it| shape(backend, it, Shaped::default()).reach)
-                        .fold(own, f32::max)
-                };
-                shaped.inset = width - wide - theme.space.xs;
-            }
+                let all = said.blocks().iter();
+                all.map(|it| shape(backend, it, Shaped::default()).reach)
+                    .fold(own, f32::max)
+            };
+            let side = boxed(theme).0;
+            shaped.boxed = width - wide - 2.0 * side;
+            shaped.inset = width - side - if is_title(block) { own } else { wide };
         }
         shaped.height
     }

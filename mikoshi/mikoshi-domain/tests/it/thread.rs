@@ -225,6 +225,60 @@ fn a_message_told_to_wait_after_the_answer_took_it_shows_once() {
     assert_eq!(words(&thread)["late"], 1);
 }
 
+/// The messages wait again, and the words that came show on. Each is where it was said among them.
+#[test]
+fn a_cut_turn_says_where_each_message_it_had_taken_stood() {
+    let kept = Kept {
+        main: vec![turn(1, &[asked("before"), answered("long ago")])],
+        ..Kept::default()
+    };
+    let mut thread = opened(&kept);
+    thread.take(took(None, 8, "first"));
+    thread.take(text(None, "It is"));
+    thread.take(took(None, 9, "second"));
+    thread.take(text(None, "And so"));
+    let stood = |thread: &Thread| thread.lane(None).unwrap().asked().to_vec();
+    assert_eq!(stood(&thread), [], "nothing was cut");
+    thread.cut();
+    let places = [
+        (0, numbered(8).parse().unwrap()),
+        (1, numbered(9).parse().unwrap()),
+    ];
+    assert_eq!(stood(&thread), places);
+    assert_eq!(thread.lane(None).unwrap().arriving().len(), 2);
+    thread.renew(kept.read(true).0);
+    assert_eq!(stood(&thread), places, "as long as the words show");
+    thread.take(took(None, 8, "first"));
+    assert_eq!(stood(&thread), []);
+}
+
+/// Both rules of a cut hold together: the message stands over its words while it waits, and once the service has kept
+/// their turn after all, it neither waits nor leaves its words behind.
+#[test]
+fn a_message_over_its_cut_words_goes_with_them_once_the_turn_is_kept() {
+    let mut kept = Kept {
+        main: vec![turn(1, &[asked("before"), answered("long ago")])],
+        ..Kept::default()
+    };
+    let mut thread = opened(&kept);
+    thread.take(took(None, 8, "late"));
+    thread.take(text(None, "It is"));
+    thread.cut();
+    thread.renew(kept.read(true).0);
+    let lane = |thread: &Thread| thread.lane(None).unwrap().clone();
+    let id = numbered(8).parse().unwrap();
+    assert_eq!(lane(&thread).asked(), [(0, id)]);
+    let waits = thread.queued()[0].as_ref().unwrap();
+    assert_eq!(waits.message.id, id);
+    let turn = turn(2, &[asked("late"), answered("It is so.")]);
+    kept.main.push(turn);
+    thread.renew(kept.read(true).0);
+    assert_eq!(words(&thread)["late"], 1);
+    assert!(thread.queued().is_empty() && !thread.is_unsettled());
+    let lane = lane(&thread);
+    assert!(lane.asked().is_empty() && lane.arriving().is_empty() && !lane.is_cut());
+}
+
 /// The turns are counted here while an answer streams, so what comes after a cut takes the number that the service gave
 /// to the turn it kept after all.
 #[test]

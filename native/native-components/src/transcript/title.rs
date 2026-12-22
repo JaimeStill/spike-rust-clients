@@ -32,6 +32,7 @@ pub fn job(theme: &Theme, title: &Title, is_open: bool, width: f32) -> Job {
             Tone::Name | Tone::Busy => theme.muted,
             Tone::Code => theme.success.ink,
             Tone::Quiet => theme.faint,
+            Tone::Urgent => theme.accent.ink,
             Tone::Cut => theme.warning.ink,
             Tone::Failed => theme.danger.ink,
         };

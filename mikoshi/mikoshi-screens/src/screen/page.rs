@@ -1,6 +1,6 @@
 //! The page the toolkit asks for before each frame and key: every control in order, by region, with what covers it.
 
-use super::body::{BODY, VIEW};
+use super::body::{BODY, LISTED, VIEW};
 use super::dialog::{KEYBOARD, THEME};
 use super::names::{asked, field_of, is_below, name, offered, rows};
 use super::{Command, Id, Region, Screen, TITLE};
@@ -8,7 +8,8 @@ use crate::Feed;
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::occurrence::Occurrence;
-use mikoshi_state::command::{Command as Asked, Refusal, Task};
+use mikoshi_state::chat::Standing;
+use mikoshi_state::command::{Address, Command as Asked, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InNotices, InPane, InView, Offer};
 use mikoshi_state::kit::list::Rest;
@@ -72,6 +73,11 @@ fn is_listed(id: &Id) -> bool {
     )
 }
 
+/// Whether a control is one of the sessions, or reads more of them.
+pub(super) fn is_row(id: &Id) -> bool {
+    matches!(id, Id::View(InView::Session(_) | InView::Older))
+}
+
 /// Where in an item an occurrence is, as the web client says it.
 pub(super) fn place_of(at: &Occurrence) -> String {
     let (source, span) = (at.source.as_str(), at.span);
@@ -99,6 +105,8 @@ impl<F: Feed> Screen<F> {
         let mut has_talk = self.has_conversation();
         // Whether what stands above the sessions is still to be declared.
         let mut has_list = self.has_sessions();
+        // Whether the sessions themselves are being declared.
+        let mut has_rows = false;
         // Whether the open dialog's body is being declared.
         let mut has_body = false;
         for at in state.order() {
@@ -114,6 +122,9 @@ impl<F: Feed> Screen<F> {
                     self.sessions_head(&mut page);
                 }
                 if std::mem::take(&mut has_body) {
+                    page.close();
+                }
+                if std::mem::take(&mut has_rows) {
                     page.close();
                 }
                 if open.is_some() {
@@ -155,6 +166,11 @@ impl<F: Feed> Screen<F> {
                     self.sessions_head(&mut page);
                 }
                 _ => {}
+            }
+            if is_row(&id) && !std::mem::replace(&mut has_rows, true) {
+                let listed = Region::Listed;
+                page.open(Id::Region(listed), self.region(listed), Vec::new());
+                page.scrolls(LISTED);
             }
             if id == Id::Dialog(InDialog::Confirm) && std::mem::take(&mut has_body) {
                 page.close();
@@ -217,6 +233,9 @@ impl<F: Feed> Screen<F> {
             self.sessions_head(&mut page);
         }
         if has_body {
+            page.close();
+        }
+        if has_rows {
             page.close();
         }
         page.close();
@@ -330,6 +349,9 @@ impl<F: Feed> Screen<F> {
             ),
             Region::Empty => (EMPTY.to_owned(), Role::Text),
             Region::Sessions => (SESSIONS.to_owned(), Role::Heading),
+            Region::Listed => (SESSIONS.to_owned(), Role::Group),
+            Region::Sending => (Standing::Sending.to_string(), Role::Status),
+            Region::Unlisted => (self.unlisted().unwrap_or_default(), Role::Alert),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
             Region::Standing => {
                 // It is told when it changes, as the web client's status line is.
@@ -382,7 +404,8 @@ impl<F: Feed> Screen<F> {
                 Some(_) | None => READING.to_owned(),
             },
             View::Sessions(view) => match view.sessions().rest() {
-                Rest::Failed(_, error) => error.to_string(),
+                // Why is told as what failed.
+                Rest::Failed(..) => String::new(),
                 Rest::Reading(_) => READING_SESSIONS.to_owned(),
                 Rest::More(_) | Rest::End if view.sessions().entries().is_empty() => {
                     NO_SESSIONS.to_owned()
@@ -391,6 +414,17 @@ impl<F: Feed> Screen<F> {
             },
             // Each other view says what it is by what it shows.
             _ => String::new(),
+        }
+    }
+
+    /// Why the sessions, or more of them, can't be read.
+    fn unlisted(&self) -> Option<String> {
+        match self.feed.state().view() {
+            View::Sessions(view) => match view.sessions().rest() {
+                Rest::Failed(_, error) => Some(error.to_string()),
+                _ => None,
+            },
+            _ => None,
         }
     }
 
@@ -427,10 +461,16 @@ impl<F: Feed> Screen<F> {
     /// Declares what stands between the message to send and the sessions: why the last one wasn't sent, the heading, and
     /// what there is to say of the list.
     fn sessions_head(&self, page: &mut Page<'_, Id, Command>) {
+        let address = Address::New(self.feed.state().selected());
         for (said, there) in [
+            (
+                Region::Sending,
+                self.feed.state().sent_to(address).is_some(),
+            ),
             (Region::Failure, self.failure().is_some()),
             (Region::Sessions, true),
             (Region::Standing, !self.standing().is_empty()),
+            (Region::Unlisted, self.unlisted().is_some()),
         ] {
             if there {
                 page.add(Id::Region(said), self.region(said));

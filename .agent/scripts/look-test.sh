@@ -244,6 +244,9 @@ check "a program that exits fails, with its log" eval 'fails_saying "the program
 check "one that exits once its window is up fails" fails_saying "the program exited" window exit --step 'wait 2'
 check "one with no window fails at the timeout" fails_saying "no window appeared" silent x --timeout 3
 check "one that never rests fails at the timeout" fails_saying "kept changing" window spin --timeout 6
+check "words that are in the tree are waited for" works window words --theme dark --step 'until 20 "'
+check "words that never come fail in the time they are given" \
+  fails_saying "didn't come within 2 s" window words --step 'until 2 never said'
 check "a panic on a thread fails" fails_saying "the program panicked" window panic --step 'wait 2'
 check "a dead pointer fails, with the reason" \
   fails_saying "the pointer's process ended" pointer-killer x --step 'wait 5' --step 'click 50% 50%'

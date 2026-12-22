@@ -13,6 +13,19 @@ a merge keeps both sides' lines (`.gitattributes`).
     `service::only_a_refusal_shows_that_a_change_was_not_done`.
   - In the model of `kept::*`, half the lost messages end with a proxy's 504 now, and a second try excuses an untold
     repeat only until its draft is empty.
+- **Ask a question, the round after use** (m3-ask; [parity](parity.md) L2, H2, H7, and S4 for the sessions).
+  - Text given back had the caret at its start, on both backends, so "hello" and "more" made "morehello". The contract says
+    now where a caret goes when the program changes a text: it stays where only what stands before it came, and goes to the
+    end otherwise.
+  - After a cut, the question stood under its answer. What was taken but not kept says now where it stood.
+  - Escape hides a hint until the person has left its control and come back, and closes nothing else (issue 104). A hint
+    stands clear of the page's other controls where there is room. At Largest at 390 there is none by Upload: Help is
+    below it and the pane's button above, so it still covers Help until Escape or leaving.
+  - A lost connection was told as "client error (SendRequest)". It is told in plain words now, with the library's in
+    brackets after them.
+  - One real answer in `multilingual` was stopped by the button on its first words, and the next message answered. `look`
+    has a step for that, `until`, which waits for words in the accessibility tree, up to a limit.
+  - A test of the bubble passed while it never saw the title it was about; its planted fault showed that.
 - **Words leave their draft only when it is certain that they arrived** (m3-doubt, corrects the entry below on it). A review
   found an order that still lost text: words in doubt with one agent and given up there, then lost on the way to another. A
   read showed the first in the queue, which names nobody, and the client took it for the second.
@@ -87,6 +100,16 @@ a merge keeps both sides' lines (`.gitattributes`).
   - A role this client doesn't know was first shown as the agent's. It is named by its own word now.
   - Where an answer is under way its mark never rests, so `mise run look` calls the picture unfinished: its last picture,
     `*-failed.png`, is the capture.
+- **Checkpoint 1 of M3, Make it yours:** settings, help, the header and the keys, checked in the running app beside the
+  web client. 10 of its 11 rows pass and P7 differs, as Jaime accepted; 14 of 94 pass in all, from 6.
+  - **The screen was built in about an hour, and made right in about three.** Use found what no test had: Help's end out of
+    a keyboard's reach, words broken at the largest text, keys heard with Super held, a long name cut, a dialog opening
+    where another was scrolled to. Reviews found what use hadn't: a scheme no longer followed after a slow start, an
+    icon that can't be seen passing the contract, and text copied wrongly after a combining mark.
+  - **Most of the mending was in the platform,** so later screens have it: a region that scrolls is reached by keyboard,
+    hints show by themselves, lines break by UAX #14, and each kind of dialog keeps its own place.
+  - **What to change:** a brief for a screen now names the largest text at 390, a 390 by 500 window, long names, and the
+    keyboard alone, so that the builder tries them before anyone else does.
 - **The first screens at parity: Settings, Help and the header** (m3-chrome; [parity](parity.md) S1, S3, S7, S8, P1 to P8).
   What was built, and what it taught:
   - Regular text went from 15 to 16 px, as a browser's root text, first and alone, so that every size compares.

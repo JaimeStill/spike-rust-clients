@@ -56,7 +56,8 @@ head needs. If Iced wins that way, 0002 must say whether the product accepts the
 release.
 
 None of the three plays audio or video or shows PDF (parity I4 and I5). That needs its own
-search, and [0003](decisions/0003-licenses.md) refuses LGPL, which common media libraries carry.
+search, and [0003](decisions/0003-licenses.md) refuses LGPL built into the app, which common media libraries carry. Found since:
+[media](media.md).
 
 ## GPUI with gpui-component
 

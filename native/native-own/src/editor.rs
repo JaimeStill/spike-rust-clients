@@ -1,7 +1,7 @@
 //! Text a person edits: a caret, a selection, and text under composition.
 
 use crate::text::{self, Fonts};
-use native_toolkit::{Color, Line, Point, Rect, Style, taken_back};
+use native_toolkit::{Color, Line, Point, Rect, Style, caret_after, taken_back};
 use parley::{BoundingBox, Layout, PlainEditor, PlainEditorDriver};
 use std::num::NonZeroUsize;
 use unicode_segmentation::UnicodeSegmentation;
@@ -93,10 +93,17 @@ impl Editor {
         self.editor.is_composing()
     }
 
-    /// Replaces everything, and puts the caret at the end.
+    /// Replaces everything, and puts the caret [where it goes then](caret_after).
     pub fn set_text(&mut self, fonts: &mut Fonts, text: &str) {
+        let (from, at) = self.selection();
+        let (from, at) = if self.is_composing() {
+            (text.len(), text.len())
+        } else {
+            let was = self.shown();
+            (caret_after(was, text, from), caret_after(was, text, at))
+        };
         self.editor.set_text(text);
-        self.drive(fonts).move_to_text_end();
+        self.drive(fonts).select_byte_range(from, at);
     }
 
     /// Types text in place of the selection.

@@ -56,6 +56,10 @@ pub(super) struct Placed {
     pub rule: f32,
     /// The conversation, and the line that says how the session stands.
     pub talk: Option<(Rect, Rect)>,
+    /// That a message is on its way, where no conversation shows it.
+    pub sending: Option<Rect>,
+    /// What scrolls by itself, and the place of it: the sessions.
+    pub listed: Option<(Rect, Box<Placed>)>,
     pub bottom: f32,
 }
 
@@ -65,6 +69,13 @@ impl Placed {
         let all = self.controls.iter().chain(&self.tabs);
         let mut all = all.chain(&self.glyphs).chain(&self.links);
         all.find(|(own, _)| own == id).map(|(_, place)| *place)
+    }
+
+    /// Where the part of the view is that has to be in it for a control to be: what scrolls by itself, as a whole.
+    fn part(&self, id: &Id) -> Option<Rect> {
+        let within = |(place, listed): &(Rect, Box<Self>)| listed.place(id).map(|_| *place);
+        self.place(id)
+            .or_else(|| self.listed.as_ref().and_then(within))
     }
 }
 
@@ -87,14 +98,15 @@ impl<F: Feed> Screen<F> {
         } else {
             self.arrange(ui, &theme, inside, tools)
         };
-        let focus = ui.focus().and_then(|id| placed.place(id));
+        let focus = ui.focus().and_then(|id| placed.part(id));
         let focus = focus.map(|it| (it.top, it.bottom + 2.0 * reach));
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
         let height = placed.bottom + 2.0 * reach;
         let top = self.scrolled.settle(ui, &theme, shown, height, focus) + reach;
         ui.within(shown, |ui| {
-            self.show_session(ui, &theme, &placed, (inside, top))
+            self.show_session(ui, &theme, &placed, (inside, top));
+            self.show_listed(ui, &theme, &placed, (inside.left, top));
         });
         self.scrolled.frame(ui, &theme, &main, (shown, reach));
     }
@@ -176,7 +188,7 @@ impl<F: Feed> Screen<F> {
         placed.controls.extend(plain.into_iter().zip(places));
         top = end.max(top + if wide > 0.0 { glyph.1 } else { 0.0 }) + gap;
         // What stands beneath the conversation, by how high it is.
-        let failure = failed(ui, theme, width);
+        let failure = failed(ui, theme, Region::Failure, width);
         let (composer, composer_height) = self.composer(ui, theme, width);
         let status = theme.small(theme.muted).line;
         let close = theme.space.xs3;
@@ -215,6 +227,9 @@ impl<F: Feed> Screen<F> {
             .ids(is_below)
             .into_iter()
             .partition(|id| *id == message);
+        // Room for the ring around what has the keyboard, as the web's has.
+        let around = theme.focus_reach;
+        let width = width - 2.0 * around;
         let sizes: Vec<_> = buttons.iter().map(|id| self.size(ui, id, 0.0)).collect();
         // Room for either name, so that the field stays as wide when Stop takes Send's place.
         let either = ["Send", "Stop"].map(|name| native_components::label_size(ui, theme, name).0);
@@ -231,15 +246,18 @@ impl<F: Feed> Screen<F> {
             height = height.max(area_height(ui, theme, draft, room, LINES));
         }
         let mut placed = Vec::new();
+        let place = |left: f32, top: f32, right: f32| {
+            Rect::new(left, top, right, height).moved(around, around)
+        };
         let mut right = width;
         for (id, (_, high)) in buttons.into_iter().zip(sizes).rev() {
-            placed.push((id, Rect::new(right - wide, height - high, right, height)));
+            placed.push((id, place(right - wide, height - high, right)));
             right -= wide + gap;
         }
         for id in fields {
-            placed.insert(0, (id, Rect::new(0.0, 0.0, room, height)));
+            placed.insert(0, (id, place(0.0, 0.0, room)));
         }
-        (placed, height)
+        (placed, height + 2.0 * around)
     }
 
     /// Shows everything where it was placed, moved to where the view has scrolled.
@@ -273,13 +291,17 @@ impl<F: Feed> Screen<F> {
             let is_current = *id == Id::View(InView::Chat);
             tab(ui, theme, id, at(place), is_current);
         }
+        // What scrolls by itself has none.
+        let is_whole = !placed.tabs.is_empty();
         let rule = Rect::new(
             left,
             top + placed.rule - theme.width.thin,
             inside.right,
             top + placed.rule,
         );
-        ui.backend.fill(rule, 0.0, theme.rule);
+        if is_whole {
+            ui.backend.fill(rule, 0.0, theme.rule);
+        }
         for (id, place) in &placed.tabs {
             if *id == Id::View(InView::Chat) {
                 let place = at(place);
@@ -296,6 +318,9 @@ impl<F: Feed> Screen<F> {
             if let Some(icon) = icon(id, is_on) {
                 glyph_button(ui, theme, id, (icon, None), at(place));
             }
+        }
+        if let Some(line) = &placed.sending {
+            say(ui, theme, at(line), (Region::Sending, true));
         }
         let Some((talk, status)) = &placed.talk else {
             return;
@@ -314,11 +339,6 @@ impl<F: Feed> Screen<F> {
 
     /// Shows how the session stands on its one line, with the mark of what is under way.
     fn show_standing(&self, ui: &mut Ui<'_, Id>, theme: &Theme, line: Rect) {
-        let standing = ui.control(&Id::Region(Region::Standing));
-        let standing = standing.map(|it| it.name).unwrap_or_default();
-        if standing.is_empty() {
-            return;
-        }
         let state = self.feed.state();
         let is_busy = match state.view() {
             View::Session(view) => matches!(
@@ -327,22 +347,60 @@ impl<F: Feed> Screen<F> {
             ),
             _ => false,
         };
-        let time = ui.time();
-        let mut left = line.left;
-        if is_busy {
-            let middle = Point::new(left, line.center().y);
-            left += busy(ui.backend, theme, middle, time) + theme.space.xs3;
-        }
-        let words = ui.words(&standing, theme.small(theme.muted));
-        ui.within(line, |ui| {
-            ui.backend.text(Point::new(left, line.top), &words, None);
+        say(ui, theme, line, (Region::Standing, is_busy));
+    }
+
+    /// Shows the sessions, or what else scrolls by itself, where they have scrolled to.
+    fn show_listed(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        placed: &Placed,
+        (left, top): (f32, f32),
+    ) {
+        let Some((place, listed)) = &placed.listed else {
+            return;
+        };
+        let view = place.moved(left, top);
+        let region = Id::Region(Region::Listed);
+        ui.place(&region, view);
+        let focus = ui.focus().and_then(|id| listed.place(id));
+        let reach = theme.focus_reach;
+        let focus = focus.map(|it| (it.top - reach, it.bottom + reach));
+        let top = self.listed.settle(ui, theme, view, listed.bottom, focus);
+        ui.within(view, |ui| {
+            self.show_session(ui, theme, listed, (view, top));
         });
+        self.listed.frame(ui, theme, &region, (view, 0.0));
     }
 }
 
+/// Says what one of the regions says on one line, with the mark of what is under way.
+fn say(ui: &mut Ui<'_, Id>, theme: &Theme, line: Rect, (region, is_busy): (Region, bool)) {
+    let said = ui.control(&Id::Region(region)).map(|it| it.name);
+    let Some(said) = said.filter(|it| !it.is_empty()) else {
+        return;
+    };
+    let time = ui.time();
+    let mut left = line.left;
+    if is_busy {
+        let middle = Point::new(left, line.center().y);
+        left += busy(ui.backend, theme, middle, time) + theme.space.xs3;
+    }
+    let words = ui.words(&said, theme.small(theme.muted));
+    ui.within(line, |ui| {
+        ui.backend.text(Point::new(left, line.top), &words, None);
+    });
+}
+
 /// Why something failed, laid out this wide.
-pub(super) fn failed(ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Option<Rc<Laid>> {
-    let failure = ui.control(&Id::Region(Region::Failure))?;
+pub(super) fn failed(
+    ui: &mut Ui<'_, Id>,
+    theme: &Theme,
+    region: Region,
+    width: f32,
+) -> Option<Rc<Laid>> {
+    let failure = ui.control(&Id::Region(region))?;
     let mut job = Job::new(&failure.name, theme.reading(theme.danger.ink));
     job.width = width;
     Some(ui.backend.lay(job))

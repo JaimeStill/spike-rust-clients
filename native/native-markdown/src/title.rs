@@ -11,6 +11,8 @@ pub enum Tone {
     Quiet,
     /// That it is still under way.
     Busy,
+    /// That it goes before what is under way.
+    Urgent,
     /// That it ended before its time.
     Cut,
     /// That it failed.

@@ -17,8 +17,9 @@ use native_core::error::Error as ServiceError;
 use native_core::page::{At, Page};
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
+use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Rect};
+use native_toolkit::{App, Rect, Wheel, node_id};
 
 type Shown = Window<Screen<Bare>>;
 
@@ -31,8 +32,13 @@ fn at(path: &str, service: fn(&Request) -> Option<Answer>, width: f32) -> Shown 
     open(start, service, width)
 }
 
+/// Where the sessions of a context are read, at this width.
+fn list_at(service: fn(&Request) -> Option<Answer>, width: f32) -> Shown {
+    at(&format!("/contexts/{SHARE}/chat"), service, width)
+}
+
 fn list(service: fn(&Request) -> Option<Answer>) -> Shown {
-    at(&format!("/contexts/{SHARE}/chat"), service, 1280.0)
+    list_at(service, 1280.0)
 }
 
 fn silence() -> Error {
@@ -137,7 +143,12 @@ fn what_there_is_to_say_of_the_list_is_said_under_its_heading() {
     ];
     for (service, says) in cases {
         let window = list(service);
-        let standing = told(&window, Region::Standing).unwrap_or_default();
+        let region = if says.contains("too long") {
+            Region::Unlisted
+        } else {
+            Region::Standing
+        };
+        let standing = told(&window, region).unwrap_or_default();
         assert!(standing.contains(says), "{standing}, not {says}");
         let place = painted(&window, &standing).unwrap();
         let heading = painted(&window, "Sessions").unwrap();
@@ -257,6 +268,134 @@ fn the_citations_list_every_place_under_its_handle() {
         for (text, rect) in &marks {
             assert!(rect.right <= width, "{text} is cut at {width}");
         }
+    }
+}
+
+/// Fifty sessions, and no more.
+fn fifty(request: &Request) -> Option<Answer> {
+    matches!(request, Request::Sessions(..)).then(|| {
+        let rows: Vec<_> = (1..=50).map(|it| session(&numbered(it))).collect();
+        page(&rows, false)
+    })
+}
+
+fn place(window: &Shown, id: &Id) -> Option<Rect> {
+    let mut places = window.app().places();
+    places.find(|(own, ..)| *own == id).map(|(_, rect, _)| rect)
+}
+
+/// The composer and the headings stay in reach, and the sessions go by beneath them, by wheel and by keyboard.
+#[test]
+fn the_sessions_scroll_beneath_a_head_that_stays() {
+    for width in [1280.0, 390.0] {
+        let mut window = list_at(fifty, width);
+        let message = Id::View(InView::Message);
+        let (first, last) = (row(1), row(50));
+        let head = |window: &Shown| {
+            let heading = painted(window, "Sessions").unwrap();
+            (place(window, &message).unwrap(), heading)
+        };
+        let before = head(&window);
+        let shown = |window: &Shown, id: &Id| {
+            place(window, id).is_some_and(|it| {
+                let list = place(window, &Id::Region(Region::Listed)).unwrap();
+                it.height() > 9.0
+                    && it.top >= list.top
+                    && it.bottom <= list.bottom
+                    && list.bottom <= 720.0
+            })
+        };
+        assert!(shown(&window, &first) && !shown(&window, &last));
+        if width > 700.0 {
+            // As far apart as a browser sets them.
+            let tops = [1, 2, 3].map(|it| place(&window, &row(it)).unwrap().top);
+            assert_eq!([tops[1] - tops[0], tops[2] - tops[1]], [37.5; 2]);
+        }
+        window.point(place(&window, &first).unwrap().center());
+        window.wheel(Wheel {
+            points: -9000.0,
+            ..Wheel::default()
+        });
+        for _ in 0..3 {
+            window.frame();
+        }
+        assert!(!shown(&window, &first) && shown(&window, &last), "{width}");
+        assert_eq!(head(&window), before, "{width}");
+        for _ in 0..80 {
+            window.tab(false);
+            window.frame();
+            window.frame();
+            let focus = window.app().focus().cloned();
+            if let Some(id @ Id::View(InView::Session(_))) = &focus {
+                assert!(shown(&window, id), "{id:?} is in view, at {width}");
+            }
+            assert_eq!(head(&window), before, "{focus:?}, at {width}");
+        }
+    }
+}
+
+/// A list that can't be read says why as an alert, and one that is being made says that it is.
+#[test]
+fn what_fails_of_the_list_is_an_alert_and_what_is_on_its_way_a_status() {
+    fn fails(request: &Request) -> Option<Answer> {
+        matches!(request, Request::Sessions(..)).then(|| request.failed(silence()))
+    }
+    let role = |window: &Shown, region| {
+        let id = node_id(&Id::Region(region));
+        window.told(|heard| heard.nodes.get(&id).map(|it| (it.role, it.label.clone())))
+    };
+    let mut window = list(fails);
+    window.rest();
+    let why = silence().to_string();
+    let alert = Some((Role::Alert, Some(why.clone())));
+    assert_eq!(role(&window, Region::Unlisted), alert);
+    assert!(painted(&window, &why).is_some());
+    let mut window = list(two);
+    let sending = "Sending\u{2026}";
+    let heading = painted(&window, "Sessions");
+    assert_eq!(painted(&window, sending), None);
+    go_to(&mut window, &Id::View(InView::Message));
+    window.text("Who was there?");
+    window.frame();
+    window.press(Key::Enter, Modifiers::NONE);
+    window.frame();
+    window.frame();
+    assert!(painted(&window, sending).is_some());
+    let status = Some((Role::Status, Some(sending.to_owned())));
+    assert_eq!(role(&window, Region::Sending), status);
+    assert_eq!(painted(&window, "Sessions"), heading, "nothing moves");
+}
+
+/// What comes back and what is typed then meet in one field, on each backend's own.
+#[test]
+fn a_person_types_on_after_what_came_back_and_where_they_were_in_what_they_had_typed_since() {
+    for (since, left, due) in [
+        ("", 0, "hello more"),
+        ("ab", 0, "hello\n\nab more"),
+        ("ab", 1, "hello\n\na moreb"),
+    ] {
+        let mut window = list(two);
+        go_to(&mut window, &Id::View(InView::Message));
+        window.text("hello");
+        window.frame();
+        window.press(Key::Enter, Modifiers::NONE);
+        window.frame();
+        window.text(since);
+        window.frame();
+        for _ in 0..left {
+            window.press(Key::Left, Modifiers::NONE);
+        }
+        window.frame();
+        let listens = window.app().app.state().listens().into_iter();
+        let mut posts = listens.filter(|it| matches!(it.source, Source::Message(..)));
+        let post = posts.next().unwrap();
+        let refused = Heard::Refused(Trouble::Failed(silence()));
+        window.app_mut().app.feed_mut().state.hear(&post, refused);
+        window.frame();
+        window.text(" more");
+        window.frame();
+        window.frame();
+        assert_eq!(window.app().app.state().draft(), due);
     }
 }
 
