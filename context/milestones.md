@@ -375,15 +375,28 @@ file, approve a tool, recover from an error.
 4. **Improve the native client** where a finding pays, and check it again by use.
 
 **The interface stack, weighed** (Jaime, 2026-12-21). Two clients on two interface stacks fight to keep parity, so
-the review asks whether owning the interface layer pays, against a shared Rust core under a web interface. Rendering
-native widgets in the browser through WebAssembly is not the candidate, since a canvas loses the browser's
-accessibility, selection, find and input methods. The candidate is the web interface inside a native shell: a
-Tauri-style variant, the system's webview over the same `mikoshi-state` and SDK, built for the same tasks as the egui
-client. Both are measured alike: the effort to build each task, what keeping parity costs, accessibility, start time,
-memory, program size, the three webviews' differences (WebKitGTK, WebView2, WKWebView), Android and iOS, and Jaime's
-experience of each in the user test. The shell's licences are checked against [0003](../docs/decisions/0003-licenses.md)
-first. The report answers it with those numbers; [0001](../docs/decisions/0001-scope-and-licensing.md) kept webview
-shells out of the client itself, and this variant is a measure, not a reversal.
+the review asks whether owning the interface layer pays, against one web presentation for both. Native widgets drawn
+into the browser through WebAssembly are not the candidate: a canvas, by our reading and not yet measured, loses the
+browser's accessibility, selection, find and input methods. The candidate is the web client's own presentation, its Lit
+components unchanged, inside a native shell (Tauri-style: the system's webview), so that one presentation serves both.
+It is a separate program, kept out of the variant switcher below and removed with the variants.
+
+1. **What it takes and what it adds.** How much of the web client's presentation and TypeScript state it uses
+   unchanged; what the shell must add for the native client's duties (keys and commands, files, settings, the network
+   held on a broken link, notifications); and whether those duties are met by the web client's state, by
+   `mikoshi-state` across a bridge, or not at all. Where a bridge is used: what state crosses it, and how a streamed
+   answer behaves across it. Whether the Rust core reaches the browser at all: the SDK's transport (hyper and Tokio)
+   doesn't build for WebAssembly today, and what a browser transport would take.
+2. **The same measures as the egui client:** what keeping parity costs, by the device in item 1 of the review above
+   (fresh agents add the same small feature to each, and their time, the files touched and the build time are
+   counted); accessibility; start time; memory; program size; Android and iOS; and Jaime's experience of each in the
+   user test. WebView2 and WKWebView run only on CI's runners (0001), so their differences are test results, not feel.
+3. **Licences first.** The crates are checked by `deny.toml`; WebKitGTK, a system library under the LGPL, is not seen by
+   it and is read against [0003](../docs/decisions/0003-licenses.md), with any unmaintained-crate advisories. If the
+   shell can't pass, it is dropped, and that is the finding.
+
+[0001](../docs/decisions/0001-scope-and-licensing.md) keeps webview shells out of the client; this variant is a
+measurement for the report, recorded there. The report's part on the client answers the question with these numbers.
 
 **The user test.** Jaime is the user, and M5 waits for these sessions.
 
@@ -405,7 +418,8 @@ This comes before the code's layout is settled, since what is learned here may m
 The web client, the capstone, and `~/architecture` are read-only here, so changes to them are written as proposals.
 
 Ends when Jaime accepts the refined client, it follows the layout it recommends, parity still holds, the interface's findings are fixed or
-recorded, and each convention and guideline has its evidence. What it
+recorded, each convention and guideline has its evidence, and the interface stack's measures are recorded for both
+stacks, or the shell's failure to pass its licences is. What it
 finds too large to change is written down for the report, with its cost.
 
 ## M6. The standard and the report

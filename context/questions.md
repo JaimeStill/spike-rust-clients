@@ -11,10 +11,10 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 - **Why not build the interface on HTML and CSS?** (Jaime, 2026-12-21, as devil's advocate.) Two interface stacks keep
   fighting over parity, and the browser already solves much of what this client builds by hand: focus, selection,
   fonts, input methods, accessibility. Answer: the course holds for M3, since the experiment asks how to build native
-  clients ([0001](../docs/decisions/0001-scope-and-licensing.md)). The layers already allow the hybrid:
-  `mikoshi-state` and the SDK know no interface, so they could drive a web interface in a native shell or compile to
-  WebAssembly for the web client, leaving only presentation to keep in step. M5 adds a Tauri-style variant over the
-  same state, measured beside the egui client ([milestones](milestones.md), "The interface stack, weighed"), and the
+  clients ([0001](../docs/decisions/0001-scope-and-licensing.md)). The layers allow a hybrid in part:
+  `mikoshi-state` and the SDK know no interface, so a native shell could use them as they are; the browser would need
+  the SDK's transport replaced, since hyper and Tokio don't build for WebAssembly (untested). M5 adds the web client's
+  presentation in a native shell, measured beside the egui client ([milestones](milestones.md), "The interface stack, weighed"), and the
   report answers whether owning the interface pays.
 
 Answered by Jaime on 2026-12-20, each moving the work as it says:
