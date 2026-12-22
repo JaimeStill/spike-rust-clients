@@ -6,14 +6,17 @@
 //!
 //! Each concern is a module of its own: what the state's controls are called here (`names`), the page the toolkit
 //! asks for (`page`) and what it needs to keep the focus (`focus`), the state's outbox (`outbox`), the look
-//! (`look`), and the drawing of each part: the header, the side pane, the main view, what lies over them (`over`),
+//! (`look`), and the drawing of each part: the header, the side pane, the main view, the open
+//! dialog, and the help in it, what else lies over them (`over`),
 //! each control (`controls`), and what scrolls as one (`body`). This module holds the screen's ids and commands,
 //! and its frame: what the toolkit calls, in order.
 
 mod body;
 mod controls;
+mod dialog;
 mod focus;
 mod header;
+mod help;
 mod look;
 mod names;
 mod outbox;
@@ -34,7 +37,7 @@ use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::state::State;
 use native_catalog::{Event, Themes};
 use native_components::tokens::Scheme;
-use native_components::{Grip, LinkKey, Names, Theme, Transcript, Tree};
+use native_components::{Grip, Hints, LinkKey, Names, Theme, Transcript, Tree};
 use native_markdown as markdown;
 use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui};
 
@@ -44,7 +47,7 @@ pub const TITLE: &str = "Mikoshi";
 const WIDE: f32 = 768.0;
 /// How wide the contexts are, and a dialog at most, in em: layout, not tokens.
 const PANE: f32 = 320.0 / 16.0;
-const DIALOG: f32 = 560.0 / 16.0;
+const DIALOG: f32 = 56.0;
 
 /// What there is to use, and the regions it's in.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -63,6 +66,8 @@ pub enum Id {
     Region(Region),
     /// A link in the conversation.
     Link(LinkKey),
+    /// A row of the help's table of keys, by its place there, or one of its cells, by its column.
+    Key(usize, Option<usize>),
     /// What selects by touch.
     Grip(Grip),
     /// What happened last, told to an accessibility tool and drawn nowhere; each is another, so that the same
@@ -109,6 +114,14 @@ pub enum Region {
     Subject,
     /// Why the open dialog's last attempt failed.
     Trouble,
+    /// The heading over the settings of the look.
+    Theme,
+    /// The heading over the settings of the keyboard.
+    Keyboard,
+    /// The help's list of keys.
+    Keys,
+    /// What the help says of screen readers.
+    Note,
 }
 
 /// What a person can do here.
@@ -153,6 +166,9 @@ pub struct Screen<F> {
     /// Where the palette of this name fails the check, as the settings list it. Kept, since the check resolves the
     /// palette in each scheme, about 2 ms; out of date when the palette chosen or the sets read change.
     warnings: Option<(String, Option<String>)>,
+    /// Each button of a glyph the frame has shown so far, and where, for its hint.
+    glyphs: Vec<(Id, Rect)>,
+    hints: Hints<Id>,
 }
 
 /// A conversation with nothing in it.
@@ -199,6 +215,8 @@ impl<F: Feed> Screen<F> {
             refusal: Told::default(),
             said: Told::default(),
             warnings: None,
+            glyphs: Vec::new(),
+            hints: Hints::default(),
         };
         client.settle();
         client
@@ -309,6 +327,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         self.restyle(window.width());
         let theme = self.theme.clone();
         ui.backend.fill(window, 0.0, theme.bg.base);
+        self.glyphs.clear();
         let header = self.header(ui, window);
         let mut view = Rect {
             top: header,
@@ -345,5 +364,6 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             self.dialog(ui, window);
         }
         self.refusal(ui, window);
+        self.hints.show(ui, &theme, &self.glyphs);
     }
 }

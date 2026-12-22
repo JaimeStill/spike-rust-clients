@@ -1,10 +1,12 @@
 //! The page the toolkit asks for before each frame and key: every control in order, by region, with what covers it.
 
 use super::body::{BODY, VIEW};
+use super::dialog::{KEYBOARD, THEME};
 use super::names::{asked, field_of, is_below, name, offered, rows};
 use super::{Command, Id, Region, Screen, TITLE};
 use crate::Feed;
 use mikoshi_state::command::{Command as Asked, Refusal, Task};
+use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InNotices, InPane, Offer};
 use mikoshi_state::view::View;
 use native_markdown as markdown;
@@ -143,6 +145,14 @@ impl<F: Feed> Screen<F> {
                     page.close();
                     continue;
                 }
+                let heading = match &id {
+                    Id::Dialog(InDialog::Palette) => Some(Region::Theme),
+                    Id::Dialog(InDialog::Shortcuts) => Some(Region::Keyboard),
+                    _ => None,
+                };
+                if let Some(heading) = heading {
+                    page.add(Id::Region(heading), self.region(heading));
+                }
                 let leave = state
                     .place(&at)
                     .leave
@@ -154,6 +164,9 @@ impl<F: Feed> Screen<F> {
                     continue;
                 }
                 page.add(id, control);
+                if is_title && state.dialog() == Some(&Dialog::Help) {
+                    self.declare_help(&mut page);
+                }
                 if is_title {
                     for (said, there) in [
                         (Region::Subject, self.subject().is_some()),
@@ -286,6 +299,10 @@ impl<F: Feed> Screen<F> {
                 };
             }
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),
+            Region::Theme => (THEME.to_owned(), Role::Heading),
+            Region::Keyboard => (KEYBOARD.to_owned(), Role::Heading),
+            // The help declares its own, with what is in them.
+            Region::Keys | Region::Note => (String::new(), Role::Text),
         };
         Control::inert(label, access)
     }
@@ -328,7 +345,6 @@ impl<F: Feed> Screen<F> {
     }
 
     fn subject(&self) -> Option<String> {
-        use mikoshi_state::dialog::Dialog;
         match self.feed.state().dialog()? {
             Dialog::CreateContext { parent, .. } => Some(format!("Under {parent}")),
             _ => None,

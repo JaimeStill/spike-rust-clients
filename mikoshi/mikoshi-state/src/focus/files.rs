@@ -2,10 +2,10 @@
 
 use mikoshi_domain::content::Preview;
 
-use super::{Control, InDialog, InView};
-use crate::command::{Command, Pick, Task};
+use super::{Control, InDialog, InView, Offer};
+use crate::command::{Command, Pick, Refusal, Task};
 use crate::dialog::Dialog;
-use crate::kit::controls::Kind;
+use crate::kit::controls::{Key, Kind};
 use crate::kit::load::Load;
 use crate::location::Location;
 use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
@@ -13,30 +13,31 @@ use crate::state::{State, beginning};
 use crate::uploads::{Stage, UploadId};
 use crate::view::ItemView;
 
+/// The rows of the settings, each one value of a few, in the web client's order. The size of text is this client's
+/// own, where a browser zooms.
+const ROWS: [InDialog; 6] = [
+    InDialog::Palette,
+    InDialog::Scheme,
+    InDialog::Space,
+    InDialog::Letters,
+    InDialog::CodeLines,
+    InDialog::TextSize,
+];
+
 impl State {
-    pub(super) fn upload_button(&self) -> Control {
+    /// How many uploads are under way.
+    pub(super) fn uploads_going(&self) -> usize {
         let going = self.uploads().iter();
-        let going = going.filter(|it| !it.is_over() && !it.is_stopped());
-        let label = match going.count() {
-            0 => "Upload".to_owned(),
-            count => format!("Upload, {count} under way"),
-        };
-        self.button(label, Command::Begin(Task::Upload))
+        going.filter(|it| !it.is_over() && !it.is_stopped()).count()
     }
 
     /// The rows of the dialogs of this module.
     pub(super) fn file_controls(&self, dialog: &Dialog) -> Vec<InDialog> {
         match dialog {
-            Dialog::Settings => vec![
-                InDialog::Palette,
-                InDialog::Scheme,
-                InDialog::Space,
-                // Type is kept, and offered once fonts are read: nothing draws by it yet.
-                InDialog::TextSize,
-                InDialog::CodeLines,
-                InDialog::Shortcuts,
-                InDialog::Warnings,
-            ],
+            Dialog::Settings => {
+                let last = [InDialog::Warnings, InDialog::Shortcuts];
+                ROWS.into_iter().chain(last).collect()
+            }
             Dialog::Upload { .. } => {
                 let ids = self.uploads().iter().map(|upload| upload.id());
                 let row = |id| {
@@ -68,27 +69,39 @@ impl State {
         Some(match control {
             InDialog::Palette => {
                 let offered = &self.offered().palettes;
-                self.sets("Palette", offered, &chosen.palette, Setting::Palette)
+                self.sets(control, "Color", offered, &chosen.palette, Setting::Palette)
             }
             InDialog::Scheme => {
                 let options = Scheme::ALL.iter().map(|&it| (it.label(), it));
-                self.choice("Scheme", options, chosen.scheme, Setting::Scheme)
+                self.choice(control, "Scheme", options, chosen.scheme, Setting::Scheme)
             }
             InDialog::Space => {
                 let offered = &self.offered().spaces;
-                self.sets("Space", offered, &chosen.space, Setting::Space)
+                self.sets(control, "Space", offered, &chosen.space, Setting::Space)
             }
             InDialog::Letters => {
                 let offered = &self.offered().letters;
-                self.sets("Type", offered, &chosen.letters, Setting::Letters)
+                self.sets(control, "Type", offered, &chosen.letters, Setting::Letters)
             }
             InDialog::TextSize => {
                 let options = TextSize::ALL.iter().map(|&it| (it.label(), it));
-                self.choice("Text size", options, chosen.text_size, Setting::TextSize)
+                self.choice(
+                    control,
+                    "Text size",
+                    options,
+                    chosen.text_size,
+                    Setting::TextSize,
+                )
             }
             InDialog::CodeLines => {
                 let options = CodeLines::ALL.iter().map(|&it| (it.label(), it));
-                self.choice("Code lines", options, chosen.code_lines, Setting::CodeLines)
+                self.choice(
+                    control,
+                    "Code lines",
+                    options,
+                    chosen.code_lines,
+                    Setting::CodeLines,
+                )
             }
             InDialog::Shortcuts => {
                 let label =
@@ -119,6 +132,7 @@ impl State {
     /// never there, shows last, as missing, so that the person sees what stands in for it.
     fn sets(
         &self,
+        control: InDialog,
         label: &str,
         offered: &[(SetName, String)],
         chosen: &SetName,
@@ -136,17 +150,13 @@ impl State {
             let command = Command::Settings(settings::Command::Set(choose(name.clone())));
             (label.clone(), self.offer(command))
         };
-        Control {
-            label: label.to_owned(),
-            kind: Kind::Choice {
-                chosen: options.iter().position(|(_, name)| name == chosen),
-                options: options.iter().map(option).collect(),
-            },
-        }
+        let place = options.iter().position(|(_, name)| name == chosen);
+        self.row(control, label, place, options.iter().map(option).collect())
     }
 
     fn choice<T: Copy + PartialEq>(
         &self,
+        control: InDialog,
         label: &str,
         options: impl Iterator<Item = (&'static str, T)>,
         chosen: T,
@@ -157,13 +167,49 @@ impl State {
             let command = Command::Settings(settings::Command::Set(choose(*it)));
             ((*label).to_owned(), self.offer(command))
         };
+        let place = options.iter().position(|(_, it)| *it == chosen);
+        self.row(control, label, place, options.iter().map(option).collect())
+    }
+
+    /// A row of the settings: a radio group whose Left and Right choose, and which has the keys of the web client's
+    /// rows besides: H and L choose as Left and Right do, and Up and Down, or K and J, go to the row before and after,
+    /// where a radio group's would choose. They stop at the first row and the last.
+    fn row(
+        &self,
+        control: InDialog,
+        label: &str,
+        chosen: Option<usize>,
+        options: Vec<(String, Offer)>,
+    ) -> Control {
+        let at = ROWS.iter().position(|it| *it == control).unwrap_or(0);
+        let before = self.offer(Command::GoToSetting(ROWS[at.saturating_sub(1)]));
+        let after = self.offer(Command::GoToSetting(ROWS[(at + 1).min(ROWS.len() - 1)]));
+        let mut keys = vec![
+            (Key::Up, before.clone()),
+            (Key::Char('k'), before),
+            (Key::Down, after.clone()),
+            (Key::Char('j'), after),
+        ];
+        let count = options.len();
+        if let Some(chosen) = chosen.filter(|_| count > 1) {
+            let of = |index: usize| options[index % count].1.clone();
+            keys.push((Key::Char('h'), of(chosen + count - 1)));
+            keys.push((Key::Char('l'), of(chosen + 1)));
+        }
         Control {
             label: label.to_owned(),
             kind: Kind::Choice {
-                chosen: options.iter().position(|(_, it)| *it == chosen),
-                options: options.iter().map(option).collect(),
+                chosen,
+                options,
+                keys,
             },
         }
+    }
+
+    /// Whether `control` is a row of the settings, and they are open.
+    pub(crate) fn check_setting(&self, control: InDialog) -> Result<(), Refusal> {
+        let is_there = self.dialog() == Some(&Dialog::Settings) && ROWS.contains(&control);
+        is_there.then_some(()).ok_or(Refusal::NotThere)
     }
 
     pub(super) fn upload_control(

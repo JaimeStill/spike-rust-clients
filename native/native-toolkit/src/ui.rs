@@ -40,6 +40,11 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         Rect::sized(Point::ZERO, width, height)
     }
 
+    /// The time, in seconds, as the backend counts it: for what shows only after a while, such as a hint.
+    pub fn time(&self) -> f64 {
+        self.input.time
+    }
+
     /// What a frame takes, in seconds, for what moves by itself.
     pub fn step(&self) -> f32 {
         self.input.step

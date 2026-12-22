@@ -1,0 +1,338 @@
+//! The open dialog: its frame, which is the web client's for each of them, and what stands in it.
+//!
+//! A header row holds the title and Close; the body scrolls between it and the button that goes ahead. What the body
+//! holds is laid out once a frame, from its top at zero ([`Inside`]), and shown where it has scrolled to.
+
+use super::help::{NOTE, table};
+use super::{DIALOG, Id, Region, Screen};
+use crate::Feed;
+use mikoshi_state::dialog::Dialog;
+use mikoshi_state::focus::{BINDINGS, InDialog};
+use native_components::{
+    Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button, glyph_button_size, preview,
+    preview_height, ring,
+};
+use native_toolkit::{Job, Laid, List, Point, Rect, Style, Ui};
+use std::rc::Rc;
+
+/// How wide the body is at least, in em, for the settings' preview to stand beside their rows.
+const BESIDE: f32 = 34.0;
+/// How much of that width the rows take.
+const ROWS: f32 = 0.4;
+/// What Escape is called on a keyboard, beside Close.
+const ESCAPE: &str = "Esc";
+
+/// Something in a dialog's body that isn't a control.
+enum Part {
+    /// Words, which an accessibility tool is told as this region.
+    Words(Region, Rc<Laid>),
+    /// The settings' picture of what is chosen.
+    Preview,
+    /// The help's list of keys.
+    Keys(Table, TableLaid),
+}
+
+/// A dialog's body, laid out from its top left corner at zero.
+#[derive(Default)]
+struct Inside {
+    controls: Vec<(Id, Rect)>,
+    parts: Vec<(Rect, Part)>,
+    height: f32,
+}
+
+impl Inside {
+    /// Adds words under what is there, this far below it.
+    fn say(&mut self, region: Region, words: Rc<Laid>, gap: f32) {
+        let top = self.height + if self.height > 0.0 { gap } else { 0.0 };
+        let place = Rect::sized(Point::new(0.0, top), words.width.ceil(), words.height);
+        self.height = place.bottom;
+        self.parts.push((place, Part::Words(region, words)));
+    }
+}
+
+impl<F: Feed> Screen<F> {
+    /// Shows the open dialog over the page, which it dims.
+    pub(super) fn dialog(&mut self, ui: &mut Ui<'_, Id>, window: Rect) {
+        let theme = self.theme.clone();
+        let edge = theme.space.s + theme.width.thin;
+        let most = theme.em(DIALOG).min(window.width() - 2.0 * theme.space.s);
+        let of = |control| Id::Dialog(control);
+        let close = glyph_button_size(ui, &theme, ESCAPE);
+        let title = ui.control(&of(InDialog::Top));
+        let mut title = Job::new(
+            title.map_or(String::new(), |it| it.name),
+            theme.title(theme.size.xl2),
+        );
+        let is_help = self.feed.state().dialog() == Some(&Dialog::Help);
+        let width = if is_help {
+            // As wide as what it holds, which is its header: the note under the keys breaks to fit.
+            let whole = ui.backend.lay(title.clone()).width.ceil() + theme.space.s + close.0;
+            (whole.max(self.keys(ui).1.size().0) + 2.0 * edge + 1.0).min(most)
+        } else {
+            most
+        };
+        let inner = (width - 2.0 * edge).max(1.0);
+        title.width = (inner - close.0 - theme.space.s).max(1.0);
+        let title = ui.backend.lay(title);
+        let head = title.height.max(close.1);
+
+        let confirm = of(InDialog::Confirm);
+        let foot = if ui.control(&confirm).is_some() {
+            self.size(ui, &confirm, 0.0).1 + theme.space.m
+        } else {
+            0.0
+        };
+        let inside = self.inside(ui, inner);
+        // The ring around what has the keyboard needs some room.
+        let reach = theme.focus_reach + theme.width.thick;
+        let height = inside.height + 2.0 * reach;
+        let around = 2.0 * (edge - reach) + head + theme.space.m + foot;
+        // As a browser caps a modal dialog: by the window less 2em and 6 pixels.
+        let room = (window.height() - theme.em(2.0) - 6.0 - around - 2.0 * reach).max(40.0);
+        let shown = height.min(room);
+        let high = 2.0 * edge + head + theme.space.m + foot + shown - 2.0 * reach;
+        let corner = window.center().moved(-width / 2.0, -high / 2.0);
+        let corner = Point::new(corner.x.round(), corner.y.round().max(0.0));
+        let sheet = Rect::sized(corner, width, high);
+        ui.backend.fill(window, 0.0, theme.bg.scrim);
+        self.sheet(ui, &Id::Region(Region::Dialog), sheet);
+        let within = sheet.inset(edge, edge);
+
+        let place = Rect::sized(within.corner(), title.width.ceil(), title.height);
+        let place = place.moved(0.0, ((head - title.height) / 2.0).round());
+        ui.place(&of(InDialog::Top), place);
+        ui.backend.text(place.corner(), &title, None);
+        let at = Point::new(
+            within.right - close.0,
+            within.top + ((head - close.1) / 2.0).round(),
+        );
+        let place = Rect::sized(at, close.0, close.1);
+        let id = of(InDialog::Close);
+        glyph_button(ui, &theme, &id, (glyph::octicons::X, ESCAPE), place);
+        self.glyphs.push((id, place));
+        if foot > 0.0 {
+            let (wide, high) = self.size(ui, &confirm, 0.0);
+            let corner = Point::new(within.right - wide, within.bottom - high);
+            self.put(ui, &confirm, Rect::sized(corner, wide, high));
+        }
+
+        let top = within.top + head + theme.space.m - reach;
+        let view = Rect::sized(Point::new(sheet.left, top), width, shown);
+        self.show_inside(ui, &theme, &inside, (view, within.left, reach));
+        let (_, track) = List::<u8, ()>::divide(view);
+        self.body.list.paint_bar(ui, track);
+    }
+
+    /// Shows a dialog's body in its view, scrolled to what has the focus.
+    fn show_inside(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        inside: &Inside,
+        (view, left, reach): (Rect, f32, f32),
+    ) {
+        let height = inside.height + 2.0 * reach;
+        // What has the focus: a choice's chosen option, or the whole control.
+        let mut controls = inside.controls.iter();
+        let focus = controls.find(|(id, _)| ui.focus() == Some(id));
+        let focus = focus.map(|(id, place)| {
+            let is_row = is_row(id);
+            let part = (!is_row).then(|| chosen_place(ui, theme, id, place.width()));
+            let part = part.flatten();
+            let part = part.map_or(*place, |it| it.moved(place.left, place.top));
+            // A part taller than the view, as a long list of warnings, shows from its top, with the margin a reveal
+            // keeps.
+            let bottom = (part.bottom + 2.0 * reach).min(part.top + view.height() / 2.0);
+            (part.top, bottom)
+        });
+        let is_warnings = |id: &Id| *id == Id::Dialog(InDialog::Warnings);
+        let warnings = inside.controls.iter().find(|(id, _)| is_warnings(id));
+        if let Some((_, place)) = warnings {
+            self.body.warnings = place.top;
+        }
+        let top = self.body.settle(ui, theme, view, height, focus) + reach;
+        ui.within(view, |ui| {
+            for (place, part) in &inside.parts {
+                let place = place.moved(left, top);
+                match part {
+                    Part::Words(region, words) => {
+                        ui.place(&Id::Region(*region), place);
+                        ui.backend.text(place.corner(), words, None);
+                    }
+                    Part::Preview => preview(ui, theme, place),
+                    Part::Keys(table, laid) => {
+                        ui.place(&Id::Region(Region::Keys), place);
+                        for (index, cells) in laid.cells(place.corner()).into_iter().enumerate() {
+                            let row = cells.iter().copied().reduce(Rect::join);
+                            ui.place(&Id::Key(index, None), row.unwrap_or(place));
+                            for (column, cell) in cells.into_iter().enumerate() {
+                                ui.place(&Id::Key(index, Some(column)), cell);
+                            }
+                        }
+                        table.show(ui, theme, laid, place.corner());
+                    }
+                }
+            }
+            for (id, place) in &inside.controls {
+                let place = place.moved(left, top);
+                if is_warnings(id) {
+                    // Lines scrolled part out of view end inside the ring, with the text's own margin from it.
+                    let shown = place.cut(&view.inset(reach, reach));
+                    ui.within(shown.inset(0.0, theme.space.xs), |ui| {
+                        self.put(ui, id, place)
+                    });
+                } else {
+                    self.put(ui, id, place);
+                }
+            }
+            // The warnings scroll under their ring, which stays on the part in view.
+            if let Some((_, place)) = warnings.filter(|(id, _)| ui.is_marked(id)) {
+                let place = place.moved(left, top);
+                ring(ui, theme, place.cut(&view.inset(reach, reach)));
+            }
+        });
+    }
+
+    /// Lays out what the open dialog holds, in a body this wide.
+    fn inside(&self, ui: &mut Ui<'_, Id>, width: f32) -> Inside {
+        match self.feed.state().dialog() {
+            Some(Dialog::Settings) => self.settings(ui, width),
+            Some(Dialog::Help) => self.help(ui, width),
+            _ => self.form(ui, width),
+        }
+    }
+
+    /// Words that break to fit a body this wide.
+    fn lines(&self, ui: &mut Ui<'_, Id>, text: &str, style: Style, width: f32) -> Rc<Laid> {
+        let mut job = Job::new(text, style);
+        job.width = width;
+        ui.backend.lay(job)
+    }
+
+    /// What the dialog of an action is about, its fields, and why it didn't go ahead.
+    fn form(&self, ui: &mut Ui<'_, Id>, width: f32) -> Inside {
+        let theme = &self.theme;
+        let gap = theme.space.xs;
+        let mut inside = Inside::default();
+        let subject = ui.control(&Id::Region(Region::Subject));
+        if let Some(subject) = subject {
+            let words = self.lines(ui, &subject.name, theme.words(theme.ink), width);
+            inside.say(Region::Subject, words, gap);
+        }
+        let ids = self.body_ids();
+        let start = inside.height + if inside.height > 0.0 { gap } else { 0.0 };
+        let sizes: Vec<_> = ids.iter().map(|id| self.size(ui, id, width)).collect();
+        let body = Rect::new(0.0, start, width, start);
+        let (places, end) = flow(body, (gap, gap), sizes);
+        if !ids.is_empty() {
+            inside.height = end;
+        }
+        inside.controls = ids.into_iter().zip(places).collect();
+        if let Some(trouble) = ui.control(&Id::Region(Region::Trouble)) {
+            let words = self.lines(ui, &trouble.name, theme.words(theme.danger.ink), width);
+            inside.say(Region::Trouble, words, gap);
+        }
+        inside
+    }
+
+    /// The settings: the rows of the theme with a picture of it beside them, or below where there is no room, and
+    /// what the keyboard does.
+    fn settings(&self, ui: &mut Ui<'_, Id>, width: f32) -> Inside {
+        let theme = &self.theme;
+        let mut inside = Inside::default();
+        let title = theme.title(theme.size.xl);
+        let words = self.lines(ui, THEME, title.clone(), width);
+        inside.say(Region::Theme, words, 0.0);
+        let start = inside.height + theme.space.xs2;
+        let gap = theme.space.s;
+        let is_beside = width >= theme.em(BESIDE);
+        let wide = if is_beside {
+            ((width - gap) * ROWS).floor()
+        } else {
+            width
+        };
+        let mut top = start;
+        let (rows, rest): (Vec<_>, Vec<_>) = self.body_ids().into_iter().partition(is_row);
+        for id in rows {
+            let high = self.size(ui, &id, wide).1;
+            let place = Rect::sized(Point::new(0.0, top), wide, high);
+            top = place.bottom + theme.space.xs3;
+            inside.controls.push((id, place));
+        }
+        let bottom = top - theme.space.xs3;
+        let at = if is_beside {
+            Point::new(wide + gap, start)
+        } else {
+            Point::new(0.0, bottom + gap)
+        };
+        let across = width - at.x;
+        let high = preview_height(ui, theme, across);
+        let place = Rect::sized(at, across, high);
+        inside.parts.push((place, Part::Preview));
+        inside.height = bottom.max(place.bottom);
+        for id in rest {
+            if id == Id::Dialog(InDialog::Shortcuts) {
+                let words = self.lines(ui, KEYBOARD, title.clone(), width);
+                inside.say(Region::Keyboard, words, theme.space.m);
+                inside.height += theme.space.xs2;
+            } else {
+                inside.height += gap;
+            }
+            let (across, high) = self.size(ui, &id, width);
+            let place = Rect::sized(Point::new(0.0, inside.height), across.min(width), high);
+            inside.height = place.bottom;
+            inside.controls.push((id, place));
+        }
+        inside
+    }
+
+    /// The keys of the page as a table, laid out as narrow as they are.
+    fn keys(&self, ui: &mut Ui<'_, Id>) -> (Table, TableLaid) {
+        let table = table(&BINDINGS, self.feed.state().settings().has_shortcuts);
+        let laid = table.lay(ui, &self.theme, 0.0, f32::INFINITY);
+        (table, laid)
+    }
+
+    /// The help: the keys, and what a screen reader's person does to press them.
+    fn help(&self, ui: &mut Ui<'_, Id>, width: f32) -> Inside {
+        let theme = &self.theme;
+        let mut inside = Inside::default();
+        let table = self.keys(ui).0;
+        let laid = table.lay(ui, theme, 0.0, width);
+        let (wide, high) = laid.size();
+        let place = Rect::sized(Point::ZERO, wide, high);
+        inside.parts.push((place, Part::Keys(table, laid)));
+        inside.height = high;
+        let size = theme.size.s;
+        let style = Style {
+            size,
+            line: (size * theme.leading.body).round(),
+            ..theme.reading(theme.muted)
+        };
+        let words = self.lines(ui, NOTE, style, width);
+        inside.say(Region::Note, words, theme.space.s);
+        inside
+    }
+
+    /// The controls in the open dialog's body, in order.
+    fn body_ids(&self) -> Vec<Id> {
+        use InDialog::{Close, Confirm, Top};
+        self.ids(|id| match id {
+            Id::Dialog(control) => !matches!(control, Top | Close | Confirm),
+            _ => false,
+        })
+    }
+}
+
+/// What the part of the settings that says how it looks is called, and the one that says what keys do.
+pub(super) const THEME: &str = "Theme";
+pub(super) const KEYBOARD: &str = "Keyboard";
+
+/// Whether a control is a row of the settings, one value between arrows.
+pub(super) fn is_row(id: &Id) -> bool {
+    use InDialog::{CodeLines, Letters, Palette, Scheme, Space, TextSize};
+    matches!(
+        id,
+        Id::Dialog(Palette | Scheme | Space | Letters | CodeLines | TextSize)
+    )
+}

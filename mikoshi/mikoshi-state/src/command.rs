@@ -12,6 +12,7 @@ use mikoshi_domain::items::Item;
 use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule};
 
+use crate::focus::InDialog;
 use crate::location::Location;
 use crate::settings;
 use crate::tree::{RowKey, TreeId};
@@ -38,6 +39,8 @@ pub enum Command {
     ShowHelp,
     /// Show what can be chosen about the client itself.
     ShowSettings,
+    /// Goes to a control of the open settings, as a row's Up and Down do.
+    GoToSetting(InDialog),
     /// One of the settings': a choice, or what the catalog tells of the sets.
     Settings(settings::Command),
     /// The window has room for the side pane beside the view, or hasn't. The UI tells it when that changes.
@@ -150,6 +153,7 @@ impl Command {
             | Self::Dismiss(_)
             | Self::ShowHelp
             | Self::ShowSettings
+            | Self::GoToSetting(_)
             | Self::Settings(_)
             | Self::SetWide(_)
             | Self::EditSearch

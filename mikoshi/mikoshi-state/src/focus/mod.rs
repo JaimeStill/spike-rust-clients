@@ -65,6 +65,67 @@ pub enum InHeader {
     Settings,
 }
 
+/// A key of the page: the character that does from anywhere what a control of the header does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Binding {
+    /// The character, as [`Shortcut::character`] writes it.
+    pub character: char,
+    /// The control.
+    pub control: InHeader,
+}
+
+/// Every key of the page, in the header's order: the one list that the page hears, the header shows beside each
+/// control, and the help lists.
+pub const BINDINGS: [Binding; 7] = {
+    const fn on(character: char, control: InHeader) -> Binding {
+        Binding { character, control }
+    }
+    [
+        on('t', InHeader::Contexts),
+        on('/', InHeader::Search),
+        on('u', InHeader::Upload),
+        on('n', InHeader::Notices),
+        on('f', InHeader::Signals),
+        on('?', InHeader::Help),
+        on('s', InHeader::Settings),
+    ]
+};
+
+impl Binding {
+    /// The key as a keyboard names it, which is what a person looks for there.
+    pub fn key(self) -> String {
+        self.character.to_uppercase().to_string()
+    }
+}
+
+impl InHeader {
+    /// What it is called, whatever it counts.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Contexts => "Contexts",
+            Self::Search => "Search",
+            Self::Notices => "Notices",
+            Self::Signals => "Signals",
+            Self::Help => "Help",
+            Self::Upload => "Upload",
+            Self::Settings => "Settings",
+        }
+    }
+
+    /// What it opens, or where it goes: what its key does.
+    fn opens(self) -> Command {
+        match self {
+            Self::Contexts => Command::ToggleContexts,
+            Self::Search => Command::EditSearch,
+            Self::Notices => Command::ToggleNotices,
+            Self::Signals => Command::Open(Location::Signals),
+            Self::Help => Command::ShowHelp,
+            Self::Upload => Command::Begin(Task::Upload),
+            Self::Settings => Command::ShowSettings,
+        }
+    }
+}
+
 /// A control of the side pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InPane {
@@ -303,9 +364,7 @@ impl State {
     }
 
     fn in_order(&self, rows: impl Fn(TreeId) -> Vec<Focus>) -> Vec<Focus> {
-        use InHeader::{Contexts, Help, Notices, Search, Settings, Signals, Upload};
-        let header = [Contexts, Search, Upload, Notices, Signals, Help, Settings];
-        let header = header.map(Focus::Header);
+        let header = BINDINGS.map(|binding| Focus::Header(binding.control));
         let tasks = PANE_TASKS;
         let notices = self.notices().iter().flat_map(|(key, _)| {
             [
@@ -349,24 +408,17 @@ impl State {
         }
     }
 
-    /// The page's shortcuts, with what each does, which the help lists. There are none while the person has them
-    /// off.
+    /// The page's shortcuts, with what each does. There are none while the person has them off.
     pub fn shortcuts(&self) -> Vec<Shortcut<Offer>> {
         if !self.settings().has_shortcuts {
             return Vec::new();
         }
-        let shortcuts = [
-            ('t', Command::ToggleContexts),
-            ('/', Command::EditSearch),
-            ('u', Command::Begin(Task::Upload)),
-            ('n', Command::ToggleNotices),
-            ('f', Command::Open(Location::Signals)),
-            ('?', Command::ShowHelp),
-            ('s', Command::ShowSettings),
-        ];
-        let shortcuts = shortcuts.into_iter().map(|(character, command)| Shortcut {
-            character,
-            command: self.check(&command).map(|()| command),
+        let shortcuts = BINDINGS.into_iter().map(|binding| {
+            let command = binding.control.opens();
+            Shortcut {
+                character: binding.character,
+                command: self.check(&command).map(|()| command),
+            }
         });
         shortcuts.collect()
     }
@@ -397,26 +449,29 @@ impl State {
     }
 
     fn header_control(&self, control: InHeader) -> Control {
-        match control {
-            InHeader::Contexts => self.button("Contexts", Command::ToggleContexts),
-            InHeader::Search => Control {
-                label: "Search".to_owned(),
-                kind: Kind::Field {
-                    submit: self.search(),
-                },
-            },
-            InHeader::Notices => {
-                let label = match self.notices().len() {
-                    0 => "Notices".to_owned(),
-                    count => format!("Notices, {count}"),
+        let name = control.name();
+        let counted = match control {
+            InHeader::Search => {
+                return Control {
+                    label: name.to_owned(),
+                    kind: Kind::Field {
+                        submit: self.search(),
+                    },
                 };
-                self.button(label, Command::ToggleNotices)
             }
-            InHeader::Signals => self.link("Signals", Location::Signals),
-            InHeader::Help => self.button("Help", Command::ShowHelp),
-            InHeader::Upload => self.upload_button(),
-            InHeader::Settings => self.button("Settings", Command::ShowSettings),
-        }
+            InHeader::Signals => return self.link(name, Location::Signals),
+            InHeader::Notices => match self.notices().len() {
+                0 => None,
+                count => Some(count.to_string()),
+            },
+            InHeader::Upload => match self.uploads_going() {
+                0 => None,
+                count => Some(format!("{count} under way")),
+            },
+            InHeader::Contexts | InHeader::Help | InHeader::Settings => None,
+        };
+        let label = counted.map_or(name.to_owned(), |count| format!("{name}, {count}"));
+        self.button(label, control.opens())
     }
 
     /// Searches the selected context, under the conditions that already narrow the search that shows.

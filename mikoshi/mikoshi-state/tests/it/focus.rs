@@ -132,8 +132,11 @@ fn may_send(command: &Command, focus: &Focus) -> bool {
         Command::Pause(id) | Command::GoOn(id) => *focus == Focus::Dialog(InDialog::Pause(*id)),
         Command::Cancel(id) | Command::Clear(id) => *focus == Focus::Dialog(InDialog::Cancel(*id)),
         Command::Settings(settings::Command::Set(_)) => {
-            use InDialog::{CodeLines, Palette, Scheme, Shortcuts, Space, TextSize};
-            let mut controls = [Palette, Scheme, Space, TextSize, CodeLines, Shortcuts].into_iter();
+            use InDialog::{CodeLines, Letters, Palette, Scheme, Shortcuts, Space, TextSize};
+            let mut controls = [
+                Palette, Scheme, Space, Letters, TextSize, CodeLines, Shortcuts,
+            ]
+            .into_iter();
             controls.any(|control| *focus == Focus::Dialog(control))
         }
         _ => true,
@@ -160,7 +163,7 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
                 assert_eq!(state.check(&command), Ok(()), "{}", told());
                 assert_eq!(state.clone().run(command.clone()), Ok(()), "{}", told());
                 if pressed.repeated {
-                    let goes_on = matches!(command, Command::GoToRow(..))
+                    let goes_on = matches!(command, Command::GoToRow(..) | Command::GoToSetting(_))
                         || matches!(role, Does::Choice { .. });
                     assert!(goes_on, "{}", told());
                 }

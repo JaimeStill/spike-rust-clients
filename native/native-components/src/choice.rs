@@ -15,7 +15,7 @@ fn words<I: Clone + PartialEq + Hash>(
     width: f32,
 ) -> (Rc<Laid>, (f32, f32)) {
     let beside = mark(theme) + theme.space.xs2;
-    let mut job = Job::new(text, theme.words(theme.ink));
+    let mut job = Job::new(text, theme.reading(theme.ink));
     job.width = (width - beside).max(1.0);
     let words = ui.backend.lay(job);
     let size = (
@@ -52,6 +52,7 @@ pub fn chosen_place<I: Clone + PartialEq + Hash>(
     let Some(Kind::Choice {
         chosen: Some(chosen),
         options: names,
+        ..
     }) = role
     else {
         return None;
@@ -82,6 +83,7 @@ pub fn choice<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id
     let Kind::Choice {
         chosen,
         options: names,
+        ..
     } = control.kind
     else {
         return;
@@ -187,7 +189,7 @@ fn name_beside<I: Clone + PartialEq + Hash>(
 
 /// Where a mark this large goes in a place: at its left, beside the middle of the first line of its name.
 fn first_line(theme: &Theme, place: Rect, size: f32) -> Point {
-    let line = theme.words(theme.ink).line;
+    let line = theme.reading(theme.ink).line;
     let middle = place.top + theme.space.xs2 / 2.0 + line / 2.0;
     Point::new(place.left, (middle - size / 2.0).round())
 }

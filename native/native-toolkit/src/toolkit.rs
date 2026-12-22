@@ -987,7 +987,10 @@ fn options<I: PartialEq + Hash, C>(
     id: &I,
     control: &Control<C>,
 ) -> Vec<(NodeId, Node)> {
-    let Kind::Choice { chosen, options } = &control.kind else {
+    let Kind::Choice {
+        chosen, options, ..
+    } = &control.kind
+    else {
         return Vec::new();
     };
     let options = options.iter().enumerate().map(|(index, (name, _))| {

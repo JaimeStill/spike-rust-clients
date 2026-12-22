@@ -71,10 +71,12 @@ fn roles() -> Vec<(Kind<Word>, Means)> {
         .map(|it| (it.to_owned(), it))
         .to_vec();
     let choice = |chosen| Kind::Choice {
+        keys: Vec::new(),
         chosen,
         options: options.clone(),
     };
     let alone = Kind::Choice {
+        keys: Vec::new(),
         chosen: Some(0),
         options: vec![("only".to_owned(), "only")],
     };

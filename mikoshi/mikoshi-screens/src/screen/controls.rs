@@ -1,5 +1,6 @@
 //! Each control as a person sees it, by its role, and how much room it takes.
 
+use super::dialog::is_row;
 use super::names::field_of;
 use super::{Id, Screen};
 use crate::Feed;
@@ -7,7 +8,7 @@ use mikoshi_state::command::Field;
 use mikoshi_state::focus::{InDialog, InView};
 use native_components::{
     Kind, button_size, button_size_within, button_within, check, check_size, choice, choice_height,
-    field, field_height, flow,
+    field, field_height, flow, stepper, stepper_height,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Rect, Style, Ui};
@@ -38,6 +39,7 @@ impl<F: Feed> Screen<F> {
                 let width = if width > 0.0 { width } else { f32::INFINITY };
                 check_size(ui, theme, id, width)
             }
+            Does::Choice { .. } if is_row(id) => (width, stepper_height(ui, theme, id, width)),
             Does::Choice { .. } => (width, choice_height(ui, theme, id, width)),
             Does::Field { .. } | Does::Area { .. } => (width, field_height(theme, 1, true)),
             Does::Inert if *id == Id::Dialog(InDialog::Warnings) => {
@@ -83,6 +85,7 @@ impl<F: Feed> Screen<F> {
             }
             Does::Link(()) => drop(button_within(ui, &theme, Kind::Link, id, rect.width(), at)),
             Does::Check { .. } => check(ui, &theme, id, rect),
+            Does::Choice { .. } if is_row(id) => stepper(ui, &theme, id, rect),
             Does::Choice { .. } => choice(ui, &theme, id, rect),
             Does::Field { .. } | Does::Area { .. } => self.edit(ui, id, rect),
             Does::Inert | Does::Row { .. } => {

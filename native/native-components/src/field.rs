@@ -6,7 +6,6 @@ use native_toolkit::{Field, Laid, Rect, Style, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
 
-/// The space between a name and what it names.
 /// How high a field of this many lines is, with its name.
 pub fn field_height(theme: &Theme, lines: u16, is_named: bool) -> f32 {
     let name = if is_named {
@@ -14,6 +13,11 @@ pub fn field_height(theme: &Theme, lines: u16, is_named: bool) -> f32 {
     } else {
         0.0
     };
+    if lines == 1 {
+        // As high as a button, which often stands beside it.
+        let around = 2.0 * (theme.space.xs3 + theme.width.thin);
+        return (name + theme.control(theme.ink).line + around).ceil();
+    }
     let line = theme.words(theme.ink).line;
     (name + line * f32::from(lines) + 2.0 * theme.space.xs2).ceil()
 }
@@ -59,9 +63,14 @@ pub fn field<I: Clone + PartialEq + Hash>(
     } else {
         (theme.width.thin, theme.outline)
     };
-    ui.backend.fill(place, theme.radius.m, theme.bg.base);
-    ui.backend.edge(place, theme.radius.m, width, edge);
-    let style = theme.words(theme.ink);
+    ui.backend.fill(place, theme.radius.s, theme.bg.base);
+    ui.backend.edge(place, theme.radius.s, width, edge);
+    let lines = matches!(control.kind, Kind::Area { .. });
+    let style = if lines {
+        theme.words(theme.ink)
+    } else {
+        theme.control(theme.ink)
+    };
     if let Some(hint) = hint.filter(|_| text.is_empty()) {
         let inside = place.inset(theme.space.xs2 + 1.0, theme.width.thin);
         let hint = cut(ui, hint, theme.words(theme.muted), inside.width());
@@ -70,7 +79,6 @@ pub fn field<I: Clone + PartialEq + Hash>(
             .moved(0.0, (inside.height() - hint.height) / 2.0);
         ui.within(inside, |ui| ui.backend.text(at, &hint, None));
     }
-    let lines = matches!(control.kind, Kind::Area { .. });
     let field = Field {
         name: &control.name,
         text: &mut text.to_owned(),

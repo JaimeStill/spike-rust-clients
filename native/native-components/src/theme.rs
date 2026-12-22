@@ -389,6 +389,22 @@ impl Theme {
         style.weighing(self.strong)
     }
 
+    /// A control's own text, at `size.m`, in `font.ui` and its leading.
+    pub fn control(&self, color: Color) -> Style {
+        Style {
+            line: (self.size.m * self.leading.ui).round(),
+            ..self.words(color)
+        }
+    }
+
+    /// The title of a view, a dialog, or a part of one, at `size`, in its own leading.
+    pub fn title(&self, size: f32) -> Style {
+        Style {
+            line: (size.round() * self.leading.heading).round(),
+            ..self.heading(size, self.ink)
+        }
+    }
+
     /// Text beside it that matters less: `size.s`, in `muted`, in `font.ui`.
     pub fn notes(&self) -> Style {
         Style::new(self.size.s.round(), self.muted).in_family(self.font.ui.clone())

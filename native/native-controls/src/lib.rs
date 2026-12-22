@@ -145,6 +145,9 @@ pub enum Kind<C> {
         chosen: Option<usize>,
         /// Each option's name and the command that chooses it.
         options: Vec<(String, C)>,
+        /// Keys of this one's own, asked before the arrows, such as the Up and Down that go from one row of settings
+        /// to the next. Held down, they go on. Most have none.
+        keys: Vec<(Key, C)>,
     },
     /// One row of a tree or list that has one place in the Tab order.
     Row {
@@ -198,8 +201,13 @@ impl<C> Kind<C> {
                 submit: change(submit),
                 urgent: change(urgent),
             },
-            Self::Choice { chosen, options } => Kind::Choice {
+            Self::Choice {
                 chosen,
+                options,
+                keys,
+            } => Kind::Choice {
+                chosen,
+                keys: keyed(keys),
                 options: options
                     .into_iter()
                     .map(|(name, command)| (name, change(command)))
@@ -220,7 +228,14 @@ impl<C> Kind<C> {
     fn step(&self, key: Key) -> Option<&C> {
         match self {
             Self::Row { moves, .. } => keyed(moves, key),
-            Self::Choice { chosen, options } => {
+            Self::Choice {
+                chosen,
+                options,
+                keys,
+            } => {
+                if let Some(own) = keyed(keys, key) {
+                    return Some(own);
+                }
                 // As a radio group does (WAI-ARIA APG): past the last comes the first, and before the first the last.
                 let count = options.len();
                 let option = match (key, chosen) {

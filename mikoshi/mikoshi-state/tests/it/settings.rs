@@ -18,7 +18,7 @@ use mikoshi_state::request::{Answer, Request, Wait};
 use mikoshi_state::settings::{
     self, CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize,
 };
-use mikoshi_state::state::State;
+use mikoshi_state::state::{Event, State};
 
 fn set(choice: Setting) -> Command {
     Command::Settings(settings::Command::Set(choice))
@@ -322,13 +322,72 @@ fn options(state: &State, control: InDialog) -> (Vec<String>, Option<usize>) {
     let Some(control) = state.control(&Focus::Dialog(control)) else {
         panic!("{control:?} isn't there");
     };
-    let Kind::Choice { chosen, options } = control.kind else {
+    let Kind::Choice {
+        chosen, options, ..
+    } = control.kind
+    else {
         panic!("{control:?} is no choice");
     };
     (
         options.into_iter().map(|(label, _)| label).collect(),
         chosen,
     )
+}
+
+/// The rows of the settings, in order.
+const ROWS: [InDialog; 6] = [
+    InDialog::Palette,
+    InDialog::Scheme,
+    InDialog::Space,
+    InDialog::Letters,
+    InDialog::CodeLines,
+    InDialog::TextSize,
+];
+
+#[test]
+fn the_keys_of_a_settings_row_choose_round_and_go_to_its_neighbours_and_stop_at_the_ends() {
+    let mut state = World::new().open("/");
+    run(&mut state, [Command::ShowSettings]);
+    state.offer_sets(offered(&[]));
+    let press = |state: &State, row, key| {
+        let place = state.place(&Focus::Dialog(row));
+        route(&Press::from(key), &place, &state.shortcuts()).and_then(Result::ok)
+    };
+    let stops = state.stops();
+    let of = |row| stops.iter().position(|it| *it == Focus::Dialog(row));
+    assert!(ROWS.is_sorted_by_key(|row| of(*row)), "{stops:?}");
+    for (at, &row) in ROWS.iter().enumerate() {
+        let before = Some(Command::GoToSetting(ROWS[at.saturating_sub(1)]));
+        let after = Some(Command::GoToSetting(ROWS[(at + 1).min(ROWS.len() - 1)]));
+        for key in [Key::Up, Key::Char('k')] {
+            assert_eq!(press(&state, row, key), before, "{row:?} {key:?}");
+        }
+        for key in [Key::Down, Key::Char('j')] {
+            assert_eq!(press(&state, row, key), after, "{row:?} {key:?}");
+        }
+        // The letters choose as the arrows do, all the way round, from each option.
+        let count = options(&state, row).0.len();
+        assert!(count > 0, "{row:?}");
+        for _ in 0..count {
+            let [left, right] = [Key::Left, Key::Right].map(|key| press(&state, row, key));
+            assert_eq!(press(&state, row, Key::Char('h')), left, "{row:?}");
+            assert_eq!(press(&state, row, Key::Char('l')), right, "{row:?}");
+            run(&mut state, right);
+        }
+    }
+    // Going there asks for the focus there, and nowhere but in the open settings.
+    let _ = state.events();
+    run(&mut state, [Command::GoToSetting(InDialog::Space)]);
+    let asked = state.events();
+    assert_eq!(
+        asked,
+        [Event::FocusRequested(Focus::Dialog(InDialog::Space))]
+    );
+    let name = Command::GoToSetting(InDialog::Name);
+    assert_eq!(state.check(&name), Err(Refusal::NotThere));
+    run(&mut state, [Command::Close, Command::ShowHelp]);
+    let row = Command::GoToSetting(InDialog::Space);
+    assert_eq!(state.check(&row), Err(Refusal::Covered));
 }
 
 #[test]
@@ -366,7 +425,7 @@ fn the_sets_offered_are_those_the_client_read_and_a_missing_choice_shows_as_miss
     assert_eq!(labels[chosen.unwrap()], format!("{mine} (missing)"));
     assert_eq!(state.settings().palette, name(mine));
     let (sizes, chosen) = options(&state, InDialog::TextSize);
-    assert_eq!(sizes, ["Small", "Regular", "Large", "Larger", "Largest"]);
+    assert_eq!(sizes, ["small", "regular", "large", "larger", "largest"]);
     assert_eq!(chosen, Some(1));
 }
 

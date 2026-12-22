@@ -154,6 +154,7 @@ impl App for Desk {
         );
         let options = ["Small", "Usual", "Large"].into_iter().enumerate();
         let kind = Kind::Choice {
+            keys: Vec::new(),
             chosen: Some(self.size),
             options: options
                 .map(|(index, name)| (name.to_owned(), Act::Size(index)))
