@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The check while working, layer by layer: what the work's diff against origin/main changed, by
 # scripts/check/touched.py, decides what Clippy, the docs and the tests run on, by scripts/check/layered.sh, as CI's
-# jobs do. The cheap steps, private, scripts, format, targets and deps, run whole: together they take seconds. The
-# tests leave out nextest's slowest families (its fast profile); the full check, `mise run check`, runs them, once,
-# before a push.
+# jobs do. The cheap steps, private, scripts, format, targets and deps, run whole: together they take seconds. Like the
+# full check, it runs the suite and not the stress tests, which `mise run stress` runs. The full check, `mise run
+# check`, still runs once before a push.
 #
 # usage: .agent/scripts/fast.sh [--own] [BASE]   BASE defaults to origin/main.
 #   --own runs the tests of the crates that changed alone, and not of those that depend on them.
@@ -30,4 +30,4 @@ timeout 900 flock "$lock" scripts/check/targets.sh
 timeout 600 flock "$lock" scripts/check/deps.sh
 timeout 1200 flock "$lock" scripts/check/layered.sh lint "$plan"
 timeout 600 flock "$lock" scripts/check/layered.sh docs "$plan"
-timeout 1800 flock "$lock" scripts/check/layered.sh test "$plan" --profile fast
+timeout 1800 flock "$lock" scripts/check/layered.sh test "$plan"

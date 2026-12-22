@@ -8,7 +8,7 @@ the principles it cites are in `~/architecture/architecture/`.
 ## Commands
 
 - `mise run check` runs every gate CI runs, by the step scripts in `scripts/check/` that CI runs too. It must pass
-  before a commit reaches a pull request.
+  before a commit reaches a pull request. It runs the test suite; `mise run stress` runs the stress tests (C10).
 - The code is two Cargo workspaces: `native/`, the platform, and `mikoshi/`, this client. Run `cargo` inside one;
   both build into `target/` at the top, which `.cargo/config.toml` names.
   A new crate starts from `mise run crate:new`.
@@ -17,8 +17,7 @@ the principles it cites are in `~/architecture/architecture/`.
   Three carry a slice:
   - `check:fast` is the check while working, layer by layer: what the diff against `origin/main` touches, by
     `scripts/check/touched.py`, decides what Clippy, the docs, and the tests run on, as CI's plan job does. It
-    tests the crates that changed and those that depend on them, and leaves out nextest's slowest tests (its `fast`
-    profile). `--own` leaves out the dependents too.
+    tests the crates that changed and those that depend on them; `--own` leaves out the dependents.
   - `mutants` mutation-tests the diff's changed lines once, at the slice's end, and replaces the per-test `plant`s.
   - `pr` pushes the branch and opens a draft pull request; `pr ready` lets auto-merge merge it once every required check
     passes. A push after that needs `pr` again.

@@ -3,7 +3,10 @@
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 40 }
 
-# The check while working leaves out the slowest families, which are about three quarters of all test time: the drags
-# in native-components' copying and the screen contracts in native-demo. The full check and CI run them.
-[profile.fast]
-default-filter = "not (test(/five_hundred_drags/) | test(/^contract::on_(egui|own)::/))"
+# Stress tests, those of load, scale and endurance, live in a module named stress (STANDARDS C10). The suite, which
+# proves behaviour once at the smallest size that shows it, leaves them out; `mise run stress` runs them alone, in
+# release, ignored ones included, since a measure is ignored in a debug build.
+default-filter = "not test(/(^|::)stress::/)"
+
+[profile.stress]
+default-filter = "test(/(^|::)stress::/)"
