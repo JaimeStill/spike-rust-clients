@@ -8,9 +8,9 @@ use crate::reading::{
     painted, shown, usual,
 };
 use native_components::Command;
-use native_markdown::Speaker;
+use native_markdown::{Citations, Content, Form, Speaker};
 use native_toolkit::contract::Driver;
-use native_toolkit::controls::Key;
+use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{App, Point};
 
 on_each_backend!(
@@ -23,6 +23,7 @@ on_each_backend!(
     a_click_and_a_copy_take_the_passage_clicked_and_show_it,
     a_drag_past_the_edge_scrolls_while_the_answer_grows,
     a_program_sends_the_commands_that_keys_do,
+    lines_that_are_not_laid_out_are_copied_too,
 );
 
 /// A window tall enough to show everything at once.
@@ -352,6 +353,73 @@ fn a_selection_starts_and_ends_at_the_letters_pointed_at<D: Driver<Window>>() {
             );
         }
     }
+}
+
+/// Three thousand lines of a file, of which a view's worth is laid out at a time: from a line at the top to one far below,
+/// by Shift and a click, by a press that is held while the wheel turns, and all of them.
+fn lines_that_are_not_laid_out_are_copied_too<D: Driver<Window>>() {
+    let lines: Vec<_> = (0..3000).map(|at| format!("line {at:04} of it")).collect();
+    let text = lines.join("\n");
+    let opened = || {
+        let mut transcript = reading::transcript();
+        let message = transcript.add(Speaker::Nobody);
+        let content = Content {
+            speaker: Speaker::Nobody,
+            title: None,
+            text: (Form::File, &text),
+            citations: &Citations::default(),
+        };
+        transcript.set(message, &content);
+        let mut reading: D = open((820.0, 600.0), transcript);
+        reading.click(Point::new(40.0, 30.0));
+        reading.press(Key::Home, Modifiers::NONE);
+        frames(&mut reading, 2);
+        reading
+    };
+    let far = |reading: &mut D| {
+        for _ in 0..5 {
+            reading.wheel(fingers(-2500.0));
+            frames(reading, 3);
+        }
+        let seen: Vec<_> = painted(reading).lines.iter().map(|it| it.words()).collect();
+        let seen = seen.join("\n");
+        assert!(!seen.contains("line 0003"), "it shows still");
+        let there = lines.iter().enumerate().skip(100);
+        let mut there = there.filter(|(_, line)| seen.contains(*line));
+        there.nth(3).unwrap().0
+    };
+    for is_held in [false, true] {
+        let mut reading = opened();
+        let from = painted(&reading).find("line |0003");
+        if is_held {
+            reading.point(from);
+            reading.frame();
+            reading.button(from, false, true);
+            reading.frame();
+        } else {
+            reading.click(from);
+        }
+        let last = far(&mut reading);
+        let to = painted(&reading).find(&format!("line |{last:04}"));
+        if is_held {
+            reading.point(to);
+            reading.frame();
+        } else {
+            reading.point(to);
+            reading.frame();
+            reading.button(to, true, true);
+            reading.frame();
+        }
+        reading.button(to, false, false);
+        reading.frame();
+        let expected = lines[3..=last].join("\n");
+        let expected = &expected["line ".len()..expected.len() - "0000 of it".len()];
+        assert_eq!(copied(&mut reading), expected, "held: {is_held}");
+    }
+    let mut reading = opened();
+    reading.click(Point::new(40.0, 30.0));
+    reading.press(Key::Char('a'), CONTROL);
+    assert_eq!(copied(&mut reading), text);
 }
 
 /// Letters of several code points, some of which no font composes, move nothing after them.
