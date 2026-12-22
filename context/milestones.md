@@ -374,6 +374,17 @@ file, approve a tool, recover from an error.
    the screen that shows why. Separate what holds for any client from what belongs to the web or to native alone.
 4. **Improve the native client** where a finding pays, and check it again by use.
 
+**The interface stack, weighed** (Jaime, 2026-12-21). Two clients on two interface stacks fight to keep parity, so
+the review asks whether owning the interface layer pays, against a shared Rust core under a web interface. Rendering
+native widgets in the browser through WebAssembly is not the candidate, since a canvas loses the browser's
+accessibility, selection, find and input methods. The candidate is the web interface inside a native shell: a
+Tauri-style variant, the system's webview over the same `mikoshi-state` and SDK, built for the same tasks as the egui
+client. Both are measured alike: the effort to build each task, what keeping parity costs, accessibility, start time,
+memory, program size, the three webviews' differences (WebKitGTK, WebView2, WKWebView), Android and iOS, and Jaime's
+experience of each in the user test. The shell's licences are checked against [0003](../docs/decisions/0003-licenses.md)
+first. The report answers it with those numbers; [0001](../docs/decisions/0001-scope-and-licensing.md) kept webview
+shells out of the client itself, and this variant is a measure, not a reversal.
+
 **The user test.** Jaime is the user, and M5 waits for these sessions.
 
 - **About three variants of the working application,** not mockups, each a different answer to a question that the
