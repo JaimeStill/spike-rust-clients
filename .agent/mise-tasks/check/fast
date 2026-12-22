@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="The check while working: fmt, clippy and the tests of the crates the diff against origin/main touches, and their dependents: check:fast -- [BASE]"
+set -euo pipefail
+exec .agent/scripts/fast.sh "$@"
