@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use std::fs;
+use std::io::Read as _;
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::{Path, PathBuf};
 
@@ -530,14 +531,19 @@ fn words_typed_in_the_search_and_not_asked_come_back_with_their_place() {
     }
 }
 
-/// Every file under `folder`, as text.
+/// Every file under `folder`, as text. Whatever holds one of them has to be dropped before: a [`Disk`], and an app with
+/// one, keeps a file locked as long as it lives. Windows refuses to read that, and it is held to here on every system.
 fn files(folder: &Path) -> Vec<(PathBuf, String)> {
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     entries
         .flat_map(|entry| match entry.path() {
             path if path.is_dir() => files(&path),
             path => {
-                let bytes = fs::read(&path).unwrap();
+                let mut file = fs::File::open(&path).unwrap();
+                let is_free = file.try_lock().is_ok();
+                assert!(is_free, "{} is still held", path.display());
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes).unwrap();
                 vec![(path, String::from_utf8_lossy(&bytes).into_owned())]
             }
         })
@@ -572,6 +578,7 @@ fn the_disk_itself_keeps_no_words_of_a_search() {
     let search = Location::read(&format!("{}/search?q=clandestine", share()));
     let (disk, _) = Disk::open(&place.folders(), place.service.client());
     runtime().block_on(disk.keep_place(&search)).unwrap();
+    drop(disk);
     assert_eq!(left(&place, &place.service).0, Location::read(&share()));
     let mut held = files(&place.folder).into_iter();
     assert!(held.all(|(_, text)| !text.contains("clandestine")));
@@ -609,6 +616,7 @@ fn a_file_of_the_place_that_is_damaged_costs_the_place_and_is_mended_by_the_next
     let place = Place::new("kept-damaged", Store::new(4, |it| it));
     let mut app = place.open("/signals");
     finished(&mut app, SOON);
+    drop(app);
     let kept = files(&place.folders().state).into_iter();
     let mut kept = kept.filter(|(_, text)| text.contains("/signals"));
     let (path, _) = kept.next().unwrap();
