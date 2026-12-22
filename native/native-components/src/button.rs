@@ -125,29 +125,29 @@ fn plain(theme: &Theme, is_usable: bool, is_under: bool) -> (Color, Color, Color
     }
 }
 
-/// How wide and high a button of a glyph and its key is.
+/// How wide and high a button of a glyph is, with its key where it has one.
 pub fn glyph_button_size<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
-    key: &str,
+    key: Option<&str>,
 ) -> (f32, f32) {
     let (across, down) = (theme.space.xs2, theme.space.xs3);
     let thin = theme.width.thin;
-    let wide = kbd_size(ui, theme, key).0;
+    let wide = key.map_or(0.0, |key| theme.space.xs3 + kbd_size(ui, theme, key).0);
     let mark = theme.size.m;
     (
-        (mark + theme.space.xs3 + wide + 2.0 * (across + thin)).ceil(),
+        (mark + wide + 2.0 * (across + thin)).ceil(),
         (theme.control(theme.ink).line + 2.0 * (down + thin)).ceil(),
     )
 }
 
-/// Shows a control of the page as a glyph and the key that does the same, in a place of [`glyph_button_size`]. Its name
+/// Shows a control of the page as a glyph and the key that does the same, where one does, in a place of [`glyph_button_size`]. Its name
 /// is its hint, which shows under it while a person rests on it, and an accessibility tool is told it.
 pub fn glyph_button<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,
-    (icon, key): (&[Segment], &str),
+    (icon, key): (&[Segment], Option<&str>),
     rect: Rect,
 ) {
     let Some(control) = ui.control(id) else {
@@ -164,12 +164,14 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
     let middle = rect.center().y;
     let at = Point::new(left.round(), (middle - size / 2.0).round());
     glyph(ui, icon, at, size, ink);
-    let high = kbd_size(ui, theme, key).1;
-    let at = Point::new(
-        (left + size + theme.space.xs3).round(),
-        (middle - high / 2.0).round(),
-    );
-    kbd(ui, theme, key, at, ink);
+    if let Some(key) = key {
+        let high = kbd_size(ui, theme, key).1;
+        let at = Point::new(
+            (left + size + theme.space.xs3).round(),
+            (middle - high / 2.0).round(),
+        );
+        kbd(ui, theme, key, at, ink);
+    }
     if ui.is_marked(id) {
         ring(ui, theme, rect);
     }
@@ -185,6 +187,7 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
             ground: theme.ink,
             pad: (theme.space.xs2, theme.space.xs3),
             gap: theme.space.xs3,
+            waits: true,
         };
         ui.hint(id, rect, hint);
     }

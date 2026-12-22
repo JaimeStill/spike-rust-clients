@@ -5,7 +5,7 @@ use super::names::field_of;
 use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
-use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
+use mikoshi_state::focus::{BINDINGS, InDialog, InHeader};
 use native_components::{
     Kind, Prompt, button_size, button_size_within, button_within, check, check_size, choice,
     choice_height, field, field_height, flow, stepper, stepper_height,
@@ -79,7 +79,8 @@ impl<F: Feed> Screen<F> {
         let at = |_, _| rect.corner();
         match control.kind {
             Does::Button(()) => {
-                let goes_on = matches!(id, Id::View(InView::Send) | Id::Dialog(InDialog::Confirm));
+                // Send looks as any other button, as the web's does.
+                let goes_on = *id == Id::Dialog(InDialog::Confirm);
                 let kind = if goes_on { Kind::Primary } else { Kind::Plain };
                 button_within(ui, &theme, kind, id, rect.width(), at);
             }
@@ -118,9 +119,15 @@ impl<F: Feed> Screen<F> {
         let Some(which) = field_of(id) else {
             return;
         };
-        let words = (which == Field::Search).then(|| self.feed.state().search_prompt());
-        let key = BINDINGS.iter().find(|it| it.control == InHeader::Search);
-        let key = key.map(|it| it.key());
+        let state = self.feed.state();
+        let (words, key) = match which {
+            Field::Search => {
+                let key = BINDINGS.iter().find(|it| it.control == InHeader::Search);
+                (Some(state.search_prompt()), key.map(|it| it.key()))
+            }
+            Field::Message => (Some(state.message_prompt().to_owned()), None),
+            _ => (None, None),
+        };
         let prompt = words.as_deref().map(|words| Prompt {
             words,
             key: key.as_deref(),

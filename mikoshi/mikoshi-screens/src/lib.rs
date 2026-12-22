@@ -58,6 +58,7 @@
 //! - `native-toolkit`'s contract, which [`Screen`] implements as its `App`, and its `Key` in
 //!   [`tree::Contexts::press`]: the backend-free layer every screen is drawn through.
 
+mod entry;
 mod follow;
 pub mod screen;
 pub mod tree;

@@ -2,6 +2,7 @@
 
 use crate::desk::{Desk, Wall};
 use crate::reading::{ANSWER, Window, transcript, usual};
+use crate::replacing;
 use native_components::glyph::octicons;
 use native_components::{
     Kind, Theme, button, field, field_height, glyph, glyph_button, glyph_button_size, kbd,
@@ -153,7 +154,7 @@ impl App for Faulty {
         let Self(theme, fault) = self;
         let window = ui.window();
         ui.backend.fill(window, 0.0, theme.bg.base);
-        let (wide, high) = glyph_button_size(ui, theme, "S");
+        let (wide, high) = glyph_button_size(ui, theme, Some("S"));
         let gear = Rect::sized(Point::new(12.0, 12.0), wide, high);
         if matches!(fault, Fault::GlyphInItsFill | Fault::GlyphCut) {
             ui.place(&0, gear);
@@ -172,7 +173,7 @@ impl App for Faulty {
                 native_components::ring(ui, theme, gear);
             }
         } else {
-            glyph_button(ui, theme, &0, (octicons::GEAR, "S"), gear);
+            glyph_button(ui, theme, &0, (octicons::GEAR, Some("S")), gear);
         }
         let mut look = theme.clone();
         if *fault == Fault::FaintName {
@@ -250,9 +251,11 @@ fn a_button_says_what_was_declared_and_whether_it_can_be_used<D: Driver<Buttons>
     assert_eq!(texts.collect::<Vec<_>>(), expected);
 }
 
-/// Several answers, with links in and out of view.
+/// Several answers, with links in and out of view, and what a session has beside them: titles, what a person wrote, and
+/// steps to open.
 fn answers(look: Look) -> Window {
     let mut transcript = transcript();
+    replacing::session(&mut transcript);
     for _ in 0..4 {
         let message = transcript.add(Speaker::Answer);
         transcript.push(message, ANSWER);

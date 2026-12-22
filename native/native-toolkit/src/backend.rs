@@ -1,7 +1,7 @@
 //! What lies beneath the toolkit: the one interface that a backend has to fill.
 
 use crate::adapter::Update;
-use crate::{Color, Drag, Job, Laid, Paint, Path, Point, Rect, Style};
+use crate::{Color, Drag, Job, Laid, Paint, Path, Point, Rect, Style, WebAddress};
 use native_controls::Press;
 use native_controls::aria::{Action, NodeId};
 use std::any::Any;
@@ -40,6 +40,9 @@ pub trait Backend {
     fn point(&mut self, shape: Shape);
     /// Puts a text on the clipboard.
     fn copy(&mut self, text: String);
+    /// Opens a page of the web in the person's own browser: [`WebAddress::as_str`] and nothing else, since that is what
+    /// they were shown. The system does it, and says nothing of how it went.
+    fn visit(&mut self, page: &WebAddress);
     /// Asks for another frame after a time, or earlier.
     fn wake_after(&mut self, time: Duration);
     /// Asks for another frame.

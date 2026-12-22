@@ -21,7 +21,7 @@ words! {
 }
 
 /// One place a text occurs.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
 pub struct Occurrence {
     /// The item.
     #[serde(rename = "item_id")]
@@ -46,7 +46,7 @@ pub struct ChunkKey {
 }
 
 /// A place in a source's text, in bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 pub struct Span {
     /// Its first byte.
     pub start: u64,

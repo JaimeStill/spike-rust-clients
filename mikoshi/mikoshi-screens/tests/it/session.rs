@@ -1,0 +1,923 @@
+//! A session as a person reads it: each part of what was said and done in it, an answer as it comes, where its links
+//! lead, and why something failed.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use crate::support::{Bare, open, opening, silent, themes};
+use mikoshi_domain::chat::answer::{Ending, Reason, Update};
+use mikoshi_domain::chat::turn::Turn;
+use mikoshi_domain::error::Error;
+use mikoshi_domain::items::Citation;
+use mikoshi_fixture::answers::{SHARE, occurrence, problem};
+use mikoshi_fixture::chat::{self as fixture, Held, SESSION, answered, asked, called, returned};
+use mikoshi_screens::Screen;
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::command::{Command, Field};
+use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Heard, Listen, Request, Source};
+use mikoshi_state::state::Start;
+use native_core::error::Error as ServiceError;
+use native_own::Window;
+use native_toolkit::App;
+use native_toolkit::contract::Driver;
+use native_toolkit::controls::{Key, Modifiers};
+use std::cell::RefCell;
+
+type Shown = Window<Screen<Bare>>;
+
+const ITEM: &str = "01a28f30-0000-7000-8000-000000000011";
+
+thread_local! {
+    /// The session as the service keeps it, for the test that runs on this thread.
+    static KEPT: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn keeps(held: &Held) {
+    KEPT.with_borrow_mut(|kept| *kept = fixture::transcript(SESSION, held));
+}
+
+fn service(request: &Request) -> Option<Answer> {
+    let read = || KEPT.with_borrow(|kept| serde_json::from_str(kept).unwrap());
+    matches!(request, Request::Session(..)).then(|| Answer::Session(Box::new(Ok(read()))))
+}
+
+/// That a session isn't there.
+fn gone(request: &Request) -> Option<Answer> {
+    let (_, body) = problem(404, "the session does not exist", "");
+    let refused = serde_json::from_str(&body).unwrap();
+    matches!(request, Request::Session(..))
+        .then(|| request.failed(Error::Service(ServiceError::Refused(refused))))
+}
+
+fn at(width: f32) -> Shown {
+    open(start(width), service, width)
+}
+
+fn start(width: f32) -> Start {
+    Start {
+        location: Location::Session {
+            context: SHARE.parse().unwrap(),
+            session: SESSION.parse().unwrap(),
+            agent: None,
+        },
+        is_wide: width > 700.0,
+        ..Start::default()
+    }
+}
+
+/// A turn whose text cites the item by `h1`.
+fn citing(seq: u32, items: &[String]) -> String {
+    let cites = format!(
+        r#""citations":[{{"handle":"h1","occurrences":[{}]}}]"#,
+        occurrence(ITEM, "output")
+    );
+    fixture::turn(seq, items).replace(r#""citations":[]"#, &cites)
+}
+
+/// Each message: its title, whether it is open where it folds, and what it says.
+fn said(window: &Shown) -> Vec<(String, Option<bool>, String)> {
+    let transcript = window.app().app.transcript();
+    let messages = transcript.conversation().messages().iter();
+    messages
+        .map(|message| {
+            let title = message.title().map(|title| title.words());
+            let texts = message.blocks().iter().flat_map(|block| block.texts());
+            let texts: Vec<String> = texts.map(|text| text.as_str().to_owned()).collect();
+            (
+                title.unwrap_or_default(),
+                message.is_open(),
+                texts.join("\n"),
+            )
+        })
+        .collect()
+}
+
+fn titles(window: &Shown) -> Vec<String> {
+    said(window).into_iter().map(|(title, ..)| title).collect()
+}
+
+fn frame(window: &mut Shown) {
+    window.frame();
+    window.frame();
+}
+
+/// Opens or folds a step, as a tool asks for it.
+fn turn_over(window: &mut Shown, message: usize) {
+    let transcript = window.app().app.transcript();
+    let key = transcript.conversation().messages()[message].key;
+    let fold = native_toolkit::node_id(&Id::Fold(key));
+    window.ask(native_toolkit::controls::aria::Action::Click, fold);
+    frame(window);
+}
+
+/// Opens every step, each of which is folded.
+fn open_all(window: &mut Shown) {
+    for (message, (title, is_open, _)) in said(window).into_iter().enumerate() {
+        if is_open.is_some() {
+            assert_eq!(is_open, Some(false), "{title}");
+            turn_over(window, message);
+        }
+    }
+}
+
+/// Sends a message, and returns what its answer is heard by.
+fn send(window: &mut Shown, words: &str) -> Listen {
+    let screen = &mut window.app_mut().app;
+    screen.ask(Command::Write(Field::Message, words.to_owned()));
+    let send = screen.state().control(&Focus::View(InView::Send)).unwrap();
+    screen.ask(send.kind.click().unwrap().clone().unwrap());
+    let posts = screen.state().listens().into_iter();
+    let mut posts = posts.filter(|it| matches!(it.source, Source::Message(..)));
+    let post = posts.next().unwrap();
+    assert!(posts.next().is_none(), "it is sent once");
+    frame(window);
+    post
+}
+
+fn hear(window: &mut Shown, post: &Listen, heard: impl IntoIterator<Item = Heard>) {
+    for heard in heard {
+        window.app_mut().app.feed_mut().state.hear(post, heard);
+    }
+    frame(window);
+}
+
+fn part(json: &str) -> mikoshi_domain::chat::turn::Part {
+    serde_json::from_str(json).unwrap()
+}
+
+/// A call as an answer tells of it.
+fn calls(call: &str, name: &str, arguments: &str) -> Heard {
+    use mikoshi_domain::chat::turn::Part;
+    let Part::Called(call) = part(&called(call, name, arguments)) else {
+        panic!("it is a call");
+    };
+    Heard::Update(Update::Called { agent: None, call })
+}
+
+fn gives(call: &str, output: &str) -> Heard {
+    use mikoshi_domain::chat::turn::Part;
+    let Part::Returned { call, output } = part(&returned(call, output)) else {
+        panic!("it is what a call gave");
+    };
+    Heard::Update(Update::Returned {
+        agent: None,
+        call,
+        output,
+    })
+}
+
+fn takes(words: &str) -> Heard {
+    Heard::Update(Update::Took {
+        agent: None,
+        message: fixture::numbered(61).parse().unwrap(),
+        text: words.to_owned(),
+    })
+}
+
+fn says(delta: &str) -> Heard {
+    Heard::Update(Update::Text {
+        agent: None,
+        delta: delta.to_owned(),
+    })
+}
+
+fn commits() -> Heard {
+    let turn: Turn = serde_json::from_str(&citing(1, &[])).unwrap();
+    let citations: Vec<Result<Citation, _>> = turn.citations;
+    Heard::Update(Update::Committed {
+        agent: None,
+        citations,
+    })
+}
+
+fn told(window: &Shown, region: Region) -> Option<String> {
+    let page = window.app().page();
+    page.find(&Id::Region(region)).map(|it| it.name)
+}
+
+/// Goes by Tab to a control.
+fn go_to(window: &mut Shown, id: &Id) {
+    for _ in 0..80 {
+        if window.app().focus() == Some(id) {
+            return;
+        }
+        window.tab(false);
+        frame(window);
+    }
+    panic!("Tab doesn't come to {id:?}");
+}
+
+/// Goes by Tab to the next link of the conversation and follows it.
+fn follow_a_link(window: &mut Shown) {
+    for _ in 0..60 {
+        window.tab(false);
+        frame(window);
+        if matches!(window.app().focus(), Some(Id::Link(_))) {
+            window.press(Key::Enter, Modifiers::NONE);
+            frame(window);
+            return;
+        }
+    }
+    panic!("Tab comes to no link");
+}
+
+#[test]
+fn every_part_of_a_turn_shows_in_its_order_and_nothing_goes_missing() {
+    let cases = [
+        ("{}", "{}"),
+        (
+            r#"{"b":1.0,"a":[1,{"c\"":"x, {y: \\"}],"d":[ ]}"#,
+            "{\n  \"b\": 1.0,\n  \"a\": [\n    1,\n    {\n      \"c\\\"\": \"x, {y: \\\\\"\n    }\n  ],\n  \"d\": []\n}",
+        ),
+        ("{\"a\":", "{\"a\":"),
+        ("plain, words", "plain, words"),
+        ("", "No arguments."),
+    ];
+    let thought =
+        r#"{"type":"reasoning","content":[{"type":"reasoning_text","text":"Look *there*."}]}"#;
+    let silent = r#"{"type":"reasoning","content":[]}"#;
+    let mut parts = vec![
+        asked("What *is* it?"),
+        thought.to_owned(),
+        silent.to_owned(),
+    ];
+    parts.extend(cases.iter().map(|(from, _)| called("c1", "search", from)));
+    parts.push(returned("c1", r#"{"hits":[]}"#));
+    parts.push(returned("c9", ""));
+    parts.push(r#"{"type":"image_call","id":"1"}"#.to_owned());
+    let other =
+        r#"{"type":"message","role":"system","content":[{"type":"text","text":"Be brief."}]}"#;
+    parts.push(other.to_owned());
+    parts.push(r#"{"type":"message"}"#.to_owned());
+    parts.push(answered("It *is* [h1]."));
+    keeps(&Held {
+        turns: vec![citing(1, &parts)],
+        ..Held::default()
+    });
+    let mut window = at(1280.0);
+    open_all(&mut window);
+    let said = said(&window);
+    let of = |index: usize| {
+        (
+            said[index].0.as_str(),
+            said[index].1,
+            said[index].2.as_str(),
+        )
+    };
+    assert_eq!(of(0), ("User", None, "What is it?"));
+    assert_eq!(of(1), ("Reasoning", Some(true), "Look there."));
+    assert_eq!(of(2), ("Reasoning", Some(true), "No reasoning text."));
+    for (index, (from, to)) in cases.iter().enumerate() {
+        assert_eq!(
+            of(3 + index),
+            ("Function call search c1", Some(true), *to),
+            "{from}"
+        );
+    }
+    assert_eq!(
+        of(8),
+        (
+            "Function output search c1",
+            Some(true),
+            "{\n  \"hits\": []\n}"
+        )
+    );
+    // What gave it isn't in the session.
+    assert_eq!(of(9), ("Function output c9", Some(true), "No output."));
+    let (title, _, why) = of(10);
+    assert_eq!(title, "Something else image_call");
+    assert!(why.contains("no name"), "{why}");
+    assert_eq!(of(11), ("system", None, "Be brief."), "not the agent's");
+    let (title, folds, why) = of(12);
+    assert_eq!((title, folds), ("Unreadable", None));
+    assert!(!why.is_empty());
+    assert_eq!(of(13), ("Assistant", None, "It is [h1]."));
+    assert_eq!(said.len(), 14);
+}
+
+/// Two sessions never mix: what one says goes as the other is read.
+#[test]
+fn a_session_that_is_not_read_yet_shows_nothing_of_another() {
+    keeps(&Held {
+        turns: vec![fixture::turn(1, &[answered("One.")])],
+        ..Held::default()
+    });
+    let mut window = at(1280.0);
+    assert_eq!(titles(&window), ["Assistant"]);
+    let other = Location::Session {
+        context: SHARE.parse().unwrap(),
+        session: fixture::numbered(7).parse().unwrap(),
+        agent: None,
+    };
+    let screen = &mut window.app_mut().app;
+    screen.feed_mut().answer = silent;
+    screen.ask(Command::Open(other));
+    frame(&mut window);
+    assert_eq!(titles(&window), [""; 0]);
+    let standing = told(&window, Region::Standing);
+    assert_eq!(standing.as_deref(), Some("Reading the session\u{2026}"));
+    assert_eq!(told(&window, Region::Empty), None, "nobody knows that yet");
+}
+
+/// What a call gave is anyone's text. Set out by its depth, this would be many gigabytes.
+#[test]
+fn a_call_that_gave_thousands_of_brackets_costs_little_more_than_they_do() {
+    let depth = 20_000;
+    let deep = "[".repeat(depth) + &"]".repeat(depth);
+    keeps(&Held {
+        turns: vec![fixture::turn(1, &[returned("c1", &deep)])],
+        ..Held::default()
+    });
+    let mut window = at(1280.0);
+    open_all(&mut window);
+    let said = said(&window);
+    let long = said[0].2.len();
+    assert!(
+        (depth * 2..depth * 200).contains(&long),
+        "{long}: {:?}",
+        said[0].0
+    );
+}
+
+#[test]
+fn an_answer_shows_as_it_comes_and_each_thing_once() {
+    keeps(&Held {
+        turns: vec![fixture::turn(1, &[asked("Before?"), answered("Then.")])],
+        ..Held::default()
+    });
+    let mut window = at(1280.0);
+    let post = send(&mut window, "And now?");
+    assert_eq!(titles(&window), ["User", "Assistant", "User Sending"]);
+    assert_eq!(said(&window)[2].2, "And now?");
+    assert_eq!(
+        told(&window, Region::Standing).as_deref(),
+        Some("Sending\u{2026}")
+    );
+    hear(&mut window, &post, [Heard::Started, takes("And now?")]);
+    assert_eq!(titles(&window), ["User", "Assistant", "User"], "once");
+    assert_eq!(
+        told(&window, Region::Standing).as_deref(),
+        Some("Answering\u{2026}")
+    );
+    hear(&mut window, &post, [calls("c1", "search", "{\"q\":1}")]);
+    assert_eq!(titles(&window)[3], "Function call search c1 Streaming");
+    hear(&mut window, &post, [gives("c1", "[2]"), says("It is ")]);
+    assert_eq!(
+        titles(&window)[3..],
+        [
+            "Function call search c1",
+            "Function output search c1",
+            "Assistant Streaming"
+        ]
+    );
+    hear(&mut window, &post, [says("*so* [h1].")]);
+    assert_eq!(said(&window)[5].2, "It is so [h1].");
+    let conversation = |window: &Shown| {
+        let transcript = window.app().app.transcript();
+        transcript.conversation().links(5, 0).len()
+    };
+    assert_eq!(conversation(&window), 0, "nobody said yet what h1 is");
+    // Someone has opened the call; the service keeps the turn, and then the answer ends.
+    turn_over(&mut window, 3);
+    assert_eq!(said(&window)[3].1, Some(true));
+    let before = said(&window);
+    hear(&mut window, &post, [commits()]);
+    let now = said(&window);
+    assert_eq!(now[..5], before[..5]);
+    assert_eq!((now[5].0.as_str(), &now[5].2), ("Assistant", &before[5].2));
+    assert_eq!(conversation(&window), 1, "it leads to the item");
+    // Read again from the service, the turn is the same.
+    let parts = [
+        asked("And now?"),
+        called("c1", "search", "{\"q\":1}"),
+        returned("c1", "[2]"),
+        answered("It is *so* [h1]."),
+    ];
+    keeps(&Held {
+        turns: vec![
+            fixture::turn(1, &[asked("Before?"), answered("Then.")]),
+            citing(2, &parts),
+        ],
+        ..Held::default()
+    });
+    let ended = Heard::Update(Update::Ended(Ending::Done));
+    hear(&mut window, &post, [ended]);
+    window.rest();
+    assert_eq!(said(&window), now, "and the call is still open");
+    assert_eq!(told(&window, Region::Standing), None);
+}
+
+#[test]
+fn a_message_that_waits_stands_at_the_end_until_it_is_taken() {
+    let held = Held {
+        turns: vec![fixture::turn(1, &[asked("One?"), answered("One.")])],
+        queued: vec![fixture::queued(&fixture::numbered(61), "Two?")],
+        ..Held::default()
+    };
+    keeps(&held);
+    let mut window = at(1280.0);
+    assert_eq!(titles(&window), ["User", "Assistant", "User Queued"]);
+    let post = send(&mut window, "Three?");
+    let sent = ["User", "Assistant", "User Queued", "User Sending"];
+    assert_eq!(titles(&window), sent);
+    // The next answer takes the one that waited, and the other goes on waiting.
+    hear(&mut window, &post, [Heard::Started, takes("Two?")]);
+    let said = said(&window);
+    let last: Vec<_> = said[2..]
+        .iter()
+        .map(|(title, _, text)| (title.as_str(), text.as_str()))
+        .collect();
+    assert_eq!(
+        last,
+        [("User", "Two?")],
+        "it stands once, and waits no more"
+    );
+}
+
+/// An answer that is cut before its turn is kept gives its question back to the queue, and its words show on. A person
+/// reads the question over what answers it, by Stop as by a connection that broke, and once it is all read again.
+#[test]
+fn a_question_stands_over_the_words_that_answered_it_after_a_cut() {
+    let waits = fixture::queued(&fixture::numbered(62), "And later?");
+    let first = fixture::turn(1, &[asked("One?"), answered("One.")]);
+    for is_stopped in [false, true] {
+        keeps(&Held {
+            turns: vec![first.clone()],
+            queued: vec![waits.clone()],
+            ..Held::default()
+        });
+        let mut window = at(1280.0);
+        let post = send(&mut window, "Two?");
+        let heard = [Heard::Started, takes("Two?"), says("It is")];
+        hear(&mut window, &post, heard);
+        keeps(&Held {
+            turns: vec![first.clone()],
+            queued: vec![
+                fixture::queued(&fixture::numbered(61), "Two?"),
+                waits.clone(),
+            ],
+            ..Held::default()
+        });
+        if is_stopped {
+            let stop = Focus::View(InView::Stop);
+            let screen = &mut window.app_mut().app;
+            let stop = screen.state().control(&stop).unwrap();
+            screen.ask(stop.kind.click().unwrap().clone().unwrap());
+        } else {
+            let cut = Heard::Update(Update::Ended(Ending::Cut(None)));
+            window.app_mut().app.feed_mut().state.hear(&post, cut);
+        }
+        let due = [
+            ("User".to_owned(), "One?".to_owned()),
+            ("Assistant".to_owned(), "One.".to_owned()),
+            ("User Queued".to_owned(), "Two?".to_owned()),
+            ("Assistant Incomplete".to_owned(), "It is".to_owned()),
+            ("User Queued".to_owned(), "And later?".to_owned()),
+        ];
+        let shown = |window: &Shown| {
+            let all = said(window).into_iter();
+            all.map(|(title, _, text)| (title, text))
+                .collect::<Vec<_>>()
+        };
+        frame(&mut window);
+        assert_eq!(shown(&window), due, "stopped: {is_stopped}");
+        for _ in 0..4 {
+            frame(&mut window);
+        }
+        assert_eq!(shown(&window), due, "read again, stopped: {is_stopped}");
+    }
+}
+
+#[test]
+fn a_message_that_interrupts_is_marked_so_while_it_waits() {
+    let urgent = fixture::queued(&fixture::numbered(62), "Now!");
+    let urgent = urgent.replace(r#""interrupt":false"#, r#""interrupt":true"#);
+    keeps(&Held {
+        queued: vec![fixture::queued(&fixture::numbered(61), "Two?"), urgent],
+        ..Held::default()
+    });
+    let window = at(1280.0);
+    assert_eq!(titles(&window), ["User Queued", "User Interrupt"]);
+}
+
+#[test]
+fn a_message_that_waits_and_can_t_be_read_says_so() {
+    keeps(&Held {
+        queued: vec![
+            r#"{"id":7}"#.to_owned(),
+            fixture::queued(&fixture::numbered(61), "Two?"),
+        ],
+        ..Held::default()
+    });
+    let window = at(1280.0);
+    assert_eq!(titles(&window), ["Unreadable", "User Queued"]);
+    assert!(!said(&window)[0].2.is_empty(), "and why");
+    assert_eq!(told(&window, Region::Empty), None);
+}
+
+/// What the control with the focus is called.
+fn focused(window: &Shown) -> Option<String> {
+    let watched = window.app();
+    let page = watched.page();
+    page.find(watched.focus()?).map(|control| control.name)
+}
+
+/// Which steps are open, by their titles.
+fn opened(window: &Shown) -> Vec<String> {
+    let all = said(window).into_iter();
+    all.filter(|(_, is_open, _)| *is_open == Some(true))
+        .map(|(title, ..)| title)
+        .collect()
+}
+
+/// An answer that fails gives back the message it took, and a session that is read again can say more in its midst. What
+/// a person opened, and where the keyboard is, go with the step and not with its number.
+#[test]
+fn what_a_person_opened_stays_open_wherever_it_comes_to_stand() {
+    let turn = |first: &[String]| {
+        let own = [
+            called("c1", "search", "{}"),
+            returned("c1", "[1]"),
+            answered("One."),
+        ];
+        fixture::turn(1, &[first, &own].concat())
+    };
+    let before = [asked("One?")];
+    keeps(&Held {
+        turns: vec![turn(&before)],
+        ..Held::default()
+    });
+    let mut window = at(1280.0);
+    turn_over(&mut window, 1);
+    let first = "Function call search c1";
+    assert_eq!(opened(&window), [first]);
+    let post = send(&mut window, "Two?");
+    let came = [
+        Heard::Started,
+        takes("Two?"),
+        calls("c2", "search", "{}"),
+        gives("c2", "[2]"),
+    ];
+    hear(&mut window, &post, came);
+    turn_over(&mut window, 5);
+    let second = "Function call search c2";
+    assert_eq!(opened(&window), [first, second]);
+    for _ in 0..20 {
+        if focused(&window).as_deref() == Some(second) {
+            break;
+        }
+        window.tab(false);
+        frame(&mut window);
+    }
+    assert_eq!(focused(&window).as_deref(), Some(second));
+    // The service has more of the first turn by now, before the call in it.
+    let thought = r#"{"type":"reasoning","content":[]}"#.to_owned();
+    keeps(&Held {
+        turns: vec![turn(&[asked("One?"), thought])],
+        ..Held::default()
+    });
+    let failed = Ending::Failed {
+        reason: Reason::Model,
+        message: "The model is away.".to_owned(),
+    };
+    hear(&mut window, &post, [Heard::Update(Update::Ended(failed))]);
+    window.rest();
+    let now = [
+        "User",
+        "Reasoning",
+        first,
+        "Function output search c1",
+        "Assistant",
+        "User Queued",
+        second,
+        "Function output search c2 Incomplete",
+    ];
+    assert_eq!(titles(&window), now);
+    assert_eq!(opened(&window), [first, second]);
+    assert_eq!(focused(&window).as_deref(), Some(second));
+}
+
+#[test]
+fn why_something_failed_is_shown_in_the_service_s_words_and_what_was_said_stays() {
+    keeps(&Held::default());
+    let mut window = at(390.0);
+    assert_eq!(
+        told(&window, Region::Empty).as_deref(),
+        Some("No messages yet.")
+    );
+    let post = send(&mut window, "Why?");
+    assert_eq!(told(&window, Region::Empty), None);
+    hear(
+        &mut window,
+        &post,
+        [Heard::Started, takes("Why?"), says("Beca")],
+    );
+    let failed = Ending::Failed {
+        reason: Reason::Model,
+        message: "The model is away.".to_owned(),
+    };
+    hear(&mut window, &post, [Heard::Update(Update::Ended(failed))]);
+    assert_eq!(
+        told(&window, Region::Failure).as_deref(),
+        Some("The model is away.")
+    );
+    window.rest();
+    let said = said(&window);
+    let said: Vec<_> = said
+        .iter()
+        .map(|(title, _, text)| (title.as_str(), text.as_str()))
+        .collect();
+    let stays = [("User Queued", "Why?"), ("Assistant Incomplete", "Beca")];
+    assert_eq!(said, stays, "what came stays, and the message waits, once");
+    let failure = Id::Region(Region::Failure);
+    let words = window.app().marks().iter().any(|mark| {
+        matches!(mark, native_toolkit::contract::Mark::Text(text) if text.text == "The model is away.")
+    });
+    assert!(words, "{failure:?} is painted");
+}
+
+#[test]
+fn a_citation_opens_its_item_and_only_a_page_of_the_web_opens_in_the_browser() {
+    let links = [
+        ("[a](https://example.com/a)", Some("https://example.com/a")),
+        ("[a](HTTP://example.com)", Some("http://example.com/")),
+        ("[a](/nowhere/at/all)", None),
+    ];
+    for (text, page) in links {
+        keeps(&Held {
+            turns: vec![fixture::turn(1, &[answered(text)])],
+            ..Held::default()
+        });
+        let mut window = at(1280.0);
+        let before = window.app().app.state().location();
+        assert_eq!(window.visited(), None, "{text}: nobody followed it");
+        follow_a_link(&mut window);
+        assert_eq!(window.visited().as_deref(), page, "{text}");
+        assert_eq!(window.app().app.state().location(), before, "{text}");
+    }
+    for text in [
+        "[a](file:///etc/passwd)",
+        "[a](https://[zz]/../../etc/passwd)",
+        "[a](javascript:alert(1))",
+        "[a](//example.com/a)",
+        "[a](mailto:a@example.com)",
+    ] {
+        keeps(&Held {
+            turns: vec![fixture::turn(1, &[answered(text)])],
+            ..Held::default()
+        });
+        let mut window = at(1280.0);
+        for _ in 0..60 {
+            window.tab(false);
+            frame(&mut window);
+            let focus = window.app().focus();
+            assert!(!matches!(focus, Some(Id::Link(_))), "{text} is no link");
+        }
+        assert_eq!(window.visited(), None, "{text}");
+    }
+    keeps(&Held {
+        turns: vec![citing(1, &[answered("So [h1].")])],
+        ..Held::default()
+    });
+    let mut window = at(1280.0);
+    follow_a_link(&mut window);
+    assert_eq!(window.visited(), None);
+    let item = Location::Item {
+        context: SHARE.parse().unwrap(),
+        item: ITEM.parse().unwrap(),
+    };
+    assert_eq!(window.app().app.state().location(), item);
+}
+
+/// What was said before a message that the answer took since is whole.
+#[test]
+fn only_the_last_that_arrives_is_said_to_stream() {
+    keeps(&Held::default());
+    let mut window = at(1280.0);
+    let post = send(&mut window, "Go.");
+    hear(
+        &mut window,
+        &post,
+        [Heard::Started, takes("Go."), says("One")],
+    );
+    assert_eq!(titles(&window), ["User", "Assistant Streaming"]);
+    hear(&mut window, &post, [takes("And?")]);
+    assert_eq!(titles(&window), ["User", "Assistant", "User"]);
+    hear(&mut window, &post, [says("Two")]);
+    assert_eq!(titles(&window)[3..], ["Assistant Streaming"]);
+}
+
+/// A session that was gone and is read again is another text, however alike the two are.
+#[test]
+fn a_session_read_anew_shows_what_it_says_now() {
+    let says = |words: &str| Held {
+        turns: vec![fixture::turn(1, &[answered(words)])],
+        ..Held::default()
+    };
+    keeps(&says("One."));
+    let mut window = at(1280.0);
+    keeps(&says("Two."));
+    for answer in [gone, service] {
+        let screen = &mut window.app_mut().app;
+        screen.feed_mut().answer = answer;
+        screen.ask(Command::Reload);
+        frame(&mut window);
+    }
+    let said: Vec<_> = said(&window).into_iter().map(|(.., text)| text).collect();
+    assert_eq!(said.len(), 1);
+    assert!(said[0].ends_with("Two."), "{said:?}");
+}
+
+/// A citation's hint is the item's name where a call of the session gave it, and else what the link does.
+#[test]
+fn what_a_citation_leads_to_shows_by_its_name_where_it_is_known() {
+    let item = |id: &str| format!(r#"{{"id":"{id}","name":"decision.pdf","kind":"pdf"}}"#);
+    let other = fixture::numbered(9);
+    let cases = [
+        (format!(r#"{{"item":{},"chunks":[]}}"#, item(ITEM)), true),
+        (
+            format!(r#"{{"items":[{},{}]}}"#, item(&other), item(ITEM)),
+            true,
+        ),
+        (format!(r#"{{"items":[{}]}}"#, item(&other)), false),
+        (r#"{"hits":[]}"#.to_owned(), false),
+        ("no JSON".to_owned(), false),
+    ];
+    for (output, is_known) in cases {
+        let first = fixture::turn(1, &[called("c1", "read", "{}"), returned("c1", &output)]);
+        keeps(&Held {
+            turns: vec![first, citing(2, &[answered("So [h1].")])],
+            ..Held::default()
+        });
+        let mut window = at(1280.0);
+        let (known, unknown) = ("decision.pdf", "Opens the cited item");
+        assert!(!is_painted(&window, known) && !is_painted(&window, unknown));
+        for _ in 0..60 {
+            window.tab(false);
+            frame(&mut window);
+            if matches!(window.app().focus(), Some(Id::Link(_))) {
+                break;
+            }
+        }
+        assert_eq!(is_painted(&window, known), is_known, "{output}");
+        assert_eq!(is_painted(&window, unknown), !is_known, "{output}");
+    }
+}
+
+/// The words of each message that is being sent, and whether each interrupts.
+fn sending(window: &Shown) -> Vec<(String, bool)> {
+    let listens = window.app().app.state().listens().into_iter();
+    let sources = listens.filter_map(|it| match it.source {
+        Source::Message(_, message) => Some((message.text().to_owned(), message.interrupts())),
+        _ => None,
+    });
+    sources.collect()
+}
+
+/// Whether these words are painted.
+fn is_painted(window: &Shown, words: &str) -> bool {
+    let mut marks = window.app().marks().iter();
+    marks.any(
+        |mark| matches!(mark, native_toolkit::contract::Mark::Text(text) if text.text == words),
+    )
+}
+
+const ENTER: (Key, Modifiers) = (Key::Enter, Modifiers::NONE);
+const SHIFT_ENTER: (Key, Modifiers) = (
+    Key::Enter,
+    Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    },
+);
+/// What sends at once: Command on macOS, and Control elsewhere.
+const URGENT: (Key, Modifiers) = (
+    Key::Enter,
+    Modifiers {
+        control: !cfg!(target_os = "macos"),
+        meta: cfg!(target_os = "macos"),
+        ..Modifiers::NONE
+    },
+);
+const ESCAPE: (Key, Modifiers) = (Key::Escape, Modifiers::NONE);
+
+/// The composer's keys, as the web client has them, with nothing under way and with an answer that streams.
+#[test]
+fn the_composer_s_keys_send_queue_interrupt_and_stop() {
+    let answering = ("Before?".to_owned(), false);
+    let says = |words: &str, interrupts| vec![(words.to_owned(), interrupts)];
+    let and = |words: &str, interrupts| vec![answering.clone(), (words.to_owned(), interrupts)];
+    let cases = [
+        // The key, whether an answer streams, what is on its way then, and what is left written.
+        (ENTER, false, says("Now?", false), ""),
+        (URGENT, false, says("Now?", false), ""),
+        (SHIFT_ENTER, false, Vec::new(), "Now?\n"),
+        (ESCAPE, false, Vec::new(), "Now?"),
+        (ENTER, true, and("Now?", false), ""),
+        (URGENT, true, and("Now?", true), ""),
+        (SHIFT_ENTER, true, vec![answering.clone()], "Now?\n"),
+        (ESCAPE, true, Vec::new(), "Now?"),
+    ];
+    for ((key, held), is_answering, on_its_way, left) in cases {
+        keeps(&Held::default());
+        let mut window = at(1280.0);
+        if is_answering {
+            let post = send(&mut window, "Before?");
+            hear(&mut window, &post, [Heard::Started, takes("Before?")]);
+        }
+        let prompt = if is_answering {
+            window.app().app.state().message_prompt()
+        } else {
+            "Ask a follow-up"
+        };
+        assert!(is_painted(&window, prompt), "{prompt}");
+        go_to(&mut window, &Id::View(InView::Message));
+        window.text("Now?");
+        frame(&mut window);
+        assert!(!is_painted(&window, prompt), "nothing stands over the text");
+        window.press(key, held);
+        frame(&mut window);
+        let what = format!("{key:?} with {held:?}, answering: {is_answering}");
+        assert_eq!(sending(&window), on_its_way, "{what}");
+        assert_eq!(window.app().app.state().draft(), left, "{what}");
+        // Held down or pressed again, it does no more.
+        window.press(key, held);
+        frame(&mut window);
+        assert_eq!(sending(&window).len(), on_its_way.len(), "{what}, again");
+    }
+    // What an input method composes is taken by its own Enter, which sends nothing.
+    keeps(&Held::default());
+    let mut window = at(1280.0);
+    go_to(&mut window, &Id::View(InView::Message));
+    window.compose("\u{6771}\u{4eac}");
+    frame(&mut window);
+    assert_eq!(sending(&window), []);
+    assert_eq!(window.app().app.state().draft(), "\u{6771}\u{4eac}");
+}
+
+/// A long session: a frame while its answer streams, and nothing of it is read or laid out again.
+#[test]
+#[ignore = "a measurement, for a release build"]
+fn stress_a_word_into_two_hundred_turns() {
+    let turn = |seq| {
+        let parts = [
+            asked("How long?"),
+            called("c1", "search", r#"{"query":"records","limit":5}"#),
+            returned(
+                "c1",
+                &format!("[{}]", vec!["\"seven years\""; 500].join(",")),
+            ),
+            answered(&"Seven *years* for the carrier [h1].\n\n".repeat(12)),
+        ];
+        citing(seq, &parts)
+    };
+    for turns in [2, 200] {
+        keeps(&Held {
+            turns: (1..=turns).map(turn).collect(),
+            ..Held::default()
+        });
+        let mut window = opening(start(1280.0), service, 1280.0, themes());
+        for _ in 0..5000 {
+            window.frame();
+        }
+        let post = send(&mut window, "And now?");
+        hear(&mut window, &post, [Heard::Started, takes("And now?")]);
+        let mut times: Vec<_> = (0..400)
+            .map(|_| {
+                let screen = &mut window.app_mut().app;
+                screen.feed_mut().state.hear(&post, says("word "));
+                let start = std::time::Instant::now();
+                window.frame();
+                start.elapsed()
+            })
+            .collect();
+        times.sort_unstable();
+        println!(
+            "{turns} turns: median {:?}, 95th {:?}, most {:?}",
+            times[200], times[380], times[399]
+        );
+    }
+}
+
+#[test]
+fn an_answer_goes_on_while_another_view_shows() {
+    keeps(&Held::default());
+    let mut window = at(1280.0);
+    let post = send(&mut window, "Why?");
+    hear(
+        &mut window,
+        &post,
+        [Heard::Started, takes("Why?"), says("Because ")],
+    );
+    let session = window.app().app.state().location();
+    let elsewhere = Location::Context(SHARE.parse().unwrap());
+    window.app_mut().app.ask(Command::Open(elsewhere));
+    hear(&mut window, &post, [says("it *is*")]);
+    let listens = window.app().app.state().listens();
+    assert!(listens.contains(&post), "it is still listened to");
+    window.app_mut().app.ask(Command::Open(session));
+    hear(&mut window, &post, [says(" so.")]);
+    assert_eq!(titles(&window), ["User", "Assistant Streaming"]);
+    assert_eq!(said(&window)[1].2, "Because it is so.");
+}

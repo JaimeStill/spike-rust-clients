@@ -327,7 +327,7 @@ fn the_focus_stays_in_view(mut window: Window<Screen<Bare>>, options: usize, cas
     while let Some(Id::Dialog(control)) = window.app().focus().cloned()
         && !seen.contains(&control)
     {
-        seen.push(control);
+        seen.push(control.clone());
         // The text size's grows the dialog as it goes.
         // The warnings scroll under their ring as Down moves them, where a palette has them; the rest choose with Right.
         let key = if control == InDialog::Warnings {

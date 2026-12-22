@@ -201,6 +201,8 @@ pub struct Toolkit<I> {
     /// The hints of the frame's controls, each with where its control stands, and the control that a person rests on.
     pub(crate) hints: Vec<(I, Rect, Hint)>,
     pub(crate) rested: Option<Rested<I>>,
+    /// The controls whose hints Escape has hidden, until the person leaves them.
+    pub(crate) hushed: Vec<I>,
     /// How far the keys turn lists in this frame, in order.
     pub(crate) turns: Vec<(&'static str, Turn)>,
     /// The frame's lists that have more than they show, each with how low a stop has to end for its reveal to show the
@@ -252,6 +254,7 @@ impl<I> Default for Toolkit<I> {
             later: Vec::new(),
             hints: Vec::new(),
             rested: None,
+            hushed: Vec::new(),
             turns: Vec::new(),
             ends: Vec::new(),
             unreached: Vec::new(),
@@ -353,6 +356,11 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             if self.is_spent(event) {
                 dropped.push(index);
                 continue;
+            }
+            // One press hides the hint and does what it does without one, as in a browser.
+            let escape = Press::from(Key::Escape);
+            if matches!(event, Event::Key(press) if *press == escape) {
+                self.hush();
             }
             let before = self.focus.clone();
             self.is_by_keyboard = match event {

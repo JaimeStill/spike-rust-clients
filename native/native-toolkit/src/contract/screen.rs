@@ -386,7 +386,10 @@ pub(super) fn apart<A: App<Id: Debug>>(app: &Watched<A>) -> Option<String> {
         // A button may show a glyph instead, and is told by its name.
         let is_button = matches!(
             (&it.part, &control.kind),
-            (Part::Whole, Kind::Button(_) | Kind::Link(_))
+            (
+                Part::Whole,
+                Kind::Button(_) | Kind::Link(_) | Kind::Check { .. }
+            )
         );
         let marks = app.marks.iter().enumerate().filter(|_| is_button);
         let glyphs = marks.filter_map(|mark| glyph(&app.marks, mark, &it.rect, &it.shown));

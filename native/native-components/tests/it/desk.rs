@@ -259,9 +259,9 @@ impl App for Desk {
             top = shown.bottom + gap;
             beside.x = beside.x.max(shown.right + gap);
         }
-        let (wide, high) = glyph_button_size(ui, &theme, GEAR);
+        let (wide, high) = glyph_button_size(ui, &theme, Some(GEAR));
         let gear = Rect::sized(beside, wide, high);
-        let face = (glyph::octicons::GEAR, GEAR);
+        let face = (glyph::octicons::GEAR, Some(GEAR));
         glyph_button(ui, &theme, &Id::Gear, face, gear);
         let wide = left + width - beside.x;
         let high = stepper_height(ui, &theme, &Id::Pace, wide);
@@ -329,9 +329,9 @@ impl App for Wall {
         ui.backend.fill(window, 0.0, theme.bg.base);
         let inside = window.inset(12.0, 12.0);
         let gap = theme.space.s;
-        let (wide, high) = glyph_button_size(ui, &theme, "Esc");
+        let (wide, high) = glyph_button_size(ui, &theme, Some("Esc"));
         let close = Rect::sized(inside.corner(), wide, high);
-        let face = (glyph::octicons::X, "Esc");
+        let face = (glyph::octicons::X, Some("Esc"));
         glyph_button(ui, &theme, &Id::Close, face, close);
         let row = |key, does: &str| vec![key, Cell::Words(does.to_owned())];
         let table = Table {

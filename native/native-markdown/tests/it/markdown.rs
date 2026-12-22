@@ -39,7 +39,7 @@ fn the_fixture_has_every_block() {
             Kind::Code { language, lines } => format!("{language} {}", lines.len()),
             Kind::Table { rows, columns } => format!("table {}x{}", rows.len(), columns.len()),
             Kind::Image { .. } => "image".to_owned(),
-            Kind::Rule => "rule".to_owned(),
+            Kind::Title(_) | Kind::Rule => "rule".to_owned(),
         })
         .collect();
     let expected = [
@@ -83,7 +83,7 @@ fn letters_keep_their_looks() {
         panic!()
     };
     let link = look(last, "the carrier agreement").link.as_ref().unwrap();
-    assert_eq!(link.target.as_ref(), "item:carrier");
+    assert_eq!(link.target.as_ref(), "/doc/carrier");
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn text_that_arrives_in_pieces_reads_as_it_does_whole() {
                 let before = document.blocks().to_vec();
                 let piece: String = piece.iter().collect();
                 arrived.push_str(&piece);
-                let changed = document.push(&piece);
+                let changed = document.push(&piece).from;
                 assert_eq!(document.blocks(), whole(&arrived).blocks(), "{arrived}");
                 assert_eq!(before[..changed], document.blocks()[..changed]);
                 let (old, new) = (before.get(changed), document.blocks().get(changed));
@@ -179,7 +179,7 @@ fn a_place_names_the_same_letter_after_more_arrives() {
             "Period",
             " |\n|---|---|\n| Carrier | 7 |",
         ),
-        ("see [the car", "car", "rier](item:carrier)"),
+        ("see [the car", "car", "rier](/doc/carrier)"),
         ("a `SEL", "SEL", "ECT` b"),
         ("Words\n-", "ords", "--\n\nmore"),
     ];

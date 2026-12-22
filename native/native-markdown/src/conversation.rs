@@ -1,6 +1,6 @@
 //! Messages one after another, and the places in them.
 
-use crate::{Document, Place, Text, separator};
+use crate::{Change, Citations, Document, Form, Place, Text, Title, separator};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -13,19 +13,77 @@ pub enum Speaker {
     Answer,
     /// The reason there is no answer.
     Refusal,
+    /// What the work took on the way, such as a call of a tool.
+    Step,
+}
+
+impl Speaker {
+    /// How its text is read, where nothing else says it.
+    fn form(self) -> Form {
+        if self == Self::Answer {
+            Form::Markdown
+        } else {
+            Form::Plain
+        }
+    }
+}
+
+/// All that a message says.
+#[derive(Clone, Debug)]
+pub struct Content<'a> {
+    /// Who says it.
+    pub speaker: Speaker,
+    /// What stands above it.
+    pub title: Option<&'a Title>,
+    /// Its text, and how it is read.
+    pub text: (Form, &'a str),
+    /// Where the handles it cites lead.
+    pub citations: &'a Citations,
 }
 
 /// Something said.
 pub struct Message {
+    /// What names it, wherever it stands: what a person opened, selected, or is at goes with it.
+    pub key: u64,
     /// Who said it.
     pub speaker: Speaker,
     document: Document,
+    /// Whether a person opened it, where its title folds it.
+    is_open: bool,
 }
 
 impl Message {
-    /// Its blocks so far.
+    /// The blocks that show: its title alone, where that folds it.
     pub fn blocks(&self) -> &[crate::Block] {
-        self.document.blocks()
+        let all = self.document.blocks();
+        if self.is_open() == Some(false) {
+            &all[..1]
+        } else {
+            all
+        }
+    }
+
+    /// The part of a change that shows.
+    fn shown(&self, change: Change) -> Change {
+        let shown = self.blocks().len();
+        let is_folded = self.is_open() == Some(false);
+        Change {
+            from: change.from.min(shown),
+            kept: if is_folded { 0 } else { change.kept },
+        }
+    }
+
+    /// What stands above it.
+    pub fn title(&self) -> Option<&Title> {
+        match &self.document.blocks().first()?.kind {
+            crate::Kind::Title(title) => Some(title),
+            _ => None,
+        }
+    }
+
+    /// Whether it is open, where its title folds it.
+    pub fn is_open(&self) -> Option<bool> {
+        self.title()?.folds.then_some(self.is_open)
     }
 }
 
@@ -40,6 +98,22 @@ pub struct Conversation {
 pub struct Spot {
     message: usize,
     place: Place,
+}
+
+impl Spot {
+    pub(crate) fn message(self) -> usize {
+        self.message
+    }
+
+    /// The same place, where this many messages went from there on and as many others came. Nothing, where its own went.
+    pub(crate) fn moved(self, at: usize, gone: usize, came: usize) -> Option<Self> {
+        let message = if self.message < at {
+            self.message
+        } else {
+            (self.message - at).checked_sub(gone)? + at + came
+        };
+        Some(Self { message, ..self })
+    }
 }
 
 /// A place as it stands now. Ats compare in reading order, and one is good until a message grows.
@@ -73,34 +147,105 @@ pub struct Reference {
     pub words: String,
     /// What it leads to.
     pub target: Arc<str>,
+    /// What the app says it leads to, where it is one of its citations.
+    pub about: Option<Arc<str>>,
     /// Where it stands in its message's source, which tells it from the message's other links and
     /// stays the same as the message grows.
     pub source: usize,
 }
 
 impl Conversation {
-    /// Starts a message, and returns its number.
+    /// Starts a message at the end, whose key is its number, and returns that.
     pub fn add(&mut self, speaker: Speaker) -> usize {
-        self.messages.push(Message {
-            speaker,
-            document: Document::default(),
-        });
-        self.messages.len() - 1
+        let at = self.messages.len();
+        self.insert(at, at as u64, speaker);
+        at
     }
 
-    /// Adds text to a message. Returns the first of its blocks that changed.
+    /// Puts a message that says nothing yet before the one of this number, or at the end.
+    ///
+    /// # Panics
+    ///
+    /// If there are fewer messages than that.
+    pub fn insert(&mut self, at: usize, key: u64, speaker: Speaker) {
+        let message = Message {
+            key,
+            speaker,
+            document: Document::default(),
+            is_open: false,
+        };
+        self.messages.insert(at, message);
+    }
+
+    /// Adds text to a message. Returns which of its blocks changed.
     ///
     /// # Panics
     ///
     /// If there is no such message.
-    pub fn push(&mut self, message: usize, text: &str) -> usize {
+    pub fn push(&mut self, message: usize, text: &str) -> Change {
         let message = &mut self.messages[message];
-        if message.speaker == Speaker::Answer {
-            return message.document.push(text);
+        if message.document.source().is_empty() {
+            message
+                .document
+                .set(message.speaker.form(), "", &Citations::default());
         }
-        let whole = message.document.source().to_owned() + text;
-        message.document = Document::plain(&whole);
-        0
+        let change = message.document.push(text);
+        message.shown(change)
+    }
+
+    /// Whether what a message is to say only adds to its text.
+    pub fn is_grown_by(&self, message: usize, content: &Content<'_>) -> bool {
+        let (form, text) = content.text;
+        let message = self.messages.get(message);
+        message.is_some_and(|it| it.document.is_grown_by(form, text))
+    }
+
+    /// Makes a message say this. Returns which of its blocks changed.
+    /// Text that only adds to what it said costs what is new, and it stays open or folded as it was.
+    ///
+    /// # Panics
+    ///
+    /// If there is no such message.
+    pub fn set(&mut self, message: usize, content: &Content<'_>) -> Change {
+        let message = &mut self.messages[message];
+        let before = message.document.blocks().len();
+        let had_title = message.title().is_some();
+        let mut change = message
+            .document
+            .set(content.text.0, content.text.1, content.citations);
+        let is_other = std::mem::replace(&mut message.speaker, content.speaker) != content.speaker;
+        if message.document.entitle(content.title) || is_other {
+            if change.from >= before {
+                // Its text is what it was, beneath another title.
+                change.kept = before - usize::from(had_title);
+            }
+            change.from = 0;
+        }
+        message.shown(change)
+    }
+
+    /// Opens a message that its title folds, or folds it. Returns whether it is one.
+    pub fn fold(&mut self, message: usize) -> bool {
+        let message = self.messages.get_mut(message);
+        let Some(message) = message.filter(|it| it.is_open().is_some()) else {
+            return false;
+        };
+        message.is_open = !message.is_open;
+        true
+    }
+
+    /// Takes messages away.
+    ///
+    /// # Panics
+    ///
+    /// If there are none of these numbers.
+    pub fn remove(&mut self, messages: Range<usize>) {
+        self.messages.drain(messages);
+    }
+
+    /// The number of the message with this key.
+    pub fn number_of(&self, key: u64) -> Option<usize> {
+        self.messages.iter().position(|it| it.key == key)
     }
 
     /// Every message.
@@ -134,6 +279,7 @@ impl Conversation {
                             end: range.end,
                             words: words.to_owned(),
                             target: link.target.clone(),
+                            about: link.about.clone(),
                             source: link.source,
                         }),
                     }

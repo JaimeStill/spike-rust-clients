@@ -12,18 +12,37 @@ use mikoshi_domain::chat::answer::Ending;
 use mikoshi_fixture::answers::PDF;
 use mikoshi_fixture::chat::{answered, asked, turn};
 use mikoshi_state::command::{Command, Refusal, Task};
-use mikoshi_state::focus::{Focus, InDialog, InView};
+use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Names, Request};
 use mikoshi_state::state::State;
 
+fn rows(state: &State) -> Vec<Focus> {
+    let is_row = |it: &Focus| {
+        matches!(
+            it,
+            Focus::Dialog(InDialog::Occurrence(_) | InDialog::Answer(_))
+        )
+    };
+    state.controls().into_iter().filter(is_row).collect()
+}
+
 fn labels(state: &State) -> Vec<String> {
-    let rows = state.controls().into_iter().filter(|it| {
-        let is_row = |it| matches!(it, InDialog::Occurrence(_) | InDialog::Answer(_));
-        matches!(it, Focus::Dialog(it) if is_row(*it))
-    });
+    let rows = rows(state).into_iter();
     rows.filter_map(|it| Some(state.control(&it)?.label))
         .collect()
+}
+
+/// A turn that cites these items by these handles.
+fn citing(seq: u32, cited: &[(&str, String)]) -> String {
+    let cited = cited.iter().map(|(handle, item)| {
+        let at = mikoshi_fixture::answers::occurrence(item, "output");
+        // The service may name a place twice.
+        format!(r#"{{"handle":"{handle}","occurrences":[{at},{at}]}}"#)
+    });
+    let cited: Vec<_> = cited.collect();
+    let cited = format!(r#""citations":[{}]"#, cited.join(","));
+    turn(seq, &[asked("a"), answered("b")]).replace(r#""citations":[]"#, &cited)
 }
 
 #[test]
@@ -63,19 +82,43 @@ fn every_place_that_is_cited_is_listed_by_its_handle() {
     );
     let labels = labels(&state);
     assert_eq!(labels.len(), 3);
-    for (label, start) in labels.iter().zip([
-        format!("h1: {PDF}, output, bytes 0"),
-        "h1: notes, output, bytes 1".to_owned(),
-        format!("h2: {PDF}, output, bytes 2"),
-    ]) {
-        assert!(label.starts_with(&start), "{label}");
-    }
-    let link = state.control(&Focus::Dialog(InDialog::Occurrence(1)));
+    let places = state.occurrences().into_iter();
+    let listed: Vec<_> = labels
+        .iter()
+        .zip(places)
+        .map(|(label, (handle, at))| (handle, label.as_str(), at.span.start))
+        .collect();
+    assert_eq!(listed, [("h1", PDF, 0), ("h1", "notes", 1), ("h2", PDF, 2)]);
+    let link = state.control(&rows(&state)[1]);
     let open = link.unwrap().kind.click().cloned().unwrap().unwrap();
     world.run(&mut state, open);
     let item = format!("{}/items/{}", at(PSYOPS), item(PLAIN));
     assert_eq!(state.location(), Location::read(&item));
     assert!(state.dialog().is_none());
+}
+
+/// The focus is on a row by its name, so a name that came to mean another row would take the person there.
+#[test]
+fn a_cited_place_keeps_its_name_when_more_is_cited_before_it() {
+    let world = World::new();
+    let [first, second] = [ANALYSIS, PLAIN].map(|number| item(number).to_string());
+    let one = citing(1, &[("h1", first.clone())]);
+    world.keeps(plain(), |held| held.turns = vec![one]);
+    let mut state = world.open(&chat_path(plain()));
+    run(&mut state, [say(here(plain()), "next")]);
+    let post = posts(&state).remove(0);
+    hear(&mut state, &post, [Heard::Started]);
+    world.run(&mut state, Command::Begin(Task::Citations));
+    let place = rows(&state);
+    assert_eq!(place.len(), 1, "each place once");
+    let row = state.control(&place[0]);
+    let two = citing(1, &[("h2", second), ("h1", first)]);
+    world.keeps(plain(), |held| held.turns = vec![two]);
+    hear(&mut state, &post, [ended(Ending::Done)]);
+    world.settle(&mut state);
+    let now = rows(&state);
+    assert_eq!(now.len(), 2);
+    assert_eq!((&now[1], state.control(&now[1])), (&place[0], row));
 }
 
 #[test]
@@ -108,7 +151,6 @@ fn an_answer_is_saved_by_the_number_the_service_gave_it() {
     hear(&mut state, &post, stream);
     let save = |seq| Command::Begin(Task::SaveAnswer(seq));
     assert_eq!(state.check(&save(2)), Err(Refusal::NotThere));
-    assert_eq!(state.control(&Focus::View(InView::SaveAnswer(2))), None);
     run(&mut state, [Command::Begin(Task::Answers)]);
     assert_eq!(labels(&state).len(), 1);
     hear(&mut state, &post, [ended(Ending::Done)]);

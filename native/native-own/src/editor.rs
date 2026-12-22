@@ -1,8 +1,10 @@
 //! Text a person edits: a caret, a selection, and text under composition.
 
 use crate::text::{self, Fonts};
-use native_toolkit::{Color, Line, Point, Rect, Style};
+use native_toolkit::{Color, Line, Point, Rect, Style, caret_after, taken_back};
 use parley::{BoundingBox, Layout, PlainEditor, PlainEditorDriver};
+use std::num::NonZeroUsize;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// Where the caret goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,10 +93,17 @@ impl Editor {
         self.editor.is_composing()
     }
 
-    /// Replaces everything, and puts the caret at the end.
+    /// Replaces everything, and puts the caret [where it goes then](caret_after).
     pub fn set_text(&mut self, fonts: &mut Fonts, text: &str) {
+        let (from, at) = self.selection();
+        let (from, at) = if self.is_composing() {
+            (text.len(), text.len())
+        } else {
+            let was = self.shown();
+            (caret_after(was, text, from), caret_after(was, text, at))
+        };
         self.editor.set_text(text);
-        self.drive(fonts).move_to_text_end();
+        self.drive(fonts).select_byte_range(from, at);
     }
 
     /// Types text in place of the selection.
@@ -104,12 +113,28 @@ impl Editor {
 
     /// Deletes the selection, or else the letter or word before or after the caret.
     pub fn erase(&mut self, fonts: &mut Fonts, backward: bool, word: bool) {
+        let (from, at) = self.selection();
+        let (before, after) = self.shown().split_at_checked(at).unwrap_or_default();
+        let length = if backward {
+            before.graphemes(true).next_back().map_or(0, taken_back)
+        } else {
+            after.graphemes(true).next().map_or(0, str::len)
+        };
         let mut driver = self.drive(fonts);
         match (backward, word) {
-            (true, false) => driver.backdelete(),
             (true, true) => driver.backdelete_word(),
-            (false, false) => driver.delete(),
             (false, true) => driver.delete_word(),
+            _ if from != at => driver.delete_selection(),
+            _ => {
+                let Some(length) = NonZeroUsize::new(length) else {
+                    return;
+                };
+                if backward {
+                    driver.delete_bytes_before_selection(length);
+                } else {
+                    driver.delete_bytes_after_selection(length);
+                }
+            }
         }
     }
 

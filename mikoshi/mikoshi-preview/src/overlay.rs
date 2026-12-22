@@ -163,7 +163,16 @@ fn the_drawer_opens_and_closes_and_gives_the_focus_back<D: Driver<Client>>() {
 
 /// The notices cover nothing: what lies beside them is there to use.
 fn a_sheet_takes_what_is_done_on_it_from_the_conversation_below<D: Driver<Client>>() {
-    let mut window = open::<D>((1280.0, 720.0), Open::Notices);
+    let mut client = Client::new(Options::default(), crate::client::shipped(), "none");
+    // One notice this long, so that the sheet comes down over the conversation.
+    let told = mikoshi_state::settings::Command::TellOfLook(Some("It can't be read. ".repeat(16)));
+    for command in [
+        mikoshi_state::command::Command::Settings(told),
+        mikoshi_state::command::Command::ToggleNotices,
+    ] {
+        assert_eq!(client.fixture().run(command), Ok(()));
+    }
+    let mut window = shown::<D>(client);
     let Some(sheet) = place(&window, &Id::Region(Region::Notices)) else {
         panic!("the notices aren't in view");
     };
@@ -238,7 +247,7 @@ fn what_cant_be_done_says_why_until_something_can<D: Driver<Client>>() {
 
 fn a_session_that_takes_no_message_shows<D: Driver<Client>>() {
     for (talk, words) in [
-        (Talk::Silent, "Loading"),
+        (Talk::Silent, "Reading the session"),
         (Talk::Broken, "can't be reached"),
     ] {
         let options = Options {
@@ -301,7 +310,8 @@ fn an_answer_that_grows_keeps_what_is_selected<D: Driver<Client>>() {
         assert!(window.app_mut().app.answer_on());
         window.frame();
     }
-    window.rest();
+    // It never rests while an answer streams: the mark of that goes on.
+    window.frame();
     assert_eq!(window.app().app.transcript().selected(), before);
     assert_eq!(
         messages(&window),
@@ -323,8 +333,6 @@ fn tab_passes_by_headings_and_what_has_no_room<D: Driver<Client>>() {
     );
     let mut window = D::open((320.0, 640.0), Watched::new(client));
     window.rest();
-    let whole = Id::Region(Region::Conversation);
-    assert!(place(&window, &whole).is_none(), "there is room for it");
     let mut seen: Vec<Id> = Vec::new();
     loop {
         window.tab(false);
@@ -342,6 +350,9 @@ fn tab_passes_by_headings_and_what_has_no_room<D: Driver<Client>>() {
         seen.push(focus);
     }
     assert!(seen.contains(&Id::View(InView::Message)), "{seen:?}");
+    // It keeps its few lines where all else has none to spare, and the view scrolls to it.
+    let whole = Id::Region(Region::Conversation);
+    assert!(seen.contains(&whole), "{seen:?}");
 }
 
 fn the_notices_leave_the_focus_where_it_was<D: Driver<Client>>() {

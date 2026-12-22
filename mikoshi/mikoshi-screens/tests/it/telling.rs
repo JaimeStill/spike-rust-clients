@@ -287,7 +287,7 @@ fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
         assert!(said.starts_with("Can't reach the service."), "{said}");
         assert_eq!(*live, Some(Live::Assertive));
         let about = about.as_deref().unwrap_or_default();
-        assert!(about.starts_with("Why: network error"), "{about}");
+        assert!(about.starts_with("Why: connection refused"), "{about}");
         let banner = place_of(&window, &Id::Region(Region::Unreachable));
         let banner = banner.unwrap_or_else(|| panic!("no banner drawn at {width}"));
         assert!(is_in_view(banner, width), "at {width}: {banner:?}");

@@ -2,7 +2,7 @@
 
 use crate::{Theme, kbd, kbd_size};
 use native_toolkit::controls::Kind;
-use native_toolkit::{Field, Laid, Point, Rect, Style, Ui};
+use native_toolkit::{Field, Job, Laid, Point, Rect, Style, Ui, text_place};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -13,13 +13,34 @@ pub fn field_height(theme: &Theme, lines: u16, is_named: bool) -> f32 {
     } else {
         0.0
     };
-    if lines == 1 {
-        // As high as a button, which often stands beside it.
-        let around = 2.0 * (theme.space.xs3 + theme.width.thin);
-        return (name + theme.control(theme.ink).line + around).ceil();
-    }
-    let line = theme.words(theme.ink).line;
-    (name + line * f32::from(lines) + 2.0 * theme.space.xs2).ceil()
+    // Each line after the first is a line of text.
+    let more = theme.words(theme.ink).line * f32::from(lines.max(1) - 1);
+    name.ceil() + one_line(theme) + more
+}
+
+/// How high a field of one line is: as a button, which often stands beside it.
+fn one_line(theme: &Theme) -> f32 {
+    let around = 2.0 * (theme.space.xs3 + theme.width.thin);
+    (theme.control(theme.ink).line + around).ceil()
+}
+
+/// How high a field with no name above it is that grows with its text, a line at a time, and has `most` at the most.
+/// What is longer scrolls in it.
+pub fn area_height<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    text: &str,
+    width: f32,
+    most: u16,
+) -> f32 {
+    let style = theme.words(theme.ink);
+    let mut job = Job::new(text, style.clone());
+    job.width = text_place(Rect::new(0.0, 0.0, width, style.line), style.line, true)
+        .width()
+        .max(1.0);
+    let count = ui.backend.lay(job).lines().len();
+    let lines = u16::try_from(count).unwrap_or(most).clamp(1, most.max(1));
+    field_height(theme, lines, false)
 }
 
 /// Lays a text out on one line this wide, and ends it early where it has no room.
@@ -91,7 +112,11 @@ pub fn field<I: Clone + PartialEq + Hash>(
         )
     });
     if let Some(Prompt { words, .. }) = prompt {
-        let mut inside = place.inset(theme.space.xs2 + 1.0, theme.width.thin);
+        let mut inside = Rect {
+            top: place.top + theme.width.thin,
+            bottom: place.bottom - theme.width.thin,
+            ..text_place(place, style.line, lines)
+        };
         if let Some((_, at)) = key {
             inside.right = (at.x - theme.space.xs3).max(inside.left);
         }

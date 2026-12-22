@@ -14,13 +14,13 @@ use native_core::page::{Page, PageRequest};
 
 use super::State;
 use super::fresh::Topic;
-use crate::chat::{Chat, Standing, Unsure};
+use crate::chat::{Chat, Standing};
 use crate::command::{Address, NoticeKey, Refusal};
 use crate::dialog::Dialog;
 use crate::kit::load::Load;
 use crate::kit::notices::Notice;
 use crate::location::Location;
-use crate::request::{Request, Trouble};
+use crate::request::Request;
 use crate::view::{SessionView, View};
 
 /// What shows.
@@ -64,14 +64,6 @@ impl State {
         posts.find(|post| post.address == address)?.message()
     }
 
-    /// Why the last message sent from the list of sessions wasn't.
-    pub fn new_trouble(&self) -> Option<&Trouble> {
-        let context = self.selected;
-        let mut troubles = self.new_troubles.iter();
-        let found = troubles.find(|(in_context, _)| *in_context == context);
-        found.map(|(_, trouble)| trouble)
-    }
-
     pub(super) fn chat_mut(&mut self, session: SessionId) -> Option<&mut Chat> {
         self.chats.iter_mut().find(|chat| chat.id == session)
     }
@@ -101,11 +93,14 @@ impl State {
                 let lane = agent.and_then(|agent| thread?.lane(Some(agent)));
                 let is_whole = lane.is_some_and(|lane| lane.is_whole());
                 chat.side = agent.map(|agent| {
-                    let side = if is_whole {
+                    let mut side = if is_whole {
                         Load::Ready(())
                     } else {
                         Load::Reading(None)
                     };
+                    if !is_busy {
+                        side.again();
+                    }
                     (agent, side)
                 });
                 if !is_busy {
@@ -113,6 +108,7 @@ impl State {
                 }
             }
             self.notices.clear(&NoticeKey::Broke(session));
+            self.notices.clear(&NoticeKey::Unsent(session, agent));
         }
         self.drop_chats();
     }
@@ -126,6 +122,7 @@ impl State {
                 || self.is_busy_in(chat.id)
                 || thread.is_some_and(|thread| thread.asks().next().is_some())
                 || chat.trouble.is_some()
+                || self.has_returned(chat.id)
         });
         self.chats = kept.collect();
     }
@@ -187,6 +184,7 @@ impl State {
     }
 
     pub(super) fn take_session(&mut self, session: SessionId, read: Result<Transcript, Error>) {
+        let origin = self.next_turn();
         let Some(chat) = self.chat_mut(session) else {
             return;
         };
@@ -198,6 +196,7 @@ impl State {
             }
             (Ok(read), thread) => {
                 *thread = Load::Ready(Thread::new(read));
+                chat.origin = origin;
                 chat.stale = None;
             }
             (Err(error), Load::Reading(Some(thread))) if !error.is_gone() => {
@@ -207,10 +206,11 @@ impl State {
             (Err(error), thread) => *thread = Load::Failed(error),
         }
         chat.keep_choices();
-        self.find_unsure(session);
+        self.settle_doubts(session);
+        let is_in_doubt = self.is_in_doubt(session);
         let looks_again = self.chat_mut(session).is_some_and(|chat| {
             let is_unsettled = chat.thread.shown().is_some_and(Thread::is_unsettled);
-            let looks_again = (is_unsettled || chat.unsure.is_some()) && chat.looks > 0;
+            let looks_again = (is_unsettled || is_in_doubt) && chat.looks > 0;
             chat.looks -= u8::from(looks_again);
             looks_again
         });
@@ -218,22 +218,6 @@ impl State {
         self.drop_chats();
         if looks_again {
             self.touch(&[Topic::Chat(session)]);
-        }
-    }
-
-    /// Takes a message whose send had no answer out of its draft again, once the session shows that it arrived.
-    pub(super) fn find_unsure(&mut self, session: SessionId) {
-        let Some(chat) = self.chat_mut(session) else {
-            return;
-        };
-        let thread = chat.thread.shown();
-        let arrived = chat.unsure.take_if(|unsure| {
-            thread.is_some_and(|thread| thread.holds(&unsure.message) > unsure.known)
-        });
-        if let Some(Unsure { message, .. }) = arrived {
-            chat.trouble = None;
-            let to = (Address::Session(chat.context, session), message.agent());
-            self.take_away(to, message.text());
         }
     }
 
@@ -256,6 +240,7 @@ impl State {
         {
             side.settle(read);
         }
+        self.settle_doubts(session);
     }
 
     /// Sets the notice of a session that waits for decisions, or takes it away once it doesn't. One that a
@@ -285,23 +270,70 @@ impl State {
         }
     }
 
-    /// Tells of what went wrong in a session, and leaves a notice while something else shows.
+    /// Tells of what went wrong with a session's answer or decisions, and leaves a notice while something else shows.
     pub(super) fn note_broken(&mut self, session: SessionId, what: &str) {
+        let leaves_notice = !self.shows(session);
+        self.note_wrong(
+            (session, None),
+            NoticeKey::Broke(session),
+            what,
+            leaves_notice,
+        );
+    }
+
+    /// Tells that a message to an agent came back, and leaves a notice while something else shows than its draft.
+    pub(super) fn note_unsent(
+        &mut self,
+        session: SessionId,
+        agent: Option<SubagentId>,
+        what: &str,
+    ) {
+        let key = NoticeKey::Unsent(session, agent);
+        let is_here = matches!(
+            &self.view,
+            View::Session(view) if (view.session, view.agent) == (session, agent)
+        );
+        self.note_wrong((session, agent), key, what, !is_here);
+    }
+
+    fn note_wrong(
+        &mut self,
+        (session, agent): (SessionId, Option<SubagentId>),
+        key: NoticeKey,
+        what: &str,
+        leaves_notice: bool,
+    ) {
+        self.tell_of(session, what);
+        if leaves_notice {
+            self.set_wrong((session, agent), key, what);
+        }
+    }
+
+    /// Tells of something in a session, with which it was.
+    pub(super) fn tell_of(&mut self, session: SessionId, what: &str) {
+        if let Some(chat) = self.chat(session) {
+            let text = placed(chat, what);
+            self.tell(text);
+        }
+    }
+
+    /// Leaves a notice of something in a session.
+    pub(super) fn set_wrong(
+        &mut self,
+        (session, agent): (SessionId, Option<SubagentId>),
+        key: NoticeKey,
+        what: &str,
+    ) {
         let Some(chat) = self.chat(session) else {
             return;
         };
-        let what = what.trim_end_matches('.');
-        let text = format!("{what}{}.", chat.place());
         let to = Location::Session {
             context: chat.context,
             session,
-            agent: None,
+            agent,
         };
-        self.tell(text.clone());
-        if !self.shows(session) {
-            let notice = Notice { text, to };
-            self.notices.set(NoticeKey::Broke(session), notice);
-        }
+        let text = placed(chat, what);
+        self.notices.set(key, Notice { text, to });
     }
 }
 
@@ -340,6 +372,11 @@ impl State {
         }
         self.view.read_again();
     }
+}
+
+/// What happened, with the session it was in.
+fn placed(chat: &Chat, what: &str) -> String {
+    format!("{}{}.", what.trim_end_matches('.'), chat.place())
 }
 
 /// Whether what the agent said in `turn` can be saved now. The service is told which by the turn's number, and the

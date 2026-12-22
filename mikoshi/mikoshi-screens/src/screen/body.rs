@@ -16,6 +16,8 @@ pub(super) struct Body {
 pub(super) const BODY: &str = "dialog";
 /// The main view's controls, which scroll as one where they are taller than the window.
 pub(super) const VIEW: &str = "view";
+/// The sessions of a context, beneath the message that starts one.
+pub(super) const LISTED: &str = "sessions";
 
 impl Body {
     /// A body with nothing in it yet, scrolling under `name`.
@@ -56,7 +58,7 @@ impl Body {
         if has_grown {
             self.height = height;
             let old = self.list.rows().len();
-            self.list.replace(0..old, vec![(0, height, (0.0, 0.0))]);
+            self.list.replace(0..old, vec![(0, height, (0.0, 0.0))], 0);
         }
         let look = theme.look(view.width());
         let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;

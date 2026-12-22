@@ -24,13 +24,20 @@ fn normal(label: &str) -> String {
 }
 
 /// Parses Markdown that starts at `base` in its document, with the definitions known from before it.
-/// Returns its blocks, and the definitions in it in order.
-pub fn parse(source: &str, base: usize, known: &[Definition]) -> (Vec<Rooted>, Vec<Definition>) {
+/// A line that ends in the source ends in the text too, where it `has_lines`. Returns its blocks, and the definitions
+/// in it in order.
+pub fn parse(
+    source: &str,
+    base: usize,
+    known: &[Definition],
+    has_lines: bool,
+) -> (Vec<Rooted>, Vec<Definition>) {
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let mut walk = Walk {
         source,
         base,
+        has_lines,
         build: Builder::new(source, base),
         depth: 0,
         looks: Vec::new(),
@@ -63,6 +70,7 @@ pub fn parse(source: &str, base: usize, known: &[Definition]) -> (Vec<Rooted>, V
 struct Walk<'a> {
     source: &'a str,
     base: usize,
+    has_lines: bool,
     build: Builder<'a>,
     depth: usize,
     looks: Vec<Look>,
@@ -94,8 +102,8 @@ impl Walk<'_> {
                 self.letters(&text, range);
                 self.build.look = look;
             }
-            Event::SoftBreak => self.build.letters(" ", at, false),
-            Event::HardBreak => self.build.letters("\n", at, false),
+            Event::SoftBreak if !self.has_lines => self.build.letters(" ", at, false),
+            Event::SoftBreak | Event::HardBreak => self.build.letters("\n", at, false),
             Event::TaskListMarker(ticked) => self.build.tick(ticked, at),
             Event::Rule => self.build.rule(at),
             // None of these comes without its option.
@@ -138,6 +146,7 @@ impl Walk<'_> {
             Tag::Strikethrough => self.mark(|look| look.strike = true),
             Tag::Link { dest_url, .. } => self.mark(|look| {
                 look.link = Some(Link {
+                    about: None,
                     target: dest_url.as_ref().into(),
                     source: at,
                 });

@@ -1,85 +1,25 @@
-//! The main view: what holds atop it, its controls, and the conversation with the message to send.
+//! The main view: what holds atop it, and its controls. One with a conversation is in `session`.
 
 use super::names::is_below;
 use super::{Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::InView;
-use native_components::{field_height, flow};
+use native_components::flow;
 use native_toolkit::{Job, Point, Rect, Ui};
 
 impl<F: Feed> Screen<F> {
     pub(super) fn view(&mut self, ui: &mut Ui<'_, Id>, view: Rect) {
-        let theme = self.theme.clone();
-        let mut inside = view.inset(12.0, 10.0);
+        let is_wide = self.feed.state().is_wide();
+        let space = self.theme.space;
+        let mut inside = view.inset(if is_wide { space.s } else { space.xs }, space.xs);
         inside.top = self.banners(ui, inside);
-        let has_conversation = self.has_conversation();
-        let tools = self.ids(|id| matches!(id, Id::View(_)) && !(has_conversation && is_below(id)));
-        if !has_conversation {
+        let is_chat = self.has_conversation() || self.has_sessions();
+        let tools = self.ids(|id| matches!(id, Id::View(_)) && !(is_chat && is_below(id)));
+        if is_chat {
+            self.session(ui, (view, inside), tools);
+        } else {
             self.scroll_view(ui, view, inside, &tools);
-            return;
         }
-        let mut top = self.put_all(ui, &tools, inside) + 10.0;
-        // Why the view's Try again is there, under the tools, as wide as the view.
-        let again = ui.control(&Id::View(InView::Reload));
-        if let Some(why) = again.and_then(|it| it.about) {
-            let mut job = Job::new(&why, theme.words(theme.danger.ink));
-            job.width = inside.width();
-            let words = ui.backend.lay(job);
-            ui.backend.text(Point::new(inside.left, top), &words, None);
-            top += words.height + 10.0;
-        }
-        let standing = ui.control(&Id::Region(Region::Standing));
-        let standing = standing.map(|it| it.name).unwrap_or_default();
-        // Not every session takes a message.
-        let message = Id::View(InView::Message);
-        let (fields, buttons): (Vec<Id>, Vec<Id>) = self
-            .ids(is_below)
-            .into_iter()
-            .partition(|id| *id == message);
-        let sizes: Vec<_> = buttons.iter().map(|id| self.size(ui, id, 0.0)).collect();
-        let wide = sizes.iter().map(|it| it.0).fold(0.0, f32::max);
-        let gap = theme.space.xs2;
-        let mut height = sizes.iter().map(|it| it.1 + gap).sum::<f32>();
-        if !fields.is_empty() {
-            let beside = height - gap + theme.notes().line + theme.space.xs3;
-            height = field_height(&theme, 2, true).max(beside);
-        }
-        let composer = Rect {
-            top: (inside.bottom - height).max(top),
-            ..inside
-        };
-        let field = Rect {
-            right: composer.right - wide - 10.0,
-            ..composer
-        };
-        for id in &fields {
-            self.put(ui, id, field);
-        }
-        let mut bottom = composer.bottom;
-        for (id, (_, height)) in buttons.iter().zip(&sizes).rev() {
-            let place = Rect::new(
-                composer.right - wide,
-                bottom - height,
-                composer.right,
-                bottom,
-            );
-            self.put(ui, id, place);
-            bottom = place.top - gap;
-        }
-        let mut talk = Rect {
-            top,
-            bottom: composer.top - 8.0,
-            ..inside
-        };
-        if !standing.is_empty() {
-            let words = ui.words(&standing, theme.notes());
-            talk.bottom -= words.height + 4.0;
-            let at = Point::new(talk.left, talk.bottom + 4.0);
-            ui.backend.text(at, &words, None);
-        }
-        self.transcript.show(ui, &theme, talk);
-        ui.backend
-            .edge(talk, theme.radius.m, theme.width.thin, theme.rule);
     }
 
     /// Shows a view with no conversation: its controls, why its Try again is there, and how it stands, in a region that
@@ -103,21 +43,10 @@ impl<F: Feed> Screen<F> {
             said.push((0.0, end + 10.0, words.height, words));
             end += 10.0 + said[0].2;
         }
-        let standing = ui.control(&Id::Region(Region::Standing));
-        let standing = standing.map(|it| it.name).unwrap_or_default();
         let shown = Rect {
             top: inside.top - reach,
             ..view
         };
-        if !standing.is_empty() {
-            let words = ui.words(&standing, theme.words(theme.muted));
-            // In the middle of what is left, where there is room.
-            let room = shown.height() - 2.0 * reach - end - 10.0;
-            let below = end + 10.0 + ((room - words.height) / 2.0).max(0.0);
-            let left = ((width - words.width) / 2.0).max(0.0);
-            said.push((left, below, words.height, words));
-            end = below + said[said.len() - 1].2;
-        }
         let height = end + 2.0 * reach;
         let focus = tools.iter().position(|id| ui.focus() == Some(id));
         let focus = focus.map(|index| (places[index].top, places[index].bottom + 2.0 * reach));

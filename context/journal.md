@@ -5,6 +5,125 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **Checkpoint 2, Ask a question, is done** (PR 105): 23 of 94 rows pass, by use, L1, L2, H1 to H5, H7 and H8 among them.
+  Real questions were asked, stopped, and followed up, and the same session reads alike in the web client.
+  - **Reviews and use found different faults.** Reading found the orders in which a message was lost or sent twice, and a link
+    that could open a file. Use found the caret, the question under its answer, and the double click, which every
+    model and review had passed. Neither would have done alone.
+  - **One fault was mended twice before its cause was gone.** The client guessed from equal words whether a message had
+    arrived. The first mend made the guess better, and the second took it away: words leave a draft only when it is
+    certain that they arrived.
+  - **The lead decided one thing wrongly:** that an Escape which hides a hint does nothing else. The web's way was
+    right, and use showed it.
+  - What the web client and the services could do better is in [mikoshi](mikoshi.md) from now on, at Jaime's request. Its
+    review found three of its first thirteen entries wrong.
+  - Jaime ran checkpoint 1's build on their own desktop: "the progress is great so far". Rough edges wait for the
+    milestone's review.
+- **A double click could send a message twice** (m3-ask), found by use. The connection broke at once, so the words were
+  back in 30 ms, before the second press. For a second after words come back the state refuses to send them, by any key,
+  unless the person has changed them (`state/drafts.rs`, `SEEN`). A state has no clock: it waits for `Request::Pause` as it
+  does for a read.
+  - The model of `kept::*` had never pressed at once. After every step it presses both keys now, and lets time go by as a
+    step of its own.
+  - A person who leaves a message in doubt finds a notice of it, and what is told last is that it did arrive, once it is
+    seen to have.
+- **Only a refusal shows that a change wasn't done** (m3-doubt), found by reading. A 502 or 504 was told as a refusal,
+  though a proxy sends one after it has passed the change on, and the message went twice untold.
+  - The service's own 5xx was read in its handlers and its SDK. It answers 500 to whatever it didn't expect, and a
+    bare 503 to a lost database, which can be at the commit. Its 503 that says why, that no agent is configured, comes
+    before it begins. So that one is a refusal, a 4xx is, and every other 5xx may have been done:
+    `service::only_a_refusal_shows_that_a_change_was_not_done`.
+  - In the model of `kept::*`, half the lost messages end with a proxy's 504 now, and a second try excuses an untold
+    repeat only until its draft is empty.
+- **Ask a question, the round after use** (m3-ask; [parity](parity.md) L2, H2, H7, and S4 for the sessions).
+  - Text given back had the caret at its start, on both backends, so "hello" and "more" made "morehello". The contract says
+    now where a caret goes when the program changes a text: it stays where only what stands before it came, and goes to the
+    end otherwise.
+  - After a cut, the question stood under its answer. What was taken but not kept says now where it stood.
+  - Escape hides a hint until the person has left its control and come back, and the same press does what it does with no
+    hint there, as in the web (issue 104). At first it did nothing else, and with the pointer resting on a button an
+    answer took two presses to stop: use found that (H5). A hint
+    stands clear of the page's other controls where there is room. At Largest at 390 there is none by Upload: Help is
+    below it and the pane's button above, so it still covers Help until Escape or leaving.
+  - A lost connection was told as "client error (SendRequest)". It is told in plain words now, with the library's in
+    brackets after them.
+  - One real answer in `multilingual` was stopped by the button on its first words, and the next message answered. `look`
+    has a step for that, `until`, which waits for words in the accessibility tree, up to a limit.
+  - A test of the bubble passed while it never saw the title it was about; its planted fault showed that.
+- **Words leave their draft only when it is certain that they arrived** (m3-doubt, corrects the entry below on it). A review
+  found an order that still lost text: words in doubt with one agent and given up there, then lost on the way to another. A
+  read showed the first in the queue, which names nobody, and the client took it for the second.
+  - The client had guessed whose a queued message was, from what else was in doubt. The guess is gone. Only an agent's
+    own turns count, and what is known to wait for it; where a session has no sub-agent, all that waits is the main one's.
+  - The other half is the count before a send, which is now the most that the agent can have been told: a message that was
+    given up, or taken and nowhere to be seen, is in it. Two orders more lost text by that count, both with one agent:
+    `chat::a_message_that_was_given_up_is_no_sign_of_the_same_words_said_again` and
+    `chat::a_message_that_an_answer_is_still_to_take_is_no_sign_of_the_same_words_after_it`.
+  - The price: after a second try of the same words, or where they waited for nobody known, a doubt can stay until the person
+    sends or clears.
+  - The model of `kept::*` had counted the same words across all agents, so a copy in one place hid a loss in another. Each
+    time they are written counts by itself now, a message can be nowhere to be seen for a while, and
+    `kept::what_was_given_up_is_no_sign_of_what_is_lost_after_it` walks the orders of the review. All three walks fail on
+    the code before this.
+- **A message that may have arrived could go twice** (m3-doubt), found by reading and then by
+  `chat::a_message_with_no_answer_stays_in_doubt_whatever_is_sent_from_another_draft`. The doubt was one for a session, and
+  a message from the main side ended that of a sub-agent's. It is the draft's now; `state/drafts.rs` says what ends it and
+  what stays in doubt.
+  - The model behind `kept::*` had claimed any order and knew one agent in one session. It has a sub-agent, two sessions and
+    one that is made, old reads, another window, cut turns that are kept, sessions that go, and drafts changed or cleared
+    now. It found four faults more. The same words, sent and written again before the refusal, came back once and not twice.
+    A message kept after a cut waited forever once another answer had ended before the next read. A sub-agent's side wasn't
+    read again on coming back to it. And the first mend took an undo of a cleared draft for a new message.
+  - Every order goes two steps deep from eleven beginnings, where it went three from four; 600 walks of 50 steps go on from
+    there. 20,000 of them passed once, in 200 seconds.
+  - A link's command carries what the transcript decided of it, so the app reads no address again. A row of the Citations
+    dialog is named by what it cites and not by its number.
+- **A link in an answer is safe to follow** (m3-links). A review found, by reading, that `Backend::visit`'s promise didn't
+  hold; tests that open nothing confirmed what it let through, and `webbrowser`'s source what becomes of it.
+  - A hand-written check let through what no browser can read, such as `https://[zz]/../..`, and `webbrowser` takes that
+    for the path of a file and opens it. The idiom is to let one parser decide: `url`, the WHATWG's standard, reads a link,
+    and its serialization alone is shown and opened. `webbrowser`'s `hardened` is on besides, and `deps.sh` holds that.
+  - Refused: a user's name before the host, backslashes, control and format characters, what the standard would mend at
+    the host, over 8,000 bytes, a host of over 253, and words that name another host's address. A refused link is its
+    words, as text.
+  - The hint shows the host in ASCII and whole, and at most 200 letters. A test of it found that a hint with room neither
+    below nor above its control started over the window's top, where the host is.
+  - A link's hint shows at once, as a browser's status line does, and a button's after half a second still; none shows
+    while a person selects, where it would cover the text. Words that name the site with or without `www.` stay a link.
+  - Not mended: a tap follows a link before a person has seen where it leads, since touch has nothing that rests (M4).
+- **Ask a question, the second of two rounds** (m3-ask; [parity](parity.md) L1, L2, H1 to H5, H7, H8).
+  - What a person writes is checked against a model of the service, in every order of three steps from four starts and in
+    400 walks of 40 steps (`kept::*`): nothing is lost, nothing goes twice, and what was committed stays after a Stop. Four
+    steps deep passed once too. It found no fault in the state; both failures on the way were the model's.
+  - A first message with no answer may have made its session all the same. The client says so and reads the list again,
+    where the web says only that it failed.
+  - A restart keeps no text that wasn't sent, as in the web client.
+  - Two real questions, in `multilingual`. The first showed a fault that no test had: an accessibility tool was told a
+    message by a name it had before, or by another message's, once a title changed or a message came to stand before it. A
+    group was told anew only where its height or place changed. It is now wherever a row of it did
+    (`replacing::a_message_is_told_by_the_name_it_has_now`).
+  - That answer cited in full-width brackets, `【h8】`, which neither client nor service takes for a citation, so it had no
+    links. The second cited `[h4]`, and led to its item.
+  - A dialog that fits its window had a scroll bar and a stop for Tab in a window 500 high: its place was rounded to a hair
+    less than its content. A list under 0.01 px too long doesn't scroll now
+    (`sessions::a_dialog_that_fits_does_not_scroll`).
+  - A word into 200 turns, the whole screen on egui, release: a median of 1.03 ms, a 95th percentile of 1.83, the most 2.58,
+    with an accessibility tool listening; 0.97, 1.74 at the 99th, 3.07 without.
+  - Backspace and Delete had given the toolkit a crate its list does not allow, which `check:fast` refused. The backend finds
+    the letter now and the toolkit says how much of it goes, so the list stays as it was.
+  - `mise run look` has the steps `moves` and `stills`: between them a shot is what shows, since an answer never rests.
+- **A session as the web client shows it** (m3-ask, the first of two rounds; [parity](parity.md) H1 to H4, part of H8).
+  - A message of the conversation changes in one way, `Transcript::set`, whether a word comes, a turn is kept, a citation
+    resolves or a call opens. The reader's place, the focus and what is open stay. A selection stays on the letters a
+    person selected, or is let go where they changed; it never moves to others.
+  - A word into a session of 200 turns, release, the whole screen's frame on the own backend: a median of 0.65 ms, a
+    95th percentile of 0.88, the most 1.2; into 2 turns 0.49, 0.71 and 1.2 (`session::stress_a_word_into_two_hundred_turns`).
+  - An answer's link to the web opens in the person's browser by `Backend::visit`, http and https alone, after it was
+    told where it leads. egui's window needed eframe's `links` feature for it.
+  - JSON set out by its depth would have made gigabytes of twenty thousand brackets. It is set in 32 levels at the most.
+  - A role this client doesn't know was first shown as the agent's. It is named by its own word now.
+  - Where an answer is under way its mark never rests, so `mise run look` calls the picture unfinished: its last picture,
+    `*-failed.png`, is the capture.
 - **Checkpoint 1 of M3, Make it yours:** settings, help, the header and the keys, checked in the running app beside the
   web client. 10 of its 11 rows pass and P7 differs, as Jaime accepted; 14 of 94 pass in all, from 6.
   - **The screen was built in about an hour, and made right in about three.** Use found what no test had: Help's end out of

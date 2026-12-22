@@ -14,6 +14,11 @@ pub enum Grain {
     Passage,
 }
 
+/// Where the ends of a selection stood in a message, and the letters before each, for [`Selection::after`]. An end
+/// that was elsewhere is `Some(None)`, and one that couldn't be found `None`.
+#[derive(Debug)]
+pub struct Stood([Option<Option<(At, String)>>; 4]);
+
 /// A selection in a [`Conversation`]. It stays on the same letters while messages grow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selection {
@@ -67,6 +72,56 @@ impl Selection {
     /// Where it starts now, also where nothing is selected.
     pub fn place(&self, conversation: &Conversation) -> Option<At> {
         conversation.find(self.anchor.0.min(self.focus.0))
+    }
+
+    /// The same selection where this many messages went from `at` on, and as many others came there. Nothing, where an
+    /// end of it was in one that went.
+    pub fn moved(&self, at: usize, gone: usize, came: usize) -> Option<Self> {
+        let moved = |(start, end): (Spot, Spot)| {
+            Some((start.moved(at, gone, came)?, end.moved(at, gone, came)?))
+        };
+        Some(Self {
+            anchor: moved(self.anchor)?,
+            focus: moved(self.focus)?,
+            ..*self
+        })
+    }
+
+    fn spots(&self) -> [Spot; 4] {
+        [self.anchor.0, self.anchor.1, self.focus.0, self.focus.1]
+    }
+
+    /// Notes what stands before each of its ends that is in a message, before that is replaced.
+    pub fn stand(&self, conversation: &Conversation, message: usize) -> Stood {
+        Stood(self.spots().map(|spot| {
+            if spot.message() != message {
+                return Some(None);
+            }
+            let at = conversation.find(spot)?;
+            let before = conversation.text(at)?.as_str()[..at.offset].to_owned();
+            Some(Some((at, before)))
+        }))
+    }
+
+    /// The same selection after a message was replaced: each end that was in it stays where the same letters stand
+    /// before it, in the same text of the same block. Nothing, where they don't: a selection never moves to letters
+    /// that a person didn't select.
+    pub fn after(&self, stood: Stood, conversation: &Conversation) -> Option<Self> {
+        let mut spots = self.spots();
+        for (spot, stood) in spots.iter_mut().zip(stood.0) {
+            if let Some((at, before)) = stood? {
+                if !conversation.text(at)?.as_str().starts_with(&before) {
+                    return None;
+                }
+                *spot = conversation.spot(at)?;
+            }
+        }
+        let [start, end, from, to] = spots;
+        Some(Self {
+            anchor: (start, end),
+            focus: (from, to),
+            ..*self
+        })
     }
 
     /// The passage that was clicked, where it was a plain click and selected nothing.

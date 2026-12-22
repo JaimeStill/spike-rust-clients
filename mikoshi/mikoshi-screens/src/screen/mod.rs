@@ -23,11 +23,13 @@ mod outbox;
 mod over;
 mod page;
 mod pane;
+mod session;
+mod sessions;
 mod view;
 
 pub use names::rows;
 
-use self::body::{Body, VIEW};
+use self::body::{Body, LISTED, VIEW};
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::Told;
 use crate::Feed;
@@ -35,11 +37,13 @@ use crate::follow::{self, Shown};
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
+use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
 use native_catalog::{Event, Themes};
 use native_components::tokens::Scheme;
-use native_components::{Grip, LinkKey, Names, Theme, Transcript, Tree};
-use native_markdown as markdown;
+use native_components::{
+    Command as Reading, Destination, Grip, Inside, Lead, LinkKey, Names, Theme, Transcript, Tree,
+};
 use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui};
 use std::collections::HashMap;
 use std::mem::Discriminant;
@@ -69,6 +73,8 @@ pub enum Id {
     Region(Region),
     /// A link in the conversation.
     Link(LinkKey),
+    /// What opens and folds a step of the conversation, by its message there.
+    Fold(u64),
     /// A row of the help's table of keys, by its place there, or one of its cells, by its column.
     Key(usize, Option<usize>),
     /// What selects by touch.
@@ -103,8 +109,22 @@ pub enum Region {
     View,
     /// The messages of the session shown.
     Conversation,
+    /// The path of the context whose session shows.
+    Path,
+    /// That nothing has been said in the session yet.
+    Empty,
     /// How the session stands, or why there is nothing to see.
     Standing,
+    /// The heading over the sessions of a context.
+    Sessions,
+    /// The sessions themselves, which scroll beneath all that stands over them.
+    Listed,
+    /// That the first message of a session is on its way.
+    Sending,
+    /// Why the sessions, or more of them, can't be read.
+    Unlisted,
+    /// Why the last message wasn't sent, or the last answer ended before its time.
+    Failure,
     /// The list of notices, when it is open.
     Notices,
     /// That the service can't be reached now, atop the main view.
@@ -135,7 +155,7 @@ pub enum Command {
     /// What the state offers, or why it doesn't.
     Mikoshi(Box<Offer>),
     /// Something in the conversation.
-    Conversation(markdown::Command),
+    Conversation(Reading),
     /// Closes the window.
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
@@ -165,6 +185,8 @@ pub struct Screen<F> {
     bodies: HashMap<Discriminant<Dialog>, Body>,
     /// What of the main view scrolls, where it shows no conversation.
     scrolled: Body,
+    /// The sessions of the context, which scroll by themselves.
+    listed: Body,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for.
     refusal: Told,
     /// What happened last that a person is to hear of.
@@ -179,9 +201,11 @@ fn blank() -> Transcript<Id> {
     let names = Names {
         whole: Id::Region(Region::Conversation),
         link: Id::Link,
+        fold: Id::Fold,
         touch: Id::Grip,
         read: |id| match id {
-            Id::Link(link) => Some(*link),
+            Id::Link(link) => Some(Inside::Link(*link)),
+            Id::Fold(message) => Some(Inside::Fold(*message)),
             _ => None,
         },
     };
@@ -211,6 +235,7 @@ impl<F: Feed> Screen<F> {
             shown: None,
             bodies: HashMap::new(),
             scrolled: Body::new(VIEW),
+            listed: Body::new(LISTED),
             refusal: Told::default(),
             said: Told::default(),
             warnings: None,
@@ -265,6 +290,18 @@ impl<F: Feed> Screen<F> {
         self.settle();
     }
 
+    /// Follows a link of the conversation's: a place of this client's opens here, as a citation's item does, and a page
+    /// of the web in the person's browser. The transcript has decided that it can be followed.
+    fn open(&mut self, lead: &Lead, backend: &mut dyn Backend) {
+        match lead.to() {
+            Destination::Page(page) => backend.visit(page),
+            Destination::Own(path) => match Location::read(path) {
+                Location::Unknown(_) => {}
+                place => self.ask(Asked::Open(place)),
+            },
+        }
+    }
+
     /// Brings the conversation shown to what the state has, as each frame does.
     fn follow(&mut self) {
         follow::follow(
@@ -308,8 +345,8 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             },
             Command::Conversation(command) => {
                 let left = self.transcript.run(command, backend);
-                if let Some(markdown::Command::Open(target)) = left {
-                    println!("opened {target}");
+                if let Some(Reading::Open(lead)) = left {
+                    self.open(&lead, backend);
                 }
             }
             Command::Quit => backend.close(),

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use mikoshi_domain::chat::{Decided, NewMessage};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::filter::Op;
-use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId};
+use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, SubagentId};
 use mikoshi_domain::items::Item;
 use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule};
@@ -356,8 +356,10 @@ pub enum NoticeKey {
     Failed(Change),
     /// A session that waits for a person's decisions.
     Waits(SessionId),
-    /// A session whose message or answer went wrong while something else showed.
+    /// A session whose answer or decisions went wrong while something else showed.
     Broke(SessionId),
+    /// A message to an agent of a session that came back to its draft while something else showed.
+    Unsent(SessionId, Option<SubagentId>),
     /// An upload that failed with nothing open to say so.
     Upload(UploadId),
     /// An item whose content couldn't be saved to the disk.
@@ -391,6 +393,8 @@ pub enum Refusal {
     NothingToUndo,
     /// The message before this one hasn't been answered yet, not even by the start of an answer.
     Sending,
+    /// The message has only just come back, so whoever sends it again can't have seen that yet.
+    CameBack,
     /// The sub-agent has ended, and takes no more messages.
     Ended,
     /// No file can be uploaded into a query context.
@@ -417,6 +421,7 @@ impl fmt::Display for Refusal {
             Self::NotRetryable => "Only an ingest that ended unfinished can be retried.",
             Self::NothingToUndo => "There is nothing to undo.",
             Self::Sending => "The message before is still being sent.",
+            Self::CameBack => "The message has just come back. Why is told beside it.",
             Self::HoldsNoFiles => {
                 "A query context's items are what its filter selects, so no file is uploaded into it."
             }

@@ -6,7 +6,9 @@ use accesskit::{Node, NodeId};
 use native_toolkit::adapter::{Update, accesskit_id};
 use native_toolkit::contract::{Ink, Letters, Out};
 use native_toolkit::controls::aria;
-use native_toolkit::{Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape};
+use native_toolkit::{
+    Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape, WebAddress,
+};
 use parley::{Layout, PositionedLayoutItem};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -22,6 +24,8 @@ pub struct Kit {
     pub nodes: Vec<(NodeId, Node)>,
     pub focus: NodeId,
     pub copied: Option<String>,
+    /// The page last opened in the browser, which a window without a screen has none of.
+    pub visited: Option<String>,
     /// When the next frame is wanted, the pointer's shape, and whether the window is to close.
     pub wake: Option<Duration>,
     pub shape: Option<Shape>,
@@ -172,6 +176,10 @@ impl Backend for Frame<'_> {
 
     fn copy(&mut self, text: String) {
         self.kit.copied = Some(text);
+    }
+
+    fn visit(&mut self, page: &WebAddress) {
+        self.kit.visited = Some(page.as_str().to_owned());
     }
 
     // Its window shows a frame whenever a test asks for one, and says when it would have itself.

@@ -4,13 +4,14 @@
 
 use crate::reading;
 use crate::reading::{
-    ANSWER, CONTROL, Random, Transcript, Window, change, copied, fingers, frames, open, painted,
-    shown, usual,
+    ANSWER, CONTROL, Id, Random, Transcript, Window, change, copied, fingers, frames, open,
+    painted, shown, usual,
 };
-use native_markdown::{Command, Speaker};
-use native_toolkit::Point;
+use native_components::Command;
+use native_markdown::Speaker;
 use native_toolkit::contract::Driver;
 use native_toolkit::controls::Key;
+use native_toolkit::{App, Point};
 
 on_each_backend!(
     fifty_drags_in_a_wide_window,
@@ -140,6 +141,8 @@ fn drags<D: Driver<Window>>(size: (f32, f32), seed: u64, rounds: usize) {
                 }
             }
             let what = drag(&mut random, &mut reading, &mut arriving, size);
+            // Off any link, whose hint would cover what is read.
+            reading.point(Point::new(1.0, 1.0));
             let text = copied(&mut reading);
             let told = format!("round {round}: {what}");
             let (read, lit) = highlighted(&mut reading, size, &told);
@@ -448,8 +451,17 @@ fn a_program_sends_the_commands_that_keys_do<D: Driver<Window>>() {
     };
     assert_eq!(ask(Command::SelectAll).0.as_deref(), Some(WHOLE));
     assert_eq!(ask(Command::ClearSelection).0, None);
-    assert_eq!(
-        ask(Command::Open("item:carrier".into())).1,
-        ["item:carrier"]
-    );
+    // Where a link leads is the transcript's to say, so a program sends what the link's own control does.
+    let is_on_link = |reading: &D| matches!(reading.app().focus(), Some(Id::Link(_)));
+    for _ in 0..5 {
+        if !is_on_link(&reading) {
+            reading.tab(false);
+            reading.frame();
+        }
+    }
+    let link = shown(&reading).page().find(reading.app().focus().unwrap());
+    let follow = link.unwrap().kind.click().cloned();
+    change(&mut reading).asked.extend(follow);
+    reading.frame();
+    assert_eq!(shown(&reading).opened, ["/doc/carrier"]);
 }

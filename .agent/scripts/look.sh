@@ -19,6 +19,13 @@
 #   move X Y                click X Y [left|middle|right]
 #   drag X Y X2 Y2          scroll X Y up|down|left|right [NOTCHES]
 #   wait SECONDS            shot NAME                tree NAME
+#   moves                   stills                   until SECONDS WORDS
+#
+# `until` reads the accessibility tree over and over until a line of it holds the words, and fails after that many
+# seconds, up to 120. The next step finds what was there: `until 60 "Stop"` then a key stops an answer that has begun.
+#
+# After `moves`, as while an answer streams, a step waits for no still picture and a shot is what shows then; `stills`
+# goes back.
 #
 # Captures replace the last run's in .state/shots/TARGET/NAME/: WIDTH-THEME.png after the steps,
 # WIDTH-THEME-SHOT.png for each shot step, sheet.png with all of them, and the program's log.
@@ -111,6 +118,10 @@ settle() {
     check_health
     grim -t ppm /tmp/picture.ppm || fail "sway gave no picture"
     now="$(sha256sum </tmp/picture.ppm)"
+    if [ -n "$moves" ]; then
+      seen="$now"
+      return
+    fi
     if [ "$now" != "$last" ]; then
       last="$now" same=0 fault="the picture kept changing"
     fi
@@ -196,6 +207,25 @@ drag() {
   pointer release left
 }
 
+# Whether the accessibility tree has a line with these words now.
+has_words() {
+  local found
+  found="$(timeout 5 python3 "$root/.agent/scripts/look-tree.py")" && grep -qF -- "$1" <<<"$found"
+}
+
+until_words() {
+  local limit=$1 words=$2 deadline
+  if [[ ! $limit =~ ^[1-9][0-9]{0,2}$ || -z $words ]] || ((limit > 120)); then
+    fail "step '$step': it needs a number of seconds, up to 120, and words"
+  fi
+  deadline=$((SECONDS + limit))
+  until has_words "$words"; do
+    check_health
+    ((SECONDS < deadline)) || fail "step '$step': '$words' didn't come within $limit s"
+    sleep 0.1
+  done
+}
+
 run_step() {
   local verb rest which x y before="$seen"
   step="$1"
@@ -225,7 +255,10 @@ run_step() {
       pointer move "$x" "$y"
       pointer scroll "${args[2]}" "${args[3]:-3}"
       ;;
+    moves) moves=yes ;;
+    stills) moves='' ;;
     wait) sleep "$rest" || fail "step '$step': not a number of seconds" ;;
+    until) until_words "${args[0]:-}" "${rest#* }" ;;
     shot | tree)
       is_name "$rest" || fail "step '$step': it needs a plain name"
       "$verb" "-$rest"
@@ -233,10 +266,10 @@ run_step() {
     *) fail "step '$step': no such step" ;;
   esac
   case "$verb" in
-    wait | shot | tree) ;;
+    wait | until | shot | tree | moves | stills) ;;
     *)
       settle
-      if [ "$seen" = "$before" ]; then
+      if [ -z "$moves" ] && [ "$seen" = "$before" ]; then
         echo "look: $LOOK_SCREEN $variant: note: step '$step' left the picture unchanged" >&2
       fi
       ;;
@@ -265,7 +298,7 @@ PROFILE
 
 session() {
   width=$1 height=$2 timeout=$3 ime=$4 want_tree=$5 command=$6
-  variant="$width-$LOOK_THEME" filled='' seen=''
+  variant="$width-$LOOK_THEME" filled='' seen='' moves=''
   local line
 
   log=/tmp/bus.log
@@ -578,7 +611,7 @@ main() {
   mkdir "$work/shots"
   : >"$work/steps"
   read_options "$@"
-  if grep -q '^[[:space:]]*tree\b' "$work/steps"; then tree=yes; fi
+  if grep -qE '^[[:space:]]*(tree|until)\b' "$work/steps"; then tree=yes; fi
   check_options
 
   # shellcheck source=.agent/scripts/look-targets.sh

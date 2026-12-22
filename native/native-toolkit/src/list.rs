@@ -11,6 +11,9 @@ use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
 
+/// By how much less than its content a view may be that was made to fit it, in pixels.
+const ROUNDING: f64 = 0.01;
+
 /// How wide the scroll bar is, with the space around it.
 const BAR: f32 = 12.0;
 /// What an arrow key scrolls by.
@@ -151,16 +154,26 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     }
 
     /// Puts rows in place of others: what names each, its estimated height, and the space around it. What
-    /// the rows there were laid out as goes over to the new ones, in order, for them to start from.
-    pub fn replace(&mut self, range: Range<usize>, with: Vec<(K, f32, (f32, f32))>) {
+    /// the rows there were laid out as goes over to the new ones, in order, for them to start from. The last `kept` of
+    /// those there and of the new ones are the same rows, whatever names them now: the view that holds on to one of them
+    /// goes on doing so, and stays.
+    pub fn replace(&mut self, range: Range<usize>, with: Vec<(K, f32, (f32, f32))>, kept: usize) {
         let (from, old, new) = (range.start, range.len(), with.len());
+        let kept = kept.min(old).min(new);
         let earlier = self.rows[range.clone()].iter_mut();
-        let earlier: Vec<_> = earlier
+        let mut earlier: Vec<_> = earlier
             .map(|row| (std::mem::take(&mut row.laid), row.height))
             .collect();
+        let mut same = earlier.split_off(old - kept).into_iter();
         let mut earlier = earlier.into_iter();
-        let rows = with.into_iter().map(|(key, estimate, around)| {
-            let (laid, height) = earlier.next().unwrap_or((T::default(), estimate));
+        let rows = with.into_iter().enumerate();
+        let rows = rows.map(|(index, (key, estimate, around))| {
+            let found = if index < new - kept {
+                earlier.next()
+            } else {
+                same.next()
+            };
+            let (laid, height) = found.unwrap_or((T::default(), estimate));
             Row {
                 key,
                 top: 0.0,
@@ -179,14 +192,23 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         if let Anchor::Row(row, shift) = &mut self.anchor
             && *row >= from
         {
-            if *row >= from + old {
+            if *row >= from + old - kept {
                 *row = *row + new - old;
-            } else if *row >= from + new {
-                (*row, *shift) = ((from + new).saturating_sub(1), 0.0);
+            } else if *row >= from + new - kept {
+                (*row, *shift) = ((from + new - kept).saturating_sub(1), 0.0);
             }
         }
         self.moved = true;
         self.unmeasured = true;
+    }
+
+    /// Names the rows from this one on anew, each as the same row that it was.
+    pub fn rename(&mut self, from: usize, name: impl Fn(&K) -> K) {
+        for row in &mut self.rows[from..] {
+            row.key = name(&row.key);
+        }
+        let changed = self.teller.changed.unwrap_or(usize::MAX);
+        self.teller.changed = Some(changed.min(from));
     }
 
     /// Changes the space around a row.
@@ -207,7 +229,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         if (first, last) != (old, 0) || old != count {
             let new = (first..count - last).map(|index| (key(index), estimate, (0.0, 0.0)));
             let new = new.collect();
-            self.replace(first..old - last, new);
+            self.replace(first..old - last, new, 0);
         }
         for row in &mut self.rows {
             // What it says may be another thing now.
@@ -300,9 +322,10 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         self.height = y;
     }
 
-    /// How far there is to scroll.
+    /// How far there is to scroll. What fits but for how a place is rounded has nowhere to go.
     fn length(&self) -> f64 {
-        (self.height - f64::from(self.view.height())).max(0.0)
+        let over = self.height - f64::from(self.view.height());
+        if over < ROUNDING { 0.0 } else { over }
     }
 
     fn anchored(&self) -> f64 {

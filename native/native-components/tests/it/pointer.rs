@@ -4,8 +4,8 @@
 
 use crate::reading;
 use crate::reading::{Transcript, Window, fingers, open, painted, shown, usual};
-use native_components::{Kind, LinkKey, button};
-use native_markdown::{Command, Speaker};
+use native_components::{Command, Kind, LinkKey, button};
+use native_markdown::Speaker;
 use native_toolkit::contract::{Driver, Watched};
 use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
 
@@ -37,7 +37,7 @@ fn a_tap_opens_a_link_and_a_finger_that_moves_scrolls<D: Driver<Window>>() {
         reading.finger(at, is_down);
         reading.frame();
     }
-    assert_eq!(shown(&reading).opened, ["item:carrier"]);
+    assert_eq!(shown(&reading).opened, ["/doc/carrier"]);
     reading.finger(at, true);
     reading.frame();
     reading.point(at.moved(0.0, 60.0));

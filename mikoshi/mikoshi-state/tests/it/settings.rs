@@ -319,8 +319,9 @@ fn a_person_s_space_set_named_regular_is_kept_when_missing_once_settings_are_mig
 
 /// The options of one of the settings dialog's choices, as a person reads them, and which is chosen.
 fn options(state: &State, control: InDialog) -> (Vec<String>, Option<usize>) {
-    let Some(control) = state.control(&Focus::Dialog(control)) else {
-        panic!("{control:?} isn't there");
+    let at = Focus::Dialog(control);
+    let Some(control) = state.control(&at) else {
+        panic!("{at:?} isn't there");
     };
     let Kind::Choice {
         chosen, options, ..
@@ -354,8 +355,11 @@ fn the_keys_of_a_settings_row_choose_round_and_go_to_its_neighbours_and_stop_at_
         route(&Press::from(key), &place, &state.shortcuts()).and_then(Result::ok)
     };
     let stops = state.stops();
-    let of = |row| stops.iter().position(|it| *it == Focus::Dialog(row));
-    assert!(ROWS.is_sorted_by_key(|row| of(*row)), "{stops:?}");
+    let of = |row: &InDialog| {
+        let row = Focus::Dialog(row.clone());
+        stops.iter().position(|it| *it == row)
+    };
+    assert!(ROWS.is_sorted_by_key(of), "{stops:?}");
     // Each choice in the dialog is a row, and nothing else is.
     for stop in &stops {
         let Focus::Dialog(control) = stop else {
@@ -364,22 +368,24 @@ fn the_keys_of_a_settings_row_choose_round_and_go_to_its_neighbours_and_stop_at_
         let is_choice = matches!(state.place(stop).kind, Kind::Choice { .. });
         assert_eq!(control.is_setting(), is_choice, "{stop:?}");
     }
-    for (at, &row) in ROWS.iter().enumerate() {
-        let before = Some(Command::GoToSetting(ROWS[at.saturating_sub(1)]));
-        let after = Some(Command::GoToSetting(ROWS[(at + 1).min(ROWS.len() - 1)]));
+    for (at, row) in ROWS.iter().enumerate() {
+        let before = Some(Command::GoToSetting(ROWS[at.saturating_sub(1)].clone()));
+        let after = Some(Command::GoToSetting(
+            ROWS[(at + 1).min(ROWS.len() - 1)].clone(),
+        ));
         for key in [Key::Up, Key::Char('k')] {
-            assert_eq!(press(&state, row, key), before, "{row:?} {key:?}");
+            assert_eq!(press(&state, row.clone(), key), before, "{row:?} {key:?}");
         }
         for key in [Key::Down, Key::Char('j')] {
-            assert_eq!(press(&state, row, key), after, "{row:?} {key:?}");
+            assert_eq!(press(&state, row.clone(), key), after, "{row:?} {key:?}");
         }
         // The letters choose as the arrows do, all the way round, from each option.
-        let count = options(&state, row).0.len();
+        let count = options(&state, row.clone()).0.len();
         assert!(count > 0, "{row:?}");
         for _ in 0..count {
-            let [left, right] = [Key::Left, Key::Right].map(|key| press(&state, row, key));
-            assert_eq!(press(&state, row, Key::Char('h')), left, "{row:?}");
-            assert_eq!(press(&state, row, Key::Char('l')), right, "{row:?}");
+            let [left, right] = [Key::Left, Key::Right].map(|key| press(&state, row.clone(), key));
+            assert_eq!(press(&state, row.clone(), Key::Char('h')), left, "{row:?}");
+            assert_eq!(press(&state, row.clone(), Key::Char('l')), right, "{row:?}");
             run(&mut state, right);
         }
     }

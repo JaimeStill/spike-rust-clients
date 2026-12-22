@@ -1,7 +1,7 @@
 //! Chat: the list of sessions, one session, the calls that wait for a decision, and the composer.
 
 use mikoshi_domain::chat::thread::{Lane, Thread};
-use mikoshi_domain::chat::{Allowance, NewMessage, Pending};
+use mikoshi_domain::chat::{Allowance, NewMessage, Pending, Session};
 use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 
 use super::{Control, InView, Offer};
@@ -10,10 +10,25 @@ use crate::command::{Address, Change, Choice, Command, Refusal, Task};
 use crate::kit::controls::Kind;
 use crate::kit::list::Rest;
 use crate::location::Location;
-use crate::state::{State, is_savable};
+use crate::state::State;
 use crate::view::{SessionView, SessionsView, View};
+use native_core::page::At;
+
+/// What reads the next page of sessions, and what is said while it is read.
+const MORE: &str = "More sessions";
+const READING: &str = "More sessions are being read.";
 
 impl State {
+    /// A session that the list shows, and when it was last used, in words.
+    pub fn listed(&self, id: SessionId) -> Option<(&Session, String)> {
+        let View::Sessions(view) = self.view() else {
+            return None;
+        };
+        let mut entries = view.sessions().entries().iter().flatten();
+        let session = entries.find(|session| session.id == id)?;
+        Some((session, session.active.local(self.zone()).in_words()))
+    }
+
     pub(super) fn sessions_controls(&self, view: &SessionsView) -> Vec<InView> {
         let entries = view.sessions().entries().iter().flatten();
         let sessions = entries.map(|session| InView::Session(session.id));
@@ -33,19 +48,22 @@ impl State {
             InView::Session(id) => {
                 let mut entries = list.entries().iter().flatten();
                 let session = entries.find(|session| session.id == *id)?;
-                let kept = if session.is_saved { ", saved" } else { "" };
-                let used = session.active.local(self.zone());
-                let label = format!("Session, last used {used}{kept}");
-                self.link(label, self.side(*id, None))
+                let made = session.created.local(self.zone()).in_words();
+                self.link(format!("Session of {made}"), self.side(*id, None))
             }
             InView::Reload if has_failed && list.entries().is_empty() => {
                 self.button("Try again", Command::Reload)
             }
             InView::Older if !list.entries().is_empty() => match list.rest() {
-                Rest::More(_) => self.button("More", Command::ReadOlder),
+                Rest::More(_) => self.button(MORE, Command::ReadOlder),
                 Rest::Failed(_, error) => {
                     self.button(format!("Try again: {error}"), Command::ReadOlder)
                 }
+                // It stays while the next page is read, and so does the focus on it.
+                Rest::Reading(page) if page.at != At::First => Control {
+                    label: MORE.to_owned(),
+                    kind: Kind::Button(Err(Refusal::Unfinished(READING.to_owned()))),
+                },
                 Rest::Reading(_) | Rest::End => return None,
             },
             _ => self.composer_control(control)?,
@@ -53,16 +71,16 @@ impl State {
     }
 
     pub(super) fn session_controls(&self, view: &SessionView) -> Vec<InView> {
-        let mut controls = vec![InView::Reload, InView::Agent, InView::Keep];
+        let mut controls = vec![InView::Reload, InView::Agent];
         let Some(chat) = self.shown_chat() else {
             return controls;
         };
         if let Some((thread, lane)) = shown(chat, view) {
-            controls.extend([InView::Answers, InView::Citations]);
-            for turn in lane.turns().iter().flatten() {
-                controls.extend([InView::SaveAnswer(turn.seq), InView::Saved(turn.seq)]);
-            }
-            controls.extend(cited(lane).into_iter().map(InView::Cited));
+            controls.extend([InView::Citations, InView::Answers, InView::Keep]);
+            // Each answer is saved from the dialog of answers, and each citation is a link in the text and in the
+            // dialog of citations.
+            let turns = lane.turns().iter().flatten();
+            controls.extend(turns.map(|turn| InView::Saved(turn.seq)));
             let workers = thread.workers().iter().map(|worker| worker.subagent().id);
             controls
                 .extend(workers.flat_map(|agent| [InView::Worker(agent), InView::Analysis(agent)]));
@@ -79,7 +97,6 @@ impl State {
             InView::Decide,
             InView::Message,
             InView::Send,
-            InView::Interrupt,
             InView::Stop,
         ]);
         controls
@@ -106,12 +123,6 @@ impl State {
                     },
                 }
             }
-            InView::SaveAnswer(seq) if view.agent.is_none() => {
-                let mut turns = lane.turns().iter().flatten();
-                turns.find(|turn| turn.seq == *seq && is_savable(turn))?;
-                let label = format!("Save answer {seq}");
-                self.button(label, Command::Begin(Task::SaveAnswer(*seq)))
-            }
             InView::Answers if view.agent.is_none() && !self.answers().is_empty() => {
                 self.button("Answers", Command::Begin(Task::Answers))
             }
@@ -121,11 +132,6 @@ impl State {
             InView::Saved(seq) if view.agent.is_none() => {
                 let item = chat.saved_as(*seq)?;
                 self.item_link(format!("The analysis of answer {seq}"), item)
-            }
-            InView::Cited(item) => {
-                let cited = lane.citations().into_iter();
-                let mut cited = cited.filter(|it| it.occurrences.iter().any(|it| it.item == *item));
-                self.item_link(format!("Cited as {}", cited.next()?.handle), *item)
             }
             InView::Worker(agent) if view.agent.is_none() => {
                 let worker = thread.worker(*agent)?.subagent();
@@ -275,16 +281,28 @@ impl State {
                     urgent: self.say_draft(is_answering),
                 },
             },
-            InView::Send => Control {
-                label: if is_answering { "Queue" } else { "Send" }.to_owned(),
+            // While an answer streams, Stop stands in its place, and the keys of the message queue it or interrupt.
+            InView::Send if !is_answering => Control {
+                label: "Send".to_owned(),
                 kind: Kind::Button(self.say_draft(false)),
-            },
-            InView::Interrupt if is_answering => Control {
-                label: "Interrupt".to_owned(),
-                kind: Kind::Button(self.say_draft(true)),
             },
             _ => return None,
         })
+    }
+
+    /// What the empty message says: what it is for, or while an answer streams, what its keys do.
+    pub fn message_prompt(&self) -> &'static str {
+        match self.view() {
+            View::Session(view) if self.standing(view.session) == Standing::Answering => {
+                if cfg!(target_os = "macos") {
+                    "Enter queues \u{b7} \u{2318}+Enter interrupts"
+                } else {
+                    "Enter queues \u{b7} Ctrl+Enter interrupts"
+                }
+            }
+            View::Session(_) => "Ask a follow-up",
+            _ => "Ask about this context",
+        }
     }
 
     /// Sends what is written where the client is.

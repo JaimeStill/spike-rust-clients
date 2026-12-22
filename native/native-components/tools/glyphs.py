@@ -18,6 +18,10 @@ ICONS = [
     ("QUESTION", "question", "The help."),
     ("GEAR", "gear", "The settings."),
     ("X", "x", "Closes."),
+    ("QUOTE", "quote", "What an answer cites."),
+    ("NOTE", "note", "The answers that can be saved."),
+    ("BOOKMARK", "bookmark", "Keeps something."),
+    ("BOOKMARK_FILL", "bookmark-fill", "It is kept."),
 ]
 COUNT = {"m": 2, "l": 2, "h": 1, "v": 1, "c": 6, "s": 4, "q": 4, "t": 2, "a": 7, "z": 0}
 

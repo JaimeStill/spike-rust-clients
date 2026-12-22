@@ -19,6 +19,8 @@ native-catalog.workspace = true
 native-components.workspace = true
 native-markdown.workspace = true
 native-toolkit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 mikoshi-fixture.workspace = true

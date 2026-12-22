@@ -4,19 +4,21 @@
 //! [`Place`] in it still names the same letter after more has arrived and the text was parsed anew.
 
 mod builder;
-mod command;
+mod citation;
 mod conversation;
 mod document;
 mod parser;
 mod selection;
 mod text;
+mod title;
 
-pub use command::{Command, Scroll};
-pub use conversation::{At, Conversation, Message, Reference, Speaker, Spot};
-pub use document::Document;
-pub use selection::{Grain, Selection};
+pub use citation::{Citations, Cited};
+pub use conversation::{At, Content, Conversation, Message, Reference, Speaker, Spot};
+pub use document::{Change, Document, Form};
+pub use selection::{Grain, Selection, Stood};
 use std::sync::Arc;
 pub use text::{Link, Look, Place, Text};
+pub use title::{Title, Tone};
 
 /// A heading, a paragraph, or another piece of a document that stands on lines of its own. Lists and
 /// quotes aren't nested: each block says how deep in them it is.
@@ -39,6 +41,8 @@ pub struct Block {
 /// What a block is, and its text.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
+    /// What a message is called, above it. It is no text of the conversation's: it is neither selected nor copied.
+    Title(Title),
     /// A heading of a level from 1 to 6.
     Heading(u8, Text),
     /// Running text.
@@ -89,10 +93,36 @@ impl Block {
             }
             Kind::Code { lines, .. } => (None, lines, &[]),
             Kind::Table { rows, .. } => (None, &[], rows),
-            Kind::Rule => (None, &[], &[]),
+            Kind::Title(_) | Kind::Rule => (None, &[], &[]),
         };
         let texts = one.into_iter().chain(many).chain(rows.iter().flatten());
         self.marker.iter().chain(texts)
+    }
+
+    /// Whether it shows the same letters as another, in the same way.
+    pub(crate) fn reads_as(&self, other: &Self) -> bool {
+        let is_same_kind =
+            std::mem::discriminant(&self.kind) == std::mem::discriminant(&other.kind);
+        let place = |it: &Self| (it.depth, it.quotes, it.marker.is_some());
+        let letters = |it: &Self| {
+            it.texts()
+                .map(|text| text.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        is_same_kind && place(self) == place(other) && letters(self) == letters(other)
+    }
+
+    /// Makes links of the handles it cites, but in code.
+    pub(crate) fn cite(&mut self, citations: &Citations) {
+        match &mut self.kind {
+            Kind::Heading(_, text) | Kind::Paragraph(text) => text.cite(citations),
+            Kind::Table { rows, .. } => {
+                for text in rows.iter_mut().flatten() {
+                    text.cite(citations);
+                }
+            }
+            Kind::Title(_) | Kind::Code { .. } | Kind::Image { .. } | Kind::Rule => {}
+        }
     }
 }
 

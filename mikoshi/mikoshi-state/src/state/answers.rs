@@ -24,14 +24,18 @@ impl State {
     }
 
     /// Every place the open dialog of citations lists, with the handle it is cited by: all those of one handle
-    /// together, in the order they are first cited.
+    /// together and each once, in the order they are first cited.
     pub fn occurrences(&self) -> Vec<(&str, &Occurrence)> {
         let Some(Dialog::Citations { agent, .. }) = self.dialog() else {
             return Vec::new();
         };
         let side = self.shown_side().filter(|(shown, _)| shown == agent);
         let cited = side.into_iter().flat_map(|(_, lane)| lane.citations());
-        let each = cited.flat_map(|it| it.occurrences.iter().map(|at| (it.handle.as_str(), at)));
+        let each = cited.flat_map(|it| {
+            let places = it.occurrences.iter().enumerate();
+            let first = places.filter(|(index, at)| !it.occurrences[..*index].contains(at));
+            first.map(|(_, at)| (it.handle.as_str(), at))
+        });
         each.collect()
     }
 

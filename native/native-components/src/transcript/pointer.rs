@@ -1,10 +1,8 @@
 //! The pointer in a conversation: what it selects.
 
-use super::{Transcript, View};
+use super::{Held, Transcript, View};
 use crate::Grip;
-use crate::Theme;
-use crate::transcript::rows::inset;
-use native_markdown::{At, Grain, Reference, Selection};
+use native_markdown::{At, Grain, Selection};
 use native_toolkit::{Drag, Point, Ui};
 use std::hash::Hash;
 use std::ops::Range;
@@ -30,7 +28,7 @@ impl Pointer {
 
 impl<I: Clone + PartialEq + Hash> Transcript<I> {
     /// Takes what was dragged, in order.
-    pub(super) fn follow_pointer(&mut self, ui: &Ui<'_, I>, theme: &Theme, view: View) {
+    pub(super) fn follow_pointer(&mut self, ui: &Ui<'_, I>, view: View) {
         for drag in ui.drags(&self.names.whole) {
             let (Drag::Began { at, .. } | Drag::Moved(at) | Drag::Ended(at)) = drag;
             self.pointer.at = at;
@@ -42,29 +40,28 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                     ..
                 } => {
                     self.is_touched = finger;
-                    self.press(theme, view, shift, count);
+                    self.press(view, shift, count);
                 }
-                Drag::Moved(_) => self.extend(theme, view),
+                Drag::Moved(_) => self.extend(view),
                 Drag::Ended(_) => {
-                    self.extend(theme, view);
-                    self.release(ui.focus().is_some_and(|id| self.link(id).is_some()));
+                    self.extend(view);
+                    self.release(ui.focus().is_some_and(|id| self.held(id).is_some()));
                 }
             }
         }
         for grip in [Grip::Start, Grip::End] {
             for drag in ui.drags(&(self.names.touch)(grip)) {
-                self.move_end(theme, view, grip, drag);
+                self.move_end(view, grip, drag);
             }
         }
     }
 
     /// Follows a handle: the other end stays, and this one goes where the handle points.
-    fn move_end(&mut self, theme: &Theme, view: View, grip: Grip, drag: Drag) {
+    fn move_end(&mut self, view: View, grip: Grip, drag: Drag) {
         let (Drag::Began { at, .. } | Drag::Moved(at) | Drag::Ended(at)) = drag;
         if let Drag::Began { .. } = drag {
             let range = self.selection.and_then(|it| it.range(&self.conversation));
-            let (Some((start, end)), [Some(from), Some(to)]) = (range, self.ends(theme, view))
-            else {
+            let (Some((start, end)), [Some(from), Some(to)]) = (range, self.ends(view)) else {
                 return;
             };
             let (stays, (point, height)) = if grip == Grip::Start {
@@ -76,9 +73,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             self.selection = Selection::new(&self.conversation, stays, stays, Grain::Letter);
         }
         let at = at.moved(self.pointer.grabbed.x, self.pointer.grabbed.y);
-        if let (Some(mut selection), Some((near, under))) =
-            (self.selection, self.hit(theme, view, at))
-        {
+        if let (Some(mut selection), Some((near, under))) = (self.selection, self.hit(view, at)) {
             selection.extend(&self.conversation, near, under);
             self.selection = Some(selection);
         }
@@ -86,7 +81,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
 
     /// Where the selection starts and ends on the screen: the gap between letters, at the top of its line, and
     /// how high the line is.
-    pub(super) fn ends(&self, theme: &Theme, view: View) -> [Option<(Point, f32)>; 2] {
+    pub(super) fn ends(&self, view: View) -> [Option<(Point, f32)>; 2] {
         let range = self.selection.and_then(|it| it.range(&self.conversation));
         let Some((start, end)) = range else {
             return [None, None];
@@ -105,7 +100,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             } else {
                 shaped.rects(at.text, &(0..at.offset)).pop()
             }?;
-            let origin = self.origin(theme, view, row);
+            let origin = self.origin(view, row);
             let x = if is_start { rects.left } else { rects.right };
             Some((
                 Point::new(x + origin.x, rects.top + origin.y),
@@ -115,7 +110,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         [gap(start, true), gap(end, false)]
     }
 
-    fn press(&mut self, theme: &Theme, view: View, shift: bool, count: u32) {
+    fn press(&mut self, view: View, shift: bool, count: u32) {
         self.pointer.is_held = true;
         self.pointer.was_at_end = self.list.is_at_end();
         self.list.hold();
@@ -125,32 +120,32 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             _ => Grain::Passage,
         };
         if shift && self.selection.is_some() {
-            self.extend(theme, view);
-        } else if let Some((near, under)) = self.hit(theme, view, self.pointer.at) {
+            self.extend(view);
+        } else if let Some((near, under)) = self.hit(view, self.pointer.at) {
             self.selection = Selection::new(&self.conversation, near, under, grain);
         }
     }
 
-    fn extend(&mut self, theme: &Theme, view: View) {
+    fn extend(&mut self, view: View) {
         if let (Some(mut selection), Some((near, under))) =
-            (self.selection, self.hit(theme, view, self.pointer.at))
+            (self.selection, self.hit(view, self.pointer.at))
         {
             selection.extend(&self.conversation, near, under);
             self.selection = Some(selection);
         }
     }
 
-    /// Follows the end again, where nothing was selected and no link has the focus, which would go out of view.
-    fn release(&mut self, is_on_link: bool) {
+    /// Follows the end again, where nothing was selected and nothing in it has the focus, which would go out of view.
+    fn release(&mut self, is_inside: bool) {
         self.pointer.is_held = false;
         let range = self.selection.and_then(|it| it.range(&self.conversation));
-        if range.is_none() && self.pointer.was_at_end && !is_on_link {
+        if range.is_none() && self.pointer.was_at_end && !is_inside {
             self.list.follow();
         }
     }
 
     /// Scrolls while a selection is drawn past an edge, and takes it along with whatever moved.
-    pub(super) fn drag(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, view: View) {
+    pub(super) fn drag(&mut self, ui: &mut Ui<'_, I>, view: View) {
         if !self.pointer.is_held {
             return;
         }
@@ -164,11 +159,11 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             self.list.hold();
             ui.backend.wake();
         }
-        self.extend(theme, view);
+        self.extend(view);
     }
 
     /// The gap between letters that is nearest to a point, and the start of the letter under it.
-    fn hit(&self, theme: &Theme, view: View, point: Point) -> Option<(At, At)> {
+    fn hit(&self, view: View, point: Point) -> Option<(At, At)> {
         let (first, last) = self.conversation.ends()?;
         let rows = self.list.rows();
         let y = self.list.distance(point.y);
@@ -194,7 +189,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         let row = &rows[nearest];
         let (message, block) = row.key;
         let said = &self.conversation.messages()[message];
-        let left = view.left + inset(theme, said.speaker);
+        let left = view.left + row.laid.inset;
         let point = Point::new(point.x - left, (y - row.top) as f32);
         let (text, hit) = row.laid.hit(&said.blocks()[block], point)?;
         let at = |offset| At {
@@ -206,15 +201,15 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         Some((at(hit.near), at(hit.under)))
     }
 
-    /// The links in the rows in view.
-    pub(super) fn links_shown(&self) -> Range<usize> {
+    /// What there is to use in the rows in view.
+    pub(super) fn held_shown(&self) -> Range<usize> {
         let rows = &self.list.rows()[self.list.shown()];
         let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
             return 0..0;
         };
-        let block = |link: &Reference| (link.at.message, link.at.block);
-        let from = self.links.partition_point(|link| block(link) < first.key);
-        let to = self.links.partition_point(|link| block(link) <= last.key);
+        let block = |it: &Held| (it.at().message, it.at().block);
+        let from = self.held.partition_point(|it| block(it) < first.key);
+        let to = self.held.partition_point(|it| block(it) <= last.key);
         from..to
     }
 }

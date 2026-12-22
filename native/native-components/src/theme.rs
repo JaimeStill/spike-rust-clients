@@ -378,6 +378,16 @@ impl Theme {
         Style::new(self.size.m, color).in_family(self.font.body.clone())
     }
 
+    /// Text to read that is small, at `size.s`, in `font.body`: what stands beside or beneath what it is about.
+    pub fn small(&self, color: Color) -> Style {
+        let size = self.size.s;
+        Style {
+            size,
+            line: (size * self.leading.body).round(),
+            ..self.reading(color)
+        }
+    }
+
     /// Code, at `size.s`, in `font.code`.
     pub fn code(&self, color: Color) -> Style {
         Style::new(self.size.s.round(), color).in_family(self.font.code.clone())

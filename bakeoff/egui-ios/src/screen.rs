@@ -3,9 +3,9 @@
 use eframe::egui::Context;
 use eframe::egui_wgpu::WgpuSetup;
 use eframe::wgpu::DeviceDescriptor;
-use native_components::{Grip, LinkKey, Names, Theme, Transcript};
+use native_components::{Command, Grip, Inside, LinkKey, Names, Theme, Transcript};
 use native_controls::Kind;
-use native_markdown::{Command, Speaker};
+use native_markdown::Speaker;
 use native_toolkit::{App, Backend, Control, Effect, Field, Page, Rect, Style, Ui};
 use std::sync::Arc;
 
@@ -19,6 +19,7 @@ const FIELD: f32 = 56.0;
 pub enum Id {
     Whole,
     Link(LinkKey),
+    Fold(u64),
     Draft,
     Grip(Grip),
 }
@@ -130,8 +131,10 @@ pub fn run() -> eframe::Result {
             let names = Names {
                 whole: Id::Whole,
                 link: Id::Link,
+                fold: Id::Fold,
                 read: |id| match id {
-                    Id::Link(link) => Some(*link),
+                    Id::Link(link) => Some(Inside::Link(*link)),
+                    Id::Fold(message) => Some(Inside::Fold(*message)),
                     Id::Whole | Id::Draft | Id::Grip(_) => None,
                 },
                 touch: Id::Grip,

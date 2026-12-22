@@ -1,5 +1,6 @@
 //! A block as an accessibility tool reads it.
 
+use super::lead::{Lead, leads};
 use super::shaped::Shaped;
 use native_markdown::{Block, Kind, Text};
 use native_toolkit::controls::aria::{Action, Bounds, Node, NodeId, Role};
@@ -12,7 +13,12 @@ pub struct Describing<'a> {
     pub id: NodeId,
     /// The node of the link that stands at a place in the source.
     pub link: &'a dyn Fn(usize) -> NodeId,
+    /// How far right of the block's node its texts stand.
+    pub shift: f32,
     pub block: &'a Block,
+    /// The node of the button that opens and folds the message, where this is a title that does, and whether it is open.
+    pub fold: Option<NodeId>,
+    pub is_open: bool,
     /// What it is laid out as, where it's in view.
     pub shaped: Option<&'a Shaped>,
     /// Gets the nodes inside it.
@@ -33,6 +39,25 @@ impl Describing<'_> {
             }
             Kind::Table { rows, .. } => self.table(marked, rows),
             Kind::Rule => Node::new(Role::Separator),
+            Kind::Title(title) => {
+                if let Some(id) = self.fold {
+                    let mut own = Node::new(Role::Button);
+                    own.label = Some(title.words());
+                    own.expanded = Some(self.is_open);
+                    own.actions = vec![Action::Click, Action::Focus];
+                    if let Some(shaped) = self.shaped {
+                        let whole = Rect::new(0.0, 0.0, shaped.reach, shaped.height);
+                        own.bounds = Some(Bounds::from(whole.moved(self.shift, 0.0)));
+                    }
+                    self.nodes.push((id, own));
+                    let mut node = Node::new(Role::Generic);
+                    node.children = vec![id];
+                    return node;
+                }
+                let mut node = Node::new(Role::Paragraph);
+                node.children = vec![self.text(0, &title.words())];
+                node
+            }
             Kind::Image { words, .. } => {
                 let mut node = Node::new(Role::Image);
                 node.label = Some(words.as_str().to_owned());
@@ -73,13 +98,13 @@ impl Describing<'_> {
         let mut before = marker.map_or_else(String::new, |marker| marker.as_str().to_owned() + " ");
         let mut children = Vec::new();
         let mut at = 0;
-        for (range, target, source) in links(text) {
+        for (range, lead, source) in leads(text) {
             before += &text.as_str()[at..range.start];
             at = range.end;
             if !before.is_empty() {
                 children.push(self.text(children.len(), &std::mem::take(&mut before)));
             }
-            children.push(self.link(index, text, range, target, source));
+            children.push(self.link(index, text, range, lead, source));
         }
         before += &text.as_str()[at..];
         if !before.is_empty() {
@@ -89,9 +114,9 @@ impl Describing<'_> {
     }
 
     fn links(&mut self, index: usize, text: &Text) -> Vec<NodeId> {
-        links(text)
+        leads(text)
             .into_iter()
-            .map(|(range, target, source)| self.link(index, text, range, target, source))
+            .map(|(range, lead, source)| self.link(index, text, range, lead, source))
             .collect()
     }
 
@@ -100,18 +125,19 @@ impl Describing<'_> {
         index: usize,
         text: &Text,
         range: Range<usize>,
-        target: &str,
+        lead: Lead,
         source: usize,
     ) -> NodeId {
         let id = (self.link)(source);
         let mut node = Node::new(Role::Link);
         node.label = Some(text.as_str()[range.clone()].to_owned());
-        node.url = Some(target.to_owned());
+        node.description = lead.about().map(str::to_owned);
+        node.url = Some(lead.url().to_owned());
         node.actions = vec![Action::Click, Action::Focus];
         if let Some(shaped) = self.shaped {
             let rects = shaped.rects(index, &range);
             if let Some(whole) = rects.into_iter().reduce(Rect::join) {
-                node.bounds = Some(Bounds::from(whole));
+                node.bounds = Some(Bounds::from(whole.moved(self.shift, 0.0)));
             }
         }
         self.nodes.push((id, node));
@@ -138,7 +164,7 @@ impl Describing<'_> {
                 cell.column = Some(column + 1);
                 cell.children = self.links(number, text);
                 if let Some(area) = self.shaped.and_then(|shaped| shaped.area(number)) {
-                    cell.bounds = Some(Bounds::from(area));
+                    cell.bounds = Some(Bounds::from(area.moved(self.shift, 0.0)));
                 }
                 let id = node_id(&(self.id.0, "cell", number));
                 self.nodes.push((id, cell));
@@ -150,19 +176,4 @@ impl Describing<'_> {
         }
         table
     }
-}
-
-/// The links in a text: where each is, what it leads to, and where it stands in the source.
-fn links(text: &Text) -> Vec<(Range<usize>, &str, usize)> {
-    let mut links: Vec<(Range<usize>, &str, usize)> = Vec::new();
-    for (range, look) in text.spans() {
-        let Some(link) = &look.link else {
-            continue;
-        };
-        match links.last_mut() {
-            Some((whole, _, source)) if *source == link.source => whole.end = range.end,
-            _ => links.push((range.clone(), &link.target, link.source)),
-        }
-    }
-    links
 }

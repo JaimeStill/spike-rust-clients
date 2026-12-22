@@ -54,7 +54,7 @@ pub(crate) struct Teller {
     /// look does so twice in a row, which ends by itself.
     is_waiting: bool,
     draw: u64,
-    /// The first row that has come or gone since.
+    /// The first row that has come, gone, or been named anew since.
     pub changed: Option<usize>,
     /// What a tree's rows were when they were last told whole, as a hash of their version and width.
     tree: Option<u64>,
@@ -77,7 +77,7 @@ pub(crate) fn content_id(list: &str) -> NodeId {
 }
 
 impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
-    /// Describes every row to accessibility tools. `describe` gives a row's node and how far it's set in, and
+    /// Describes every row to accessibility tools. `describe` gives a row's node and how far it's set in at each side, and
     /// adds the nodes inside it, with places from the row's corner where it is given what was laid out.
     /// Rows start at `left`.
     pub fn describe<I: Clone + PartialEq + Hash>(
@@ -86,7 +86,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         left: f32,
         groups: &Groups<'_>,
         id: impl Fn(&K) -> NodeId,
-        mut describe: impl FnMut(&K, Option<&T>, &mut Vec<(NodeId, Node)>) -> (Node, f32),
+        mut describe: impl FnMut(&K, Option<&T>, &mut Vec<(NodeId, Node)>) -> (Node, (f32, f32)),
     ) {
         let (frame, listener) = ui.listener();
         let Some(is_new) = listener else {
@@ -128,7 +128,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         &mut self,
         moving: usize,
         id: &impl Fn(&K) -> NodeId,
-        describe: &mut impl FnMut(&K, Option<&T>, &mut Vec<(NodeId, Node)>) -> (Node, f32),
+        describe: &mut impl FnMut(&K, Option<&T>, &mut Vec<(NodeId, Node)>) -> (Node, (f32, f32)),
         nodes: &mut Vec<(NodeId, Node)>,
     ) -> bool {
         let width = self.width().unwrap_or(0.0);
@@ -162,12 +162,12 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             }
             let laid = is_seen.then_some(&row.laid);
             let before = nodes.len();
-            let (mut node, inset) = describe(&row.key, laid, nodes);
+            let (mut node, (inset, beside)) = describe(&row.key, laid, nodes);
             if is_same {
                 nodes.truncate(before);
             }
             node.offset = Some((f64::from(inset), row.top));
-            let size = (f64::from(width - 2.0 * inset), f64::from(row.height));
+            let size = (f64::from(width - inset - beside), f64::from(row.height));
             node.bounds = Some(Bounds {
                 left: 0.0,
                 top: 0.0,
@@ -230,7 +230,9 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 nodes.push((id, node));
             };
             let whole = span(parts, &self.rows[own.clone()]);
-            tell(0, whole, false, &|| {
+            // Its name may be another now where a row of it is, or where another group came before it.
+            let is_changed = own.end > changed;
+            tell(0, whole, is_changed, &|| {
                 let mut node = (groups.node)(group);
                 let ids = (0..parts).map(|part| self.part_id(group, part));
                 node.children = ids.collect::<Vec<_>>();
@@ -284,7 +286,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
         self.describe(ui, left, &groups, node_id, |key, _, _| {
             let index = many.index(key);
             let node = index.map(|index| many.control(index).node());
-            (node.unwrap_or_default(), 0.0)
+            (node.unwrap_or_default(), (0.0, 0.0))
         });
     }
 }

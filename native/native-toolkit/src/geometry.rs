@@ -131,6 +131,13 @@ impl Color {
         Self(red, green, blue, alpha)
     }
 
+    /// The same, of which only this share covers.
+    #[must_use]
+    pub fn faded(self, share: f32) -> Self {
+        let alpha = f32::from(self.3) * share.clamp(0.0, 1.0);
+        Self(self.0, self.1, self.2, alpha.round() as u8)
+    }
+
     /// Red, green, blue, and how much it covers.
     pub const fn parts(self) -> [u8; 4] {
         [self.0, self.1, self.2, self.3]

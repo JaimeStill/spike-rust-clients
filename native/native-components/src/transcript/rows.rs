@@ -3,12 +3,14 @@
 use crate::Theme;
 use native_markdown::{Block, Conversation, Kind, Speaker};
 
-/// Between what the person wrote and the edges of its box: `space.xs`, at a list's scale of 1.
-const PADDING: f32 = 0.75 * Theme::SPACE;
+/// Between what the person wrote, with its title, and the top and bottom of its box: `space.2xs`, at a list's scale of 1.
+const PADDING: f32 = 0.5 * Theme::SPACE;
 /// Between a quote and the top and bottom of its box: `space.2xs`.
 const QUOTED: f32 = 0.5 * Theme::SPACE;
-/// Between two messages: `space.m`.
-const APART: f32 = 1.5 * Theme::SPACE;
+/// Between two messages: `space.s`.
+const APART: f32 = Theme::SPACE;
+/// Between a title and what it stands over: `space.3xs`.
+const UNDER: f32 = 0.25 * Theme::SPACE;
 /// Above the first block and below the last: `space.xs`.
 const EDGE: f32 = 0.75 * Theme::SPACE;
 
@@ -18,6 +20,7 @@ pub fn estimate(block: &Block, width: f32, text: f32) -> f32 {
     let letters = (width / (text * 0.5)).max(1.0);
     let lines = |text: &str| (text.len() as f32 / letters).ceil().max(1.0);
     let height = match &block.kind {
+        Kind::Title(title) => line * lines(&title.words()),
         Kind::Heading(_, text) | Kind::Paragraph(text) => line * lines(text.as_str()),
         Kind::Code { lines: code, .. } => line * code.len() as f32 + 24.0,
         Kind::Table { rows, .. } => (line + 14.0) * rows.len() as f32,
@@ -27,13 +30,36 @@ pub fn estimate(block: &Block, width: f32, text: f32) -> f32 {
     height.ceil()
 }
 
-/// How far a message sets its blocks in.
-pub fn inset(theme: &Theme, speaker: Speaker) -> f32 {
+/// The widest that the box of what a person wrote gets, of the room there is.
+const SHARE: f32 = 0.85;
+
+/// The space between the box of what a person wrote and what is in it: at its sides, and at its top and bottom.
+pub fn boxed(theme: &Theme) -> (f32, f32) {
+    (theme.space.s, theme.space.xs2)
+}
+
+/// How wide a message's blocks may be, where there is room for this.
+pub fn room(theme: &Theme, speaker: Speaker, width: f32) -> f32 {
     if speaker == Speaker::Person {
-        theme.space.xs
+        (width * SHARE).floor() - 2.0 * boxed(theme).0
     } else {
-        0.0
+        width
     }
+}
+
+/// The space at the left and the right of the widest that a block gets.
+pub fn beside(theme: &Theme, speaker: Speaker, width: f32) -> (f32, f32) {
+    if speaker == Speaker::Person {
+        let pad = boxed(theme).0;
+        (width - room(theme, speaker, width) - pad, pad)
+    } else {
+        (0.0, 0.0)
+    }
+}
+
+/// Whether a block is a message's title.
+pub fn is_title(block: &Block) -> bool {
+    matches!(block.kind, Kind::Title(_))
 }
 
 /// The space above and below a block that belongs to it, for text of the usual size.
@@ -56,6 +82,7 @@ pub fn around(conversation: &Conversation, message: usize, block: usize) -> (f32
         0.0
     };
     above += match before {
+        Some(before) if is_title(&blocks[before]) => UNDER,
         Some(_) => space_above(&blocks[block]),
         None => person + if message == 0 { EDGE } else { APART },
     };

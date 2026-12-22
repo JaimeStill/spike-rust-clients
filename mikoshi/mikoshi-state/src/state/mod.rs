@@ -40,13 +40,13 @@ use crate::kit::history::History;
 use crate::kit::load::Load;
 use crate::kit::notices::Notices;
 use crate::location::Location;
-use crate::request::{Answer, Heard, Listen, Report, Request, Source, Trouble, Wait};
+use crate::request::{Answer, Heard, Listen, Report, Request, Source, Wait};
 use crate::settings;
 use crate::tree::{Tree, TreeId};
 use crate::uploads::Upload;
 use crate::view::View;
 use changes::{Sending, Undo};
-use drafts::Draft;
+use drafts::{Draft, Returned, Said};
 use fresh::Pin;
 use overlay::{Overlay, Pane};
 use posts::Post;
@@ -155,7 +155,8 @@ pub struct State {
     chats: Vec<Chat>,
     posts: Vec<Post>,
     drafts: Vec<(Draft, String)>,
-    new_troubles: Vec<(ContextId, Trouble)>,
+    returned: Vec<(Draft, Returned)>,
+    said: Vec<Said>,
     /// What happened since the frame loop last asked, for [`State::events`].
     outbox: Vec<Event>,
     is_live: bool,
@@ -209,7 +210,8 @@ impl State {
             chats: Vec::new(),
             posts: Vec::new(),
             drafts: Vec::new(),
-            new_troubles: Vec::new(),
+            returned: Vec::new(),
+            said: Vec::new(),
             outbox: news.into_iter().map(Event::Told).collect(),
             is_live: start.is_live,
             is_read_only: start.is_read_only,
@@ -302,7 +304,7 @@ impl State {
             .map(|wait| wait.map(Request::Settings));
         let writes = settings.into_iter().chain(self.note_writes());
         let sends = self.sends().into_iter().chain(writes);
-        sends.chain(reads).collect()
+        sends.chain(reads).chain(self.unseen()).collect()
     }
 
     fn reads(&self) -> Vec<Request> {
@@ -386,7 +388,7 @@ impl State {
             | Command::EditSearch
             | Command::LeaveSearch
             | Command::Write(Field::Search, _) => Ok(()),
-            Command::GoToSetting(control) => self.check_setting(*control),
+            Command::GoToSetting(control) => self.check_setting(control.clone()),
             Command::Settings(command) => self.settings.check(command),
             Command::Back => self.check_back(),
             Command::Forward => self.check_forward(),
@@ -589,6 +591,7 @@ impl State {
                     .answer(&wait.clone().map(|_| request.clone()), written);
                 self.take_settings_events();
             }
+            (Request::Pause(_), Answer::Paused) => self.end_unseen(wait.turn),
             (Request::Rules(_), Answer::Rules(ruled)) => self.take_rules(*ruled),
             (Request::Change(..), Answer::Change(result)) => return self.take_result(result),
             _ => {}

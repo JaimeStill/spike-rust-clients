@@ -23,6 +23,7 @@
 
 mod access;
 pub mod adapter;
+mod address;
 mod backend;
 mod budget;
 #[cfg(feature = "contract")]
@@ -34,11 +35,13 @@ mod list;
 mod path;
 mod text;
 mod toolkit;
+mod typing;
 mod ui;
 
 pub use native_controls as controls;
 
 pub use access::Groups;
+pub use address::WebAddress;
 pub use backend::{Backend, Doing, Event, Field, Input, Own, Shape, Wheel};
 pub use budget::Budget;
 pub use control::{Fallback, Many, Page, Write, focus_node, node_id};
@@ -49,4 +52,5 @@ pub use native_controls::{Branch, Control, Stop};
 pub use path::{FillRule, Outline, Paint, Path, Segment, Stroke};
 pub use text::{Family, Generic, Job, Laid, Line, Shaped, Style, Weight};
 pub use toolkit::{App, Drag, Effect, ROOT, Toolkit};
+pub use typing::{caret_after, taken_back, text_place};
 pub use ui::Ui;

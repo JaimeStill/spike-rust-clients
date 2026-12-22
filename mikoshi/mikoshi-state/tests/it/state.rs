@@ -757,10 +757,7 @@ fn a_change_whose_work_died_may_have_been_done_and_can_still_be_taken_back() {
     let Answer::Path(Err(error)) = read else {
         panic!("{read:?}");
     };
-    assert_eq!(
-        error.to_string(),
-        "network error: the work ended before its answer"
-    );
+    assert_eq!(error.to_string(), "the work ended before its answer");
 }
 
 #[test]

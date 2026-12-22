@@ -1,6 +1,5 @@
 //! A transcript in a window without a screen, with a pointer, and eyes that read what is painted.
-use native_components::{Grip, LinkKey, Names, Theme};
-use native_markdown::Command;
+use native_components::{Command, Grip, Inside, LinkKey, Names, Theme};
 use native_toolkit::contract::{Driver, Ink, Mark, Watched, look};
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{App, Backend, Input, Page, Point, Rect, Ui, Wheel};
@@ -31,6 +30,8 @@ pub const ANSWER: &str = include_str!("../../../../../bakeoff/fixture/answer.md"
 pub enum Id {
     Whole,
     Link(LinkKey),
+    /// What opens and folds a message.
+    Fold(u64),
     /// What selects by touch.
     Grip(Grip),
 }
@@ -39,12 +40,14 @@ pub type Transcript = native_components::Transcript<Id>;
 
 pub fn transcript() -> Transcript {
     let read = |id: &Id| match id {
-        Id::Link(link) => Some(*link),
+        Id::Link(link) => Some(Inside::Link(*link)),
+        Id::Fold(message) => Some(Inside::Fold(*message)),
         Id::Whole | Id::Grip(_) => None,
     };
     let names = Names {
         whole: Id::Whole,
         link: Id::Link,
+        fold: Id::Fold,
         touch: Id::Grip,
         read,
     };
@@ -77,8 +80,8 @@ impl App for Window {
     }
 
     fn run(&mut self, command: Command, backend: &mut dyn Backend) {
-        if let Some(Command::Open(target)) = self.transcript.run(command, backend) {
-            self.opened.push(target.to_string());
+        if let Some(Command::Open(lead)) = self.transcript.run(command, backend) {
+            self.opened.push(lead.url().to_owned());
         }
     }
 

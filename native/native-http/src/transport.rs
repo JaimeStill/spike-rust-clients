@@ -4,6 +4,7 @@
 //! requests may be sent is `client`'s to decide.
 
 use std::convert::Infallible;
+use std::error::Error as StdError;
 use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -140,7 +141,7 @@ impl Transport {
         let request = request
             .body(outgoing.body)
             .map_err(|error| Error::Request(error.to_string()))?;
-        let response = self.client.request(request).await.map_err(network)?;
+        let response = self.client.request(request).await.map_err(unanswered)?;
         Ok(Answer {
             status: response.status().as_u16(),
             reason: response
@@ -178,7 +179,7 @@ impl Answer {
     /// The next bytes of the body, or `None` at its end. Cancelling it loses none.
     pub(crate) async fn chunk(&mut self) -> Result<Option<Bytes>, Error> {
         while let Some(frame) = self.body.frame().await {
-            if let Ok(bytes) = frame.map_err(network)?.into_data() {
+            if let Ok(bytes) = frame.map_err(broke)?.into_data() {
                 return Ok(Some(bytes));
             }
         }
@@ -218,10 +219,34 @@ fn media_type(value: Option<&HeaderValue>) -> String {
         .to_ascii_lowercase()
 }
 
-/// The library's own message names only the step that failed, so the causes are joined to it.
-fn network(error: impl std::error::Error) -> Error {
-    let mut detail = error.to_string();
-    let mut cause = error.source();
+/// Why a request got no answer, by whether the service was reached.
+fn unanswered(error: hyper_util::client::legacy::Error) -> Error {
+    let what = if error.is_connect() {
+        "can't connect to the service"
+    } else {
+        BROKE
+    };
+    // The library's own message names only its step, so its causes are told alone.
+    told(
+        what,
+        error.source().map(ToString::to_string),
+        error.source(),
+    )
+}
+
+/// Why an answer broke off.
+fn broke(error: hyper::Error) -> Error {
+    told(BROKE, Some(error.to_string()), Some(&error))
+}
+
+const BROKE: &str = "the connection to the service broke";
+
+/// What failed in plain words, then what the library says of it, down to its last cause.
+fn told(what: &str, first: Option<String>, from: Option<&(dyn StdError + 'static)>) -> Error {
+    let Some(mut detail) = first else {
+        return Error::Network(what.to_owned());
+    };
+    let mut cause = from.and_then(StdError::source);
     while let Some(error) = cause {
         let text = error.to_string();
         if !detail.ends_with(&text) {
@@ -229,5 +254,5 @@ fn network(error: impl std::error::Error) -> Error {
         }
         cause = error.source();
     }
-    Error::Network(detail)
+    Error::Network(format!("{what} ({detail})"))
 }

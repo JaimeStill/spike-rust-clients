@@ -165,7 +165,7 @@ fn escape_on_a_button_leaves_the_focus_there<D: Driver<Form>>() {
 fn a_drag_that_starts_on_a_link_shows_no_ring<D: Driver<Window>>() {
     let mut transcript = reading::transcript();
     let message = transcript.add(Speaker::Answer);
-    transcript.push(message, "See [the carrier agreement](item:1) for it.");
+    transcript.push(message, "See [the carrier agreement](/doc/1) for it.");
     let mut reading: D = reading::open((500.0, 200.0), transcript);
     let ringed = |reading: &D| {
         let mut marks = reading.app().marks().iter();

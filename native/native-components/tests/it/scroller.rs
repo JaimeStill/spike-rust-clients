@@ -118,7 +118,7 @@ impl App for Sheet {
         ui.place(&Id::Body, view);
         let height = LINE * f32::from(self.lines);
         if self.list.rows().is_empty() {
-            self.list.replace(0..0, vec![(0, height, (0.0, 0.0))]);
+            self.list.replace(0..0, vec![(0, height, (0.0, 0.0))], 0);
         }
         let look = theme.look(view.width());
         let mut lay = |_: &mut dyn Backend, _: &u8, (): &mut ()| height;

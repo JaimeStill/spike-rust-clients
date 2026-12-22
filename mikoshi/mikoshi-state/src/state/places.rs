@@ -49,6 +49,7 @@ impl State {
     }
 
     pub(super) fn show(&mut self, location: Location) {
+        self.leave_doubt();
         if let Some(context) = location.context()
             && context != self.selected
         {

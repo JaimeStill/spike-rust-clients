@@ -3,7 +3,7 @@
 use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
 use crate::{
     App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Laid, Page, Paint, Path,
-    Point, Rect, Segment, Shape, Stroke, Style, Ui, Weight,
+    Point, Rect, Segment, Shape, Stroke, Style, Ui, WebAddress, Weight,
 };
 use native_controls::{Key, Kind, Modifiers};
 use std::collections::BTreeMap;
@@ -111,9 +111,11 @@ pub fn keep_backend<D: Driver<Form>>() {
     the_same_text_is_laid_out_once::<D>();
     keys_work_in_a_field::<D>();
     a_field_that_opens_anew_starts_at_its_end::<D>();
+    a_text_the_program_changes_leaves_a_person_where_they_type::<D>();
     a_field_shows_its_text::<D>();
     a_field_s_lines_break_between_words::<D>();
     a_caret_goes_by_whole_letters::<D>();
+    a_key_takes_what_a_person_means_of_a_letter::<D>();
     what_is_asked_for_comes_out::<D>();
     lines_break_between_words::<D>();
     styles_come_out::<D>();
@@ -309,6 +311,35 @@ fn a_field_that_opens_anew_starts_at_its_end<D: Driver<Form>>() {
     }
 }
 
+/// What the program gives back is followed by what is typed next. Where it puts it before what a person has typed, or takes
+/// it from there again, they go on where they were.
+fn a_text_the_program_changes_leaves_a_person_where_they_type<D: Driver<Form>>() {
+    // What was typed, how often Left was pressed then, what the program makes of it, and where the bar goes.
+    let cases = [
+        ("", 0, "hello", "hello|"),
+        ("ab", 0, "one\n\nab", "one\n\nab|"),
+        ("ab", 1, "\u{65e5}\n\nab", "\u{65e5}\n\na|b"),
+        ("ab", 1, "other", "other|"),
+        ("one ab", 1, "ab", "a|b"),
+        ("ab", 2, "", "|"),
+    ];
+    for (typed, left, given, due) in cases {
+        let mut window = form::<D>(None);
+        window.text(typed);
+        settle(&mut window);
+        for _ in 0..left {
+            window.press(Key::Left, Modifiers::NONE);
+        }
+        settle(&mut window);
+        window.app_mut().app.draft = given.to_owned();
+        settle(&mut window);
+        window.text("|");
+        settle(&mut window);
+        let draft = &window.app().app.draft;
+        assert!(draft == due, "keys: it left {draft:?}, not {due:?}");
+    }
+}
+
 /// What is typed is painted inside the field, with the caret after it.
 fn a_field_shows_its_text<D: Driver<Form>>() {
     let mut window = form::<D>(None);
@@ -463,6 +494,83 @@ fn a_caret_goes_by_whole_letters<D: Driver<Form>>() {
     }
 }
 
+/// Backspace takes a whole emoji, and of any other letter only what was typed last; Delete takes all of any letter. So
+/// does Chrome, as measured on 2026-12-22. It is the same whatever else is typed in the frame.
+fn a_key_takes_what_a_person_means_of_a_letter<D: Driver<Form>>() {
+    let cases = [
+        // What a letter is, and what Backspace leaves of it.
+        ("e\u{301}", "e"),
+        ("a\u{308}\u{323}", "a\u{308}"),
+        ("\u{E01}\u{E31}\u{E48}", "\u{E01}\u{E31}"),
+        ("\u{915}\u{93F}", "\u{915}"),
+        ("\u{1112}\u{1161}\u{11AB}", "\u{1112}\u{1161}"),
+        ("\u{1F600}", ""),
+        ("\u{1F44D}\u{1F3FD}", ""),
+        ("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", ""),
+        ("\u{1F1F3}\u{1F1F1}", ""),
+        ("\u{2764}\u{FE0F}", ""),
+        ("1\u{FE0F}\u{20E3}", ""),
+        (
+            "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+            "",
+        ),
+    ];
+    let left = |window: &mut D, count: usize, settles: bool| {
+        for _ in 0..count {
+            window.key(Key::Left, Modifiers::NONE, true);
+            window.key(Key::Left, Modifiers::NONE, false);
+            if settles {
+                settle(window);
+            }
+        }
+    };
+    // Alone in the field, where letters that go from right to left have the same ends.
+    let arabic = ("\u{628}\u{64E}", "\u{628}");
+    for (own, rest) in cases.into_iter().chain([arabic]) {
+        for (back, due) in [(true, rest), (false, "")] {
+            let mut window = form::<D>(None);
+            window.text(own);
+            settle(&mut window);
+            if !back {
+                window.press(Key::Home, Modifiers::NONE);
+            }
+            window.erase(back, false);
+            settle(&mut window);
+            let draft = &window.app().app.draft;
+            let what = if back { "Backspace" } else { "Delete" };
+            assert!(
+                draft == due,
+                "keys: {what} on {own:?} left {draft:?}, not {due:?}"
+            );
+        }
+    }
+    for (own, rest) in cases {
+        for settles in [true, false] {
+            for (back, count, due) in [
+                (true, 2, format!("ab{rest}|cd")),
+                (false, 3, "ab|cd".to_owned()),
+            ] {
+                let mut window = form::<D>(None);
+                window.text(&format!("ab{own}cd"));
+                if settles {
+                    settle(&mut window);
+                }
+                left(&mut window, count, settles);
+                window.erase(back, false);
+                window.text("|");
+                settle(&mut window);
+                let draft = &window.app().app.draft;
+                let what = if back { "Backspace" } else { "Delete" };
+                let when = if settles { "alone" } else { "in one frame" };
+                assert!(
+                    *draft == due,
+                    "keys: {what} beside {own:?}, {when}, left {draft:?}, not {due:?}"
+                );
+            }
+        }
+    }
+}
+
 /// The clipboard, the next frame, the pointer's shape, and the window's end are asked of the system.
 fn what_is_asked_for_comes_out<D: Driver<Form>>() {
     let said = |say: fn(&mut dyn Backend)| {
@@ -473,6 +581,19 @@ fn what_is_asked_for_comes_out<D: Driver<Form>>() {
         window.frame();
         window
     };
+    // A backend opens the address as it was read and shown, not as the link had it.
+    const LINK: &str = "HTTPS://例え.jp:443/a b?c=d#e";
+    const PAGE: &str = "https://xn--r8jz45g.jp/a%20b?c=d#e";
+    let mut window = said(|backend| {
+        if let Some(page) = WebAddress::read(LINK) {
+            backend.visit(&page);
+        }
+    });
+    let visited = window.visited();
+    assert!(
+        visited.as_deref() == Some(PAGE),
+        "browser: it opened {visited:?}"
+    );
     let mut window = said(|backend| backend.copy("a word".to_owned()));
     let copied = window.copied();
     assert!(

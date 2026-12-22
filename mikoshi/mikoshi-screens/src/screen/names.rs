@@ -12,7 +12,7 @@ pub(super) fn name(state: &State, focus: &Focus) -> Option<Id> {
         Focus::Header(control) => Id::Header(*control),
         Focus::Pane(control) => Id::Pane(*control),
         Focus::View(control) => Id::View(control.clone()),
-        Focus::Dialog(control) => Id::Dialog(*control),
+        Focus::Dialog(control) => Id::Dialog(control.clone()),
         Focus::Notices(control) => {
             let (InNotices::Follow(key) | InNotices::Dismiss(key)) = control;
             let at = state.notices().iter().position(|(it, _)| it == key)?;
@@ -50,10 +50,7 @@ pub fn rows(state: &State) -> Option<Contexts<'_, Id, Command>> {
 
 /// Whether a control of the view stands below the conversation.
 pub(super) fn is_below(id: &Id) -> bool {
-    matches!(
-        id,
-        Id::View(InView::Message | InView::Send | InView::Interrupt | InView::Stop)
-    )
+    matches!(id, Id::View(InView::Message | InView::Send | InView::Stop))
 }
 
 pub(super) fn offered(offer: Offer) -> Command {

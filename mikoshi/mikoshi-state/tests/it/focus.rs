@@ -119,9 +119,9 @@ fn may_change(focus: &Focus) -> bool {
 
 /// The controls that may send what a person wrote or chose, reach for the disk, or change how the client is.
 fn may_send(command: &Command, focus: &Focus) -> bool {
-    use InView::{Decide, Interrupt, Message, Note, Send};
+    use InView::{Decide, Message, Note, Send};
     match command {
-        Command::Say(..) => matches!(focus, Focus::View(Message | Send | Interrupt)),
+        Command::Say(..) => matches!(focus, Focus::View(Message | Send)),
         Command::Decide(..) => matches!(focus, Focus::View(Decide | Note(_))),
         Command::Pick(Pick::Files(_)) => *focus == Focus::Dialog(InDialog::Confirm),
         Command::Pick(Pick::Place(_)) | Command::StopSaving(_) => {

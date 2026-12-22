@@ -7,6 +7,8 @@ mod content;
 mod filter;
 mod focus;
 mod fresh;
+#[cfg(test)]
+mod kept;
 mod kit;
 mod live;
 mod live_chat;

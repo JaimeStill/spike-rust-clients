@@ -4,11 +4,15 @@ use crate::desk::{Desk, Id};
 use crate::reading::usual;
 use native_components::{glyph, glyph_button};
 use native_toolkit::contract::{Driver, Mark, Watched};
+use native_toolkit::controls::aria::Role;
+use native_toolkit::controls::{Key, Modifiers, Press};
 use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
 
 on_each_backend!(
     a_glyph_s_name_shows_once_a_person_has_rested_on_it_for_half_a_second,
     a_glyph_that_goes_and_comes_back_shows_its_name_after_half_a_second_again,
+    escape_hides_a_name_until_a_person_comes_back_and_does_what_it_does,
+    a_name_stands_clear_of_the_controls_around_it,
 );
 
 /// How many frames a window here shows in a second.
@@ -88,7 +92,7 @@ impl App for Gear {
 
     fn show(&mut self, ui: &mut Ui<'_, u8>) {
         if self.0 {
-            let face = (glyph::octicons::GEAR, "S");
+            let face = (glyph::octicons::GEAR, Some("S"));
             glyph_button(ui, &usual(false), &0, face, GEAR);
         }
     }
@@ -107,4 +111,137 @@ fn a_glyph_that_goes_and_comes_back_shows_its_name_after_half_a_second_again<D: 
     window.app_mut().app.0 = true;
     let shown = frames(&mut window);
     assert!(shown.is_some_and(|it| it >= FRAMES / 2), "{shown:?}");
+}
+
+/// A page of glyphs, the first of which is the one with the name, that counts what Escape did.
+struct Around {
+    places: Vec<Rect>,
+    closed: usize,
+}
+
+impl App for Around {
+    type Id = usize;
+    type Command = ();
+
+    fn page(&self) -> Page<'_, usize, ()> {
+        let mut page = Page::default();
+        let escape = Press {
+            key: Key::Escape,
+            modifiers: Modifiers::NONE,
+            repeated: false,
+            composed: false,
+        };
+        let all = Control::inert("All", Role::Group);
+        page.open(99, all, vec![(escape, ())]);
+        for (index, _) in self.places.iter().enumerate() {
+            let name = if index == 0 { "Settings" } else { "Other" };
+            page.add(index, Control::button(name, ()));
+        }
+        page.close();
+        page
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {
+        self.closed += 1;
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, usize>) {
+        for (index, place) in self.places.iter().enumerate() {
+            let face = (glyph::octicons::GEAR, None);
+            glyph_button(ui, &usual(false), &index, face, *place);
+        }
+    }
+}
+
+fn around<D: Driver<Around>>(places: Vec<Rect>) -> D {
+    let page = Around { places, closed: 0 };
+    let mut window = D::open((300.0, 200.0), Watched::new(page));
+    window.frame();
+    window
+}
+
+fn escape_hides_a_name_until_a_person_comes_back_and_does_what_it_does<D: Driver<Around>>() {
+    let mut window: D = around(vec![GEAR, Rect::new(200.0, 20.0, 260.0, 50.0)]);
+    let closed = |window: &D| window.app().app.closed;
+    window.point(GEAR.center());
+    window.press(Key::Escape, Modifiers::NONE);
+    window.frame();
+    assert_eq!(
+        closed(&window),
+        1,
+        "before the name shows, the key is the page's"
+    );
+    assert!(frames(&mut window).is_some());
+    // Held, it does so once.
+    for _ in 0..3 {
+        window.key(Key::Escape, Modifiers::NONE, true);
+        window.frame();
+        assert!(!is_shown(&window));
+        assert_eq!(closed(&window), 2, "one press hides it and is the page's");
+    }
+    window.key(Key::Escape, Modifiers::NONE, false);
+    assert_eq!(frames(&mut window), None, "while the pointer stays");
+    window.point(Point::new(1.0, 199.0));
+    window.frame();
+    window.point(GEAR.center());
+    assert!(frames(&mut window).is_some(), "once it has come back");
+    // By the keyboard too.
+    window.point(Point::new(1.0, 199.0));
+    for _ in 0..3 {
+        window.tab(false);
+        window.frame();
+        if window.app().focus() == Some(&0) {
+            break;
+        }
+    }
+    assert!(frames(&mut window).is_some());
+    window.press(Key::Escape, Modifiers::NONE);
+    window.frame();
+    assert_eq!(closed(&window), 3);
+    assert_eq!(frames(&mut window), None, "while the focus stays");
+    window.tab(false);
+    window.frame();
+    window.tab(true);
+    assert!(
+        frames(&mut window).is_some(),
+        "once the focus has come back"
+    );
+}
+
+fn a_name_stands_clear_of_the_controls_around_it<D: Driver<Around>>() {
+    let own = Rect::new(120.0, 80.0, 180.0, 110.0);
+    let below = Rect::new(100.0, 116.0, 200.0, 146.0);
+    let above = Rect::new(100.0, 44.0, 200.0, 74.0);
+    let right = Rect::new(186.0, 80.0, 246.0, 110.0);
+    let left = Rect::new(54.0, 80.0, 114.0, 110.0);
+    type Side = fn(Rect, Rect) -> bool;
+    let beside = Rect::new(58.0, 116.0, 118.0, 146.0);
+    let cases: [(&[Rect], Side); 5] = [
+        (&[], |name, own| name.top >= own.bottom),
+        // Still below, from its control's own side.
+        (&[beside], |name, own| {
+            name.top >= own.bottom && name.left >= 118.0 && name.left < own.right
+        }),
+        (&[below], |name, own| name.bottom <= own.top),
+        (&[below, above], |name, own| name.left >= own.right),
+        (&[below, above, right], |name, own| name.right <= own.left),
+    ];
+    let name = |window: &D| {
+        let mut marks = window.app().marks().iter();
+        marks.find_map(|mark| match mark {
+            Mark::Text(text) if text.text == "Settings" => Some(text.rect),
+            _ => None,
+        })
+    };
+    for (others, stands) in cases {
+        let mut window: D = around([&[own], others].concat());
+        window.point(own.center());
+        assert!(frames(&mut window).is_some());
+        let name = name(&window).unwrap_or(own);
+        assert!(stands(name, own), "{name:?} with {others:?}");
+    }
+    // With no room at all it still shows.
+    let mut window: D = around(vec![own, below, above, right, left]);
+    window.point(own.center());
+    assert!(frames(&mut window).is_some());
 }

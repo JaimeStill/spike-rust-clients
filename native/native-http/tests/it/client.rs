@@ -209,8 +209,42 @@ fn nobody_listening_is_a_network_error() {
     )
     .unwrap();
     match runtime().block_on(client.get::<()>(&["x"], &[])) {
-        Err(Error::Network(detail)) => assert!(detail.contains("refused"), "{detail}"),
+        Err(error @ Error::Network(_)) => {
+            let said = error.to_string();
+            assert!(said.starts_with("can't connect to the service ("), "{said}");
+            assert!(
+                said.contains("refused") && !said.contains("client error"),
+                "{said}"
+            );
+        }
         other => panic!("{other:?}"),
+    }
+}
+
+/// The words are for a person, whether it breaks before the answer or in it. What the library says of it follows.
+#[test]
+fn a_connection_that_breaks_is_told_in_plain_words() {
+    let service = Service::scripted(&[
+        |_| {},
+        |stream| {
+            _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\nContent-Type: application/json\r\n\r\n{",
+            );
+        },
+    ]);
+    let client = service.client();
+    for _ in 0..2 {
+        match runtime().block_on(client.get::<u32>(&["x"], &[])) {
+            Err(error @ Error::Network(_)) => {
+                let said = error.to_string();
+                assert!(
+                    said.starts_with("the connection to the service broke ("),
+                    "{said}"
+                );
+                assert!(!said.contains("client error"), "{said}");
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }
 

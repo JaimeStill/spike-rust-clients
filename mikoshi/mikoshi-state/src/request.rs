@@ -3,6 +3,7 @@
 use std::fmt;
 use std::num::NonZeroU64;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use mikoshi_domain::chat::answer::Update;
 use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript};
@@ -19,6 +20,7 @@ use mikoshi_domain::stages::Progress;
 use mikoshi_domain::uploads::{Cancelled, Now, Order, Placed};
 use native_core::error::Error as ServiceError;
 use native_core::page::{Page, PageRequest};
+use native_core::problem::Problem;
 
 use crate::command::{Address, Change};
 use crate::disk::Noted;
@@ -135,7 +137,7 @@ pub enum Heard {
     Lost,
 }
 
-/// Something to ask the service for, as plain data.
+/// Something to ask the service for, or the clock, as plain data.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
     /// The way down to the selected context.
@@ -164,6 +166,8 @@ pub enum Request {
     Note(UploadId, Option<Box<Noted>>),
     /// Keep these choices on this machine.
     Settings(crate::settings::Request),
+    /// Only that this much time goes by. A state has no clock of its own, so it waits for time as for anything else.
+    Pause(Duration),
     /// A change. An undo says how the context has to be for it, which is how the change it takes back left it.
     Change(Change, Option<Context>),
 }
@@ -195,6 +199,8 @@ pub enum Answer {
     Note(Result<(), Error>),
     /// For [`Request::Settings`]: all there is by now, or `None` when nothing is kept.
     Settings(Result<Option<Settings>, Error>),
+    /// For [`Request::Pause`]: the time is over.
+    Paused,
     /// For [`Request::Change`].
     Change(Result<Outcome, Trouble>),
 }
@@ -215,6 +221,8 @@ impl Request {
             Self::Rules(_) => Answer::Rules(Box::new(Err(error))),
             Self::Note(..) => Answer::Note(Err(error)),
             Self::Settings(_) => Answer::Settings(Err(error)),
+            // Nobody can wait for it any longer.
+            Self::Pause(_) => Answer::Paused,
             Self::Change(..) => Answer::Change(Err(Trouble::Failed(error))),
         }
     }
@@ -341,13 +349,17 @@ impl fmt::Display for Report {
 /// Why a change wasn't done, or may not have been.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Trouble {
-    /// The service refused it, or gave no answer that can be read, and then it may have been done.
+    /// The service refused it, or no answer came that shows that, and then it [may have been
+    /// done](Self::may_be_done).
     Failed(Error),
     /// No answer came, and trying again was refused, either the change itself or the read before it. The first
     /// may have been done.
     Unsure(Error),
     /// What has to be read first couldn't be, so nothing was sent.
     NotSent(Error),
+    /// The session that a message was to start got no answer that can be read. The message wasn't sent, and the
+    /// session may have been made all the same, with nothing in it.
+    NotMade(Error),
     /// Someone else has changed the context since, so it was left as it is. A change sent again gets this too
     /// when the first send was done after all and theirs came after it.
     Changed {
@@ -356,10 +368,28 @@ pub enum Trouble {
     },
     /// The work ended before its answer, so it may have been done.
     Died,
+    /// A message that nobody knew of did arrive. What came back to its draft was changed since, so that is still there.
+    Arrived,
 }
 
 impl Trouble {
-    /// Whether the change may have been done all the same.
+    /// Why a session for a first message wasn't made: the service's refusal, or that nobody knows.
+    pub(crate) fn of_new_session(error: Error) -> Self {
+        let refused = Self::Failed(error);
+        match refused {
+            Self::Failed(error) if Self::Failed(error.clone()).may_be_done() => {
+                Self::NotMade(error)
+            }
+            refused => refused,
+        }
+    }
+
+    /// Whether nobody knows if the change was done. It is known of one that [arrived](Self::Arrived).
+    ///
+    /// Only a refusal shows that a change wasn't done: a status of 400 to 499, which says so whoever sends it, and the
+    /// service's own 503 that says why, since it does so before it begins. Any other failure may come after the change.
+    /// What stands before the service sends 502 and 504 once it has passed a request on. The service answers 500 to
+    /// what it didn't expect, and a bare 503 to a lost database, and either can happen as it stores the change.
     pub fn may_be_done(&self) -> bool {
         match self {
             Self::Failed(error) => {
@@ -372,38 +402,68 @@ impl Trouble {
                         } | ServiceError::TooLarge { .. }
                     )
                 );
-                is_unread || is_unanswered(error)
+                let has_failed = matches!(error, Error::Service(ServiceError::Refused(problem))
+                    if problem.status >= 500 && !says_why(problem));
+                is_unread || has_failed || is_unanswered(error)
             }
             Self::Unsure(_) | Self::Died => true,
-            Self::NotSent(_) | Self::Changed { .. } => false,
+            Self::NotSent(_) | Self::NotMade(_) | Self::Changed { .. } | Self::Arrived => false,
         }
     }
 
     /// Whether the same change can still be done later, as far as anyone knows.
     pub(crate) fn may_pass(&self) -> bool {
-        let is_passing =
-            matches!(self, Self::Failed(error) | Self::NotSent(error) if error.is_transient());
+        let is_passing = matches!(self, Self::Failed(error) | Self::NotSent(error) | Self::NotMade(error) if error.is_transient());
         is_passing || self.may_be_done()
     }
 }
 
 impl fmt::Display for Trouble {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.tell("been done", f)
+    }
+}
+
+/// A [`Trouble`] of a message, in the words for one.
+struct OfMessage<'a>(&'a Trouble);
+
+impl fmt::Display for OfMessage<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.tell("arrived", f)
+    }
+}
+
+impl Trouble {
+    /// The same of a message, which may have arrived where a change may have been done.
+    pub fn of_message(&self) -> impl fmt::Display + '_ {
+        OfMessage(self)
+    }
+
+    /// Says it, with what may have happened to it all the same.
+    fn tell(&self, happened: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Failed(error) if is_unanswered(error) => {
-                write!(f, "No answer came, so it may have been done: {error}.")
+                write!(f, "No answer came, so it may have {happened}: {error}.")
             }
             Self::Failed(error) if self.may_be_done() => {
-                write!(f, "It may have been done: {error}.")
+                write!(f, "It may have {happened}: {error}.")
             }
-            Self::Failed(error) => error.fmt(f),
+            Self::Failed(error) => fmt::Display::fmt(error, f),
             Self::Unsure(error) => {
                 write!(
                     f,
-                    "No answer came, so it may have been done. Trying again failed: {error}."
+                    "No answer came, so it may have {happened}. Trying again failed: {error}."
                 )
             }
             Self::NotSent(error) => write!(f, "Nothing was changed: {error}."),
+            Self::NotMade(error) if !is_unanswered(error) => write!(
+                f,
+                "Your message wasn't sent, but an empty session may have been made: {error}."
+            ),
+            Self::NotMade(error) => write!(
+                f,
+                "Your message wasn't sent. No answer came, so an empty session may have been made: {error}."
+            ),
             Self::Changed { now } => {
                 write!(
                     f,
@@ -411,9 +471,18 @@ impl fmt::Display for Trouble {
                     now.name()
                 )
             }
-            Self::Died => f.write_str("The work for it ended early, so it may have been done."),
+            Self::Arrived => {
+                f.write_str("Your message did arrive. What is written here now wasn't sent.")
+            }
+            Self::Died => write!(f, "The work for it ended early, so it may have {happened}."),
         }
     }
+}
+
+/// Whether the service itself says why it won't do anything now. Its own problems name their `instance`.
+fn says_why(problem: &Problem) -> bool {
+    let is_own = problem.member::<String>("instance").is_some();
+    problem.status == 503 && is_own && problem.detail.is_some()
 }
 
 /// Whether nothing came back.
