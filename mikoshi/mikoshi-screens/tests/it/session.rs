@@ -6,8 +6,9 @@
 use crate::support::{Bare, open, opening, silent, themes};
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Turn;
+use mikoshi_domain::error::Error;
 use mikoshi_domain::items::Citation;
-use mikoshi_fixture::answers::{SHARE, occurrence};
+use mikoshi_fixture::answers::{SHARE, occurrence, problem};
 use mikoshi_fixture::chat::{self as fixture, Held, SESSION, answered, asked, called, returned};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
@@ -16,6 +17,7 @@ use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source};
 use mikoshi_state::state::Start;
+use native_core::error::Error as ServiceError;
 use native_own::Window;
 use native_toolkit::App;
 use native_toolkit::contract::Driver;
@@ -38,6 +40,14 @@ fn keeps(held: &Held) {
 fn service(request: &Request) -> Option<Answer> {
     let read = || KEPT.with_borrow(|kept| serde_json::from_str(kept).unwrap());
     matches!(request, Request::Session(..)).then(|| Answer::Session(Box::new(Ok(read()))))
+}
+
+/// That a session isn't there.
+fn gone(request: &Request) -> Option<Answer> {
+    let (_, body) = problem(404, "the session does not exist", "");
+    let refused = serde_json::from_str(&body).unwrap();
+    matches!(request, Request::Session(..))
+        .then(|| request.failed(Error::Service(ServiceError::Refused(refused))))
 }
 
 fn at(width: f32) -> Shown {
@@ -612,6 +622,27 @@ fn a_citation_opens_its_item_and_only_a_page_of_the_web_opens_in_the_browser() {
         item: ITEM.parse().unwrap(),
     };
     assert_eq!(window.app().app.state().location(), item);
+}
+
+/// A session that was gone and is read again is another text, however alike the two are.
+#[test]
+fn a_session_read_anew_shows_what_it_says_now() {
+    let says = |words: &str| Held {
+        turns: vec![fixture::turn(1, &[answered(words)])],
+        ..Held::default()
+    };
+    keeps(&says("One."));
+    let mut window = at(1280.0);
+    keeps(&says("Two."));
+    for answer in [gone, service] {
+        let screen = &mut window.app_mut().app;
+        screen.feed_mut().answer = answer;
+        screen.ask(Command::Reload);
+        frame(&mut window);
+    }
+    let said: Vec<_> = said(&window).into_iter().map(|(.., text)| text).collect();
+    assert_eq!(said.len(), 1);
+    assert!(said[0].ends_with("Two."), "{said:?}");
 }
 
 /// A citation's hint is the item's name where a call of the session gave it, and else what the link does.
