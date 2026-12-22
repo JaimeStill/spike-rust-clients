@@ -12,6 +12,9 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
+use native_catalog::{Following, follow_scheme};
+use native_components::tokens::Scheme;
+
 use crate::lifecycle::{Failure, Shutdown, Start};
 
 /// What a Reactor asks the window to do: a Command of the shell's.
@@ -19,6 +22,8 @@ use crate::lifecycle::{Failure, Shutdown, Start};
 pub enum Order {
     /// Read the sets again, since a file of them changed. Sending it twice is safe.
     ReadSets,
+    /// The system prefers this scheme now, which a person who chose the system's sees. Sending it twice is safe.
+    Prefer(Scheme),
 }
 
 /// Where a Reactor sends its orders, and how it wakes the window to take them.
@@ -133,6 +138,48 @@ impl Shutdown for CatalogWatcher {
             thread.thread().unpark();
             _ = thread.join();
         }
+        Ok(())
+    }
+}
+
+/// Follows whether the system prefers light or dark, and tells the window each time it changes, the first time as it
+/// is.
+pub struct SchemeWatcher {
+    /// What stands in for the system's, which is then not asked, as for a capture.
+    stand_in: Option<Scheme>,
+    orders: Orders,
+    following: Option<Following>,
+}
+
+impl SchemeWatcher {
+    /// One that sends to `orders` what the system prefers, or `stand_in` once in its place.
+    pub fn new(stand_in: Option<Scheme>, orders: Orders) -> Self {
+        Self {
+            stand_in,
+            orders,
+            following: None,
+        }
+    }
+}
+
+impl Start for SchemeWatcher {
+    /// It never waits for the desktop: the window opens light where that hasn't answered by then.
+    fn start(&mut self) -> Result<(), Failure> {
+        let orders = self.orders.clone();
+        match self.stand_in {
+            Some(scheme) => _ = orders.send(Order::Prefer(scheme)),
+            None => {
+                let tell = move |scheme| orders.send(Order::Prefer(scheme));
+                self.following = Some(follow_scheme(tell));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Shutdown for SchemeWatcher {
+    fn shutdown(&mut self) -> Result<(), Failure> {
+        self.following = None;
         Ok(())
     }
 }

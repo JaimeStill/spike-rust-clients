@@ -673,3 +673,27 @@ fn the_text_size_chosen_is_the_size_the_screen_s_text_is_drawn_at() {
         );
     }
 }
+
+#[test]
+fn the_system_s_scheme_shows_at_once_where_it_is_chosen_and_changes_nothing_where_another_is() {
+    use mikoshi_state::settings::Scheme as Chosen;
+    use native_components::tokens::Scheme;
+    let mut start = Start::default();
+    for (chosen, shown) in [
+        (Chosen::System, [true, false, true]),
+        (Chosen::Light, [false; 3]),
+        (Chosen::Dark, [true; 3]),
+    ] {
+        start.left.settings = Settings::default().with(Setting::Scheme(chosen));
+        let mut window = open(start.clone(), silent, 1280.0);
+        for (scheme, is_dark) in [Scheme::Dark, Scheme::Light, Scheme::Dark]
+            .into_iter()
+            .zip(shown)
+        {
+            window.app_mut().app.prefer(scheme);
+            window.frame();
+            let theme = window.app().app.theme();
+            assert_eq!(theme.dark, is_dark, "{chosen:?} under {scheme:?}");
+        }
+    }
+}

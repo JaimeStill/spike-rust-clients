@@ -135,6 +135,8 @@ pub enum Command {
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
     ReadSets,
+    /// Notes the scheme the system prefers now, which shows where a person chose the system's. Sending it twice is safe.
+    Prefer(Scheme),
     /// Moves the open dialog's body, as the keys of a region that scrolls do: the warnings' arrows, Page keys, Home
     /// and End. Home goes to the warnings' first line.
     Scroll(markdown::Scroll),
@@ -250,6 +252,11 @@ impl<F: Feed> Screen<F> {
         &self.transcript
     }
 
+    /// Notes the scheme the system prefers, which the next frame shows where a person chose the system's.
+    pub fn prefer(&mut self, scheme: Scheme) {
+        self.system = scheme;
+    }
+
     /// Runs `command` as a control asks for it, with what the client does around it.
     pub fn ask(&mut self, command: Asked) {
         if command == Asked::ShowSettings {
@@ -312,6 +319,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             }
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
+            Command::Prefer(scheme) => self.prefer(scheme),
             Command::Scroll(scroll) => self.body.scroll(scroll),
             Command::Focused(id) => self.focused(&id),
         }

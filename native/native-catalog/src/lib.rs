@@ -24,7 +24,8 @@
 //! - **Queries:** [`Themes::resolved`], [`Themes::stacks`], [`Fonts::resolve`] and [`Fonts::feed`] (they read the system's collection lazily, so they take
 //!   `&mut`), and [`desktop`], which asks the XDG desktop portal for the desktop's monospace face.
 //! - **Commands:** [`Themes::choose`], [`Themes::state`], [`Themes::read_again`].
-//! - **Events:** [`Event`], from the outbox [`Themes::events`]. **Reactors:** none; the app watches the folders.
+//! - **Events:** [`Event`], from the outbox [`Themes::events`]. **Reactors:** none; the app watches the folders, and follows the
+//!   system's scheme by [`follow_scheme`], which asks the same portal and hears its changes.
 //!
 //! # Lets through
 //!
@@ -40,12 +41,14 @@
 //! [`Feed::notes`]. The portal is waited for at most [`PORTAL_TIME`], connecting included, and the faces at most
 //! [`FONTS_TIME`] from the start, after which the shipped ones are drawn in.
 
+mod appearance;
 mod catalog;
 mod desktop;
 mod fonts;
 mod resolving;
 mod themes;
 
+pub use appearance::{Following, follow_scheme};
 pub use catalog::{Catalog, Listed, MAX_FILES, Source, Warnings};
 pub use resolving::{FONTS_TIME, Resolving};
 pub use themes::{Event, Themes, Wanted};
