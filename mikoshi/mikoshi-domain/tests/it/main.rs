@@ -1,0 +1,18 @@
+//! The tests of mikoshi-domain's public behavior, in one binary: each module is one concern.
+
+mod chat;
+mod content;
+mod contexts;
+mod events;
+mod filter;
+mod items;
+mod live;
+mod operation;
+mod rules;
+mod search;
+mod stages;
+#[cfg(test)]
+mod support;
+mod thread;
+mod time;
+mod uploads;

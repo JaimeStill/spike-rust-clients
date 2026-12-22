@@ -35,7 +35,7 @@ components, so any later screen gets it:
 `ci/select.py` runs first on the emulator and fails the job when the copied text is wrong: a long press, Copy,
 and the clipboard read back; then a long press, the end handle to the paragraph's end, the start handle to the
 heading's start, and Copy. The clipboard is read by `ClipReader` in the test input method's package, since
-Android lets only the focused app or the default input method read it. `native/native-components/tests/touch.rs`
+Android lets only the focused app or the default input method read it. `native/native-components/tests/it/touch.rs`
 drives the same gestures on both backends without a screen.
 
 **Result: passes**, in CI run 50682634304 on an API 36 emulator, at e118d55:

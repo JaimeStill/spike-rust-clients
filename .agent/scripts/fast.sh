@@ -23,9 +23,13 @@ python3 -I scripts/check/touched.py "$base" >"$plan"
 [ "$own" -eq 0 ] || sed -i '/^dependent /d' "$plan"
 sed 's/^/plan: /' "$plan" >&2
 
+# The plan's table runs only when the plan is `all`, as a change to scripts/check/, the table included, makes it; CI's
+# policy job runs it always, the backstop should touched.py ever fail to plan its own change.
+grep -qx all "$plan" || export PLAN_TABLE=skip
 for step in private scripts format; do
   "scripts/check/$step.sh"
 done
+unset PLAN_TABLE
 # Runs "$@" under the build lock, within LIMIT seconds once the lock is held; the wait for it is bounded apart.
 locked() {
   local limit=$1

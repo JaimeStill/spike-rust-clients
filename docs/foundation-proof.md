@@ -140,7 +140,7 @@ Low-power cores, once, for the record. Nothing is met there with a tool, and wit
 
 ## Check 1: what is highlighted is what is copied
 
-`cargo test -p native-components --test copying`
+`cargo test -p native-components --test it copying::`
 
 1,500 drags, 500 each in windows 1280, 820, and 390 wide, while the fixture's answer streams. The test reads
 the rectangles and letters that were painted, works out from their places alone what is highlighted, and
