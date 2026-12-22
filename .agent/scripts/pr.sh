@@ -20,11 +20,15 @@ repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 number=$(gh pr list --head "$branch" --state open --json number -q '.[0].number')
 
 if [ "${1:-}" = ready ]; then
+  [[ $2 =~ ^[0-9a-f]{7,40}$ ]] || { echo "pr: ready takes the reviewed commit's hash, not a name: $2" >&2; exit 2; }
   [ -n "$number" ] || { echo "pr: no open pull request for $branch" >&2; exit 2; }
+  required=$(gh api "repos/$repo/rules/branches/main" \
+    -q '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]')
+  [[ $required == *'"reviewed"'* ]] || { echo "pr: main's rules don't require reviewed, so marking it guards nothing" >&2; exit 1; }
+  head=$(gh pr view "$number" --json headRefOid -q .headRefOid)
   git fetch --quiet origin "$branch"
-  remote=$(git rev-parse "origin/$branch")
   sha=$(git rev-parse --verify "$2^{commit}")
-  [ "$sha" = "$remote" ] || { echo "pr: $sha isn't the head on GitHub ($remote); review that, or push and review" >&2; exit 2; }
+  [ "$sha" = "$head" ] || { echo "pr: $sha isn't the pull request's head ($head); review that, or push and review" >&2; exit 2; }
   gh api --silent -X POST "repos/$repo/statuses/$sha" -f state=success -f context=reviewed \
     -f description="the review and the acceptance test accepted this commit"
   gh pr ready "$number"
@@ -42,7 +46,7 @@ if [ -n "$number" ]; then
     if ! out=$(gh pr merge "$number" --disable-auto 2>&1); then
       case "$out" in *"Can't disable auto-merge"*) ;; *) echo "$out" >&2; exit 1 ;; esac
     fi
-    echo "pr: #$number was ready; it is a draft again before this push, which hasn't been reviewed"
+    echo "pr: #$number was ready; it is a draft again before this push, and \`pr ready SHA\` makes it ready"
   fi
 fi
 git push --quiet -u origin "$branch"
