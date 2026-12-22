@@ -97,6 +97,11 @@ them the purpose and not only the task, and wants to hear where it is wrong.
 - **An agent questions its brief.** It says at once when an item isn't worth its cost, when another order is better, or
   when a rule gets in the way, and proposes what to do instead. It goes on with the rest meanwhile.
 - **Each report ends with what slowed the work,** in a line or two, and what would have prevented it.
+- **The factory serves the client** (Jaime, 2026-12-21): investing in it is welcome where it prevents a recurring kind of
+  problem or measurably speeds feature work, and not otherwise. A factory change answers a cost already seen in feature
+  work, never a guess; takes the simplest form that answers it; and is recorded in the factory with that cost. The
+  journal keeps the factory's share of each day's time; past about a fifth, features come first until it falls. No
+  bike-shedding: a factory choice that changes no measure isn't argued over.
 - **The lead keeps the pace** (Jaime, 2026-12-21): it evaluates performance and efficiency continuously and makes
   small, incremental adjustments to the way of working as needed, for a smooth and consistent pace, recording each in
   the factory.
