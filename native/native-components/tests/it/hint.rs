@@ -88,7 +88,7 @@ impl App for Gear {
 
     fn show(&mut self, ui: &mut Ui<'_, u8>) {
         if self.0 {
-            let face = (glyph::octicons::GEAR, "S");
+            let face = (glyph::octicons::GEAR, Some("S"));
             glyph_button(ui, &usual(false), &0, face, GEAR);
         }
     }

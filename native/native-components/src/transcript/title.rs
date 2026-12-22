@@ -1,21 +1,14 @@
 //! The line above a message: who it is from, or which step it is, and how that stands.
 
-use crate::Theme;
+use crate::{Theme, busy};
 use native_markdown::{Title, Tone};
-use native_toolkit::{Backend, Color, Job, Laid, Point, Rect, Style};
-use std::time::Duration;
+use native_toolkit::{Backend, Job, Laid, Point, Style};
 
 /// What stands before a title that folds, open or folded, as a tree's row has it.
 const OPEN: &str = "\u{2304} ";
 const FOLDED: &str = "\u{203a} ";
 /// Where the mark of what is under way stands: letters that show nothing, as wide as it needs.
 const ROOM: &str = "\u{2002} ";
-/// How much of an em that mark is wide.
-const DOT: f32 = 0.55;
-/// How faint it gets.
-const FAINT: f32 = 0.3;
-/// How often it is drawn again, in seconds: a slow change needs no more.
-const EACH: f64 = 0.1;
 
 /// The title as text.
 pub fn job(theme: &Theme, title: &Title, is_open: bool, width: f32) -> Job {
@@ -85,26 +78,6 @@ pub fn paint(
     }) else {
         return;
     };
-    let size = (theme.size.s * DOT).round();
-    let middle = (line.top + line.bottom) / 2.0;
-    let corner = at.moved(left, middle - size / 2.0);
-    let color = pulse(theme, time);
-    backend.fill(Rect::sized(corner, size, size), size / 2.0, color);
-    if theme.duration.cycle > 0.0 {
-        backend.wake_after(Duration::from_secs_f64(EACH));
-    }
-}
-
-/// The accent as the mark of what is under way has it at a time: it fades and comes back once a cycle.
-pub fn pulse(theme: &Theme, time: f64) -> Color {
-    let cycle = f64::from(theme.duration.cycle);
-    if cycle <= 0.0 {
-        return theme.accent.solid;
-    }
-    let turn = (time / cycle).fract() * std::f64::consts::TAU;
-    let share = 0.5 + 0.5 * turn.cos();
-    theme
-        .accent
-        .solid
-        .faded(FAINT + (1.0 - FAINT) * share as f32)
+    let middle = at.moved(left, (line.top + line.bottom) / 2.0);
+    busy(backend, theme, middle, time);
 }

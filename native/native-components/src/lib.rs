@@ -3,6 +3,7 @@
 //! Each is shown with a [`native_toolkit::Ui`], and neither knows what lies beneath that.
 //! [`native_markdown`] holds what a [`Transcript`] shows and what is selected in it.
 
+mod busy;
 mod button;
 mod choice;
 mod field;
@@ -17,6 +18,7 @@ mod theme;
 mod transcript;
 mod tree;
 
+pub use busy::busy;
 pub use button::{
     Kind, button, button_size, button_size_within, button_within, glyph_button, glyph_button_size,
     label_size, ring,

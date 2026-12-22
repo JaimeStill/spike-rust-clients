@@ -167,6 +167,11 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         self.is_touched = false;
     }
 
+    /// Goes to the end, and stays there as more arrives.
+    pub fn follow(&mut self) {
+        self.list.follow();
+    }
+
     /// Starts a message, and returns its number.
     pub fn add(&mut self, speaker: Speaker) -> usize {
         let message = self.conversation.add(speaker);
