@@ -11,6 +11,9 @@ use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
 
+/// By how much less than its content a view may be that was made to fit it, in pixels.
+const ROUNDING: f64 = 0.01;
+
 /// How wide the scroll bar is, with the space around it.
 const BAR: f32 = 12.0;
 /// What an arrow key scrolls by.
@@ -319,9 +322,10 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         self.height = y;
     }
 
-    /// How far there is to scroll.
+    /// How far there is to scroll. What fits but for how a place is rounded has nowhere to go.
     fn length(&self) -> f64 {
-        (self.height - f64::from(self.view.height())).max(0.0)
+        let over = self.height - f64::from(self.view.height());
+        if over < ROUNDING { 0.0 } else { over }
     }
 
     fn anchored(&self) -> f64 {

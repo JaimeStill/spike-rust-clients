@@ -258,3 +258,29 @@ fn the_citations_list_every_place_under_its_handle() {
         }
     }
 }
+
+/// What fits is no stop on Tab's way, wherever in the window rounding puts it.
+#[test]
+fn a_dialog_that_fits_does_not_scroll() {
+    let mut window = list(two);
+    for (command, size) in [
+        (Command::ShowHelp, 640..650_u16),
+        (Command::Begin(Task::CreateContext), 400..430),
+    ] {
+        window.app_mut().app.ask(command.clone());
+        for (width, height) in size.map(|height| (f32::from(height) / 2.0 + 500.3, height)) {
+            window.resize((width, f32::from(height)));
+            window.frame();
+            window.frame();
+            for _ in 0..6 {
+                window.tab(false);
+                window.frame();
+                let focus = window.app().focus();
+                let body = Id::Region(Region::Body);
+                assert_ne!(focus, Some(&body), "{command:?} at {width}, {height}");
+            }
+        }
+        window.app_mut().app.ask(Command::Close);
+        window.frame();
+    }
+}
