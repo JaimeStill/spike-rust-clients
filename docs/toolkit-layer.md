@@ -122,7 +122,7 @@ decides what the window holds, so that no component solves this again.
 
 ## Parts with one user
 
-Counted on 2026-12-20, in `native/native-components` and `mikoshi/native-demo`, tests apart. 0002 lets a part stay with one user when it
+Counted on 2026-12-20, in `native/native-components` and `mikoshi/mikoshi-preview` (then `native-demo`), tests apart. 0002 lets a part stay with one user when it
 is listed here with a date. What isn't listed has two or more.
 
 | Part | Its one user | The second that is expected |
