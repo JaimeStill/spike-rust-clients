@@ -7,7 +7,9 @@ use native_toolkit::adapter::Update;
 use native_toolkit::contract::{self, Driver, Heard, Out, Watched};
 use native_toolkit::controls::aria::{Action, NodeId};
 use native_toolkit::controls::{Key, Modifiers, Press};
-use native_toolkit::{App, Budget, Event, Input, Own, Point, ROOT, Rect, Shape, Toolkit, Wheel};
+use native_toolkit::{
+    App, Budget, Event, Input, Laid, Own, Point, ROOT, Rect, Shape, Toolkit, Wheel,
+};
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -181,6 +183,10 @@ impl<A: App> Driver<A> for Window<A> {
 
     fn screen(&self) -> Vec<Out> {
         self.kit.painted.clone()
+    }
+
+    fn is_kept(one: &Laid, other: &Laid) -> bool {
+        std::ptr::eq(one, other)
     }
 
     fn wakes(&self) -> Option<Duration> {

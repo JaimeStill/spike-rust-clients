@@ -277,6 +277,7 @@ impl Plugin for Bridge {
         let mut events = events.into_iter();
         let mut is_typed = false;
         let mut is_composed = self.is_composing;
+        let mut at = ctx.input(|input| input.pointer.latest_pos());
         while let Some(mut event) = events.next() {
             if is_typed && matches!(event, egui::Event::PointerButton { pressed: true, .. }) {
                 self.later.push(event);
@@ -285,6 +286,7 @@ impl Plugin for Bridge {
                 break;
             }
             match &event {
+                egui::Event::PointerMoved(to) => at = Some(*to),
                 egui::Event::Text(_) | egui::Event::Paste(_) => is_typed = self.is_typing,
                 egui::Event::Ime(ImeEvent::Preedit { text, .. }) => {
                     self.is_composing = !text.is_empty();
@@ -295,8 +297,18 @@ impl Plugin for Bridge {
                 }
                 _ => {}
             }
+            let is_lost = matches!(event, egui::Event::WindowFocused(false));
             if self.take(&mut event, is_composed) {
                 input.events.push(event);
+            }
+            if is_lost && let Some(pos) = at {
+                // egui waits for a release that never comes, and its field would go on selecting.
+                input.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Modifiers::NONE,
+                });
             }
         }
     }

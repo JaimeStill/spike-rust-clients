@@ -72,7 +72,7 @@ Dependencies point downward, and only the last two rows know the framework. Name
 
 | Crate | Holds | Study in the web client |
 |---|---|---|
-| `native-sdk` | HTTP, problems, cursor paging, SSE with resume, resumable upload, stored preferences, a read-only mode | `web/src/sdk/`, web-app-sdk |
+| `native-sdk`, now `native-core` and `native-http` | HTTP, problems, cursor paging, SSE with resume, resumable upload, stored preferences, a read-only mode | `web/src/sdk/`, web-app-sdk |
 | `mikoshi-domain` | Entities and services: contexts, items, search, chat, rules, events | `web/src/domains/` |
 | `mikoshi-state` | View state and commands (N7): selection, routes, session streams, notices, uploads | `web/src/*.ts` |
 | `mikoshi-fixture` | A fake Mikoshi for hermetic tests | `web/test/browser/support/` |
@@ -329,6 +329,9 @@ with the item lists measures what is left, on a busy service, and mends what pay
 
 **Twice, test maintenance directly:** upgrade the crate beneath one layer, and change one early feature
 late. Record what each touched.
+
+Ends when every row of [parity](parity.md) is Pass, or Differs with a reason Jaime accepts
+([0009](../docs/decisions/0009-tighten-then-screens.md)).
 
 ## M4. Platforms
 

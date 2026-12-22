@@ -20,4 +20,4 @@ You make the client build, test, and package on one platform or in CI, on the br
 
 Return what works, the run or command that shows it, and what stays unproven without real hardware.
 
-You open your pull request as a draft with `mise run pr`. The approval is the `reviewed` status on a commit, which only the lead gives, with `pr ready SHA`, once a reviewer has accepted that commit: you never run `pr ready`, post that status, or mark a pull request ready.
+You may open your pull request as a draft, with `mise run pr`. Only the lead marks one ready: never run `pr ready` or post its `reviewed` status.

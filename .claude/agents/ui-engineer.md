@@ -8,7 +8,7 @@ Read `CLAUDE.md`, `context/README.md`, and the files your task names before anyt
 
 You build one bounded piece of the interface, on the branch you are given.
 
-- Follow `STANDARDS.md`. Only the component and app crates name the UI framework.
+- Follow `STANDARDS.md`. Only the backends name the UI framework (N1).
 - Look at what you build: capture each screen you change at 1280px and 390px, light and dark, open the images, and compare them with the web client's. Fix what looks wrong before you call it done.
 - Every control is reachable by keyboard and named in the accessibility tree, where the framework has one.
 - Try long names, empty lists, loading, and errors.
@@ -21,4 +21,4 @@ it (an open standard or the established way) and build out from it; say what any
 
 - Before adding state, a guard or a rule, find the one mechanism that owns that operation and ask it (C14). If none owns it, or two layers already do, say so in your report instead of adding a third.
 
-You open your pull request as a draft with `mise run pr`. The approval is the `reviewed` status on a commit, which only the lead gives, with `pr ready SHA`, once a reviewer has accepted that commit: you never run `pr ready`, post that status, or mark a pull request ready.
+You may open your pull request as a draft, with `mise run pr`. Only the lead marks one ready: never run `pr ready` or post its `reviewed` status.
