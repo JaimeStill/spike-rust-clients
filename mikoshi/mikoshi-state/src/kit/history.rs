@@ -51,6 +51,14 @@ impl<L> History<L> {
         self.behind[behind..].iter().chain(&self.ahead[ahead..])
     }
 
+    /// The places further than `reach` steps away, each way, to let go of some of what they hold.
+    pub fn beyond(&mut self, reach: usize) -> impl Iterator<Item = &mut L> {
+        let far = |places: &'_ [L]| places.len().saturating_sub(reach);
+        let (behind, ahead) = (far(&self.behind), far(&self.ahead));
+        let behind = self.behind[..behind].iter_mut();
+        behind.chain(&mut self.ahead[..ahead])
+    }
+
     /// Whether there is anything to go back to.
     pub fn has_back(&self) -> bool {
         !self.behind.is_empty()

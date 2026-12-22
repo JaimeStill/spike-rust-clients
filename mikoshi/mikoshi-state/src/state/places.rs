@@ -17,8 +17,8 @@ use crate::request::Covered;
 use crate::tree::RowKey;
 use crate::view::{SearchView, View};
 
-/// How many steps away, each way, a place is kept whole for coming back to: with the sessions it shows, and with what the
-/// UI keeps of it. What is further gives only its view back, whose rest is read anew.
+/// How many steps away, each way, a place is kept whole for coming back to: with what was read of it, the session it shows,
+/// and what the UI keeps of it. What is further is kept as the person had set it, and is read anew.
 const NEAR: usize = 5;
 
 /// A step of the history, as a browser's history entry: a place as it was left, by a number that no other step has had.
@@ -73,17 +73,25 @@ impl State {
 
     pub(super) fn go_back(&mut self) {
         if let Some(to) = self.history.back(self.leave()) {
+            self.let_go_of_far();
             self.come_back(to);
         }
     }
 
     pub(super) fn go_forward(&mut self) {
         if let Some(to) = self.history.forward(self.leave()) {
+            self.let_go_of_far();
             self.come_back(to);
         }
     }
 
-    /// Shows a place as it was left, at once, and reads it again.
+    fn let_go_of_far(&mut self) {
+        for step in self.history.beyond(NEAR) {
+            step.view.let_go();
+        }
+    }
+
+    /// Shows a place as it was left, at once, and reads it again. A search is asked again too, as in a browser.
     fn come_back(
         &mut self,
         Step {
@@ -95,13 +103,14 @@ impl State {
         let is_in_one = view.location(context).context().is_some();
         self.go(is_in_one.then_some(context), view);
         self.step = number;
-        self.view.come_back();
+        self.view.read_again();
     }
 
     /// Goes to `location` as a new step of the history. Opening where the client already is reads it again.
     pub(super) fn open(&mut self, location: Location) {
         if self.location() != location {
             self.history.leave(self.leave());
+            self.let_go_of_far();
         }
         self.show(location);
     }

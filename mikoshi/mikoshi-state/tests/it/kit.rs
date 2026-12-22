@@ -339,6 +339,8 @@ fn back_lets_go_of_the_oldest_place_past_its_limit_and_knows_the_near_ones() {
         history.leave(place);
     }
     assert_eq!(history.near(2).collect::<Vec<_>>(), [&LIMIT, &(LIMIT + 1)]);
+    let far: Vec<usize> = history.beyond(2).map(|place| *place).collect();
+    assert_eq!(far, (2..LIMIT).collect::<Vec<_>>());
     let mut at = LIMIT + 2;
     while let Some(to) = history.back(at) {
         assert_eq!(to, at - 1);

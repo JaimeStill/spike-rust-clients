@@ -74,7 +74,6 @@ impl State {
             view.stages = Some(StagesView {
                 turn,
                 stages: Stages::default(),
-                is_open: None,
                 live: Live::Waiting,
             });
         }
@@ -118,9 +117,7 @@ impl State {
     pub(super) fn toggle_stages(&mut self) {
         if let View::Item(view) = &mut self.view {
             let is_open = view.shows_stages();
-            if let Some(stages) = &mut view.stages {
-                stages.is_open = Some(!is_open);
-            }
+            view.opens_stages = Some(!is_open);
         }
     }
 

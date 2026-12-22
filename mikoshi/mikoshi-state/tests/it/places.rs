@@ -11,6 +11,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request, Wait};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
+use native_core::page::At;
 
 use crate::support::chat::{chat_path, plain, quiet, said, waiting};
 use crate::support::states::{at, of_item};
@@ -240,5 +241,119 @@ fn a_page_asked_for_while_the_last_is_on_its_way_may_be_beyond_the_end_too() {
         }
         world.settle(&mut state);
         assert_eq!(page(&state), (1, 1, false), "{way:?}");
+    }
+}
+
+/// What a place shows as it comes back, before anything is read again.
+fn has_loaded(state: &State) -> bool {
+    match state.view() {
+        View::Context(view) => view.covered().shown().is_some(),
+        View::Item(view) => view.detail().shown().is_some() || view.names().is_some(),
+        View::Search(view) => view.asked().unwrap().found.shown().is_some(),
+        View::Sessions(view) => !view.sessions().entries().is_empty(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_place_keeps_what_it_loaded_for_five_steps_each_way_and_its_own_state_beyond() {
+    let paths = [
+        format!("/contexts/{ROOT}"),
+        of_item(FAILED),
+        format!("{}/search?q=ghost", at(PSYOPS)),
+        format!("{}/chat", at(PSYOPS)),
+    ];
+    for path in paths {
+        for (steps, is_kept) in [(5, true), (6, false)] {
+            let world = World::new();
+            let mut state = world.open(&path);
+            let is_list = path.ends_with(&ROOT.to_string());
+            if is_list {
+                world.run(&mut state, Command::ShowPage(NonZeroU64::new(2).unwrap()));
+            }
+            assert!(has_loaded(&state), "{path}");
+            let whole = state.view().clone();
+            for place in 0..steps {
+                go(&world, &mut state, &format!("/nowhere/{place}"));
+            }
+            for _ in 0..steps {
+                assert_eq!(state.run(Command::Back), Ok(()));
+            }
+            assert_eq!(state.location(), Location::read(&path));
+            assert_eq!(has_loaded(&state), is_kept, "{path} {steps} steps back");
+            if let View::Context(view) = state.view() {
+                assert_eq!(view.page().at, At::Number(NonZeroU64::new(2).unwrap()));
+            }
+            world.settle(&mut state);
+            assert!(has_loaded(&state), "{path} is read again");
+            if !matches!(whole, View::Item(_)) {
+                assert_eq!(*state.view(), whole);
+            }
+            // It was read there, and is as far away again.
+            for _ in 0..steps {
+                world.run(&mut state, Command::Forward);
+            }
+            for _ in 0..steps {
+                assert_eq!(state.run(Command::Back), Ok(()));
+            }
+            assert_eq!(
+                has_loaded(&state),
+                is_kept,
+                "{path} {steps} steps back again"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_place_far_ahead_is_read_anew_too() {
+    let world = World::new();
+    let mut state = world.open("/nowhere/0");
+    for place in 1..=6 {
+        go(&world, &mut state, &format!("/nowhere/{place}"));
+    }
+    go(&world, &mut state, &at(PSYOPS));
+    for (steps, is_kept) in [(5, true), (6, false)] {
+        for _ in 0..steps {
+            assert_eq!(state.run(Command::Back), Ok(()));
+        }
+        for _ in 0..steps {
+            assert_eq!(state.run(Command::Forward), Ok(()));
+        }
+        assert_eq!(has_loaded(&state), is_kept, "{steps}");
+        world.settle(&mut state);
+    }
+}
+
+#[test]
+fn a_search_comes_back_with_what_it_found_and_is_asked_again() {
+    let world = World::new();
+    let mut state = world.open(&format!("{}/search?q=ghost", at(PSYOPS)));
+    go(&world, &mut state, &at(PSYOPS));
+    assert_eq!(state.run(Command::Back), Ok(()));
+    assert!(has_loaded(&state));
+    let mut waits = state.waits_for().into_iter();
+    assert!(waits.any(|wait| matches!(wait.request, Request::Search(_))));
+}
+
+#[test]
+fn whether_a_person_opened_the_stages_comes_back_with_the_item() {
+    for steps in [1, 6] {
+        let world = World::new();
+        let mut state = world.open(&of_item(FAILED));
+        let shows = |state: &State| match state.view() {
+            View::Item(view) => view.shows_stages(),
+            other => panic!("{other:?}"),
+        };
+        let was_open = shows(&state);
+        world.run(&mut state, Command::ToggleStages);
+        for place in 0..steps {
+            go(&world, &mut state, &format!("/nowhere/{place}"));
+        }
+        for _ in 0..steps {
+            assert_eq!(state.run(Command::Back), Ok(()));
+        }
+        world.settle(&mut state);
+        assert_eq!(shows(&state), !was_open, "{steps}");
     }
 }
