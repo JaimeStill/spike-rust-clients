@@ -39,10 +39,19 @@ pub struct Thread {
 pub struct Lane {
     turns: Vec<Entry<Turn, u32>>,
     arriving: Vec<Part>,
-    taken: Vec<Waiting>,
+    taken: Vec<Taken>,
+    asked: Vec<(usize, MessageId)>,
     reports: Vec<Part>,
     is_cut: bool,
     is_whole: bool,
+}
+
+/// A message that the turn under way took.
+#[derive(Debug, Clone, PartialEq)]
+struct Taken {
+    waiting: Waiting,
+    /// How many parts of the turn came before it.
+    place: usize,
 }
 
 /// A sub-agent, with what it said and did.
@@ -84,6 +93,12 @@ impl Lane {
         self.is_cut
     }
 
+    /// The messages that a [cut-off](Self::is_cut) turn had taken, which wait again, each with how many of the parts that
+    /// [arrived](Self::arriving) came before it.
+    pub fn asked(&self) -> &[(usize, MessageId)] {
+        &self.asked
+    }
+
     /// Whether the turns are all there are. Those of a sub-agent have to be read, unless the thread saw it
     /// start.
     pub fn is_whole(&self) -> bool {
@@ -123,6 +138,7 @@ impl Lane {
     fn goes_on(&mut self) -> &mut Vec<Part> {
         if std::mem::take(&mut self.is_cut) {
             self.arriving.clear();
+            self.asked.clear();
         }
         &mut self.arriving
     }
@@ -143,7 +159,7 @@ impl Lane {
     fn end(&mut self) -> Vec<Waiting> {
         self.reports.clear();
         let taken = std::mem::take(&mut self.taken);
-        self.arriving.retain(|part| {
+        let stays = |part: &Part| {
             let is_message = matches!(
                 part,
                 Part::Said {
@@ -152,9 +168,20 @@ impl Lane {
                 }
             );
             !is_message && !matches!(part, Part::Reported(_))
-        });
+        };
+        // Where another answer ends with nothing said, the words that were cut off before it go on being shown.
+        if !self.is_cut {
+            let before = |place| self.arriving.iter().take(place).filter(|it| stays(it));
+            let asked = taken.iter();
+            let asked = asked.map(|it| (before(it.place).count(), it.waiting.message.id));
+            self.asked = asked.collect();
+        }
+        self.arriving.retain(stays);
         self.is_cut = !self.arriving.is_empty();
-        taken
+        if !self.is_cut {
+            self.asked.clear();
+        }
+        taken.into_iter().map(|it| it.waiting).collect()
     }
 
     /// Takes the turns as they were read again. Words that were cut off stay, unless a turn was kept that this
@@ -492,7 +519,12 @@ impl Thread {
             },
         );
         if let Some(lane) = self.lane_mut(agent) {
-            lane.taken.push(held);
+            // It is the last of what came.
+            let place = lane.arriving.len().saturating_sub(1);
+            lane.taken.push(Taken {
+                waiting: held,
+                place,
+            });
         }
     }
 

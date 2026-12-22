@@ -435,6 +435,72 @@ fn a_message_that_waits_stands_at_the_end_until_it_is_taken() {
     );
 }
 
+/// An answer that is cut before its turn is kept gives its question back to the queue, and its words show on. A person
+/// reads the question over what answers it, by Stop as by a connection that broke, and once it is all read again.
+#[test]
+fn a_question_stands_over_the_words_that_answered_it_after_a_cut() {
+    let waits = fixture::queued(&fixture::numbered(62), "And later?");
+    let first = fixture::turn(1, &[asked("One?"), answered("One.")]);
+    for is_stopped in [false, true] {
+        keeps(&Held {
+            turns: vec![first.clone()],
+            queued: vec![waits.clone()],
+            ..Held::default()
+        });
+        let mut window = at(1280.0);
+        let post = send(&mut window, "Two?");
+        let heard = [Heard::Started, takes("Two?"), says("It is")];
+        hear(&mut window, &post, heard);
+        keeps(&Held {
+            turns: vec![first.clone()],
+            queued: vec![
+                fixture::queued(&fixture::numbered(61), "Two?"),
+                waits.clone(),
+            ],
+            ..Held::default()
+        });
+        if is_stopped {
+            let stop = Focus::View(InView::Stop);
+            let screen = &mut window.app_mut().app;
+            let stop = screen.state().control(&stop).unwrap();
+            screen.ask(stop.kind.click().unwrap().clone().unwrap());
+        } else {
+            let cut = Heard::Update(Update::Ended(Ending::Cut(None)));
+            window.app_mut().app.feed_mut().state.hear(&post, cut);
+        }
+        let due = [
+            ("User".to_owned(), "One?".to_owned()),
+            ("Assistant".to_owned(), "One.".to_owned()),
+            ("User Queued".to_owned(), "Two?".to_owned()),
+            ("Assistant Incomplete".to_owned(), "It is".to_owned()),
+            ("User Queued".to_owned(), "And later?".to_owned()),
+        ];
+        let shown = |window: &Shown| {
+            let all = said(window).into_iter();
+            all.map(|(title, _, text)| (title, text))
+                .collect::<Vec<_>>()
+        };
+        frame(&mut window);
+        assert_eq!(shown(&window), due, "stopped: {is_stopped}");
+        for _ in 0..4 {
+            frame(&mut window);
+        }
+        assert_eq!(shown(&window), due, "read again, stopped: {is_stopped}");
+    }
+}
+
+#[test]
+fn a_message_that_interrupts_is_marked_so_while_it_waits() {
+    let urgent = fixture::queued(&fixture::numbered(62), "Now!");
+    let urgent = urgent.replace(r#""interrupt":false"#, r#""interrupt":true"#);
+    keeps(&Held {
+        queued: vec![fixture::queued(&fixture::numbered(61), "Two?"), urgent],
+        ..Held::default()
+    });
+    let window = at(1280.0);
+    assert_eq!(titles(&window), ["User Queued", "User Interrupt"]);
+}
+
 #[test]
 fn a_message_that_waits_and_can_t_be_read_says_so() {
     keeps(&Held {
@@ -523,9 +589,9 @@ fn what_a_person_opened_stays_open_wherever_it_comes_to_stand() {
         first,
         "Function output search c1",
         "Assistant",
+        "User Queued",
         second,
         "Function output search c2 Incomplete",
-        "User Queued",
     ];
     assert_eq!(titles(&window), now);
     assert_eq!(opened(&window), [first, second]);
@@ -562,7 +628,7 @@ fn why_something_failed_is_shown_in_the_service_s_words_and_what_was_said_stays(
         .iter()
         .map(|(title, _, text)| (title.as_str(), text.as_str()))
         .collect();
-    let stays = [("Assistant Incomplete", "Beca"), ("User Queued", "Why?")];
+    let stays = [("User Queued", "Why?"), ("Assistant Incomplete", "Beca")];
     assert_eq!(said, stays, "what came stays, and the message waits, once");
     let failure = Id::Region(Region::Failure);
     let words = window.app().marks().iter().any(|mark| {

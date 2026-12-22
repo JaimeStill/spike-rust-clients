@@ -80,7 +80,8 @@ impl Keys {
 
 /// What comes after the turns the service keeps.
 enum Later<'a> {
-    Part(&'a Part),
+    /// A part that arrives, and which of them it is.
+    Part(usize, &'a Part),
     Waits(&'a Waiting),
     Unreadable(&'a Unreadable<MessageId>),
     Sent(&'a NewMessage),
@@ -90,11 +91,11 @@ impl Later<'_> {
     /// How long its text is.
     fn length(&self) -> usize {
         match self {
-            Self::Part(Part::Said { text, .. } | Part::Thought(text)) => text.len(),
+            Self::Part(_, Part::Said { text, .. } | Part::Thought(text)) => text.len(),
             Self::Waits(it) => it.message.text.len(),
             Self::Sent(message) => message.text().len(),
             // The rest comes whole.
-            Self::Part(_) | Self::Unreadable(_) => 0,
+            Self::Part(..) | Self::Unreadable(_) => 0,
         }
     }
 }
@@ -157,7 +158,7 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
     let later = later(state, chat, thread, lane, view.agent);
     let turn = lane.map_or(1, Lane::next_seq);
     names.extend(later.iter().map(|it| match it {
-        Later::Part(part) => keys.part(turn, part),
+        Later::Part(_, part) => keys.part(turn, part),
         Later::Waits(it) => keys.next(("waits", it.message.id)),
         Later::Unreadable(it) => keys.next(("waits unreadable", it.id)),
         // It stays the same once the answer has taken it.
@@ -185,7 +186,8 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
     shown.is_sending = is_sending;
 }
 
-/// What comes after the turns: what arrives, then what waits, then what is on its way.
+/// What comes after the turns: what arrives, then what waits, then what is on its way. A message that waits again, since the
+/// answer that took it was cut off, stands over the words that answered it for as long as they show.
 fn later<'a>(
     state: &'a State,
     chat: &Chat,
@@ -193,19 +195,32 @@ fn later<'a>(
     lane: Option<&'a Lane>,
     agent: Option<SubagentId>,
 ) -> Vec<Later<'a>> {
-    let arriving = lane.map_or(&[][..], Lane::arriving).iter();
-    let queued = thread.queued().iter().filter_map(|it| match it {
-        Ok(it) => (it.to == agent).then_some(Later::Waits(it)),
+    let mut asked = lane.map_or(&[][..], Lane::asked).iter().peekable();
+    let is_asked = |id| {
+        let mut asked = lane.into_iter().flat_map(Lane::asked);
+        asked.any(|(_, own)| *own == id)
+    };
+    let waits = |id| {
+        let mut waiting = thread.queued().iter().flatten();
+        waiting.find(|it| it.message.id == id).map(Later::Waits)
+    };
+    let mut later = Vec::new();
+    for (index, part) in lane.map_or(&[][..], Lane::arriving).iter().enumerate() {
+        while let Some((_, id)) = asked.next_if(|(place, _)| *place <= index) {
+            later.extend(waits(*id));
+        }
+        later.push(Later::Part(index, part));
+    }
+    later.extend(asked.filter_map(|(_, id)| waits(*id)));
+    later.extend(thread.queued().iter().filter_map(|it| match it {
+        Ok(it) => (it.to == agent && !is_asked(it.message.id)).then_some(Later::Waits(it)),
         // Nobody knows whom it is for, so it shows on the main agent's side.
         Err(unreadable) => agent.is_none().then_some(Later::Unreadable(unreadable)),
-    });
+    }));
     let sent = state.sent_to(Address::Session(chat.context(), chat.id()));
     let sent = sent.filter(|message| message.agent() == agent);
-    let arriving = arriving.map(Later::Part);
-    arriving
-        .chain(queued)
-        .chain(sent.map(Later::Sent))
-        .collect()
+    later.extend(sent.map(Later::Sent));
+    later
 }
 
 /// Makes the message of this number say this.
@@ -367,9 +382,10 @@ impl Shown {
         };
         for (index, (it, key)) in later.iter().zip(keys).enumerate() {
             let how = match it {
-                Later::Part(part) => {
-                    stands(part, Some(index) == last, is_cut, is_answering && is_open)
+                Later::Part(place, part) => {
+                    stands(part, Some(*place) == last, is_cut, is_answering && is_open)
                 }
+                Later::Waits(it) if it.message.interrupts => Stands::Interrupts,
                 Later::Waits(_) => Stands::Queued,
                 Later::Unreadable(_) => Stands::Whole,
                 Later::Sent(_) => Stands::Sending,
@@ -380,7 +396,7 @@ impl Shown {
                 continue;
             }
             let entry = match it {
-                Later::Part(part) => Entry::of(part, how, name_of),
+                Later::Part(_, part) => Entry::of(part, how, name_of),
                 Later::Waits(it) => Entry::person(&it.message.text, how),
                 Later::Unreadable(it) => Entry::unreadable(it.to_string()),
                 Later::Sent(message) => Entry::person(message.text(), how),

@@ -3,14 +3,14 @@
 use std::collections::BTreeMap;
 
 use crate::support::chat::{
-    agent, answer, before, committed, opened, parse, text, told, took, words,
+    Kept, agent, answer, before, committed, opened, parse, text, told, took, words,
 };
 use mikoshi_domain::chat::answer::{Ending, Update};
 use mikoshi_domain::chat::thread::Thread;
 use mikoshi_domain::chat::turn::{Author, Part};
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::id::SubagentId;
-use mikoshi_fixture::chat::{numbered, queued};
+use mikoshi_fixture::chat::{answered, asked, numbered, queued, turn};
 
 /// The rules: after a cut at any point, however much further the service came without telling, and whether or
 /// not it had noticed by the first read, (1) every word told still shows, (2) no word shows twice, and (3)
@@ -220,4 +220,31 @@ fn a_message_told_to_wait_after_the_answer_took_it_shows_once() {
     let waits = queued(&numbered(9), "late");
     thread.wait(parse(&waits), None);
     assert_eq!(words(&thread)["late"], 1);
+}
+
+/// The messages wait again, and the words that came show on. Each is where it was said among them.
+#[test]
+fn a_cut_turn_says_where_each_message_it_had_taken_stood() {
+    let kept = Kept {
+        main: vec![turn(1, &[asked("before"), answered("long ago")])],
+        ..Kept::default()
+    };
+    let mut thread = opened(&kept);
+    thread.take(took(None, 8, "first"));
+    thread.take(text(None, "It is"));
+    thread.take(took(None, 9, "second"));
+    thread.take(text(None, "And so"));
+    let stood = |thread: &Thread| thread.lane(None).unwrap().asked().to_vec();
+    assert_eq!(stood(&thread), [], "nothing was cut");
+    thread.cut();
+    let places = [
+        (0, numbered(8).parse().unwrap()),
+        (1, numbered(9).parse().unwrap()),
+    ];
+    assert_eq!(stood(&thread), places);
+    assert_eq!(thread.lane(None).unwrap().arriving().len(), 2);
+    thread.renew(kept.read(true).0);
+    assert_eq!(stood(&thread), places, "as long as the words show");
+    thread.take(took(None, 8, "first"));
+    assert_eq!(stood(&thread), []);
 }
