@@ -21,7 +21,8 @@
 //!
 //! - **What it takes:** a picture of [`MOST`] pixels, told from its head before memory is taken for it. Decoding takes at
 //!   the most twelve bytes for each, 480 MB, and lets go of all but the picture.
-//! - **What it gives:** a picture of [`KEPT`] pixels at the most, 64 MB. A larger one is made smaller.
+//! - **What it gives:** a picture of [`KEPT`] pixels at the most, 64 MB, a larger one made smaller, and a third as much
+//!   again for the smaller ones made from it.
 //! - **What it doesn't do:** it shows the first frame of one that moves, and takes its colors to be sRGB, whatever
 //!   profile is in it.
 //!
@@ -47,27 +48,50 @@ const DEEP: u64 = 8;
 /// How often a JPEG may go over its pixels: one that comes in steps needs about ten.
 const SCANS: usize = 64;
 
-/// A picture, ready to paint.
-#[derive(Clone, PartialEq, Eq)]
+/// The longest side of the smallest [`Level`].
+const LEAST: u32 = 256;
+
+/// A picture, ready to paint: at its own size, then at half of the one before, down to a small one. A painter takes
+/// the smallest that is as large as the place it fills, so that no pixel of the picture is passed over.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
+    size: (u32, u32),
+    levels: Vec<Level>,
+}
+
+/// A picture at one size.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Level {
     size: (u32, u32),
     pixels: Arc<[u8]>,
 }
 
-impl fmt::Debug for Picture {
+impl fmt::Debug for Level {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Picture({} x {})", self.size.0, self.size.1)
+        write!(f, "Level({} x {})", self.size.0, self.size.1)
     }
 }
 
 impl Picture {
+    /// How many pixels it is wide and high of itself, which may be more than it is given with.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// It at each size, the largest first. There is always one.
+    pub fn levels(&self) -> &[Level] {
+        &self.levels
+    }
+}
+
+impl Level {
     /// How many pixels it is wide and high.
     pub fn size(&self) -> (u32, u32) {
         self.size
     }
 
-    /// Its pixels, each row from the left and the top one first: red, green, blue, and how opaque it is, the colors not
-    /// multiplied by that.
+    /// Its pixels, each row from the left and the top one first: red, green, blue, each multiplied by how opaque the
+    /// pixel is, and that.
     pub fn pixels(&self) -> &Arc<[u8]> {
         &self.pixels
     }
@@ -110,17 +134,33 @@ pub fn read(bytes: &[u8]) -> Result<Picture, Error> {
         ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP => other(bytes, format)?,
         _ => return Err(Error::Unknown),
     };
-    let (wide, high) = picture.dimensions();
+    for pixel in picture.pixels_mut() {
+        let [red, green, blue, opacity] = pixel.0;
+        if opacity < u8::MAX {
+            let part = |it: u8| ((u16::from(it) * u16::from(opacity) + 127) / 255) as u8;
+            pixel.0 = [part(red), part(green), part(blue), opacity];
+        }
+    }
+    let size = picture.dimensions();
+    let (wide, high) = size;
     let all = u64::from(wide) * u64::from(high);
     if all > KEPT {
         let part = (KEPT as f64 / all as f64).sqrt();
         let smaller = |side: u32| ((f64::from(side) * part) as u32).max(1);
         picture = imageops::thumbnail(&picture, smaller(wide), smaller(high));
     }
-    Ok(Picture {
-        size: picture.dimensions(),
-        pixels: picture.into_raw().into(),
-    })
+    let mut levels = Vec::new();
+    loop {
+        let size = picture.dimensions();
+        let smaller =
+            (size.0.max(size.1) > LEAST).then(|| [size.0, size.1].map(|side| (side / 2).max(1)));
+        let next = smaller.map(|[wide, high]| imageops::thumbnail(&picture, wide, high));
+        let pixels = picture.into_raw().into();
+        levels.push(Level { size, pixels });
+        let Some(next) = next else { break };
+        picture = next;
+    }
+    Ok(Picture { size, levels })
 }
 
 /// Refuses a picture by what its head says of it, before there is memory for it.

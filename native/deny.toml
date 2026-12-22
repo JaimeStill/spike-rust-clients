@@ -135,6 +135,15 @@ deny = [
     "native-own",
     "native-components",
   ] },
+  # native-picture: layer 1.
+  { crate = "native-picture", wrappers = [
+    "native-http",
+    "native-fixture",
+    "native-toolkit",
+    "native-egui",
+    "native-own",
+    "native-components",
+  ] },
   # native-core: layer 1.
   { crate = "native-core", wrappers = [
     "native-http",

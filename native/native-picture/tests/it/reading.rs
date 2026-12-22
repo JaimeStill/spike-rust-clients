@@ -40,8 +40,9 @@ const ALL: [ImageFormat; 4] = [
 ];
 
 fn at(picture: &native_picture::Picture, x: u32, y: u32) -> [u8; 4] {
-    let from = 4 * (y * picture.size().0 + x) as usize;
-    picture.pixels()[from..from + 4].try_into().unwrap()
+    let largest = &picture.levels()[0];
+    let from = 4 * (y * largest.size().0 + x) as usize;
+    largest.pixels()[from..from + 4].try_into().unwrap()
 }
 
 fn is_near(one: [u8; 4], other: [u8; 4]) -> bool {
@@ -60,8 +61,8 @@ fn each_format_gives_its_pixels() {
     let clear = read(&written(&clear, ImageFormat::Png)).unwrap();
     assert_eq!(
         at(&clear, 1, 1),
-        [10, 200, 30, 128],
-        "not multiplied by its opacity"
+        [5, 100, 15, 128],
+        "each color multiplied by the opacity"
     );
 }
 
@@ -120,10 +121,30 @@ fn one_that_says_it_is_huge_is_refused_by_its_head() {
 #[test]
 fn a_larger_one_than_is_kept_is_made_smaller_and_keeps_its_shape() {
     let picture = read(&written(&halves(6000, 4000), ImageFormat::Png)).unwrap();
-    let (wide, high) = picture.size();
+    assert_eq!(picture.size(), (6000, 4000), "it says what it was");
+    let (wide, high) = picture.levels()[0].size();
     assert!(u64::from(wide) * u64::from(high) <= KEPT);
     assert!(wide > 4800 && (wide as f32 / high as f32 - 1.5).abs() < 0.001);
     assert!(is_near(at(&picture, wide - 2, high - 2), BLUE));
+}
+
+/// Every other pixel is white and the rest black, so that a painter which passed over some would show one or the other.
+#[test]
+fn it_comes_at_half_its_size_and_so_on_with_no_pixel_passed_over() {
+    let checks = RgbaImage::from_fn(700, 300, |x, y| {
+        Rgba(if (x + y) % 2 == 0 {
+            [255; 4]
+        } else {
+            [0, 0, 0, 255]
+        })
+    });
+    let picture = read(&written(&checks, ImageFormat::Png)).unwrap();
+    let sizes: Vec<_> = picture.levels().iter().map(|it| it.size()).collect();
+    assert_eq!(sizes, [(700, 300), (350, 150), (175, 75)]);
+    for smaller in &picture.levels()[1..] {
+        let grey = |it: &[u8]| it[0].abs_diff(127) < 3 && it[3] == 255;
+        assert!(smaller.pixels().chunks(4).all(grey));
+    }
 }
 
 /// Whatever is cut off or changed in a picture, there is an answer, and soon.

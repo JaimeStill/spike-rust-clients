@@ -6,5 +6,5 @@
 set -euo pipefail
 # shellcheck source=scripts/check/workspaces.sh
 source "$(dirname "$0")/workspaces.sh"
-(cd native && cargo check -p native-tokens -p native-core --target wasm32-unknown-unknown --locked)
+(cd native && cargo check -p native-tokens -p native-core -p native-picture --target wasm32-unknown-unknown --locked)
 cargo check --manifest-path bakeoff/egui-ios/Cargo.toml --target aarch64-apple-ios-sim --locked
