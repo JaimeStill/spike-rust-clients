@@ -304,7 +304,7 @@ impl State {
             .map(|wait| wait.map(Request::Settings));
         let writes = settings.into_iter().chain(self.note_writes());
         let sends = self.sends().into_iter().chain(writes);
-        sends.chain(reads).collect()
+        sends.chain(reads).chain(self.unseen()).collect()
     }
 
     fn reads(&self) -> Vec<Request> {
@@ -591,6 +591,7 @@ impl State {
                     .answer(&wait.clone().map(|_| request.clone()), written);
                 self.take_settings_events();
             }
+            (Request::Pause(_), Answer::Paused) => self.end_unseen(wait.turn),
             (Request::Rules(_), Answer::Rules(ruled)) => self.take_rules(*ruled),
             (Request::Change(..), Answer::Change(result)) => return self.take_result(result),
             _ => {}

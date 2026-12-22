@@ -3,6 +3,7 @@
 use std::fmt;
 use std::num::NonZeroU64;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use mikoshi_domain::chat::answer::Update;
 use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript};
@@ -136,7 +137,7 @@ pub enum Heard {
     Lost,
 }
 
-/// Something to ask the service for, as plain data.
+/// Something to ask the service for, or the clock, as plain data.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
     /// The way down to the selected context.
@@ -165,6 +166,8 @@ pub enum Request {
     Note(UploadId, Option<Box<Noted>>),
     /// Keep these choices on this machine.
     Settings(crate::settings::Request),
+    /// Only that this much time goes by. A state has no clock of its own, so it waits for time as for anything else.
+    Pause(Duration),
     /// A change. An undo says how the context has to be for it, which is how the change it takes back left it.
     Change(Change, Option<Context>),
 }
@@ -196,6 +199,8 @@ pub enum Answer {
     Note(Result<(), Error>),
     /// For [`Request::Settings`]: all there is by now, or `None` when nothing is kept.
     Settings(Result<Option<Settings>, Error>),
+    /// For [`Request::Pause`]: the time is over.
+    Paused,
     /// For [`Request::Change`].
     Change(Result<Outcome, Trouble>),
 }
@@ -216,6 +221,8 @@ impl Request {
             Self::Rules(_) => Answer::Rules(Box::new(Err(error))),
             Self::Note(..) => Answer::Note(Err(error)),
             Self::Settings(_) => Answer::Settings(Err(error)),
+            // Nobody can wait for it any longer.
+            Self::Pause(_) => Answer::Paused,
             Self::Change(..) => Answer::Change(Err(Trouble::Failed(error))),
         }
     }

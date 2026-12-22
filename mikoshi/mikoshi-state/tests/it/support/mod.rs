@@ -290,6 +290,8 @@ impl World {
                 Some(outcome) => Answer::Change(Ok(outcome)),
                 None => self.serve(Request::Change(change, expected)),
             },
+            // No test waits for a clock.
+            Request::Pause(_) => Answer::Paused,
             request => self.serve(request),
         })
     }

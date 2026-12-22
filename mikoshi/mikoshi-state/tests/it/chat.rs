@@ -1,5 +1,7 @@
 //! Chat as a state: what is sent, what is heard, and what becomes of what a person wrote.
 
+use std::time::Duration;
+
 use crate::support::Frame;
 use crate::support::chat::{
     agent, calls, chat_path, committed, ended, happened, hear, here, message, parse, paused, plain,
@@ -166,6 +168,34 @@ fn a_message_that_was_refused_comes_back_before_what_was_written_since() {
     world.settle(&mut state);
     assert_eq!(state.draft(), "first\n\nsecond");
     assert_eq!(posts(&state), [], "it isn't sent again by itself");
+}
+
+/// The second press of a double click comes before a person can have read that the words are back.
+#[test]
+fn words_that_came_back_are_not_sent_by_a_press_at_once() {
+    let world = World::new();
+    let mut state = in_doubt(&world);
+    let send = say(here(quiet()), "m");
+    let urgent = Command::Say(here(quiet()), message("m").interrupting());
+    for press in [&send, &urgent] {
+        let before = state.clone();
+        assert_eq!(state.run(press.clone()), Err(Refusal::CameBack));
+        assert_eq!(state, before, "nothing is lost by it");
+        let button = Focus::View(InView::Send);
+        let offer = state.control(&button).unwrap().kind.click().cloned();
+        assert_eq!(offer, Some(Err(Refusal::CameBack)));
+    }
+    // Words that they have changed are theirs, and go.
+    let mut changed = state.clone();
+    run(&mut changed, [write("m!"), say(here(quiet()), "m!")]);
+    // Once they can have seen it, sending it again is their choice.
+    let waits = state.waits_for().into_iter();
+    let pauses = waits.filter(|it| it.request == Request::Pause(Duration::from_secs(1)));
+    let pauses: Vec<_> = pauses.collect();
+    assert_eq!(pauses.len(), 1);
+    world.give(&mut state, &pauses[0]);
+    run(&mut state, [send]);
+    assert_eq!(posts(&state).len(), 1);
 }
 
 #[test]

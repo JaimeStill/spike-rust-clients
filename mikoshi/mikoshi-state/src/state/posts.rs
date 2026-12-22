@@ -61,7 +61,8 @@ impl State {
         } else if message.agent().is_some() {
             return Err(Refusal::NotThere);
         }
-        self.check_lane(address)
+        self.check_lane(address)?;
+        self.check_seen((address, message.agent()), message)
     }
 
     fn check_lane(&self, address: Address) -> Result<(), Refusal> {
@@ -341,6 +342,10 @@ impl State {
             let to = (post.address, agent);
             self.give_back(to, message.text());
             let known = post.known;
+            let unseen = (
+                self.draft_for(to).unwrap_or_default().to_owned(),
+                self.next_turn(),
+            );
             if matches!(to.0, Address::Session(..)) && !trouble.may_be_done() {
                 self.note_unsaid(to, &message, known);
             }
@@ -351,6 +356,7 @@ impl State {
                     trouble,
                     known,
                     cleared: None,
+                    unseen: Some(unseen),
                 },
             );
         } else if let Address::Session(_, session) = post.address

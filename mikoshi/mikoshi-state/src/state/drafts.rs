@@ -27,18 +27,30 @@
 //! - where the same words were sent to it before and never arrived, as after a second try;
 //! - where the same words waited for nobody known when it was sent, and another agent took those.
 //!
+//! # A press that was meant for the send before
+//!
+//! A connection can break at once, and then the words are back before the second press of a double click, which would send
+//! them again unread. So for [`SEEN`] after they came back the state refuses to send them, whoever asks. Words that the
+//! person has changed since are theirs, and go.
+//!
 //! The same words sent from another window can't be told from one's own, and end the doubt.
+
+use std::time::Duration;
 
 use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::id::{SessionId, SubagentId};
 
 use super::State;
 use crate::command::{Address, NoticeKey, Refusal};
-use crate::request::Trouble;
+use crate::request::{Pace, Request, Trouble, Wait};
 use crate::view::{SessionView, View};
 
 /// Where a text that a person writes goes.
 pub(super) type Draft = (Address, Option<SubagentId>);
+
+/// How long after a message came back a person can have seen that it did. It is longer than a double click, which
+/// systems let take half a second, with the time to look on top.
+pub(super) const SEEN: Duration = Duration::from_secs(1);
 
 /// A message that came back to its draft.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +62,8 @@ pub(super) struct Returned {
     pub(super) known: Option<usize>,
     /// What the draft held when the person cleared it, while it is empty.
     pub(super) cleared: Option<String>,
+    /// While nobody can have seen it yet: what the draft held then, and the turn of the wait for [`SEEN`].
+    pub(super) unseen: Option<(String, u64)>,
 }
 
 /// The same words, sent from one draft. It is kept for as long as the client runs, since a message can show late. There
@@ -77,6 +91,35 @@ impl State {
     pub(super) fn note_returned(&mut self, to: Draft, returned: Returned) {
         self.returned.retain(|(known, _)| *known != to);
         self.returned.push((to, returned));
+    }
+
+    /// The waits for the time in which a person can have seen what came back.
+    pub(super) fn unseen(&self) -> impl Iterator<Item = Wait> {
+        let unseen = self
+            .returned
+            .iter()
+            .filter_map(|(_, it)| it.unseen.as_ref());
+        unseen.map(|(_, turn)| Wait {
+            turn: *turn,
+            request: Request::Pause(SEEN),
+            pace: Pace::Now,
+        })
+    }
+
+    pub(super) fn end_unseen(&mut self, turn: u64) {
+        for (_, returned) in &mut self.returned {
+            returned.unseen.take_if(|(_, own)| *own == turn);
+        }
+    }
+
+    /// Refuses to send words that have only just come back there.
+    pub(super) fn check_seen(&self, from: Draft, message: &NewMessage) -> Result<(), Refusal> {
+        let mut returned = self.returned.iter().filter(|(to, _)| *to == from);
+        let is_unseen = returned.any(|(_, it)| {
+            let mut unseen = it.unseen.iter();
+            unseen.any(|(text, _)| text == message.text())
+        });
+        (!is_unseen).then_some(()).ok_or(Refusal::CameBack)
     }
 
     /// Whether a message that came back is in a draft of this session, and whether one of those is in doubt.

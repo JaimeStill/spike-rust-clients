@@ -111,6 +111,7 @@ impl Service {
                 let path = Path::try_from(contexts.collect::<Vec<_>>());
                 Some(Answer::Path(Ok(path.ok()?)))
             }
+            Request::Pause(_) => Some(Answer::Paused),
             Request::Session(..) => Some(Answer::Session(Box::new(session::read(self.talk)?))),
             Request::Change(Change::CreateContext(new), _) => {
                 Some(Answer::Change(self.make(new)?.map_err(Trouble::Failed)))

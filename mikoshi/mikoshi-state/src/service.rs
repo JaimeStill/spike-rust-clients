@@ -202,6 +202,10 @@ impl Service {
                 let read = || self.sessions.subagent(context, session, agent);
                 Answer::Subagent(Box::new(self.read(read).await))
             }
+            Request::Pause(time) => {
+                native_http::runtime::pause(time).await;
+                Answer::Paused
+            }
             Request::Rules(context) => Answer::Rules(Box::new(self.ruled(context).await)),
             Request::Change(change, expected) => {
                 Answer::Change(self.change(&change, expected.as_ref()).await)

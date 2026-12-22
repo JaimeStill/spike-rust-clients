@@ -8,6 +8,9 @@
 //! time they were counts apart: what never arrived is in the draft it was written in, whatever arrived beside it. The
 //! orders in which one of those is given up and another is lost are longer, and are walked by themselves.
 //!
+//! After each step both keys that send are pressed at once: until time has gone by since a message came back, they don't
+//! send it, unless the person has changed it.
+//!
 //! What it leaves out:
 //!
 //! - decisions, calls, reports, and sub-agents that start or end, so also a message the main agent takes in place of a
@@ -64,6 +67,8 @@ enum Step {
     Send {
         interrupts: bool,
     },
+    /// Time goes by, so that they can have seen what came back.
+    Passes,
     /// They stop what is under way. What had no answer yet had arrived, or not.
     Stop {
         arrived: bool,
@@ -207,6 +212,9 @@ struct Life {
     /// Where they were sent again after that was told, so that a draft may hold them with no word of it, until it holds
     /// none and none is on its way there.
     dared: Vec<Side>,
+    /// What each draft held when a message came back to it, until time went by: a press at once doesn't send that again.
+    unseen: Vec<(Side, String)>,
+    has_come_back: Option<Side>,
     /// What each draft held when it was cleared, with how many of its echoes had not arrived, until it holds something.
     cleared: Vec<(Side, String, usize)>,
     next: u32,
@@ -345,6 +353,8 @@ impl Life {
             echoes: Vec::new(),
             unsure: Vec::new(),
             dared: Vec::new(),
+            unseen: Vec::new(),
+            has_come_back: None,
             cleared: Vec::new(),
             next: 1,
             trail: Vec::new(),
@@ -409,7 +419,8 @@ impl Life {
     fn answers_others(&mut self) {
         loop {
             let waits = self.state.waits_for().into_iter();
-            let mut others = waits.filter(|wait| self.home_of(&wait.request).is_none());
+            let is_other = |wait: &Wait| self.home_of(&wait.request).is_none() && !is_pause(wait);
+            let mut others = waits.filter(is_other);
             let Some(wait) = others.next() else { break };
             let answer = elsewhere(&wait.request);
             self.state.answer(&wait, answer);
@@ -553,6 +564,9 @@ impl Life {
                 steps.push(Stop { arrived: true });
             }
         }
+        if !self.unseen.is_empty() {
+            steps.push(Passes);
+        }
         if self.starts().is_some() {
             steps.extend([Make, LoseMade]);
         }
@@ -610,6 +624,13 @@ impl Life {
     }
 
     fn write(&mut self, text: String) {
+        if self.state.draft().is_empty() {
+            // Other words than those that were cleared are another message.
+            let side = self.side();
+            let mut cleared = self.cleared.iter().filter(|(of, ..)| *of == side);
+            let is_again = cleared.any(|(_, held, _)| text.starts_with(held.as_str()));
+            self.unseen.retain(|(of, _)| *of != side || is_again);
+        }
         assert_eq!(self.state.run(Command::Write(Field::Message, text)), Ok(()));
     }
 
@@ -687,14 +708,22 @@ impl Life {
                 let cleared = cleared.find(|(of, ..)| *of == side);
                 let (_, draft, count) = cleared.unwrap().clone();
                 self.writes_echoes(count);
-                self.is_filled();
                 let words = draft.split("\n\n").filter(|word| !word.ends_with(ECHO));
                 let words: Vec<_> = words.map(|it| it.trim_matches('E').to_owned()).collect();
                 self.open.extend(words.iter().cloned());
                 self.written.extend(words);
                 self.write(draft);
+                self.is_filled();
             }
             Step::Send { interrupts } => self.sends(interrupts),
+            Step::Passes => {
+                let waits = self.state.waits_for().into_iter();
+                for wait in waits.filter(is_pause) {
+                    self.state.answer(&wait, Answer::Paused);
+                }
+                assert!(!self.state.waits_for().iter().any(is_pause));
+                self.unseen.clear();
+            }
             Step::Stop { arrived } => {
                 let of = self.here().unwrap();
                 let on_its_way = self.on_its_way(of);
@@ -782,8 +811,43 @@ impl Life {
             }
             _ => self.answers(step),
         }
+        if let Some(side) = self.has_come_back.take() {
+            let drafts = self.drafts();
+            let mut places = sides().into_iter();
+            let place = places.find(|(_, of)| *of == side);
+            let text = place.and_then(|(place, _)| drafts.get(place));
+            self.unseen.push((side, text.unwrap().0.clone()));
+        }
         self.answers_others();
         self.forgets_dared();
+        if !self.unseen.is_empty() {
+            // Seen to have arrived, it left its draft, and the same words are new ones there.
+            let drafts = self.drafts();
+            let is_held = |side: Side| {
+                let mut held = sides().into_iter().filter(|(_, of)| *of == side);
+                held.any(|(place, _)| drafts.get(place).is_some_and(|(text, _)| !text.is_empty()))
+                    || self.cleared.iter().any(|(of, ..)| *of == side)
+            };
+            self.unseen.retain(|(side, _)| is_held(*side));
+        }
+    }
+
+    /// A press at once doesn't send what has only just come back, by either key, and changes nothing. Any other words go.
+    fn check_press(&self) {
+        let draft = self.state.draft();
+        let is_unseen = self.unseen.contains(&(self.side(), draft.to_owned()));
+        for interrupts in [false, true] {
+            let Some(offer) = self.offer(interrupts) else {
+                continue;
+            };
+            let came_back = Err(Refusal::CameBack);
+            assert!(is_unseen || offer != came_back, "{:?}", self.trail);
+            assert!(
+                !is_unseen || offer.is_err(),
+                "it goes twice: {:?}",
+                self.trail
+            );
+        }
     }
 
     fn forgets_dared(&mut self) {
@@ -820,6 +884,8 @@ impl Life {
     /// A message is in its draft again.
     fn comes_back(&mut self, side: Side) {
         self.moves(side, Whereabouts::Sent, Whereabouts::Written);
+        self.unseen.retain(|(of, _)| *of != side);
+        self.has_come_back = Some(side);
         self.cleared.retain(|(of, ..)| *of != side);
     }
 
@@ -849,6 +915,7 @@ impl Life {
             self.unsure.push(side);
             self.dared.push(side);
         }
+        self.unseen.retain(|(of, _)| *of != side);
         self.moves(side, Whereabouts::Written, Whereabouts::Sent);
         let count = posts(&self.state).len();
         assert_eq!(self.state.run(send.clone()), Ok(()));
@@ -993,6 +1060,7 @@ impl Life {
                 );
             }
         }
+        self.check_press();
         self.check_echoes(&drafts, false);
         for (session, agent, words) in &self.committed {
             let thread = self.state.chat(*session).and_then(|it| it.thread().shown());
@@ -1131,6 +1199,10 @@ impl Life {
     }
 }
 
+fn is_pause(wait: &Wait) -> bool {
+    matches!(wait.request, Request::Pause(_))
+}
+
 /// Whether a person is told that what came back to a draft may have arrived, or did.
 fn is_told(trouble: &Trouble) -> bool {
     trouble.may_be_done() || *trouble == Trouble::Arrived
@@ -1249,7 +1321,7 @@ fn what_was_given_up_is_no_sign_of_what_is_lost_after_it() {
         &[Clear, Write],
         &[Clear, Write, Clear],
         &[Clear, Write, SEND, Queue(0)],
-        &[SEND, Queue(0)],
+        &[Passes, SEND, Queue(0)],
     ];
     let mut count = 0;
     for (first, then) in [(0, 1), (1, 0), (0, 0), (1, 1)] {
