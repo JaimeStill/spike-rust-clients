@@ -12,7 +12,6 @@ use mikoshi_domain::items::Item;
 use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule};
 
-use crate::focus::Focus;
 use crate::location::Location;
 use crate::settings;
 use crate::tree::{RowKey, TreeId};
@@ -43,11 +42,6 @@ pub enum Command {
     Settings(settings::Command),
     /// The window has room for the side pane beside the view, or hasn't. The UI tells it when that changes.
     SetWide(bool),
-    /// The focus is here. The UI tells it each frame, before it hands on the keys.
-    FocusIs(Focus),
-    /// The UI has moved the focus where an [`Event::FocusMoved`](crate::state::Event::FocusMoved) asked, which
-    /// acknowledges it. Like [`Command::FocusIs`], it is the interim: C14 asks one owner for keyboard focus, and the toolkit will own it, as the DOM does (the crate's documentation).
-    FocusTaken,
     /// Go to the search field.
     EditSearch,
     /// Leave the search field, keeping its text.
@@ -158,8 +152,6 @@ impl Command {
             | Self::ShowSettings
             | Self::Settings(_)
             | Self::SetWide(_)
-            | Self::FocusIs(_)
-            | Self::FocusTaken
             | Self::EditSearch
             | Self::LeaveSearch
             | Self::Expand(..)

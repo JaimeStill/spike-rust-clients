@@ -229,10 +229,26 @@ pub struct Page<'a, I, C> {
     pub write: Option<Write<I, C>>,
     /// What the window is called, which a tool reads as the name of its frame.
     pub title: String,
+    /// The command a control sends as the focus lands on it, however it got there, such as a tree's row that
+    /// becomes the current one (selection follows focus).
+    pub on_focus: Option<fn(&I) -> Option<C>>,
+    /// Where the focus goes from a control once it is gone or covered, in order: the first of them that can have it,
+    /// or the first control in it where one is a region. It is asked of the control that has the focus, in each
+    /// frame that has it, so that it may name what stood around it then.
+    pub fallback: Option<Fallback<'a, I>>,
+    /// The layers that are open over the rest, the outermost first, each with the control it focuses as it opens.
+    /// As HTML's modal dialog does, a layer that opens takes the focus there, and gives it back to what had it
+    /// before as it closes, where the focus was inside it.
+    pub layers: Vec<(I, Option<I>)>,
+    /// Regions whose controls are new ones whenever their generation changes: see [`Page::generation`].
+    pub(crate) generations: Vec<(I, u64)>,
 }
 
 /// Makes the command for the text that is in a field now, or none where the field isn't one.
 pub type Write<I, C> = fn(&I, String) -> Option<C>;
+
+/// Where the focus goes from a control once it is gone or covered: see [`Page::fallback`].
+pub type Fallback<'a, I> = Box<dyn Fn(&I) -> Vec<I> + 'a>;
 
 impl<I, C> Default for Page<'_, I, C> {
     fn default() -> Self {
@@ -245,6 +261,10 @@ impl<I, C> Default for Page<'_, I, C> {
             leave: None,
             write: None,
             title: String::new(),
+            on_focus: None,
+            fallback: None,
+            layers: Vec::new(),
+            generations: Vec::new(),
         }
     }
 }
@@ -303,6 +323,62 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     /// Adds the controls of the list that has this name, which shows them.
     pub fn add_many(&mut self, list: &'static str, many: impl Many<I, C> + 'a) {
         self.push(Item::Many(list, Box::new(many)));
+    }
+
+    /// Says that the controls of a region are new ones whenever `generation` changes, as what an outlet shows is
+    /// new after a navigation: the focus on a control in it is gone then, even where a control of the same name
+    /// stands there.
+    pub fn generation(&mut self, region: I, generation: u64) {
+        self.generations.push((region, generation));
+    }
+
+    /// The keys of the regions around a control.
+    pub(crate) fn keys_of(&self, id: &I) -> Vec<(I, u64)> {
+        if self.generations.is_empty() {
+            return Vec::new();
+        }
+        let (around, _) = self.reach(id);
+        let keyed = self.generations.iter().filter(|(region, _)| around.contains(region));
+        keyed.cloned().collect()
+    }
+
+    /// Whether the regions that had these keys still have them.
+    pub(crate) fn has_keys(&self, keys: &[(I, u64)]) -> bool {
+        keys.iter().all(|kept| self.generations.contains(kept))
+    }
+
+    /// Where the focus can go for `id`: there, where it can have it, or else the first control in it that can,
+    /// where it's a region.
+    pub(crate) fn resolve(&self, id: &I) -> Option<I> {
+        if self.place(id).is_some() {
+            return Some(id.clone());
+        }
+        let mut depth = None;
+        for item in &self.items {
+            match (&item.1, depth) {
+                (Item::Open(own, ..), None) if own == id => depth = Some(0),
+                (_, None) => {}
+                (Item::Close, Some(0)) => return None,
+                (Item::Close, Some(at)) => depth = Some(at - 1),
+                (Item::Open(..), Some(at)) => {
+                    if self.stops_in(item) > 0 {
+                        return self.first_of(item);
+                    }
+                    depth = Some(at + 1);
+                }
+                (_, Some(_)) if self.stops_in(item) > 0 => return self.first_of(item),
+                _ => {}
+            }
+        }
+        None
+    }
+
+    fn first_of(&self, item: &(Cover, Item<'_, I, C>)) -> Option<I> {
+        match &item.1 {
+            Item::Open(id, ..) | Item::One(id, _) => Some(id.clone()),
+            Item::Many(_, many) => Some(many.id(many.stop().unwrap_or(0))),
+            Item::Close | Item::Scrolls(_) => None,
+        }
     }
 
     /// Takes Tab from one control to another that isn't the next.

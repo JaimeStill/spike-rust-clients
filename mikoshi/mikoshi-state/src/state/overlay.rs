@@ -4,7 +4,7 @@ use super::State;
 use super::changes::Origin;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, RuleEdit, Task};
 use crate::dialog::Dialog;
-use crate::focus::{Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView};
+use crate::focus::{Focus, InDialog, InFilter, InNotices};
 use crate::location::Location;
 use crate::request::Trouble;
 use crate::settings::{self, Setting};
@@ -25,8 +25,8 @@ pub(super) enum Pane {
 /// What is open on top of the page, one thing at a time.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Overlay {
-    /// The list of notices, and where the focus was when it opened.
-    Notices(Focus),
+    /// The list of notices.
+    Notices,
     Dialog(Box<Dialog>, Option<Trouble>),
 }
 
@@ -75,8 +75,6 @@ impl State {
             Command::Upload(..)
                 | Command::Save(..)
                 | Command::SetWide(_)
-                | Command::FocusIs(_)
-                | Command::FocusTaken
                 | Command::Settings(settings::Command::Offer(_) | settings::Command::TellOfLook(_))
         ) {
             return true;
@@ -180,7 +178,7 @@ impl State {
 
     /// Whether the list of notices is open.
     pub fn shows_notices(&self) -> bool {
-        matches!(self.overlay, Some(Overlay::Notices(_)))
+        matches!(self.overlay, Some(Overlay::Notices))
     }
 
     /// Says whether the window has room for the side pane beside the view.
@@ -190,7 +188,11 @@ impl State {
             (false, Pane::Docked) => self.pane = Pane::Drawer { is_open: false },
             _ => {}
         }
-        self.keep_focus();
+    }
+
+    /// Whether the side pane stands beside the view, which it does where the window has room.
+    pub fn is_wide(&self) -> bool {
+        self.pane == Pane::Docked
     }
 
     pub(super) fn toggle_contexts(&mut self) {
@@ -203,49 +205,21 @@ impl State {
             Pane::Drawer { is_open: false } => {
                 self.overlay = None;
                 self.pane = Pane::Drawer { is_open: true };
-                self.ask_focus(Focus::Pane(InPane::Row(self.tree.current())));
             }
         }
     }
 
     pub(super) fn toggle_notices(&mut self) {
         if self.shows_notices() {
-            let bell = Focus::Header(InHeader::Notices);
-            let is_on_bell = self.focus == bell;
             self.close();
-            // Closed by its own button, the focus stays there; Escape goes back to where it was.
-            if is_on_bell {
-                self.ask_focus(bell);
-            }
         } else {
-            self.overlay = Some(Overlay::Notices(self.focus.clone()));
-            // As a popover opened from its button: the focus goes to the first notice, and closing gives it back.
-            let first = self.notices.iter().next().map(|(key, _)| key.clone());
-            if let Some(key) = first {
-                self.ask_focus(Focus::Notices(InNotices::Follow(key)));
-            }
+            self.overlay = Some(Overlay::Notices);
         }
     }
 
-    /// Takes a notice away. Focus on it goes to the next notice, else the one before, else the bell, as in a
-    /// list whose item is deleted; the list stays open.
+    /// Takes a notice away; the list stays open.
     pub(super) fn dismiss(&mut self, key: &NoticeKey) {
-        let at = self.notices.iter().position(|(held, _)| held == key);
-        let is_on_it = matches!(&self.focus,
-            Focus::Notices(InNotices::Follow(on) | InNotices::Dismiss(on)) if on == key);
         self.notices.clear(key);
-        if !is_on_it || !self.shows_notices() {
-            return;
-        }
-        let near = at.and_then(|at| {
-            let next = self.notices.iter().nth(at);
-            next.or_else(|| self.notices.iter().nth(at.checked_sub(1)?))
-        });
-        let focus = match near {
-            Some((near, _)) => Focus::Notices(InNotices::Follow(near.clone())),
-            None => Focus::Header(InHeader::Notices),
-        };
-        self.ask_focus(focus);
     }
 
     pub(super) fn check_dismiss(&self, key: &NoticeKey) -> Result<(), Refusal> {
@@ -300,9 +274,27 @@ impl State {
         (!is_sending).then_some(()).ok_or(Refusal::Busy)
     }
 
-    /// Opens `dialog` with the focus on its first control that edits or chooses, or else on its heading.
+    /// Opens `dialog`.
     pub(super) fn ask(&mut self, dialog: Dialog) {
-        let focus = match &dialog {
+        self.overlay = Some(Overlay::Dialog(Box::new(dialog), None));
+    }
+
+    /// What is on top, which takes the focus as it opens, and the control that it takes it to: as a modal
+    /// dialog's `autofocus`, its first control that edits or chooses, or else its heading; the drawer's tree's
+    /// current row; the notices' first.
+    pub fn first_control(&self) -> Option<Focus> {
+        let dialog = match &self.overlay {
+            Some(Overlay::Dialog(dialog, _)) => dialog,
+            Some(Overlay::Notices) => {
+                let first = self.notices.iter().next().map(|(key, _)| key.clone());
+                return first.map(|key| Focus::Notices(InNotices::Follow(key)));
+            }
+            None if self.pane == (Pane::Drawer { is_open: true }) => {
+                return Some(Focus::row(TreeId::Side, self.tree.current()));
+            }
+            None => return None,
+        };
+        Some(Focus::Dialog(match &**dialog {
             Dialog::CreateContext { .. }
             | Dialog::RenameContext { .. }
             | Dialog::SaveAnswer { .. } => InDialog::Name,
@@ -321,49 +313,16 @@ impl State {
             | Dialog::Citations { .. }
             | Dialog::Answers
             | Dialog::Rules { .. } => InDialog::Top,
-        };
-        self.overlay = Some(Overlay::Dialog(Box::new(dialog), None));
-        self.ask_focus(Focus::Dialog(focus));
+        }))
     }
 
-    /// Closes what is on top: a dialog, then the notices, then the drawer. The focus goes back to the control
-    /// that opens it, but from the notices, which cover nothing: it stays where it is beside them, and from one of
-    /// them it goes back to where it was before they opened.
+    /// Closes what is on top: a dialog, then the notices, then the drawer. The UI gives the focus back to what had
+    /// it as that opened, as a modal dialog does.
     pub(super) fn close(&mut self) {
-        let focus = match &self.overlay {
-            Some(Overlay::Dialog(dialog, _)) => match **dialog {
-                Dialog::Help => Focus::Header(InHeader::Help),
-                Dialog::Settings => Focus::Header(InHeader::Settings),
-                Dialog::Upload { .. } => Focus::Header(InHeader::Upload),
-                Dialog::Citations { .. } => Focus::View(InView::Citations),
-                Dialog::Answers => Focus::View(InView::Answers),
-                Dialog::CreateContext { .. } => Focus::Pane(InPane::Begin(Task::CreateContext)),
-                Dialog::RenameContext { .. } => Focus::Pane(InPane::Begin(Task::RenameContext)),
-                Dialog::MoveContext { .. } => Focus::Pane(InPane::Begin(Task::MoveContext)),
-                Dialog::DeleteContext { .. } => Focus::Pane(InPane::Begin(Task::DeleteContext)),
-                Dialog::DeleteItem { .. } => Focus::View(InView::Delete),
-                Dialog::Rules { .. } => Focus::Pane(InPane::Begin(Task::EditRules)),
-                Dialog::SaveAnswer { seq, .. } => Focus::View(InView::SaveAnswer(seq)),
-                Dialog::FilterSearch { .. } => Focus::View(InView::Filters),
-            },
-            Some(Overlay::Notices(before)) => match (&self.focus, before) {
-                (Focus::Notices(_), Focus::Elsewhere) => Focus::Header(InHeader::Notices),
-                // The bell, where the last notice's dismissal left it, is the list's too.
-                (Focus::Notices(_) | Focus::Header(InHeader::Notices), before) => before.clone(),
-                (here, _) => here.clone(),
-            },
-            None => {
-                self.close_drawer();
-                Focus::Header(InHeader::Contexts)
-            }
-        };
+        if self.overlay.is_none() {
+            self.close_drawer();
+        }
         self.drop_overlay();
-        let is_hidden = matches!(focus, Focus::Pane(_)) && !self.shows_contexts();
-        self.ask_focus(if is_hidden {
-            Focus::View(InView::Top)
-        } else {
-            focus
-        });
     }
 
     pub(super) fn drop_overlay(&mut self) {

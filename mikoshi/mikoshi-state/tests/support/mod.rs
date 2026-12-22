@@ -58,7 +58,7 @@ pub trait Frame {
     /// Runs a command.
     fn send(&mut self, command: Command) -> Result<(), Refusal>;
 
-    /// Everything in the outbox, as a UI takes it: a focus move is acknowledged, as the UI moves there.
+    /// Everything in the outbox, as a UI takes it, with the last focus it asked for.
     fn take(&mut self) -> Taken {
         let events = self.outbox();
         let mut taken = Taken::default();
@@ -66,27 +66,19 @@ pub trait Frame {
             match event {
                 Event::Reported(_) | Event::Told(_) => taken.told.extend(event.told()),
                 Event::PickWanted(pick) => taken.pick = Some(pick.clone()),
-                Event::FocusMoved(focus) => taken.focus = Some(focus.clone()),
+                Event::FocusRequested(focus) => taken.focus = Some(focus.clone()),
             }
-        }
-        if taken.focus.is_some() {
-            assert_eq!(self.send(Command::FocusTaken), Ok(()));
         }
         taken.events = events;
         taken
     }
 
-    /// What a person is told, reports included, oldest first, with a focus move taken as a UI takes it. It fails
+    /// What a person is told, reports included, oldest first. It fails
     /// where the outbox holds a pick too, which a test reads with [`take`](Self::take), so that it isn't lost.
     fn told(&mut self) -> Vec<String> {
         let taken = self.take();
         assert_eq!(taken.pick, None, "{:?}", taken.events);
         taken.told
-    }
-
-    /// The UI says where the focus is.
-    fn focus_is(&mut self, focus: Focus) {
-        assert_eq!(self.send(Command::FocusIs(focus)), Ok(()));
     }
 
     /// The UI says whether the window is wide.
@@ -107,8 +99,7 @@ pub trait Frame {
     }
 }
 
-/// Waits as [`App::finish`] does, for `limit` at most, and takes what it gave as a UI does, acknowledging a focus
-/// move.
+/// Waits as [`App::finish`] does, for `limit` at most, and takes what it gave as a UI does.
 pub fn finished(app: &mut App, limit: std::time::Duration) -> Taken {
     let events = app.finish(limit);
     let mut taken = Taken {
@@ -117,13 +108,10 @@ pub fn finished(app: &mut App, limit: std::time::Duration) -> Taken {
     };
     for event in &events {
         match event {
-            Event::FocusMoved(focus) => taken.focus = Some(focus.clone()),
+            Event::FocusRequested(focus) => taken.focus = Some(focus.clone()),
             Event::PickWanted(pick) => taken.pick = Some(pick.clone()),
             Event::Reported(_) | Event::Told(_) => {}
         }
-    }
-    if taken.focus.is_some() {
-        assert_eq!(app.run(Command::FocusTaken), Ok(()));
     }
     taken.events = events;
     taken
