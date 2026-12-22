@@ -84,7 +84,7 @@ pub fn session(transcript: &mut Transcript) {
 }
 
 const CITING: &str =
-    "Seven years [h1], from the end [h2, h3] of the [contract](item:7).\n\nFive for customs.";
+    "Seven years [h1], from the end [h2, h3] of the [contract](/doc/7).\n\nFive for customs.";
 
 fn cited() -> Citations {
     [("h1", "/items/1"), ("h2", "/items/2")]

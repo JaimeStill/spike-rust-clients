@@ -37,7 +37,7 @@ fn a_tap_opens_a_link_and_a_finger_that_moves_scrolls<D: Driver<Window>>() {
         reading.finger(at, is_down);
         reading.frame();
     }
-    assert_eq!(shown(&reading).opened, ["item:carrier"]);
+    assert_eq!(shown(&reading).opened, ["/doc/carrier"]);
     reading.finger(at, true);
     reading.frame();
     reading.point(at.moved(0.0, 60.0));

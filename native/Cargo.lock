@@ -2392,6 +2392,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
+ "webbrowser",
  "winit",
 ]
 
@@ -2456,7 +2457,9 @@ version = "0.1.0"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
+ "icu_properties",
  "native-controls",
+ "url",
 ]
 
 [[package]]

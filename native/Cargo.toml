@@ -41,6 +41,8 @@ vello_cpu = { version = "0.4.0", default-features = false, features = ["std", "u
 fontique = { version = "0.12.0", features = ["fontconfig-dlopen"] }
 # Where a line of text may break (UAX #14), for egui, with its tables built in. In the tree through parley.
 icu_segmenter = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
+# Which letters Unicode counts as format characters, for the toolkit. In the tree through url.
+icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 parley = "0.12.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 # The window's own handles, kept for activating it from the event loop; in the tree through eframe.
@@ -50,11 +52,16 @@ skrifa = { version = "0.44.0", default-features = false, features = ["std"] }
 # Only its parser, which keeps each value's place in the file, for notices that name a line.
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse"] }
 unicode-segmentation = "1.14.0"
+# The WHATWG's URL standard, by which the toolkit reads a web address as a browser does. In the tree through webbrowser.
+url = { version = "2.5.9", default-features = false, features = ["std"] }
 # xdg-activation, on winit's own Wayland connection: see native-egui's `activation.rs`. Each is in the tree through
 # winit already.
 wayland-backend = { version = "0.3.17", features = ["client_system"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
+# Not called here: eframe opens a page with it, and `hardened` makes it refuse all but http and https, where it would
+# open what it can't read as a file. scripts/check/deps.sh sees that the one eframe uses has it.
+webbrowser = { version = "1.2.8", default-features = false, features = ["hardened"] }
 winit = { version = "0.30.13", default-features = false }
 # SHA-256, from the library rustls already brings, with its license. It adds nothing to what is built.
 aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys"] }

@@ -1,5 +1,6 @@
 //! A block as an accessibility tool reads it.
 
+use super::lead::{Lead, leads};
 use super::shaped::Shaped;
 use native_markdown::{Block, Kind, Text};
 use native_toolkit::controls::aria::{Action, Bounds, Node, NodeId, Role};
@@ -97,13 +98,13 @@ impl Describing<'_> {
         let mut before = marker.map_or_else(String::new, |marker| marker.as_str().to_owned() + " ");
         let mut children = Vec::new();
         let mut at = 0;
-        for (range, target, source) in links(text) {
+        for (range, lead, source) in leads(text) {
             before += &text.as_str()[at..range.start];
             at = range.end;
             if !before.is_empty() {
                 children.push(self.text(children.len(), &std::mem::take(&mut before)));
             }
-            children.push(self.link(index, text, range, target, source));
+            children.push(self.link(index, text, range, lead, source));
         }
         before += &text.as_str()[at..];
         if !before.is_empty() {
@@ -113,9 +114,9 @@ impl Describing<'_> {
     }
 
     fn links(&mut self, index: usize, text: &Text) -> Vec<NodeId> {
-        links(text)
+        leads(text)
             .into_iter()
-            .map(|(range, target, source)| self.link(index, text, range, target, source))
+            .map(|(range, lead, source)| self.link(index, text, range, lead, source))
             .collect()
     }
 
@@ -124,13 +125,13 @@ impl Describing<'_> {
         index: usize,
         text: &Text,
         range: Range<usize>,
-        target: &str,
+        lead: Lead,
         source: usize,
     ) -> NodeId {
         let id = (self.link)(source);
         let mut node = Node::new(Role::Link);
         node.label = Some(text.as_str()[range.clone()].to_owned());
-        node.url = Some(target.to_owned());
+        node.url = Some(lead.url);
         node.actions = vec![Action::Click, Action::Focus];
         if let Some(shaped) = self.shaped {
             let rects = shaped.rects(index, &range);
@@ -174,19 +175,4 @@ impl Describing<'_> {
         }
         table
     }
-}
-
-/// The links in a text: where each is, what it leads to, and where it stands in the source.
-fn links(text: &Text) -> Vec<(Range<usize>, &str, usize)> {
-    let mut links: Vec<(Range<usize>, &str, usize)> = Vec::new();
-    for (range, look) in text.spans() {
-        let Some(link) = &look.link else {
-            continue;
-        };
-        match links.last_mut() {
-            Some((whole, _, source)) if *source == link.source => whole.end = range.end,
-            _ => links.push((range.clone(), &link.target, link.source)),
-        }
-    }
-    links
 }

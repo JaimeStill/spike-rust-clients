@@ -9,6 +9,7 @@ mod focus;
 mod hint;
 mod keyboard;
 mod layout;
+mod links;
 mod literals;
 mod pointer;
 mod prompt;

@@ -71,10 +71,11 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
         let window = self.window();
         let most = (window.right - wide).max(window.left);
         let x = (around.center().x - wide / 2.0).clamp(window.left, most);
-        // Below the control, or above it where the window's foot would cut it.
+        // Below the control, or above it where the window's foot would cut it. Where neither has room, its start shows
+        // whatever it covers: a link's address starts with its host.
         let below = around.bottom + hint.gap;
         let y = if below + high > window.bottom {
-            around.top - hint.gap - high
+            (around.top - hint.gap - high).max(window.top)
         } else {
             below
         };

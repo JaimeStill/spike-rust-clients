@@ -449,7 +449,7 @@ fn a_program_sends_the_commands_that_keys_do<D: Driver<Window>>() {
     assert_eq!(ask(Command::SelectAll).0.as_deref(), Some(WHOLE));
     assert_eq!(ask(Command::ClearSelection).0, None);
     assert_eq!(
-        ask(Command::Open("item:carrier".into())).1,
-        ["item:carrier"]
+        ask(Command::Open("/doc/carrier".into())).1,
+        ["/doc/carrier"]
     );
 }

@@ -15,7 +15,9 @@ contract = ["dep:accesskit_consumer"]
 [dependencies]
 accesskit.workspace = true
 accesskit_consumer = { workspace = true, optional = true }
+icu_properties.workspace = true
 native-controls.workspace = true
+url.workspace = true
 
 [lints]
 workspace = true

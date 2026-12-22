@@ -23,6 +23,7 @@
 
 mod access;
 pub mod adapter;
+mod address;
 mod backend;
 mod budget;
 #[cfg(feature = "contract")]
@@ -39,7 +40,8 @@ mod ui;
 pub use native_controls as controls;
 
 pub use access::Groups;
-pub use backend::{Backend, Doing, Event, Field, Input, Own, Shape, WebAddress, Wheel};
+pub use address::WebAddress;
+pub use backend::{Backend, Doing, Event, Field, Input, Own, Shape, Wheel};
 pub use budget::Budget;
 pub use control::{Fallback, Many, Page, Write, focus_node, node_id};
 pub use geometry::{Color, Point, Rect};

@@ -42,7 +42,7 @@ fn written(copies: usize, split: bool) -> Transcript {
 
 /// The fixture, with a link of its own.
 fn linked(copy: usize) -> String {
-    let linked = ANSWER.replace("(item:", &format!("(copy-{copy}:"));
+    let linked = ANSWER.replace("(/doc/", &format!("(/copy-{copy}/"));
     assert_ne!(linked, ANSWER);
     linked
 }
@@ -256,7 +256,7 @@ fn tab_reaches_every_link_and_back<D: Driver<Window>>() {
             assert_eq!(words, "the carrier agreement");
             let target = target.unwrap();
             assert!(
-                target.starts_with(&format!("copy-{copy}:")),
+                target.starts_with(&format!("/copy-{copy}/")),
                 "{target} at {copy}"
             );
             let view = Rect::sized(Point::ZERO, SIZE.0, SIZE.1);
@@ -269,7 +269,7 @@ fn tab_reaches_every_link_and_back<D: Driver<Window>>() {
         for copy in (0..COPIES - 1).rev() {
             tab(&mut reading, true);
             let (_, target) = focused(&reading);
-            assert!(target.unwrap().starts_with(&format!("copy-{copy}:")));
+            assert!(target.unwrap().starts_with(&format!("/copy-{copy}/")));
         }
         tab(&mut reading, true);
         assert_eq!(focused(&reading).0, "Conversation");
@@ -282,7 +282,7 @@ fn a_link_with_the_focus_stays_in_view_while_more_arrives<D: Driver<Window>>() {
         for by_click in [false, true] {
             let mut transcript = reading::transcript();
             let message = transcript.add(Speaker::Answer);
-            let text = "A line.\n\n".repeat(lines) + "See [the agreement](item:1).\n\n";
+            let text = "A line.\n\n".repeat(lines) + "See [the agreement](/doc/1).\n\n";
             transcript.push(message, &text);
             let mut reading: D = open(SIZE, transcript);
             frames(&mut reading, 5);

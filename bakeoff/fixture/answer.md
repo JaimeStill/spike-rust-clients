@@ -27,4 +27,4 @@ WHERE delivered_at < now() - interval '7 years'
 ORDER BY delivered_at; -- the oldest first, with a comment long enough that this line must wrap or scroll
 ```
 
-The warehouse text also covers accented and non-Latin names, such as Müller, Øresund, 東京倉庫, and Владивосток. See [the carrier agreement](item:carrier) for the full wording.
+The warehouse text also covers accented and non-Latin names, such as Müller, Øresund, 東京倉庫, and Владивосток. See [the carrier agreement](/doc/carrier) for the full wording.

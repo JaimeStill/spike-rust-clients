@@ -5,6 +5,17 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **A link in an answer is safe to follow** (m3-links). A review found, by reading, that `Backend::visit`'s promise didn't
+  hold; tests that open nothing confirmed each finding.
+  - A hand-written check let through what no browser can read, such as `https://[zz]/../..`, and `webbrowser` takes that
+    for the path of a file and opens it. The idiom is to let one parser decide: `url`, the WHATWG's standard, reads a link,
+    and its serialization alone is shown and opened. `webbrowser`'s `hardened` is on besides, and `deps.sh` holds that.
+  - Refused: a user's name before the host, backslashes, control and format characters, what the standard would mend at
+    the host, over 8,000 bytes, a host of over 253, and words that name another host's address. A refused link is its
+    words, as text.
+  - The hint shows the host in ASCII and whole, and at most 200 letters. A test of it found that a hint with room neither
+    below nor above its control started over the window's top, where the host is.
+  - Not mended: a tap, or a click within the hint's half second, follows a link before a person has seen where it leads.
 - **A session as the web client shows it** (m3-ask, the first of two rounds; [parity](parity.md) H1 to H4, part of H8).
   - A message of the conversation changes in one way, `Transcript::set`, whether a word comes, a turn is kept, a citation
     resolves or a call opens. The reader's place, the focus and what is open stay. A selection stays on the letters a
