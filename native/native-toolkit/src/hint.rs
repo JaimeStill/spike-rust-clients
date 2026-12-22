@@ -4,8 +4,8 @@
 //! A component says in each frame which hint its control has, and that is all it does: the frame's end picks the one to
 //! show and paints it, so that none is forgotten, shows beneath something, or outlives its control.
 //!
-//! Escape hides it, as a browser's does, until the person has left the control and come back. That press means nothing
-//! else.
+//! Escape hides it, as a browser's does, until the person has left the control and come back. The same press does what it
+//! does with no hint there, such as closing a dialog.
 
 use crate::toolkit::{Part, Toolkit};
 use crate::{Color, Laid, Point, Rect, Ui};
@@ -47,13 +47,10 @@ pub(crate) struct Rested<I> {
 
 impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     /// Hides the hint that shows, if one does, until the person has left its control.
-    pub(crate) fn hush(&mut self) -> bool {
+    pub(crate) fn hush(&mut self) {
         let last = self.frame.saturating_sub(1);
-        let Some(rested) = self.rested.take_if(|it| it.shows && it.frame >= last) else {
-            return false;
-        };
-        self.hushed.push(rested.id);
-        true
+        let shown = self.rested.take_if(|it| it.shows && it.frame >= last);
+        self.hushed.extend(shown.map(|it| it.id));
     }
 }
 

@@ -18,7 +18,9 @@ a merge keeps both sides' lines (`.gitattributes`).
     now where a caret goes when the program changes a text: it stays where only what stands before it came, and goes to the
     end otherwise.
   - After a cut, the question stood under its answer. What was taken but not kept says now where it stood.
-  - Escape hides a hint until the person has left its control and come back, and closes nothing else (issue 104). A hint
+  - Escape hides a hint until the person has left its control and come back, and the same press does what it does with no
+    hint there, as in the web (issue 104). At first it did nothing else, and with the pointer resting on a button an
+    answer took two presses to stop: use found that (H5). A hint
     stands clear of the page's other controls where there is room. At Largest at 390 there is none by Upload: Help is
     below it and the pane's button above, so it still covers Help until Escape or leaving.
   - A lost connection was told as "client error (SendRequest)". It is told in plain words now, with the library's in

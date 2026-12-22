@@ -20,17 +20,6 @@ fn press(window: &mut Window<Screen<Bare>>, key: Key) {
     window.rest();
 }
 
-/// Closes the dialog. Where a person has rested on a control, the first Escape hides its hint alone.
-fn close(window: &mut Window<Screen<Bare>>) {
-    let is_open =
-        |window: &Window<Screen<Bare>>| place(window, &Id::Region(Region::Dialog)).is_some();
-    press(window, Key::Escape);
-    if is_open(window) {
-        press(window, Key::Escape);
-    }
-    assert!(!is_open(window), "it is closed");
-}
-
 fn place(window: &Window<Screen<Bare>>, id: &Id) -> Option<Rect> {
     let mut places = window.app().places();
     places.find(|(it, ..)| *it == id).map(|(_, rect, _)| rect)
@@ -335,7 +324,7 @@ fn each_dialog_opens_at_its_top_or_where_it_was_left_whatever_another_was_scroll
         // The last stop, which the body scrolls to, or End, where that is the body itself.
         window.tab(true);
         press(&mut window, Key::End);
-        close(&mut window);
+        press(&mut window, Key::Escape);
         press(&mut window, Key::Char(other));
         let above = above(&window, words);
         assert!(above < 0.0, "{other} opens {above} down after {one}");
@@ -346,7 +335,7 @@ fn each_dialog_opens_at_its_top_or_where_it_was_left_whatever_another_was_scroll
     press(&mut window, Key::End);
     let left = above(&window, "Keys");
     assert!(left > 20.0, "{left}");
-    close(&mut window);
+    press(&mut window, Key::Escape);
     press(&mut window, Key::Char('?'));
     assert!((above(&window, "Keys") - left).abs() < 0.5);
 }

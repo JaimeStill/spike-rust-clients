@@ -357,11 +357,10 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 dropped.push(index);
                 continue;
             }
-            if matches!(event, Event::Key(press) if press.key == Key::Escape && press.modifiers == Modifiers::NONE)
-                && self.hush()
-            {
-                dropped.push(index);
-                continue;
+            // One press hides the hint and does what it does without one, as in a browser.
+            let escape = Press::from(Key::Escape);
+            if matches!(event, Event::Key(press) if *press == escape) {
+                self.hush();
             }
             let before = self.focus.clone();
             self.is_by_keyboard = match event {

@@ -11,7 +11,7 @@ use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
 on_each_backend!(
     a_glyph_s_name_shows_once_a_person_has_rested_on_it_for_half_a_second,
     a_glyph_that_goes_and_comes_back_shows_its_name_after_half_a_second_again,
-    escape_hides_a_name_until_a_person_comes_back_and_closes_nothing_else,
+    escape_hides_a_name_until_a_person_comes_back_and_does_what_it_does,
     a_name_stands_clear_of_the_controls_around_it,
 );
 
@@ -160,7 +160,7 @@ fn around<D: Driver<Around>>(places: Vec<Rect>) -> D {
     window
 }
 
-fn escape_hides_a_name_until_a_person_comes_back_and_closes_nothing_else<D: Driver<Around>>() {
+fn escape_hides_a_name_until_a_person_comes_back_and_does_what_it_does<D: Driver<Around>>() {
     let mut window: D = around(vec![GEAR, Rect::new(200.0, 20.0, 260.0, 50.0)]);
     let closed = |window: &D| window.app().app.closed;
     window.point(GEAR.center());
@@ -172,14 +172,15 @@ fn escape_hides_a_name_until_a_person_comes_back_and_closes_nothing_else<D: Driv
         "before the name shows, the key is the page's"
     );
     assert!(frames(&mut window).is_some());
-    window.press(Key::Escape, Modifiers::NONE);
-    window.frame();
-    assert!(!is_shown(&window));
-    assert_eq!(closed(&window), 1, "it hid the name, and did nothing else");
+    // Held, it does so once.
+    for _ in 0..3 {
+        window.key(Key::Escape, Modifiers::NONE, true);
+        window.frame();
+        assert!(!is_shown(&window));
+        assert_eq!(closed(&window), 2, "one press hides it and is the page's");
+    }
+    window.key(Key::Escape, Modifiers::NONE, false);
     assert_eq!(frames(&mut window), None, "while the pointer stays");
-    window.press(Key::Escape, Modifiers::NONE);
-    window.frame();
-    assert_eq!(closed(&window), 2, "the next is the page's again");
     window.point(Point::new(1.0, 199.0));
     window.frame();
     window.point(GEAR.center());
@@ -196,8 +197,8 @@ fn escape_hides_a_name_until_a_person_comes_back_and_closes_nothing_else<D: Driv
     assert!(frames(&mut window).is_some());
     window.press(Key::Escape, Modifiers::NONE);
     window.frame();
+    assert_eq!(closed(&window), 3);
     assert_eq!(frames(&mut window), None, "while the focus stays");
-    assert_eq!(closed(&window), 2);
     window.tab(false);
     window.frame();
     window.tab(true);
