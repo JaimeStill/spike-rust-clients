@@ -219,6 +219,35 @@ fn each_system_s_own_keys_go_back_and_forward() {
     }
 }
 
+/// A key that is pressed while an input method composes is the input method's.
+#[test]
+fn a_key_of_an_input_method_goes_nowhere() {
+    let mut window = open((200.0, 100.0), Ways::default());
+    window.ctx.set_os(egui::os::OperatingSystem::Nix);
+    let left = |pressed| egui::Event::Key {
+        key: egui::Key::ArrowLeft,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Held::ALT,
+    };
+    let composed = |text: &str| {
+        egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: text.to_owned(),
+            active_range_chars: None,
+        })
+    };
+    for (events, went) in [
+        (vec![composed("a"), left(true), left(false)], 0),
+        (vec![composed("")], 0),
+        (vec![left(true), left(false)], 1),
+    ] {
+        window.input_mut().events.extend(events);
+        window.step();
+        assert_eq!(window.app().0.len(), went);
+    }
+}
+
 /// Paths, each painted in its way, and what of the window shows them.
 struct Paths(Vec<(Path, Paint)>, Option<Rect>);
 

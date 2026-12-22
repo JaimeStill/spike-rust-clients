@@ -71,6 +71,7 @@ impl Kept {
         self.rect = field.rect;
         self.inner = text_place(field.rect, field.style.line, field.lines);
         self.editor.wrap(fonts, self.inner().width());
+        self.center(field);
         for drag in drags {
             self.drag(fonts, *drag);
         }
@@ -98,12 +99,24 @@ impl Kept {
             // The keyboard has left. What was typed stays, as it looks.
             self.editor.accept(fonts);
         }
+        self.inner = text_place(field.rect, field.style.line, field.lines);
         self.editor.wrap(fonts, self.inner().width());
+        self.center(field);
         self.show_caret(field.lines.then_some(field.style.line));
         self.text = self.editor.text();
         let is_changed = self.text != *field.text;
         field.text.clone_from(&self.text);
         is_changed
+    }
+
+    /// Moves where the text shows to the middle of its field, where it is to stand there and has room.
+    fn center(&mut self, field: &Field<'_>) {
+        if field.is_centered && !field.lines {
+            let lines = self.editor.lines();
+            let ends = lines.iter().filter_map(|it| it.stops.last());
+            let wide = ends.map(|(_, x)| *x).fold(0.0, f32::max);
+            self.inner.left += ((self.inner.width() - wide) / 2.0).max(0.0);
+        }
     }
 
     /// Where the text shows.

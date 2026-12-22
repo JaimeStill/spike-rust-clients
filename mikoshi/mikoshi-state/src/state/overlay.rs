@@ -85,6 +85,9 @@ impl State {
                 command,
                 Command::Close
                     | Command::ToggleContexts
+                    // The browser's own go back from under the web client's drawer, which closes as it does.
+                    | Command::Back
+                    | Command::Forward
                     | Command::Open(Location::Context(_))
                     | Command::Expand(TreeId::Side, _)
                     | Command::Collapse(TreeId::Side, _)

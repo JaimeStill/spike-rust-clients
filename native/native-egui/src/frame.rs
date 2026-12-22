@@ -275,7 +275,11 @@ impl Backend for Frame<'_> {
                 // Its line is lower than the toolkit's, so it stands in the middle of the place.
                 TextEdit::singleline(field.text)
                     .min_size(ui.available_size())
-                    .align(Align2::LEFT_CENTER)
+                    .align(if field.is_centered {
+                        Align2::CENTER_CENTER
+                    } else {
+                        Align2::LEFT_CENTER
+                    })
             };
             edit = edit
                 .id(id)

@@ -1,5 +1,7 @@
 //! What the main pane shows at each place.
 
+use std::num::{NonZeroU16, NonZeroU64};
+
 use mikoshi_domain::chat::Session;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::entry::Entry;
@@ -8,7 +10,7 @@ use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail, Making, Origin, Provenance};
 use mikoshi_domain::search::{Conditions, Query, Search};
 use mikoshi_domain::stages::{Stage, Stages};
-use native_core::page::PageRequest;
+use native_core::page::{At, PageRequest};
 
 use crate::kit::list::{Growing, again};
 use crate::kit::load::Load;
@@ -43,6 +45,8 @@ pub struct ContextView {
     /// The page's number as it is being typed, until it is asked for.
     pub(crate) typed: Option<String>,
     pub(crate) covered: Load<Covered, Error>,
+    /// Which answer the items came in.
+    pub(crate) edition: u64,
 }
 
 /// One item.
@@ -154,6 +158,40 @@ impl ContextView {
         let shown = self.covered.shown().map(Covered::number);
         let typed = self.typed.clone();
         typed.unwrap_or_else(|| shown.map_or(String::new(), |number| number.to_string()))
+    }
+
+    /// Whether another page than the one that shows was asked for, and is still being read.
+    pub fn is_turning(&self) -> bool {
+        let Some(shown) = self.covered.shown() else {
+            return self.covered.is_reading();
+        };
+        let is_other = match &self.page.at {
+            At::First => shown.number() != NonZeroU64::MIN,
+            At::Number(number) => shown.number() != *number,
+            At::After(_) => true,
+        };
+        let size = self.page.size.map(|size| usize::from(size.get()));
+        self.covered.is_reading() && (is_other || size.is_some_and(|it| it != shown.page.size))
+    }
+
+    /// Lets go of another page that was asked for and hasn't come: what a person comes back to is what they left.
+    fn keep_page(&mut self) {
+        if self.is_turning()
+            && let Some(shown) = self.covered.shown()
+        {
+            let size = u16::try_from(shown.page.size)
+                .ok()
+                .and_then(NonZeroU16::new);
+            self.page = PageRequest {
+                at: At::Number(shown.number()),
+                size: size.or(self.page.size),
+            };
+        }
+    }
+
+    /// Which answer the items that show came in, by a number that no other has had: the same as long as they are.
+    pub fn edition(&self) -> u64 {
+        self.edition
     }
 
     /// The items.
@@ -285,6 +323,7 @@ impl View {
                 page: PageRequest::default(),
                 typed: None,
                 covered: Load::Reading(None),
+                edition: 0,
             }),
             Location::Item { item, .. } => Self::Item(Box::new(ItemView {
                 id: item,
@@ -355,7 +394,10 @@ impl View {
     pub(crate) fn put_away(&mut self) {
         match self {
             Self::Item(view) => (view.content, view.stages) = (None, None),
-            Self::Context(view) => view.typed = None,
+            Self::Context(view) => {
+                view.typed = None;
+                view.keep_page();
+            }
             _ => {}
         }
     }

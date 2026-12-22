@@ -105,7 +105,8 @@ fn counted(view: &ContextView) -> String {
     let range = range.map(|(first, last, all)| format!("Showing {first}\u{2013}{last} of {all}"));
     let is_empty = shown.is_some_and(|shown| shown.page.items.is_empty());
     let standing = match covered {
-        _ if covered.is_reading() => Some(READING_ITEMS.to_owned()),
+        // The same page read again behind what shows is no news.
+        _ if view.is_turning() => Some(READING_ITEMS.to_owned()),
         _ if is_empty => Some(NO_ITEMS.to_owned()),
         _ => None,
     };
@@ -352,7 +353,7 @@ impl<F: Feed> Screen<F> {
             Focus::Dialog(InDialog::Occurrence(cited)) => {
                 Some(format!("{}, {}", cited.handle, place_of(&cited.at)))
             }
-            Focus::View(InView::Item(id)) => Some(self.said_of_item(*id)?),
+            Focus::View(InView::Item(id)) => Some(self.listing()?.told(*id)?),
             Focus::View(InView::Session(id)) => {
                 let (used, kept) = self.said_beside(*id)?;
                 let said: Vec<_> = [Some(used), kept].into_iter().flatten().collect();

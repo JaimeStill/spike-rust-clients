@@ -156,6 +156,7 @@ impl<F: Feed> Screen<F> {
         let prompt = words.as_deref().map(|words| Prompt {
             words,
             key: key.as_deref(),
+            is_centered: which == Field::Page,
         });
         let number = self.number();
         let text = match which {

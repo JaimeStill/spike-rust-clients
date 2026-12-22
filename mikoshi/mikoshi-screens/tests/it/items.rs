@@ -310,6 +310,62 @@ fn the_page_on_view_stays_while_the_next_is_read() {
     assert!(painted(&window, "file-1.pdf").is_some());
 }
 
+/// Each event of an ingest reads the page again: a tool that was told so each time would say nothing else.
+#[test]
+fn the_same_page_read_again_behind_what_shows_says_nothing() {
+    let mut window = list(many, (1280.0, 720.0));
+    let before = told(&window, Region::Standing);
+    window.app_mut().app.feed_mut().answer = |_| None;
+    window.app_mut().app.ask(Command::Reload);
+    rest(&mut window);
+    let View::Context(view) = window.app().app.state().view() else {
+        panic!("no list");
+    };
+    assert!(view.covered().is_reading());
+    assert_eq!(told(&window, Region::Standing), before);
+    assert!(before.is_some_and(|it| it.ends_with("of 45")));
+}
+
+/// A number that was typed holds once its field is left, as in the web client. Where that is for an item, the page it
+/// stood on is the one that Back comes to.
+#[test]
+fn a_number_typed_and_left_for_an_item_comes_back_to_the_page_that_showed() {
+    let mut window = list(
+        |request| match request {
+            Request::Covered(_, page) if matches!(page.at, At::Number(it) if it.get() > 1) => None,
+            _ => many(request),
+        },
+        (1280.0, 720.0),
+    );
+    go_to(&mut window, &Id::View(InView::PageNumber));
+    window.text("3");
+    window.click(place(&window, &row(19)).center());
+    rest(&mut window);
+    assert!(matches!(window.app().app.state().view(), View::Item(_)));
+    window.app_mut().app.feed_mut().answer = many;
+    window.travel(true, true);
+    rest(&mut window);
+    assert_eq!(number(&window), 1);
+    assert!(painted(&window, "file-19.pdf").is_some());
+}
+
+#[test]
+fn the_system_s_way_back_goes_from_under_the_open_drawer_and_closes_it() {
+    let mut window = list(many, (390.0, 720.0));
+    window.app_mut().app.ask(Command::Open(Location::HOME));
+    window.app_mut().app.ask(Command::ToggleContexts);
+    rest(&mut window);
+    assert!(window.app().app.state().shows_contexts());
+    window.travel(true, true);
+    rest(&mut window);
+    let state = window.app().app.state();
+    assert_eq!(
+        state.location(),
+        Location::read(&format!("/contexts/{SHARE}"))
+    );
+    assert!(!state.shows_contexts());
+}
+
 #[test]
 fn a_page_is_stepped_to_typed_or_sized() {
     let mut window = list(many, (1280.0, 720.0));
@@ -367,6 +423,16 @@ fn a_list_comes_back_where_it_was_scrolled_with_the_focus_on_what_was_opened() {
     go_to(&mut window, &row(15));
     rest(&mut window);
     let there = |window: &Shown| painted(window, "file-15.pdf");
+    // Further than the focus alone would bring it into view.
+    let revealed = there(&window).unwrap();
+    window.point(place(&window, &row(15)).center());
+    window.frame();
+    window.wheel(Wheel {
+        points: -120.0,
+        ..Wheel::default()
+    });
+    rest(&mut window);
+    assert!(there(&window).unwrap().top < revealed.top - 50.0);
     let before = there(&window);
     assert!(before.is_some());
     window.press(Key::Enter, Modifiers::NONE);

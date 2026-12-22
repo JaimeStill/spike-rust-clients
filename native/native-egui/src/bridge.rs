@@ -146,8 +146,8 @@ impl Bridge {
                     return false;
                 }
                 if let Some(back) = travels(*key, *modifiers, is_mac).filter(|_| !has_meta) {
-                    // One press is one step, however long it's held.
-                    if !self.last.2 {
+                    // One press is one step, however long it's held. While an input method composes, the key is its.
+                    if !self.last.2 && !is_composed {
                         self.events.push(Event::Travel { back, by_key: true });
                     }
                     return false;

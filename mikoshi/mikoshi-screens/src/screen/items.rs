@@ -7,7 +7,8 @@ use super::session::Placed;
 use super::{Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::id::ItemId;
-use mikoshi_domain::items::{IngestState, Item, size_in_words};
+use mikoshi_domain::items::{IngestState, size_in_words};
+use mikoshi_domain::time::Zone;
 use mikoshi_state::focus::InView;
 use mikoshi_state::request::Covered;
 use mikoshi_state::view::View;
@@ -15,6 +16,9 @@ use native_components::{
     Entry, Theme, entry_height, field_height, mark_button_size, stepper_inline_size,
 };
 use native_toolkit::{Color, Job, List, Point, Rect, Ui};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 /// How many lines the items show at the least, as many as two of them have on a phone. Where the window is too low for them between the head and the foot, all of it scrolls
 /// as one, as a session does.
@@ -30,6 +34,70 @@ fn tone(theme: &Theme, ingest: &IngestState) -> Color {
         IngestState::Incomplete => theme.warning.ink,
         IngestState::Failed => theme.danger.ink,
         _ => theme.muted,
+    }
+}
+
+/// What an item says.
+struct Said {
+    name: String,
+    ingest: IngestState,
+    /// Beside its name and how it stands: its size, its media type with where it is placed below this context, and when
+    /// it was made.
+    parts: Vec<String>,
+}
+
+/// The items on view as a person reads them, and where each goes. Formatting and laying out a hundred costs more than
+/// a frame has, so both are kept as long as the items are, and the places as long as the width and the look are too.
+pub(super) struct Listing {
+    /// Which answer they came in ([`ContextView::edition`](mikoshi_state::view::ContextView::edition)).
+    edition: u64,
+    said: HashMap<ItemId, Said>,
+    placed: RefCell<Option<(f32, Theme, Rc<Placed>)>>,
+}
+
+impl Listing {
+    fn new(edition: u64, covered: &Covered, zone: &Zone) -> Self {
+        let items = covered.page.items.iter().enumerate();
+        let said = items.filter_map(|(index, item)| {
+            let item = item.as_ref().ok()?;
+            let mut media_type = item.media_type.clone();
+            if let Some(below) = covered.below.get(index).and_then(Option::as_ref) {
+                let names: Vec<_> = below.iter().map(ToString::to_string).collect();
+                media_type = format!("{media_type} \u{b7} in {}", names.join("/"));
+            }
+            let made = item.created.local(zone).in_words();
+            let said = Said {
+                name: item.name.clone(),
+                ingest: item.ingest.clone(),
+                parts: vec![size_in_words(item.size), media_type, made],
+            };
+            Some((item.id, said))
+        });
+        Self {
+            edition,
+            said: said.collect(),
+            placed: RefCell::new(None),
+        }
+    }
+
+    /// What a tool is told of an item after its name, all that a person sees of it.
+    pub(super) fn told(&self, id: ItemId) -> Option<String> {
+        let said = self.said.get(&id)?;
+        Some(format!(
+            "{}, {}",
+            said.ingest.as_str(),
+            said.parts.join(", ")
+        ))
+    }
+
+    /// An item as an entry.
+    pub(super) fn entry(&self, theme: &Theme, id: ItemId) -> Option<Entry> {
+        let said = self.said.get(&id)?;
+        Some(Entry {
+            name: said.name.clone(),
+            status: (said.ingest.as_str().to_owned(), tone(theme, &said.ingest)),
+            parts: said.parts.clone(),
+        })
     }
 }
 
@@ -54,43 +122,24 @@ impl<F: Feed> Screen<F> {
         damaged.map(|(index, _)| index).collect()
     }
 
-    /// What there is to say of an item beside its name and how it stands: its size, its media type with where it is placed
-    /// below this context, and when it was made.
-    fn parts(&self, item: &Item, below: Option<&[mikoshi_domain::contexts::Name]>) -> Vec<String> {
-        let mut media_type = item.media_type.clone();
-        if let Some(below) = below {
-            let names: Vec<_> = below.iter().map(ToString::to_string).collect();
-            media_type = format!("{media_type} \u{b7} in {}", names.join("/"));
+    /// What the items that show say, made once for each answer they come in.
+    pub(super) fn listing(&self) -> Option<Rc<Listing>> {
+        let View::Context(view) = self.feed.state().view() else {
+            return None;
+        };
+        let covered = view.covered().shown()?;
+        let mut kept = self.listing.borrow_mut();
+        let known = kept.as_ref().filter(|it| it.edition == view.edition());
+        if let Some(known) = known {
+            return Some(Rc::clone(known));
         }
-        let made = item.created.local(self.feed.state().zone()).in_words();
-        vec![size_in_words(item.size), media_type, made]
-    }
-
-    fn item(&self, id: ItemId) -> Option<(&Item, Vec<String>)> {
-        let covered = self.covered()?;
-        let mut items = covered.page.items.iter().enumerate();
-        let (index, item) = items.find_map(|(index, it)| {
-            let item = it.as_ref().ok().filter(|it| it.id == id)?;
-            Some((index, item))
-        })?;
-        let below = covered.below.get(index).and_then(|it| it.as_deref());
-        Some((item, self.parts(item, below)))
-    }
-
-    /// What a tool is told of an item after its name, all that a person sees of it.
-    pub(super) fn said_of_item(&self, id: ItemId) -> Option<String> {
-        let (item, parts) = self.item(id)?;
-        let said = std::iter::once(item.ingest.as_str().to_owned()).chain(parts);
-        Some(said.collect::<Vec<_>>().join(", "))
-    }
-
-    pub(super) fn entry_of(&self, theme: &Theme, id: ItemId) -> Option<Entry> {
-        let (item, parts) = self.item(id)?;
-        Some(Entry {
-            name: item.name.clone(),
-            status: (item.ingest.as_str().to_owned(), tone(theme, &item.ingest)),
-            parts,
-        })
+        let made = Rc::new(Listing::new(
+            view.edition(),
+            covered,
+            self.feed.state().zone(),
+        ));
+        *kept = Some(Rc::clone(&made));
+        Some(made)
     }
 
     /// Finds the place of everything, from the top left of `inside` down.
@@ -125,7 +174,7 @@ impl<F: Feed> Screen<F> {
         }
         // Beside the scroll bar.
         let (within, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
-        let listed = self.arrange_entries(ui, theme, within.width());
+        let listed = self.entries(ui, theme, within.width());
         let page = self.covered().map(|it| (it.number(), it.page.size));
         self.here.turn_to(page);
         let (foot, foot_height) = if has(InView::PageSize) {
@@ -140,7 +189,7 @@ impl<F: Feed> Screen<F> {
             let room = room.min(listed.bottom).floor();
             let place = Rect::new(0.0, top, width, top + room);
             top = place.bottom;
-            placed.listed = Some((place, Box::new(listed)));
+            placed.listed = Some((place, listed));
         }
         placed.append(foot, top);
         placed.bottom = top + foot_height;
@@ -177,8 +226,30 @@ impl<F: Feed> Screen<F> {
         bottom
     }
 
-    /// Finds the place of each item in the part that scrolls, and of each that can't be read.
-    fn arrange_entries(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Placed {
+    /// The place of each item in the part that scrolls, and of each that can't be read, as they were found last where
+    /// nothing has changed since.
+    fn entries(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Rc<Placed> {
+        let Some(listing) = self.listing() else {
+            return Rc::default();
+        };
+        let mut kept = listing.placed.borrow_mut();
+        if let Some((own, look, placed)) = kept.as_ref()
+            && (*own, look) == (width, theme)
+        {
+            return Rc::clone(placed);
+        }
+        let placed = Rc::new(self.arrange_entries(ui, theme, &listing, width));
+        *kept = Some((width, theme.clone(), Rc::clone(&placed)));
+        placed
+    }
+
+    fn arrange_entries(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        listing: &Listing,
+        width: f32,
+    ) -> Placed {
         let mut listed = Placed::default();
         let (reach, gap) = (theme.focus_reach, theme.space.xs3);
         let Some(covered) = self.covered().filter(|it| !it.page.items.is_empty()) else {
@@ -189,7 +260,7 @@ impl<F: Feed> Screen<F> {
         for item in &covered.page.items {
             match item {
                 Ok(item) => {
-                    let Some(entry) = self.entry_of(theme, item.id) else {
+                    let Some(entry) = listing.entry(theme, item.id) else {
                         continue;
                     };
                     let high = entry_height(ui, theme, &entry, across);

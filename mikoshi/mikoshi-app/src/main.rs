@@ -9,7 +9,7 @@
 //! passes on to the running copy (freedesktop's startup notification); it is removed from the environment, as the
 //! specification asks, so that nothing this starts inherits it.
 //! `LOOK_THEME`, `dark` or `light`, stands in for the scheme the system prefers, as the look harness sets it, and
-//! `LOOK_AT`, such as `/contexts/<id>`, for a person's going there. Without it the app opens where it was left, and the first time at the root.
+//! `LOOK_AT`, such as `/contexts/<id>`, for a person's going there, in a development build alone. Without it the app opens where it was left, and the first time at the root.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -64,7 +64,10 @@ fn main() -> ExitCode {
         }
     };
     let only_reads = std::env::var_os("MIKOSHI_READ_ONLY").is_some();
-    let at = std::env::var("LOOK_AT").ok();
+    // A person gives no location from outside yet (A15): only the builds that the look harness runs hear one.
+    let at = std::env::var("LOOK_AT")
+        .ok()
+        .filter(|_| cfg!(debug_assertions));
     let entry = Entry {
         access: access_to(&service, only_reads),
         service,

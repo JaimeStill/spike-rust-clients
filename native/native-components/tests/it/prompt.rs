@@ -6,7 +6,10 @@ use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls;
 use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
 
-on_each_backend!(a_prompt_with_no_room_ends_in_an_ellipsis_before_the_key_that_goes_to_its_field);
+on_each_backend!(
+    a_prompt_with_no_room_ends_in_an_ellipsis_before_the_key_that_goes_to_its_field,
+    what_is_typed_in_a_centered_field_stands_in_its_middle,
+);
 
 const LONG: &str = "Search aaa-the-quarterly-operational-planning-and-assessment-archive";
 const PLACE: Rect = Rect::new(10.0, 60.0, 290.0, 100.0);
@@ -16,6 +19,7 @@ struct Search {
     theme: Theme,
     prompt: &'static str,
     text: String,
+    is_centered: bool,
 }
 
 impl App for Search {
@@ -45,6 +49,7 @@ impl App for Search {
         let prompt = Prompt {
             words: self.prompt,
             key: Some("/"),
+            is_centered: self.is_centered,
         };
         let shown = (self.text.as_str(), Some(prompt));
         field(ui, &self.theme, &1, Rect { bottom, ..PLACE }, shown);
@@ -76,6 +81,7 @@ fn a_prompt_with_no_room_ends_in_an_ellipsis_before_the_key_that_goes_to_its_fie
             theme,
             prompt,
             text,
+            is_centered: false,
         };
         let mut window = D::open((300.0, 200.0), Watched::new(search));
         window.frame();
@@ -104,4 +110,26 @@ fn a_prompt_with_no_room_ends_in_an_ellipsis_before_the_key_that_goes_to_its_fie
     window.frame();
     window.rest();
     assert_eq!(painted(&window), (None, None), "with something in it");
+}
+
+fn what_is_typed_in_a_centered_field_stands_in_its_middle<D: Driver<Search>>() {
+    // A press in the middle of the field puts the caret in the middle of its letters, or after all of them where they
+    // stand at its start.
+    for (is_centered, expected) in [(true, "88x88"), (false, "8888x")] {
+        let search = Search {
+            theme: usual(false),
+            prompt: "",
+            text: "8888".to_owned(),
+            is_centered,
+        };
+        let mut window = D::open((300.0, 200.0), Watched::new(search));
+        window.frame();
+        let high = field_height(&window.app().app.theme, 1, false);
+        window.click(Point::new(PLACE.center().x, PLACE.top + high / 2.0));
+        window.frame();
+        window.text("x");
+        window.frame();
+        window.rest();
+        assert_eq!(window.app().app.text, expected);
+    }
 }

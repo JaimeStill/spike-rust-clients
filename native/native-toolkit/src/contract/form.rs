@@ -82,6 +82,7 @@ impl App for Form {
             style: INK,
             marks: (Color::new(200, 200, 255), INK.color),
             lines: true,
+            is_centered: false,
         };
         if !self.hides {
             ui.edit(&DRAFT, field);

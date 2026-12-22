@@ -8,6 +8,7 @@ use crate::Feed;
 use mikoshi_state::focus::InView;
 use native_components::{Theme, flow, link_size};
 use native_toolkit::{Job, List, Point, Rect, Ui};
+use std::rc::Rc;
 
 /// How many sessions show at the least. Where the window is too low for them under what stands over them, all of it
 /// scrolls as one, as a session does.
@@ -98,7 +99,7 @@ impl<F: Feed> Screen<F> {
             let room = (inside.height() - top).max(least).floor();
             let place = Rect::new(0.0, top, width, top + room);
             top = place.bottom;
-            placed.listed = Some((place, Box::new(listed)));
+            placed.listed = Some((place, Rc::new(listed)));
         }
         placed.bottom = top;
         placed

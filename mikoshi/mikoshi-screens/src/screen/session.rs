@@ -65,7 +65,7 @@ pub(super) struct Placed {
     /// That a message is on its way, where no conversation shows it.
     pub sending: Option<Rect>,
     /// What scrolls by itself, and the place of it: the sessions.
-    pub listed: Option<(Rect, Box<Placed>)>,
+    pub listed: Option<(Rect, Rc<Placed>)>,
     pub bottom: f32,
 }
 
@@ -96,7 +96,7 @@ impl Placed {
 
     /// Where the part of the view is that has to be in it for a control to be: what scrolls by itself, as a whole.
     fn part(&self, id: &Id) -> Option<Rect> {
-        let within = |(place, listed): &(Rect, Box<Self>)| listed.place(id).map(|_| *place);
+        let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
         self.place(id)
             .or_else(|| self.listed.as_ref().and_then(within))
     }
@@ -317,7 +317,7 @@ impl<F: Feed> Screen<F> {
             let Id::View(InView::Item(item)) = id else {
                 continue;
             };
-            if let Some(own) = self.entry_of(theme, *item) {
+            if let Some(own) = self.listing().and_then(|it| it.entry(theme, *item)) {
                 entry(ui, theme, id, (&own, place));
             }
         }

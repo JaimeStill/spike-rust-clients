@@ -33,6 +33,7 @@ mod view;
 pub use names::rows;
 
 use self::body::Body;
+use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::Told;
 use self::places::Place;
@@ -47,8 +48,10 @@ use native_catalog::{Event, Themes};
 use native_components::tokens::Scheme;
 use native_components::{Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
 use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::mem::Discriminant;
+use std::rc::Rc;
 
 /// What the client is called: the window's title, its frame's name for a tool, and the header's name.
 pub const TITLE: &str = "Mikoshi";
@@ -196,6 +199,8 @@ pub struct Screen<F> {
     /// Where the palette of this name fails the check, as the settings list it. Kept, since the check resolves the
     /// palette in each scheme, about 2 ms; out of date when the palette chosen or the sets read change.
     warnings: Option<(String, Option<String>)>,
+    /// What the items on view say, and where each goes.
+    listing: RefCell<Option<Rc<Listing>>>,
 }
 
 impl<F: Feed> Screen<F> {
@@ -225,6 +230,7 @@ impl<F: Feed> Screen<F> {
             refusal: Told::default(),
             said: Told::default(),
             warnings: None,
+            listing: RefCell::new(None),
         };
         client.settle();
         client

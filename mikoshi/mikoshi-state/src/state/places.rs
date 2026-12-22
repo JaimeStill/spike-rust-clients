@@ -273,7 +273,9 @@ impl State {
     }
 
     pub(super) fn take_covered(&mut self, covered: Result<Covered, Error>) {
+        let edition = self.next_turn();
         if let View::Context(view) = &mut self.view {
+            view.edition = edition;
             view.covered.settle(covered);
         }
     }

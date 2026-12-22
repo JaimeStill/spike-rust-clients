@@ -79,6 +79,8 @@ pub struct Field<'a> {
     pub marks: (Color, Color),
     /// Whether it takes several lines, and Shift with Enter starts one. Enter alone is the program's.
     pub lines: bool,
+    /// Whether its text stands in the middle, as a short number's does, where it takes one line that has room.
+    pub is_centered: bool,
 }
 
 /// What a person does to a field.
