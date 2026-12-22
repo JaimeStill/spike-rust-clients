@@ -8,15 +8,17 @@ use crate::entry::{Entry, Stands};
 use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::chat::thread::{Lane, Thread, Waiting};
 use mikoshi_domain::chat::turn::{Author, Call, Part};
+use mikoshi_domain::content::Preview;
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::id::{ItemId, MessageId, SubagentId};
 use mikoshi_state::chat::{Chat, Standing};
 use mikoshi_state::command::Address;
 use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
-use mikoshi_state::view::View;
+use mikoshi_state::view::{ItemView, View};
 use native_components::Transcript;
-use native_markdown::{Citations, Cited};
+use native_core::content::Kind;
+use native_markdown::{Citations, Cited, Content, Form, Speaker};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -106,8 +108,10 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
     shown: &mut Option<Shown>,
     transcript: &mut Transcript<I>,
 ) {
-    let View::Session(view) = state.view() else {
-        return;
+    let view = match state.view() {
+        View::Session(view) => view,
+        View::Item(view) => return show_text(view, transcript),
+        _ => return,
     };
     let Some((chat, thread, edition)) = state
         .shown_chat()
@@ -175,6 +179,29 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
         transcript.follow();
     }
     shown.is_sending = is_sending;
+}
+
+/// Shows the text in an item as the one message there is, read as what it is. What it cites leads nowhere, and what can be
+/// followed of its links is the transcript's to say.
+fn show_text<I: Clone + PartialEq + Hash>(view: &ItemView, transcript: &mut Transcript<I>) {
+    let content = view.content().and_then(|it| it.shown().shown());
+    let Some(Preview::Text(text)) = content else {
+        return;
+    };
+    let form = match text.kind {
+        Kind::Markdown => Form::Markdown,
+        _ => Form::Code,
+    };
+    if transcript.conversation().messages().is_empty() {
+        transcript.add(Speaker::Answer);
+    }
+    let content = Content {
+        speaker: Speaker::Answer,
+        title: None,
+        text: (form, &text.text),
+        citations: &Citations::default(),
+    };
+    transcript.set(0, &content);
 }
 
 /// What comes after the turns: what arrives, then what waits, then what is on its way. A message that waits again, since the

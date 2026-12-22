@@ -18,6 +18,7 @@ mod dialog;
 mod focus;
 mod header;
 mod help;
+mod item;
 mod items;
 mod look;
 mod names;
@@ -36,7 +37,7 @@ use self::body::Body;
 use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::Told;
-use self::places::Place;
+use self::places::{Place, content_name};
 use crate::Feed;
 use crate::follow;
 use mikoshi_state::command::Command as Asked;
@@ -130,6 +131,10 @@ pub enum Region {
     Sending,
     /// Why the items or the sessions, or more of these, can't be read.
     Unlisted,
+    /// What there is to say of the item that shows, by its place among that: its type, how its ingest stands.
+    Fact(usize),
+    /// The picture in the item that shows.
+    Picture,
     /// Why the last message wasn't sent, or the last answer ended before its time.
     Failure,
     /// The list of notices, when it is open.
@@ -216,7 +221,7 @@ impl<F: Feed> Screen<F> {
         for Event::Told(told) in themes.events() {
             let _ = feed.run(tell_of_look(told));
         }
-        let here = Place::new(feed.state().step());
+        let here = Place::new(feed.state().step(), content_name(feed.state()));
         let mut client = Self {
             feed,
             theme,

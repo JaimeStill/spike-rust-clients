@@ -7,6 +7,8 @@ use super::body::{Body, LISTED, VIEW};
 use super::{Id, Region, Screen};
 use crate::Feed;
 use crate::follow::Shown;
+use mikoshi_state::state::State;
+use mikoshi_state::view::View;
 use native_components::{Inside, Names, Transcript};
 use std::num::NonZeroU64;
 
@@ -30,7 +32,8 @@ pub(super) struct Place {
 
 impl Place {
     /// The place of a step that was just made: at its top, or at a conversation's end.
-    pub(super) fn new(step: u64) -> Self {
+    /// The place of an item has the item's content where a session has its conversation, called `content`.
+    pub(super) fn new(step: u64, content: Option<String>) -> Self {
         let names = Names {
             whole: Id::Region(Region::Conversation),
             link: Id::Link,
@@ -44,7 +47,10 @@ impl Place {
         };
         Self {
             step,
-            transcript: Transcript::new("conversation", names),
+            transcript: match content {
+                Some(told) => Transcript::document("content", names, told),
+                None => Transcript::new("conversation", names),
+            },
             shown: None,
             scrolled: Body::new(VIEW),
             listed: Body::new(LISTED),
@@ -62,6 +68,11 @@ impl Place {
             self.page = page;
         }
     }
+}
+
+/// What the content of the item that shows is called.
+pub(super) fn content_name(state: &State) -> Option<String> {
+    matches!(state.view(), View::Item(_)).then(|| "Content".to_owned())
 }
 
 /// Whether a control is the main view's, which is another at each step.
@@ -87,7 +98,7 @@ impl<F: Feed> Screen<F> {
         let kept = self.places.iter().position(|place| place.step == step);
         let next = match kept {
             Some(at) => self.places.swap_remove(at),
-            None => Place::new(step),
+            None => Place::new(step, content_name(state)),
         };
         self.returned.clone_from(&next.focus);
         let left = std::mem::replace(&mut self.here, next);

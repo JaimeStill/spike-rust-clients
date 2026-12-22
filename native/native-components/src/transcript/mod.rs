@@ -110,6 +110,8 @@ pub struct Names<I> {
 /// is open stay through each, as [`Selection::after`] and [`Conversation::set`] say.
 pub struct Transcript<I> {
     name: &'static str,
+    /// What a tool is told it is called, and what it is.
+    told: (String, Role),
     names: Names<I>,
     conversation: Conversation,
     /// Every block, by its message and its place there.
@@ -144,6 +146,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
     pub fn new(name: &'static str, names: Names<I>) -> Self {
         Self {
             name,
+            told: ("Conversation".to_owned(), Role::Log),
             names,
             conversation: Conversation::default(),
             list: List::new(name, true),
@@ -155,6 +158,16 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             pointer: Pointer::default(),
             is_touched: false,
             text: Theme::TEXT,
+        }
+    }
+
+    /// An empty one for a document, which is read from its top: nothing is said in it. `told` is what a tool is told it is
+    /// called.
+    pub fn document(name: &'static str, names: Names<I>, told: String) -> Self {
+        Self {
+            told: (told, Role::Region),
+            list: List::new(name, false),
+            ..Self::new(name, names)
         }
     }
 
@@ -386,7 +399,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         ];
         let whole = Control {
             stop: Stop::Tab,
-            ..Control::inert("Conversation", Role::Log)
+            ..Control::inert(self.told.0.clone(), self.told.1)
         };
         page.open(self.names.whole.clone(), whole, keys);
         // The toolkit's own keys move it.

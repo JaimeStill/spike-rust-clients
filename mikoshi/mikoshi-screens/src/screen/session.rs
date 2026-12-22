@@ -15,7 +15,7 @@ use native_components::{
     Theme, area_height, busy, entry, flow, glyph_button, glyph_button_size, link, mark_button, ring,
 };
 use native_toolkit::controls::Kind as Does;
-use native_toolkit::{Job, Laid, Point, Rect, Segment, Ui};
+use native_toolkit::{Job, Laid, Picture, Point, Rect, Segment, Ui};
 use std::rc::Rc;
 
 /// How many lines of a message show at the most. The rest scrolls.
@@ -27,6 +27,7 @@ const LEAST: f32 = 4.0;
 fn icon(id: &Id, is_on: bool) -> Option<&'static [Segment]> {
     Some(match id {
         Id::View(InView::Citations) => octicons::QUOTE,
+        Id::View(InView::Delete) => octicons::TRASH,
         Id::View(InView::Answers) => octicons::NOTE,
         Id::View(InView::Keep) if is_on => octicons::BOOKMARK_FILL,
         Id::View(InView::Keep) => octicons::BOOKMARK,
@@ -60,8 +61,12 @@ pub(super) struct Placed {
     pub rule: f32,
     /// The line over what stands beneath the list.
     pub line: Option<f32>,
-    /// The conversation, and the line that says how the session stands.
-    pub talk: Option<(Rect, Rect)>,
+    /// The conversation, and the line that says how the session stands; an item's text has none.
+    pub talk: Option<(Rect, Option<Rect>)>,
+    /// A picture.
+    pub picture: Option<(Rect, Picture)>,
+    /// The edges of boxes around what is said.
+    pub boxes: Vec<Rect>,
     /// That a message is on its way, where no conversation shows it.
     pub sending: Option<Rect>,
     /// What scrolls by itself, and the place of it: the sessions.
@@ -118,6 +123,8 @@ impl<F: Feed> Screen<F> {
         };
         let placed = if self.is_nowhere() {
             self.arrange_nowhere(ui, &theme, inside.width(), tools)
+        } else if self.item().is_some() {
+            self.arrange_item(ui, &theme, inside, tools)
         } else if self.has_items() {
             self.arrange_items(ui, &theme, inside, tools)
         } else if self.has_sessions() {
@@ -138,13 +145,14 @@ impl<F: Feed> Screen<F> {
         self.here.scrolled.frame(ui, &theme, &main, (shown, reach));
     }
 
-    /// The tab of what shows: the context's items, or its sessions.
-    pub(super) fn current_tab(&self) -> Id {
-        Id::View(if self.has_items() {
-            InView::Context
-        } else {
-            InView::Chat
-        })
+    /// The tab of what shows: the context's items, or its sessions. An item is neither, as in the web client.
+    pub(super) fn current_tab(&self) -> Option<Id> {
+        let tab = match self.feed.state().view() {
+            View::Item(_) => return None,
+            View::Context(_) => InView::Context,
+            _ => InView::Chat,
+        };
+        Some(Id::View(tab))
     }
 
     /// Finds the place of the context's path and of the tabs, which are each view's of a context, and gives back the
@@ -162,7 +170,8 @@ impl<F: Feed> Screen<F> {
         // Until the path is read, the heading's own words stand there, or none where the heading has its own place.
         let path = ui.control(&Id::Region(Region::Path));
         if let Some(path) = path.or_else(|| ui.control(&Id::View(InView::Top))) {
-            let is_blank = self.has_items() && self.feed.state().path_said().is_none();
+            let is_blank = (self.has_items() || self.item().is_some())
+                && self.feed.state().path_said().is_none();
             let mut job = Job::new(if is_blank { " " } else { &path.name }, quiet);
             job.width = width;
             let words = ui.backend.lay(job);
@@ -237,7 +246,7 @@ impl<F: Feed> Screen<F> {
         let room = inside.height() - top - below;
         let talk = Rect::new(0.0, top, width, top + room.max(least).floor());
         top = talk.bottom + close;
-        placed.talk = Some((talk, Rect::new(0.0, top, width, top + status)));
+        placed.talk = Some((talk, Some(Rect::new(0.0, top, width, top + status))));
         top += status + close;
         if let Some(words) = failure {
             let height = words.height;
@@ -330,6 +339,15 @@ impl<F: Feed> Screen<F> {
             );
             ui.backend.fill(line, 0.0, theme.rule);
         }
+        for place in &placed.boxes {
+            let (round, thin) = (theme.radius.s, theme.width.thin);
+            ui.backend.edge(at(place), round, thin, theme.rule);
+        }
+        if let Some((place, picture)) = &placed.picture {
+            let place = at(place);
+            ui.place(&Id::Region(Region::Picture), place);
+            ui.backend.picture(place, picture);
+        }
         for (id, mark, place) in &placed.marks {
             mark_button(ui, theme, id, (mark, at(place)));
         }
@@ -352,7 +370,7 @@ impl<F: Feed> Screen<F> {
         }
         let current = self.current_tab();
         for (id, place) in &placed.tabs {
-            tab(ui, theme, id, at(place), *id == current);
+            tab(ui, theme, id, at(place), Some(id) == current.as_ref());
         }
         // What scrolls by itself has none.
         let is_whole = !placed.tabs.is_empty();
@@ -366,7 +384,7 @@ impl<F: Feed> Screen<F> {
             ui.backend.fill(rule, 0.0, theme.rule);
         }
         for (id, place) in &placed.tabs {
-            if *id == current {
+            if Some(id) == current.as_ref() {
                 let place = at(place);
                 let under = Rect {
                     top: place.bottom - theme.width.thick,
@@ -397,7 +415,9 @@ impl<F: Feed> Screen<F> {
             let corner = talk.corner().moved(theme.space.s, theme.space.xs);
             ui.within(talk, |ui| ui.backend.text(corner, &words, None));
         }
-        self.show_standing(ui, theme, at(status));
+        if let Some(status) = status {
+            self.show_standing(ui, theme, at(status));
+        }
     }
 
     /// Shows how the session stands on its one line, with the mark of what is under way.

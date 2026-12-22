@@ -15,7 +15,10 @@ impl<F: Feed> Screen<F> {
         let space = self.theme.space;
         let mut inside = view.inset(if is_wide { space.s } else { space.xs }, space.xs);
         inside.top = self.banners(ui, inside);
-        let is_chat = self.has_conversation() || self.has_list() || self.is_nowhere();
+        let is_chat = self.has_conversation()
+            || self.has_list()
+            || self.is_nowhere()
+            || self.item().is_some();
         let tools = self.ids(|id| matches!(id, Id::View(_)) && !(is_chat && is_below(id)));
         if is_chat {
             self.session(ui, (view, inside), tools);

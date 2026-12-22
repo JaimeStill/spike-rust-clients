@@ -40,6 +40,8 @@ const NOWHERE: &str = "Nothing in the app lives at this address.";
 /// are none, and where they can't be read.
 const ITEMS: &str = "Documents";
 const READING_ITEMS: &str = "Loading documents\u{2026}";
+/// What a tool is told the part of an item's view is called that scrolls.
+const ITEM: &str = "Details";
 const NO_ITEMS: &str = "No documents.";
 pub(super) const UNREAD: &str = "Couldn't load the documents.";
 /// What the heading over the sessions says.
@@ -70,6 +72,7 @@ fn is_missing(at: &Focus) -> bool {
     matches!(
         at,
         Focus::Header(InHeader::Upload)
+            | Focus::View(InView::Stages)
             | Focus::Pane(InPane::Begin(Task::MoveContext | Task::EditRules))
     )
 }
@@ -88,6 +91,11 @@ pub(super) fn is_row(id: &Id) -> bool {
         id,
         Id::View(InView::Session(_) | InView::Older | InView::Item(_))
     )
+}
+
+/// Whether a control is of an item itself, and scrolls beneath the tabs.
+fn is_of_item(id: &Id) -> bool {
+    matches!(id, Id::View(at) if !matches!(at, InView::Top | InView::Context | InView::Chat))
 }
 
 /// Where in an item an occurrence is, as the web client says it.
@@ -146,6 +154,8 @@ impl<F: Feed> Screen<F> {
         let mut has_talk = self.has_conversation();
         // Whether what stands above the list is still to be declared.
         let mut has_list = self.has_list();
+        // Whether what there is to say of the item, and what is in it, are still to be declared.
+        let (mut has_facts, mut has_content) = (self.item().is_some(), self.item().is_some());
         // Whether the rows themselves are being declared.
         let mut has_rows = false;
         // Whether the open dialog's body is being declared.
@@ -161,6 +171,14 @@ impl<F: Feed> Screen<F> {
                 }
                 if open == Some(Region::View) && std::mem::take(&mut has_list) {
                     self.sessions_head(&mut page);
+                }
+                if open == Some(Region::View) {
+                    if std::mem::take(&mut has_facts) {
+                        self.facts_said(&mut page);
+                    }
+                    if std::mem::take(&mut has_content) {
+                        self.content_said(&mut page);
+                    }
                 }
                 if std::mem::take(&mut has_body) {
                     page.close();
@@ -208,14 +226,24 @@ impl<F: Feed> Screen<F> {
                 }
                 _ => {}
             }
-            if !is_row(&id) && std::mem::take(&mut has_rows) {
+            let scrolls = is_row(&id) || self.item().is_some() && is_of_item(&id);
+            if !scrolls && std::mem::take(&mut has_rows) {
                 // What follows them stays while they scroll.
                 page.close();
             }
-            if is_row(&id) && !std::mem::replace(&mut has_rows, true) {
+            if scrolls && !std::mem::replace(&mut has_rows, true) {
                 let listed = Region::Listed;
                 page.open(Id::Region(listed), self.region(listed), Vec::new());
                 page.scrolls(LISTED);
+            }
+            if scrolls && !matches!(id, Id::View(InView::Delete | InView::Reload)) {
+                if std::mem::take(&mut has_facts) {
+                    self.facts_said(&mut page);
+                }
+                let is_after = matches!(id, Id::View(InView::Fetch | InView::Origin(_)));
+                if is_after && std::mem::take(&mut has_content) {
+                    self.content_said(&mut page);
+                }
             }
             if id == Id::Dialog(InDialog::Confirm) && std::mem::take(&mut has_body) {
                 page.close();
@@ -246,7 +274,7 @@ impl<F: Feed> Screen<F> {
                     page.add(Id::Region(Region::Empty), self.region(Region::Empty));
                 }
                 if is_top
-                    && (self.has_conversation() || self.has_list())
+                    && (self.has_conversation() || self.has_list() || self.item().is_some())
                     && state.path_said().is_some()
                 {
                     page.add(Id::Region(Region::Path), self.region(Region::Path));
@@ -279,6 +307,12 @@ impl<F: Feed> Screen<F> {
         }
         if open == Some(Region::View) && has_list {
             self.sessions_head(&mut page);
+        }
+        if open == Some(Region::View) && has_facts {
+            self.facts_said(&mut page);
+        }
+        if open == Some(Region::View) && has_content {
+            self.content_said(&mut page);
         }
         if has_body {
             page.close();
@@ -368,7 +402,8 @@ impl<F: Feed> Screen<F> {
             }
             _ => (own.label, about),
         };
-        let refused = if is_missing(at) {
+        let is_unbuilt = *at == Focus::View(InView::Fetch) && self.is_unbuilt();
+        let refused = if is_missing(at) || is_unbuilt {
             Some(MISSING.to_owned())
         } else {
             refusal(&own.kind).map(ToString::to_string)
@@ -384,7 +419,7 @@ impl<F: Feed> Screen<F> {
         })
     }
 
-    fn region(&self, region: Region) -> Control<Command> {
+    pub(super) fn region(&self, region: Region) -> Control<Command> {
         let (label, access) = match region {
             Region::Header => ("Header".to_owned(), Role::Banner),
             Region::Pane => {
@@ -407,12 +442,18 @@ impl<F: Feed> Screen<F> {
             Region::Empty => (EMPTY.to_owned(), Role::Text),
             Region::Sessions => (SESSIONS.to_owned(), Role::Heading),
             Region::Listed => {
-                let name = if self.has_items() { ITEMS } else { SESSIONS };
+                let name = match self.feed.state().view() {
+                    View::Context(_) => ITEMS,
+                    View::Item(_) => ITEM,
+                    _ => SESSIONS,
+                };
                 (name.to_owned(), Role::Group)
             }
             Region::Damaged(index) => (self.damaged(index).unwrap_or_default(), Role::Text),
             Region::Sending => (Standing::Sending.to_string(), Role::Status),
             Region::Unlisted => (self.unlisted().unwrap_or_default(), Role::Alert),
+            Region::Fact(at) => self.fact(at),
+            Region::Picture => (self.item_name(), Role::Image),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
             Region::Standing => {
                 // It is told when it changes, as the web client's status line is.
@@ -474,6 +515,7 @@ impl<F: Feed> Screen<F> {
                 Rest::More(_) | Rest::End => String::new(),
             },
             View::Context(view) => counted(view),
+            View::Item(_) => self.content_told(false).unwrap_or_default(),
             // Each other view says what it is by what it shows.
             _ => String::new(),
         }
@@ -562,6 +604,9 @@ impl<F: Feed> Screen<F> {
     /// Why the session can't be read, the last message wasn't sent, or the last answer ended before its time, in the
     /// service's words.
     fn failure(&self) -> Option<String> {
+        if self.item().is_some() {
+            return self.content_told(true);
+        }
         if let Some(trouble) = self.feed.state().returned() {
             return Some(trouble.of_message().to_string());
         }
