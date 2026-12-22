@@ -4,6 +4,31 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-22
 
+- **One stand-in Mikoshi for the tests** ([0009](../docs/decisions/0009-tighten-then-screens.md), B). The tree of contexts
+  was held five times and sessions twice, each copy answering a little otherwise; `mikoshi_fixture::store::Store` now
+  holds them, with the items and uploads, and a test scripts only what differs. Two conversations,
+  `keeps_its_rules` and `lists_keep_their_rules`, are asked of the stand-in in the suite and of this experiment's own
+  Mikoshi among the live tests. The first live run found the stand-in wrong, read as it was from the service's source: a
+  list read by cursor is counted too. Swapping an item's id and name in the store fails 23 tests, a fault in the tree 33.
+  The demonstration's own tree is left (issue 83).
+  The first review found the lists, sessions and searches held by no test, and this entry wrong: the state tests'
+  `World` still answered items, searches and names from data of its own. It now asks the store, through the client's own
+  `Service`; the sub-agents, the rules, and what is done to a session or an ingest still come from `Chats`. One module,
+  `pages`, reads a page's query and writes the page. Its cursor names the last entry read, as the service's does; the
+  old one was an offset, and a tree test expected the entry it skipped. A world's client takes 12 ms to make, so the walk of
+  400 seeds fills one world again rather than make 400: it takes 6.4 s, where it took 4.6. The live tests pass, 10 of 10.
+- **What could overturn the strategy, most of it tried** ([0009](../docs/decisions/0009-tighten-then-screens.md), C).
+  The demo's 21 PDFs show well by `hayro`. Its two Vorbis files, and MP3, FLAC, WAV and Opus made from one, decode well
+  by `symphonia` and `libopus`; nothing was played. AAC and video are downloads, by their licenses
+  ([media](../docs/media.md)). One real answer came through the client whole, its citations with it: 12.2 s to the first
+  word and 64 ms at most between two pieces, so the chat screen must show the searches meanwhile (issue 84). winit
+  0.30's source gives no dropped files on Wayland (issue 82): read, not run. Dropping and picking files are both
+  untried, and the uploads slice opens with both. Nothing found so far changes the strategy.
+- **`main` was red after pull request 71**, on the tree's opening: 17.7 ms against 16.7 on CI's machine. Measured before
+  and after it on the laptop, five times each: 7.0 to 8.2 ms and 7.2 to 8.0, so the code is no slower. The review found
+  that the measure, which says it runs alone, ran beside two heavy tests: the stress profile now runs one at a time. The
+  measure is the least of five openings too, and a stress test that passes shows its numbers. No earlier run did, so
+  what CI's machine usually takes isn't known yet.
 - **Two faults of the runner of heavy work,** found by the settings slice's first captures. `look` built inside a sandbox
   with process ids of its own, from which systemd gives no scope, so no target could be built: `look` now runs every
   target's build by `bounded.sh`, outside the sandbox, and the build ends when `look` does, killed or not. And systemd put

@@ -1,13 +1,18 @@
-//! Items with their content and their places, and the uploads that make them, as Mikoshi's `domain/items` and
-//! `domain/uploads` at `ce3a365` serve them.
+//! A stand-in Mikoshi: the tree of contexts, their sessions, items with their content and their places, and the
+//! uploads that make them, as `domain/contexts`, `domain/chat`, `domain/items`, and `domain/uploads` at `ce3a365`
+//! serve them. Its search is plainer than the service's: an item is found by a word that is in its content.
 
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 
 use native_http::digest::Digest;
+use serde_json::{Value, json};
 
-use crate::answers::{DIGEST, SHARE, item, page, problem};
+use crate::answers::{self, DIGEST, PDF, ROOT, SHARE, TOUR, hit, item, occurrence, page, problem};
+use crate::contexts::{Context, Contexts, Refusal};
+use crate::pages::{List, Part, USUAL, param, params};
 use crate::server::{Received, Service, reply, respond};
+use crate::sessions::Sessions;
 use crate::uploads::Uploads;
 
 /// An item that a [`Store`] holds.
@@ -23,10 +28,37 @@ pub struct Held {
     pub bytes: Vec<u8>,
     /// The contexts it is placed in.
     pub contexts: Vec<String>,
+    /// How far its ingest is, as the service's word for it.
+    pub ingest: String,
+    /// What an analysis came from, as JSON, or `None` for a file.
+    pub origin: Option<String>,
 }
 
 impl Held {
-    /// The item as the service sends it.
+    /// A file whose ingest is done.
+    pub fn file(id: &str, name: &str, media_type: &str, bytes: &[u8], contexts: &[&str]) -> Self {
+        Self {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            media_type: media_type.to_owned(),
+            bytes: bytes.to_vec(),
+            contexts: contexts.iter().map(|&it| it.to_owned()).collect(),
+            ingest: "completed".to_owned(),
+            origin: None,
+        }
+    }
+
+    /// The item as a read of it gives it, with what it came from.
+    pub fn detail(&self) -> String {
+        let mut json = self.json();
+        if let Some(origin) = &self.origin {
+            json.pop();
+            json += &format!(r#","origin":{origin}}}"#);
+        }
+        json
+    }
+
+    /// The item as a list has it.
     pub fn json(&self) -> String {
         let digest = Digest::of(&self.bytes);
         let digest: String = digest
@@ -35,7 +67,17 @@ impl Held {
             .map(|it| format!("{it:02x}"))
             .collect();
         let contexts = serde_json::to_string(&self.contexts).unwrap();
+        let kind = if self.origin.is_some() {
+            "analysis"
+        } else {
+            "file"
+        };
         item(&self.id, &self.name)
+            .replace(r#""type":"file""#, &format!(r#""type":"{kind}""#))
+            .replace(
+                r#""ingest":"completed""#,
+                &format!(r#""ingest":"{}""#, self.ingest),
+            )
             .replace("application/pdf", &self.media_type)
             .replace(DIGEST, &digest)
             .replace("745752", &self.bytes.len().to_string())
@@ -43,60 +85,96 @@ impl Held {
     }
 }
 
+#[derive(Default)]
+struct Items {
+    /// In the order they were made.
+    held: Vec<Held>,
+    /// How many were made with an id of the store's, which only goes up, so that no id comes twice.
+    made: usize,
+}
+
+impl Items {
+    fn make(&mut self, name: &str, media_type: &str, bytes: &[u8], contexts: &[&str]) -> Held {
+        self.made += 1;
+        let id = format!("01a28f0b-0000-7000-8000-{:012}", self.made);
+        let held = Held::file(&id, name, media_type, bytes, contexts);
+        self.held.push(held.clone());
+        held
+    }
+}
+
 /// What a service holds. Its clones hold the same.
 #[derive(Clone)]
 pub struct Store {
+    /// The contexts, which a test can change as if someone else had.
+    pub contexts: Contexts,
+    /// The sessions, which a test can change as if someone else had.
+    pub sessions: Arc<Mutex<Sessions>>,
     /// The uploads, which a test can have fail.
     pub uploads: Uploads,
-    items: Arc<Mutex<Vec<Held>>>,
+    /// How many entries a page holds when a request names no size.
+    pub usual: usize,
+    items: Arc<Mutex<Items>>,
 }
 
 impl Store {
-    /// One with nothing in it, whose uploads take pieces of `limit` bytes and go through what `breaks` makes
-    /// of them.
+    /// One with [`SHARE`] in the root, [`TOUR`] in share, and no items, whose uploads take pieces of `limit` bytes and
+    /// go through what `breaks` makes of them.
     pub fn new(limit: usize, breaks: impl FnOnce(Uploads) -> Uploads) -> Self {
-        let items = Arc::new(Mutex::new(Vec::new()));
+        let items = Arc::new(Mutex::new(Items::default()));
         let made = Arc::clone(&items);
         let uploads = Uploads::new(limit, move |name, media_type, bytes| {
             let mut items = made.lock().unwrap();
             let is_it = |held: &&Held| held.name == name && held.bytes == bytes;
-            if let Some(held) = items.iter().find(is_it) {
+            if let Some(held) = items.held.iter().find(is_it) {
                 return (200, held.json());
             }
-            let held = Held {
-                id: format!("01a28f0b-0000-7000-8000-{:012}", items.len() + 1),
-                name: name.to_owned(),
-                media_type: media_type.to_owned(),
-                bytes: bytes.to_vec(),
-                contexts: Vec::new(),
-            };
-            let json = held.json();
-            items.push(held);
-            (201, json)
+            (201, items.make(name, media_type, bytes, &[]).json())
         });
+        let tree = [
+            Context::new(SHARE, ROOT, "share"),
+            Context::new(TOUR, SHARE, "tour"),
+        ];
         Self {
+            contexts: Contexts::new(tree, |count| format!("01a28f0b-0000-7000-9000-{count:012}")),
+            sessions: Arc::default(),
             uploads: breaks(uploads),
+            usual: USUAL,
             items,
         }
+    }
+
+    /// One whose tour holds two items, each about a ghost. [`PDF`], which is `a.pdf`, has the greater id, so it is the
+    /// last of them in a list.
+    pub fn usual() -> Self {
+        let store = Self::new(1 << 20, |it| it);
+        store.put(Held::file(
+            PDF,
+            "a.pdf",
+            "application/pdf",
+            b"a ghost",
+            &[TOUR],
+        ));
+        store.add("b.pdf", "application/pdf", b"another ghost", &[TOUR]);
+        store
     }
 
     /// Adds an item as if someone else had made it.
     pub fn add(&self, name: &str, media_type: &str, bytes: &[u8], contexts: &[&str]) -> Held {
         let mut items = self.items.lock().unwrap();
-        let held = Held {
-            id: format!("01a28f0b-0000-7000-8000-{:012}", items.len() + 1),
-            name: name.to_owned(),
-            media_type: media_type.to_owned(),
-            bytes: bytes.to_vec(),
-            contexts: contexts.iter().map(|&it| it.to_owned()).collect(),
-        };
-        items.push(held.clone());
-        held
+        items.make(name, media_type, bytes, contexts)
+    }
+
+    /// Adds an item with an id of the test's own, or puts it in the place of the one with its id.
+    pub fn put(&self, item: Held) {
+        let mut items = self.items.lock().unwrap();
+        items.held.retain(|it| it.id != item.id);
+        items.held.push(item);
     }
 
     /// The items, in the order they were made.
     pub fn items(&self) -> Vec<Held> {
-        self.items.lock().unwrap().clone()
+        self.items.lock().unwrap().held.clone()
     }
 
     /// A service with this store. `special` answers first, and says whether it did.
@@ -119,13 +197,84 @@ impl Store {
         )
     }
 
-    /// Answers a request that is about uploads, items, or their places, and says whether it was.
+    /// The items that `context` covers: those placed in it or beneath it, and those a filter of a query context there
+    /// selects from every item.
+    fn covered(&self, context: &str) -> Result<Vec<Held>, Refusal> {
+        self.contexts.check(context)?;
+        let scope = self.contexts.subtree(context);
+        let is_covered = |held: &Held| {
+            scope.iter().any(|it| match &it.filter {
+                None => held.contexts.contains(&it.id),
+                Some(filter) => is_selected(held, filter),
+            })
+        };
+        let mut items = self.items();
+        items.retain(is_covered);
+        Ok(items)
+    }
+
+    /// Answers a read of the items a context covers.
+    fn below(&self, context: &str, query: &str) -> Result<(u16, String), Refusal> {
+        let part = Part::of(query, self.usual)?;
+        let covered = List {
+            base: "covered",
+            all: self.covered(context)?,
+            key: |it: &Held| vec![it.id.clone()],
+            is_descending: false,
+        };
+        Ok((200, part.answer(covered, Held::json)?))
+    }
+
+    /// Answers a search among the items a context covers, and that the query's conditions select.
+    fn search(&self, context: &str, query: &str) -> Result<(u16, String), Refusal> {
+        let part = Part::of(query, self.usual)?;
+        let word = param(query, "q").ok_or_else(|| {
+            let empty = r#"query q="": a search requires a non-empty query"#;
+            problem(400, empty, "")
+        })?;
+        let conditions = params(query).filter_map(|(name, value)| {
+            let (field, op) = name.strip_suffix(']')?.split_once('[')?;
+            Some(json!({ "field": field, "op": op, "value": value }))
+        });
+        let conditions = Value::Array(conditions.collect());
+        let mut items = self.covered(context)?;
+        items.retain(|held| is_selected(held, &conditions));
+        let texts = items
+            .iter()
+            .map(|held| (held, String::from_utf8_lossy(&held.bytes)));
+        let found = texts.filter(|(_, text)| text.contains(&word));
+        let hits: Vec<String> = found
+            .take(part.size)
+            .map(|(held, text)| hit(&text, &[occurrence(&held.id, "text")]))
+            .collect();
+        Ok((200, answers::answer(&hits, r#"{"ran":true}"#)))
+    }
+
+    /// Answers a request that is about contexts, sessions, uploads, items, or their places, and says whether it was.
     pub fn answer(&self, request: &Received, stream: &mut TcpStream) -> bool {
+        if let Some((status, body)) = self.contexts.answer(request, self.usual) {
+            respond(stream, status, &body);
+            return true;
+        }
         let (method, target) = request.line.split_once(' ').unwrap();
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let parts: Vec<&str> = path.split('/').skip(2).collect();
-        let missing = || problem(404, "not found", "");
-        let mut items = match parts[..] {
+        let missing = || problem(404, "", "");
+        let asked = (method, &parts[..], query);
+        let mut sessions = self.sessions.lock().unwrap();
+        let of_sessions = sessions.answer(&self.contexts, asked, self.usual);
+        drop(sessions);
+        let of_items = match parts[..] {
+            ["contexts", context, "items"] if method == "GET" => Some(self.below(context, query)),
+            ["contexts", context, "search"] if method == "GET" => Some(self.search(context, query)),
+            _ => None,
+        };
+        if let Some(answer) = of_sessions.or(of_items) {
+            let (status, body) = answer.unwrap_or_else(|refusal| refusal);
+            respond(stream, status, &body);
+            return true;
+        }
+        let mut all = match parts[..] {
             ["uploads", ..] => {
                 self.uploads.answer(request, stream);
                 return true;
@@ -133,7 +282,14 @@ impl Store {
             ["items", ..] | ["contexts", _, "items", _] => self.items.lock().unwrap(),
             _ => return false,
         };
+        let items = &mut all.held;
         let id = parts.last().copied().unwrap_or_default();
+        if let ("PUT", ["contexts", context, "items", _]) = (method, &parts[..])
+            && let Err((status, body)) = self.contexts.check_explicit(context)
+        {
+            respond(stream, status, &body);
+            return true;
+        }
         let (status, body) = match (method, &parts[..]) {
             ("GET", ["items"]) => {
                 let sha256 = query.strip_prefix("sha256=").unwrap();
@@ -155,7 +311,16 @@ impl Store {
             }
             ("GET", ["items", id]) => {
                 let held = items.iter().find(|held| held.id == *id);
-                held.map_or_else(missing, |held| (200, held.json()))
+                held.map_or_else(missing, |held| (200, held.detail()))
+            }
+            ("DELETE", ["items", id]) => {
+                let count = items.len();
+                items.retain(|held| held.id != *id);
+                if items.len() < count {
+                    (204, String::new())
+                } else {
+                    missing()
+                }
             }
             (_, ["contexts", context, "items", _]) => {
                 let held = items.iter_mut().find(|held| held.id == id);
@@ -178,4 +343,14 @@ impl Store {
         respond(stream, status, &body);
         true
     }
+}
+
+/// Whether every condition of `filter` selects an item. It knows equality alone, which is all the tests filter by.
+fn is_selected(held: &Held, filter: &Value) -> bool {
+    let item: Value = serde_json::from_str(&held.json()).unwrap();
+    let mut conditions = filter.as_array().unwrap().iter();
+    conditions.all(|condition| {
+        assert_eq!(condition["op"], "eq", "{condition}");
+        item[condition["field"].as_str().unwrap()] == condition["value"]
+    })
 }

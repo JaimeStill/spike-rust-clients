@@ -1,4 +1,4 @@
-//! A small Mikoshi in memory, which answers a state's requests with the domain's own types.
+//! The stand-in Mikoshi as a state meets it: each request is answered whole, by the client's own service.
 
 pub mod chat;
 pub mod files;
@@ -8,29 +8,32 @@ pub mod states;
 pub mod stream;
 
 use std::cell::RefCell;
-use std::num::{NonZeroU64, NonZeroUsize};
+use std::num::NonZeroUsize;
+use std::sync::Arc;
 
-use mikoshi_domain::contexts::{Contents, Context, ContextParts, FILTER_FIELDS, Name, Path};
+use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, Path};
 use mikoshi_domain::error::Error;
-use mikoshi_domain::filter::{Condition, Filter};
-use mikoshi_domain::id::{ContextId, ItemId};
-use mikoshi_domain::items::{IngestState, Item, ItemDetail};
-use mikoshi_domain::search::{Conditions, Match, Matches, Query, SEARCH_FIELDS, Search, Semantic};
-use mikoshi_fixture::answers::{self, DIGEST};
+use mikoshi_domain::filter::Condition;
+use mikoshi_domain::id::{ContextId, ItemId, SessionId};
+use mikoshi_domain::items::{IngestState, ItemDetail};
+use mikoshi_domain::search::{Conditions, Query, SEARCH_FIELDS};
+use mikoshi_fixture::answers;
+use mikoshi_fixture::contexts::{self as fixture, Contexts};
+use mikoshi_fixture::server::Service as Server;
+use mikoshi_fixture::store::{Held, Store};
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Change, Command, Pick, Refusal};
+use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::Focus;
 use mikoshi_state::location::{Location, Terms};
-use mikoshi_state::request::{
-    Answer, Covered, Found, Names, Outcome, Request, Ruled, Trouble, Wait,
-};
+use mikoshi_state::request::{Answer, Outcome, Request, Ruled, Wait};
+use mikoshi_state::service::{Options, Service};
 use mikoshi_state::settings::{self, Offered};
 use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::{Rest, Row, Shows, TreeId};
 use native_core::error::Error as ServiceError;
-use native_core::page::{At, Page, PageRequest};
 
-use chat::Chats;
+use chat::{Chats, parse};
 
 /// Everything one reading of the outbox gave, by kind, and the events themselves.
 #[derive(Debug, Default)]
@@ -183,8 +186,12 @@ pub const PLAIN: u32 = 3;
 ///   zulu
 /// ```
 pub struct World {
-    pub contexts: RefCell<Vec<Context>>,
+    /// The contexts, the sessions, and the items.
+    pub store: Store,
+    /// What the store doesn't hold.
     pub chats: RefCell<Chats>,
+    server: Server,
+    service: Service,
 }
 
 pub fn make(id: ContextId, parent: Option<ContextId>, text: &str, contents: Contents) -> Context {
@@ -198,205 +205,119 @@ pub fn make(id: ContextId, parent: Option<ContextId>, text: &str, contents: Cont
     .unwrap()
 }
 
+/// A context as the stand-in holds it.
+pub fn held(id: ContextId, parent: ContextId, name: &str) -> fixture::Context {
+    fixture::Context::new(&id.to_string(), &parent.to_string(), name)
+}
+
 impl World {
     pub fn new() -> Self {
-        let filter = Condition::from_param(FILTER_FIELDS, "route[eq]", "audio").unwrap();
-        let filter = Some(Filter::new(vec![filter]).unwrap());
-        let plain = |id, parent, name| make(id, Some(parent), name, Contents::Explicit);
-        let contexts = vec![
-            make(ROOT, None, "root", Contents::Explicit),
-            plain(context(SHARE), ROOT, "share"),
-            plain(context(PSYOPS), context(SHARE), "psyops"),
-            plain(context(TAPES), context(PSYOPS), "tapes"),
-            plain(context(TOUR), ROOT, "tour"),
-            make(context(VIEWS), Some(ROOT), "views", Contents::Query(filter)),
-            plain(context(ZULU), ROOT, "zulu"),
-        ];
-        Self {
-            contexts: RefCell::new(contexts),
-            chats: RefCell::new(Chats::new()),
+        let mut store = Store::new(1, |it| it);
+        store.usual = PAGE.get();
+        store.contexts = Contexts::new([], |count| {
+            context(100 + u32::try_from(count).unwrap()).to_string()
+        });
+        let server = store.serve(|_, _| false);
+        let options = Options {
+            pauses: Vec::new(),
+            ..Options::default()
+        };
+        let mut world = Self {
+            service: Service::new(Disk::none(server.client()), options),
+            chats: RefCell::new(Chats::new(Arc::clone(&store.sessions))),
+            store,
+            server,
+        };
+        world.fill();
+        world
+    }
+
+    /// Puts everything back as it was at first. It takes far less than a new world, whose client takes 12 ms to make.
+    pub fn fill(&mut self) {
+        let views = fixture::Context {
+            filter: Some(parse(r#"[{"field":"route","op":"eq","value":"audio"}]"#)),
+            ..held(context(VIEWS), ROOT, "views")
+        };
+        self.store.contexts.fill([
+            held(context(SHARE), ROOT, "share"),
+            held(context(PSYOPS), context(SHARE), "psyops"),
+            held(context(TAPES), context(PSYOPS), "tapes"),
+            held(context(TOUR), ROOT, "tour"),
+            views,
+            held(context(ZULU), ROOT, "zulu"),
+        ]);
+        for number in [FAILED, ANALYSIS, PLAIN] {
+            self.store.put(placed_item(number));
+        }
+        self.chats = RefCell::new(Chats::new(Arc::clone(&self.store.sessions)));
+    }
+
+    /// The way to a context that is there.
+    pub fn path(&self, id: ContextId) -> Path {
+        match self.serve(Request::Path(id)) {
+            Answer::Path(path) => path.unwrap(),
+            other => panic!("{other:?}"),
         }
     }
 
-    pub fn find(&self, id: ContextId) -> Option<Context> {
-        let contexts = self.contexts.borrow();
-        contexts.iter().find(|context| context.id() == id).cloned()
+    /// Changes what is in a session as if it had happened there.
+    pub fn keeps(&self, id: SessionId, change: impl FnOnce(&mut mikoshi_fixture::chat::Held)) {
+        change(self.store.sessions.lock().unwrap().held(&id.to_string()));
     }
 
-    pub fn path(&self, id: ContextId) -> Result<Path, Error> {
-        let mut path = Vec::new();
-        let mut next = Some(id);
-        while let Some(id) = next {
-            let context = self.find(id).ok_or_else(gone)?;
-            next = context.parent();
-            path.push(context);
-        }
-        path.reverse();
-        Ok(Path::try_from(path).unwrap())
+    fn serve(&self, request: Request) -> Answer {
+        self.server.wait(self.service.answer(request))
     }
 
-    fn children(&self, parent: ContextId) -> Vec<Context> {
-        let contexts = self.contexts.borrow();
-        let below = contexts.iter().filter(|it| it.parent() == Some(parent));
-        let mut below: Vec<Context> = below.cloned().collect();
-        below.sort_by(|a, b| a.name().cmp(b.name()));
-        below
-    }
-
-    fn descendants(&self, id: ContextId) -> Vec<ContextId> {
-        let mut found = Vec::new();
-        let mut waiting = vec![id];
-        while let Some(id) = waiting.pop() {
-            for child in self.children(id) {
-                found.push(child.id());
-                waiting.push(child.id());
-            }
-        }
-        found
-    }
-
-    /// Answers a request as the service would.
+    /// Answers a request as the service would. What the store doesn't hold, the sub-agents, the rules, and what is
+    /// done to a session, comes from [`Chats`].
     pub fn answer(&self, request: &Request) -> Option<Answer> {
         Some(match request.clone() {
-            Request::Path(id) => Answer::Path(self.path(id)),
-            Request::Children(_, parent, page) => {
-                let from = match &page.at {
-                    At::After(cursor) => cursor.parse().unwrap(),
-                    _ => 0,
-                };
-                let children = self.children(parent);
-                let to = (from + PAGE.get()).min(children.len());
-                let read = Page {
-                    items: children[from..to].iter().cloned().map(Ok).collect(),
-                    size: PAGE.get(),
-                    more: to < children.len(),
-                    next: (to < children.len()).then(|| to.to_string()),
-                    page: None,
-                    total: None,
-                };
-                Answer::Children(Ok(read))
-            }
-            Request::Covered(_, page) => {
-                let covered = covered(&page);
-                Answer::Covered(Ok(covered))
-            }
-            Request::Item(id) => Answer::Item(Box::new(Ok(detail(id)))),
-            Request::Names(_, contexts, items) => {
-                let paths = contexts.into_iter();
-                let names = Names {
-                    contexts: paths
-                        .filter_map(|id| Some((id, self.path(id).ok()?)))
-                        .collect(),
-                    items: items.into_iter().map(|id| (id, item_name(id))).collect(),
-                };
-                Answer::Names(names)
-            }
-            Request::Cited(items) => Answer::Names(Names {
-                contexts: Vec::new(),
-                items: items.into_iter().map(|id| (id, item_name(id))).collect(),
-            }),
-            Request::Note(..) => Answer::Note(Ok(())),
-            Request::Settings(_) => Answer::Settings(Ok(None)),
-            Request::Search(search) => {
-                let found = found(&search);
-                Answer::Search(Ok(found))
-            }
-            Request::Sessions(_, page) => Answer::Sessions(Ok(self.chats.borrow().page(&page))),
-            Request::Session(_, session) => {
-                Answer::Session(Box::new(self.chats.borrow().read(session)))
-            }
             Request::Subagent(_, session, agent) => {
                 Answer::Subagent(Box::new(self.chats.borrow().subagent(session, agent)))
             }
             Request::Rules(context) => {
-                let named = self.chats.borrow().ruled(context);
-                let paths = named.2.into_iter();
-                let paths = paths.filter_map(|id| Some((id, self.path(id).ok()?)));
+                let (rules, tools, mut named) = self.chats.borrow().ruled(context);
+                named.retain(|id| self.store.contexts.find(&id.to_string()).is_ok());
                 Answer::Rules(Box::new(Ok(Ruled {
-                    rules: named.0,
-                    tools: named.1,
-                    paths: paths.collect(),
+                    rules,
+                    tools,
+                    paths: named.into_iter().map(|id| (id, self.path(id))).collect(),
                 })))
             }
-            Request::Change(change, _) => {
-                Answer::Change(self.change(&change).map_err(Trouble::Failed))
-            }
+            Request::Change(change, expected) => match self.changed_chat(&change) {
+                Some(outcome) => Answer::Change(Ok(outcome)),
+                None => self.serve(Request::Change(change, expected)),
+            },
+            request => self.serve(request),
         })
     }
 
-    fn change(&self, change: &Change) -> Result<Outcome, Error> {
-        match change {
-            Change::CreateContext(new) => {
-                let count = u32::try_from(self.contexts.borrow().len()).unwrap();
-                let contents = match &new.filter {
-                    Some(filter) => Contents::Query(Some(filter.clone())),
-                    None => Contents::Explicit,
-                };
-                let created = make(
-                    context(100 + count),
-                    Some(new.parent),
-                    new.name.as_str(),
-                    contents,
-                );
-                self.contexts.borrow_mut().push(created.clone());
-                Ok(Outcome::Created(created))
-            }
-            Change::RenameContext(id, name) => self.alter(*id, None, Some(name)),
-            Change::MoveContext(id, to) => self.alter(*id, Some(to.parent), to.name.as_ref()),
-            Change::DeleteContext {
-                context,
-                descendants,
-            } => {
-                self.find(*context).ok_or_else(gone)?;
-                let below = self.descendants(*context);
-                let count = u64::try_from(below.len()).unwrap();
-                if count != *descendants {
-                    return Err(Error::Unconfirmed { descendants: count });
-                }
-                let is_left = |it: &Context| it.id() != *context && !below.contains(&it.id());
-                self.contexts.borrow_mut().retain(is_left);
-                Ok(Outcome::Deleted)
-            }
-            Change::DeleteItem(_) => Ok(Outcome::ItemDeleted),
-            Change::RetryIngest(_) => Ok(Outcome::Retried(IngestState::Pending)),
+    /// What comes of a change to a chat, to a rule, or to an ingest, or `None` when the store makes it.
+    fn changed_chat(&self, change: &Change) -> Option<Outcome> {
+        Some(match change {
+            Change::CreateContext(_)
+            | Change::RenameContext(..)
+            | Change::MoveContext(..)
+            | Change::DeleteContext { .. }
+            | Change::DeleteItem(_) => return None,
+            Change::RetryIngest(_) => Outcome::Retried(IngestState::Pending),
             Change::SaveSession(_, session, is_saved) => {
                 self.chats.borrow_mut().save(*session, *is_saved);
-                Ok(Outcome::SessionSaved(*is_saved))
+                Outcome::SessionSaved(*is_saved)
             }
             Change::SaveAnswer { .. } => {
-                let item = detail(item(ANALYSIS)).item;
-                Ok(Outcome::AnswerSaved(Box::new(item)))
+                Outcome::AnswerSaved(Box::new(detail(item(ANALYSIS)).item))
             }
             Change::AddRule(context, rule) => {
                 let added = self.chats.borrow_mut().add_rule(*context, rule);
-                Ok(Outcome::RuleAdded(Box::new(added)))
+                Outcome::RuleAdded(Box::new(added))
             }
             Change::RemoveRule(_, rule) => {
                 self.chats.borrow_mut().remove_rule(*rule);
-                Ok(Outcome::RuleRemoved)
+                Outcome::RuleRemoved
             }
-        }
-    }
-
-    fn alter(
-        &self,
-        id: ContextId,
-        parent: Option<ContextId>,
-        name: Option<&Name>,
-    ) -> Result<Outcome, Error> {
-        let before = self.find(id).ok_or_else(gone)?;
-        let after = make(
-            id,
-            parent.or(before.parent()),
-            name.unwrap_or(before.name()).as_str(),
-            before.contents().clone(),
-        );
-        for context in self.contexts.borrow_mut().iter_mut() {
-            if context.id() == id {
-                *context = after.clone();
-            }
-        }
-        Ok(Outcome::Altered { before, after })
+        })
     }
 
     /// A state at `path`, with every read answered.
@@ -445,85 +366,40 @@ pub fn gone() -> Error {
 /// A refusal with nothing in it but its status and detail.
 pub fn refusal(status: u16, detail: &str) -> Error {
     let (_, body) = answers::problem(status, detail, "");
-    Error::Service(ServiceError::Refused(serde_json::from_str(&body).unwrap()))
+    Error::Service(ServiceError::Refused(parse(&body)))
 }
 
 pub fn silence() -> Error {
     Error::Service(ServiceError::Timeout)
 }
 
-fn item_name(id: ItemId) -> String {
-    format!("item {}", &id.to_string()[35..])
-}
-
-pub fn item_json(id: ItemId) -> String {
-    let json = answers::item(&id.to_string(), &item_name(id));
-    let (place, ingest) = if id == item(PLAIN) {
-        (SHARE, "completed")
-    } else if id == item(FAILED) {
-        (PSYOPS, "failed")
+/// An item as the store holds it. A search finds [`PLAIN`] alone, by any word of what it says.
+fn placed_item(number: u32) -> Held {
+    let place = context(if number == PLAIN { SHARE } else { PSYOPS });
+    let (id, name) = (item(number).to_string(), format!("item {number}"));
+    let says: &[u8] = if number == PLAIN {
+        b"one or two ghost tapes, a and b"
     } else {
-        (PSYOPS, "completed")
+        b""
     };
-    let json = json.replace(answers::SHARE, &context(place).to_string());
-    json.replace(
-        r#""ingest":"completed""#,
-        &format!(r#""ingest":"{ingest}""#),
-    )
+    let mut held = Held::file(&id, &name, "application/pdf", says, &[&place.to_string()]);
+    if number == FAILED {
+        held.ingest = "failed".to_owned();
+    }
+    if number == ANALYSIS {
+        let cited = answers::occurrence(&item(PLAIN).to_string(), "output");
+        held.origin = Some(format!(
+            r#"{{"context_id":"{place}","session_id":"{place}","model":"m","instruction":"i","schema":{{}},"citations":[{{"handle":"h1","occurrences":[{cited},{cited}]}}]}}"#
+        ));
+    }
+    held
 }
 
+/// What a read of an item that nobody changed gives.
 pub fn detail(id: ItemId) -> ItemDetail {
-    let mut json = item_json(id);
-    if id == item(ANALYSIS) {
-        let (context, cited) = (context(PSYOPS), item(PLAIN));
-        let cited = answers::occurrence(&cited.to_string(), "output");
-        json = json.replace(r#""type":"file""#, r#""type":"analysis""#);
-        json.pop();
-        json += &format!(
-            r#","origin":{{"context_id":"{context}","session_id":"{context}","model":"m","instruction":"i","schema":{{}},"citations":[{{"handle":"h1","occurrences":[{cited},{cited}]}}]}}}}"#
-        );
-    }
-    serde_json::from_str(&json).unwrap()
-}
-
-/// Two pages of three items.
-pub fn covered(page: &PageRequest) -> Covered {
-    let number = match page.at {
-        At::Number(number) => number,
-        _ => NonZeroU64::MIN,
-    };
-    let items = if number.get() == 1 {
-        vec![item(FAILED), item(ANALYSIS)]
-    } else {
-        vec![item(PLAIN)]
-    };
-    let items: Vec<Item> = items.into_iter().map(|id| detail(id).item).collect();
-    Covered {
-        below: items.iter().map(|_| None).collect(),
-        page: Page {
-            size: page.size.map_or(2, |size| size.get().into()),
-            more: number.get() == 1,
-            next: None,
-            page: Some(number.get()),
-            total: Some(3),
-            items: items.into_iter().map(Ok).collect(),
-        },
-    }
-}
-
-pub fn found(search: &Search) -> Found {
-    Found {
-        matches: Matches {
-            found: vec![Match {
-                item: item(PLAIN),
-                name: Some(item_name(item(PLAIN))),
-                text_sha256: DIGEST.parse().unwrap(),
-                snippet: format!("about {}", search.query.as_str()),
-            }],
-            unreadable: Vec::new(),
-        },
-        semantic: Semantic::Ran,
-    }
+    let known = [FAILED, ANALYSIS, PLAIN].into_iter();
+    let number = known.into_iter().find(|&number| item(number) == id);
+    parse(&placed_item(number.unwrap()).detail())
 }
 
 pub fn terms(query: &str, conditions: Conditions) -> Terms {

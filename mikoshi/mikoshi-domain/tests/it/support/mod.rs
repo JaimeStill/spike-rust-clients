@@ -2,6 +2,7 @@
 
 pub mod chat;
 pub mod live;
+pub mod tree;
 pub mod uploads;
 
 use mikoshi_domain::contexts::Name;

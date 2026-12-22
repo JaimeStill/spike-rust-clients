@@ -11,7 +11,7 @@ use mikoshi_domain::items::IngestState;
 use mikoshi_domain::stages::{Progress, Step};
 use mikoshi_domain::uploads::{Doing, Now, Placed, Reached};
 use mikoshi_fixture::answers::SHARE as SHARED;
-use mikoshi_fixture::server::{SOON, Service, respond, runtime};
+use mikoshi_fixture::server::{SOON, Service, runtime};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
@@ -27,7 +27,6 @@ use native_http::folders::Folders;
 use native_http::upload;
 
 use super::chat::hear;
-use super::service::usual;
 use super::{SHARE, context, gone, item};
 
 fn first(state: &State, is_it: impl Fn(&Source) -> bool) -> Option<Listen> {
@@ -128,20 +127,15 @@ impl Place {
         let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("place-{test}"));
         _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
-        let of_store = store.clone();
         let early = Arc::new(Mutex::new(Vec::new()));
         let (state, told) = (folder.join("state"), Arc::clone(&early));
-        let service = store.serve(move |request, stream| {
+        let service = store.serve(move |request, _| {
             let id = request.line.rsplit('/').next().unwrap();
             let is_noted = || notes_in(&state).iter().any(|note| note.contains(id));
             if request.line.starts_with("PATCH") && !is_noted() {
                 told.lock().unwrap().push(request.line.clone());
             }
-            if !of_store.answer(request, stream) {
-                let (status, body) = usual(request);
-                respond(stream, status, &body);
-            }
-            true
+            false
         });
         Self {
             store,
