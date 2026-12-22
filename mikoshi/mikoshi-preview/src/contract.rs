@@ -1,117 +1,154 @@
-//! The toolkit's rules, kept by the client's own screen: its tree of contexts on each stock, the whole screen, and
-//! what opens over it.
+//! The toolkit's rules, kept by the client's own screen in each of its states: its tree of contexts on each stock, the
+//! whole screen, and what opens over it.
+//!
+//! What the page decides is the same whatever draws it, so each state keeps those rules once, on our own backend, whose
+//! frames cost the least. What is drawn is kept on each. That a backend hands on what a person does is kept by
+//! `native-components`' program with every kind of control, on each.
 
 use crate::client::{self, Client, Open};
 use crate::contexts::Stock;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
-use native_toolkit::contract::{Driver, Look, Report, keep, keep_at};
+use native_toolkit::contract::{Driver, Look, Told, Used, WIDTH, keep_drawn, keep_page};
 
-on_each_backend!(
-    a_tree_keeps_the_contract,
-    a_long_tree_keeps_the_contract,
-    a_tree_that_is_empty_loading_or_failed_keeps_the_contract,
-    the_whole_screen_keeps_the_contract,
-    a_dialog_over_it_keeps_the_contract,
-    on_a_phone_it_keeps_the_contract,
-    the_drawer_keeps_the_contract,
-    a_dialog_on_a_phone_keeps_the_contract,
-);
-
-/// The client on this stock, at home, where the tree shows the root's children.
-fn client(stock: Stock, look: Look) -> Client {
-    let size = if look.large {
-        TextSize::Largest
-    } else {
-        TextSize::Regular
-    };
-    let options = client::Options {
-        stock,
-        location: Location::HOME,
-        dark: look.dark,
-        settings: Settings::default().with(Setting::TextSize(size)),
-        ..client::Options::default()
-    };
-    Client::new(options, client::shipped(), "none")
-}
-
-fn kept<D: Driver<Client>>(stock: Stock) -> Report {
-    let report = keep::<D, _>(|look| client(stock, look));
-    println!("{stock:?} {report:?}");
-    report
-}
-
-fn a_tree_keeps_the_contract<D: Driver<Client>>() {
-    assert!(kept::<D>(Stock::Some).sent > 0);
-}
-
-fn a_long_tree_keeps_the_contract<D: Driver<Client>>() {
-    let report = kept::<D>(Stock::Many(200));
-    assert!(report.undrawn > 150, "{report:?}");
-}
-
-/// The long tree at scale: a stress test (STANDARDS C10), run in release by `mise run stress`.
-mod stress {
-    use super::{Client, Driver, Stock, kept};
-
-    on_each_backend!(a_tree_of_five_thousand_keeps_the_contract);
-
-    fn a_tree_of_five_thousand_keeps_the_contract<D: Driver<Client>>() {
-        let report = kept::<D>(Stock::Many(5000));
-        assert!(report.undrawn > 4900, "{report:?}");
-    }
-}
-
-fn a_tree_that_is_empty_loading_or_failed_keeps_the_contract<D: Driver<Client>>() {
-    for stock in [Stock::Empty, Stock::Silent, Stock::Broken] {
-        kept::<D>(stock);
-    }
-}
+/// The backend that the page's rules are kept on.
+type Own = native_own::Window<Client>;
 
 const WIDE: f32 = 1280.0;
 const PHONE: f32 = 390.0;
 
-fn screen<D: Driver<Client>>(width: f32, open: Open) -> Report {
-    let report = keep_at::<D, _>(width, |look| {
+/// A state of the client: the stock of its tree, what is open, where it is, and how wide its window is.
+#[derive(Clone, Copy, Debug)]
+struct State {
+    stock: Stock,
+    open: Open,
+    is_home: bool,
+    width: f32,
+}
+
+/// The tree on a stock, at home, where it shows the root's children.
+const fn tree(stock: Stock) -> State {
+    State {
+        stock,
+        open: Open::Nothing,
+        is_home: true,
+        width: WIDTH,
+    }
+}
+
+/// The whole screen this wide, on a conversation, with this open.
+const fn screen(width: f32, open: Open) -> State {
+    State {
+        stock: Stock::Some,
+        open,
+        is_home: false,
+        width,
+    }
+}
+
+impl State {
+    fn client(self, look: Look) -> Client {
         let size = if look.large {
             TextSize::Largest
         } else {
             TextSize::Regular
         };
-        Client::new(
-            client::Options {
-                open,
-                dark: look.dark,
-                settings: Settings::default().with(Setting::TextSize(size)),
-                is_wide: width >= WIDE,
-                ..client::Options::default()
-            },
-            client::shipped(),
-            "none",
-        )
-    });
-    println!("REPORT {open:?} at {width} {report:?}");
-    report
+        let mut options = client::Options {
+            stock: self.stock,
+            open: self.open,
+            dark: look.dark,
+            settings: Settings::default().with(Setting::TextSize(size)),
+            // WIDTH_NOTE
+            is_wide: self.is_home || self.width >= WIDE,
+            ..client::Options::default()
+        };
+        if self.is_home {
+            options.location = Location::HOME;
+        }
+        Client::new(options, client::shipped(), "none")
+    }
+
+    fn page(self) -> Used {
+        let used = keep_page::<Own, _>(self.width, |look| self.client(look));
+        println!("{self:?} {used:?}");
+        used
+    }
+
+    fn drawn<D: Driver<Client>>(self) -> Told {
+        let told = keep_drawn::<D, _>(self.width, |look| self.client(look));
+        println!("{self:?} {told:?}");
+        told
+    }
 }
 
-fn the_whole_screen_keeps_the_contract<D: Driver<Client>>() {
-    assert!(screen::<D>(WIDE, Open::Nothing).alike > 20);
-    screen::<D>(WIDE, Open::Notices);
+/// Makes three tests of each state: its page's rules, and what is drawn on each backend. `$used` and `$told` say what
+/// has to have been found, so that a state that shows nothing doesn't pass.
+macro_rules! each_state {
+    ($($name:ident: $state:expr, $used:expr, $told:expr;)*) => {
+        mod page {
+            use super::*;
+            $(#[test]
+            fn $name() {
+                let is_enough: fn(Used) -> bool = $used;
+                let used = $state.page();
+                assert!(is_enough(used), "{used:?}");
+            })*
+        }
+        mod drawn {
+            use super::*;
+            on_each_backend!($($name),*);
+            $(fn $name<D: Driver<Client>>() {
+                let is_enough: fn(Told) -> bool = $told;
+                let told = $state.drawn::<D>();
+                assert!(is_enough(told), "{told:?}");
+            })*
+        }
+    };
 }
 
-fn a_dialog_over_it_keeps_the_contract<D: Driver<Client>>() {
-    assert!(screen::<D>(WIDE, Open::Dialog).alike > 1);
-    assert!(screen::<D>(WIDE, Open::Query).alike > 2);
+each_state! {
+    a_tree: tree(Stock::Some), |it| it.sent > 0, |it| it.controls > 0;
+    a_long_tree: tree(Stock::Many(200)), |it| it.sent > 0, |it| it.undrawn > 150;
+    a_tree_that_is_empty: tree(Stock::Empty), |it| it.sent > 0, |it| it.controls > 0;
+    a_tree_that_is_loading: tree(Stock::Silent), |it| it.sent > 0, |it| it.controls > 0;
+    a_tree_that_failed: tree(Stock::Broken), |it| it.sent > 0, |it| it.controls > 0;
+    the_whole_screen: screen(WIDE, Open::Nothing), |it| it.alike > 20, |it| it.controls > 20;
+    notices_over_it: screen(WIDE, Open::Notices), |it| it.alike > 20, |it| it.controls > 20;
+    a_dialog_over_it: screen(WIDE, Open::Dialog), |it| it.alike > 1, |it| it.controls > 1;
+    a_dialog_with_a_filter: screen(WIDE, Open::Query), |it| it.alike > 2, |it| it.controls > 2;
+    a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
+    the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
+    a_dialog_on_a_phone: screen(PHONE, Open::Dialog), |it| it.sent > 0, |it| it.controls > 0;
 }
 
-fn on_a_phone_it_keeps_the_contract<D: Driver<Client>>() {
-    assert!(screen::<D>(PHONE, Open::Nothing).alike > 5);
-}
+/// Speed and scale: stress tests (STANDARDS C10), run in release by `mise run stress`.
+mod stress {
+    use super::{Client, Driver, Open, State, Stock, WIDE, screen, tree};
+    use native_toolkit::contract::keep_pace;
 
-fn the_drawer_keeps_the_contract<D: Driver<Client>>() {
-    assert!(screen::<D>(PHONE, Open::Drawer).alike > 10);
-}
+    /// The tree at scale.
+    const LONG: State = tree(Stock::Many(5000));
 
-fn a_dialog_on_a_phone_keeps_the_contract<D: Driver<Client>>() {
-    screen::<D>(PHONE, Open::Dialog);
+    #[test]
+    fn a_tree_of_five_thousand_keeps_the_page_s_rules() {
+        LONG.page();
+    }
+
+    on_each_backend!(
+        a_tree_of_five_thousand_is_drawn,
+        #[ignore = "a measure, in release"]
+        frames_keep_their_pace_where_they_cost_most,
+    );
+
+    fn a_tree_of_five_thousand_is_drawn<D: Driver<Client>>() {
+        let told = LONG.drawn::<D>();
+        assert!(told.undrawn > 4900, "{told:?}");
+    }
+
+    fn frames_keep_their_pace_where_they_cost_most<D: Driver<Client>>() {
+        for state in [LONG, tree(Stock::Many(200)), tree(Stock::Some), tree(Stock::Broken), screen(WIDE, Open::Nothing), screen(WIDE, Open::Notices), screen(WIDE, Open::Dialog), screen(WIDE, Open::Query), screen(super::PHONE, Open::Nothing), screen(super::PHONE, Open::Drawer), screen(super::PHONE, Open::Dialog)] {
+            let pace = keep_pace::<D, _>(state.width, |look| state.client(look));
+            eprintln!("{state:?} {pace:?}");
+        }
+    }
 }
