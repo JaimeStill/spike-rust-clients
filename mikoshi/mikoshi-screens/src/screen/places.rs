@@ -1,0 +1,90 @@
+//! What the screen keeps of each place a person has been at: where it is scrolled to, what is open and selected in its
+//! conversation, and what has the focus, so that a place comes back as it was left. The state's history says which
+//! places those are ([`State::steps`](mikoshi_state::state::State::steps)), as a browser's says which pages it keeps
+//! whole for Back; this follows it, and never goes anywhere itself.
+
+use super::body::{Body, LISTED, VIEW};
+use super::{Id, Region, Screen};
+use crate::Feed;
+use crate::follow::Shown;
+use native_components::{Inside, Names, Transcript};
+
+/// One step of the history as the screen shows it.
+pub(super) struct Place {
+    /// The step, by the state's number for it.
+    step: u64,
+    pub(super) transcript: Transcript<Id>,
+    /// What the transcript shows.
+    pub(super) shown: Option<Shown>,
+    /// The main view where it scrolls as one.
+    pub(super) scrolled: Body,
+    /// The list of the view, which scrolls by itself.
+    pub(super) listed: Body,
+    /// The control of the view that has the focus, or had it as the place was left; none while the focus is elsewhere,
+    /// where Back leaves it.
+    focus: Option<Id>,
+}
+
+impl Place {
+    /// The place of a step that was just made: at its top, or at a conversation's end.
+    pub(super) fn new(step: u64) -> Self {
+        let names = Names {
+            whole: Id::Region(Region::Conversation),
+            link: Id::Link,
+            fold: Id::Fold,
+            touch: Id::Grip,
+            read: |id| match id {
+                Id::Link(link) => Some(Inside::Link(*link)),
+                Id::Fold(message) => Some(Inside::Fold(*message)),
+                _ => None,
+            },
+        };
+        Self {
+            step,
+            transcript: Transcript::new("conversation", names),
+            shown: None,
+            scrolled: Body::new(VIEW),
+            listed: Body::new(LISTED),
+            focus: None,
+        }
+    }
+}
+
+/// Whether a control is the main view's, which is another at each step.
+fn is_in_view(id: &Id) -> bool {
+    match id {
+        Id::View(_) | Id::Link(_) | Id::Fold(_) => true,
+        Id::Region(region) => {
+            matches!(region, Region::View | Region::Conversation | Region::Listed)
+        }
+        _ => false,
+    }
+}
+
+impl<F: Feed> Screen<F> {
+    /// Shows the place of the state's step: the one that was kept, whose focus the toolkit is asked to give back, or a
+    /// new one.
+    pub(super) fn follow_step(&mut self) {
+        let state = self.feed.state();
+        let step = state.step();
+        if step == self.here.step {
+            return;
+        }
+        let kept = self.places.iter().position(|place| place.step == step);
+        let next = match kept {
+            Some(at) => self.places.swap_remove(at),
+            None => Place::new(step),
+        };
+        self.returned.clone_from(&next.focus);
+        let left = std::mem::replace(&mut self.here, next);
+        self.places.push(left);
+        // Those of a history that has gone another way, or that are further than the state keeps whole.
+        let steps: Vec<u64> = state.steps().collect();
+        self.places.retain(|place| steps.contains(&place.step));
+    }
+
+    /// Notes where the focus is, for coming back to the place that shows.
+    pub(super) fn note_focus(&mut self, id: &Id) {
+        self.here.focus = is_in_view(id).then(|| id.clone());
+    }
+}

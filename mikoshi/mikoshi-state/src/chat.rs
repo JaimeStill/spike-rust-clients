@@ -19,7 +19,8 @@ pub(crate) const LOOKS: u8 = 3;
 /// How much of its first message a notice quotes, in characters.
 const QUOTED: usize = 60;
 
-/// One session, held while it shows, while something is under way in it, and while it waits for the person.
+/// One session, held while it shows, while something is under way in it, while it waits for the person, and while a few
+/// steps back or forward show it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chat {
     pub(crate) context: ContextId,

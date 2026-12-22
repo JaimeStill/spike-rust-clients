@@ -9,7 +9,7 @@ use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::chat::thread::{Lane, Thread, Waiting};
 use mikoshi_domain::chat::turn::{Author, Call, Part};
 use mikoshi_domain::entry::Unreadable;
-use mikoshi_domain::id::{ItemId, MessageId, SessionId, SubagentId};
+use mikoshi_domain::id::{ItemId, MessageId, SubagentId};
 use mikoshi_state::chat::{Chat, Standing};
 use mikoshi_state::command::Address;
 use mikoshi_state::location::Location;
@@ -21,9 +21,8 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-/// What the transcript shows: whose side of which session, and how far.
+/// How far the transcript shows the side of a session that its place has. Another session, or side, is another place's.
 pub(crate) struct Shown {
-    of: (SessionId, Option<SubagentId>),
     /// Which text of the session it is ([`Chat::edition`]). While that stays, text only grows.
     edition: (u64, u64),
     /// How many turns there were, and how many messages they are.
@@ -106,17 +105,10 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
     state: &State,
     shown: &mut Option<Shown>,
     transcript: &mut Transcript<I>,
-    empty: impl FnOnce() -> Transcript<I>,
 ) {
     let View::Session(view) = state.view() else {
         return;
     };
-    let of = (view.session, view.agent);
-    // One that isn't read yet shows nothing, rather than what another says.
-    if shown.as_ref().is_some_and(|shown| shown.of != of) {
-        *transcript = empty();
-        *shown = None;
-    }
     let Some((chat, thread, edition)) = state
         .shown_chat()
         .and_then(|chat| Some((chat, chat.thread().shown()?, chat.edition()?)))
@@ -126,7 +118,6 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
     let lane = thread.lane(view.agent);
     let is_new = shown.is_none();
     let shown = shown.get_or_insert_with(|| Shown {
-        of,
         edition,
         turns: 0,
         kept: 0,

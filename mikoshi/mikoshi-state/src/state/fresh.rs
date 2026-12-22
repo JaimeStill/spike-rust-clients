@@ -202,13 +202,18 @@ impl State {
             topics.extend(open.map(|context| Topic::Branch(id, context)));
         }
         topics.extend((!matches!(self.view, View::Search(_))).then_some(Topic::View));
-        topics.extend(self.chats.iter().map(|chat| Topic::Chat(chat.id)));
+        let chats = self.chats.iter().filter(|chat| self.concerns_anyone(chat));
+        topics.extend(chats.map(|chat| Topic::Chat(chat.id)));
         topics
     }
 
     fn concerns(&self, what: &Happening) -> Vec<Topic> {
         let is_list = matches!(self.view, View::Context(_));
         let view = |concerns: bool| concerns.then_some(Topic::View);
+        let chat = |session| {
+            let chat = self.chat(session).filter(|chat| self.concerns_anyone(chat));
+            chat.map(|chat| Topic::Chat(chat.id))
+        };
         match what {
             Happening::ContextPut {
                 context,
@@ -235,13 +240,9 @@ impl State {
             Happening::Ingest(sha256) => view(self.shows_content(*sha256)).into_iter().collect(),
             Happening::Turn { context, session } => {
                 let lists = matches!(self.view, View::Sessions(_)) && self.selected == *context;
-                let chat = self.chat(*session).map(|chat| Topic::Chat(chat.id));
-                view(lists).into_iter().chain(chat).collect()
+                view(lists).into_iter().chain(chat(*session)).collect()
             }
-            Happening::Decided(session) => {
-                let chat = self.chat(*session).map(|chat| Topic::Chat(chat.id));
-                chat.into_iter().collect()
-            }
+            Happening::Decided(session) => chat(*session).into_iter().collect(),
             Happening::Rules(context) => {
                 let is_open = matches!(self.dialog(), Some(Dialog::Rules { .. }));
                 let concerns = is_open && self.is_on_path(*context);

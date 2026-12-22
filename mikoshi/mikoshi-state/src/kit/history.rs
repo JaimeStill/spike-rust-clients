@@ -1,5 +1,8 @@
 //! Where a person has been, for Back and Forward.
 
+/// How many places are kept each way, the oldest let go of first, as browsers do.
+pub const LIMIT: usize = 50;
+
 /// The places behind and ahead of the one that shows. That one isn't held here, so the two can't disagree:
 /// each step hands it in and gets the next one back.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +24,9 @@ impl<L> History<L> {
     /// Leaves `from` for somewhere new, after which there is nothing ahead.
     pub fn leave(&mut self, from: L) {
         self.behind.push(from);
+        if self.behind.len() > LIMIT {
+            self.behind.remove(0);
+        }
         self.ahead.clear();
     }
 
@@ -36,6 +42,13 @@ impl<L> History<L> {
         let to = self.ahead.pop()?;
         self.behind.push(from);
         Some(to)
+    }
+
+    /// The places up to `reach` steps away, each way.
+    pub fn near(&self, reach: usize) -> impl Iterator<Item = &L> {
+        let near = |places: &'_ [L]| places.len().saturating_sub(reach);
+        let (behind, ahead) = (near(&self.behind), near(&self.ahead));
+        self.behind[behind..].iter().chain(&self.ahead[ahead..])
     }
 
     /// Whether there is anything to go back to.

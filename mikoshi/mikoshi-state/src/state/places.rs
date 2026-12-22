@@ -4,6 +4,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
+use mikoshi_domain::id::{ContextId, SessionId};
 use native_core::page::{At, PageRequest};
 
 use super::{Live, State};
@@ -16,7 +17,50 @@ use crate::request::Covered;
 use crate::tree::RowKey;
 use crate::view::{Asked, View};
 
+/// How many steps away, each way, a place is kept whole for coming back to: with the sessions it shows, and with what the
+/// UI keeps of it. What is further gives only its view back, whose rest is read anew.
+const NEAR: usize = 5;
+
+/// A step of the history, as a browser's history entry: a place as it was left, by a number that no other step has had.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Step {
+    pub(super) number: u64,
+    /// The context that was selected.
+    context: ContextId,
+    pub(super) view: View,
+}
+
 impl State {
+    /// The step of the history that shows, by its number. The UI keeps what is its own of each: where it is scrolled to,
+    /// and what has the focus.
+    pub fn step(&self) -> u64 {
+        self.step
+    }
+
+    /// The steps whose places are kept whole for coming back to, and the one that shows: what the UI keeps of any other
+    /// it can let go of.
+    pub fn steps(&self) -> impl Iterator<Item = u64> {
+        let near = self.history.near(NEAR).map(|step| step.number);
+        near.chain([self.step])
+    }
+
+    /// Whether a place that is kept whole shows `session`.
+    pub(super) fn may_come_back_to(&self, session: SessionId) -> bool {
+        let mut near = self.history.near(NEAR);
+        near.any(|step| matches!(&step.view, View::Session(view) if view.session == session))
+    }
+
+    /// Where the client is, to come back to.
+    fn leave(&self) -> Step {
+        let mut view = self.view.clone();
+        view.put_away();
+        Step {
+            number: self.step,
+            context: self.selected,
+            view,
+        }
+    }
+
     pub(super) fn check_back(&self) -> Result<(), Refusal> {
         let has_back = self.history.has_back();
         has_back.then_some(()).ok_or(Refusal::NowhereToGo)
@@ -28,36 +72,57 @@ impl State {
     }
 
     pub(super) fn go_back(&mut self) {
-        if let Some(to) = self.history.back(self.location()) {
-            self.show(to);
+        if let Some(to) = self.history.back(self.leave()) {
+            self.come_back(to);
         }
     }
 
     pub(super) fn go_forward(&mut self) {
-        if let Some(to) = self.history.forward(self.location()) {
-            self.show(to);
+        if let Some(to) = self.history.forward(self.leave()) {
+            self.come_back(to);
         }
+    }
+
+    /// Shows a place as it was left, at once, and reads it again.
+    fn come_back(
+        &mut self,
+        Step {
+            number,
+            context,
+            view,
+        }: Step,
+    ) {
+        let is_in_one = view.location(context).context().is_some();
+        self.go(is_in_one.then_some(context), view);
+        self.step = number;
+        self.view.come_back();
     }
 
     /// Goes to `location` as a new step of the history. Opening where the client already is reads it again.
     pub(super) fn open(&mut self, location: Location) {
-        let from = self.location();
-        if from != location {
-            self.history.leave(from);
+        if self.location() != location {
+            self.history.leave(self.leave());
         }
         self.show(location);
     }
 
+    /// Shows `location` anew, in the place of what shows.
     pub(super) fn show(&mut self, location: Location) {
+        self.go(location.context(), View::at(location));
+        self.step = self.visits;
+    }
+
+    /// Shows a view, in a context where it is in one.
+    fn go(&mut self, context: Option<ContextId>, view: View) {
         self.leave_doubt();
-        if let Some(context) = location.context()
+        if let Some(context) = context
             && context != self.selected
         {
             self.selected = context;
             self.path = Load::Reading(None);
             self.tree.go_to(RowKey::Context(context));
         }
-        self.view = View::at(location);
+        self.view = view;
         self.query = match &self.view {
             View::Search(view) => {
                 let asked = view.asked.as_ref();

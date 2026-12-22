@@ -8,7 +8,8 @@
 //! asks for (`page`) and what it needs to keep the focus (`focus`), the state's outbox (`outbox`), the look
 //! (`look`), and the drawing of each part: the header, the side pane, the main view, the open
 //! dialog, and the help in it, what else lies over them (`over`),
-//! each control (`controls`), and what scrolls as one (`body`). This module holds the screen's ids and commands,
+//! each control (`controls`), what scrolls as one (`body`), and what is kept of each place a person has been at
+//! (`places`). This module holds the screen's ids and commands,
 //! and its frame: what the toolkit calls, in order.
 
 mod body;
@@ -23,17 +24,19 @@ mod outbox;
 mod over;
 mod page;
 mod pane;
+mod places;
 mod session;
 mod sessions;
 mod view;
 
 pub use names::rows;
 
-use self::body::{Body, LISTED, VIEW};
+use self::body::Body;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::Told;
+use self::places::Place;
 use crate::Feed;
-use crate::follow::{self, Shown};
+use crate::follow;
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
@@ -42,7 +45,7 @@ use mikoshi_state::state::State;
 use native_catalog::{Event, Themes};
 use native_components::tokens::Scheme;
 use native_components::{
-    Command as Reading, Destination, Grip, Inside, Lead, LinkKey, Names, Theme, Transcript, Tree,
+    Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Transcript, Tree,
 };
 use native_toolkit::{Backend, Effect, Input, Page, Rect, Ui};
 use std::collections::HashMap;
@@ -163,7 +166,7 @@ pub enum Command {
     /// Notes the scheme the system prefers now, which shows where a person chose the system's. Sending it twice is safe.
     Prefer(Scheme),
     /// What a control does as the focus lands on it: a tree's row becomes the current one (selection follows focus),
-    /// and a field leaves no text selected elsewhere.
+    /// a field leaves no text selected elsewhere, and the view's is noted for coming back to.
     Focused(Id),
 }
 
@@ -177,16 +180,14 @@ pub struct Screen<F> {
     /// The system's scheme, which the setting `System` follows.
     system: Scheme,
     tree: Tree<Id>,
-    transcript: Transcript<Id>,
-    /// What the transcript shows.
-    shown: Option<Shown>,
+    /// The place that shows, and those a person may come back to.
+    here: Place,
+    places: Vec<Place>,
+    /// What had the focus in a place that has just come back, until the toolkit is asked to give it back.
+    returned: Option<Id>,
     /// What scrolls of each dialog that was open, by which dialog it is: one stays where it was left, and none has
     /// another's place.
     bodies: HashMap<Discriminant<Dialog>, Body>,
-    /// What of the main view scrolls, where it shows no conversation.
-    scrolled: Body,
-    /// The sessions of the context, which scroll by themselves.
-    listed: Body,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for.
     refusal: Told,
     /// What happened last that a person is to hear of.
@@ -194,22 +195,6 @@ pub struct Screen<F> {
     /// Where the palette of this name fails the check, as the settings list it. Kept, since the check resolves the
     /// palette in each scheme, about 2 ms; out of date when the palette chosen or the sets read change.
     warnings: Option<(String, Option<String>)>,
-}
-
-/// A conversation with nothing in it.
-fn blank() -> Transcript<Id> {
-    let names = Names {
-        whole: Id::Region(Region::Conversation),
-        link: Id::Link,
-        fold: Id::Fold,
-        touch: Id::Grip,
-        read: |id| match id {
-            Id::Link(link) => Some(Inside::Link(*link)),
-            Id::Fold(message) => Some(Inside::Fold(*message)),
-            _ => None,
-        },
-    };
-    Transcript::new("conversation", names)
 }
 
 impl<F: Feed> Screen<F> {
@@ -225,17 +210,17 @@ impl<F: Feed> Screen<F> {
         for Event::Told(told) in themes.events() {
             let _ = feed.run(tell_of_look(told));
         }
+        let here = Place::new(feed.state().step());
         let mut client = Self {
             feed,
             theme,
             themes,
             system,
             tree: Tree::new("contexts"),
-            transcript: blank(),
-            shown: None,
+            here,
+            places: Vec::new(),
+            returned: None,
             bodies: HashMap::new(),
-            scrolled: Body::new(VIEW),
-            listed: Body::new(LISTED),
             refusal: Told::default(),
             said: Told::default(),
             warnings: None,
@@ -269,7 +254,7 @@ impl<F: Feed> Screen<F> {
     /// The conversation as it is shown, for tests.
     #[cfg(feature = "testing")]
     pub fn transcript(&self) -> &Transcript<Id> {
-        &self.transcript
+        &self.here.transcript
     }
 
     /// Notes the scheme the system prefers, which the next frame shows where a person chose the system's.
@@ -302,14 +287,11 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Brings the conversation shown to what the state has, as each frame does.
+    /// Brings the place and the conversation shown to what the state has, as each frame does.
     fn follow(&mut self) {
-        follow::follow(
-            self.feed.state(),
-            &mut self.shown,
-            &mut self.transcript,
-            blank,
-        );
+        self.follow_step();
+        let here = &mut self.here;
+        follow::follow(self.feed.state(), &mut here.shown, &mut here.transcript);
     }
 
     fn settle(&mut self) {
@@ -344,7 +326,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
                 Err(refusal) => self.refusal.tell(refusal.to_string()),
             },
             Command::Conversation(command) => {
-                let left = self.transcript.run(command, backend);
+                let left = self.here.transcript.run(command, backend);
                 if let Some(Reading::Open(lead)) = left {
                     self.open(&lead, backend);
                 }
@@ -352,7 +334,12 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),
-            Command::Focused(id) => self.focused(&id),
+            Command::Focused(id) => {
+                if !self.focused(&id) {
+                    // Nothing looks otherwise for it.
+                    return;
+                }
+            }
         }
         backend.wake();
     }

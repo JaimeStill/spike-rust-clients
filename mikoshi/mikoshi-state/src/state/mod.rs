@@ -49,6 +49,7 @@ use changes::{Sending, Undo};
 use drafts::{Draft, Returned, Said};
 use fresh::Pin;
 use overlay::{Overlay, Pane};
+use places::Step;
 use posts::Post;
 use uploads::Notes;
 
@@ -129,7 +130,9 @@ impl Event {
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
     zone: Zone,
-    history: History<Location>,
+    history: History<Step>,
+    /// The step that shows: the visit that first opened it.
+    step: u64,
     selected: ContextId,
     path: Load<Path, Error>,
     view: View,
@@ -183,6 +186,7 @@ impl State {
         let mut state = Self {
             zone: start.zone,
             history: History::default(),
+            step: 0,
             selected: ContextId::ROOT,
             path: Load::Reading(None),
             view: View::Signals,

@@ -55,7 +55,7 @@ impl Told {
 
 impl<F: Feed> Screen<F> {
     /// Takes the state's outbox: what a person is told is told, and where the state asks the focus to go is the
-    /// toolkit's, which owns it.
+    /// toolkit's, which owns it, as is giving a place that has come back its focus.
     pub(super) fn take_events(&mut self) -> Vec<Effect<Id>> {
         let mut told = Vec::new();
         let mut asked = Vec::new();
@@ -70,7 +70,10 @@ impl<F: Feed> Screen<F> {
         if !told.is_empty() {
             self.said.add(&told.join(" "));
         }
-        asked.into_iter().map(Effect::Focus).collect()
+        let asked = asked.into_iter().map(Effect::Focus);
+        asked
+            .chain(self.returned.take().map(Effect::Restore))
+            .collect()
     }
 
     /// What happened last that a person is to hear of, for tests.

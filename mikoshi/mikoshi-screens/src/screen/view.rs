@@ -52,7 +52,7 @@ impl<F: Feed> Screen<F> {
         let focus = focus.map(|index| (places[index].top, places[index].bottom + 2.0 * reach));
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
-        let top = self.scrolled.settle(ui, &theme, shown, height, focus) + reach;
+        let top = self.here.scrolled.settle(ui, &theme, shown, height, focus) + reach;
         let left = inside.left;
         ui.within(shown, |ui| {
             for (id, place) in tools.iter().zip(&places) {
@@ -63,7 +63,8 @@ impl<F: Feed> Screen<F> {
                     .text(Point::new(left + from, top + below), words, None);
             }
         });
-        self.scrolled
+        self.here
+            .scrolled
             .frame(ui, &theme, &main, (shown, theme.focus_reach));
     }
 

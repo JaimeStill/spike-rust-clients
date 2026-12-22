@@ -103,12 +103,12 @@ impl<F: Feed> Screen<F> {
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
         let height = placed.bottom + 2.0 * reach;
-        let top = self.scrolled.settle(ui, &theme, shown, height, focus) + reach;
+        let top = self.here.scrolled.settle(ui, &theme, shown, height, focus) + reach;
         ui.within(shown, |ui| {
             self.show_session(ui, &theme, &placed, (inside, top));
             self.show_listed(ui, &theme, &placed, (inside.left, top));
         });
-        self.scrolled.frame(ui, &theme, &main, (shown, reach));
+        self.here.scrolled.frame(ui, &theme, &main, (shown, reach));
     }
 
     /// Finds the place of the context's path and of the tabs, which are a session's and the list's, and gives back the
@@ -326,7 +326,7 @@ impl<F: Feed> Screen<F> {
             return;
         };
         let talk = at(talk);
-        self.transcript.show(ui, theme, talk);
+        self.here.transcript.show(ui, theme, talk);
         ui.backend
             .edge(talk, theme.radius.s, theme.width.thin, theme.rule);
         if let Some(empty) = ui.control(&Id::Region(Region::Empty)) {
@@ -367,11 +367,14 @@ impl<F: Feed> Screen<F> {
         let focus = ui.focus().and_then(|id| listed.place(id));
         let reach = theme.focus_reach;
         let focus = focus.map(|it| (it.top - reach, it.bottom + reach));
-        let top = self.listed.settle(ui, theme, view, listed.bottom, focus);
+        let top = self
+            .here
+            .listed
+            .settle(ui, theme, view, listed.bottom, focus);
         ui.within(view, |ui| {
             self.show_session(ui, theme, listed, (view, top));
         });
-        self.listed.frame(ui, theme, &region, (view, 0.0));
+        self.here.listed.frame(ui, theme, &region, (view, 0.0));
     }
 }
 

@@ -114,6 +114,15 @@ fn a_session_comes_back_as_it_was_left_with_what_is_written_there() {
                 break;
             }
         }
+        // Halfway: neither the first question nor the last answer shows.
+        let words: String = picture(&window)
+            .into_iter()
+            .map(|(words, _)| words)
+            .collect();
+        assert!(
+            !words.contains("Question 1 of") && !words.contains("Answer 40,"),
+            "{words}"
+        );
         let (left, had) = (picture(&window), window.app().focus().cloned());
         assert!(matches!(had, Some(Id::Link(_))), "{had:?}");
         window.press(Key::Enter, Modifiers::NONE);
@@ -125,15 +134,14 @@ fn a_session_comes_back_as_it_was_left_with_what_is_written_there() {
             backs += 1;
         }
         for _ in 0..backs {
-            run(&mut window, Command::Back);
+            window.travel(true, true);
+            window.frame();
+            rest(&mut window);
         }
         let state = window.app().app.state();
         assert_eq!(state.location(), session(SESSION));
-        eprintln!(
-            "probe through={through_another} draft={:?} scroll={} focus={:?} was={had:?}",
-            state.draft(),
-            picture(&window) == left,
-            window.app().focus()
-        );
+        assert_eq!(state.draft(), "half a thought");
+        assert_eq!(picture(&window), left, "through another: {through_another}");
+        assert_eq!(window.app().focus(), had.as_ref());
     }
 }

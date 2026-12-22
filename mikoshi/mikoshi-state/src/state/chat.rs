@@ -25,8 +25,8 @@ use crate::view::{SessionView, View};
 
 /// What shows.
 impl State {
-    /// A session that is held: the one that shows, one where something is under way, and one that waits for the
-    /// person.
+    /// A session that is held: the one that shows, one where something is under way, one that waits for the person, and
+    /// those that a few steps back or forward show.
     pub fn chat(&self, session: SessionId) -> Option<&Chat> {
         self.chats.iter().find(|chat| chat.id == session)
     }
@@ -116,15 +116,20 @@ impl State {
     /// Forgets the sessions that nothing keeps.
     pub(super) fn drop_chats(&mut self) {
         let chats = std::mem::take(&mut self.chats).into_iter();
-        let kept = chats.filter(|chat| {
-            let thread = chat.thread.shown();
-            self.shows(chat.id)
-                || self.is_busy_in(chat.id)
-                || thread.is_some_and(|thread| thread.asks().next().is_some())
-                || chat.trouble.is_some()
-                || self.has_returned(chat.id)
-        });
+        let kept =
+            chats.filter(|chat| self.concerns_anyone(chat) || self.may_come_back_to(chat.id));
         self.chats = kept.collect();
+    }
+
+    /// Whether a session shows, or has something under way or for the person. One held only for coming back to isn't
+    /// read again until then, when it is anyway.
+    pub(super) fn concerns_anyone(&self, chat: &Chat) -> bool {
+        let thread = chat.thread.shown();
+        self.shows(chat.id)
+            || self.is_busy_in(chat.id)
+            || thread.is_some_and(|thread| thread.asks().next().is_some())
+            || chat.trouble.is_some()
+            || self.has_returned(chat.id)
     }
 
     /// What the held sessions wait for. A session isn't read while something is under way in it, since what
@@ -135,7 +140,7 @@ impl State {
     }
 
     pub(super) fn chat_read(&self, chat: &Chat) -> Option<Request> {
-        if chat.thread.is_reading() {
+        if chat.thread.is_reading() && self.concerns_anyone(chat) {
             return Some(Request::Session(chat.context, chat.id));
         }
         let (agent, side) = chat.side.as_ref()?;

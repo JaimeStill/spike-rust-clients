@@ -85,6 +85,17 @@ pub(super) fn place_of(at: &Occurrence) -> String {
 }
 
 impl<F: Feed> Screen<F> {
+    /// What going back or forward does: nothing where there is nowhere to go, as in a browser, and where something lies
+    /// over the page it says why not.
+    fn travel(&self, way: Asked) -> Option<Command> {
+        let offer = match self.feed.state().check(&way) {
+            Ok(()) => Ok(way),
+            Err(Refusal::NowhereToGo) => return None,
+            Err(refusal) => Err(refusal),
+        };
+        Some(Command::Mikoshi(Box::new(offer)))
+    }
+
     /// Declares the page: what there is, in the order Tab goes, each in its region, and what covers it.
     pub(super) fn declare(&self) -> Page<'_, Id, Command> {
         let state = self.feed.state();
@@ -250,6 +261,8 @@ impl<F: Feed> Screen<F> {
         page.cover(None);
         page.title = TITLE.to_owned();
         page.hear(quit, Command::Quit);
+        page.back = self.travel(Asked::Back);
+        page.forward = self.travel(Asked::Forward);
         page.write = Some(|id, text| Some(asked(Asked::Write(field_of(id)?, text))));
         if let Some((count, why)) = self.refusal.paged() {
             page.add(Id::Refused(count), Control::inert(why, Role::Alert));
@@ -443,10 +456,10 @@ impl<F: Feed> Screen<F> {
 
     /// Declares the conversation, and how it stands.
     fn talk<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
-        self.transcript.declare(page, Command::Conversation);
+        self.here.transcript.declare(page, Command::Conversation);
         let chat = self.feed.state().shown_chat();
         let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
-        let is_empty = is_read && self.transcript.conversation().messages().is_empty();
+        let is_empty = is_read && self.here.transcript.conversation().messages().is_empty();
         for (said, there) in [
             (Region::Empty, is_empty),
             (Region::Standing, !self.standing().is_empty()),

@@ -341,6 +341,23 @@ impl View {
         }
     }
 
+    /// Lets go of what is large or listened to, as the view is left for another that a person may come back from.
+    pub(crate) fn put_away(&mut self) {
+        if let Self::Item(view) = self {
+            (view.content, view.stages) = (None, None);
+        }
+    }
+
+    /// Reads what a view that has come back shows, and shows what it had until then. What a search found stays: it is
+    /// the answer to what a person asked then.
+    pub(crate) fn come_back(&mut self) {
+        let has_found = matches!(self, Self::Search(view)
+            if view.asked.as_ref().is_some_and(|it| it.found.shown().is_some() && !it.found.is_reading()));
+        if !has_found {
+            self.read_again();
+        }
+    }
+
     pub(crate) fn waits_for(&self, context: ContextId) -> Option<Request> {
         match self {
             Self::Context(view) => view
