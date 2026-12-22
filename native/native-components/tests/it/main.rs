@@ -11,6 +11,7 @@ mod keyboard;
 mod layout;
 mod literals;
 mod pointer;
+mod prompt;
 mod regions;
 mod rows;
 mod scroller;

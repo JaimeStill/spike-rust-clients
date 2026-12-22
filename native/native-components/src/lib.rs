@@ -23,7 +23,7 @@ pub use button::{
     ring,
 };
 pub use choice::{check, check_size, choice, choice_height, chosen_place};
-pub use field::{field, field_height};
+pub use field::{Prompt, field, field_height};
 pub use flow::flow;
 pub use glyph::glyph;
 pub use grips::{Grip, declare_grips, show_grips};

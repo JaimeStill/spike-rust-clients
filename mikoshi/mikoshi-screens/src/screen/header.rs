@@ -4,7 +4,7 @@ use super::{Id, Screen, TITLE, WIDE};
 use crate::Feed;
 use mikoshi_state::focus::{BINDINGS, InHeader};
 use native_components::glyph::octicons;
-use native_components::{Theme, field_height, glyph_button_size, kbd, kbd_size};
+use native_components::{Theme, field_height, glyph_button_size};
 use native_toolkit::{Point, Rect, Segment, Style, Ui};
 
 /// The icon of each control that has one.
@@ -51,6 +51,7 @@ impl<F: Feed> Screen<F> {
     /// beside the title.
     pub(super) fn header(&mut self, ui: &mut Ui<'_, Id>, window: Rect) -> f32 {
         let theme = self.theme.clone();
+        let search_id = Id::Header(InHeader::Search);
         let is_wide = window.width() >= WIDE;
         let gutter = if is_wide {
             theme.space.s
@@ -98,7 +99,7 @@ impl<F: Feed> Screen<F> {
                 inside.right - wide - gap - row.left,
                 search,
             );
-            self.search(ui, &theme, place);
+            self.put(ui, &search_id, place);
         }
         if inside.right - wide >= row.left {
             row.left = inside.right - wide;
@@ -121,7 +122,7 @@ impl<F: Feed> Screen<F> {
         if !is_one_row {
             let at = Point::new(inside.left, bottom + close);
             let place = Rect::sized(at, inside.width(), search);
-            self.search(ui, &theme, place);
+            self.put(ui, &search_id, place);
             bottom = place.bottom;
         }
         let line = (bottom + theme.space.xs2 + theme.width.thin).round();
@@ -159,27 +160,5 @@ impl<F: Feed> Screen<F> {
         ui.backend.fill(pill, line / 2.0, theme.accent.solid);
         let at = Point::new(pill.center().x - words.width / 2.0, pill.top);
         ui.backend.text(at, &words, None);
-    }
-
-    /// Shows the search, with its key at its end while there is nothing in it and it hasn't the keyboard.
-    fn search(&mut self, ui: &mut Ui<'_, Id>, theme: &Theme, place: Rect) {
-        let id = Id::Header(InHeader::Search);
-        self.put(ui, &id, place);
-        if ui.focus() == Some(&id) || !self.feed.state().query().is_empty() {
-            return;
-        }
-        let key = BINDINGS.iter().find(|it| it.control == InHeader::Search);
-        let Some(key) = key.map(|it| it.key()) else {
-            return;
-        };
-        let (wide, high) = kbd_size(ui, theme, &key);
-        let at = Point::new(
-            place.right - theme.space.xs2 - wide,
-            (place.center().y - high / 2.0).round(),
-        );
-        // A long prompt ends under it.
-        let ground = Rect::sized(at, wide, high).inset(-theme.space.xs3, 0.0);
-        ui.backend.fill(ground, 0.0, theme.bg.base);
-        kbd(ui, theme, &key, at, theme.ink);
     }
 }
