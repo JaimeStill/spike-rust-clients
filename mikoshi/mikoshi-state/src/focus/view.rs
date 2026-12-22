@@ -53,7 +53,7 @@ impl State {
             (View::Signals | View::Unknown(_), InView::Context | InView::Chat) => None,
             (_, InView::Context) => Some(self.link("Context", Location::Context(self.selected()))),
             (_, InView::Chat) => Some(self.link("Chat", Location::Sessions(self.selected()))),
-            (View::Sessions(_), InView::Top) => Some(top("Chat sessions")),
+            (View::Sessions(_), InView::Top) => Some(top("Chat")),
             (View::Session(_), InView::Top) => Some(top("Chat session")),
             (View::Sessions(view), control) => self.sessions_control(view, control),
             (View::Session(view), control) => self.session_control(view, control),

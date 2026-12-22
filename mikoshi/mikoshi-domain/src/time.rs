@@ -90,6 +90,11 @@ impl LocalTime {
             Err(_) => Err(Error::Invalid(format!("{self} is out of range"))),
         }
     }
+
+    /// The date and the time to the minute in words, as in "Dec 22, 2026, 11:12 AM".
+    pub fn in_words(self) -> String {
+        self.0.strftime("%b %-d, %Y, %-I:%M %p").to_string()
+    }
 }
 
 impl FromStr for LocalTime {

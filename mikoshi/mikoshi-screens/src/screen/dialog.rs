@@ -5,13 +5,14 @@
 
 use super::body::{BODY, Body};
 use super::help::{NOTE, table};
+use super::page::place_of;
 use super::{DIALOG, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{BINDINGS, InDialog};
 use native_components::{
-    Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button, glyph_button_size, preview,
-    preview_height, ring,
+    Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button, glyph_button_size, link,
+    link_size, preview, preview_height, ring,
 };
 use native_toolkit::{Job, Laid, Point, Rect, Style, Ui};
 use std::mem::discriminant;
@@ -21,6 +22,8 @@ use std::rc::Rc;
 const BESIDE: f32 = 34.0;
 /// How much of that width the rows take, as the web client's do.
 const ROWS: f32 = 0.382;
+/// How wide the ring before a citation's place is, in em.
+const RING: f32 = 0.35;
 /// What Escape is called on a keyboard, beside Close.
 const ESCAPE: &str = "Esc";
 
@@ -28,6 +31,10 @@ const ESCAPE: &str = "Esc";
 enum Part {
     /// Words, which an accessibility tool is told as this region.
     Words(Region, Rc<Laid>),
+    /// Words that a control says already.
+    Said(Rc<Laid>),
+    /// The ring before an entry of a list within another.
+    Ring,
     /// The settings' picture of what is chosen.
     Preview,
     /// The help's list of keys.
@@ -191,6 +198,11 @@ impl<F: Feed> Screen<F> {
                         ui.place(&Id::Region(*region), place);
                         ui.backend.text(place.corner(), words, None);
                     }
+                    Part::Said(words) => ui.backend.text(place.corner(), words, None),
+                    Part::Ring => {
+                        ui.backend
+                            .edge(place, place.width() / 2.0, theme.width.thin, theme.muted);
+                    }
                     Part::Preview => preview(ui, theme, place),
                     Part::Keys(table, laid) => {
                         ui.place(&Id::Region(Region::Keys), place);
@@ -207,7 +219,9 @@ impl<F: Feed> Screen<F> {
             }
             for (id, place) in &inside.controls {
                 let place = place.moved(left, top);
-                if is_warnings(id) {
+                if matches!(id, Id::Dialog(InDialog::Occurrence(_))) {
+                    link(ui, theme, id, place);
+                } else if is_warnings(id) {
                     // Lines scrolled part out of view end inside the ring, with the text's own margin from it.
                     let shown = place.cut(&view.inset(reach, reach));
                     ui.within(shown.inset(0.0, theme.space.xs), |ui| {
@@ -230,6 +244,7 @@ impl<F: Feed> Screen<F> {
         match self.feed.state().dialog() {
             Some(Dialog::Settings) => self.settings(ui, width),
             Some(Dialog::Help) => self.help(ui, width),
+            Some(Dialog::Citations { .. }) => self.citations(ui, width),
             _ => self.form(ui, width),
         }
     }
@@ -335,14 +350,59 @@ impl<F: Feed> Screen<F> {
         let place = Rect::sized(Point::ZERO, wide, high);
         inside.parts.push((place, Part::Keys(table, laid)));
         inside.height = high;
-        let size = theme.size.s;
-        let style = Style {
-            size,
-            line: (size * theme.leading.body).round(),
-            ..theme.reading(theme.muted)
-        };
-        let words = self.lines(ui, NOTE, style, width);
+        let words = self.lines(ui, NOTE, theme.small(theme.muted), width);
         inside.say(Region::Note, words, theme.space.s);
+        inside
+    }
+
+    /// The citations: each handle with its number, and under it every place it stands for, as a link to the item.
+    fn citations(&self, ui: &mut Ui<'_, Id>, width: f32) -> Inside {
+        let theme = &self.theme;
+        let mut inside = Inside::default();
+        let (inset, line) = (theme.space.m, theme.reading(theme.ink).line);
+        let occurrences = self.feed.state().occurrences();
+        let mut count = 0;
+        let mut last = None;
+        let mut top = 0.0;
+        for (index, (handle, at)) in occurrences.into_iter().enumerate() {
+            if last != Some(handle) {
+                last = Some(handle);
+                count += 1;
+                if count > 1 {
+                    top += theme.space.xs2;
+                }
+                let number = ui.words(&format!("{count}."), theme.reading(theme.muted));
+                let far = (inset - theme.space.xs3 - number.width).max(0.0);
+                let words = self.lines(ui, handle, theme.reading(theme.ink), width - inset);
+                let place = Rect::sized(Point::new(far, top), number.width, number.height);
+                inside.parts.push((place, Part::Said(number)));
+                let corner = Point::new(inset.max(place.right + theme.space.xs3), top);
+                let place = Rect::sized(corner, words.width, words.height);
+                top = place.bottom;
+                inside.parts.push((place, Part::Said(words)));
+            }
+            let dot = (theme.text * RING).round();
+            let ring = Point::new(
+                2.0 * inset - theme.space.xs - dot,
+                top + ((line - dot) / 2.0).round(),
+            );
+            inside.parts.push((Rect::sized(ring, dot, dot), Part::Ring));
+            let id = Id::Dialog(InDialog::Occurrence(index));
+            let body = Rect::new(2.0 * inset, top, width, top);
+            let named = link_size(ui, theme, &id, body.width());
+            let place = self.lines(ui, &place_of(at), theme.small(theme.muted), body.width());
+            let sizes = vec![named, (place.width.ceil(), place.height.max(line))];
+            let (places, bottom) = flow(body, (theme.space.xs3, 0.0), sizes);
+            if let [name, said] = places[..] {
+                inside.controls.push((id, name));
+                let down = ((said.height() - place.height) / 2.0).round() + 1.0;
+                inside
+                    .parts
+                    .push((said.moved(0.0, down), Part::Said(place)));
+            }
+            top = bottom;
+        }
+        inside.height = top;
         inside
     }
 

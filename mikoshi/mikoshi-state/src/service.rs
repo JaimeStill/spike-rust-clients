@@ -237,7 +237,7 @@ impl Service {
                                 (context, id)
                             }
                             Err(error) => {
-                                let refused = Heard::Refused(Trouble::NotSent(error));
+                                let refused = Heard::Refused(Trouble::of_new_session(error));
                                 sink.send(refused).await;
                                 return sink;
                             }

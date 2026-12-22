@@ -63,13 +63,13 @@ fn every_place_that_is_cited_is_listed_by_its_handle() {
     );
     let labels = labels(&state);
     assert_eq!(labels.len(), 3);
-    for (label, start) in labels.iter().zip([
-        format!("h1: {PDF}, output, bytes 0"),
-        "h1: notes, output, bytes 1".to_owned(),
-        format!("h2: {PDF}, output, bytes 2"),
-    ]) {
-        assert!(label.starts_with(&start), "{label}");
-    }
+    let places = state.occurrences().into_iter();
+    let listed: Vec<_> = labels
+        .iter()
+        .zip(places)
+        .map(|(label, (handle, at))| (handle, label.as_str(), at.span.start))
+        .collect();
+    assert_eq!(listed, [("h1", PDF, 0), ("h1", "notes", 1), ("h2", PDF, 2)]);
     let link = state.control(&Focus::Dialog(InDialog::Occurrence(1)));
     let open = link.unwrap().kind.click().cloned().unwrap().unwrap();
     world.run(&mut state, open);

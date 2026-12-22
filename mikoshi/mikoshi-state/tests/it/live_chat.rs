@@ -212,6 +212,40 @@ fn the_first_message_makes_its_session_once() {
 }
 
 #[test]
+fn a_first_message_whose_session_isn_t_made_comes_back_with_why() {
+    let refused = "the context is full";
+    for (reply, why) in [
+        (Reply::Refuses(422, refused), refused),
+        (Reply::Silence, "Your message wasn't sent. No answer came"),
+    ] {
+        let desk = Desk::new(vec![]);
+        *desk.unmade.lock().unwrap() = vec![reply];
+        let mut app = desk.open(&format!("/contexts/{SHARE}/chat"), false);
+        desk.posts();
+        go(&mut app, Command::Write(Field::Message, "hi".to_owned()));
+        let say = || {
+            let first = NewMessage::new("hi").unwrap();
+            Command::Say(Address::New(id(SHARE)), first)
+        };
+        go(&mut app, say());
+        until(&mut app, |state| state.new_trouble().is_some());
+        let trouble = app.state().new_trouble().unwrap();
+        assert!(trouble.to_string().starts_with(why), "{trouble}");
+        assert!(!trouble.may_be_done(), "the message wasn't sent");
+        assert_eq!(app.state().draft(), "hi");
+        finished(&mut app, SOON);
+        assert_eq!(desk.posts().len(), 1, "nothing is sent again by itself");
+        go(&mut app, say());
+        let line = desk.answer();
+        line.say("message_started", took(&numbered(9), "hi"));
+        says(&mut app, &numbered(1), "hi");
+        assert_eq!(app.state().new_trouble(), None);
+        assert_eq!(app.state().draft(), "");
+        assert_eq!(desk.messages().len(), 2, "a session, and the message once");
+    }
+}
+
+#[test]
 fn decisions_that_another_client_gave_first_are_told_and_read() {
     let held = Held {
         pending: vec![pending(&numbered(5), "call-1", "extract", "{}")],

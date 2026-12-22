@@ -348,6 +348,9 @@ pub enum Trouble {
     Unsure(Error),
     /// What has to be read first couldn't be, so nothing was sent.
     NotSent(Error),
+    /// The session that a message was to start got no answer that can be read. The message wasn't sent, and the
+    /// session may have been made all the same, with nothing in it.
+    NotMade(Error),
     /// Someone else has changed the context since, so it was left as it is. A change sent again gets this too
     /// when the first send was done after all and theirs came after it.
     Changed {
@@ -359,6 +362,17 @@ pub enum Trouble {
 }
 
 impl Trouble {
+    /// Why a session for a first message wasn't made: the service's refusal, or that nobody knows.
+    pub(crate) fn of_new_session(error: Error) -> Self {
+        let refused = Self::Failed(error);
+        match refused {
+            Self::Failed(error) if Self::Failed(error.clone()).may_be_done() => {
+                Self::NotMade(error)
+            }
+            refused => refused,
+        }
+    }
+
     /// Whether the change may have been done all the same.
     pub fn may_be_done(&self) -> bool {
         match self {
@@ -375,14 +389,13 @@ impl Trouble {
                 is_unread || is_unanswered(error)
             }
             Self::Unsure(_) | Self::Died => true,
-            Self::NotSent(_) | Self::Changed { .. } => false,
+            Self::NotSent(_) | Self::NotMade(_) | Self::Changed { .. } => false,
         }
     }
 
     /// Whether the same change can still be done later, as far as anyone knows.
     pub(crate) fn may_pass(&self) -> bool {
-        let is_passing =
-            matches!(self, Self::Failed(error) | Self::NotSent(error) if error.is_transient());
+        let is_passing = matches!(self, Self::Failed(error) | Self::NotSent(error) | Self::NotMade(error) if error.is_transient());
         is_passing || self.may_be_done()
     }
 }
@@ -404,6 +417,10 @@ impl fmt::Display for Trouble {
                 )
             }
             Self::NotSent(error) => write!(f, "Nothing was changed: {error}."),
+            Self::NotMade(error) => write!(
+                f,
+                "Your message wasn't sent. No answer came, so an empty session may have been made: {error}."
+            ),
             Self::Changed { now } => {
                 write!(
                     f,

@@ -24,6 +24,7 @@ mod over;
 mod page;
 mod pane;
 mod session;
+mod sessions;
 mod view;
 
 pub use names::rows;
@@ -113,6 +114,8 @@ pub enum Region {
     Empty,
     /// How the session stands, or why there is nothing to see.
     Standing,
+    /// The heading over the sessions of a context.
+    Sessions,
     /// Why the last message wasn't sent, or the last answer ended before its time.
     Failure,
     /// The list of notices, when it is open.

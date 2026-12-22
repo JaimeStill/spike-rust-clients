@@ -1,4 +1,4 @@
-//! A session as it shows: whose it is, its controls, what was said in it, how it stands, and the message to send, in the
+//! A session as it shows, and the frame it shares with the list of them ([`super::sessions`]): whose it is, its controls, what was said in it, how it stands, and the message to send, in the
 //! web client's order.
 //!
 //! The conversation has the room the rest leaves, and a few lines at the least. Where the window is lower than that,
@@ -11,7 +11,9 @@ use mikoshi_state::chat::Standing;
 use mikoshi_state::focus::InView;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
-use native_components::{Theme, area_height, busy, flow, glyph_button, glyph_button_size, ring};
+use native_components::{
+    Theme, area_height, busy, flow, glyph_button, glyph_button_size, link, ring,
+};
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Laid, Point, Rect, Segment, Ui};
 use std::rc::Rc;
@@ -38,30 +40,30 @@ fn is_tab(id: &Id) -> bool {
 }
 
 /// Words, and where they go.
-type Said = (Point, Rc<Laid>);
+pub(super) type Said = (Point, Rc<Laid>);
 
 /// Where everything of a session goes, from the top of what scrolls.
 #[derive(Default)]
-struct Placed {
+pub(super) struct Placed {
     /// Controls that show as any other does.
-    controls: Vec<(Id, Rect)>,
-    tabs: Vec<(Id, Rect)>,
-    glyphs: Vec<(Id, Rect)>,
-    path: Option<Said>,
-    /// Why something failed.
-    failure: Option<Said>,
+    pub controls: Vec<(Id, Rect)>,
+    pub tabs: Vec<(Id, Rect)>,
+    pub glyphs: Vec<(Id, Rect)>,
+    /// Links in running text.
+    pub links: Vec<(Id, Rect)>,
+    pub said: Vec<Said>,
     /// The line beneath the tabs.
-    rule: f32,
-    talk: Rect,
-    /// The line that says how the session stands.
-    status: Rect,
-    bottom: f32,
+    pub rule: f32,
+    /// The conversation, and the line that says how the session stands.
+    pub talk: Option<(Rect, Rect)>,
+    pub bottom: f32,
 }
 
 impl Placed {
     /// Where a control goes that the focus can be on.
     fn place(&self, id: &Id) -> Option<Rect> {
-        let mut all = self.controls.iter().chain(&self.tabs).chain(&self.glyphs);
+        let all = self.controls.iter().chain(&self.tabs);
+        let mut all = all.chain(&self.glyphs).chain(&self.links);
         all.find(|(own, _)| own == id).map(|(_, place)| *place)
     }
 }
@@ -80,7 +82,11 @@ impl<F: Feed> Screen<F> {
             top: inside.top - reach,
             ..view
         };
-        let placed = self.arrange(ui, &theme, inside, tools);
+        let placed = if self.has_sessions() {
+            self.arrange_sessions(ui, &theme, inside, tools)
+        } else {
+            self.arrange(ui, &theme, inside, tools)
+        };
         let focus = ui.focus().and_then(|id| placed.place(id));
         let focus = focus.map(|it| (it.top, it.bottom + 2.0 * reach));
         let main = Id::Region(Region::View);
@@ -93,15 +99,15 @@ impl<F: Feed> Screen<F> {
         self.scrolled.frame(ui, &theme, &main, (shown, reach));
     }
 
-    /// Finds the place of everything, from the top left of `inside` down.
-    fn arrange(
+    /// Finds the place of the context's path and of the tabs, which are a session's and the list's, and gives back the
+    /// rest of the `tools`. What follows starts `space.xs` beneath the line.
+    pub(super) fn masthead(
         &mut self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
-        inside: Rect,
+        width: f32,
         tools: Vec<Id>,
-    ) -> Placed {
-        let (width, gap) = (inside.width(), theme.space.xs2);
+    ) -> (Placed, Vec<Id>) {
         let mut placed = Placed::default();
         let mut top = 0.0;
         let quiet = theme.reading(theme.muted);
@@ -116,7 +122,7 @@ impl<F: Feed> Screen<F> {
                 Rect::new(0.0, 0.0, words.width.ceil(), words.height),
             ));
             top = words.height + theme.space.xs;
-            placed.path = Some((Point::default(), words));
+            placed.said.push((Point::default(), words));
         }
         let mut left = 0.0;
         let mut under = top;
@@ -131,7 +137,21 @@ impl<F: Feed> Screen<F> {
             placed.tabs.push((id, place));
         }
         placed.rule = under;
-        top = under + theme.space.xs;
+        placed.bottom = under;
+        (placed, rest)
+    }
+
+    /// Finds the place of everything of a session, from the top left of `inside` down.
+    fn arrange(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        inside: Rect,
+        tools: Vec<Id>,
+    ) -> Placed {
+        let (width, gap) = (inside.width(), theme.space.xs2);
+        let (mut placed, rest) = self.masthead(ui, theme, width, tools);
+        let mut top = placed.rule + theme.space.xs;
         // The session's own row: what is chosen at its start, and what is a glyph at its end.
         let mut plain = Vec::new();
         let mut glyphs = Vec::new();
@@ -156,14 +176,9 @@ impl<F: Feed> Screen<F> {
         placed.controls.extend(plain.into_iter().zip(places));
         top = end.max(top + if wide > 0.0 { glyph.1 } else { 0.0 }) + gap;
         // What stands beneath the conversation, by how high it is.
-        let failure = ui.control(&Id::Region(Region::Failure));
-        let failure = failure.map(|it| {
-            let mut job = Job::new(&it.name, theme.words(theme.danger.ink));
-            job.width = width;
-            ui.backend.lay(job)
-        });
+        let failure = failed(ui, theme, width);
         let (composer, composer_height) = self.composer(ui, theme, width);
-        let status = theme.notes().line;
+        let status = theme.small(theme.muted).line;
         let close = theme.space.xs3;
         let mut below = close + status + close + composer_height;
         if let Some(words) = &failure {
@@ -171,13 +186,13 @@ impl<F: Feed> Screen<F> {
         }
         let least = theme.reading(theme.ink).line * LEAST + 2.0 * theme.space.xs;
         let room = inside.height() - top - below;
-        placed.talk = Rect::new(0.0, top, width, top + room.max(least).floor());
-        top = placed.talk.bottom + close;
-        placed.status = Rect::new(0.0, top, width, top + status);
+        let talk = Rect::new(0.0, top, width, top + room.max(least).floor());
+        top = talk.bottom + close;
+        placed.talk = Some((talk, Rect::new(0.0, top, width, top + status)));
         top += status + close;
         if let Some(words) = failure {
             let height = words.height;
-            placed.failure = Some((Point::new(0.0, top), words));
+            placed.said.push((Point::new(0.0, top), words));
             top += height + gap;
         }
         let composer = composer.into_iter();
@@ -189,7 +204,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// The message to send, with its button beside it at the bottom, and how high they are.
-    fn composer(
+    pub(super) fn composer(
         &mut self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
@@ -237,12 +252,15 @@ impl<F: Feed> Screen<F> {
     ) {
         let left = inside.left;
         let at = |place: &Rect| place.moved(left, top);
-        if let Some((place, words)) = &placed.path {
+        for (place, words) in &placed.said {
             ui.backend.text(place.moved(left, top), words, None);
+        }
+        for (id, place) in &placed.links {
+            link(ui, theme, id, at(place));
         }
         for (id, place) in &placed.controls {
             if *id == Id::View(InView::Top) {
-                // The heading is told, and the path stands where it would, as in the web client.
+                // Its words are among what is said: of a session the path stands there, as in the web client.
                 ui.place(id, at(place));
                 if ui.is_marked(id) {
                     ring(ui, theme, at(place));
@@ -279,10 +297,10 @@ impl<F: Feed> Screen<F> {
                 glyph_button(ui, theme, id, (icon, None), at(place));
             }
         }
-        if let Some((place, words)) = &placed.failure {
-            ui.backend.text(place.moved(left, top), words, None);
-        }
-        let talk = at(&placed.talk);
+        let Some((talk, status)) = &placed.talk else {
+            return;
+        };
+        let talk = at(talk);
         self.transcript.show(ui, theme, talk);
         ui.backend
             .edge(talk, theme.radius.s, theme.width.thin, theme.rule);
@@ -291,7 +309,7 @@ impl<F: Feed> Screen<F> {
             let corner = talk.corner().moved(theme.space.s, theme.space.xs);
             ui.within(talk, |ui| ui.backend.text(corner, &words, None));
         }
-        self.show_standing(ui, theme, at(&placed.status));
+        self.show_standing(ui, theme, at(status));
     }
 
     /// Shows how the session stands on its one line, with the mark of what is under way.
@@ -315,11 +333,19 @@ impl<F: Feed> Screen<F> {
             let middle = Point::new(left, line.center().y);
             left += busy(ui.backend, theme, middle, time) + theme.space.xs3;
         }
-        let words = ui.words(&standing, theme.notes());
+        let words = ui.words(&standing, theme.small(theme.muted));
         ui.within(line, |ui| {
             ui.backend.text(Point::new(left, line.top), &words, None);
         });
     }
+}
+
+/// Why something failed, laid out this wide.
+pub(super) fn failed(ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Option<Rc<Laid>> {
+    let failure = ui.control(&Id::Region(Region::Failure))?;
+    let mut job = Job::new(&failure.name, theme.reading(theme.danger.ink));
+    job.width = width;
+    Some(ui.backend.lay(job))
 }
 
 /// Shows a link as a tab.

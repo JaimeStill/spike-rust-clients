@@ -347,6 +347,10 @@ impl State {
         match post.address {
             Address::New(context) => {
                 self.tell(trouble.to_string());
+                if matches!(trouble, Trouble::NotMade(_)) {
+                    // The list tells whether it was made.
+                    self.touch(&[Topic::View]);
+                }
                 self.new_troubles.retain(|(of, _)| *of != context);
                 self.new_troubles.push((context, trouble));
             }

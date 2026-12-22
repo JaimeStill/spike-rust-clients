@@ -13,13 +13,13 @@ impl<F: Feed> Screen<F> {
         let space = self.theme.space;
         let mut inside = view.inset(if is_wide { space.s } else { space.xs }, space.xs);
         inside.top = self.banners(ui, inside);
-        let has_conversation = self.has_conversation();
-        let tools = self.ids(|id| matches!(id, Id::View(_)) && !(has_conversation && is_below(id)));
-        if !has_conversation {
+        let is_chat = self.has_conversation() || self.has_sessions();
+        let tools = self.ids(|id| matches!(id, Id::View(_)) && !(is_chat && is_below(id)));
+        if is_chat {
+            self.session(ui, (view, inside), tools);
+        } else {
             self.scroll_view(ui, view, inside, &tools);
-            return;
         }
-        self.session(ui, (view, inside), tools);
     }
 
     /// Shows a view with no conversation: its controls, why its Try again is there, and how it stands, in a region that
@@ -43,21 +43,10 @@ impl<F: Feed> Screen<F> {
             said.push((0.0, end + 10.0, words.height, words));
             end += 10.0 + said[0].2;
         }
-        let standing = ui.control(&Id::Region(Region::Standing));
-        let standing = standing.map(|it| it.name).unwrap_or_default();
         let shown = Rect {
             top: inside.top - reach,
             ..view
         };
-        if !standing.is_empty() {
-            let words = ui.words(&standing, theme.words(theme.muted));
-            // In the middle of what is left, where there is room.
-            let room = shown.height() - 2.0 * reach - end - 10.0;
-            let below = end + 10.0 + ((room - words.height) / 2.0).max(0.0);
-            let left = ((width - words.width) / 2.0).max(0.0);
-            said.push((left, below, words.height, words));
-            end = below + said[said.len() - 1].2;
-        }
         let height = end + 2.0 * reach;
         let focus = tools.iter().position(|id| ui.focus() == Some(id));
         let focus = focus.map(|index| (places[index].top, places[index].bottom + 2.0 * reach));

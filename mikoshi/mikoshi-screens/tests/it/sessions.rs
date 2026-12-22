@@ -1,0 +1,260 @@
+//! The sessions of a context as a person finds them, and the places that a session cites.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use crate::support::{Bare, open};
+use mikoshi_domain::error::Error;
+use mikoshi_fixture::answers::{PDF, SHARE, occurrence};
+use mikoshi_fixture::chat::{Held, answered, asked, numbered, session, transcript, turn};
+use mikoshi_screens::Screen;
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::command::{Command, Task};
+use mikoshi_state::focus::{InDialog, InView};
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Heard, Names, Request, Source, Trouble};
+use mikoshi_state::state::Start;
+use native_core::error::Error as ServiceError;
+use native_core::page::{At, Page};
+use native_own::Window;
+use native_toolkit::contract::{Driver, Mark};
+use native_toolkit::controls::{Key, Modifiers};
+use native_toolkit::{App, Rect};
+
+type Shown = Window<Screen<Bare>>;
+
+fn at(path: &str, service: fn(&Request) -> Option<Answer>, width: f32) -> Shown {
+    let start = Start {
+        location: Location::read(path),
+        is_wide: width > 700.0,
+        ..Start::default()
+    };
+    open(start, service, width)
+}
+
+fn list(service: fn(&Request) -> Option<Answer>) -> Shown {
+    at(&format!("/contexts/{SHARE}/chat"), service, 1280.0)
+}
+
+fn silence() -> Error {
+    Error::Service(ServiceError::Timeout)
+}
+
+/// A page with these rows, and whether more follow.
+fn page(rows: &[String], has_more: bool) -> Answer {
+    let items = rows
+        .iter()
+        .map(|row| Ok(serde_json::from_str(row).unwrap()));
+    Answer::Sessions(Ok(Page {
+        items: items.collect(),
+        size: 2,
+        more: has_more,
+        next: has_more.then(|| "after".to_owned()),
+        page: None,
+        total: None,
+    }))
+}
+
+/// The first page, of a saved session and another, and no other yet.
+fn two(request: &Request) -> Option<Answer> {
+    let Request::Sessions(_, page_of) = request else {
+        return None;
+    };
+    if page_of.at != At::First {
+        return None;
+    }
+    let saved = session(&numbered(1)).replace(r#""saved":false"#, r#""saved":true"#);
+    Some(page(&[saved, session(&numbered(2))], true))
+}
+
+fn row(number: u32) -> Id {
+    Id::View(InView::Session(numbered(number).parse().unwrap()))
+}
+
+/// Where these words are painted, whole.
+fn painted(window: &Shown, words: &str) -> Option<Rect> {
+    let mut marks = window.app().marks().iter();
+    marks.find_map(|mark| match mark {
+        Mark::Text(text) if text.text == words => Some(text.rect),
+        _ => None,
+    })
+}
+
+fn told(window: &Shown, region: Region) -> Option<String> {
+    let page = window.app().page();
+    page.find(&Id::Region(region)).map(|it| it.name)
+}
+
+/// Goes by Tab to a control.
+fn go_to(window: &mut Shown, id: &Id) {
+    for _ in 0..80 {
+        if window.app().focus() == Some(id) {
+            return;
+        }
+        window.tab(false);
+        window.frame();
+    }
+    panic!("Tab doesn't come to {id:?}");
+}
+
+#[test]
+fn each_session_says_when_it_was_made_and_used_and_whether_it_is_saved() {
+    let window = list(two);
+    let page = window.app().page();
+    let said = |number| {
+        let row = page.find(&row(number)).unwrap();
+        (row.name, row.about.unwrap_or_default())
+    };
+    let (name, about) = said(1);
+    assert!(name.starts_with("Session of Dec "), "{name}");
+    assert!(name.ends_with(" AM") || name.ends_with(" PM"), "{name}");
+    assert!(about.starts_with("active Dec "), "{about}");
+    assert!(about.ends_with(", saved"), "{about}");
+    assert!(!said(2).1.contains("saved"));
+    let mut above = 0.0;
+    let used = about.strip_suffix(", saved").unwrap();
+    let words = ["Chat", "Sessions", &name, used, "Saved"];
+    for (index, words) in words.into_iter().enumerate() {
+        let place = painted(&window, words).unwrap();
+        assert!(index > 2 || place.top > above, "{words} is in its order");
+        above = place.top;
+    }
+    assert_eq!(told(&window, Region::Standing), None);
+}
+
+#[test]
+fn what_there_is_to_say_of_the_list_is_said_under_its_heading() {
+    type Service = fn(&Request) -> Option<Answer>;
+    let cases: [(Service, &str); 3] = [
+        (|_| None, "Reading the sessions\u{2026}"),
+        (
+            |request| matches!(request, Request::Sessions(..)).then(|| page(&[], false)),
+            "No sessions yet: send a message to start one.",
+        ),
+        (
+            |request| Some(request.failed(silence())),
+            "the service took too long",
+        ),
+    ];
+    for (service, says) in cases {
+        let window = list(service);
+        let standing = told(&window, Region::Standing).unwrap_or_default();
+        assert!(standing.contains(says), "{standing}, not {says}");
+        let place = painted(&window, &standing).unwrap();
+        let heading = painted(&window, "Sessions").unwrap();
+        assert!(place.top >= heading.bottom, "{says}");
+        let has_again = window.app().page().find(&Id::View(InView::Reload));
+        assert_eq!(has_again.is_some(), says.contains("too long"), "{says}");
+    }
+}
+
+#[test]
+fn the_button_for_more_keeps_the_focus_while_they_are_read() {
+    let mut window = list(two);
+    let more = Id::View(InView::Older);
+    go_to(&mut window, &more);
+    window.press(Key::Enter, Modifiers::NONE);
+    window.frame();
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&more));
+    let control = window.app().page().find(&more).unwrap();
+    assert_eq!(control.name, "More sessions");
+    assert_eq!(control.refused.unwrap(), "More sessions are being read.");
+    let screen = &window.app().app;
+    let mut waits = screen.state().waits_for().into_iter();
+    assert!(waits.any(|it| matches!(it.request, Request::Sessions(..))));
+}
+
+/// What a person wrote comes back with the reason under it, and the focus is where it was.
+#[test]
+fn a_first_message_that_is_refused_comes_back_with_the_reason() {
+    let mut window = list(two);
+    let message = Id::View(InView::Message);
+    go_to(&mut window, &message);
+    window.text("Who was there?");
+    window.frame();
+    window.press(Key::Enter, Modifiers::NONE);
+    window.frame();
+    let listens = window.app().app.state().listens().into_iter();
+    let mut posts = listens.filter(|it| matches!(it.source, Source::Message(..)));
+    let post = posts.next().unwrap();
+    assert!(posts.next().is_none(), "it is sent once");
+    assert_eq!(window.app().app.state().draft(), "");
+    let refused = Heard::Refused(Trouble::Failed(silence()));
+    window.app_mut().app.feed_mut().state.hear(&post, refused);
+    window.frame();
+    window.frame();
+    assert_eq!(window.app().app.state().draft(), "Who was there?");
+    let why = told(&window, Region::Failure).unwrap();
+    let place = painted(&window, &why).unwrap();
+    let title = painted(&window, "Chat").unwrap();
+    let heading = painted(&window, "Sessions").unwrap();
+    assert!(title.bottom <= place.top && place.bottom <= heading.top);
+    assert_eq!(window.app().focus(), Some(&message));
+}
+
+const LONG: &str =
+    "a-very-long-name-of-a-file-that-goes-on-and-on-and-on-to-the-end-of-the-line.pdf";
+
+/// A session that cites two places by one handle and one by another.
+fn cites(request: &Request) -> Option<Answer> {
+    Some(match request {
+        Request::Session(..) => {
+            let at = |item: &str| occurrence(item, "output");
+            let other = numbered(9);
+            let cited = format!(
+                r#""citations":[{{"handle":"h1","occurrences":[{},{}]}},{{"handle":"h2","occurrences":[{}]}}]"#,
+                at(PDF),
+                at(&other),
+                at(PDF),
+            );
+            let cites = turn(1, &[asked("a"), answered("b")]);
+            let held = Held {
+                turns: vec![cites.replace(r#""citations":[]"#, &cited)],
+                ..Held::default()
+            };
+            let read = transcript(&numbered(1), &held);
+            Answer::Session(Box::new(Ok(serde_json::from_str(&read).unwrap())))
+        }
+        Request::Cited(_) => Answer::Names(Names {
+            contexts: Vec::new(),
+            items: vec![(PDF.parse().unwrap(), LONG.to_owned())],
+        }),
+        _ => return None,
+    })
+}
+
+#[test]
+fn the_citations_list_every_place_under_its_handle() {
+    for width in [1280.0, 390.0] {
+        let path = format!("/contexts/{SHARE}/chat/{}", numbered(1));
+        let mut window = at(&path, cites, width);
+        let open = Command::Begin(Task::Citations);
+        window.app_mut().app.ask(open);
+        window.frame();
+        window.frame();
+        let page = window.app().page();
+        let rows = (0..4).map(|index| page.find(&Id::Dialog(InDialog::Occurrence(index))));
+        let rows: Vec<_> = rows
+            .flatten()
+            .map(|it| (it.name, it.about.unwrap()))
+            .collect();
+        let names: Vec<_> = rows.iter().map(|(name, _)| name.as_str()).collect();
+        let other = numbered(9);
+        assert_eq!(names, [LONG, &other, LONG]);
+        for ((_, about), handle) in rows.iter().zip(["h1", "h1", "h2"]) {
+            let start = format!("{handle}, output, bytes ");
+            assert!(about.starts_with(&start), "{about}");
+        }
+        let marks = window.app().marks().iter().filter_map(|mark| match mark {
+            Mark::Text(text) => Some((text.text.as_str(), text.rect)),
+            _ => None,
+        });
+        let marks: Vec<_> = marks.collect();
+        let of = |words: &str| marks.iter().filter(|(text, _)| *text == words).count();
+        assert_eq!([of("1."), of("h1"), of("2."), of("h2")], [1; 4], "{width}");
+        assert_eq!([of(LONG), of(&other)], [2, 1]);
+        for (text, rect) in &marks {
+            assert!(rect.right <= width, "{text} is cut at {width}");
+        }
+    }
+}

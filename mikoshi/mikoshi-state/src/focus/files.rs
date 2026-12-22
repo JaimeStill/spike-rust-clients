@@ -273,16 +273,11 @@ impl State {
     pub(super) fn session_row(&self, dialog: &Dialog, control: InDialog) -> Option<Control> {
         Some(match (dialog, control) {
             (Dialog::Citations { names, .. }, InDialog::Occurrence(index)) => {
-                let (handle, at) = self.occurrences().into_iter().nth(index)?;
+                let (_, at) = self.occurrences().into_iter().nth(index)?;
                 let name = names.items.iter().find(|(item, _)| *item == at.item);
                 let name = name.map_or_else(|| at.item.to_string(), |(_, name)| name.clone());
-                let (source, span) = (at.source.as_str(), at.span);
-                let label = format!(
-                    "{handle}: {name}, {source}, bytes {}\u{2013}{}",
-                    span.start, span.end
-                );
                 let (context, item) = (self.selected(), at.item);
-                self.link(label, Location::Item { context, item })
+                self.link(name, Location::Item { context, item })
             }
             (Dialog::Answers, InDialog::Answer(seq)) => {
                 let turn = self.answers().into_iter().find(|turn| turn.seq == seq)?;

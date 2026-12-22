@@ -1,7 +1,7 @@
 //! Chat: the list of sessions, one session, the calls that wait for a decision, and the composer.
 
 use mikoshi_domain::chat::thread::{Lane, Thread};
-use mikoshi_domain::chat::{Allowance, NewMessage, Pending};
+use mikoshi_domain::chat::{Allowance, NewMessage, Pending, Session};
 use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 
 use super::{Control, InView, Offer};
@@ -12,8 +12,23 @@ use crate::kit::list::Rest;
 use crate::location::Location;
 use crate::state::State;
 use crate::view::{SessionView, SessionsView, View};
+use native_core::page::At;
+
+/// What reads the next page of sessions, and what is said while it is read.
+const MORE: &str = "More sessions";
+const READING: &str = "More sessions are being read.";
 
 impl State {
+    /// A session that the list shows, and when it was last used, in words.
+    pub fn listed(&self, id: SessionId) -> Option<(&Session, String)> {
+        let View::Sessions(view) = self.view() else {
+            return None;
+        };
+        let mut entries = view.sessions().entries().iter().flatten();
+        let session = entries.find(|session| session.id == id)?;
+        Some((session, session.active.local(self.zone()).in_words()))
+    }
+
     pub(super) fn sessions_controls(&self, view: &SessionsView) -> Vec<InView> {
         let entries = view.sessions().entries().iter().flatten();
         let sessions = entries.map(|session| InView::Session(session.id));
@@ -33,19 +48,22 @@ impl State {
             InView::Session(id) => {
                 let mut entries = list.entries().iter().flatten();
                 let session = entries.find(|session| session.id == *id)?;
-                let kept = if session.is_saved { ", saved" } else { "" };
-                let used = session.active.local(self.zone());
-                let label = format!("Session, last used {used}{kept}");
-                self.link(label, self.side(*id, None))
+                let made = session.created.local(self.zone()).in_words();
+                self.link(format!("Session of {made}"), self.side(*id, None))
             }
             InView::Reload if has_failed && list.entries().is_empty() => {
                 self.button("Try again", Command::Reload)
             }
             InView::Older if !list.entries().is_empty() => match list.rest() {
-                Rest::More(_) => self.button("More", Command::ReadOlder),
+                Rest::More(_) => self.button(MORE, Command::ReadOlder),
                 Rest::Failed(_, error) => {
                     self.button(format!("Try again: {error}"), Command::ReadOlder)
                 }
+                // It stays while the next page is read, and so does the focus on it.
+                Rest::Reading(page) if page.at != At::First => Control {
+                    label: MORE.to_owned(),
+                    kind: Kind::Button(Err(Refusal::Unfinished(READING.to_owned()))),
+                },
                 Rest::Reading(_) | Rest::End => return None,
             },
             _ => self.composer_control(control)?,

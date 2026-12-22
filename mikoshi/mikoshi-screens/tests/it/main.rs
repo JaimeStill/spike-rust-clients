@@ -6,6 +6,7 @@ mod literals;
 mod live;
 mod page;
 mod session;
+mod sessions;
 mod settings;
 #[cfg(test)]
 mod support;

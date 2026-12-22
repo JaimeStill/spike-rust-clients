@@ -495,7 +495,8 @@ fn walk(life: &Life, depth: usize) -> usize {
     walked.sum()
 }
 
-/// From a message that is written, one on its way, one on its way beside an answer, and one whose answer was lost, every order of three steps.
+/// From a message that is written, one on its way, one on its way beside an answer, and one whose answer was lost,
+/// every order of three steps.
 #[test]
 fn nothing_written_is_lost_or_sent_twice_in_any_order_of_what_happens() {
     let mut written = Life::new();

@@ -79,6 +79,8 @@ pub struct Desk {
     pub store: Store,
     /// What becomes of each message sent, in order. With none left, it streams.
     pub replies: Arc<Mutex<Vec<Reply>>>,
+    /// What becomes of each session that is to be made, and then each is.
+    pub unmade: Arc<Mutex<Vec<Reply>>>,
     answers: Receiver<Line>,
     feeds: Receiver<Line>,
     pub reads: Arc<AtomicUsize>,
@@ -124,6 +126,8 @@ impl Desk {
         let (feed, feeds) = channel();
         let (answer, feed) = (Mutex::new(answer), Mutex::new(feed));
         let reads = Arc::new(AtomicUsize::new(0));
+        let unmade = Arc::new(Mutex::new(Vec::new()));
+        let makes = Arc::clone(&unmade);
         let (next, count) = (Arc::clone(&replies), Arc::clone(&reads));
         let service = store.serve(move |request, stream| {
             let line = request.line.as_str();
@@ -155,6 +159,14 @@ impl Desk {
                         Some(Reply::Refuses(status, detail)) => problem(status, detail, ""),
                     }
                 }
+                ["POST ", "api", "contexts", _, "sessions"] => {
+                    let mut makes = makes.lock().unwrap();
+                    match (!makes.is_empty()).then(|| makes.remove(0)) {
+                        None | Some(Reply::Queues(_)) => return false,
+                        Some(Reply::Silence) => return true,
+                        Some(Reply::Refuses(status, detail)) => problem(status, detail, ""),
+                    }
+                }
                 ["POST ", "api", "contexts", _, "sessions", _, "decisions"] => {
                     problem(409, "the session holds no call awaiting a decision", "")
                 }
@@ -171,6 +183,7 @@ impl Desk {
             service,
             store,
             replies,
+            unmade,
             answers,
             feeds,
             reads,
