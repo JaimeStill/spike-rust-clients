@@ -6,7 +6,7 @@ use crate::support::chat::{
     posts, quiet, said, say, text, the_events, took, waiting, waits,
 };
 use crate::support::states::{at, run};
-use crate::support::{PSYOPS, TOUR, World, context, refusal, silence};
+use crate::support::{PSYOPS, TOUR, World, context, gave_up, refusal, silence};
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::contexts::Name;
@@ -449,6 +449,32 @@ fn a_message_that_was_refused_is_not_counted_when_its_words_are_sent_again() {
     world.keeps(quiet(), |held| held.turns.push(turn));
     world.run(&mut state, Command::Reload);
     assert_eq!(state.draft(), "", "the one that arrived is the second");
+}
+
+/// A proxy that got no answer in time says so with a status of its own, and has passed the message on.
+#[test]
+fn a_message_that_a_proxy_gave_up_on_is_in_doubt_and_counts() {
+    let world = World::new();
+    let mut state = world.open(&chat_path(quiet()));
+    let send = |state: &mut State| {
+        run(state, [write("go"), say(here(quiet()), "go")]);
+        let post = posts(state).remove(0);
+        hear(state, &post, [Heard::Refused(Trouble::Failed(gave_up()))]);
+        world.settle(state);
+        assert_eq!(state.draft(), "go");
+        assert!(state.returned().is_some_and(Trouble::may_be_done));
+    };
+    let shows = |state: &mut State, seq| {
+        let turn = turn(seq, &[asked("go")]);
+        world.keeps(quiet(), |held| held.turns.push(turn));
+        world.run(state, Command::Reload);
+    };
+    send(&mut state);
+    send(&mut state);
+    shows(&mut state, 3);
+    assert_eq!(state.draft(), "go", "that may be the first");
+    shows(&mut state, 4);
+    assert_eq!((state.draft(), state.returned()), ("", None));
 }
 
 /// An answer has started once the service has the message, and says a little later that it took it.
