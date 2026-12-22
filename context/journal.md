@@ -18,6 +18,25 @@ a merge keeps both sides' lines (`.gitattributes`).
   - A link's hint shows at once, as a browser's status line does, and a button's after half a second still; none shows
     while a person selects, where it would cover the text. Words that name the site with or without `www.` stay a link.
   - Not mended: a tap follows a link before a person has seen where it leads, since touch has nothing that rests (M4).
+- **Ask a question, the second of two rounds** (m3-ask; [parity](parity.md) L1, L2, H1 to H5, H7, H8).
+  - What a person writes is checked against a model of the service, in every order of three steps from four starts and in
+    400 walks of 40 steps (`kept::*`): nothing is lost, nothing goes twice, and what was committed stays after a Stop. Four
+    steps deep passed once too. It found no fault in the state; both failures on the way were the model's.
+  - A first message with no answer may have made its session all the same. The client says so and reads the list again,
+    where the web says only that it failed.
+  - A restart keeps no text that wasn't sent, as in the web client.
+  - Two real questions, in `multilingual`. The first showed a fault that no test had: an accessibility tool was told a
+    message by a name it had before, or by another message's, once a title changed or a message came to stand before it. A
+    group was told anew only where its height or place changed. It is now wherever a row of it did
+    (`replacing::a_message_is_told_by_the_name_it_has_now`).
+  - That answer cited in full-width brackets, `【h8】`, which neither client nor service takes for a citation, so it had no
+    links. The second cited `[h4]`, and led to its item.
+  - A dialog that fits its window had a scroll bar and a stop for Tab in a window 500 high: its place was rounded to a hair
+    less than its content. A list under 0.01 px too long doesn't scroll now
+    (`sessions::a_dialog_that_fits_does_not_scroll`).
+  - A word into 200 turns, the whole screen on egui, release: a median of 1.03 ms, a 95th percentile of 1.83, the most 2.58,
+    with an accessibility tool listening; 0.97, 1.74 at the 99th, 3.07 without.
+  - `mise run look` has the steps `moves` and `stills`: between them a shot is what shows, since an answer never rests.
 - **A session as the web client shows it** (m3-ask, the first of two rounds; [parity](parity.md) H1 to H4, part of H8).
   - A message of the conversation changes in one way, `Transcript::set`, whether a word comes, a turn is kept, a citation
     resolves or a call opens. The reader's place, the focus and what is open stay. A selection stays on the letters a

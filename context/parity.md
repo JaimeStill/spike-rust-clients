@@ -110,21 +110,21 @@ difference with its reason.
 
 | # | Feature | Status | Evidence |
 |---|---------|--------|----------|
-| L1 | Sessions newest first, More, Saved mark | To do | |
-| L2 | First message creates a session and opens it; a refusal gives the text back | To do | |
+| L1 | Sessions newest first, More, Saved mark | Built | Built (m3-ask): mikoshi-screens' `sessions::{each_session_says_when_it_was_made_and_used_and_whether_it_is_saved,what_there_is_to_say_of_the_list_is_said_under_its_heading,the_button_for_more_keeps_the_focus_while_they_are_read}`; `.state/shots/app/list3-{1280,390}/` beside `.state/shots/ask-web/list-*.png`. |
+| L2 | First message creates a session and opens it; a refusal gives the text back | Built | Built (m3-ask): mikoshi-state's `live_chat::{the_first_message_makes_its_session_once,a_first_message_whose_session_isn_t_made_comes_back_with_why}` and `kept::*`, mikoshi-screens' `sessions::a_first_message_that_is_refused_comes_back_with_the_reason`; done on the real service, `.state/shots/app/real1/`. Every refusal was the stand-in's. |
 
 ## Chat session
 
 | # | Feature | Status | Evidence |
 |---|---------|--------|----------|
 | H1 | Turns as Markdown, with tool calls and outputs | Built | Built (m3-ask): each part of a turn in the web's order, titled as the web titles it, calls, outputs and reasoning folded; JSON set out by line; what can't be read, and a speaker this client doesn't know, shown as such: mikoshi-screens' `session::every_part_of_a_turn_shows_in_its_order_and_nothing_goes_missing`, `session::a_call_that_gave_thousands_of_brackets_costs_little_more_than_they_do`. Beside the web's: `.state/shots/app/ask1-{1280,390}/*-session.png` and `.state/shots/ask-web/session-*.png`. |
-| H2 | The answer streams in place; errors show in the alert | Built | Built (m3-ask): mikoshi-screens' `session::an_answer_shows_as_it_comes_and_each_thing_once` and `session::why_something_failed_is_shown_in_the_service_s_words_and_what_was_said_stays`; `.state/shots/preview/ask-working-*/`, `ask-failing/`, `ask-failed/`. Made-up streams; no real answer was asked for yet. |
+| H2 | The answer streams in place; errors show in the alert | Built | Built (m3-ask): mikoshi-screens' `session::an_answer_shows_as_it_comes_and_each_thing_once` and `session::why_something_failed_is_shown_in_the_service_s_words_and_what_was_said_stays`; `.state/shots/preview/ask-working-*/`, `ask-failing/`, `ask-failed/`. Two real answers watched from the question to the end: `.state/shots/app/real1/` and `real2/`. Every failure was made up. |
 | H3 | The thread follows its end unless the reader scrolled up | Built | Built (m3-ask), on both backends: `replacing::{a_reader_s_place_stays_through_each_change,opening_a_step_moves_nothing_above_it_and_the_end_is_followed_again,the_keys_of_a_page_move_a_conversation_and_its_end_follows}` in native-components. A person who sends goes to the end. |
 | H4 | Answers keep streaming while another view shows | Built | Built (m3-ask): mikoshi-screens' `session::an_answer_goes_on_while_another_view_shows`. |
-| H5 | Composer keys: Enter, Ctrl or Cmd+Enter, Shift+Enter, Escape; none while an input method composes | To do | |
+| H5 | Composer keys: Enter, Ctrl or Cmd+Enter, Shift+Enter, Escape; none while an input method composes | Built | Built (m3-ask): mikoshi-screens' `session::the_composer_s_keys_send_queue_interrupt_and_stop`, mikoshi-state's `focus::an_input_methods_enter_and_escape_do_nothing_more`; `.state/shots/app/ask2-1280/`, and with pinyin `.state/shots/preview/ime/`: its Enter takes the letters, the next one sends. Queueing, interrupting and Escape were tried on the stand-in alone. |
 | H6 | Queued messages strip, interrupting and sub-agent ones marked | To do | |
-| H7 | Stop, keeping what was committed | To do | |
-| H8 | Citations link to items; the Citations dialog lists every occurrence | To do | In part (m3-ask): a handle in the text opens its item, mikoshi-screens' `session::a_citation_opens_its_item_and_only_a_page_of_the_web_opens_in_the_browser`. The Citations dialog has yet to take the web's form. |
+| H7 | Stop, keeping what was committed | Built | Built (m3-ask): mikoshi-state's `chat::stopping_keeps_the_words_and_hears_no_more`, `live_chat::stopping_hangs_up_and_so_does_dropping_the_client`, and `kept::*`, which stops at every step of a turn. On the stand-in alone: no real answer was stopped. |
+| H8 | Citations link to items; the Citations dialog lists every occurrence | Built | Built (m3-ask): mikoshi-screens' `session::{a_citation_opens_its_item_and_only_a_page_of_the_web_opens_in_the_browser,what_a_citation_leads_to_shows_by_its_name_where_it_is_known}` and `sessions::the_citations_list_every_place_under_its_handle`; a real answer's citation followed to its item, `.state/shots/app/use390/`, and its dialog, `.state/shots/app/{big390,low390b}/`, beside `.state/shots/ask-web/citations-*.png`. |
 | H9 | Agent select with status; one agent's thread at a time, kept in the location | To do | |
 | H10 | Sub-agent result lines, live and after a reload | To do | |
 | H11 | Messages sent to a sub-agent; ended ones disable the composer | To do | |
