@@ -4,6 +4,7 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 
 | # | Question | Default | Asked |
 |---|----------|---------|-------|
+| Q1 | Playing audio on Linux links the system's ALSA library, which is LGPL. 0003 refuses LGPL because static linking would mean letting people relink the app. ALSA is linked dynamically, a part of the system like the C library. Is that allowed? | Yes: a library of the system's own, linked dynamically and never shipped with the app. Nothing is built on it until the media slice | 2026-12-22 |
 
 
 ## Answered
