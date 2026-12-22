@@ -7,6 +7,7 @@ mod content;
 mod filter;
 mod focus;
 mod fresh;
+mod kept;
 mod kit;
 mod live;
 mod live_chat;
