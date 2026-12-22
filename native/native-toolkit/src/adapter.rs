@@ -369,6 +369,81 @@ mod tests {
         );
     }
 
+    /// Each action a tool may ask goes to AccessKit's and comes back the same; one the toolkit doesn't answer is none.
+    #[test]
+    fn each_action_is_told_and_read_back_as_itself() {
+        let all = [
+            Action::Focus,
+            Action::Click,
+            Action::Expand,
+            Action::Collapse,
+            Action::ScrollIntoView,
+        ];
+        for action in all {
+            assert_eq!(aria_action(accesskit_action(action)), Some(action));
+        }
+        assert_eq!(aria_action(ak::Action::Decrement), None);
+    }
+
+    /// An update hands on its nodes and its focus as they were given, and reads them back the same.
+    #[test]
+    fn an_update_reads_back_its_nodes_and_focus() {
+        let node = Node {
+            label: Some("Docs".to_owned()),
+            ..Node::new(Role::Button)
+        };
+        let update = Update::new(vec![(NodeId(4), node.clone())], NodeId(4));
+        assert_eq!(update.focus(), NodeId(4));
+        assert_eq!(update.nodes().collect::<Vec<_>>(), [(NodeId(4), node)]);
+        let (nodes, focus) = update.into_accesskit();
+        assert_eq!((nodes.len(), focus), (1, ak::NodeId(4)));
+    }
+
+    /// A tool reads a row's place from 1 and its set's size from the group it is in, and doesn't read what is hidden.
+    #[cfg(feature = "contract")]
+    #[test]
+    fn a_tool_reads_a_row_s_place_from_its_group_and_skips_what_is_hidden() {
+        let row = |position| Node {
+            label: Some(format!("row {position}")),
+            level: Some(1),
+            position: Some(position),
+            ..Node::new(Role::TreeItem)
+        };
+        let window = Node {
+            children: vec![NodeId(1), NodeId(4)],
+            ..Node::new(Role::Window)
+        };
+        let tree = Node {
+            children: vec![NodeId(2), NodeId(3)],
+            size: Some(2),
+            ..Node::new(Role::Tree)
+        };
+        let hidden = Node {
+            hidden: true,
+            modal: true,
+            ..Node::new(Role::Dialog)
+        };
+        let nodes = vec![
+            (crate::ROOT, window),
+            (NodeId(1), tree),
+            (NodeId(2), row(1)),
+            (NodeId(3), row(2)),
+            (NodeId(4), hidden),
+        ];
+        let mut heard = crate::contract::Heard::default();
+        heard.hear(&Update::new(nodes, NodeId(3)));
+        let second = read(&heard, NodeId(3)).unwrap_or_else(|| panic!("the row isn't read"));
+        assert_eq!(second.role, Role::TreeItem);
+        assert_eq!(second.name, "row 2");
+        assert_eq!(second.place, Some((2, 2)));
+        assert_eq!(second.level, Some(1));
+        assert!(second.is_shown);
+        let dialog = read(&heard, NodeId(4)).unwrap_or_else(|| panic!("the dialog isn't there"));
+        assert!(!dialog.is_shown);
+        assert!(dialog.is_modal);
+        assert_eq!(read(&heard, NodeId(9)), None);
+    }
+
     /// ARIA counts a place in a set, a row, and a column from 1, and AccessKit from 0; a node comes back as it went.
     #[test]
     fn places_are_counted_from_1_and_told_from_0() {
