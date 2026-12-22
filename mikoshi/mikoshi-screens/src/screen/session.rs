@@ -23,6 +23,11 @@ const LINES: u16 = 8;
 /// How many lines the conversation shows at the least.
 const LEAST: f32 = 4.0;
 
+/// What a conversation, or the text in an item, is called.
+const TALK: Id = Id::Region(Region::Conversation);
+/// How much of it is brought into view as the keyboard goes to it.
+const FIRST: f32 = 120.0;
+
 /// The icon of a control that is one, at the end of the session's own row.
 fn icon(id: &Id, is_on: bool) -> Option<&'static [Segment]> {
     Some(match id {
@@ -84,6 +89,12 @@ impl Placed {
         all.find(|(own, _)| *own == id)
             .or_else(|| marks.find(|(own, _)| *own == id))
             .map(|(_, place)| *place)
+            .or_else(|| {
+                // Of what scrolls by itself, its first lines are enough.
+                let (talk, _) = self.talk.filter(|_| *id == TALK)?;
+                let bottom = talk.bottom.min(talk.top + FIRST);
+                Some(Rect { bottom, ..talk })
+            })
     }
 
     /// Takes in what `other` has of controls, words and its line, moved down by `down`.

@@ -15,6 +15,13 @@ a merge keeps both sides' lines (`.gitattributes`).
     was lost, since the press scrolled the item from under the pointer. A browser doesn't scroll for a press.
   - Back and Forward in the header pushed the title off a window of 320 at the largest text. The screens' own tests
     passed; the demonstration's, which take minutes, hadn't been run.
+  - **Opening 100 items misses gate 2.** Nearly all of the first frame, 7.3 of 8.0 ms on the test window, is laying out the
+    texts of all hundred, though a dozen are in view; what is kept from frame to frame saves nothing there. In the
+    demonstration on the Intel GPU (`measure-demo.sh 1 screen "" items`, one run, 200 answers in the conversation): with no
+    tool the first opening takes 6.4 ms and the next ones 2.3 to 3.0, and going back to the conversation 6.5 to 8.3; with an
+    accessibility tool 24.6 to 32.9 and 31.7 to 33.6 on the thread that draws, for a whole view that changes at once. The
+    toolkit's `List` lays out only what shows, and is the one that should have the items; a second way beside it wasn't
+    added.
 - **What a review found of going back** (m3-places, on the entry of m3-find below).
   - A page beyond the end trapped a person: where items went meanwhile, the client showed an empty page 3 of 1, with no
     control that led away. It asks for the last page there is now, once, so that a list that keeps shrinking isn't chased;

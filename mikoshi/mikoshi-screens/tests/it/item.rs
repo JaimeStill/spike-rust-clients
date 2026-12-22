@@ -253,3 +253,26 @@ fn the_download_and_a_long_text_are_reached_by_the_keyboard() {
         .filter(|it| matches!(&it.source, Source::Save(_, to) if to.ends_with("notes.md")));
     assert_eq!(saves.count(), 1);
 }
+
+#[test]
+fn a_text_that_has_the_keyboard_comes_into_view_in_a_low_window() {
+    let long = "a line of it\n\n".repeat(400);
+    let it = text(Kind::Markdown, &long, true, None);
+    let mut window = holding(answer::<0>, (390.0, 400.0), it);
+    let content = Id::Region(Region::Conversation);
+    let before = window.app().places().find(|(id, ..)| **id == content);
+    assert!(
+        before.is_none_or(|(_, at, _)| at.top > 380.0),
+        "it is in view already"
+    );
+    for _ in 0..40 {
+        window.tab(true);
+        rest(&mut window);
+        if window.app().focus() == Some(&content) {
+            break;
+        }
+    }
+    assert_eq!(window.app().focus(), Some(&content));
+    let at = place(&window, &content);
+    assert!(at.top < 300.0 && at.height() > 60.0, "{at:?}");
+}
