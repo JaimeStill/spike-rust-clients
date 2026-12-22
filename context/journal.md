@@ -5,6 +5,19 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **What a review found of what is kept and fetched** (m3-kept, on the entries of m3-find below;
+  [0011](../docs/decisions/0011-pictures.md)).
+  - The words of a search went to disk, in the settings that every service shares, and the next launch asked them of
+    whichever service it was given. Where the client was left is one service's state now, in a file of its own beside its
+    uploads, and a search is kept as its context. The settings' format is 2, which has no place: an earlier one is dropped
+    at the next write.
+  - A PDF, a recording or a film was downloaded, up to 32 MiB, to show a line saying that it can't be shown: the screen
+    knew, and the state had begun. The domain answers it now, before any read.
+  - 0011 said that a JPEG's routines of unsafe code were off twice. On macOS they are built, by the clipboard's crate, and
+    only our call keeps them unused. Their pixels are the same as the plain ones', so the first test, which compared them,
+    could tell nothing; an assertion where the decoder is called can.
+  - A decoder can be stopped by what it reads: its bytes come 16 KB at a time and end once nobody waits. A WebP with loss
+    can't be, since its decoder takes all of them first.
 - **An item shows what is in it, and the side pane has the web's head** (m3-find, on its first entry below;
   [parity](parity.md) T2, T5, I1 to I3, I6; [0011](../docs/decisions/0011-pictures.md)).
   - A try by use that writes nothing can't write now: `look`'s targets run with writes refused by the client
