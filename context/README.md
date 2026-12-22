@@ -5,16 +5,16 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** [0009](../docs/decisions/0009-tighten-then-screens.md), in its order. A is done; B ends with one
-stand-in Mikoshi for the tests ([85](https://github.com/JaimeStill/spike-rust-clients/pull/85)), and C with this record
-([media](../docs/media.md)), but for dropping and picking files, which open the uploads slice (issue 82). Then D, the screens, settings and the web client's chrome first. One heavy job at a time, by
+**Next action:** [0009](../docs/decisions/0009-tighten-then-screens.md), in its order. A, B and C are done
+([media](../docs/media.md)), but for dropping and picking files, which open the uploads slice (issue 82). D, the
+screens, has begun: settings and the web client's chrome, on the branch `m3-chrome`. One heavy job at a time, by
 `.agent/scripts/bounded.sh`. Carried items are [issues](https://github.com/JaimeStill/spike-rust-clients/issues).
 
 **Blockers:** none.
 
 **Carried:** once gateway keys are stored (A4 in [questions](questions.md)), the upload notes say whose key they
-belong to, by an id that isn't secret. A real upload's ingest is untested; a real answer came
-through whole (issue 84).
+belong to, by an id that isn't secret. A real model answer came through whole on 2026-12-22 (issue 84); a real upload's
+ingest is untested.
 
 ## State
 

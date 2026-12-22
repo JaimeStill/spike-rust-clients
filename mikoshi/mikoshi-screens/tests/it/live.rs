@@ -7,8 +7,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use mikoshi_fixture::answers::{PDF, ROOT, SHARE, context, item, page, root};
-use mikoshi_fixture::server::{Service as Server, runtime};
+use mikoshi_domain::id::ItemId;
+use mikoshi_fixture::answers::SHARE;
+use mikoshi_fixture::server::runtime;
+use mikoshi_fixture::store::Store;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::Id;
 use mikoshi_state::app::App;
@@ -24,18 +26,6 @@ use native_toolkit::contract::{Driver, Watched};
 /// Ten times what the answers take on a loaded machine.
 const LIMIT: Duration = Duration::from_secs(10);
 
-fn answer(request: &mikoshi_fixture::server::Received) -> (u16, String) {
-    let (line, _) = request.line.split_once('?').unwrap_or((&request.line, ""));
-    let parts: Vec<&str> = line.split('/').collect();
-    let body = match parts[..] {
-        ["GET ", "api", "contexts", ROOT, "path"] => format!("[{}]", root()),
-        ["GET ", "api", "contexts", ROOT, "children"] => page(&[context(SHARE, ROOT, "share")]),
-        ["GET ", "api", "contexts", _, "items"] => page(&[item(PDF, "ghost-tape.pdf")]),
-        _ => return (404, String::new()),
-    };
-    (200, body)
-}
-
 fn folders() -> Folders {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("live");
     _ = std::fs::remove_dir_all(&folder);
@@ -47,9 +37,8 @@ fn folders() -> Folders {
     }
 }
 
-/// The name the screen gives the item's link, once it shows one.
-fn shown(window: &Window<Screen<App>>) -> Option<String> {
-    let item = PDF.parse().unwrap_or_else(|it| panic!("{it}"));
+/// The name the screen gives the link of `item`, once it shows one.
+fn shown(window: &Window<Screen<App>>, item: ItemId) -> Option<String> {
     let link = Id::View(InView::Item(item));
     window.app().page().find(&link).map(|it| it.name)
 }
@@ -60,11 +49,14 @@ fn what_the_service_answers_reaches_the_screen_by_the_frames_alone() {
     // and only the window's frames can take them in.
     let open = Arc::new(AtomicBool::new(false));
     let is_open = Arc::clone(&open);
-    let server = Server::routed(move |request| {
+    let store = Store::new(1, |it| it);
+    let item = store.add("ghost-tape.pdf", "application/pdf", b"", &[SHARE]);
+    let item = item.id.parse().unwrap_or_else(|it| panic!("{it}"));
+    let server = store.serve(move |_, _| {
         while !is_open.load(Ordering::Acquire) {
             std::thread::sleep(Duration::from_millis(1));
         }
-        answer(request)
+        false
     });
     let (disk, left) = Disk::open(&folders(), server.client());
     let (rung, ring) = mpsc::channel();
@@ -82,10 +74,10 @@ fn what_the_service_answers_reaches_the_screen_by_the_frames_alone() {
         Watched::new(Screen::new(app, themes, false)),
     );
     open.store(true, Ordering::Release);
-    while shown(&window).is_none() {
+    while shown(&window, item).is_none() {
         // The app rings when an answer has come; only a frame takes it in.
         assert!(ring.recv_timeout(LIMIT).is_ok(), "no answer was shown");
         window.frame();
     }
-    assert_eq!(shown(&window).as_deref(), Some("ghost-tape.pdf"));
+    assert_eq!(shown(&window, item).as_deref(), Some("ghost-tape.pdf"));
 }

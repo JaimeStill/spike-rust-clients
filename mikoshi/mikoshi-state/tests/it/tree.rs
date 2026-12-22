@@ -2,7 +2,8 @@
 
 use crate::support::Frame;
 use crate::support::{
-    PAGE, PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, ZULU, context, drawn, make, name, refusal,
+    PAGE, PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, ZULU, context, drawn, held, make, name,
+    refusal,
 };
 use mikoshi_domain::contexts::Contents;
 use mikoshi_domain::entry::Unreadable;
@@ -181,24 +182,19 @@ fn what_sorts_past_what_was_read_waits_for_its_page() {
     world.run(&mut state, Command::Change(rename));
     assert_eq!(drawn(&state), ["-root", "  +tour", "  more"]);
     world.run(&mut state, Command::ReadMore(SIDE, ROOT));
-    assert!(drawn(&state).contains(&"  +zulu".to_owned()));
+    let more = ["-root", "  +tour", "  views", "  +yankee", "  more"];
+    assert_eq!(drawn(&state), more);
+    world.run(&mut state, Command::ReadMore(SIDE, ROOT));
+    assert_eq!(drawn(&state)[4..], ["  +zulu"]);
 }
 
 #[test]
 fn reading_everything_again_takes_in_what_others_changed() {
     let world = World::new();
     let mut state = world.open(&format!("/contexts/{}", context(PSYOPS)));
-    world
-        .contexts
-        .borrow_mut()
-        .retain(|it| it.id() != context(TOUR));
-    let new = make(
-        context(9),
-        Some(context(SHARE)),
-        "alpha",
-        Contents::Explicit,
-    );
-    world.contexts.borrow_mut().push(new);
+    world.store.contexts.remove(&context(TOUR).to_string());
+    let new = held(context(9), context(SHARE), "alpha");
+    world.store.contexts.put(new);
     world.run(&mut state, Command::Reload);
     assert_eq!(
         drawn(&state),

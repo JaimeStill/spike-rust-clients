@@ -1,5 +1,7 @@
 //! Mikoshi's answers, as the service at `ce3a365` writes them.
 
+use crate::contexts::Context;
+
 /// A context below the root.
 pub const SHARE: &str = "01a28f0b-3d44-7819-b12b-6370056b3a0d";
 /// Another.
@@ -11,25 +13,28 @@ pub const PDF: &str = "01a28f0b-3eec-75b9-aec5-0934197bad57";
 /// A digest.
 pub const DIGEST: &str = "a642f8ff846b15c795a8c0de284790a8bc7aecf59be0dc20c6785d4d52e41361";
 
-/// A problem as Mikoshi writes one, with `extra` members such as `,"descendants":3`.
+/// A problem as Mikoshi writes one, which leaves out an empty `detail`, with `extra` members such as
+/// `,"descendants":3`.
 pub fn problem(status: u16, detail: &str, extra: &str) -> (u16, String) {
-    let detail = serde_json::to_string(detail).unwrap();
+    let detail = if detail.is_empty() {
+        String::new()
+    } else {
+        format!(r#""detail":{},"#, serde_json::to_string(detail).unwrap())
+    };
     let body = format!(
-        r#"{{"detail":{detail},"instance":"/api/x","request_id":"1","status":{status},"title":"T","type":"about:blank"{extra}}}"#
+        r#"{{{detail}"instance":"/api/x","request_id":"1","status":{status},"title":"T","type":"about:blank"{extra}}}"#
     );
     (status, body)
 }
 
 /// A context as the service sends it, in `parent`.
 pub fn context(id: &str, parent: &str, name: &str) -> String {
-    format!(
-        r#"{{"id":"{id}","parent_id":"{parent}","name":"{name}","kind":"explicit","filter":null,"created_at":"2026-12-19T16:03:28.196709Z"}}"#
-    )
+    Context::new(id, parent, name).json()
 }
 
 /// The root, as the service sends it.
 pub fn root() -> String {
-    context(ROOT, "", "root").replace(r#""parent_id":"""#, r#""parent_id":null"#)
+    Context::root().json()
 }
 
 /// A PDF placed in [`SHARE`], as the service sends it.

@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use crate::support::Frame;
 use crate::support::chat::{chat_path, here, posts, quiet, say};
-use crate::support::service::{create, id, lines, name, opened, pdf, service, shared, usual};
+use crate::support::service::{create, id, lines, name, opened, pdf, service, shared};
 use crate::support::states::run;
 use crate::support::{World, finished};
 use mikoshi_domain::contexts::Move;
@@ -16,7 +16,9 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_domain::rules::{Effect, NewRule};
 use mikoshi_fixture::answers::{SHARE, TOUR, problem};
 use mikoshi_fixture::chat::{SESSION, numbered};
+use mikoshi_fixture::contexts::Context;
 use mikoshi_fixture::server::{SOON, Service, respond, runtime, wait_for_close};
+use mikoshi_fixture::store::Store;
 use mikoshi_state::app::{App, hear};
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::disk::Disk;
@@ -123,14 +125,13 @@ fn answers_that_end_together_start_no_work_again() {
 fn a_read_that_a_newer_one_replaces_is_cancelled() {
     let (hung_up, hangs_up) = channel();
     let hung_up: Mutex<Sender<()>> = Mutex::new(hung_up);
-    let service = Service::handled(move |request, stream| {
-        if request.line.contains("q=slow") {
+    let service = Store::usual().serve(move |request, stream| {
+        let is_slow = request.line.contains("q=slow");
+        if is_slow {
             wait_for_close(stream);
             _ = hung_up.lock().unwrap().send(());
-            return;
         }
-        let (status, body) = usual(request);
-        respond(stream, status, &body);
+        is_slow
     });
     let mut app = opened(&service, &format!("/contexts/{SHARE}"));
     let search = |query: &str| {
@@ -290,7 +291,19 @@ fn a_key_and_a_click_send_the_same_requests() {
 
 #[test]
 fn a_held_or_second_enter_creates_once() {
-    let service = service(|_| None);
+    let store = Store::usual();
+    // The one that is made has the id of the one that was there.
+    store.contexts.remove(TOUR);
+    let contexts = store.contexts.clone();
+    let service = store.serve(move |request, stream| {
+        let is_create = request.line == "POST /api/contexts";
+        if is_create {
+            let made = Context::new(TOUR, SHARE, "tour");
+            contexts.put(made.clone());
+            respond(stream, 201, &made.json());
+        }
+        is_create
+    });
     let mut app = opened(&service, &format!("/contexts/{SHARE}"));
     assert_eq!(app.run(Command::Begin(Task::CreateContext)), Ok(()));
     assert_eq!(
