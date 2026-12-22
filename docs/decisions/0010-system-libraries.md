@@ -28,7 +28,7 @@ before it is built ([0009](0009-tighten-then-screens.md)).
 | Library | For | Standing |
 |---|---|---|
 | ALSA, LGPL | Playing audio on Linux | Allowed; playing is untried |
-| GStreamer, LGPL, with plugins under several licenses | Video, and AAC, on Linux | A proposal; its GPL plugins are [Q2](../../context/questions.md) |
+| GStreamer, LGPL, with plugins under several licenses | Video, and AAC, on Linux | A proposal; its GPL plugins are [A14](../../context/questions.md) |
 
 PDFs need none, and pictures none that we know of: crates in the app draw them.
 

@@ -5,6 +5,20 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **Checkpoint 2, Ask a question, is done** (PR 105): 23 of 94 rows pass, by use, L1, L2, H1 to H5, H7 and H8 among them.
+  Real questions were asked, stopped, and followed up, and the same session reads alike in the web client.
+  - **Reviews and use found different faults.** Reading found the orders in which a message was lost or sent twice, and a link
+    that could open a file. Use found the caret, the question under its answer, and the double click, which every
+    model and review had passed. Neither would have done alone.
+  - **One fault was mended three times before its cause was.** The client guessed from equal words whether a message had
+    arrived. The first two mends made the guess better, and the third took it away: words leave a draft only when it is
+    certain that they arrived.
+  - **The lead decided one thing wrongly:** that an Escape which hides a hint does nothing else. The web's way was
+    right, and use showed it.
+  - What the web client and the services could do better is in [mikoshi](mikoshi.md) from now on, at Jaime's request. Its
+    review found three of its first thirteen entries wrong.
+  - Jaime ran checkpoint 1's build on their own desktop: "the progress is great so far". Rough edges wait for the
+    milestone's review.
 - **A double click could send a message twice** (m3-ask), found by use. The connection broke at once, so the words were
   back in 30 ms, before the second press. For a second after words come back the state refuses to send them, by any key,
   unless the person has changed them (`state/drafts.rs`, `SEEN`). A state has no clock: it waits for `Request::Pause` as it
