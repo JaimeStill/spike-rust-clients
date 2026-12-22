@@ -225,3 +225,47 @@ fn united(mut spans: Vec<Span>) -> Vec<Span> {
     }
     all
 }
+
+#[cfg(test)]
+mod tests {
+    use super::parts;
+    use crate::{Color, FillRule, Paint, Path, Point, Rect};
+    use std::f32::consts::PI;
+
+    fn circle(radius: f32, path: Path) -> Path {
+        let p = |x: f32, y: f32| Point::new(20.3 + x * radius, 20.7 + y * radius);
+        let k = 0.552_284_8;
+        path.move_to(p(1.0, 0.0))
+            .cubic_to(p(1.0, k), p(k, 1.0), p(0.0, 1.0))
+            .cubic_to(p(-k, 1.0), p(-1.0, k), p(-1.0, 0.0))
+            .cubic_to(p(-1.0, -k), p(-k, -1.0), p(0.0, -1.0))
+            .cubic_to(p(k, -1.0), p(1.0, -k), p(1.0, 0.0))
+            .close()
+    }
+
+    /// The count that backends are held to is held to areas known by hand, with no backend there.
+    #[test]
+    fn a_circle_and_a_ring_cover_what_their_radii_say() {
+        let ink = Color::new(0, 0, 0);
+        let disc = circle(8.0, Path::new());
+        let ring = circle(6.5, disc.clone());
+        let known = [
+            (&disc, Paint::fill(ink, FillRule::NonZero), PI * 64.0),
+            (
+                &ring,
+                Paint::fill(ink, FillRule::EvenOdd),
+                PI * (64.0 - 42.25),
+            ),
+            (
+                &disc,
+                Paint::stroke(1.5, ink),
+                PI * (8.75 * 8.75 - 7.25 * 7.25),
+            ),
+        ];
+        let shown = Rect::new(0.0, 0.0, 40.0, 40.0);
+        for (path, paint, area) in known {
+            let found: f32 = parts(&paint).map(|it| it.shows(path, &shown)).sum();
+            assert!((found - area).abs() < area * 0.01, "{found}, not {area}");
+        }
+    }
+}

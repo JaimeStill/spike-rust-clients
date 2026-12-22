@@ -218,7 +218,7 @@ fn a_path_lays_down_as_much_ink_as_its_area_at_any_scale() {
     }
 }
 
-/// What is out of sight costs nothing: it's neither counted nor handed on.
+/// Nothing out of the window or its clip is drawn, and a path of which nothing shows adds no mesh.
 #[test]
 fn a_path_larger_than_the_window_is_drawn_where_it_shows() {
     let huge = |at| circle(at, 90_000.0, Path::new());
@@ -232,50 +232,187 @@ fn a_path_larger_than_the_window_is_drawn_where_it_shows() {
     assert_eq!(ink(&shown(Some(clip))[0], 1.5), 100.0);
     let away = Paths(vec![(huge(Point::new(200_000.0, 0.0)), fill)], None);
     assert!(drawn((60.0, 40.0), 1.5, away).is_empty());
+    // Its box shows, and none of it does: the window is in the hole of a ring.
+    let ring = circle(Point::new(0.0, 0.0), 80_000.0, huge(Point::new(0.0, 0.0)));
+    let around = Paths(vec![(ring, Paint::fill(INK, FillRule::EvenOdd))], None);
+    assert!(drawn((60.0, 40.0), 1.5, around).is_empty());
 }
 
-/// What a frame's paths cost: a stress test (STANDARDS C10), run in release by `mise run stress`.
+/// Coordinates up to the largest there are: whole curves of them would be cut into more lines than memory holds.
+#[test]
+fn a_path_of_any_size_is_drawn_as_far_as_it_shows() {
+    let p = Point::new;
+    let far = f32::MAX;
+    let fill = Paint::fill(INK, FillRule::NonZero);
+    let line = |width| Paint::stroke(width, INK);
+    let edge = |radius: f32| circle(p(20.0 - radius, 20.0), radius, Path::new());
+    let level = Path::new().move_to(p(-far, 20.0)).cubic_to(
+        p(-far / 3.0, 20.0),
+        p(far / 3.0, 20.0),
+        p(far, 20.0),
+    );
+    // Left open, with nothing but the line back through the window.
+    let half = Path::new()
+        .move_to(p(far, far / 2.0))
+        .line_to(p(far, far))
+        .line_to(p(-far, far))
+        .line_to(p(-far, -far / 2.0));
+    let bulge =
+        Path::new()
+            .move_to(p(-far, -far))
+            .cubic_to(p(far, -far), p(far, far), p(-far, far));
+    let known = [
+        ("a disc's edge", edge(1e6), fill, 20.0 * 40.0),
+        ("a ring's edge", edge(1e6), line(4.0), 4.0 * 40.0),
+        ("the longest line", level.clone(), line(2.0), 60.0 * 2.0),
+        ("the longest line back", half, fill, 60.0 * 40.0 - 900.0),
+        ("the largest curve", bulge.clone(), fill, 60.0 * 40.0),
+        // It's drawn 65,536 pixels wide at most, and lies farther from the window than that.
+        ("the widest line, afar", bulge, line(far), 0.0),
+        ("the widest line", level, line(far), 60.0 * 40.0),
+    ];
+    for (name, path, paint, area) in known {
+        let meshes = drawn((60.0, 40.0), 1.5, Paths(vec![(path, paint)], None));
+        let found: f32 = meshes.iter().map(|it| ink(it, 1.5)).sum();
+        assert!((found - area).abs() < 1.0, "{name}: {found}, not {area}");
+    }
+    let broken = Path::new()
+        .move_to(p(0.0, 0.0))
+        .line_to(p(f32::NAN, 0.0))
+        .line_to(p(9.0, 9.0));
+    assert!(drawn((60.0, 40.0), 1.5, Paths(vec![(broken, fill)], None)).is_empty());
+}
+
+/// What a frame's paths cost: stress tests (STANDARDS C10), run in release by `mise run stress`.
 mod stress {
     use super::{Color, FillRule, INK, Paint, Path, Paths, Point, Rect, Stroke, circle, open};
+    use native_toolkit::Segment;
     use std::time::{Duration, Instant};
+    use vello_cpu::kurbo::{self, Affine, BezPath, PathEl};
+    use vello_cpu::peniko::Fill;
+    use vello_cpu::{Pixmap, RenderContext, Resources};
 
-    /// The least time of a few frames that show some paths, without what the same window takes with none.
-    fn cost(size: (f32, f32), scale: f32, paths: Vec<(Path, Paint)>) -> Duration {
-        let frame = |paths| {
-            let mut window = open((size.0 * scale, size.1 * scale), Paths(paths, None));
+    /// The most that [`share`] may be: once is 3.7 to 4.2 on a performance and on an efficiency core, and twice 7.9 or
+    /// more.
+    const MOST: f64 = 6.0;
+
+    /// The median and the worst time of a hundred frames that show some paths, their shapes cut into triangles
+    /// included, without the median of the same window's with none.
+    fn cost(size: (f32, f32), scale: f32, paths: &[(Path, Paint)]) -> (Duration, Duration) {
+        let frames = |paths: &[(Path, Paint)]| {
+            let paths = Paths(paths.to_vec(), None);
+            let mut window = open((size.0 * scale, size.1 * scale), paths);
             window.set_pixels_per_point(scale);
-            window.run_steps(2);
-            let times = (0..10).map(|_| {
-                let from = Instant::now();
-                window.run_steps(1);
-                from.elapsed()
-            });
-            times.min().unwrap_or_default()
+            window.run_steps(5);
+            let mut times: Vec<_> = (0..100)
+                .map(|_| {
+                    let from = Instant::now();
+                    window.run_steps(1);
+                    let shapes = window.output().shapes.clone();
+                    std::hint::black_box(window.ctx.tessellate(shapes, scale));
+                    from.elapsed()
+                })
+                .collect();
+            times.sort_unstable();
+            (times[times.len() / 2], times[times.len() - 1])
         };
-        frame(paths).saturating_sub(frame(Vec::new()))
+        let (none, _) = frames(&[]);
+        let (median, worst) = frames(paths);
+        (median.saturating_sub(none), worst.saturating_sub(none))
     }
 
+    /// The median time that the rasterizer takes for the same paths by itself, with nothing cut away and no window.
+    fn alone(scale: f32, paths: &[(Path, Paint)]) -> Duration {
+        let paths: Vec<_> = paths
+            .iter()
+            .map(|(path, paint)| (Affine::scale(scale.into()) * curves(path), *paint))
+            .collect();
+        let mut context = RenderContext::new(1, 1);
+        let (mut resources, mut pixels) = (Resources::new(), Pixmap::new(1, 1));
+        let mut draw = |path: &BezPath, line: Option<f32>| {
+            let place = path.control_box().inflate(2.0, 2.0);
+            let (width, height) = (place.width().ceil() as u16, place.height().ceil() as u16);
+            context.reset_and_resize(width, height);
+            context.set_transform(Affine::translate((-place.x0, -place.y0)));
+            context.set_fill_rule(Fill::EvenOdd);
+            if let Some(line) = line {
+                context.set_stroke(kurbo::Stroke::new((line * scale).into()));
+                context.stroke_path(path);
+            } else {
+                context.fill_path(path);
+            }
+            context.flush();
+            pixels.resize(width, height);
+            context.render(&mut pixels, &mut resources);
+            std::hint::black_box(&pixels);
+        };
+        let mut times: Vec<_> = (0..100)
+            .map(|_| {
+                let from = Instant::now();
+                for (path, paint) in &paths {
+                    if paint.fill.is_some() {
+                        draw(path, None);
+                    }
+                    if let Some(line) = paint.stroke {
+                        draw(path, Some(line.width));
+                    }
+                }
+                from.elapsed()
+            })
+            .collect();
+        times.sort_unstable();
+        times[times.len() / 2]
+    }
+
+    fn curves(path: &Path) -> BezPath {
+        let p = |at: Point| (f64::from(at.x), f64::from(at.y));
+        let elements = path.segments().iter().map(|segment| match *segment {
+            Segment::Move(at) => PathEl::MoveTo(p(at).into()),
+            Segment::Line(at) => PathEl::LineTo(p(at).into()),
+            Segment::Cubic(one, two, to) => {
+                PathEl::CurveTo(p(one).into(), p(two).into(), p(to).into())
+            }
+            Segment::Close => PathEl::ClosePath,
+        });
+        elements.collect()
+    }
+
+    /// How many times what the rasterizer takes by itself a frame's paths take: the machine's speed is in both, so a
+    /// limit on it holds on a slow one and still sees twice the work. Each is the least of a few runs.
+    fn share(name: &str, size: (f32, f32), scale: f32, paths: &[(Path, Paint)]) -> f64 {
+        let runs = (0..5).map(|_| {
+            let (median, worst) = cost(size, scale, paths);
+            let alone = alone(scale, paths);
+            eprintln!("{name} at {scale}: median {median:?}, worst {worst:?}, alone {alone:?}");
+            (median, alone)
+        });
+        let least = runs.reduce(|all, it| (all.0.min(it.0), all.1.min(it.1)));
+        let (frame, alone) = least.unwrap_or_default();
+        let share = frame.as_secs_f64() / alone.as_secs_f64();
+        eprintln!("{name} at {scale}: {share:.2} times the rasterizer alone");
+        share
+    }
+
+    /// A list of 40 rows with two icons of 16 units each, none at the same part of a pixel as the one above it.
     #[test]
     #[ignore = "a measure, in release"]
-    fn fifty_icons_take_a_part_of_a_frame() {
+    fn a_list_s_icons_take_a_part_of_a_frame() {
+        let icon = |index: usize| {
+            let (column, row) = ((index % 2) as f32, (index / 2) as f32);
+            let at = Point::new(12.3 + column * 200.0, 12.6 + row * 28.3);
+            let ring = circle(at, 6.5, circle(at, 8.0, Path::new()));
+            (circle(at, 2.0, ring), Paint::fill(INK, FillRule::EvenOdd))
+        };
+        let icons: Vec<_> = (0..80).map(icon).collect();
         for scale in [1.0, 2.0] {
-            let icon = |index: usize| {
-                let at = Point::new(
-                    12.3 + (index % 10) as f32 * 20.0,
-                    12.6 + (index / 10) as f32 * 20.0,
-                );
-                let ring = circle(at, 6.5, circle(at, 8.0, Path::new()));
-                (circle(at, 2.0, ring), Paint::fill(INK, FillRule::EvenOdd))
-            };
-            let took = cost((220.0, 120.0), scale, (0..50).map(icon).collect());
-            eprintln!("50 icons at {scale}: {took:?}");
-            assert!(took < Duration::from_millis(2), "{took:?}");
+            let share = share("80 icons", (240.0, 1160.0), scale, &icons);
+            assert!(share < MOST, "{share}");
         }
     }
 
     #[test]
     #[ignore = "a measure, in release"]
-    fn a_path_as_large_as_a_4k_window_is_measured() {
+    fn a_path_as_large_as_a_4k_window_takes_a_few_frames() {
         let window = Rect::new(0.0, 0.0, 3840.0, 2160.0);
         let ring = |far: f32, path| circle(window.center(), far, path);
         let rings = (1..=10).fold(Path::new(), |path, it| ring(it as f32 * 107.0, path));
@@ -286,7 +423,7 @@ mod stress {
             }),
             ..Paint::fill(INK, FillRule::EvenOdd)
         };
-        let took = cost((3840.0, 2160.0), 1.0, vec![(rings, paint)]);
-        eprintln!("ten rings as high as a 4K window, filled and stroked: {took:?}");
+        let share = share("a 4K path", (3840.0, 2160.0), 1.0, &[(rings, paint)]);
+        assert!(share < MOST, "{share}");
     }
 }

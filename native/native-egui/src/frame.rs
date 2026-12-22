@@ -2,6 +2,7 @@
 
 use crate::bridge::{self, theirs};
 use crate::fonts;
+use crate::path::Raster;
 use crate::shaped::{self, Text, color};
 use eframe::egui::containers::scroll_area::{ScrollBarVisibility, ScrollSource};
 use eframe::egui::text::{CCursor, CCursorRange};
@@ -20,12 +21,18 @@ use std::time::Duration;
 pub struct Frame<'a> {
     ui: &'a mut Ui,
     painter: Painter,
+    /// Made by the frame's first path.
+    raster: Option<Raster>,
 }
 
 impl<'a> Frame<'a> {
     pub fn new(ui: &'a mut Ui) -> Self {
         let painter = ui.painter().clone();
-        Self { ui, painter }
+        Self {
+            ui,
+            painter,
+            raster: None,
+        }
     }
 }
 
@@ -75,7 +82,8 @@ impl Backend for Frame<'_> {
     }
 
     fn path(&mut self, path: &Path, paint: Paint) {
-        crate::path::paint(&self.painter, path, paint);
+        let raster = self.raster.get_or_insert_default();
+        raster.paint(&self.painter, path, paint);
     }
 
     fn text(&mut self, at: Point, laid: &Laid, ink: Option<Color>) {
