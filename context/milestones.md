@@ -330,6 +330,9 @@ with the item lists measures what is left, on a busy service, and mends what pay
 **Twice, test maintenance directly:** upgrade the crate beneath one layer, and change one early feature
 late. Record what each touched.
 
+Ends when every row of [parity](parity.md) is Pass, or Differs with a reason Jaime accepts
+([0009](../docs/decisions/0009-tighten-then-screens.md)).
+
 ## M4. Platforms
 
 Desktop packages, then Android, then the iOS simulator, with narrow layouts. Each package carries a
