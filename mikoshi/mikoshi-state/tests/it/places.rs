@@ -550,7 +550,7 @@ fn where_the_client_is_goes_to_the_disk_one_write_at_a_time_and_a_refusal_tells_
     ] {
         assert_eq!(state.run(command), Ok(()));
         let writes: Vec<_> = place_writes(&state).into_iter().map(|it| it.0).collect();
-        assert_eq!(writes, [step.clone()]);
+        assert_eq!(writes, std::slice::from_ref(&step));
     }
     place_written(&mut state, Ok(()));
     assert_eq!(place_writes(&state)[0].0, Location::Signals);
