@@ -7,7 +7,7 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Next action:** [0009](../docs/decisions/0009-tighten-then-screens.md), in its order. A is done; B ends with one
 stand-in Mikoshi for the tests ([85](https://github.com/JaimeStill/spike-rust-clients/pull/85)), and C with this record
-([media](../docs/media.md)). Then D, the screens, settings and the web client's chrome first. One heavy job at a time, by
+([media](../docs/media.md)), but for dropping and picking files, which open the uploads slice (issue 82). Then D, the screens, settings and the web client's chrome first. One heavy job at a time, by
 `.agent/scripts/bounded.sh`. Carried items are [issues](https://github.com/JaimeStill/spike-rust-clients/issues).
 
 **Blockers:** none.

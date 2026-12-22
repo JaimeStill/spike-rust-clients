@@ -533,12 +533,12 @@ fn scrolling_a_tree_at_rest_tells_a_tool_where_its_rows_are_and_nothing_else() {
 mod stress {
     use super::*;
 
-    /// 0002's limit, on the path that ships: 5,000 rows open with a tool listening, no frame on the drawing thread over
+    /// 0002's limit, on the path that ships: 5,000 rows open with a tool listening, no frame's work on the drawing thread over
     /// 16.7 ms. The work is the same each time and whatever else the machine does only adds to it, so its cost is the
     /// least of five openings. A measure, so it runs alone and in release:
     /// `mise run stress`, or `cargo test --release -p mikoshi-screens --test it -- --ignored --nocapture tree::stress`.
-    /// On 2026-12-21, on the development laptop: at rest after 141 frames in 154 ms, worst frame 7.0 ms; scrolling median
-    /// 0.12 ms, worst 0.18 ms. Before the tree was told only as it moves: 1.05 s, worst 11.2 ms; scrolling median 5.5 ms.
+    /// On 2026-12-22, on the development laptop: at rest after 155 frames in 104 ms, worst frame 7.8 ms, a first opening
+    /// no slower than the next; scrolling median 0.15 ms, worst 0.20 ms. Before the tree was told only as it moves: 1.05 s, worst 11.2 ms; scrolling median 5.5 ms.
     #[test]
     #[ignore = "a measure, in release"]
     fn five_thousand_rows_open_with_a_tool_listening_within_a_frame() {
