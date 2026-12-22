@@ -233,7 +233,7 @@ fn the_head_and_the_foot_stay_while_the_items_scroll() {
 
 #[test]
 fn a_low_window_scrolls_as_one_and_each_control_comes_into_view() {
-    let mut window = list(many, (390.0, 500.0));
+    let mut window = list(many, (390.0, 400.0));
     for id in [
         row(3),
         Id::View(InView::PageSize),
@@ -243,7 +243,7 @@ fn a_low_window_scrolls_as_one_and_each_control_comes_into_view() {
         rest(&mut window);
         let place = place(&window, &id);
         assert!(
-            place.top > 100.0 && place.bottom <= 500.0,
+            place.top > 100.0 && place.bottom <= 400.0,
             "{id:?}: {place:?}"
         );
     }

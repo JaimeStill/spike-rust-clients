@@ -189,6 +189,12 @@ fn each_system_s_own_keys_go_back_and_forward() {
         (Mac, Key::ArrowLeft, Held::ALT, vec![]),
         (
             Mac,
+            Key::ArrowLeft,
+            Held::MAC_CMD | Held::COMMAND,
+            vec![],
+        ),
+        (
+            Mac,
             Key::OpenBracket,
             Held::MAC_CMD | Held::COMMAND,
             vec![true],

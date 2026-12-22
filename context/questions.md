@@ -5,6 +5,7 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 | # | Question | Default | Asked |
 |---|----------|---------|-------|
 | A14 | On Linux, may the app use a GPL plugin that a person's own GStreamer has, such as one for H.264? We ship none of it, and it would run in a helper program apart from the app | No: the helper names the plugins it may use, by license, and a video that needs another is saved or opened in the system's player. Nothing is built on it before the media probe | 2026-12-22 |
+| A15 | Should the app open where it was left, and open a location given from outside, such as a link of the web client's or one handed to a copy that is running? The browser gives the web client both | Not yet: it opens at the root, and a location comes from inside the app alone. Keeping the last place is the smaller of the two, and would come first | 2026-12-22 |
 
 
 ## Answered

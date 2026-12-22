@@ -5,6 +5,18 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **A place comes back as it was left** (m3-find; [parity](parity.md) S4 to S6, T4, C1 to C5; issue 98). The probe: Back to
+  a session kept what was written, and lost the scroll and the focus; and nothing a person could do sent Back at all.
+  - The idiom is a browser's: a history entry with a key, a few pages kept whole for coming back (its back/forward
+    cache), and the rest read again. The state keeps the views, the screen what is scrolled and focused, by the same
+    number for a step; and the toolkit, which owns the focus, is asked to give it back without scrolling to it.
+  - Tab selects the one line it comes to, on both backends. Without it a page number typed after Tab was added to the one
+    that stood there; the first test of it passed all the same, since 29 and 9 both mean the last page of 3.
+  - The least height of the items was two of the first one's at first. One long name on a phone made all of the view
+    scroll, and the foot left the window: seen in a capture, by no test. It is six lines of text now.
+  - The largest page, 100 items, takes 0.94 ms at worst for a frame of scrolling and 7.9 ms for its first
+    (`items::stress`), on this client's own test window, on the drawing thread, without a graphics card. Its rows have no icons,
+    so issue 92 isn't needed for them.
 - **Checkpoint 2, Ask a question, is done** (PR 105): 23 of 94 rows pass, by use, L1, L2, H1 to H5, H7 and H8 among them.
   Real questions were asked, stopped, and followed up, and the same session reads alike in the web client.
   - **Reviews and use found different faults.** Reading found the orders in which a message was lost or sent twice, and a link
