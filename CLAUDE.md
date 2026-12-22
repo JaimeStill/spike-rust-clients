@@ -15,8 +15,10 @@ the principles it cites are in `~/architecture/architecture/`.
 - The agent's own tasks (`look`, `look:test`, `plant` for fault injection, `measure-demo`, and `check:<step>` for one
   step of the check) are in `.agent/mise-tasks/`, loaded under `MISE_ENV=agent`, which `.claude/settings.json` sets.
   Three carry a slice:
-  - `check:fast` is the check while working: fmt, Clippy, and the tests of the crates the diff against `origin/main`
-    touches and of the crates that depend on them.
+  - `check:fast` is the check while working, layer by layer: what the diff against `origin/main` touches, by
+    `scripts/check/touched.py`, decides what Clippy, the docs, and the tests run on, as CI's plan job does. It
+    tests the crates that changed and those that depend on them, and leaves out nextest's slowest tests (its `fast`
+    profile). `--own` leaves out the dependents too.
   - `mutants` mutation-tests the diff's changed lines once, at the slice's end, and replaces the per-test `plant`s.
   - `pr` pushes the branch and opens a draft pull request; `pr ready` lets auto-merge merge it once every required check
     passes. A push after that needs `pr` again.
