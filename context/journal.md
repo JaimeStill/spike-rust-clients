@@ -5,6 +5,16 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **What a review found of going back** (m3-places, on the entry of m3-find below).
+  - A page beyond the end trapped a person: where items went meanwhile, the client showed an empty page 3 of 1, with no
+    control that led away. It asks for the last page there is now, once, so that a list that keeps shrinking isn't chased;
+    where that one is empty too, Previous leads to the last there is.
+  - A place further than five steps kept all that it had loaded, though the code said that it didn't. It keeps what the
+    person chose now: the page, its size, the search with its conditions, and whether an item's stages are open. That last
+    was lost at any distance.
+  - What a search found is asked for again on coming back, as every other read is, and shows meanwhile. What was typed in the
+    search and not asked comes back with its place.
+  - The model of `kept::*` goes back and forward too, beside sessions that were left before they were read. It found nothing.
 - **A place comes back as it was left** (m3-find; [parity](parity.md) S4 to S6, T4, C1 to C5; issue 98). The probe: Back to
   a session kept what was written, and lost the scroll and the focus; and nothing a person could do sent Back at all.
   - The idiom is a browser's: a history entry with a key, a few pages kept whole for coming back (its back/forward
