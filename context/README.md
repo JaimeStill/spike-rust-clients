@@ -8,7 +8,7 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 **Next action:** checkpoint 1 of M3's nine ([milestones](milestones.md)), Make it yours: finish the reviews of pull
 requests [91](https://github.com/JaimeStill/spike-rust-clients/pull/91), the screen, and
 [89](https://github.com/JaimeStill/spike-rust-clients/pull/89), its icons, then have `parity-verifier` use the app for
-its 12 rows. Then checkpoint 2, Ask a question. One heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items
+its 11 rows. Then checkpoint 2, Ask a question. One heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items
 are [issues](https://github.com/JaimeStill/spike-rust-clients/issues).
 
 **Blockers:** none.

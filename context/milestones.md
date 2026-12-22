@@ -92,7 +92,7 @@ person can do in the app. Every parity row belongs to one; they replace the orde
 
 | | Checkpoint | What a person can do | Rows |
 |---|---|---|---|
-| 1 | Make it yours | Settings, help, the header, the keys | S1, S3, S7, S8, P1 to P8: 12 |
+| 1 | Make it yours | Settings, help, the header, the keys | S1, S3, S8, P1 to P8: 11 |
 | 2 | Ask a question | A chat with a streamed, cited answer | L1, L2, H1 to H5, H7, H8: 9 |
 | 3 | Find and read | The tree, a context, a document; Back and Forward | S2, S4 to S6, T1 to T5, C1 to C5, I1 to I3, I6: 18 |
 | 4 | Organize | Make, rename, move and delete contexts; delete items | A1 to A8, I10: 9 |
@@ -100,11 +100,12 @@ person can do in the app. Every parity row belongs to one; they replace the orde
 | 6 | Add files | Pick or drop, upload, resume | U1 to U6: 6 |
 | 7 | Work with the agent | Approvals, sub-agents, rules, notices, saved answers | H6, H9 to H14, I11, R1 to R4, N1 to N3: 15 |
 | 8 | Watch it work | Stages, retry, the signal flow | I7 to I9, F1 to F5: 8 |
-| 9 | Finish | PDF, audio and video; what holds across every view | I4, I5, X1 to X7: 9 |
+| 9 | Finish | PDF, audio and video; what holds across every view | I4, I5, S7, X1 to X7: 10 |
 
 **One ends** when its rows are Pass, or Differs as Jaime accepts, its pull requests are merged, and Jaime can run it. Then
 Jaime gets a few lines: pictures beside the web client's, the count out of 94, one thing learned, and how to try it. A row
-that can't be shown yet moves to the checkpoint that can, and is said. The written report stays M3's, at its end.
+that can't be shown yet moves to the checkpoint that can, and is said: S7, every dialog's focus, waits in 9 for the last
+dialog, and each checkpoint checks its own. The written report stays M3's, at its end.
 
 **Before the first slice, the web client's interface is assessed** (Jaime, 2026-12-20), so that its weak spots aren't
 copied into every native screen. An agent uses each of its screens on demo data, with mouse and keyboard, wide and
