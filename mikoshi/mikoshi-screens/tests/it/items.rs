@@ -402,3 +402,66 @@ fn a_context_that_cant_be_read_is_named_by_its_id() {
     assert_eq!(told(&window, Region::Path).as_deref(), Some(SHARE));
     assert!(painted(&window, SHARE).is_some());
 }
+
+/// A measure of scale: a stress test (STANDARDS C10).
+mod stress {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// The largest page there is.
+    fn a_hundred(request: &Request) -> Option<Answer> {
+        let Request::Covered(..) = request else {
+            return None;
+        };
+        let items = (1..=100).map(|it| {
+            let name = format!(
+                "{it}-a-name-that-goes-on-for-longer-than-a-phone-is-wide-and-then-some.pdf"
+            );
+            item(&numbered(it), &name)
+        });
+        Some(covered(items.collect(), 1, 100))
+    }
+
+    /// The frame that first shows the largest page of items, and each frame as it scrolls, with a tool listening, take
+    /// no more than gate 2's 4 ms (docs/foundation-proof.md) on the drawing thread but for the first, which has the 16.7
+    /// ms of a frame. Whatever else the machine does only adds to them, so each is the least of five runs. A measure, so
+    /// it runs alone and in release: `mise run stress`.
+    /// On 2026-12-22, on the development laptop: first 7.9 ms, scrolling median 0.83 ms, worst 0.94 ms at 1280.
+    #[test]
+    #[ignore = "a measure, in release"]
+    fn a_hundred_items_open_and_scroll_within_a_frame() {
+        let run = |width: f32| {
+            let mut window = list(|_| None, (width, 720.0));
+            window.app_mut().app.feed_mut().answer = a_hundred;
+            let began = Instant::now();
+            window.frame();
+            let first = began.elapsed();
+            window.rest();
+            window.point(place(&window, &row(1)).center());
+            window.frame();
+            let mut frames: Vec<Duration> = Vec::new();
+            for _ in 0..60 {
+                window.wheel(Wheel {
+                    points: -120.0,
+                    ..Wheel::default()
+                });
+                let began = Instant::now();
+                window.frame();
+                frames.push(began.elapsed());
+            }
+            frames.sort();
+            (first, frames[30], frames[59])
+        };
+        for width in [1280.0, 390.0] {
+            let five: Vec<_> = (0..5).map(|_| run(width)).collect();
+            let first = five.iter().map(|it| it.0).min().unwrap();
+            let middle = five.iter().map(|it| it.1).min().unwrap();
+            let worst = five.iter().map(|it| it.2).min().unwrap();
+            eprintln!(
+                "100 items at {width}: first {first:?}; scrolling median {middle:?}, worst {worst:?}"
+            );
+            assert!(first < Duration::from_micros(16_700), "first: {first:?}");
+            assert!(worst < Duration::from_millis(4), "scrolling: {worst:?}");
+        }
+    }
+}
