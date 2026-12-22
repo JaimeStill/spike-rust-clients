@@ -8,7 +8,7 @@
 //! It changes only the contexts it makes, which it removes again. It needs the demo tree. It sends no message, since
 //! the agent behind it may cost money.
 
-use crate::support::live::{Cleanup, app, client, finish, run};
+use crate::support::live::{Cleanup, app, app_on, breaking, client, finish, run};
 use mikoshi_domain::chat::Sessions;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::contexts::{Move, Name, NewContext};
@@ -24,7 +24,8 @@ use mikoshi_state::location::Location;
 use mikoshi_state::state::{Live, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::view::{ItemView, View};
-use native_sdk::client::Access;
+use native_core::request::Access;
+use native_fixture::server::once;
 
 #[test]
 #[ignore = "it needs this experiment's own Mikoshi running"]
@@ -190,7 +191,10 @@ fn what_one_client_changes_shows_in_another() {
     let top = ours.state().selected();
     let _cleanup = Cleanup(top);
     let sessions = Sessions::new(client(Access::ReadWrite));
-    let session = runtime().block_on(sessions.create(top)).unwrap().id;
+    let session = runtime()
+        .block_on(sessions.create(top, &once()))
+        .unwrap()
+        .id;
     let there = Location::Session {
         context: top,
         session,
@@ -239,4 +243,34 @@ fn what_one_client_changes_shows_in_another() {
     let shows = |state: &State| state.search_prompt() == "Search renamed-by-the-test";
     theirs.wait_until(SOON, shows);
     assert!(shows(theirs.state()), "{}", theirs.state().search_prompt());
+}
+
+/// A write whose answer is lost after it reached the service is never sent again, and the person is told that it
+/// may have been done: the service holds it once.
+#[test]
+#[ignore = "it needs this experiment's own Mikoshi running"]
+fn a_context_made_over_a_connection_that_breaks_is_sent_once_and_held_once() {
+    let way = breaking("POST /api/contexts");
+    let mut app = app_on(way.client());
+    let made = format!("mikoshi-state-broken-{}", std::process::id());
+    let create = Change::CreateContext(NewContext {
+        parent: ContextId::ROOT,
+        name: Name::new(&made).unwrap(),
+        filter: None,
+    });
+    let told = run(&mut app, Command::Change(create));
+    let contexts = mikoshi_domain::contexts::Contexts::new(client(Access::ReadOnly));
+    let children = runtime().block_on(contexts.children(ContextId::ROOT, &Default::default()));
+    let children = children.unwrap().items.into_iter().flatten();
+    let held: Vec<_> = children.filter(|it| it.name().as_str() == made).collect();
+    let _cleanups: Vec<Cleanup> = held.iter().map(|it| Cleanup(it.id())).collect();
+    let writes = way.arrived().into_iter();
+    let writes: Vec<_> = writes.filter(|it| it.line.starts_with("POST")).collect();
+    assert_eq!(writes.len(), 1, "sent once");
+    assert!(writes[0].header("idempotency-key").is_some());
+    assert!(
+        told.iter().any(|it| it.contains("may have been done")),
+        "{told:?}"
+    );
+    assert_eq!(held.len(), 1, "the service holds it once");
 }

@@ -6,10 +6,11 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use native_sdk::client::Client;
-use native_sdk::error::Error as ServiceError;
-use native_sdk::events::{Event as Told, Follow, Reconnect, Step};
-use native_sdk::runtime::pause;
+use native_core::error::Error as ServiceError;
+use native_core::events::{Event as Told, Reconnect, Step};
+use native_http::client::Client;
+use native_http::events::Follow;
+use native_http::runtime::pause;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;

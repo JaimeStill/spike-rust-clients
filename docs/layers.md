@@ -13,8 +13,8 @@ are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them 
 
 | # | Layer | What belongs | No dependency on | Crates |
 |---|---|---|---|---|
-| 1 | Foundations | Arithmetic and data with no input or output and no platform; compiles anywhere, WebAssembly included | anything above, any I/O | `native-tokens`, `native-markdown`, `native-router` |
-| 2 | Platform services | The network, files and the catalog's folders, secrets, the clock | domain, state, UI | `native-sdk`; `native-catalog`, the fonts a token set names, resolved from the shipped faces, the system's and the person's; `native-fixture`, a scripted test service |
+| 1 | Foundations | Arithmetic and data with no input or output and no platform; compiles anywhere, WebAssembly included | anything above, any I/O | `native-tokens`, `native-markdown`, `native-router`; `native-core`, a client's requests and answers as plain data (the sans-I/O half of the client) |
+| 2 | Platform services | The network, files and the catalog's folders, secrets, the clock | domain, state, UI | `native-http`, which sends `native-core`'s requests over hyper, Tokio and rustls, and keeps the client's files; `native-catalog`, the fonts a token set names, resolved from the shipped faces, the system's and the person's; `native-fixture`, a scripted test service |
 | 3 | Domain | Mikoshi's own concepts and its service's language | state, UI | `mikoshi-domain`; `mikoshi-fixture`, a stand-in Mikoshi for tests |
 | 4 | State | What the app holds and decides: the facts, the commands (N7), settings by name | any UI crate | `mikoshi-state` |
 | 5 | Toolkit contract | Controls, focus, accessibility, what a backend must provide | any backend, any app | `native-toolkit` |
@@ -45,7 +45,10 @@ says of every proven pattern. It graduates when:
 A graduated crate is documented and versioned on its own, so the next app starts from it instead of copying it.
 `native-tokens` was the first, from the components' `Theme`, to layer 1. `native-catalog` followed at step 3 of [0008](decisions/0008-foundation-corrections.md): the
 sets' catalog and the theme state, from `native-tokens` and `native-components`, joined the fonts in layer 2, which
-icons are to share. `native-tokens` keeps no input or output: its `clippy.toml` denies `std::fs`, `std::net`,
+icons are to share. `native-core` left `native-sdk` at step 5, which became `native-http`: what a request and its answer are, with no
+transport, so that a WebAssembly client or another transport can stand on it; the check builds it for
+`wasm32-unknown-unknown`, and its `clippy.toml` holds the same denylist as `native-tokens`'. `native-tokens` keeps no
+input or output: its `clippy.toml` denies `std::fs`, `std::net`,
 `std::process::Command` and `std::env::var` (a denylist, not a structural bar, since WebAssembly's `std::fs` compiles
 as a stub, so its WebAssembly check alone wouldn't catch a file read).
 

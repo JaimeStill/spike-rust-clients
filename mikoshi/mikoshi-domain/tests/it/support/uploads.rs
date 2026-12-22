@@ -9,8 +9,8 @@ use std::time::Duration;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::uploads::{Cancelled, Now, Order, Placed, Reached, Uploads};
 use mikoshi_fixture::store::Store;
-use native_sdk::events::Reconnect;
-use native_sdk::upload::{Options, Ticket};
+use native_core::events::Reconnect;
+use native_http::upload::{Options, Ticket};
 
 use super::{SHARE, Service, context_id};
 

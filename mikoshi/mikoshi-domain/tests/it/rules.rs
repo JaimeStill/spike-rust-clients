@@ -5,6 +5,7 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule, Rules, TARGET};
 use mikoshi_fixture::chat::{TOOLS, numbered, rule, rules};
+use native_fixture::server::once;
 
 #[test]
 fn rules_are_read_with_the_ones_they_inherit() {
@@ -44,13 +45,17 @@ fn a_rule_is_added_in_the_services_words_and_removed_once() {
     let add = |tool: &str, only, effect| {
         let tool = tool.to_owned();
         let rule = NewRule { tool, only, effect };
-        service.wait(client.add(share, &rule)).unwrap()
+        service.wait(client.add(share, &rule, &once())).unwrap()
     };
     let added = add("extract", None, Effect::Deny);
     let only = (TARGET.to_owned(), vec![TOUR.to_owned()]);
     add("start_subagent", Some(only), Effect::Allow);
-    service.wait(client.remove(share, added.id)).unwrap();
-    let again = service.wait(client.remove(share, added.id)).unwrap_err();
+    service
+        .wait(client.remove(share, added.id, &once()))
+        .unwrap();
+    let again = service
+        .wait(client.remove(share, added.id, &once()))
+        .unwrap_err();
     assert!(Operation::RemoveRule.was_done(&again));
     let bodies: Vec<String> = service.arrived().into_iter().map(|it| it.body).collect();
     assert_eq!(bodies[0], r#"{"tool":"extract","effect":"deny"}"#);

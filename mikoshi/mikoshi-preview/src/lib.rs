@@ -138,11 +138,11 @@ fn window(themes: &Themes) -> native_egui::Options<'static> {
 /// The faces for every family stack the sets state, each resolved along its stack on a thread of its own, and
 /// stated on the standard error.
 fn fonts(themes: &Themes) -> native_catalog::Resolving {
-    let mut folders: Vec<_> = native_sdk::folders::system_data("mikoshi")
+    let mut folders: Vec<_> = native_http::folders::system_data("mikoshi")
         .into_iter()
         .map(|it| it.join("fonts"))
         .collect();
-    folders.extend(native_sdk::folders::Folders::of("mikoshi").map(|it| it.data.join("fonts")));
+    folders.extend(native_http::folders::Folders::of("mikoshi").map(|it| it.data.join("fonts")));
     native_catalog::Resolving::start("mikoshi-preview", folders, themes.stacks())
 }
 

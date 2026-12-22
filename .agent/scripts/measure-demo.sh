@@ -16,8 +16,8 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
-lock="$(git rev-parse --git-common-dir)/mikoshi-build.lock"
-(cd mikoshi && flock "$lock" cargo build --locked --release -p mikoshi-preview -j 8)
+bounded="$PWD/.agent/scripts/bounded.sh"
+(cd mikoshi && "$bounded" cargo build --locked --release -p mikoshi-preview -j 8)
 
 for vendor in /sys/class/drm/renderD*/device/vendor; do
   if [ "$(cat "$vendor")" = 0x8086 ]; then
@@ -41,7 +41,7 @@ measure() {
   # left it without a result, and a result is printed whatever it says.
   for ((try = 1; ; try++)); do
     rm -f "$log"
-    flock "$lock" "${pin[@]}" .agent/scripts/look.sh "$target" "$screen" --name "$name" --width "$width" --theme light \
+    "$bounded" "${pin[@]}" .agent/scripts/look.sh "$target" "$screen" --name "$name" --width "$width" --theme light \
       --timeout 120 --step "wait $wait" --env WLR_RENDERER=gles2 --env WLR_RENDER_DRM_DEVICE="$node" \
       --env LIBGL_ALWAYS_SOFTWARE=0 --env WGPU_BACKEND=vulkan "$@" >/dev/null 2>&1 || true
     if grep -q '^end ' "$log" 2>/dev/null; then break; fi

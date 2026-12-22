@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use native_sdk::page::Page;
+use native_core::page::Page;
 use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;

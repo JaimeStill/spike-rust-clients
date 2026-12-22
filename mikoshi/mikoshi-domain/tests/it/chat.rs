@@ -1,5 +1,6 @@
 //! Sessions: what is sent, what comes back, and what an answer tells.
 
+use native_fixture::server::once;
 use std::net::TcpStream;
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, OnceLock};
@@ -18,9 +19,10 @@ use mikoshi_fixture::chat::{
     turn,
 };
 use mikoshi_fixture::server::{SOON, end, event, open_events, respond, send};
-use native_sdk::client::{Access, Options};
-use native_sdk::error::Error as ServiceError;
-use native_sdk::page::PageRequest;
+use native_core::error::Error as ServiceError;
+use native_core::page::PageRequest;
+use native_core::request::Access;
+use native_http::client::Options;
 
 /// Every update of an answer that `script` writes.
 fn updates(script: fn(&mut TcpStream)) -> Vec<Update> {
@@ -37,7 +39,7 @@ fn updates(script: fn(&mut TcpStream)) -> Vec<Update> {
 
 async fn asked_of(service: &Service) -> AnswerStream {
     let sessions = Sessions::new(service.client());
-    match sessions.send(share(), id(), &message("hi")).await {
+    match sessions.send(share(), id(), &message("hi"), &once()).await {
         Ok(Reply::Answer(answer)) => answer,
         other => panic!("{other:?}"),
     }
@@ -315,7 +317,7 @@ fn a_silent_answer_and_one_event_too_large_both_end_it() {
         });
         let sessions = Sessions::new(service.client_with(Access::ReadWrite, options(idle, limit)));
         service.wait(async {
-            let sent = sessions.send(share(), id(), &message("hi")).await;
+            let sent = sessions.send(share(), id(), &message("hi"), &once()).await;
             let Ok(Reply::Answer(mut answer)) = sent else {
                 panic!("{sent:?}");
             };
@@ -354,7 +356,7 @@ fn a_message_is_sent_as_written_once_and_may_have_to_wait() {
     let sessions = Sessions::new(service.client());
     let agent = Some(AGENT.parse().unwrap());
     let sent = message(" two\nlines ").to(agent).interrupting();
-    let reply = service.wait(sessions.send(share(), id(), &sent));
+    let reply = service.wait(sessions.send(share(), id(), &sent, &once()));
     let Ok(Reply::Queued(waiting)) = reply else {
         panic!("{reply:?}");
     };
@@ -378,7 +380,7 @@ fn a_message_is_sent_as_written_once_and_may_have_to_wait() {
 fn a_send_with_no_answer_is_not_sent_again() {
     let service = Service::handled(|_, _| {});
     let sessions = Sessions::new(service.client());
-    let sent = service.wait(sessions.send(share(), id(), &message("hi")));
+    let sent = service.wait(sessions.send(share(), id(), &message("hi"), &once()));
     assert!(matches!(
         sent,
         Err(Error::Service(ServiceError::Network(_)))
@@ -410,7 +412,10 @@ fn decisions_are_sent_all_at_once_in_the_services_words() {
     .into();
     service.wait(async {
         let sessions = Sessions::new(service.client());
-        let mut answer = sessions.decide(share(), id(), &decisions).await.unwrap();
+        let mut answer = sessions
+            .decide(share(), id(), &decisions, &once())
+            .await
+            .unwrap();
         assert_eq!(answer.next().await, Some(Update::Ended(Ending::Done)));
         assert_eq!(answer.next().await, None);
     });
@@ -442,10 +447,19 @@ fn sessions_are_listed_made_saved_and_their_answers_kept() {
         let page = sessions.page(share(), &PageRequest::default()).await;
         let page = page.unwrap();
         assert!(page.items[0].is_ok() && page.items[1].is_err());
-        assert_eq!(sessions.create(share()).await.unwrap().id, id());
-        sessions.set_saved(share(), id(), true).await.unwrap();
-        sessions.set_saved(share(), id(), false).await.unwrap();
-        let saved = sessions.save_answer(share(), id(), 2, None).await.unwrap();
+        assert_eq!(sessions.create(share(), &once()).await.unwrap().id, id());
+        sessions
+            .set_saved(share(), id(), true, &once())
+            .await
+            .unwrap();
+        sessions
+            .set_saved(share(), id(), false, &once())
+            .await
+            .unwrap();
+        let saved = sessions
+            .save_answer(share(), id(), 2, None, &once())
+            .await
+            .unwrap();
         assert_eq!(saved.name, "answer-2.md");
         let agent = AGENT.parse().unwrap();
         let read = sessions.subagent(share(), id(), agent).await.unwrap();

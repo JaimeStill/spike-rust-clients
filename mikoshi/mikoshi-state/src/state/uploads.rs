@@ -12,7 +12,7 @@ use mikoshi_domain::contexts::Contents;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::uploads::{Cancelled, Order, Placed, Reached};
-use native_sdk::error::Error as ServiceError;
+use native_core::error::Error as ServiceError;
 
 use super::State;
 use super::fresh::Topic;

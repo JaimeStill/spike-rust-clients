@@ -37,10 +37,11 @@ use native_catalog::Themes;
 /// The client's own screen, over the state's app on the service.
 type Screen = mikoshi_screens::Screen<App>;
 use native_catalog::Resolving;
+use native_core::request::Access;
 use native_egui::Waker;
-use native_sdk::client::{Access, Client};
-use native_sdk::folders::Folders;
-use native_sdk::runtime::Runtime;
+use native_http::client::Client;
+use native_http::folders::Folders;
+use native_http::runtime::Runtime;
 use native_toolkit::{Backend, Effect, Input, Page, Ui};
 
 use crate::instance::{Instance, Launch};
@@ -260,7 +261,7 @@ struct Network {
 impl Start for Network {
     fn start(&mut self) -> Result<(), Failure> {
         // Plain `http://` reaches this machine alone, as the client's options have it.
-        let options = native_sdk::client::Options::default();
+        let options = native_http::client::Options::default();
         let client = Client::new(&self.service, self.access, options);
         self.out
             .put(client.map_err(|it| Failure::Failed(it.to_string()))?);

@@ -183,7 +183,7 @@ pub enum Pick {
     /// Files to [upload](Command::Upload) into a context. What is dropped on the client goes the same way.
     Files(ContextId),
     /// A place to [save](Command::Save) an item's content. What to suggest is the
-    /// [safe form](native_sdk::file::safe_name) of its name, which anyone may have given it.
+    /// [safe form](native_http::file::safe_name) of its name, which anyone may have given it.
     Place(Box<Item>),
 }
 

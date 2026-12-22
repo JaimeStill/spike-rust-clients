@@ -5,6 +5,7 @@ use mikoshi_domain::contexts::Contexts;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::operation::Operation;
+use native_fixture::server::once;
 
 #[test]
 fn what_would_make_or_start_two_is_not_sent_again() {
@@ -41,7 +42,7 @@ fn only_a_delete_of_what_is_gone_was_done() {
         let service = Service::answering([answer]);
         let id: ContextId = SHARE.parse().unwrap();
         service
-            .wait(Contexts::new(service.client()).delete(id, 0))
+            .wait(Contexts::new(service.client()).delete(id, 0, &once()))
             .unwrap_err()
     };
     let gone = refused(problem(404, "", ""));

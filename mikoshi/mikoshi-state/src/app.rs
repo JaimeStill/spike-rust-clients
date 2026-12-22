@@ -4,7 +4,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use native_sdk::runtime::{Runtime, Task, pause};
+use native_http::runtime::{Runtime, Task, pause};
 
 use crate::command::{Command, Refusal};
 use crate::disk::Disk;

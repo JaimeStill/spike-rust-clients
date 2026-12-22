@@ -1,5 +1,6 @@
 //! This experiment's own Mikoshi. Its address is fixed, so that no test can write to another.
 
+use native_fixture::server::once;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 
@@ -7,8 +8,9 @@ use mikoshi_domain::contexts::Contexts;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::Items;
-use native_sdk::client::{Access, Client, Options};
-use native_sdk::runtime::Runtime;
+use native_core::request::Access;
+use native_http::client::{Client, Options};
+use native_http::runtime::Runtime;
 
 const OWN: &str = "127.0.0.1:18080";
 
@@ -65,12 +67,14 @@ impl Drop for Cleanup {
         let items = Items::new(self.client.clone());
         Runtime::new().unwrap().block_on(async {
             for &id in &self.contexts {
-                if let Err(Error::Unconfirmed { descendants }) = contexts.delete(id, 0).await {
-                    _ = contexts.delete(id, descendants).await;
+                if let Err(Error::Unconfirmed { descendants }) =
+                    contexts.delete(id, 0, &once()).await
+                {
+                    _ = contexts.delete(id, descendants, &once()).await;
                 }
             }
             for &id in &self.items {
-                _ = items.delete(id).await;
+                _ = items.delete(id, &once()).await;
             }
         });
     }

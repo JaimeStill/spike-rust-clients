@@ -26,7 +26,8 @@ mikoshi-fixture.workspace = true
 # Its own reads of what a frame was drawn with.
 mikoshi-screens = { workspace = true, features = ["testing"] }
 native-own.workspace = true
-native-sdk.workspace = true
+native-core.workspace = true
+native-http.workspace = true
 native-toolkit = { workspace = true, features = ["contract"] }
 
 [lints]

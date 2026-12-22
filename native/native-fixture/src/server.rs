@@ -6,13 +6,32 @@
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use native_sdk::client::{Access, Client, Options};
-use native_sdk::runtime::Runtime;
+use native_core::request::{Access, IdempotencyKey, Write as Attempt};
+use native_http::client::{Client, Options};
+use native_http::runtime::Runtime;
+
+/// A write that a test sends once, with a key that no other write has, of this test process or of another: the
+/// process's id and the time it first made one name its writes, as a client's random origin does.
+pub fn once() -> Attempt {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    static ORIGIN: OnceLock<u128> = OnceLock::new();
+    let origin = ORIGIN.get_or_init(|| {
+        let since = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        u128::from(std::process::id()) << 96 | since.as_nanos()
+    });
+    Attempt::new(IdempotencyKey::new(
+        *origin,
+        WRITES.fetch_add(1, Ordering::Relaxed),
+    ))
+}
 
 /// The longest a test waits for something that should happen at once.
 pub const SOON: Duration = Duration::from_secs(5);

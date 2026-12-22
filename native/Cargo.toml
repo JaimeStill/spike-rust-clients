@@ -12,13 +12,14 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+native-core = { path = "native-core" }
 native-catalog = { path = "native-catalog" }
 native-egui = { path = "native-egui" }
 native-fixture = { path = "native-fixture" }
 native-markdown = { path = "native-markdown" }
 native-own = { path = "native-own" }
 native-router = { path = "native-router" }
-native-sdk = { path = "native-sdk" }
+native-http = { path = "native-http" }
 native-toolkit = { path = "native-toolkit" }
 native-tokens = { path = "native-tokens" }
 accesskit = "0.25.2"
@@ -52,6 +53,8 @@ winit = { version = "0.30.13", default-features = false }
 aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 http-body-util = "0.1.5"
+# The request and response types hyper is built on, with no input or output: native-core parses a URL with them.
+http = "1.6.0"
 hyper = { version = "1.13.1", features = ["client", "http1"] }
 hyper-rustls = { version = "0.27.11", default-features = false, features = ["http1", "aws-lc-rs", "rustls-platform-verifier", "tls12"] }
 hyper-util = { version = "0.1.22", default-features = false, features = ["client-legacy", "http1", "tokio"] }

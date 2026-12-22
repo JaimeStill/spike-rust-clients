@@ -10,13 +10,15 @@ publish.workspace = true
 
 [dependencies]
 jiff.workspace = true
-native-sdk.workspace = true
+native-core.workspace = true
+native-http.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 uuid.workspace = true
 
 [dev-dependencies]
 mikoshi-fixture.workspace = true
+native-fixture.workspace = true
 
 [lints]
 workspace = true

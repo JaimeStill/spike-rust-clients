@@ -18,7 +18,6 @@ shift 3
 workspace=${file%%/*}
 case "$workspace" in native | mikoshi) ;; *) echo "plant: $file is in neither native/ nor mikoshi/" >&2; exit 3 ;; esac
 top=$(git rev-parse --show-toplevel)
-lock="$(git rev-parse --git-common-dir)/mikoshi-build.lock"
 plant="$top/.state/plant"
 # A test's Unix socket lies 21 bytes beneath the target folder (/tmp/iN/instance.sock), and such a path has room for
 # 107. Past that every such test fails on its own, and the plant would be "seen" by a fault it never reached.
@@ -48,7 +47,7 @@ diff -u "$top/$file" "$file" || true
 log="$plant/log"
 status=0
 cd "$workspace"
-CARGO_TARGET_DIR="$target" timeout 1500 flock "$lock" cargo test -j 8 "$@" >"$log" 2>&1 || status=$?
+CARGO_TARGET_DIR="$target" "$top/.agent/scripts/bounded.sh" --limit 1500 cargo test -j 8 "$@" >"$log" 2>&1 || status=$?
 grep -E '^test .* (FAILED|ok)$' "$log" | sort -u || true
 read -r ran failed < <(awk '/^test result:/ { ran += $4 + $6; failed += $6 } END { print ran + 0, failed + 0 }' "$log")
 if [ "$ran" -eq 0 ]; then
