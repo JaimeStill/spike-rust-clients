@@ -44,10 +44,11 @@ if [ "$free" -lt $((memory + spare)) ]; then
 fi
 # No swap: what is swapped out to make room is the person's programs. It is waited for, and not run in the foreground,
 # so that a signal is answered at once. RuntimeMaxSec is the time's bound on what timeout can't reach.
+# systemd would put its own values for each $NAME, and $ for $$, in the command it is given: it is told not to.
 # A shell starts such a job deaf to INT and QUIT, so env gives them back.
 export BOUNDED=1
 ulimit -c 0
-systemd-run --user --scope --quiet --collect --unit="$unit" -p MemoryMax="${memory}G" -p MemorySwapMax=0 \
+systemd-run --user --scope --quiet --collect --expand-environment=no --unit="$unit" -p MemoryMax="${memory}G" -p MemorySwapMax=0 \
   -p OOMPolicy=continue -p RuntimeMaxSec=$((limit + 20)) -p TimeoutStopSec=10 \
   env --default-signal=INT,QUIT nice timeout --kill-after=10 "$limit" "$@" <&0 9>&- &
 wait $!
