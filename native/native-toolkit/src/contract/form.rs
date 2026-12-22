@@ -111,6 +111,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     the_same_text_is_laid_out_once::<D>();
     keys_work_in_a_field::<D>();
     a_field_that_opens_anew_starts_at_its_end::<D>();
+    a_text_the_program_changes_leaves_a_person_where_they_type::<D>();
     a_field_shows_its_text::<D>();
     a_field_s_lines_break_between_words::<D>();
     a_caret_goes_by_whole_letters::<D>();
@@ -307,6 +308,35 @@ fn a_field_that_opens_anew_starts_at_its_end<D: Driver<Form>>() {
         settle(&mut window);
         let (draft, due) = (&window.app().app.draft, format!("{text}|"));
         assert!(*draft == due, "keys: it left {draft:?}, not {due:?}");
+    }
+}
+
+/// What the program gives back is followed by what is typed next. Where it puts it before what a person has typed, or takes
+/// it from there again, they go on where they were.
+fn a_text_the_program_changes_leaves_a_person_where_they_type<D: Driver<Form>>() {
+    // What was typed, how often Left was pressed then, what the program makes of it, and where the bar goes.
+    let cases = [
+        ("", 0, "hello", "hello|"),
+        ("ab", 0, "one\n\nab", "one\n\nab|"),
+        ("ab", 1, "\u{65e5}\n\nab", "\u{65e5}\n\na|b"),
+        ("ab", 1, "other", "other|"),
+        ("one ab", 1, "ab", "a|b"),
+        ("ab", 2, "", "|"),
+    ];
+    for (typed, left, given, due) in cases {
+        let mut window = form::<D>(None);
+        window.text(typed);
+        settle(&mut window);
+        for _ in 0..left {
+            window.press(Key::Left, Modifiers::NONE);
+        }
+        settle(&mut window);
+        window.app_mut().app.draft = given.to_owned();
+        settle(&mut window);
+        window.text("|");
+        settle(&mut window);
+        let draft = &window.app().app.draft;
+        assert!(draft == due, "keys: it left {draft:?}, not {due:?}");
     }
 }
 

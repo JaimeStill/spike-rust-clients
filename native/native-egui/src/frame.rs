@@ -19,9 +19,10 @@ use native_toolkit::adapter::{Update, accesskit_id};
 use native_toolkit::controls::aria::NodeId;
 use native_toolkit::{
     Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape, WebAddress,
-    text_place,
+    caret_after, text_place,
 };
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 use unicode_segmentation::GraphemeCursor;
 
@@ -102,6 +103,41 @@ fn keep_letters_whole(ctx: &Context, id: Id, text: &str, before: Option<usize>) 
     }
 }
 
+/// Puts a field's selection where it goes once the program shows this text in place of the one there was, which is
+/// noted by [`note`]. egui leaves it as far from the text's start as it was.
+fn follow(ctx: &Context, id: Id, text: &str) {
+    let was = ctx.data(|data| data.get_temp::<Arc<str>>(id));
+    let was = was.unwrap_or_default();
+    if *was == *text {
+        return;
+    }
+    let moved = |own: CCursor| {
+        let at = was.char_indices().nth(own.index.0);
+        let at = caret_after(&was, text, at.map_or(was.len(), |(at, _)| at));
+        let before = text.get(..at).unwrap_or(text);
+        CCursor::new(before.chars().count())
+    };
+    if let Some(mut state) = TextEditState::load(ctx, id)
+        && let Some(range) = state.cursor.char_range()
+    {
+        let (from, at) = (moved(range.secondary), moved(range.primary));
+        state
+            .cursor
+            .set_char_range(Some(CCursorRange::two(from, at)));
+        state.store(ctx, id);
+    }
+}
+
+/// Notes the text that a field shows, for [`follow`].
+fn note(ctx: &Context, id: Id, text: &str) {
+    ctx.data_mut(|data| {
+        let noted = data.get_temp_mut_or_default::<Arc<str>>(id);
+        if **noted != *text {
+            *noted = text.into();
+        }
+    });
+}
+
 impl Backend for Frame<'_> {
     fn lay(&mut self, job: Job) -> Rc<Laid> {
         Rc::new(shaped::lay(self.ui.ctx(), job))
@@ -176,6 +212,8 @@ impl Backend for Frame<'_> {
             let mut state = TextEditState::default();
             state.cursor.set_char_range(Some(end));
             state.store(self.ui.ctx(), id);
+        } else {
+            follow(self.ui.ctx(), id, field.text);
         }
         let is_typed = typed.is_some();
         let mut before = None;
@@ -276,6 +314,7 @@ impl Backend for Frame<'_> {
                 show(ui)
             }
         });
+        note(self.ui.ctx(), id, field.text);
         shown.inner
     }
 
