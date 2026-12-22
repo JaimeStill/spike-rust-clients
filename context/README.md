@@ -6,8 +6,8 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
 **Next action:** focus owned by the toolkit alone ([0008](../docs/decisions/0008-foundation-corrections.md), "Focus";
-issue 35), beside the factory's tooling (a fast check, mutation testing, every workflow reporting so all can be
-required). Then step 4's second half (the screens split, parity tests on the real screens, the demo's window retired,
+issue 35; PR 47), its review's four must-fix items with a fresh fixer; the factory's tooling (PR 48) in review after
+its merge. Then step 4's second half (the screens split, parity tests on the real screens, the demo's window retired,
 shared test support), then step 5 (platform). No new screen is built until step 4 is done. Then settings at parity and
 the web client's chrome ([0007](../docs/decisions/0007-parity-first.md)). Carried items are
 [issues](https://github.com/JaimeStill/spike-rust-clients/issues), labelled by the slice that mends them.

@@ -76,7 +76,8 @@ or could change what is done next.
   stated when reached; a test that depends on the machine (its fonts, its paths, its clock); an operation with more than
   one owner (C14); a record left stale.
 - **CI runs alongside review:** a draft pull request opens with the first push, and GitHub's auto-merge merges it once
-  the required checks pass and the review and acceptance test accept.
+  the required checks pass. Only the lead marks a pull request ready (`mise run pr -- ready`), and only once the
+  reviewer and the acceptance test accept: ready is the approval, so a builder never gives it.
 - **Carried items are GitHub issues,** one each, labelled with the slice that will mend it and closed by its pull
   request; the records link them and don't restate them.
 - **Validate only what a change touches** (Jaime, 2026-12-21): tests, checks and scripts are small modules, each run
