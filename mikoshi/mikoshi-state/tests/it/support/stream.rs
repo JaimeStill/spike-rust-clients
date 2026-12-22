@@ -12,6 +12,7 @@ use mikoshi_fixture::chat::{Held, numbered, queued, session, transcript};
 use mikoshi_fixture::server::{
     Received, SOON, Service, end, event, open_events, respond, resumable, runtime, wait_for_close,
 };
+use mikoshi_fixture::store::Store;
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Address, Command};
 use mikoshi_state::disk::Disk;
@@ -21,7 +22,7 @@ use mikoshi_state::service::Options;
 use mikoshi_state::state::Start;
 use native_core::events::Reconnect;
 
-use super::service::{id, usual};
+use super::service::id;
 
 /// What to do next on a stream that is open.
 pub enum Say {
@@ -127,19 +128,25 @@ impl Desk {
         let (answer, feed) = (Mutex::new(answer), Mutex::new(feed));
         let reads = Arc::new(AtomicUsize::new(0));
         let (held, count) = (Arc::clone(&holds), Arc::clone(&reads));
-        let service = Service::handled(move |request, stream| {
+        let service = Store::usual().serve(move |request, stream| {
             let line = request.line.as_str();
             let path = line.split('?').next().unwrap_or(line);
             let parts: Vec<&str> = path.split('/').collect();
             let (status, body) = match parts[..] {
-                ["GET ", "api", "events"] => return serve(stream, request, &feed),
+                ["GET ", "api", "events"] => {
+                    serve(stream, request, &feed);
+                    return true;
+                }
                 ["POST ", "api", "contexts", _, "sessions", _, "messages"] => {
                     let mut held = held.lock().unwrap();
                     let reply = (!held.replies.is_empty()).then(|| held.replies.remove(0));
                     drop(held);
                     match reply {
-                        None => return serve(stream, request, &answer),
-                        Some(Reply::Silence) => return,
+                        None => {
+                            serve(stream, request, &answer);
+                            return true;
+                        }
+                        Some(Reply::Silence) => return true,
                         Some(Reply::Queues(number)) => {
                             #[derive(serde::Deserialize)]
                             struct Sent {
@@ -174,9 +181,10 @@ impl Desk {
                         None => problem(404, "the session does not exist", ""),
                     }
                 }
-                _ => usual(request),
+                _ => return false,
             };
             respond(stream, status, &body);
+            true
         });
         Self {
             service,

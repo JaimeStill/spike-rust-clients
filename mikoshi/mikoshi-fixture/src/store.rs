@@ -1,12 +1,14 @@
-//! Items with their content and their places, and the uploads that make them, as Mikoshi's `domain/items` and
-//! `domain/uploads` at `ce3a365` serve them.
+//! A stand-in Mikoshi: the tree of contexts, items with their content and their places, and the uploads that make
+//! them, as `domain/contexts`, `domain/items`, and `domain/uploads` at `ce3a365` serve them. Its search is plainer
+//! than the service's: an item is found by a word that is in its content.
 
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 
 use native_http::digest::Digest;
 
-use crate::answers::{DIGEST, SHARE, item, page, problem};
+use crate::answers::{self, DIGEST, PDF, ROOT, SHARE, TOUR, hit, item, occurrence, page, problem};
+use crate::contexts::{Context, Contexts, Part, param};
 use crate::server::{Received, Service, reply, respond};
 use crate::uploads::Uploads;
 
@@ -46,13 +48,15 @@ impl Held {
 /// What a service holds. Its clones hold the same.
 #[derive(Clone)]
 pub struct Store {
+    /// The contexts, which a test can change as if someone else had.
+    pub contexts: Contexts,
     /// The uploads, which a test can have fail.
     pub uploads: Uploads,
     items: Arc<Mutex<Vec<Held>>>,
 }
 
 impl Store {
-    /// One with nothing in it, whose uploads take pieces of `limit` bytes and go through what `breaks` makes
+    /// One with [`SHARE`] in the root, [`TOUR`] in share, and no items, whose uploads take pieces of `limit` bytes and go through what `breaks` makes
     /// of them.
     pub fn new(limit: usize, breaks: impl FnOnce(Uploads) -> Uploads) -> Self {
         let items = Arc::new(Mutex::new(Vec::new()));
@@ -74,10 +78,29 @@ impl Store {
             items.push(held);
             (201, json)
         });
+        let tree = [
+            Context::new(SHARE, ROOT, "share"),
+            Context::new(TOUR, SHARE, "tour"),
+        ];
         Self {
+            contexts: Contexts::new(tree, |count| format!("01a28f0b-0000-7000-9000-{count:012}")),
             uploads: breaks(uploads),
             items,
         }
+    }
+
+    /// One whose tour holds two items, [`PDF`] the first of them, each about a ghost.
+    pub fn usual() -> Self {
+        let store = Self::new(1 << 20, |it| it);
+        store.items.lock().unwrap().push(Held {
+            id: PDF.to_owned(),
+            name: "a.pdf".to_owned(),
+            media_type: "application/pdf".to_owned(),
+            bytes: b"a ghost".to_vec(),
+            contexts: vec![TOUR.to_owned()],
+        });
+        store.add("b.pdf", "application/pdf", b"another ghost", &[TOUR]);
+        store
     }
 
     /// Adds an item as if someone else had made it.
@@ -119,13 +142,59 @@ impl Store {
         )
     }
 
-    /// Answers a request that is about uploads, items, or their places, and says whether it was.
+    /// The items placed in `context` or beneath it, in the order they were made.
+    fn covered(&self, context: &str) -> Result<Vec<Held>, (u16, String)> {
+        let explicit = self.contexts.find(context);
+        let explicit = explicit.map_err(|_| problem(404, "the context does not exist", ""))?;
+        assert!(
+            explicit.filter.is_none(),
+            "what a filter selects isn't here"
+        );
+        let scope = self.contexts.subtree(context);
+        let mut items = self.items();
+        items.retain(|held| held.contexts.iter().any(|it| scope.contains(it)));
+        Ok(items)
+    }
+
+    /// Answers a read of the items a context covers, or a search among them.
+    fn below(&self, context: &str, view: &str, query: &str) -> (u16, String) {
+        let items = match self.covered(context) {
+            Ok(items) => items,
+            Err(refusal) => return refusal,
+        };
+        if view == "search" {
+            let word = param(query, "q").unwrap();
+            let texts = items
+                .iter()
+                .map(|held| (held, String::from_utf8_lossy(&held.bytes)));
+            let found = texts.filter(|(_, text)| text.contains(word));
+            let hits: Vec<String> = found
+                .map(|(held, text)| hit(&text, &[occurrence(&held.id, "text")]))
+                .collect();
+            return (200, answers::answer(&hits, r#"{"ran":true}"#));
+        }
+        let part = Part::of(query);
+        let here = items.iter().skip(part.from).take(part.size);
+        let here: Vec<String> = here.map(Held::json).collect();
+        (200, part.page(&here, items.len()))
+    }
+
+    /// Answers a request that is about contexts, uploads, items, or their places, and says whether it was.
     pub fn answer(&self, request: &Received, stream: &mut TcpStream) -> bool {
+        if let Some((status, body)) = self.contexts.answer(request) {
+            respond(stream, status, &body);
+            return true;
+        }
         let (method, target) = request.line.split_once(' ').unwrap();
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let parts: Vec<&str> = path.split('/').skip(2).collect();
         let missing = || problem(404, "not found", "");
         let mut items = match parts[..] {
+            ["contexts", context, view @ ("items" | "search")] if method == "GET" => {
+                let (status, body) = self.below(context, view, query);
+                respond(stream, status, &body);
+                return true;
+            }
             ["uploads", ..] => {
                 self.uploads.answer(request, stream);
                 return true;

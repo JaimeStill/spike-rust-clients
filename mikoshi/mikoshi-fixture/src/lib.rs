@@ -1,8 +1,11 @@
 //! A service on loopback that tests script, and Mikoshi's answers as it writes them.
 //!
 //! [`server`] and [`uploads`] are `native-fixture`'s, which knows no particular service, re-exported here; and
-//! [`answers`], [`chat`], [`ingest`], and [`store`] hold what is Mikoshi's. None names a
-//! type of the domain's, so the domain's own tests can use both. It is for tests alone: what goes wrong in it
+//! [`answers`], [`chat`], [`contexts`], [`ingest`], and [`store`] hold what is Mikoshi's. None names a
+//! type of the domain's, so the domain's own tests can use both.
+//!
+//! [`store::Store`] is the stand-in Mikoshi: it holds contexts, items, and uploads, and behaves as the service does.
+//! A test scripts only what differs, in the `special` answer of [`store::Store::serve`]. It is for tests alone: what goes wrong in it
 //! panics, and so fails the test that uses it.
 
 #![allow(
@@ -12,6 +15,7 @@
 
 pub mod answers;
 pub mod chat;
+pub mod contexts;
 pub mod ingest;
 pub mod store;
 

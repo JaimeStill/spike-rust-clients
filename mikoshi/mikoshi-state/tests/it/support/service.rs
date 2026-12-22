@@ -1,15 +1,15 @@
-//! The service on loopback for the runner, with a small tree behind it.
+//! The service on loopback for the runner, with what one test scripts of it.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mikoshi_domain::contexts::{Name, NewContext};
 use mikoshi_domain::id::{ContextId, ItemId};
-use mikoshi_fixture::answers::{
-    self, PDF, ROOT, SHARE, TOUR, hit, occurrence, page, problem, root,
-};
+use mikoshi_fixture::answers::{PDF, ROOT, SHARE, TOUR, problem};
+use mikoshi_fixture::contexts::Context;
 use mikoshi_fixture::server::{Received, SOON, Service, respond, runtime};
+use mikoshi_fixture::store::Store;
 use mikoshi_state::app::App;
 use mikoshi_state::command::Change;
 use mikoshi_state::disk::Disk;
@@ -29,51 +29,16 @@ pub fn name(text: &str) -> Name {
     Name::new(text).unwrap()
 }
 
-/// Share in the root, and tour in share with the one item.
-pub fn usual(request: &Received) -> (u16, String) {
-    let share = || answers::context(SHARE, ROOT, "share");
-    let tour = || answers::context(TOUR, SHARE, "tour");
-    let held = || answers::item(PDF, "a.pdf").replace(SHARE, TOUR);
-    let line = request.line.as_str();
-    let (line, _) = line.split_once('?').unwrap_or((line, ""));
-    let parts: Vec<&str> = line.split('/').collect();
-    let body = match parts[..] {
-        ["GET ", "api", "contexts", ROOT, "path"] => format!("[{}]", root()),
-        ["GET ", "api", "contexts", SHARE, "path"] => format!("[{},{}]", root(), share()),
-        ["GET ", "api", "contexts", TOUR, "path"] => {
-            format!("[{},{},{}]", root(), share(), tour())
-        }
-        ["GET ", "api", "contexts", ROOT, "children"] => page(&[share()]),
-        ["GET ", "api", "contexts", SHARE, "children"] => page(&[tour()]),
-        ["GET ", "api", "contexts", _, "children"] => page(&[]),
-        ["GET ", "api", "contexts", _, "items"] => page(&[held(), held()]),
-        ["GET ", "api", "contexts", _, "search"] => {
-            let hits = [hit("a ghost", &[occurrence(PDF, "text")])];
-            answers::answer(&hits, r#"{"ran":true}"#)
-        }
-        ["GET ", "api", "contexts", SHARE] | ["PUT ", "api", "contexts", SHARE] => share(),
-        ["GET ", "api", "contexts", TOUR] => tour(),
-        ["PUT ", "api", "contexts", TOUR] => {
-            let (_, name) = request.body.split_once(r#""name":""#).unwrap();
-            answers::context(TOUR, SHARE, name.trim_end_matches(r#""}"#))
-        }
-        ["POST ", "api", "contexts", TOUR, "move"] => answers::context(TOUR, ROOT, "tour"),
-        ["GET ", "api", "items", PDF] => held(),
-        ["POST ", "api", "contexts"] => return (201, tour()),
-        ["DELETE ", ..] => return (204, String::new()),
-        _ => return problem(404, "no such thing", ""),
-    };
-    (200, body)
-}
-
-/// The service, with an answer of `special`'s own where it gives one, and none where that is `Some(None)`.
+/// The usual service, with an answer of `special`'s own where it gives one, and none where that is `Some(None)`.
 pub fn service(
     special: impl Fn(&Received) -> Option<Option<(u16, String)>> + Send + Sync + 'static,
 ) -> Service {
-    Service::handled(move |request, stream| {
-        if let Some((status, body)) = special(request).unwrap_or_else(|| Some(usual(request))) {
-            respond(stream, status, &body);
+    Store::usual().serve(move |request, stream| {
+        let special = special(request);
+        if let Some(Some((status, body))) = &special {
+            respond(stream, *status, body);
         }
+        special.is_some()
     })
 }
 
@@ -113,54 +78,47 @@ pub fn create(text: &str) -> Change {
     })
 }
 
-/// The tour context, which keeps its name. With `others`, someone else renames it to "theirs" right after the
-/// first rename, and with `loses`, that one gets no answer.
+/// The usual service. With `others`, someone else renames the tour context to "theirs" right after the first
+/// rename, and with `loses`, that one gets no answer.
 pub fn shared(others: bool, loses: bool) -> Service {
-    let held = Mutex::new("tour".to_owned());
     let renames = AtomicUsize::new(0);
-    Service::handled(move |request, stream| {
-        let is_rename = request.line.starts_with("PUT");
-        if !is_rename && request.line != format!("GET /api/contexts/{TOUR}") {
-            let (status, body) = usual(request);
-            return respond(stream, status, &body);
+    let store = Store::usual();
+    let contexts = store.contexts.clone();
+    store.serve(move |request, stream| {
+        if !request.line.starts_with("PUT") || renames.fetch_add(1, Ordering::SeqCst) > 0 {
+            return false;
         }
-        let mut held = held.lock().unwrap();
-        if !is_rename {
-            return respond(stream, 200, &answers::context(TOUR, ROOT, &held));
+        let (status, body) = contexts.answer(request).unwrap();
+        if others {
+            contexts.rename(TOUR, "theirs").unwrap();
         }
-        let name = request.body.split('"').nth(3).unwrap().to_owned();
-        let is_first = renames.fetch_add(1, Ordering::SeqCst) == 0;
-        if !(is_first && loses) {
-            respond(stream, 200, &answers::context(TOUR, ROOT, &name));
+        if !loses {
+            respond(stream, status, &body);
         }
-        *held = if is_first && others {
-            "theirs".to_owned()
-        } else {
-            name
-        };
+        true
     })
 }
 
-/// Answers a move of the tour context after the first, which gets no answer, and moves it only when
+/// The usual service with the tour context in the root. The first move of it gets no answer, and moves it only when
 /// `works`. With `refuses`, everything after that is refused.
 pub fn moving(works: bool, refuses: bool) -> Service {
-    let parent = Mutex::new(ROOT);
     let moves = AtomicUsize::new(0);
-    Service::handled(move |request, stream| {
-        let mut parent = parent.lock().unwrap();
-        if request.line.starts_with("POST") {
-            let is_first = moves.fetch_add(1, Ordering::SeqCst) == 0;
-            if works || !is_first {
-                *parent = SHARE;
+    let store = Store::usual();
+    let contexts = store.contexts.clone();
+    contexts.put(Context::new(TOUR, ROOT, "tour"));
+    store.serve(move |request, stream| {
+        let is_move = request.line.starts_with("POST");
+        if is_move && moves.fetch_add(1, Ordering::SeqCst) == 0 {
+            if works {
+                contexts.answer(request).unwrap();
             }
-            if is_first {
-                return;
-            }
+            return true;
         }
-        if refuses && moves.load(Ordering::SeqCst) > 0 {
+        let is_refused = refuses && moves.load(Ordering::SeqCst) > 0;
+        if is_refused {
             let (status, body) = problem(403, "no", "");
-            return respond(stream, status, &body);
+            respond(stream, status, &body);
         }
-        respond(stream, 200, &answers::context(TOUR, *parent, "tour"));
+        is_refused
     })
 }

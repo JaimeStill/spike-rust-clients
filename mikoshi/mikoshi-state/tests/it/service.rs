@@ -3,13 +3,14 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use crate::support::service::{id, lines, moving, name, usual};
+use crate::support::service::{id, lines, moving, name};
 use mikoshi_domain::contexts::{Move, Name};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_fixture::answers::{SHARE, TOUR, problem};
 use mikoshi_fixture::chat::numbered;
 use mikoshi_fixture::server::{Service as Server, respond, runtime};
+use mikoshi_fixture::store::Store;
 use mikoshi_state::command::Change;
 use mikoshi_state::disk::Disk;
 use mikoshi_state::request::{Answer, Outcome, Request, Trouble};
@@ -29,7 +30,8 @@ fn service(server: &Server) -> Service {
 
 #[test]
 fn requests_go_in_and_answers_come_out() {
-    let server = Server::routed(usual);
+    let store = Store::usual();
+    let server = store.serve(|_, _| false);
     let (service, runtime) = (service(&server), runtime());
     let path = runtime.block_on(service.answer(Request::Path(id(TOUR))));
     let Answer::Path(Ok(path)) = path else {
@@ -50,6 +52,8 @@ fn requests_go_in_and_answers_come_out() {
         panic!("{renamed:?}");
     };
     assert_eq!((before.name(), after.name()), (&name("tour"), &name("b")));
+    // Someone else gives it back the name it had.
+    store.contexts.rename(TOUR, "tour").unwrap();
     let expected = Some(&after);
     let refused = runtime.block_on(service.change(&rename, expected));
     assert_eq!(refused, Err(Trouble::Changed { now: before }));
