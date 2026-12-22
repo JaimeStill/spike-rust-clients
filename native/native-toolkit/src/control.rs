@@ -134,6 +134,9 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     /// list's, and so are the keys that scroll, where nothing else hears them. While the list has more than it shows and
     /// Tab can't reach its end, the region is a stop, as a browser's scroller is, and what shows it marks it as any other
     /// ([`Ui::is_marked`](crate::Ui::is_marked)). It isn't needed for a list whose rows are controls.
+    ///
+    /// Whether a stop reaches the end is told by where each was placed in the last frame, so every stop in the region has
+    /// to be placed in each frame, by [`Ui::place`](crate::Ui::place), whether or not it shows then.
     pub fn scrolls(&mut self, list: &'static str) {
         self.push(Item::Scrolls(list));
     }

@@ -262,7 +262,7 @@ fn the_keyboard_reaches_the_end_of_the_help_where_it_doesn_t_fit_its_window() {
 }
 
 #[test]
-fn the_wheel_over_a_dialog_s_title_scrolls_what_is_under_it_and_its_keys_do_not() {
+fn a_dialog_s_body_scrolls_by_the_wheel_over_it_and_by_nothing_over_or_on_its_title() {
     let mut window = open(Start::default(), silent, 390.0);
     window.resize((390.0, 420.0));
     press(&mut window, Key::Char('?'));
@@ -282,18 +282,20 @@ fn the_wheel_over_a_dialog_s_title_scrolls_what_is_under_it_and_its_keys_do_not(
     assert!((first(&window) - before).abs() < 0.5, "a key scrolled it");
     let title = place(&window, &Id::Dialog(InDialog::Top));
     let title = title.unwrap_or_else(|| panic!("no title"));
-    window.point(title.center());
-    window.wheel(Wheel {
-        points: -60.0,
-        ..Wheel::default()
-    });
-    window.frame();
-    window.rest();
-    assert!(
-        first(&window) < before - 20.0,
-        "{before} {}",
-        first(&window)
-    );
+    let body = place(&window, &Id::Region(Region::Body));
+    let body = body.unwrap_or_else(|| panic!("no body"));
+    // As on the web, where the title stands outside of what overflows.
+    for (over, expected) in [(title, 0.0), (body, -60.0)] {
+        window.point(over.center());
+        window.wheel(Wheel {
+            points: -60.0,
+            ..Wheel::default()
+        });
+        window.frame();
+        window.rest();
+        let moved = first(&window) - before;
+        assert!((moved - expected).abs() < 0.5, "{moved}, not {expected}");
+    }
 }
 
 #[test]

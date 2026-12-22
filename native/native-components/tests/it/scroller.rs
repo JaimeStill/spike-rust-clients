@@ -5,8 +5,8 @@ use crate::reading::usual;
 use native_components::{Kind, Theme, button, ring};
 use native_toolkit::contract::{Driver, WIDTH, Watched, keep};
 use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Backend, Control, List, Page, Point, Rect, Ui};
+use native_toolkit::controls::{self, Key, Modifiers};
+use native_toolkit::{App, Backend, Control, List, Many, Page, Point, Rect, Ui};
 
 on_each_backend!(
     a_region_that_scrolls_is_a_stop_only_while_no_other_stop_reaches_its_end,
@@ -21,6 +21,8 @@ enum Id {
     Top,
     Body,
     Inside,
+    /// One of a list's controls, which stands where `Inside` does.
+    Listed,
 }
 
 /// A button above a region of lines, with a button in the region, or none.
@@ -30,6 +32,37 @@ struct Sheet {
     lines: u8,
     /// How far down the region its button stands, in lines.
     button: Option<u8>,
+    /// Whether that button is a list's.
+    is_listed: bool,
+}
+
+/// The one control of a list.
+struct One;
+
+impl Many<Id, ()> for One {
+    fn count(&self) -> usize {
+        1
+    }
+
+    fn id(&self, _: usize) -> Id {
+        Id::Listed
+    }
+
+    fn index(&self, id: &Id) -> Option<usize> {
+        (*id == Id::Listed).then_some(0)
+    }
+
+    fn control(&self, _: usize) -> Control<()> {
+        Control::new("More", controls::Kind::Link(()))
+    }
+
+    fn version(&self) -> u64 {
+        0
+    }
+
+    fn stop(&self) -> Option<usize> {
+        None
+    }
 }
 
 impl Sheet {
@@ -39,6 +72,7 @@ impl Sheet {
             list: List::new("body", false),
             lines,
             button,
+            is_listed: false,
         }
     }
 
@@ -63,7 +97,9 @@ impl App for Sheet {
         page.add(Id::Top, Control::button("Close", ()));
         page.open(Id::Body, Control::inert("Notes", Role::Region), Vec::new());
         page.scrolls("body");
-        if self.button.is_some() {
+        if self.is_listed {
+            page.add_many("links", One);
+        } else if self.button.is_some() {
             page.add(Id::Inside, Control::button("More", ()));
         }
         page.close();
@@ -101,7 +137,12 @@ impl App for Sheet {
             for line in 0..self.lines {
                 let at = Point::new(view.left + 8.0, top + LINE * f32::from(line));
                 if self.button == Some(line) {
-                    button(ui, &theme, Kind::Plain, &Id::Inside, |_, _| at);
+                    let id = if self.is_listed {
+                        Id::Listed
+                    } else {
+                        Id::Inside
+                    };
+                    button(ui, &theme, Kind::Plain, &id, |_, _| at);
                 } else {
                     let words = ui.words(&format!("Line {line}"), theme.words(theme.ink));
                     ui.backend.text(at, &words, None);
@@ -210,6 +251,17 @@ fn each_key_that_scrolls_a_page_scrolls_the_region_around_the_focus<D: Driver<Sh
         assert!(press(&mut window, Key::End, control).abs() < 0.5);
         assert_eq!(window.app().focus().copied(), on);
     }
+    // From one of a list's controls in the region too, as from a link in a text.
+    let mut window = open::<D>(30, Some(2));
+    window.app_mut().app.is_listed = true;
+    window.frame();
+    while window.app().focus() != Some(&Id::Listed) {
+        window.tab(false);
+        window.frame();
+    }
+    window.press(Key::PageDown, Modifiers::NONE);
+    window.rest();
+    assert!(window.app().app.offset() > f64::from(LINE));
     // Outside of the region they are nothing.
     let mut window = open::<D>(30, None);
     window.press(Key::End, Modifiers::NONE);
