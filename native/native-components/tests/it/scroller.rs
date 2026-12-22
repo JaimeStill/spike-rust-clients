@@ -255,10 +255,11 @@ fn each_key_that_scrolls_a_page_scrolls_the_region_around_the_focus<D: Driver<Sh
     let mut window = open::<D>(30, Some(2));
     window.app_mut().app.is_listed = true;
     window.frame();
-    while window.app().focus() != Some(&Id::Listed) {
+    for _ in 0..2 {
         window.tab(false);
         window.frame();
     }
+    assert_eq!(window.app().focus(), Some(&Id::Listed));
     window.press(Key::PageDown, Modifiers::NONE);
     window.rest();
     assert!(window.app().app.offset() > f64::from(LINE));

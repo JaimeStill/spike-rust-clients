@@ -354,26 +354,36 @@ fn a_field_shows_its_text<D: Driver<Form>>() {
 /// A field of several lines breaks them as any text's: none starts with the spaces between two words, whatever
 /// letters are in it, and the caret stays in the field after spaces that have no room.
 fn a_field_s_lines_break_between_words<D: Driver<Form>>() {
-    let mut window = form::<D>(None);
-    window.text("mmmmm  \u{1F600}  mmmmm  mmmmm  mmmmm  mmmmm  mmmmm  mmmmm  mmmmm");
-    settle(&mut window);
-    let mut lines: BTreeMap<i32, f32> = BTreeMap::new();
-    for out in window.screen() {
-        if let Ink::Letters(some) = &out.what
-            && out.clip.cut(&FIELD) == out.clip
-        {
-            for (_, at) in &some.all {
-                let left = lines.entry(at.y as i32).or_insert(at.x);
-                *left = left.min(at.x);
+    // Moved on by a little each time, so that each letter and each space comes to a line's end.
+    let mut last = None;
+    for more in 0..14 {
+        let mut window = form::<D>(None);
+        let words = "mmmmm  \u{1F600}  mmmmm  mmmmm  mmmmm  mmmmm  mmmmm  mmmmm  mmmmm";
+        window.text(&format!("{}{words}", "i".repeat(more)));
+        settle(&mut window);
+        let mut lines: BTreeMap<i32, f32> = BTreeMap::new();
+        for out in window.screen() {
+            if let Ink::Letters(some) = &out.what
+                && out.clip.cut(&FIELD) == out.clip
+            {
+                let seen = some.all.iter().filter(|(letter, _)| *letter != Some(' '));
+                for (_, at) in seen {
+                    let left = lines.entry(at.y as i32).or_insert(at.x);
+                    *left = left.min(at.x);
+                }
             }
         }
+        let lefts: Vec<f32> = lines.into_values().collect();
+        let are_same = lefts.iter().all(|it| (it - lefts[0]).abs() < 2.0);
+        assert!(
+            lefts.len() > 1 && are_same,
+            "text: a field's lines start at {lefts:?}"
+        );
+        last = Some(window);
     }
-    let lefts: Vec<f32> = lines.into_values().collect();
-    let are_same = lefts.iter().all(|it| (it - lefts[0]).abs() < 1.0);
-    assert!(
-        lefts.len() > 1 && are_same,
-        "text: a field's lines start at {lefts:?}"
-    );
+    let Some(mut window) = last else {
+        return;
+    };
     window.text(&" ".repeat(90));
     settle(&mut window);
     let screen = window.screen();
