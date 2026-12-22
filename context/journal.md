@@ -4,6 +4,24 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-21
 
+- **The factory's pace (PR 48).** Jaime accepted six changes and delegated the pace to the lead; then asked that
+  validation run only what a change touches, CI included, and that stress tests stand apart from the suite. Measured
+  first (warm check: tests are most of it; two families were 1,510 of 1,830 test-seconds; each app test binary links
+  64 to 96 s). Built: `touched.py` (the affected crates from the diff and cargo's graph, one owner for local and CI),
+  `check:fast` (44 s for a leaf crate, about 6 min for the router, which reaches nearly everything), `mutants`
+  (cargo-mutants on the diff, about 2 min a mutant; it found the router's Escape `&&` to `||` that no native test
+  sees), `pr`, a plan job in every workflow with gate jobs so all seven checks are required, and a `stress` category
+  (C10): nine tests moved, the drags split into 50 in the suite. CI on the PR itself: 185 to 125 job-minutes with
+  everything run. Carried: issues 49 and 50. **Waste:** the brief grew three times mid-run and `check:fast` was
+  written three times; and the PR merged without review, because the lead's brief let the builder mark it ready.
+  Mended: only the lead marks ready, after review (CLAUDE.md, the builder profiles); a review after the fact is
+  running. About 1.6 hours, about 265k tokens.
+- **Focus owned by the toolkit (PR 47).** The state keeps no focus; the toolkit's `keep_focus` is the only place it
+  moves; the page declares on-focus commands, fallbacks, layers with their first control and return to the opener,
+  and generations (the DOM's replaced elements). Four acceptance tests, nine faults seen. Review found four must-fix:
+  a late tree answer took focus from a person typing; the 4-round cap yielded instead of stopping; a test held
+  neither half of "not at all"; a layer's identity shared its region's generation. A fresh fixer has them (the
+  first trial of a fresh fixer against resuming the builder, at about 347k tokens). Issue 51 holds the rest.
 - **Step 4, first half: the state's shape.** Settings is a closed module (`mikoshi-state/src/settings/`: private
   fields, its own commands, requests and events, `check`, `apply`, `effects`, `answer` checked against its own turn,
   and an outbox); the other six features keep their shared `impl State` for now, since each reaches into the others'

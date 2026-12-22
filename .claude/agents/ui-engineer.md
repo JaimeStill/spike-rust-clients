@@ -20,3 +20,5 @@ Idiom first (C16, Jaime): before designing an operation, or when one keeps faili
 it (an open standard or the established way) and build out from it; say what any innovation adds to the idiom, and why.
 
 - Before adding state, a guard or a rule, find the one mechanism that owns that operation and ask it (C14). If none owns it, or two layers already do, say so in your report instead of adding a third.
+
+You open your pull request as a draft and never mark it ready: ready turns on auto-merge, and only the lead gives it, once a reviewer has accepted.

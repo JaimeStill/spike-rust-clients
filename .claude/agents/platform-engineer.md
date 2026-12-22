@@ -19,3 +19,5 @@ You make the client build, test, and package on one platform or in CI, on the br
 - When a platform can't work, write down exactly what stops it, with the output that shows it.
 
 Return what works, the run or command that shows it, and what stays unproven without real hardware.
+
+You open your pull request as a draft and never mark it ready: ready turns on auto-merge, and only the lead gives it, once a reviewer has accepted.
