@@ -4,6 +4,19 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-22
 
+- **The first screens at parity: Settings, Help and the header** (m3-chrome; [parity](parity.md) S1, S3, S7, S8, P1 to P8).
+  What was built, and what it taught:
+  - Regular text went from 15 to 16 px, as a browser's root text, first and alone, so that every size compares.
+  - `Kind::Choice` has keys of its own, asked before its arrows, which only the settings' rows fill: Up, Down, J and K go
+    from row to row, where a radio group's would choose. One list, `BINDINGS`, holds the page's keys: the page hears it,
+    the header shows it, and the help lists it.
+  - The system's scheme is a Reactor over the desktop portal's `SettingChanged`, tested over a socket with a portal of the
+    test's own.
+  - The toolkit's contract took a disabled control's text and a button shown by its glyph as faults, since no control was
+    either before; it now asks 3:1 of the first and the glyph of the second.
+  - 16 px text also moved a point of the contract onto the edge of a field, and showed that egui hovers a field from
+    5 px beside it. Its radius is 0 now.
+  - Icons at 16 px are bold (issue 45), mended apart.
 - **Scripts and CI small enough to trust** ([0009](../docs/decisions/0009-tighten-then-screens.md), B). The samples not
   chosen are gone, 36,143 lines, and the tag `bakeoff-samples` holds them. One script, `copy-work.sh`, copies the work.
   `plant` had reported an unseen fault as seen, on the last fault's build: of two plants in a row, the old script called
