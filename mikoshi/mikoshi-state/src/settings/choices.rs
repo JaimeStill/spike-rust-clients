@@ -78,7 +78,7 @@ options! {
     TextSize {
         /// 13 pixels.
         Small = "small", "Small";
-        /// 15 pixels.
+        /// 16 pixels, as the web client's, whose browser draws its root text at that size.
         #[default]
         Regular = "regular", "Regular";
         /// 18 pixels.
@@ -95,7 +95,7 @@ impl TextSize {
     pub fn pixels(self) -> f32 {
         match self {
             Self::Small => 13.0,
-            Self::Regular => 15.0,
+            Self::Regular => 16.0,
             Self::Large => 18.0,
             Self::Larger => 21.0,
             Self::Largest => 24.0,

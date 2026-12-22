@@ -43,8 +43,8 @@ pub const TITLE: &str = "Mikoshi";
 /// How wide a window is at least that has room for the contexts beside the conversation.
 const WIDE: f32 = 768.0;
 /// How wide the contexts are, and a dialog at most, in em: layout, not tokens.
-const PANE: f32 = 320.0 / 15.0;
-const DIALOG: f32 = 560.0 / 15.0;
+const PANE: f32 = 320.0 / 16.0;
+const DIALOG: f32 = 560.0 / 16.0;
 
 /// What there is to use, and the regions it's in.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

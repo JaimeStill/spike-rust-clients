@@ -204,7 +204,8 @@ pub struct Theme {
 const FLUID: (f32, f32) = (360.0, 1280.0);
 
 impl Theme {
-    /// The usual text size, in pixels.
+    /// The text size that lengths are stated at, in pixels, such as [`Self::SPACE`]. What a person's text is unless they
+    /// choose is the app's to say.
     pub const TEXT: f32 = 15.0;
     /// The largest text that everything still has room for, on the narrowest phone.
     pub const LARGEST: f32 = 24.0;

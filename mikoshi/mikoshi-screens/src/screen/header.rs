@@ -30,7 +30,7 @@ impl<F: Feed> Screen<F> {
         let buttons = sizes[2..].iter().map(|it| it.0 + gap).sum::<f32>();
         let left = contexts.0 + title.width + 3.0 * gap;
         let room = inside.width() - left - buttons;
-        let is_one_row = room > theme.em(160.0 / 15.0);
+        let is_one_row = room > theme.em(10.0);
         let place = if is_one_row {
             sizes.insert(2, (room.min(theme.em(28.0)), search));
             2
