@@ -9,7 +9,7 @@ use crate::reading::{
 use native_egui::testing::Contract;
 use native_markdown::Speaker;
 use native_toolkit::contract::{Driver, Mark, STEPS};
-use native_toolkit::router::{Key, Modifiers};
+use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{Point, Rect, Wheel};
 use std::time::Duration;
 

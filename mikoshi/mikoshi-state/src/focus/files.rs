@@ -5,8 +5,8 @@ use mikoshi_domain::content::Preview;
 use super::{Control, InDialog, InView};
 use crate::command::{Command, Pick, Task};
 use crate::dialog::Dialog;
+use crate::kit::controls::Kind;
 use crate::kit::load::Load;
-use crate::kit::router::Role;
 use crate::location::Location;
 use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
 use crate::state::{State, beginning};
@@ -95,7 +95,7 @@ impl State {
                     "Character-key shortcuts (combinations with Control, Alt, or Meta stay on)";
                 Control {
                     label: label.to_owned(),
-                    role: Role::Check {
+                    kind: Kind::Check {
                         checked: chosen.has_shortcuts,
                         toggle: self.offer(Command::Settings(settings::Command::Set(
                             Setting::Shortcuts(!chosen.has_shortcuts),
@@ -108,7 +108,7 @@ impl State {
                 self.offered().warned.contains(palette).then_some(())?;
                 Control {
                     label: format!("Warnings of {}", palette.as_str()),
-                    role: Role::Inert,
+                    kind: Kind::Inert,
                 }
             }
             _ => return None,
@@ -138,7 +138,7 @@ impl State {
         };
         Control {
             label: label.to_owned(),
-            role: Role::Choice {
+            kind: Kind::Choice {
                 chosen: options.iter().position(|(_, name)| name == chosen),
                 options: options.iter().map(option).collect(),
             },
@@ -159,7 +159,7 @@ impl State {
         };
         Control {
             label: label.to_owned(),
-            role: Role::Choice {
+            kind: Kind::Choice {
                 chosen: options.iter().position(|(_, it)| *it == chosen),
                 options: options.iter().map(option).collect(),
             },

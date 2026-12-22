@@ -9,6 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+accesskit.workspace = true
 fontique.workspace = true
 native-catalog.workspace = true
 native-toolkit = { workspace = true, features = ["contract"] }

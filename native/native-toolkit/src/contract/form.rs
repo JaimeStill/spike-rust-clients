@@ -5,7 +5,7 @@ use crate::{
     App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Page, Paint, Path, Point,
     Rect, Shape, Style, Ui, Weight,
 };
-use native_router::{Key, Modifiers, Role};
+use native_controls::{Key, Kind, Modifiers};
 use std::time::{Duration, Instant};
 
 /// A field and a button, to keep [`keep_backend`] with.
@@ -55,7 +55,7 @@ impl App for Form {
         let mut page = Page::default();
         let (submit, urgent) = (Act::Send, Act::Send);
         if !self.hides {
-            page.add(DRAFT, Control::new("Draft", Role::Area { submit, urgent }));
+            page.add(DRAFT, Control::new("Draft", Kind::Area { submit, urgent }));
         }
         page.add(SEND, Control::button("Send", Act::Send));
         page.write = Some(|_, text| Some(Act::Write(text)));

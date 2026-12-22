@@ -19,7 +19,7 @@ use native_catalog::Themes;
 #[cfg(test)]
 use native_components::{Theme, Transcript};
 use native_markdown::Scroll;
-use native_toolkit::router::Key;
+use native_toolkit::controls::Key;
 use native_toolkit::{Backend, Effect, Input, Many as _, Page, Ui};
 
 /// What is open when it starts.
@@ -198,7 +198,7 @@ impl Client {
         let Some(post) = post else {
             self.ask(Asked::Write(Field::Message, QUESTION.to_owned()));
             let send = self.state().control(&Focus::View(InView::Send));
-            let send = send.and_then(|it| it.role.click().cloned());
+            let send = send.and_then(|it| it.kind.click().cloned());
             if let Some(Ok(send)) = send {
                 self.ask(send);
             }

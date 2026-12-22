@@ -403,9 +403,9 @@ dependencies = [
  "env_logger",
  "native-catalog",
  "native-components",
+ "native-controls",
  "native-egui",
  "native-markdown",
- "native-router",
  "native-toolkit",
 ]
 
@@ -1799,6 +1799,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-controls"
+version = "0.1.0"
+
+[[package]]
 name = "native-egui"
 version = "0.1.0"
 dependencies = [
@@ -1824,10 +1828,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "native-router"
-version = "0.1.0"
-
-[[package]]
 name = "native-tokens"
 version = "0.1.0"
 dependencies = [
@@ -1839,7 +1839,7 @@ name = "native-toolkit"
 version = "0.1.0"
 dependencies = [
  "accesskit",
- "native-router",
+ "native-controls",
 ]
 
 [[package]]

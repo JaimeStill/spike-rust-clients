@@ -15,10 +15,10 @@ use mikoshi_state::state::Start;
 use mikoshi_state::tree::{RowKey, TreeId};
 use native_core::page::{At, Page};
 use native_own::Window;
-use native_toolkit::accesskit::{Action, Role};
 use native_toolkit::contract::Driver;
+use native_toolkit::controls::aria::{Action, Role};
+use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::node_id;
-use native_toolkit::router::{Key, Modifiers};
 use native_toolkit::{Point, Wheel};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -126,11 +126,15 @@ fn answer(request: &Request) -> Option<Answer> {
 
 /// A wide window open on psyops, whose branch the tree opens down to.
 fn on_psyops() -> Window<Screen<Bare>> {
+    on_psyops_at(1280.0)
+}
+
+fn on_psyops_at(width: f32) -> Window<Screen<Bare>> {
     let start = Start {
         location: Location::Context(id(PSYOPS)),
         ..Start::default()
     };
-    open(start, answer, 1280.0)
+    open(start, answer, width)
 }
 
 fn row(number: u32) -> Id {
@@ -167,14 +171,45 @@ fn press(window: &mut Window<Screen<Bare>>, key: Key) {
 /// AccessKit's AT-SPI adapter doesn't map them yet (AccessKit#824; the milestones hold it for M5).
 #[test]
 fn each_row_is_heard_with_its_place_among_its_siblings_and_carries_its_level_and_open_state() {
-    let window = on_psyops();
-    assert_eq!(place(&window, 0), (1, (1, 1), Some(true)), "root");
-    assert_eq!(place(&window, SHARE), (2, (1, 3), Some(true)), "share");
-    assert_eq!(place(&window, PSYOPS), (3, (1, 1), Some(false)), "psyops");
-    assert_eq!(place(&window, TOUR), (2, (2, 3), Some(false)), "tour");
-    assert_eq!(place(&window, VIEWS), (2, (3, 3), Some(false)), "views");
-    let tapes = window.told(|heard| read(heard, node_id(&row(TAPES))));
-    assert_eq!(tapes, None, "a closed branch's rows aren't there");
+    for width in [1280.0, 390.0] {
+        let mut window = on_psyops_at(width);
+        if width < 768.0 {
+            // A narrow window keeps the tree in a drawer, which a tool opens as a person does.
+            window.ask(Action::Click, node_id(&Id::Header(InHeader::Contexts)));
+            window.frame();
+            window.rest();
+        }
+        assert_eq!(
+            place(&window, 0),
+            (1, (1, 1), Some(true)),
+            "root at {width}"
+        );
+        assert_eq!(
+            place(&window, SHARE),
+            (2, (1, 3), Some(true)),
+            "share at {width}"
+        );
+        assert_eq!(
+            place(&window, PSYOPS),
+            (3, (1, 1), Some(false)),
+            "psyops at {width}"
+        );
+        assert_eq!(
+            place(&window, TOUR),
+            (2, (2, 3), Some(false)),
+            "tour at {width}"
+        );
+        assert_eq!(
+            place(&window, VIEWS),
+            (2, (3, 3), Some(false)),
+            "views at {width}"
+        );
+        let tapes = window.told(|heard| read(heard, node_id(&row(TAPES))));
+        assert_eq!(
+            tapes, None,
+            "a closed branch's rows aren't there at {width}"
+        );
+    }
 }
 
 #[test]
@@ -483,10 +518,10 @@ fn scrolling_a_tree_at_rest_tells_a_tool_where_its_rows_are_and_nothing_else() {
     let changed: Vec<_> = nodes
         .iter()
         .filter(|(id, node)| after.get(id).is_some_and(|now| now != *node))
-        .map(|(_, node)| node.role())
+        .map(|(_, node)| node.role)
         .collect();
     // Only the node that holds the rows, told where it now stands.
-    assert_eq!(changed, [Role::GenericContainer]);
+    assert_eq!(changed, [Role::Generic]);
     // That node and the few around it each frame, and not the tree's 200 rows again.
     assert!(
         told <= 4 * (frames + 1),

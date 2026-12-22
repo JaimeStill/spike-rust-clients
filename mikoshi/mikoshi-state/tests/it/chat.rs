@@ -16,7 +16,7 @@ use mikoshi_fixture::chat::{answered, asked, queued, turn};
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Focus, InView};
-use mikoshi_state::kit::router::{Key, Modifiers, Press, route};
+use mikoshi_state::kit::controls::{Key, Modifiers, Press, route};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Request, Source, Trouble, Wait};
 use mikoshi_state::state::{Start, State};
@@ -430,7 +430,7 @@ fn decisions_go_out_together_once_every_call_is_chosen() {
     let mut state = world.open(&chat_path(waiting()));
     let [main, side] = calls();
     let decide = Focus::View(InView::Decide);
-    let offer = |state: &State| state.place(&decide).role.click().cloned().unwrap();
+    let offer = |state: &State| state.place(&decide).kind.click().cloned().unwrap();
     let some = |text: &str| Err(Refusal::Unfinished(text.to_owned()));
     assert_eq!(offer(&state), some("0 of 2 chosen"));
     let choose = |call, choice| Command::Choose(waiting(), call, choice);
@@ -444,7 +444,7 @@ fn decisions_go_out_together_once_every_call_is_chosen() {
     assert_eq!(offer(&state), some("1 of 2 chosen"));
     let undecided = state.control(&Focus::View(InView::Undecided)).unwrap();
     assert_eq!(undecided.label, "Survey still waits for your choices");
-    let Some(Ok(to)) = undecided.role.click().cloned() else {
+    let Some(Ok(to)) = undecided.kind.click().cloned() else {
         panic!("{undecided:?}");
     };
     world.run(&mut state, to);
@@ -725,7 +725,7 @@ fn an_answer_is_saved_once_the_service_says_so() {
     assert!(state.shown_chat().unwrap().saved_as(2).is_some());
 
     let keep = Focus::View(InView::Keep);
-    let toggle = state.place(&keep).role.click().cloned().unwrap().unwrap();
+    let toggle = state.place(&keep).kind.click().cloned().unwrap().unwrap();
     world.run(&mut state, toggle);
     assert_eq!(state.told(), ["Saved the session."]);
     let thread = state.shown_chat().unwrap().thread().shown().unwrap();

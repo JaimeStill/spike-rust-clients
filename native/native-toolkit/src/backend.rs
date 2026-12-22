@@ -1,8 +1,9 @@
 //! What lies beneath the toolkit: the one interface that a backend has to fill.
 
+use crate::adapter::Update;
 use crate::{Color, Drag, Job, Laid, Paint, Path, Point, Rect, Style};
-use accesskit::{Action, Node, NodeId};
-use native_router::Press;
+use native_controls::Press;
+use native_controls::aria::{Action, NodeId};
 use std::any::Any;
 use std::fmt;
 use std::rc::Rc;
@@ -44,8 +45,8 @@ pub trait Backend {
     }
     /// Closes the window.
     fn close(&mut self);
-    /// Hands on the nodes of the accessibility tree that have changed, and the one with the focus.
-    fn tell(&mut self, nodes: Vec<(NodeId, Node)>, focus: NodeId);
+    /// Hands an accessibility tree update to the system: the nodes that have changed, and the one with the focus.
+    fn update(&mut self, update: Update);
 }
 
 /// The shape of the pointer.

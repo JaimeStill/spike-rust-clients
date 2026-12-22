@@ -43,7 +43,7 @@ fn filters_are_edited_from_the_search_and_applied_as_a_new_place() {
     let confirm = Focus::Dialog(InDialog::Confirm);
     let apply = state
         .place(&confirm)
-        .role
+        .kind
         .click()
         .cloned()
         .unwrap()
@@ -83,7 +83,7 @@ fn what_is_unfinished_is_marked_and_cannot_be_applied() {
     };
     let confirm = |state: &State| {
         let place = state.place(&Focus::Dialog(InDialog::Confirm));
-        place.role.click().cloned().unwrap()
+        place.kind.click().cloned().unwrap()
     };
     assert_eq!(problems(&state), [1, 2]);
     assert!(

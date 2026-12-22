@@ -10,8 +10,8 @@ use crate::command::{Command, Refusal};
 use crate::disk::Disk;
 use crate::focus::Focus;
 use crate::kit::bell::Bell;
+use crate::kit::controls::{Press, route};
 use crate::kit::jobs::{Ended, Jobs};
-use crate::kit::router::{Press, route};
 use crate::kit::streams::{Piece, Streams, Taken};
 use crate::request::{Answer, Heard, Listen, Pace, Wait};
 use crate::service::{Options, Service};
@@ -125,14 +125,14 @@ impl App {
 
     /// Does what a click on the control `focus` names does. `None` when it does nothing there.
     pub fn click(&mut self, focus: &Focus) -> Option<Result<(), Refusal>> {
-        let offer = self.state.place(focus).role.click().cloned()?;
+        let offer = self.state.place(focus).kind.click().cloned()?;
         Some(offer.and_then(|command| self.run(command)))
     }
 
     /// Does what a click on one of the options of the choice `focus` names does, by the option's place. `None`
     /// when there is no such option.
     pub fn pick(&mut self, focus: &Focus, option: usize) -> Option<Result<(), Refusal>> {
-        let offer = self.state.place(focus).role.pick(option).cloned()?;
+        let offer = self.state.place(focus).kind.pick(option).cloned()?;
         Some(offer.and_then(|command| self.run(command)))
     }
 

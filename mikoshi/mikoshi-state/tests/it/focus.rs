@@ -23,8 +23,8 @@ use mikoshi_state::command::{
 use mikoshi_state::dialog::{Dialog, RuleDraft};
 use mikoshi_state::disk::Noted;
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
+use mikoshi_state::kit::controls::{Key, Kind as Does, Modifiers, Press, route};
 use mikoshi_state::kit::load::Load;
-use mikoshi_state::kit::router::{Key, Modifiers, Press, Role, route};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
 use mikoshi_state::settings::{self, SetName, Setting, Settings};
@@ -81,10 +81,10 @@ fn enter(state: &State, focus: &Focus) -> Option<Result<Command, Refusal>> {
 }
 
 /// Every command a control offers, however it is used.
-fn offered(role: Role<Result<Command, Refusal>>) -> Vec<Result<Command, Refusal>> {
-    match role {
-        Role::Choice { options, .. } => options.into_iter().map(|(_, offer)| offer).collect(),
-        Role::Row {
+fn offered(kind: Does<Result<Command, Refusal>>) -> Vec<Result<Command, Refusal>> {
+    match kind {
+        Does::Choice { options, .. } => options.into_iter().map(|(_, offer)| offer).collect(),
+        Does::Row {
             activate,
             moves,
             acts,
@@ -92,8 +92,8 @@ fn offered(role: Role<Result<Command, Refusal>>) -> Vec<Result<Command, Refusal>
             let keyed = moves.into_iter().chain(acts).map(|(_, offer)| offer);
             keyed.chain(activate).collect()
         }
-        Role::Field { submit } => vec![submit],
-        Role::Area { submit, urgent } => vec![submit, urgent],
+        Does::Field { submit } => vec![submit],
+        Does::Area { submit, urgent } => vec![submit, urgent],
         role => role.click().cloned().into_iter().collect(),
     }
 }
@@ -147,7 +147,7 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
         let controls = state.controls();
         assert!(!controls.is_empty(), "{kind}");
         for focus in controls.iter().chain([&Focus::Elsewhere]) {
-            let role = state.place(focus).role;
+            let role = state.place(focus).kind;
             let is_covered = is_covered(&state, focus);
             for pressed in presses() {
                 let told = || format!("{kind}: {focus:?} {pressed:?}");
@@ -161,7 +161,7 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
                 assert_eq!(state.clone().run(command.clone()), Ok(()), "{}", told());
                 if pressed.repeated {
                     let goes_on = matches!(command, Command::GoToRow(..))
-                        || matches!(role, Role::Choice { .. });
+                        || matches!(role, Does::Choice { .. });
                     assert!(goes_on, "{}", told());
                 }
                 if matches!(command, Command::Change(_)) {
@@ -174,7 +174,7 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
                         || (is_free && pressed.key == Key::Escape);
                     assert!(is_meant, "{}", told());
                 }
-                if matches!(role, Role::Area { .. }) && pressed.modifiers.shift {
+                if matches!(role, Does::Area { .. }) && pressed.modifiers.shift {
                     assert_ne!(pressed.key, Key::Enter, "{}", told());
                 }
                 if is_covered {
@@ -189,7 +189,7 @@ fn every_key_on_every_control_in_every_state_does_at_most_what_the_control_is_fo
                     assert!(state.settings().has_shortcuts, "{}", told());
                     let takes = matches!(
                         role,
-                        Role::Field { .. } | Role::Area { .. } | Role::Choice { .. }
+                        Does::Field { .. } | Does::Area { .. } | Does::Choice { .. }
                     );
                     assert!(!takes, "{}", told());
                     let Modifiers {
@@ -229,8 +229,8 @@ fn what_is_covered_offers_nothing() {
     let mut covered = 0;
     for (kind, state) in states() {
         for focus in state.controls() {
-            let own = state.control(&focus).unwrap().role;
-            let role = state.place(&focus).role;
+            let own = state.control(&focus).unwrap().kind;
+            let role = state.place(&focus).kind;
             let is_covered = is_covered(&state, &focus);
             assert_eq!(state.covers(&focus), is_covered, "{kind}: {focus:?}");
             if !is_covered {
@@ -244,7 +244,7 @@ fn what_is_covered_offers_nothing() {
                 let is_refused = offer == Err(Refusal::Covered);
                 assert_eq!(is_refused, is_covered, "{kind}: {focus:?} {offer:?}");
             }
-            if let Role::Choice { options, .. } = &role {
+            if let Does::Choice { options, .. } = &role {
                 for (index, (_, offer)) in options.iter().enumerate() {
                     assert_eq!(role.pick(index), Some(offer));
                 }
@@ -263,11 +263,11 @@ fn a_click_is_what_enter_or_space_does_on_every_control_in_every_state() {
             let control = state.control(&focus).unwrap();
             assert!(!control.label.trim().is_empty(), "{kind}: {focus:?}");
             let place = state.place(&focus);
-            let Some(click) = place.role.click() else {
+            let Some(click) = place.kind.click() else {
                 continue;
             };
-            let key = match place.role {
-                Role::Check { .. } => Key::Space,
+            let key = match place.kind {
+                Does::Check { .. } => Key::Space,
                 _ => Key::Enter,
             };
             let pressed = press(&state, &focus, &Press::from(key));
@@ -441,7 +441,7 @@ fn a_control_that_is_gone_does_nothing() {
         Focus::Pane(InPane::Close),
     ] {
         assert_eq!(state.control(&gone), None, "{gone:?}");
-        assert_eq!(state.place(&gone).role, Role::Inert);
+        assert_eq!(state.place(&gone).kind, Does::Inert);
         assert_eq!(enter(&state, &gone), None);
     }
 }
@@ -481,7 +481,7 @@ fn offers(state: &State) -> Vec<Command> {
         Command::Open(Location::read(&support::states::of_item(PLAIN))),
     ];
     for focus in state.controls() {
-        offers.extend(offered(state.place(&focus).role).into_iter().flatten());
+        offers.extend(offered(state.place(&focus).kind).into_iter().flatten());
     }
     offers
 }

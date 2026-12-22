@@ -4,6 +4,13 @@ Newest first. Failures and dead ends stay in.
 
 ## 2026-12-22
 
+- **One accessibility vocabulary** (step 5, pull request 71). `native-router` became `native-controls`, which holds
+  WAI-ARIA's roles, states and properties, and `native-toolkit`'s `adapter.rs` alone names AccessKit. The first review
+  found that the tests read the tree through the adapter's own translation, so a wrong one agreed with itself: `Heard`
+  now keeps the nodes a backend handed over, and roles are held against AccessKit's own in a literal table, both ways.
+  A text field's node is still the backend's (issue 37), and small leftovers are issue 74. The memory failure of
+  2026-12-22 ended the fixer before its report; its commits held the work, and the second review took each item from the
+  diff. A fixer's commits should each name the item they close.
 - **Step 5, two slices at once (m3-net, PR 70; m3-a11y, PR 71).** Built in parallel in two worktrees, each about
   3 hours against an hour's brief, most of it waiting on long runs under the shared lock. *Network:* the probe found
   that Mikoshi at `ce3a365` reads neither `Idempotency-Key` nor `If-Match`, and no record has a version: a repeated

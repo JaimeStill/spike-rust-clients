@@ -19,7 +19,7 @@ use mikoshi_state::app::App;
 use mikoshi_state::command::{Change, Command, Field, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader};
-use mikoshi_state::kit::router::{Key, Press};
+use mikoshi_state::kit::controls::{Key, Press};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::{Live, State};
 use mikoshi_state::tree::{RowKey, TreeId};

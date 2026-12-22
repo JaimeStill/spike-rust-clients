@@ -1,11 +1,18 @@
-//! What a key means where the focus is.
+//! What a control is to a person, and what a key means where the focus is, as plain data with no UI.
 //!
-//! [`route`] is the one place that decides it. It sees a [`Press`], the [`Place`] the focus is in, and the
-//! page's [`Shortcut`]s, and gives at most one command. A command is whatever type `C` the client gives:
-//! the router only hands one back.
+//! - [`aria`] holds what an accessibility tool reads, in WAI-ARIA's names: roles, states, and properties.
+//! - A [`Control`] is a control declared as plain data: its [`Kind`], the commands it sends, and its node.
+//! - [`route`] is the one place that decides what a key means. It sees a [`Press`], the [`Place`] the focus is in,
+//!   and the page's [`Shortcut`]s, and gives at most one command. A command is whatever type `C` the client
+//!   gives: this crate only hands one back.
 //!
 //! Two things stay with the toolkit: text typed into a field, and Tab, which moves the focus in the order the
 //! page declares.
+
+pub mod aria;
+mod control;
+
+pub use control::{Branch, Control, Stop};
 
 /// A key that can mean a command. A toolkit's other keys aren't reported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -94,7 +101,7 @@ impl From<Key> for Press {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place<C> {
     /// What has the focus.
-    pub role: Role<C>,
+    pub kind: Kind<C>,
     /// What Escape does here.
     pub leave: Option<C>,
     /// Whether the page's shortcuts are heard here. Under a modal they aren't.
@@ -103,7 +110,7 @@ pub struct Place<C> {
 
 /// What a control is to a person, and the command each way of using it sends.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Role<C> {
+pub enum Kind<C> {
     /// Something to read, or nothing at all.
     Inert,
     /// Enter and Space press it.
@@ -150,7 +157,7 @@ pub enum Role<C> {
     },
 }
 
-impl<C> Role<C> {
+impl<C> Kind<C> {
     /// The command a click sends. Clicking a field only gives it the focus, and a choice is made by
     /// [`pick`](Self::pick)ing one of its options.
     pub fn click(&self) -> Option<&C> {
@@ -171,27 +178,27 @@ impl<C> Role<C> {
     }
 
     /// The same control, with each of its commands changed.
-    pub fn map<D>(self, change: impl Fn(C) -> D) -> Role<D> {
+    pub fn map<D>(self, change: impl Fn(C) -> D) -> Kind<D> {
         let keyed = |commands: Vec<(Key, C)>| {
             let changed = commands.into_iter().map(|(key, it)| (key, change(it)));
             changed.collect()
         };
         match self {
-            Self::Inert => Role::Inert,
-            Self::Button(command) => Role::Button(change(command)),
-            Self::Link(command) => Role::Link(change(command)),
-            Self::Check { checked, toggle } => Role::Check {
+            Self::Inert => Kind::Inert,
+            Self::Button(command) => Kind::Button(change(command)),
+            Self::Link(command) => Kind::Link(change(command)),
+            Self::Check { checked, toggle } => Kind::Check {
                 checked,
                 toggle: change(toggle),
             },
-            Self::Field { submit } => Role::Field {
+            Self::Field { submit } => Kind::Field {
                 submit: change(submit),
             },
-            Self::Area { submit, urgent } => Role::Area {
+            Self::Area { submit, urgent } => Kind::Area {
                 submit: change(submit),
                 urgent: change(urgent),
             },
-            Self::Choice { chosen, options } => Role::Choice {
+            Self::Choice { chosen, options } => Kind::Choice {
                 chosen,
                 options: options
                     .into_iter()
@@ -202,7 +209,7 @@ impl<C> Role<C> {
                 activate,
                 moves,
                 acts,
-            } => Role::Row {
+            } => Kind::Row {
                 activate: activate.map(&change),
                 moves: keyed(moves),
                 acts: keyed(acts),
@@ -312,16 +319,16 @@ pub fn route<C: Clone>(press: &Press, place: &Place<C>, shortcuts: &[Shortcut<C>
         return None;
     }
     let plain = press.modifiers == Modifiers::NONE;
-    if plain && let Some(step) = place.role.step(press.key) {
+    if plain && let Some(step) = place.kind.step(press.key) {
         return Some(step.clone());
     }
     if press.repeated {
         return None;
     }
-    if plain && let Some(act) = place.role.act(press.key) {
+    if plain && let Some(act) = place.kind.act(press.key) {
         return Some(act.clone());
     }
-    if let Role::Area { urgent, .. } = &place.role
+    if let Kind::Area { urgent, .. } = &place.kind
         && press.key == Key::Enter
         && press.modifiers.is_command()
     {
@@ -330,7 +337,7 @@ pub fn route<C: Clone>(press: &Press, place: &Place<C>, shortcuts: &[Shortcut<C>
     if plain && press.key == Key::Escape {
         return place.leave.clone();
     }
-    if !place.hears_shortcuts || place.role.takes_letters() {
+    if !place.hears_shortcuts || place.kind.takes_letters() {
         return None;
     }
     let shortcut = shortcuts.iter().find(|shortcut| shortcut.is(press));

@@ -117,7 +117,7 @@ fn a_view_shows_what_it_has_while_it_reads_and_a_failed_read_can_be_tried_again(
     state.settle_with(|request| Some(request.failed(silence())));
     assert_eq!(items(&state), None);
     let reload = Focus::View(InView::Reload);
-    let reload = state.place(&reload).role.click().cloned().unwrap();
+    let reload = state.place(&reload).kind.click().cloned().unwrap();
     world.run(&mut state, reload.unwrap());
     let View::Context(view) = state.view() else {
         panic!("{:?}", state.view());
@@ -208,9 +208,9 @@ fn a_search_keeps_its_filters_on_the_search_view_and_starts_with_none_elsewhere(
     let world = World::new();
     let mut state = world.open(&at(SHARE).to_string());
     let field = Focus::Header(InHeader::Search);
-    let submit = |state: &State| match state.control(&field).unwrap().role {
-        mikoshi_state::kit::router::Role::Field { submit } => submit,
-        role => panic!("{role:?}"),
+    let submit = |state: &State| match state.control(&field).unwrap().kind {
+        mikoshi_state::kit::controls::Kind::Field { submit } => submit,
+        kind => panic!("{kind:?}"),
     };
     assert!(matches!(submit(&state), Err(Refusal::Unfinished(_))));
     world.run(&mut state, Command::Write(Field::Search, "  ".into()));
@@ -271,7 +271,7 @@ fn a_context_is_made_from_its_dialog_and_opens() {
     assert_eq!(state.run(Command::Begin(Task::CreateContext)), Ok(()));
     assert_eq!(state.first_control(), Some(Focus::Dialog(InDialog::Name)));
     let confirm = Focus::Dialog(InDialog::Confirm);
-    let offer = |state: &State| state.place(&confirm).role.click().cloned().unwrap();
+    let offer = |state: &State| state.place(&confirm).kind.click().cloned().unwrap();
     assert!(matches!(offer(&state), Err(Refusal::Unfinished(_))));
     world.run(&mut state, Command::Write(Field::Name, "alpha".into()));
     let made = offer(&state).unwrap();
@@ -358,7 +358,7 @@ fn a_delete_asks_with_the_count_and_is_sent_again_with_it() {
         let control = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
         (
             control.label,
-            control.role.click().cloned().unwrap().unwrap(),
+            control.kind.click().cloned().unwrap().unwrap(),
         )
     };
     let (label, first) = confirm(&state);
@@ -447,7 +447,7 @@ fn only_an_ingest_that_ended_unfinished_is_retried() {
     assert_eq!(plain.control(&Focus::View(InView::Retry)), None);
     let mut failed = open(FAILED);
     let control = failed.control(&Focus::View(InView::Retry)).unwrap();
-    assert_eq!(control.role.click(), Some(&Ok(retry(FAILED))));
+    assert_eq!(control.kind.click(), Some(&Ok(retry(FAILED))));
     world.run(&mut failed, retry(FAILED));
     let events = failed.events();
     assert_eq!(told_of(events.clone()), ["The ingest is pending."]);
@@ -696,9 +696,9 @@ fn nothing_opens_under_the_drawer() {
         assert_eq!(state.run(command), Err(Refusal::Covered));
     }
     let signals = Focus::Header(InHeader::Signals);
-    let used = state.place(&signals).role;
+    let used = state.place(&signals).kind;
     assert_eq!(used.click(), Some(&Err(Refusal::Covered)));
-    let own = state.control(&signals).unwrap().role;
+    let own = state.control(&signals).unwrap().kind;
     assert_eq!(own.click(), Some(&Ok(Command::Open(Location::Signals))));
     assert!(state.covers(&signals));
     assert_eq!(state.run(Command::Begin(Task::CreateContext)), Ok(()));

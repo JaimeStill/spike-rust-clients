@@ -16,7 +16,7 @@
 #
 # A workspace's mutants meet that workspace's tests only: a platform crate tested from mikoshi/ alone shows MISSED.
 # A new file isn't in the diff until `git add -N` names it. Each mutant rebuilds the test binaries that depend on its
-# crate and runs the workspace's tests: about two minutes for a low crate in native/, measured on native-router.
+# crate and runs the workspace's tests: about two minutes for a low crate in native/, measured on native-controls.
 # The tests run as the check runs them, by the top's nextest settings, so the stress tests are left out (C10).
 # The summary is in .state/mutants/summary.txt; each mutant's diff and log in .state/mutants/WORKSPACE/mutants.out/.
 set -euo pipefail

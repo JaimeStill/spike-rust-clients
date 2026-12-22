@@ -13,4 +13,4 @@ pub mod notices;
 pub mod resend;
 pub mod streams;
 
-pub use native_router as router;
+pub use native_controls as controls;

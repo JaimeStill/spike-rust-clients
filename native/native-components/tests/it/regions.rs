@@ -5,8 +5,8 @@
 
 use crate::reading::usual;
 use native_components::{Kind, button};
-use native_toolkit::accesskit::Role as Access;
 use native_toolkit::contract::{Driver, Watched};
+use native_toolkit::controls::aria::Role;
 use native_toolkit::{App, Backend, Control, Page, Point, ROOT, Ui, node_id};
 
 on_each_backend!(regions_told_one_after_another_are_beside_each_other);
@@ -31,7 +31,7 @@ impl App for Two {
             (Id::Header, "Header", Id::Menu),
             (Id::Main, "Main", Id::Send),
         ] {
-            page.open(region, Control::inert(name, Access::Region), Vec::new());
+            page.open(region, Control::inert(name, Role::Region), Vec::new());
             page.add(inside, Control::button(format!("{inside:?}"), ()));
             page.close();
         }
@@ -54,7 +54,7 @@ impl App for Two {
 fn regions_told_one_after_another_are_beside_each_other<D: Driver<Two>>() {
     let mut window = D::open((300.0, 200.0), Watched::new(Two));
     window.rest();
-    let children = |id| window.told(|heard| heard.nodes[&id].children().to_vec());
+    let children = |id| window.told(|heard| heard.nodes[&id].children.clone());
     let [header, main] = [Id::Header, Id::Main].map(|id| node_id(&id));
     assert_eq!(children(ROOT), [header, main]);
     assert_eq!(children(header), [node_id(&Id::Menu)]);

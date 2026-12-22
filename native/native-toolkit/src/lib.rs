@@ -17,10 +17,12 @@
 //!   [`Path`]s, and reaches the system. It is the only thing beneath, and no type
 //!   of a backend comes through.
 //!
-//! Two crates are let through. `accesskit`'s nodes and roles say what an accessibility tool reads, since
-//! every backend hands the same to the system. And [`router`] says what keys mean.
+//! One crate is let through: [`controls`], beneath the toolkit, which says what a control is, what keys mean, and what
+//! an accessibility tool reads, in WAI-ARIA's names. [`adapter`] alone turns that into AccessKit's tree update, which
+//! every backend hands the same to the system.
 
 mod access;
+pub mod adapter;
 mod backend;
 mod budget;
 #[cfg(feature = "contract")]
@@ -33,17 +35,15 @@ mod text;
 mod toolkit;
 mod ui;
 
-pub use accesskit;
-pub use native_router as router;
+pub use native_controls as controls;
 
 pub use access::Groups;
 pub use backend::{Backend, Doing, Event, Field, Input, Own, Shape, Wheel};
 pub use budget::Budget;
-pub use control::{
-    Branch, Control, Fallback, Many, Page, Stop, Write, focus_node, node_id, politeness,
-};
+pub use control::{Fallback, Many, Page, Write, focus_node, node_id};
 pub use geometry::{Color, Point, Rect};
 pub use list::{List, Look, Painter, Row};
+pub use native_controls::{Branch, Control, Stop};
 pub use path::{FillRule, Paint, Path, Segment, Stroke};
 pub use text::{Family, Generic, Job, Laid, Line, Shaped, Style, Weight};
 pub use toolkit::{App, Drag, Effect, ROOT, Toolkit};

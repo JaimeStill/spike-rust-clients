@@ -50,7 +50,7 @@ fn content_is_read_once_for_each_item_and_again_when_asked() {
     hear(&mut state, &listen, [Heard::Failed(silence())]);
     assert_eq!(content(&state), None);
     let fetch = state.control(&Focus::View(InView::Fetch)).unwrap();
-    assert_eq!(fetch.role.click(), Some(&Ok(Command::Fetch)));
+    assert_eq!(fetch.kind.click(), Some(&Ok(Command::Fetch)));
     run(&mut state, [Command::Fetch]);
     let again = content(&state).unwrap();
     assert_ne!(again, listen);
@@ -142,7 +142,7 @@ fn a_save_goes_on_elsewhere_and_its_failure_leads_back() {
     let held = Box::new(detail(item(PLAIN)).item);
     let button = state.control(&Focus::View(InView::Save)).unwrap();
     let pick = Command::Pick(Pick::Place(held.clone()));
-    assert_eq!(button.role.click(), Some(&Ok(pick)));
+    assert_eq!(button.kind.click(), Some(&Ok(pick)));
     // The person opened a dialog while the system's own was open.
     run(&mut state, [Command::ShowHelp]);
     let to_disk = Command::Save(held, PathBuf::from("a"));
@@ -150,7 +150,7 @@ fn a_save_goes_on_elsewhere_and_its_failure_leads_back() {
     assert_eq!(state.check(&to_disk), Err(Refusal::Saving));
     let button = state.control(&Focus::View(InView::Save)).unwrap();
     let stop = Command::StopSaving(item(PLAIN));
-    assert_eq!(button.role.click(), Some(&Ok(stop.clone())));
+    assert_eq!(button.kind.click(), Some(&Ok(stop.clone())));
     world.run(&mut state, Command::Open(Location::read(&at(PSYOPS))));
     let listen = save(&state).unwrap();
     hear(&mut state, &listen, [Heard::Read(5)]);

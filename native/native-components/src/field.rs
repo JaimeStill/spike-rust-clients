@@ -1,7 +1,7 @@
 //! A field of text with its name above it.
 
 use crate::Theme;
-use native_toolkit::router::Role;
+use native_toolkit::controls::Kind;
 use native_toolkit::{Field, Laid, Rect, Style, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -70,7 +70,7 @@ pub fn field<I: Clone + PartialEq + Hash>(
             .moved(0.0, (inside.height() - hint.height) / 2.0);
         ui.within(inside, |ui| ui.backend.text(at, &hint, None));
     }
-    let lines = matches!(control.role, Role::Area { .. });
+    let lines = matches!(control.kind, Kind::Area { .. });
     let field = Field {
         name: &control.name,
         text: &mut text.to_owned(),

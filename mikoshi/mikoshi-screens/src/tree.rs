@@ -8,7 +8,7 @@ use mikoshi_state::focus::Offer;
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{Rest, RowKey, Shows, Tree, TreeId};
 use native_components::{Rows, Tone, Words};
-use native_toolkit::router::{Key, Place, Role, route};
+use native_toolkit::controls::{Key, Kind, Place, route};
 use native_toolkit::{Branch, Control, Many, node_id};
 use std::borrow::Cow;
 
@@ -45,19 +45,19 @@ impl<'a, I, C> Contexts<'a, I, C> {
 
 /// One of the state's controls as the toolkit has it. What can't be used now says why.
 fn control<C>(control: mikoshi_state::focus::Control, wrap: fn(Offer) -> C) -> Control<C> {
-    let Role::Row {
+    let Kind::Row {
         activate,
         moves,
         acts,
-    } = control.role
+    } = control.kind
     else {
-        return Control::inert(control.label, native_toolkit::accesskit::Role::Unknown);
+        return Control::inert(control.label, native_toolkit::controls::aria::Role::Unknown);
     };
     let refused = match &activate {
         Some(Err(refusal)) => Some(refusal.to_string()),
         _ => None,
     };
-    let row = Role::Row {
+    let row = Kind::Row {
         activate,
         moves,
         acts,
@@ -85,7 +85,7 @@ impl<I, C> Many<I, C> for Contexts<'_, I, C> {
     fn control(&self, index: usize) -> Control<C> {
         let mut rows = self.state.row_controls(SIDE, index..index + 1);
         let Some((_, own)) = rows.pop() else {
-            return Control::inert("", native_toolkit::accesskit::Role::Unknown);
+            return Control::inert("", native_toolkit::controls::aria::Role::Unknown);
         };
         Control {
             branch: Some(self.branch(index)),
@@ -112,7 +112,7 @@ impl<I, C: Clone> Contexts<'_, I, C> {
     pub fn press(&self, key: Key) -> Option<C> {
         let row = self.control(self.stop()?);
         let place = Place {
-            role: row.role,
+            kind: row.kind,
             leave: None,
             hears_shortcuts: false,
         };

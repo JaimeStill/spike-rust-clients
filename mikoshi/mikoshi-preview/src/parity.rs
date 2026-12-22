@@ -7,8 +7,8 @@ use mikoshi_screens::screen::rows;
 use mikoshi_state::focus::{InPane, InView};
 use mikoshi_state::location::Location;
 use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::router::Key::{self, Down, End, Enter, Home, Left, Right, Space, Up};
-use native_toolkit::router::Modifiers;
+use native_toolkit::controls::Key::{self, Down, End, Enter, Home, Left, Right, Space, Up};
+use native_toolkit::controls::Modifiers;
 use native_toolkit::{App as _, Many as _};
 
 on_each_backend!(
