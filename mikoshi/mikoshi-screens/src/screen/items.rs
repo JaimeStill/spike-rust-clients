@@ -16,9 +16,9 @@ use native_components::{
 };
 use native_toolkit::{Color, Job, List, Point, Rect, Ui};
 
-/// How many items show at the least. Where the window is too low for them between the head and the foot, all of it scrolls
+/// How many lines the items show at the least, as many as two of them have on a phone. Where the window is too low for them between the head and the foot, all of it scrolls
 /// as one, as a session does.
-const LEAST: f32 = 2.0;
+const LEAST: f32 = 6.0;
 /// The arrows to the page before and the one after.
 const ARROWS: [&str; 2] = ["\u{2039}", "\u{203a}"];
 
@@ -134,8 +134,7 @@ impl<F: Feed> Screen<F> {
             (Placed::default(), 0.0)
         };
         if listed.bottom > 0.0 {
-            let own = listed.entries.first().map_or(0.0, |(_, it)| it.height());
-            let least = LEAST * (own + space.xs3);
+            let least = LEAST * theme.reading(theme.ink).line;
             // As high as its items, so that the foot follows a short list, as in the web client.
             let room = (inside.height() - top - foot_height).max(least);
             let room = room.min(listed.bottom).floor();

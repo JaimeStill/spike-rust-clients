@@ -1,7 +1,7 @@
 //! One entry of a list of things: its name and how it stands, over a quiet line of what else there is to say of it, as a
 //! button that opens it.
 
-use crate::{Theme, flow, ring};
+use crate::{Theme, ring};
 use native_toolkit::{Color, Job, Laid, Point, Rect, Style, Ui};
 use std::hash::Hash;
 use std::rc::Rc;
@@ -73,13 +73,17 @@ fn lay<I: Clone + PartialEq + Hash>(
             ui.backend.lay(job)
         })
         .collect();
-    let sizes = parts.iter().map(|it| (it.width.ceil(), it.height));
-    let row = Rect::new(left, end + gap, left + inner, end + gap);
-    let (places, bottom) = flow(row, (between, gap), sizes);
-    if !parts.is_empty() {
-        end = bottom;
+    // Side by side as far as they fit, each from its row's top: one that takes several lines starts beside the others.
+    let mut at = Point::new(left, end + gap);
+    for part in parts {
+        let wide = part.width.ceil();
+        if at.x > left && at.x + wide > left + inner {
+            at = Point::new(left, end + gap);
+        }
+        end = end.max(at.y + part.height);
+        words.push((at, part));
+        at.x += wide + between;
     }
-    words.extend(places.iter().map(Rect::corner).zip(parts));
     Lines {
         words,
         height: (end + top).ceil(),
