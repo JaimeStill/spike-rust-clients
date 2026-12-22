@@ -5,6 +5,15 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **Whose move a focus is decides whether the view scrolls** (m3-find, on the next entry; [parity](parity.md) S4).
+  - An item jumped to its top after a search or Settings, since the focus went back to its heading and the view went after it.
+    One that is given back scrolls nothing now, by the toolkit alone: from a layer, the search, and Back. The search had
+    sent the focus to the heading always; it goes back to what had it.
+  - The rule that keeps the focus in view was held by no test: with it always off, and always on, all of them passed. It is
+    one rule for a body and an item's text now, with a test in a view and one in a dialog.
+  - Two of the new tests were weak at first, and a planted fault showed the second: what had the focus before and the
+    fallback were one control, so either answer passed.
+  - Typing brings its field into view, as in a browser. Text still being composed by an input method doesn't.
 - **What a check by use of finding and reading found** (m3-find, on the next entry; [parity](parity.md) S4, C1, C5, I6). Four
   rows failed where every test passed.
   - A download into a missing folder saved nothing and said so only behind the bell; one that worked said so only to a tool.
