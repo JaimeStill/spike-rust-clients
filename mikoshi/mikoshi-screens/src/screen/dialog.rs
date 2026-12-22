@@ -140,7 +140,7 @@ impl<F: Feed> Screen<F> {
         let body = Id::Region(Region::Body);
         ui.place(&body, view);
         self.show_inside(ui, &theme, &inside, (view, within.left, reach));
-        let edges = theme.width.thin + reach;
+        let edges = theme.width.thin + theme.focus_reach;
         self.body.frame(ui, &theme, &body, (view, edges));
     }
 

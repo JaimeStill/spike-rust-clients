@@ -134,7 +134,8 @@ impl<F: Feed> Screen<F> {
                     .text(Point::new(left + from, top + below), words, None);
             }
         });
-        self.scrolled.frame(ui, &theme, &main, (shown, reach));
+        self.scrolled
+            .frame(ui, &theme, &main, (shown, theme.focus_reach));
     }
 
     /// Shows what holds atop the main view, each across it, and returns the bottom of the last.
