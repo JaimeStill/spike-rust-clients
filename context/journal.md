@@ -5,6 +5,11 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **Jaime gave the lead the review and refactoring of the code's structure** (issue 123), after reading `native-core`
+  with it. Agreed: `request.rs` gets the `Request` that it lacks, and `content.rs` moves to the domain. Restructuring
+  comes before checkpoint 6's screens, since the rows that remain would be built on the parts that most need it. It
+  changes no behavior, and is done where a type has several jobs or code is in the wrong place, not for looks.
+
 - **Files reach the platform, dropped and picked** (m3-files, checkpoint 6's platform part, issue 82;
   [0013](../docs/decisions/0013-files-in.md) as built). The client's dialog and rows come next.
   - One event, `Files`, one ask, `Backend::pick`, and one reader of what came, `FileList`, held by the contract on both

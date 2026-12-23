@@ -4,7 +4,6 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 
 | # | Question | Default | Asked |
 |---|----------|---------|-------|
-| A14 | On Linux, may the video helper, a program apart from the app, use a system's own FFmpeg by GStreamer where the system built it with GPL parts? We ship none of it. `libav`'s plugin says LGPL and the FFmpeg it loads often says GPL, so the helper names plugins by a list of ours. Without it, by the probe, the demo's MP4 has no sound on Debian, and its Matroska file plays nowhere ([0012](../docs/decisions/0012-media.md)) | No: the list holds no GPL plugin. The probe recommends yes | 2026-12-22, with the probe's facts 2026-12-23 |
 | A15 | Should the app open a location given from outside, such as a link of the web client's or one handed to a copy that is running? The browser gives the web client that | Not yet: a location comes from inside the app, or from where it was left | 2026-12-22 |
 | A16 | May the helper use a system's own `fdkaac` for AAC? Fraunhofer's license isn't GPL, and grants no patents; we ship none of it | Yes | 2026-12-23 |
 | A17 | What does a video show whose sound can't be played? | The picture, with a note | 2026-12-23 |
@@ -15,6 +14,10 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 
 ## Answered
 
+- **A14: may the video helper on Linux use a system's own FFmpeg that was built with GPL parts?** (Jaime, 2026-12-23.) Yes.
+  On Linux we standardize on the system's own components, installed apart from the app, with guidance to see that each
+  is there and a fallback where it isn't ([0010](../docs/decisions/0010-system-libraries.md)). We ship none of it, and
+  the helper is a program apart from the app.
 - **Why not build the interface on HTML and CSS?** (Jaime, 2026-12-21, as devil's advocate.) Two interface stacks keep
   fighting over parity, and the browser already solves much of what this client builds by hand: focus, selection,
   fonts, input methods, accessibility. Answer: the course holds for M3, since the experiment asks how to build native

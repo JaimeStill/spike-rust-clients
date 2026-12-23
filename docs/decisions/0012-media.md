@@ -188,7 +188,7 @@ neither.
 
 | Question | Default |
 |---|---|
-| A14 again: may the helper use the FFmpeg a person's own system has, though it is GPL? We ship none of it, and it runs in a program of its own. Without it the demo's MP4 has sound only where `fdkaac` is, so not on Debian, and its Matroska file plays nowhere | No, as A14 stands. We recommend yes |
+| A14 again: may the helper use the FFmpeg a person's own system has, though it is GPL? We ship none of it, and it runs in a program of its own. Without it the demo's MP4 has sound only where `fdkaac` is, so not on Debian, and its Matroska file plays nowhere | **Yes** (Jaime, 2026-12-23) |
 | May it use `fdkaac`, whose license isn't GPL and grants no patents? | Yes, as the system's own |
 | A video whose sound can't be played: its picture with a note, or a download? | Its picture, with a note |
 | When does a file come? | When a person presses Play, up to 1 GB; a larger one is saved |
