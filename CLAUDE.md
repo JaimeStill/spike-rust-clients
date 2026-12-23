@@ -31,8 +31,8 @@ build into `target/` at the top. The agent's tasks are in `.agent/mise-tasks/`, 
 - **Question the brief.** Say at once when an item isn't worth its cost, another order is better, or a rule gets in the
   way, and go on with the rest meanwhile.
 - **Start with the brief's probe:** the riskiest assumption, tried in about 15 minutes and reported before building on it.
-- **Give a time limit to any command that could hang,** a wait of your own among them, and wait for a job's exit, not for
-  words in its output.
+- **Give a time limit to any command that could hang,** a wait of your own among them. Wait for a job's exit where it
+  has one; a wait on its words matches a whole line that the job alone prints.
 - **Commit as you go,** each commit naming the item it closes, so that a crash or a handoff loses nothing.
 - **Look for the faults reviews keep finding** before handing back: a test, a comment or a record that claims more than the code holds; safety that
   rests on the order of calls; a read, a walk, or a wait without a stated limit; a test that depends on the machine (its

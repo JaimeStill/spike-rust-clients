@@ -53,7 +53,7 @@ for _ in $(seq 120); do
   sleep 1
 done
 xcrun simctl io "$udid" screenshot "$out/1-opened.png"
-grep -qxF ready "$log" || { cat "$log"; echo "fail: the app hadn't drawn after two minutes"; exit 1; }
+grep -qxF ready "$log" || { cat "$log" || true; echo "fail: the app hadn't drawn after two minutes"; exit 1; }
 
 osascript -e 'tell application "Simulator" to activate' -e 'delay 2' \
   -e "tell application \"System Events\" to keystroke \"$typed\""

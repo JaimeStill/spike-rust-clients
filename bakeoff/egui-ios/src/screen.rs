@@ -90,7 +90,7 @@ impl App for Screen {
             if self.drawn == READY {
                 eprintln!("ready");
             }
-            self.context.request_repaint();
+            ui.backend.wake();
         }
         let window = ui.window();
         let inside = self.context.content_rect();

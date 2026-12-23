@@ -54,10 +54,11 @@ screens.
 
 - **The lead is to its agents what Jaime is to the lead** (Jaime, 2026-12-20): it gives the purpose and not only the
   task, and wants to hear where it is wrong.
-- **At each wake, see that who waits has something running:** the lock's queue and each agent's last commit, beside what it
-  last said (2026-12-23: an engineer sat an hour on a wait that couldn't end, seen once and taken for work).
-- **A reviewer who builds** does it in a copy under the main folder's `.agent/scratch/`, started from there, so that
-  `scripts/at-rest.sh` doesn't take it for the author's work.
+- **At each wake, see that who waits has something running:** the lock's queue (`pgrep -af 'bounded\.sh'`)
+  and each agent's last commit, beside what it last said (2026-12-23: an engineer sat an hour on a wait that couldn't
+  end, seen once and taken for work).
+- **The lead's brief tells a reviewer** to build in a copy under the main folder's `.agent/scratch/`, started from there,
+  so that `scripts/at-rest.sh` doesn't take it for the author's work.
 - **The lead keeps the pace** (Jaime, 2026-12-21): it watches efficiency and adjusts in small steps, each recorded in the
   factory.
 - **The factory serves the client** (Jaime, 2026-12-21): a change to it answers a cost already seen in feature work, in
