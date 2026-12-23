@@ -10,6 +10,7 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 | A17 | What does a video show whose sound can't be played? | The picture, with a note | 2026-12-23 |
 | A18 | When is audio or video fetched? The service gives no byte ranges, so a file is here whole before a seek works, as in the web client | On Play, up to 1 GB; a larger one is saved | 2026-12-23 |
 | A19 | Is video on macOS and Windows part of M3? It is a slice for each, by the system's own player, and untried | No: sound plays there, and a video is saved | 2026-12-23 |
+| A20 | What does a dropped folder do? | It is refused, with a short reason: a large one is easily dropped by mistake | 2026-12-23 |
 
 
 ## Answered

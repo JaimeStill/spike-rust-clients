@@ -5,6 +5,15 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **The memory measure failed under stress at 5164ced, and its first mend failed lint on macOS and Windows** (m3-search).
+  - The tests' windows keep AccessKit's own tree since the crash's mend, and the measure of a long text counted it as the
+    app's. 41d9f34 took off a second tree's weight, which was more than the first took, so real growth could have gone
+    unseen. 106bf1c has that one window keep none: 59 MB against a limit of 78.
+  - 41d9f34 imported a name that only a Linux test uses, so two platforms refused it. The lead had pushed it before the
+    engineer had reported, while its replacement was being written. A commit is pushed once its author has handed it over.
+- **A clean-up on the stack went by a name's beginning, and took a tester's contexts with it.** Test data alone, told at
+  once, and made again. The rule is in CLAUDE.md: by the ids that the script wrote down.
+
 - **A person searches a context, reads what was found, filters it, and goes back and forth** (m3-search, checkpoint 5, Q1 to
   Q8, and S4 for the search view).
   - The wire, the state and the filter editor were there; the view drew none of what was found.

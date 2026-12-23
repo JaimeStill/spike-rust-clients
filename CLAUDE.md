@@ -39,6 +39,8 @@ build into `target/` at the top. The agent's tasks are in `.agent/mise-tasks/`, 
 - **Match the depth to the stakes.** What sends, deletes, or stores a person's work is checked exhaustively.
 - **Record evidence, not claims:** a test's name, a capture's path, a measurement with its command; failures too.
 - **Clean up:** a scratch copy, a build folder, or a process you started goes when your task ends.
+  On the stack, delete only by the ids that your own script wrote down as it made them, never by a name or its beginning:
+  another agent may be working there.
 - **End the report with what slowed the work,** in a line or two.
 
 ## Local pieces
