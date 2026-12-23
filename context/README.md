@@ -7,9 +7,12 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Next action:** checkpoints 1 to 3 of M3's nine ([milestones](milestones.md)), Make it yours, Ask a question, and Find
 and read, are done: 37 of 94 rows pass. Of checkpoint 3's rows S4 alone waits, for the search and Signals views. A long
-document is shown whole when a person asks (issue 120, Jaime's decision of 2026-12-22). Next is the media probe
-([0010](../docs/decisions/0010-system-libraries.md)), then checkpoint 4, Organize (A1 to A8, I10). How the code is
-arranged around its data structures (issue 123) waits for Jaime's own reading; nothing moves before it. One heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items are
+document is shown whole when a person asks (issue 120, Jaime's decision of 2026-12-22). The media
+probe is done ([0012](../docs/decisions/0012-media.md), a draft; its questions are A14 and A16 to A19), and playing is
+built in checkpoint 9, after Jaime has worked through how a file that can only be saved looks. Next is checkpoint 4,
+Organize (A1 to A8, I10). How the code is
+arranged around its data structures (issue 123) waits for Jaime's own reading; nothing moves before it.
+One heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items are
 [issues](https://github.com/JaimeStill/spike-rust-clients/issues).
 
 **Blockers:** none.

@@ -4,8 +4,12 @@ Each has the default the work proceeds on. An answer moves to a decision record.
 
 | # | Question | Default | Asked |
 |---|----------|---------|-------|
-| A14 | On Linux, may the app use a GPL plugin that a person's own GStreamer has, such as one for H.264? We ship none of it, and it would run in a helper program apart from the app | No: the helper names the plugins it may use, by license, and a video that needs another is saved or opened in the system's player. Nothing is built on it before the media probe | 2026-12-22 |
+| A14 | On Linux, may the video helper, a program apart from the app, use a system's own FFmpeg by GStreamer where the system built it with GPL parts? We ship none of it. `libav`'s plugin says LGPL and the FFmpeg it loads often says GPL, so the helper names plugins by a list of ours. Without it, by the probe, the demo's MP4 has no sound on Debian, and its Matroska file plays nowhere ([0012](../docs/decisions/0012-media.md)) | No: the list holds no GPL plugin. The probe recommends yes | 2026-12-22, with the probe's facts 2026-12-23 |
 | A15 | Should the app open a location given from outside, such as a link of the web client's or one handed to a copy that is running? The browser gives the web client that | Not yet: a location comes from inside the app, or from where it was left | 2026-12-22 |
+| A16 | May the helper use a system's own `fdkaac` for AAC? Fraunhofer's license isn't GPL, and grants no patents; we ship none of it | Yes | 2026-12-23 |
+| A17 | What does a video show whose sound can't be played? | The picture, with a note | 2026-12-23 |
+| A18 | When is audio or video fetched? The service gives no byte ranges, so a file is here whole before a seek works, as in the web client | On Play, up to 1 GB; a larger one is saved | 2026-12-23 |
+| A19 | Is video on macOS and Windows part of M3? It is a slice for each, by the system's own player, and untried | No: sound plays there, and a video is saved | 2026-12-23 |
 
 
 ## Answered

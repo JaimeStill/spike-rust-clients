@@ -25,6 +25,9 @@ before it is built ([0009](0009-tighten-then-screens.md)).
 
 ## Where it would apply
 
+**Corrected by the media probe,** 2026-12-23 ([0012](0012-media.md)): sound on Linux needs no linked library and no
+helper, so ALSA leaves this table; video and AAC alone depend on a library that may be missing.
+
 | Library | For | Standing |
 |---|---|---|
 | ALSA, LGPL | Playing audio on Linux | Allowed; playing is untried |
