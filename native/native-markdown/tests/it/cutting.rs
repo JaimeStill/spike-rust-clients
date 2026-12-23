@@ -2,8 +2,8 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use native_markdown::{
-    At, Block, Citations, Content, Conversation, Form, Grain, Joint, Kind, Selection, Speaker,
-    Title, Tone,
+    At, Block, Citations, Content, Conversation, Form, Grain, Joint, Kind, Longest, Selection,
+    Speaker, Title, Tone,
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -386,6 +386,33 @@ fn ranges(conversation: &Conversation) {
     assert_eq!(conversation.pieces(at(blocks.len(), 0)), None);
 }
 
+/// Checks that each piece of a table says how many rows are above it, and has the same cells to be measured by, among
+/// which are all of the head's.
+fn tables(conversation: &Conversation) {
+    let mut before: Option<(usize, Option<Longest>)> = None;
+    for block in blocks(conversation) {
+        let Kind::Table {
+            rows,
+            above,
+            longest,
+            ..
+        } = &block.kind
+        else {
+            continue;
+        };
+        if block.piece.starts() {
+            assert_eq!(*above, 0);
+            if let Some(longest) = longest {
+                let head: Vec<_> = longest.iter().map(|cells| &cells[0]).collect();
+                assert_eq!(head, rows[0].iter().collect::<Vec<_>>());
+            }
+        } else {
+            assert_eq!(before, Some((*above, longest.clone())));
+        }
+        before = Some((above + rows.len(), longest.clone()));
+    }
+}
+
 #[test]
 fn a_block_s_pieces_are_known_as_the_title_above_them_comes_and_goes() {
     let text = format!("first\n\n{}\n\nlast\n\n{}", words(9000), words(9000));
@@ -408,10 +435,10 @@ fn a_block_s_pieces_are_known_as_the_title_above_them_comes_and_goes() {
 }
 
 /// Numbers that look random, and are the same in each run.
-struct Random(u64);
+pub struct Random(pub u64);
 
 impl Random {
-    fn below(&mut self, limit: usize) -> usize {
+    pub fn below(&mut self, limit: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -420,7 +447,7 @@ impl Random {
 }
 
 /// What a text is made of at random: each is as often short as very long.
-const PARTS: [&str; 24] = [
+const PARTS: [&str; 25] = [
     "word ",
     "a",
     "e\u{301}",
@@ -445,9 +472,10 @@ const PARTS: [&str; 24] = [
     "> ",
     "```\n",
     "| a | b |\n",
+    "\n\n| a | [h1] |\n|---|---|\n",
 ];
 
-fn random_text(random: &mut Random) -> String {
+pub fn random_text(random: &mut Random) -> String {
     let mut text = String::new();
     let long = 4000 + random.below(9000);
     while text.len() < long {
@@ -493,6 +521,7 @@ fn holds(random: &mut Random) {
             check(&whole);
         }
         ranges(&whole);
+        tables(&whole);
         // Each cut within a line is between two letters.
         for pair in blocks(&whole).windows(2) {
             if pair[0].piece.after == Joint::Within {
@@ -506,6 +535,16 @@ fn holds(random: &mut Random) {
                     named()
                 );
             }
+        }
+        // A link's words are the letters where it says that it stands.
+        for link in whole.links(0, 0) {
+            let first = (link.at, link.end);
+            let parts = std::iter::once(&first).chain(&link.rest);
+            let letters = parts.map(|(at, end)| {
+                let text = blocks(&whole)[at.block].text(at.text).unwrap();
+                &text.as_str()[at.offset..*end]
+            });
+            assert_eq!(letters.collect::<String>(), link.words, "{}", named());
         }
         // As it arrives, what has a piece after it stays as it is, and in the end it is what it is set whole.
         let mut grows = said(form, "");

@@ -136,6 +136,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Cancel(upload), false),
         (Command::Clear(upload), false),
         (Command::Fetch, false),
+        (Command::StopFetching, false),
         (Command::ToggleStages, false),
         (Command::Save(held, PathBuf::from("/x/c.pdf")), false),
         (Command::StopSaving(item(FAILED)), false),
@@ -190,6 +191,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::Cancel(_)
             | Command::Clear(_)
             | Command::Fetch
+            | Command::StopFetching
             | Command::ToggleStages
             | Command::Save(..)
             | Command::StopSaving(_)
@@ -224,6 +226,25 @@ fn every_command_says_whether_it_writes_and_a_client_that_only_reads_refuses_eac
     ));
     let offered = begin.map(|it| it.kind.click().cloned());
     assert_eq!(offered, Some(Some(Err(Refusal::ReadOnly))));
+}
+
+/// What stops something, so that the second press of a double click leaves it, however it came to stand in the place of what
+/// started it.
+#[test]
+fn every_command_says_whether_it_stops_what_was_started() {
+    let world = World::new();
+    let state = read_only(&world, left_an_upload());
+    let all = every_command(&state).into_iter().map(|(it, _)| it);
+    let stops: Vec<_> = all.filter(Command::stops).collect();
+    let [
+        Command::Stop(_),
+        Command::Pause(_),
+        Command::StopFetching,
+        Command::StopSaving(_),
+    ] = &stops[..]
+    else {
+        panic!("{stops:?}");
+    };
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! What is kept, sent, and written: the settings, the uploads, an item's content, and what a session cites.
 
 use mikoshi_domain::content::Preview;
+use mikoshi_domain::items::size_in_words;
 use mikoshi_domain::occurrence::Occurrence;
 
 use super::{CitedPlace, Control, InDialog, InView, Offer};
@@ -12,7 +13,7 @@ use crate::location::Location;
 use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
 use crate::state::{State, beginning};
 use crate::uploads::{Stage, UploadId};
-use crate::view::ItemView;
+use crate::view::{ItemView, Remainder};
 
 /// The rows of the settings, each one value of a few, in the web client's order. The size of text is this client's
 /// own, where a browser zooms.
@@ -257,17 +258,31 @@ impl State {
 
     pub(super) fn content_control(&self, view: &ItemView, control: &InView) -> Option<Control> {
         let item = &view.detail().shown()?.item;
+        if control == &InView::SaveBelow && !view.content()?.has_no_more() {
+            return None;
+        }
         Some(match control {
-            InView::Save if self.saves().iter().any(|save| save.item().id == item.id) => {
+            InView::Save | InView::SaveBelow
+                if self.saves().iter().any(|save| save.item().id == item.id) =>
+            {
                 self.button("Stop saving", Command::StopSaving(item.id))
             }
-            InView::Save => {
+            InView::Save | InView::SaveBelow => {
                 let saves = self.saving(item);
                 self.button(format!("Download {}", item.name), saves)
             }
             InView::Stages => {
                 view.stages()?;
                 self.button("Stages", Command::ToggleStages)
+            }
+            InView::Fetch | InView::FetchBelow if let Some(rest) = view.content()?.rest() => {
+                match rest {
+                    Remainder::Reading => self.button("Stop reading", Command::StopFetching),
+                    Remainder::Unasked | Remainder::Failed(_) | Remainder::LetGo => {
+                        let all = size_in_words(item.size);
+                        self.button(format!("Show all of it ({all})"), Command::Fetch)
+                    }
+                }
             }
             InView::Fetch => match view.content()?.shown() {
                 Load::Failed(_) => self.button("Read the content again", Command::Fetch),

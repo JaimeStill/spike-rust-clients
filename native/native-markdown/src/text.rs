@@ -320,6 +320,15 @@ impl Text {
         self.runs[after.saturating_sub(1)]
     }
 
+    /// About how many bytes it takes beside itself.
+    pub(crate) fn weight(&self) -> usize {
+        // Each list is an allocation of its own, which takes 16 bytes more, and 32 at least.
+        let list = |bytes: usize| if bytes == 0 { 0 } else { (bytes + 16).max(32) };
+        let runs = self.runs.capacity() * size_of::<Run>();
+        let spans = self.spans.capacity() * size_of::<(Range<usize>, Look)>();
+        list(self.text.capacity()) + list(runs) + list(spans)
+    }
+
     /// The letters.
     pub fn as_str(&self) -> &str {
         &self.text

@@ -48,7 +48,7 @@ pub use budget::Budget;
 pub use control::{Fallback, Many, Page, Write, focus_node, node_id};
 pub use geometry::{Color, Point, Rect};
 pub use hint::Hint;
-pub use list::{List, Look, Painter, Row};
+pub use list::{Lines, List, Look, Painter, Row, Spot};
 pub use native_controls::{Branch, Control, Stop};
 pub use path::{FillRule, Outline, Paint, Path, Segment, Stroke};
 pub use picture::{Level, Picture};

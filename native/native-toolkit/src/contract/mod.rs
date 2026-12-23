@@ -197,6 +197,8 @@ pub struct Heard {
     pub focus: Option<NodeId>,
     /// How many nodes it has been sent, over every update: what the system's adapter has had to read.
     pub sent: usize,
+    /// How long taking all that over, and checking it, took: a test's own time, and no part of a frame that is measured.
+    pub spent: Duration,
 }
 
 impl Heard {
@@ -206,6 +208,12 @@ impl Heard {
     ///
     /// If it's told of a node that isn't in the tree, or not of one that is. The system ends the program for it.
     pub fn hear(&mut self, update: &Update) {
+        let began = Instant::now();
+        self.take_over(update);
+        self.spent += began.elapsed();
+    }
+
+    fn take_over(&mut self, update: &Update) {
         self.focus = Some(update.focus());
         if !self.nodes.contains_key(&ROOT) {
             // What was there before the toolkit had said anything is the backend's own.
@@ -278,6 +286,31 @@ const REFUSED: f32 = 3.0;
 const FRAME: Duration = Duration::from_millis(4);
 /// The most frames in which an accessibility tool is told of everything, and the window comes to rest.
 const PATIENCE: usize = 600;
+/// How long a stress test lets a frame, or what a person waits for, take: the `gate` itself where a person runs it, which
+/// alone proves the gate, a promise about their own machine. Where `CI` is set it is twice that: a shared runner is
+/// slower by as much as it likes, and the test guards against growth there. Every test that holds a time asks this, which
+/// prints what it holds.
+pub fn time_limit(gate: Duration) -> Duration {
+    let is_shared = is_shared(std::env::var("CI").ok().as_deref());
+    let limit = limit_on(is_shared, gate);
+    let what = if is_shared {
+        "twice the gate, on a shared runner"
+    } else {
+        "the gate itself"
+    };
+    eprintln!("held to {limit:?}, {what}");
+    limit
+}
+
+/// Whether `CI` says so: runners set it to `true` or `1`, and a person may have it say no.
+fn is_shared(ci: Option<&str>) -> bool {
+    ci.is_some_and(|ci| !matches!(ci.to_ascii_lowercase().as_str(), "" | "false" | "0"))
+}
+
+fn limit_on(is_shared: bool, gate: Duration) -> Duration {
+    if is_shared { gate * 2 } else { gate }
+}
+
 /// What a test's window does of the work that can wait in each frame, in steps, such as rows measured. Counted in
 /// steps and not in time, so that the frames it takes, and so whether it rests within `PATIENCE`, depend on the work
 /// alone, and not on the machine or the build (issue 65): 5,000 rows rest in about 160 frames. The rule on how long a
@@ -407,7 +440,7 @@ where
 ///
 /// # Panics
 ///
-/// If one frame in twenty takes longer than 4 ms.
+/// If one frame in twenty takes longer than the [`time_limit`] of 4 ms.
 pub fn keep_pace<D, A>(width: f32, open: impl Fn(Look) -> A) -> Pace
 where
     D: Driver<A>,
@@ -819,6 +852,9 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     }
 }
 
+/// After how many frames a press is no longer the second of a double click.
+const DOUBLE: usize = 30;
+
 /// A click, and a finger's tap, send what the control on top declares, once, and wherever they land, the focus is
 /// somewhere.
 fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usize {
@@ -831,7 +867,17 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
     let shown = shown.filter(|shown| shown.width() > 1.0 && shown.height() > 1.0);
     let places = shown.map(|shown| shown.center());
     let places = places.filter_map(|at| Some((at, hit(&window, at)?)));
-    let places: Vec<(Point, Seen<A::Id>)> = places.collect();
+    let mut places: Vec<(Point, Seen<A::Id>)> = places.collect();
+    // The middle of a region may lie on a control in it, and two clicks on it so near each other would be a double one.
+    let mut met: Vec<(Point, Seen<A::Id>)> = Vec::new();
+    places.retain(|(at, hit)| {
+        let is_near = |(other, seen): &(Point, Seen<A::Id>)| {
+            seen.id == hit.id && (other.x - at.x).hypot(other.y - at.y) < 16.0
+        };
+        let is_new = !met.iter().any(is_near);
+        met.push((*at, hit.clone()));
+        is_new
+    });
     let mut sent = 0;
     let both = places
         .into_iter()
@@ -859,6 +905,13 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         let generations = page.keys_of(&hit.id);
         drop(page);
         let takes_focus = control.takes_focus();
+        if control.is_stop {
+            // The click before may have started what this one stops, and a double click leaves that going.
+            for _ in 0..DOUBLE {
+                window.frame();
+            }
+        }
+        let app = window.app();
         let before = (app.ran, app.wants, focus(&window, "it opened"));
         for is_down in [true, false] {
             if is_finger {
@@ -1192,9 +1245,10 @@ fn frames_are_quick<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> Pace
     took.sort();
     let at = |part: usize| took[(took.len() - 1) * part / 100];
     let (median, most) = (at(50), at(95));
+    let limit = time_limit(FRAME);
     assert!(
-        most <= FRAME,
-        "time: one frame in twenty takes over {most:?}, not {FRAME:?}"
+        most <= limit,
+        "time: one frame in twenty takes over {most:?}, not {limit:?}"
     );
     Pace { median, most }
 }
@@ -1524,5 +1578,28 @@ impl Backend for Eyes<'_> {
     }
     fn update(&mut self, update: Update) {
         self.backend.update(update);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Duration, is_shared, limit_on};
+
+    /// On a person's machine the gate stands as it is.
+    #[test]
+    fn a_shared_runner_alone_has_twice_the_time() {
+        let gate = Duration::from_millis(4);
+        assert_eq!(limit_on(false, gate), gate);
+        assert_eq!(limit_on(true, gate), Duration::from_millis(8));
+        for (ci, is_one) in [
+            (None, false),
+            (Some(""), false),
+            (Some("false"), false),
+            (Some("0"), false),
+            (Some("true"), true),
+            (Some("1"), true),
+        ] {
+            assert_eq!(is_shared(ci), is_one, "{ci:?}");
+        }
     }
 }

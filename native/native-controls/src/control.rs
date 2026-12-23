@@ -24,6 +24,9 @@ pub struct Control<C> {
     pub about: Option<String>,
     /// Whether it leads to the page that shows, among those that lead to others: `aria-current="page"`.
     pub is_current: bool,
+    /// Whether it stops what the same control started, under another name. The second press of a double click that started it
+    /// is no wish to stop it.
+    pub is_stop: bool,
 }
 
 /// What can take the focus to a control.
@@ -65,6 +68,7 @@ impl<C> Control<C> {
             branch: None,
             about: None,
             is_current: false,
+            is_stop: false,
         }
     }
 
@@ -161,6 +165,7 @@ impl<C: Clone> Control<C> {
             branch: self.branch,
             about: self.about.clone(),
             is_current: self.is_current,
+            is_stop: self.is_stop,
         }
     }
 }

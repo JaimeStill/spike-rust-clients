@@ -8,6 +8,9 @@ use pulldown_cmark::{
 };
 use std::ops::Range;
 
+/// After how many events it asks whether it is wanted still: a fraction of a millisecond.
+const ASK: usize = 1 << 10;
+
 /// Where a link's label leads, as `[label]: target` defines it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Definition {
@@ -25,13 +28,14 @@ fn normal(label: &str) -> String {
 
 /// Parses Markdown that starts at `base` in its document, with the definitions known from before it.
 /// A line that ends in the source ends in the text too, where it `has_lines`. Returns its blocks, and the definitions
-/// in it in order.
+/// in it in order, or nothing once it isn't wanted any more.
 pub fn parse(
+    is_wanted: &dyn Fn() -> bool,
     source: &str,
     base: usize,
     known: &[Definition],
     has_lines: bool,
-) -> (Vec<Rooted>, Vec<Definition>) {
+) -> Option<(Vec<Rooted>, Vec<Definition>)> {
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let mut walk = Walk {
@@ -60,11 +64,14 @@ pub fn parse(
         })
         .collect();
     definitions.sort_by_key(|definition| definition.source);
-    for (event, range) in parser.into_offset_iter() {
+    for (count, (event, range)) in parser.into_offset_iter().enumerate() {
+        if count % ASK == 0 && !is_wanted() {
+            return None;
+        }
         walk.event(event, range);
     }
     walk.build.close_paragraph();
-    (walk.build.finish(), definitions)
+    Some((walk.build.finish(), definitions))
 }
 
 struct Walk<'a> {

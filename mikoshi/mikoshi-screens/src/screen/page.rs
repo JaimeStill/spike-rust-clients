@@ -164,8 +164,9 @@ impl<F: Feed> Screen<F> {
         let mut has_list = self.has_list();
         // Whether a context's items are still to be declared, all at once, as the rows of their list.
         let mut has_items = self.has_items();
-        // Whether what there is to say of the item, and what is in it, are still to be declared.
+        // Whether what there is to say of the item, what there is of its content, and a text in it are still to be declared.
         let (mut has_facts, mut has_content) = (self.item().is_some(), self.item().is_some());
+        let mut has_text = self.has_text();
         // Whether the rows themselves are being declared.
         let mut has_rows = false;
         // Whether the open dialog's body is being declared.
@@ -191,6 +192,9 @@ impl<F: Feed> Screen<F> {
                     }
                     if std::mem::take(&mut has_content) {
                         self.content_said(&mut page);
+                    }
+                    if std::mem::take(&mut has_text) {
+                        self.text_said(&mut page);
                     }
                 }
                 if std::mem::take(&mut has_body) {
@@ -263,12 +267,23 @@ impl<F: Feed> Screen<F> {
                     self.facts_said(&mut page);
                 }
                 let is_after = match id {
-                    Id::View(InView::Reload | InView::Fetch | InView::Origin(_)) => true,
+                    Id::View(
+                        InView::Reload
+                        | InView::Fetch
+                        | InView::FetchBelow
+                        | InView::SaveBelow
+                        | InView::Origin(_),
+                    ) => true,
                     Id::View(InView::Save) => self.says_all(),
                     _ => false,
                 };
                 if is_after && std::mem::take(&mut has_content) {
                     self.content_said(&mut page);
+                }
+                // The button for the rest of a text stands over it.
+                let is_over = matches!(id, Id::View(InView::Fetch));
+                if is_after && !is_over && std::mem::take(&mut has_text) {
+                    self.text_said(&mut page);
                 }
             }
             if id == Id::Dialog(InDialog::Confirm) && std::mem::take(&mut has_body) {
@@ -346,6 +361,9 @@ impl<F: Feed> Screen<F> {
         }
         if open == Some(Region::View) && has_content {
             self.content_said(&mut page);
+        }
+        if open == Some(Region::View) && has_text {
+            self.text_said(&mut page);
         }
         if has_body {
             page.close();
@@ -439,6 +457,7 @@ impl<F: Feed> Screen<F> {
         } else {
             refusal(&own.kind).map(ToString::to_string)
         };
+        let is_stop = matches!(own.kind.click(), Some(Ok(command)) if command.stops());
         let is_heading = self.feed.state().is_heading(at);
         let stop = if is_heading { Stop::Program } else { Stop::Tab };
         Some(Control {
@@ -448,6 +467,7 @@ impl<F: Feed> Screen<F> {
             about,
             is_current: name(self.feed.state(), at) == self.current_tab()
                 && self.current_tab().is_some(),
+            is_stop,
             ..Control::new(label, own.kind.map(offered))
         })
     }
@@ -495,6 +515,8 @@ impl<F: Feed> Screen<F> {
                 (saved.unwrap_or_default(), Role::Text)
             }
             Region::Picture => (self.item_name(), Role::Image),
+            // It says what is told over the text already, so this is no status.
+            Region::Below => (self.below_told().unwrap_or_default(), Role::Text),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
             Region::Standing => {
                 // It is told when it changes, as the web client's status line is.

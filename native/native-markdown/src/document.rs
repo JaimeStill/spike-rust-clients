@@ -22,6 +22,13 @@ pub enum Form {
     File,
 }
 
+impl Form {
+    /// Whether marks in the text mean something, as Markdown's do.
+    pub(crate) fn is_marked(self) -> bool {
+        matches!(self, Self::Markdown | Self::Lines)
+    }
+}
+
 /// Which blocks a change touched: those from `from` on, but for the last `kept`, which show the same letters as as many
 /// did at the end before. Where they stand in the source may be another place now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,7 +40,7 @@ pub struct Change {
 }
 
 /// Text that arrives a piece at a time, and the blocks it makes so far.
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Document {
     form: Form,
     source: String,
@@ -132,16 +139,11 @@ impl Document {
     fn read(&mut self) -> Change {
         let (start, mut kept) = self.open;
         let mut found = match self.form {
-            Form::Plain => self.whole(Kind::Paragraph),
-            Form::Code => self.whole(|text| Kind::Code {
-                language: String::new(),
-                lines: text.into_lines(),
-            }),
-            Form::File => self.whole(|text| Kind::Lines(text.into_lines())),
+            Form::Plain | Form::Code | Form::File => self.whole(),
             Form::Markdown | Form::Lines => {
                 let has_lines = self.form == Form::Lines;
                 let known = self.defined_before(start);
-                let (found, later) = parser::parse(&self.source[start..], start, known, has_lines);
+                let (found, later) = parse(&self.source[start..], start, known, has_lines);
                 let mut definitions = known.to_vec();
                 definitions.extend(later);
                 if definitions == self.definitions {
@@ -149,7 +151,7 @@ impl Document {
                 } else {
                     kept = self.lead();
                     self.open = (0, kept);
-                    let (found, all) = parser::parse(&self.source, 0, &[], has_lines);
+                    let (found, all) = parse(&self.source, 0, &[], has_lines);
                     self.definitions = all;
                     found
                 }
@@ -159,8 +161,10 @@ impl Document {
             block.cite(&self.citations);
         }
         let found = cut::cut(found);
-        if matches!(self.form, Form::Markdown | Form::Lines) {
-            self.settle(&found, kept);
+        if self.form.is_marked()
+            && let Some((line, index)) = open_block(&self.source, &found)
+        {
+            self.open = (line, kept + index);
         }
         let start_at = kept;
         let same = self.blocks[kept..]
@@ -187,45 +191,37 @@ impl Document {
     }
 
     /// The whole source as one block, or none where there is nothing.
-    fn whole(&self, kind: impl FnOnce(Text) -> Kind) -> Vec<Rooted> {
+    fn whole(&self) -> Vec<Rooted> {
         if self.source.is_empty() {
             return Vec::new();
         }
         let mut text = Text::at(0);
         text.push(&self.source, 0, true, &Look::default());
-        let block = Block {
-            kind: kind(text),
-            marker: None,
-            depth: 0,
-            quotes: 0,
-            close: false,
-            piece: Piece::default(),
-            source: 0,
-        };
-        vec![(0, block)]
+        whole(self.form, text)
+    }
+
+    /// One that was read elsewhere. More text would have it read again from its start.
+    pub(crate) fn of(
+        (form, source): (Form, String),
+        blocks: Vec<Block>,
+        cut: Vec<Range<usize>>,
+        definitions: Vec<Definition>,
+    ) -> Self {
+        Self {
+            form,
+            source,
+            blocks,
+            cut,
+            open: (0, 0),
+            definitions,
+            citations: Citations::default(),
+        }
     }
 
     /// The definitions that stand before a place in the source.
     fn defined_before(&self, source: usize) -> &[Definition] {
         let before = |definition: &Definition| definition.source < source;
         &self.definitions[..self.definitions.partition_point(before)]
-    }
-
-    /// Notes which of the blocks just found, after those kept, may still change.
-    fn settle(&mut self, found: &[Rooted], kept: usize) {
-        // Until its first line is whole, a new block may yet prove to be more of the one before: a
-        // table's next row starts as a lone bar. And what stands right above a block, with no blank
-        // line between, can decide how the block reads.
-        let whole = self.source.rfind('\n').unwrap_or(0);
-        for (index, (root, _)) in found.iter().enumerate().rev() {
-            let line = self.source[..*root].rfind('\n').map_or(0, |end| end + 1);
-            let first = index == 0 || found[index - 1].0 != *root;
-            let above = self.source[..line].lines().next_back();
-            if first && *root <= whole && above.is_none_or(|above| above.trim().is_empty()) {
-                self.open = (line, kept + index);
-                return;
-            }
-        }
     }
 
     /// The blocks so far, its title first.
@@ -244,4 +240,54 @@ impl Document {
     pub fn source(&self) -> &str {
         &self.source
     }
+}
+
+/// Reads what arrived, on the thread that waits for it.
+fn parse(
+    source: &str,
+    base: usize,
+    known: &[Definition],
+    has_lines: bool,
+) -> (Vec<Rooted>, Vec<Definition>) {
+    parser::parse(&|| true, source, base, known, has_lines).unwrap_or_default()
+}
+
+/// A text that isn't marked, as the one block it is.
+pub(crate) fn whole(form: Form, text: Text) -> Vec<Rooted> {
+    let source = text.start();
+    let kind = match form {
+        Form::Code => Kind::Code {
+            language: String::new(),
+            lines: text.into_lines(),
+        },
+        Form::File => Kind::Lines(text.into_lines()),
+        Form::Plain | Form::Markdown | Form::Lines => Kind::Paragraph(text),
+    };
+    let block = Block {
+        kind,
+        marker: None,
+        depth: 0,
+        quotes: 0,
+        close: false,
+        piece: Piece::default(),
+        source,
+    };
+    vec![(source, block)]
+}
+
+/// Of the blocks just found at the end of a source, the first that what follows may still change: where its line starts,
+/// and which it is. None, where that is one found before.
+pub(crate) fn open_block(source: &str, found: &[Rooted]) -> Option<(usize, usize)> {
+    // Until its first line is whole, a new block may yet prove to be more of the one before: a
+    // table's next row starts as a lone bar. And what stands right above a block, with no blank
+    // line between, can decide how the block reads.
+    let whole = source.rfind('\n').unwrap_or(0);
+    let mut last = found.iter().enumerate().rev();
+    last.find_map(|(index, (root, _))| {
+        let line = source[..*root].rfind('\n').map_or(0, |end| end + 1);
+        let first = index == 0 || found[index - 1].0 != *root;
+        let above = source[..line].lines().next_back();
+        let is_open = first && *root <= whole && above.is_none_or(|above| above.trim().is_empty());
+        is_open.then_some((line, index))
+    })
 }

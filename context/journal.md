@@ -5,6 +5,61 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **What review and use found in a text shown whole** (m3-whole, issue 120;
+  [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)).
+  - The beginning of JSON showed as it was sent and the whole laid out, so a reader at record 28 was at record 2 when the
+    rest came. The beginning is laid out by the same walk now. Where the rest proves invalid, or too long to lay out, the laid
+    out beginning stays, with the rest after it as it was sent, and the words over it say so.
+  - A tool heard the progress ten times a second. It hears the start, each quarter and the end; the screen counts on. A
+    download's "Saving: …" is plain words in the tree and no status, so nothing announced it.
+  - A table of 15 MiB was fetched whole and then refused. The weight of the first 128 KiB foretells it, and the words beside
+    the button say so. A first version took the button away there, and a file that begins with a table and goes on in prose
+    could never be shown: an estimate only tells now, and what was measured refuses (issue 127).
+  - The end of a beginning says that more follows, with the same button.
+  - A double click on "Show all of it" stopped what it had started. The second press of a double click does nothing now on a
+    control that says it stops what it started, as a download's does too. Every other click stays for what is under it then,
+    as Jaime chose on 2026-12-20; a first version of the rule was for every button, and the test of that caught it.
+  - Whoever asked for the rest at the end of a beginning lost their place, by some lines or to the very start. Three causes,
+    all in who keeps a place: the short last piece's place was kept as a share of its height, and a longer piece came in its
+    stead; a view beneath the last row held on to nothing; and the focus, sent to the text as the button went, brought the
+    text's start into view by what had shown a frame before. The list keeps the line itself now, asked of what the row is laid
+    out as, for every shape and for an answer that streams.
+  - Which commands stop something is the command's own answer, by a match that a new one has to join; an upload's Pause is
+    among them. A held Enter presses a button once, on both backends, by a test there was.
+  - A stop waited up to 1.1 s in one long block; now 0.16 at most, since the parser is asked within a step.
+  - The plant that went unseen, that a pass starts at the head of a block when a row inside it moves, has its test: the view
+    just under a table's first piece, and a far piece that wraps once the window is narrower. The same rule stood in a second
+    place, where nothing needed it, and is gone there.
+  - "512 MiB" is a weight. What the process holds at it is some 850 MB, and up to 500 more while another text is read.
+- **A long text is shown whole** (m3-whole, issue 120, the second of two parts;
+  [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)).
+  - What a person meets: a text to 1 MiB shows whole by itself. One to 32 MiB shows its beginning and "Show all of it (SIZE)",
+    which reads it with its progress and can be stopped; the beginning stays meanwhile, and after a stop or a failure. A
+    longer one, or one that would take more than 512 MiB of memory as it shows, shows its beginning, says why, and has the
+    download. Back brings a whole text back where it was, or its beginning and why.
+  - **Memory has a limit of its own,** since what a text takes follows from its shape: a table takes 150 times its file,
+    one line twice. A 32 MiB table is refused, and one of 3 MiB is just within.
+  - A tool is told of a text in shares, 512 nodes a frame, from the view outwards, in parts of 32. Where more follows it reads
+    "More of it follows in a moment.", so an end that isn't one is never met.
+  - **Our own tree didn't show what the system's library does.** The library for Linux sees through a group with no role, and
+    compares each child of a changed node with every other: 440 ms for one update. The parts are row groups and sections now.
+    It still takes 30 to 115 ms once or twice in a text of hundreds of thousands of nodes, as its own table of them grows.
+  - Two faults that the new tests found: when all of a text came, the focus fell from the button that went to the heading, and
+    the view jumped to the top; and letters that a person chose anew left a list's old rows as they were.
+  - Two of the first nineteen plants went unseen: no test held that what a jump passes over is told, and one does now; and a call that
+    let go of kept texts did nothing where it stood, and is gone.
+  - A capture of the system's own tree showed "Show all of it" after 128 KiB of text, where a person sees it above; it is told
+    there too now. The stress run, all green, showed a word that streams at five times its cost, since only 4 ms was held.
+  - Two more plants, on where rows are told to stand, went unseen: a test said that a tool ends with what a fresh one is told,
+    and compared nothing. It does now, and at once found that a group kept its old width after the window changed, and that a message
+    with no words yet left "More of it follows" at the end for good.
+  - One plant is still unseen: that a pass starts at the head of a block when a row inside it moves. In every text tried the
+    pass under way comes to the head by itself, so the rule is kept without a test that needs it.
+  - A test that found the busy mark by its exact color failed once the frames before it changed, since a faint one is read
+    back rounded. It allows for that now.
+- **Which run proves a gate** ([C10b](../STANDARDS.md)): the stress run on `main` failed on a slow shared runner, 4.72 ms of 4,
+  where this laptop has 3.3. A test that holds a time asks one place for its limit now: the gate itself on a person's
+  machine, and twice that where `CI` is set, where it only guards against growth.
 - **What the review of the cut found, and why short lines opened slower** (m3-long, issue 120;
   [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)).
   - A piece could be empty: a rest that starts with a line break and goes on with more white space than is looked through.

@@ -8,7 +8,7 @@
 
 use crate::client::{self, Client, Open};
 use crate::contexts::Stock;
-use crate::item::Held;
+use crate::item::{Held, Shows};
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use native_components::tokens::Scheme;
@@ -137,6 +137,8 @@ each_state! {
     an_item: screen(WIDE, Open::Item(Held::Markdown)), |it| it.alike > 20, |it| it.controls > 20;
     an_item_on_a_phone: screen(PHONE, Open::Item(Held::Markdown)), |it| it.alike > 5, |it| it.controls > 5;
     an_item_of_json: screen(PHONE, Open::Item(Held::Json)), |it| it.alike > 5, |it| it.controls > 5;
+    a_text_whose_beginning_shows: screen(PHONE, Open::Item(Held::Long(Shows::Beginning))), |it| it.alike > 5, |it| it.controls > 5;
+    a_text_that_is_read_whole: screen(PHONE, Open::Item(Held::Long(Shows::Reading))), |it| it.alike > 5, |it| it.controls > 5;
     a_picture: screen(PHONE, Open::Item(Held::Picture)), |it| it.alike > 5, |it| it.controls > 5;
     an_item_that_cant_be_shown: screen(PHONE, Open::Item(Held::Unshown)), |it| it.alike > 5, |it| it.controls > 5;
     an_item_that_is_loading: screen(PHONE, Open::Item(Held::Unread)), |it| it.alike > 5, |it| it.controls > 5;

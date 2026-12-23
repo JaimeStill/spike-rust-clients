@@ -13,6 +13,7 @@ use native_toolkit::{Point, node_id};
 
 on_each_backend!(
     a_reader_s_place_stays_through_each_change,
+    the_line_at_the_top_stays_while_the_block_that_has_it_grows,
     a_selection_over_other_messages_stays_through_each_change,
     a_selection_in_a_message_stays_on_its_letters_or_goes,
     the_focus_and_what_is_open_stay_through_each_change,
@@ -174,6 +175,66 @@ const LATER: Id = Id::Link(LinkKey {
     message: 11,
     source: 47,
 });
+
+/// Each line of a text, by its number.
+type Each = fn(usize) -> String;
+
+/// In a block of code, a paragraph, and a table whose first column takes more room as it goes on, so that every row wraps
+/// anew.
+fn the_line_at_the_top_stays_while_the_block_that_has_it_grows<D: Driver<Window>>() {
+    let shapes: [(&str, Each); 3] = [
+        ("```\n", |at| format!("line {at};\n")),
+        ("", |at| format!("words {at}; ")),
+        ("|a|b|\n|-|-|\n", |at| {
+            let wide = if at > 60 { 30 } else { 3 };
+            format!(
+                "|cell {at}; {}|{}|\n",
+                "w".repeat(wide),
+                "and more ".repeat(20)
+            )
+        }),
+    ];
+    for (head, line) in shapes {
+        let text = |count| head.to_owned() + &(0..count).map(line).collect::<String>();
+        let count = if head.is_empty() { 700 } else { 60 };
+        let mut transcript = reading::transcript();
+        let none = Citations::default();
+        say(&mut transcript, None, Speaker::Answer, &text(count), &none);
+        let mut reading: D = wake(transcript);
+        reading.point(Point::new(300.0, 200.0));
+        // The end is in view still, and isn't followed.
+        reading.wheel(reading::fingers(77.0));
+        rest(&mut reading);
+        let first = |reading: &D| {
+            let painted = painted(reading);
+            let line = painted.lines.iter().find(|line| line.rect.bottom > 0.0);
+            let line = line.unwrap();
+            let words = line.letters.iter().map(|(letter, _)| letter.as_str());
+            (words.collect::<String>(), line.rect.top)
+        };
+        let (words, top) = first(&reading);
+        for more in [1, 7, 40, 300] {
+            let transcript = &mut change(&mut reading).transcript;
+            say(
+                transcript,
+                Some(0),
+                Speaker::Answer,
+                &text(count + more),
+                &none,
+            );
+            rest(&mut reading);
+            let (now, at) = first(&reading);
+            assert!(
+                now.starts_with(words.trim_end()),
+                "{more} more of {head:?}: {words}, now {now}"
+            );
+            assert!(
+                (at - top).abs() < 1.5,
+                "{more} more of {head:?}: {words} at {top}, now {at}"
+            );
+        }
+    }
+}
 
 fn a_reader_s_place_stays_through_each_change<D: Driver<Window>>() {
     for (name, change_it) in changes() {
@@ -640,7 +701,11 @@ fn what_is_under_way_moves_and_asks_for_frames_only_in_view<D: Driver<Window>>()
     let dots = |reading: &D| {
         let screen = reading.screen().into_iter();
         let dots = screen.filter(|out| match &out.what {
-            Ink::Fill(rect, color) => rect.width() < 12.0 && color.parts()[..3] == accent[..3],
+            // It fades and comes back, and a faint one is read back with its color rounded.
+            Ink::Fill(rect, color) => {
+                let mut each = color.parts().into_iter().zip(accent).take(3);
+                rect.width() < 12.0 && each.all(|(one, own)| one.abs_diff(own) < 6)
+            }
             _ => false,
         });
         dots.count()
@@ -790,6 +855,7 @@ mod stress {
     use super::{ANSWER, Citations, Speaker, Window, change, open, say, session};
     use native_toolkit::Budget;
     use native_toolkit::contract::Driver;
+    use native_toolkit::contract::time_limit;
     use std::time::{Duration, Instant};
 
     #[test]
@@ -808,6 +874,7 @@ mod stress {
     const FRAME: Duration = Duration::from_millis(4);
 
     fn a_word_costs_the_same<D: Driver<Window>>() {
+        let mut short = None;
         for turns in [2, 200] {
             let mut transcript = crate::reading::transcript();
             let none = Citations::default();
@@ -848,7 +915,10 @@ mod stress {
                 at(95),
                 at(100)
             );
-            assert!(at(95) <= FRAME, "{turns} turns: {:?}", at(95));
+            assert!(at(95) <= time_limit(FRAME), "{turns} turns: {:?}", at(95));
+            // What is left that grows with a session is a walk over its rows, of a few instructions each.
+            let short = *short.get_or_insert(at(50));
+            assert!(at(50) <= 4 * short, "{:?} from {short:?}", at(50));
         }
     }
 }

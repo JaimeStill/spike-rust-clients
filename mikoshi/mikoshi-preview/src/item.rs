@@ -1,6 +1,6 @@
 //! An item of the made-up service's, by what is in it.
 
-use mikoshi_domain::content::{Preview, Text};
+use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::items::ItemDetail;
 use mikoshi_fixture::answers::item;
 use mikoshi_state::location::Location;
@@ -22,11 +22,26 @@ const DOT: &[u8] = &[
 pub(crate) enum Held {
     Markdown,
     Json,
+    /// A long text, of which this shows.
+    Long(Shows),
     Picture,
     /// What this client can't show.
     Unshown,
     /// The service hasn't said yet.
     Unread,
+}
+
+/// How much of a long text shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shows {
+    /// Its beginning.
+    Beginning,
+    /// The same, while all of it is read.
+    Reading,
+    /// The same, once that failed.
+    Failed,
+    /// The same, of one longer than shows.
+    TooLong,
 }
 
 impl Held {
@@ -40,27 +55,36 @@ impl Held {
     /// What its own read gives.
     pub fn detail(self) -> Option<ItemDetail> {
         let (name, media) = match self {
-            Self::Markdown | Self::Unread => ("keeping.md", "text/markdown"),
+            Self::Markdown | Self::Unread | Self::Long(_) => ("keeping.md", "text/markdown"),
             Self::Json => ("waybill-of-the-harbor-warehouse.json", "application/json"),
             Self::Picture => ("harbor.gif", "image/gif"),
             Self::Unshown => ("goods.xlsx", "application/vnd.ms-excel"),
         };
-        serde_json::from_str(&item(ID, name).replace("application/pdf", media)).ok()
+        let own = item(ID, name).replace("application/pdf", media);
+        let mut detail: ItemDetail = serde_json::from_str(&own).ok()?;
+        match self {
+            Self::Long(Shows::TooLong) => detail.item.size = 48_200_000,
+            Self::Long(_) => detail.item.size = 7_400_000,
+            _ => {}
+        }
+        Some(detail)
     }
 
     /// What is in it, ready to show, once it is read.
     pub fn preview(self) -> Option<Preview> {
-        let text = |kind, text: String| {
-            Preview::Text(Text {
-                kind,
-                text: text.into(),
-                is_whole: true,
-                note: None,
-            })
+        let part = match self {
+            Self::Long(Shows::TooLong) => Part::TooLong,
+            Self::Long(_) => Part::Beginning,
+            _ => Part::Whole,
+        };
+        let text = |kind, text| {
+            let text = Text::read(kind, text, part, None, || true);
+            text.map(Preview::Text)
         };
         Some(match self {
-            Self::Markdown => text(Kind::Markdown, MARKDOWN.to_owned()),
-            Self::Json => text(Kind::Json, format_json(JSON).ok()?),
+            Self::Markdown => text(Kind::Markdown, MARKDOWN.to_owned()).ok()?,
+            Self::Long(_) => text(Kind::Markdown, MARKDOWN.repeat(40)).ok()?,
+            Self::Json => text(Kind::Json, format_json(JSON, usize::MAX).ok()?).ok()?,
             Self::Picture => Preview::Picture(native_picture::read(DOT).ok()?),
             Self::Unshown => Preview::Unshown(None),
             Self::Unread => return None,
@@ -71,10 +95,10 @@ impl Held {
 /// Long texts: stress tests (STANDARDS C10), run in release by `mise run stress`.
 #[cfg(test)]
 mod stress {
-    use super::{Held, Kind, Preview, Text, format_json};
+    use super::{Held, Kind, Part, Preview, Text, format_json};
     use crate::client::{Client, Open, Options, shipped};
-    use mikoshi_domain::content::TEXT_LIMIT;
-    use native_toolkit::contract::{Driver, Watched};
+    use mikoshi_domain::content::WHOLE_BY_ITSELF;
+    use native_toolkit::contract::{Driver, Watched, time_limit};
     use native_toolkit::controls::{Key, Modifiers};
     use native_toolkit::{Budget, Point, Wheel};
     use std::time::{Duration, Instant};
@@ -83,7 +107,7 @@ mod stress {
         #[ignore = "a measure, in release"]
         the_longest_text_opens_before_a_person_notices,
         #[ignore = "a measure, in release"]
-        eight_times_the_longest_text_scrolls_and_copies_in_time,
+        all_of_a_long_text_scrolls_in_time,
     );
 
     /// Within this what follows a click is felt to follow at once (Nielsen, "Usability Engineering", 1993).
@@ -95,7 +119,7 @@ mod stress {
     fn shapes(long: usize) -> Vec<(&'static str, Kind, String)> {
         let filled = |with: &str| with.repeat(long / with.len());
         let deep = format!("{}1{}", "{\"a\":[".repeat(50), "]}".repeat(50));
-        let one = format_json(&deep).unwrap_or_default();
+        let one = format_json(&deep, usize::MAX).unwrap_or_default();
         let head = "| a | b | c | d |\n|---|---|---|---|\n";
         let table = |row: &str| head.to_owned() + &filled(row);
         vec![
@@ -128,47 +152,137 @@ mod stress {
         ]
     }
 
-    /// As long as a text may be, it opens within [`NOTICED`], and each frame after that has the 16.7 ms of one, with a tool
-    /// listening. Whatever else the machine does only adds to them, so each is of the best of five runs.
+    /// The longest that is shown by itself opens within [`NOTICED`], and each frame after that has the 16.7 ms of one, with a
+    /// tool listening, and so has the one in which all of it is copied, twice over. Whatever else the machine does only adds
+    /// to them, so each is of the best of five runs. It was read before, off the thread that draws.
     fn the_longest_text_opens_before_a_person_notices<D: Driver<Client>>() {
-        for (what, kind, text) in shapes(TEXT_LIMIT) {
+        let mut slow = Vec::new();
+        for (what, kind, text) in shapes(WHOLE_BY_ITSELF as usize) {
             for width in [1280.0, 390.0] {
-                let mut five: Vec<_> = (0..5).map(|_| opened::<D>(width, kind, &text)).collect();
+                let mut five: Vec<_> = (0..5)
+                    .filter_map(|_| opened::<D>(width, kind, &text))
+                    .collect();
                 five.sort_by_key(|it| it.first);
                 let best = &five[0];
-                eprintln!("{what} at {width}: {best:?}");
-                assert!(best.first < NOTICED, "{what} at {width}: {best:?}");
-                assert!(best.after < FRAME, "{what} at {width}: {best:?}");
+                best.say(&format!("{what} at {width}"));
+                let (noticed, frame) = (time_limit(NOTICED), time_limit(FRAME));
+                if best.first > noticed || best.after > frame || best.copied > noticed {
+                    slow.push((what, width));
+                }
             }
         }
+        assert!(slow.is_empty(), "too slow: {slow:?}");
     }
 
-    /// A text of 1 MiB, longer than is shown yet: what comes after its first frame costs by what shows, however the text is
-    /// made (N2b), and copying all of it costs by its length and no more. The first frame is only said, since all of the
-    /// text is still read in it.
-    fn eight_times_the_longest_text_scrolls_and_copies_in_time<D: Driver<Client>>() {
+    /// The longest that a person can ask for, in each shape: one that would take too much memory isn't shown, and with any
+    /// other each frame after the first is within that of one.
+    fn all_of_a_long_text_scrolls_in_time<D: Driver<Client>>() {
         let mut slow = Vec::new();
-        for (what, kind, text) in shapes(8 * TEXT_LIMIT) {
-            let one = opened::<D>(1280.0, kind, &text);
-            eprintln!("{what}: {one:?}");
-            if one.after > FRAME || one.copied > NOTICED {
+        for (what, kind, text) in shapes(32 << 20) {
+            let Some(one) = opened::<D>(1280.0, kind, &text) else {
+                eprintln!("{what}: too much memory");
+                continue;
+            };
+            one.say(what);
+            if one.after > time_limit(FRAME) {
                 slow.push(what);
             }
         }
         assert!(slow.is_empty(), "too slow: {slow:?}");
     }
 
+    /// How much memory this process holds, by the system's own count.
+    #[cfg(target_os = "linux")]
+    fn held() -> usize {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:"));
+        let count = line.and_then(|line| line.trim().strip_suffix(" kB")?.parse::<usize>().ok());
+        count.unwrap_or_default() << 10
+    }
+
+    /// The limit is of a text's weight, an estimate of what it takes with the rows of a list and all that a tool is told. In the
+    /// shape that weighs the most for its length, the text and its rows take under half of it as the system counts, and
+    /// leave the rest to what a tool is told. What the test's own tool keeps is taken off: with the system's library in its
+    /// place, the whole process holds 1.7 times the weight (`docs/foundation-proof.md`).
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "a measure, in release"]
+    fn a_text_and_its_rows_take_under_half_of_its_weight() {
+        let table = shapes(WHOLE_BY_ITSELF as usize).into_iter();
+        let (_, kind, text) = table.max_by_key(|(what, ..)| *what == "a table").unwrap();
+        let options = Options {
+            open: Open::Item(Held::Unread),
+            ..Options::default()
+        };
+        let app = Watched::new(Client::new(options, shipped(), "none"));
+        // The other window's harness keeps a tree of its own too.
+        let mut window = <native_own::Window<_> as Driver<_>>::open((1280.0, 720.0), app);
+        window.set_budget(Budget::default());
+        window.frame();
+        window.rest();
+        let before = held();
+        let text = Text::read(kind, text, Part::Whole, None, || true).unwrap();
+        let (weight, read) = (text.weight, held() - before);
+        window.app_mut().app.give(Preview::Text(text));
+        // A tool is told of so many cells in shares.
+        window.frame();
+        window.rest();
+        let shown = held() - before;
+        let nodes = window.told(|heard| heard.nodes.clone());
+        let kept = held() - before - shown;
+        let own = shown.saturating_sub(kept);
+        eprintln!(
+            "bytes: weight {weight}, read {read}, shown {shown}, of which the test keeps {kept} in {} nodes",
+            nodes.len()
+        );
+        assert!(
+            nodes.len() > 200_000,
+            "a tool knows of {} alone",
+            nodes.len()
+        );
+        assert!(own < weight / 2, "{own} for {weight}");
+    }
+
     /// What a text took: its first frame, the worst of the next while it rests and then scrolls, and the frame in which all
     /// of it is copied.
-    #[derive(Debug)]
     struct Took {
+        weight: usize,
+        read: Duration,
         first: Duration,
         after: Duration,
         copied: Duration,
+        left: Duration,
+    }
+
+    impl Took {
+        fn say(&self, what: &str) {
+            let ms = |it: Duration| (it.as_secs_f64() * 1e4).round() / 10.0;
+            eprintln!(
+                "{what}: {} MB; read {}, first {}, after {}, copied {}, left {} ms",
+                self.weight / 1_000_000,
+                ms(self.read),
+                ms(self.first),
+                ms(self.after),
+                ms(self.copied),
+                ms(self.left)
+            );
+        }
+    }
+
+    /// How long a frame takes, without what the test does of its own.
+    fn took(window: &mut impl Driver<Client>) -> Duration {
+        let before = window.told(|heard| heard.spent);
+        let began = Instant::now();
+        window.frame();
+        let whole = began.elapsed();
+        whole.saturating_sub(window.told(|heard| heard.spent) - before)
     }
 
     /// Opens a text in a window that rests.
-    fn opened<D: Driver<Client>>(width: f32, kind: Kind, text: &str) -> Took {
+    fn opened<D: Driver<Client>>(width: f32, kind: Kind, text: &str) -> Option<Took> {
+        let began = Instant::now();
+        let text = Text::read(kind, text.to_owned(), Part::Whole, None, || true).ok()?;
+        let (read, weight, long) = (began.elapsed(), text.weight, text.letters().len());
         let options = Options {
             open: Open::Item(Held::Unread),
             is_wide: width > 700.0,
@@ -181,13 +295,9 @@ mod stress {
         window.rest();
         window.point(Point::new(width * 0.7, 600.0));
         window.frame();
-        let content = Preview::Text(Text {
-            kind,
-            text: text.into(),
-            is_whole: false,
-            note: None,
-        });
-        window.app_mut().app.give(content);
+        let began = Instant::now();
+        window.app_mut().app.give(Preview::Text(text));
+        let taken = began.elapsed();
         let mut frame = |wheel: f32| {
             if wheel < 0.0 {
                 window.wheel(Wheel {
@@ -195,11 +305,9 @@ mod stress {
                     ..Wheel::default()
                 });
             }
-            let began = Instant::now();
-            window.frame();
-            began.elapsed()
+            took(&mut window)
         };
-        let first = frame(0.0);
+        let first = taken + frame(0.0);
         let mut worst = |wheel| (0..60).map(|_| frame(wheel)).max().unwrap_or_default();
         let after = worst(0.0).max(worst(-300.0));
         let at = Point::new(width * 0.7, 600.0);
@@ -210,20 +318,23 @@ mod stress {
                 ..Modifiers::NONE
             };
             window.key(Key::Char(key), control, true);
-            let began = Instant::now();
-            window.frame();
-            let took = began.elapsed();
+            let long = took(&mut window);
             window.key(Key::Char(key), control, false);
             window.frame();
-            took
+            long
         };
         press('a');
         let copied = press('c');
-        assert!(window.copied().is_some_and(|it| it.len() > text.len() / 3));
-        Took {
+        assert!(window.copied().is_some_and(|it| it.len() > long / 3));
+        let began = Instant::now();
+        drop(window);
+        Some(Took {
+            weight,
+            read,
             first,
             after,
             copied,
-        }
+            left: began.elapsed(),
+        })
     }
 }

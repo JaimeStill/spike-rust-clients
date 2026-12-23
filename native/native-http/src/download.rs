@@ -73,6 +73,30 @@ impl Download {
         Ok((start, true))
     }
 
+    /// All of it, which has to be what `promise` says. `read` is told how many bytes have come.
+    pub async fn whole(mut self, promise: Promise, read: impl Fn(u64)) -> Result<Vec<u8>, Error> {
+        let mut whole = Vec::new();
+        let mut hasher = Hasher::new();
+        while let Some(chunk) = within(self.idle, self.answer.chunk()).await? {
+            let length = whole.len() as u64 + chunk.len() as u64;
+            if length > promise.length {
+                let detail = format!("more than its {} bytes arrived", promise.length);
+                return Err(Error::Corrupt(detail));
+            }
+            hasher.push(&chunk);
+            whole.extend_from_slice(&chunk);
+            read(length);
+        }
+        if whole.len() as u64 != promise.length {
+            let detail = format!("{} of its {} bytes arrived", whole.len(), promise.length);
+            return Err(Error::Corrupt(detail));
+        }
+        if hasher.finish() != promise.digest {
+            return Err(Error::Corrupt("its digest is another".to_owned()));
+        }
+        Ok(whole)
+    }
+
     /// Writes it to the file `to`, which is replaced once everything has arrived and is what `promise` says,
     /// and left as it was otherwise. `written` is told how many bytes have been. Cancelling it leaves nothing
     /// behind.

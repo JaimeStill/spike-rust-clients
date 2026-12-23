@@ -234,6 +234,10 @@ pub enum InView {
     Citations,
     /// The button that reads the item's content again, or at all.
     Fetch,
+    /// The same button for the rest of a text, where its beginning ends and a reader comes to it.
+    FetchBelow,
+    /// The download again, there, where no more of the text can show.
+    SaveBelow,
     /// The button that writes the item's content to the disk, or stops that.
     Save,
     /// The button that shows and hides the stages of the item's ingest.

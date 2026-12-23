@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::{Bare, open};
-use mikoshi_domain::content::{Preview, Text};
+use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::{ItemDetail, Making, Origin, Provenance};
 use mikoshi_fixture::answers::{SHARE, item};
@@ -13,14 +13,15 @@ use mikoshi_state::command::Command;
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
+use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
-use native_core::content::Kind;
+use native_core::content::{Kind, Unlaid};
 use native_core::error::Error as ServiceError;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
-use native_toolkit::controls::aria::Role;
+use native_toolkit::controls::aria::{Action, Role};
 use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Rect, Wheel};
+use native_toolkit::{App, Rect, Wheel, node_id};
 
 type Shown = Window<Screen<Bare>>;
 
@@ -53,12 +54,21 @@ fn answer<const AT: usize>(request: &Request) -> Option<Answer> {
 }
 
 fn at(service: fn(&Request) -> Option<Answer>, size: (f32, f32)) -> Shown {
-    let start = Start {
+    at_letters(service, size, TextSize::default())
+}
+
+fn at_letters(
+    service: fn(&Request) -> Option<Answer>,
+    size: (f32, f32),
+    letters: TextSize,
+) -> Shown {
+    let mut start = Start {
         location: Location::read(&format!("/contexts/{SHARE}/items/{ITEM}")),
         is_wide: size.0 > 700.0,
         downloads: Some("/downloads".into()),
         ..Start::default()
     };
+    start.left.settings = Settings::default().with(Setting::TextSize(letters));
     let mut window = open(start, service, size.0);
     window.resize(size);
     rest(&mut window);
@@ -85,21 +95,63 @@ fn hear(window: &mut Shown, it: Heard) {
     rest(window);
 }
 
-fn text(kind: Kind, text: &str, is_whole: bool, note: Option<&str>) -> Heard {
-    Heard::Preview(Preview::Text(Text {
-        kind,
-        text: text.into(),
-        is_whole,
-        note: note.map(str::to_owned),
-    }))
+fn text(kind: Kind, text: &str, part: Part, note: Option<Unlaid>) -> Heard {
+    let text = Text::read(kind, text.to_owned(), part, note, || true);
+    Heard::Preview(Preview::Text(text.unwrap()))
 }
 
 fn picture() -> Heard {
     Heard::Preview(Preview::Picture(native_picture::read(DOT).unwrap()))
 }
 
+/// A line of a text that has a number in angle brackets: the text, the offset that the line starts at, and its top.
+type Numbered = (String, usize, f32);
+
+/// The first of those that ends beneath this height, or the last where none does.
+fn line_at(window: &Shown, y: f32) -> Option<Numbered> {
+    let mut found: Option<((bool, f32), Numbered)> = None;
+    for mark in window.app().marks() {
+        let Mark::Text(text) = mark else {
+            continue;
+        };
+        for line in text.lines.iter().filter(|_| text.text.contains('<')) {
+            let (top, bottom) = (text.rect.top + line.top, text.rect.top + line.bottom);
+            let off = if bottom > y {
+                (false, (top - y).max(0.0))
+            } else {
+                (true, y - bottom)
+            };
+            if found.as_ref().is_none_or(|(least, _)| off < *least) {
+                found = Some((off, (text.text.clone(), line.stops[0].0, top)));
+            }
+        }
+    }
+    found.map(|(_, line)| line)
+}
+
+/// Where the line has its top now that has the same letter, of the same text or of one that goes on from it.
+fn top_of(window: &Shown, (text, offset, _): &Numbered) -> Option<f32> {
+    window.app().marks().iter().find_map(|mark| match mark {
+        Mark::Text(now) if now.text.starts_with(text.trim_end()) => {
+            let mut lines = now.lines.iter().rev();
+            let line = lines.find(|line| line.stops[0].0 <= *offset)?;
+            Some(now.rect.top + line.top)
+        }
+        _ => None,
+    })
+}
+
 fn painted(window: &Shown, words: &str) -> Option<Rect> {
     window.app().marks().iter().find_map(|mark| match mark {
+        Mark::Text(text) if text.text.contains(words) => Some(text.rect),
+        _ => None,
+    })
+}
+
+/// The same words where they are painted last, for what is said over a text is painted out of view too.
+fn painted_below(window: &Shown, words: &str) -> Option<Rect> {
+    let marks = window.app().marks();
+    marks.iter().rev().find_map(|mark| match mark {
         Mark::Text(text) if text.text.contains(words) => Some(text.rect),
         _ => None,
     })
@@ -126,7 +178,7 @@ fn an_item_says_its_name_type_size_date_and_how_its_ingest_stands() {
         for (fact, words) in facts.iter().zip([
             "Type: File",
             "Media type: text/markdown",
-            "Size: 745.8 kB",
+            "Size: 745.8\u{a0}kB",
             "Created: Dec 19, 2026, ",
             "Ingest: completed",
         ]) {
@@ -169,7 +221,12 @@ fn an_ingest_that_failed_offers_to_run_again_beside_what_it_says() {
 #[test]
 fn the_text_in_an_item_is_read_as_what_it_is_in_a_region_of_its_own() {
     for size in SIZES {
-        let it = text(Kind::Markdown, "# Plan\n\nA **bold** word.", true, None);
+        let it = text(
+            Kind::Markdown,
+            "# Plan\n\nA **bold** word.",
+            Part::Whole,
+            None,
+        );
         let window = holding(answer::<0>, size, it);
         assert!(painted(&window, "Plan").is_some());
         assert!(painted(&window, "bold").is_some());
@@ -180,7 +237,7 @@ fn the_text_in_an_item_is_read_as_what_it_is_in_a_region_of_its_own() {
             nodes.any(|it| it.role == Role::Article || it.label.as_deref() == Some("Answer"))
         });
         assert!(!is_answer, "nobody said it");
-        let it = text(Kind::Json, "{\n  \"a\": 1\n}", true, None);
+        let it = text(Kind::Json, "{\n  \"a\": 1\n}", Part::Whole, None);
         let window = holding(answer::<4>, size, it);
         assert!(painted(&window, "\"a\": 1").is_some());
     }
@@ -210,7 +267,7 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
     let lines: Vec<_> = (0..300).map(|line| format!("  \"{line}\": 1")).collect();
     let long = format!("{{\n{}\n}}", lines.join(",\n"));
     for size in SIZES {
-        let it = text(Kind::Json, &long, true, None);
+        let it = text(Kind::Json, &long, Part::Whole, None);
         let mut window = holding(analysis, size, it);
         let first = painted(&window, "\"0\": 1").unwrap();
         let heads = |window: &Shown| {
@@ -269,19 +326,352 @@ fn go_to(window: &mut Shown, id: &Id) {
 
 #[test]
 fn what_shows_of_a_text_that_isn_t_whole_says_so_over_it() {
-    let it = text(Kind::Text, "the start\n", false, None);
+    let it = text(Kind::Text, "the start\n", Part::Beginning, None);
     let window = holding(answer::<0>, SIZES[0], it);
     let said = told(&window, Region::Standing).unwrap();
     assert!(said.starts_with("Only the beginning shows. "), "{said}");
-    assert!(said.contains("745.8 kB"), "{said}");
+    assert!(said.contains("745.8\u{a0}kB"), "{said}");
     let over = painted(&window, "Only the beginning shows.").unwrap();
     assert!(over.bottom <= painted(&window, "the start").unwrap().top);
 
-    let it = text(Kind::Json, "{oops", true, Some("It isn't JSON: line 1."));
+    let it = text(
+        Kind::Text,
+        "{oops",
+        Part::Whole,
+        Some(Unlaid::Invalid("line 1".to_owned())),
+    );
     let window = holding(answer::<4>, SIZES[0], it);
     let said = told(&window, Region::Standing).unwrap();
     assert_eq!(said, "Invalid JSON, shown as text. It isn't JSON: line 1.");
     assert!(painted(&window, "{oops").is_some());
+}
+
+fn standing(window: &Shown) -> String {
+    told(window, Region::Standing).unwrap()
+}
+
+/// Who reads to the end of a beginning finds there what is said over it, and the button, and reads on at the same letters.
+#[test]
+fn the_end_of_a_beginning_says_so_and_offers_the_rest_there_too() {
+    let lines = |count: usize| {
+        (0..count)
+            .map(|at| format!("line {at}\n\n"))
+            .collect::<String>()
+    };
+    let below = Id::View(InView::FetchBelow);
+    for size in SIZES {
+        let beginning = |part| text(Kind::Markdown, &lines(200), part, None);
+        let to_its_end = |window: &mut Shown| {
+            let at = place(window, &Id::Region(Region::Conversation)).center();
+            window.point(at);
+            window.wheel(Wheel {
+                points: -90_000.0,
+                ..Wheel::default()
+            });
+            rest(window);
+        };
+        let mut window = holding(answer::<0>, size, beginning(Part::Beginning));
+        to_its_end(&mut window);
+        let last = painted(&window, "line 199").unwrap();
+        let said = painted_below(&window, "Only the beginning shows.").unwrap();
+        let name = window.app().page().find(&below).unwrap().name;
+        assert_eq!(name, "Show all of it (745.8\u{a0}kB)");
+        let button = painted_below(&window, &name).unwrap();
+        assert!(last.bottom <= said.top && said.bottom <= button.top);
+        assert!(button.bottom <= size.1, "it is in view");
+        assert_eq!(told(&window, Region::Below), Some(standing(&window)));
+        window.click(button.center());
+        rest(&mut window);
+        let name = window.app().page().find(&below).unwrap().name;
+        assert_eq!(name, "Stop reading");
+        let before = painted(&window, "line 199").unwrap();
+        let all = text(Kind::Markdown, &lines(900), Part::Whole, None);
+        hear(&mut window, all);
+        let after = painted(&window, "line 199").unwrap();
+        assert!((after.top - before.top).abs() < 1.0, "{before:?} {after:?}");
+        assert_eq!(window.app().page().find(&below), None);
+        assert_eq!(told(&window, Region::Below), None);
+
+        let mut window = holding(answer::<0>, size, beginning(Part::TooLong));
+        to_its_end(&mut window);
+        let said = painted_below(&window, "Only the beginning shows.").unwrap();
+        assert!(said.top > 0.0 && said.bottom <= size.1);
+        assert_eq!(window.app().page().find(&below), None);
+    }
+}
+
+/// A shape that a text has: what it's called, how it is read, and each of its parts.
+type Shape<'a> = (&'a str, Kind, &'a dyn Fn(usize) -> String);
+
+/// Who asks for the rest at the end of a beginning reads on where they were, in each shape a text has, however much of it is
+/// in view then: the line that stood highest, or where none did, the last, stays to the pixel.
+#[test]
+fn the_rest_that_is_asked_for_at_the_end_leaves_the_reader_where_they_are() {
+    let each = |line: &dyn Fn(usize) -> String, count| (0..count).map(line).collect::<String>();
+    let shapes: [Shape<'_>; 6] = [
+        ("lines", Kind::Text, &|at| format!("<{at}> a line\n")),
+        ("JSON", Kind::Json, &|at| {
+            let start = if at == 0 { "[\n  " } else { ",\n  " };
+            format!("{start}\"<{at}>\"")
+        }),
+        ("words", Kind::Markdown, &|at| {
+            format!("<{at}> and more words ")
+        }),
+        ("paragraphs", Kind::Markdown, &|at| {
+            format!("<{at}> {}\n\n", "some words ".repeat(at % 30))
+        }),
+        ("code", Kind::Markdown, &|at| {
+            let fence = if at == 0 { "```\n" } else { "" };
+            format!("{fence}<{at}> code\n")
+        }),
+        ("table", Kind::Markdown, &|at| {
+            let head = if at == 0 { "|a|b|\n|-|-|\n" } else { "" };
+            // Farther on a column is wider, so the cells before it wrap where they didn't.
+            let long = "and more ".repeat(if at > 100 { 12 } else { 3 });
+            format!(
+                "{head}|<{at}> {}|<b{at}> {long}|\n",
+                "some words ".repeat(at % 7)
+            )
+        }),
+    ];
+    let (mut seen, mut lost) = ([0; 2], Vec::new());
+    for (what, kind, line_of) in shapes {
+        for (width, letters) in [
+            (1280.0, TextSize::default()),
+            (390.0, TextSize::default()),
+            (390.0, TextSize::Largest),
+        ] {
+            // The last line, and how far above the words under the text it is, for where none of it is in view.
+            let mut last = None;
+            for height in [844.0, 560.0, 420.0, 330.0] {
+                let size = (width, height);
+                let beginning = text(kind, &each(line_of, 77), Part::Beginning, None);
+                let mut window = at_letters(answer::<0>, size, letters);
+                hear(&mut window, beginning);
+                let below = Id::View(InView::FetchBelow);
+                // As Tab goes there.
+                window.ask(Action::Focus, node_id(&below));
+                rest(&mut window);
+                let view = place(&window, &Id::Region(Region::Listed));
+                let said = painted_below(&window, "Only the beginning shows.").unwrap();
+                let (own, gap) = last.get_or_insert_with(|| {
+                    let line = line_at(&window, said.top).unwrap();
+                    let gap = said.top - line.2;
+                    (line, gap)
+                });
+                let is_in_view = said.top - *gap > view.top;
+                seen[usize::from(is_in_view)] += 1;
+                let line = if is_in_view {
+                    line_at(&window, view.top).unwrap()
+                } else {
+                    (own.0.clone(), own.1, said.top - *gap)
+                };
+                window.press(Key::Enter, Modifiers::NONE);
+                let end = if kind == Kind::Json { "\n]" } else { "" };
+                let all = each(line_of, 160) + end;
+                let all = text(kind, &all, Part::Whole, None);
+                hear(&mut window, all);
+                rest(&mut window);
+                assert_eq!(window.app().page().find(&below), None);
+                // What is out of view isn't painted, so it is looked for where it has come into view, by the keys that move
+                // the text, 60 points each.
+                let lines = if is_in_view {
+                    0.0
+                } else {
+                    ((view.top - line.2) / 60.0).ceil()
+                };
+                for _ in 0..lines as usize {
+                    window.press(Key::Up, Modifiers::NONE);
+                    rest(&mut window);
+                }
+                let up = lines * 60.0;
+                let moved = place(&window, &Id::Region(Region::Listed)).top - view.top;
+                let now = top_of(&window, &line).map(|top| top - up - moved);
+                if now.is_none_or(|now| (now - line.2).abs() > 1.5) {
+                    lost.push(format!(
+                        "{what} at {size:?}, {letters:?}: {line:?} is at {now:?} now, the view at {view:?}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
+    assert!(
+        seen.iter().all(|count| *count > 0),
+        "with and without some of it in view: {seen:?}"
+    );
+}
+
+/// What a double click starts, its second press doesn't stop. A press after that does.
+#[test]
+fn a_double_click_on_the_button_reads_all_of_a_text() {
+    let beginning = text(Kind::Markdown, "a\n", Part::Beginning, None);
+    let mut window = holding(answer::<0>, SIZES[0], beginning);
+    let fetch = Id::View(InView::Fetch);
+    let name = |window: &Shown| window.app().page().find(&fetch).unwrap().name;
+    let at = place(&window, &fetch).center();
+    window.click(at);
+    assert_eq!(name(&window), "Stop reading");
+    window.click(at);
+    assert_eq!(name(&window), "Stop reading");
+    for _ in 0..60 {
+        window.frame();
+    }
+    window.click(at);
+    assert!(name(&window).starts_with("Show all of it"));
+}
+
+/// By the keyboard, and with what is said and offered at each step in the tree and on the screen.
+#[test]
+fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
+    let lines = |count: usize| {
+        (0..count)
+            .map(|at| format!("line {at}\n\n"))
+            .collect::<String>()
+    };
+    let fetch = Id::View(InView::Fetch);
+    for size in SIZES {
+        let beginning = text(Kind::Markdown, &lines(200), Part::Beginning, None);
+        let mut window = holding(answer::<0>, size, beginning);
+        let name = |window: &Shown| {
+            let name = window.app().page().find(&fetch).map(|it| it.name);
+            if let Some(name) = &name {
+                assert!(painted(window, name).is_some(), "{name} at {size:?}");
+                assert!(place(window, &fetch).right <= size.0);
+            }
+            name
+        };
+        assert_eq!(
+            standing(&window),
+            "Only the beginning shows. The file has 745.8\u{a0}kB."
+        );
+        assert_eq!(name(&window).unwrap(), "Show all of it (745.8\u{a0}kB)");
+        // A tool comes to it as a person does: after what is said, and before the text.
+        let content = Id::Region(Region::Conversation);
+        let own = [&Id::Region(Region::Standing), &fetch, &content].map(node_id);
+        let stand = window.told(|heard| {
+            let mut each = heard.nodes.values();
+            let around = each.find(|it| it.children.contains(&own[1])).unwrap();
+            own.map(|own| around.children.iter().position(|it| *it == own).unwrap())
+        });
+        assert!(stand.is_sorted(), "{stand:?}");
+        go_to(&mut window, &fetch);
+        window.press(Key::Enter, Modifiers::NONE);
+        rest(&mut window);
+
+        assert_eq!(
+            standing(&window),
+            "Reading all of it. The file has 745.8\u{a0}kB."
+        );
+        // The screen says each step, and a tool only the quarters, since it reads out each change.
+        let mut heard = Vec::new();
+        for read in (0..=70).map(|step| step * 10_000) {
+            hear(&mut window, Heard::Read(read));
+            heard.push(standing(&window));
+        }
+        heard.dedup();
+        let of = |what| format!("Reading all of it. {what}");
+        let quarters = [
+            "The file has 745.8\u{a0}kB.",
+            "A quarter of 745.8\u{a0}kB is here.",
+            "Half of 745.8\u{a0}kB is here.",
+            "Three quarters of 745.8\u{a0}kB are here.",
+        ];
+        assert_eq!(heard, quarters.map(of));
+        let exact = "700\u{a0}kB of 745.8\u{a0}kB.";
+        assert!(painted(&window, exact).is_some());
+        assert!(painted(&window, "line 0").is_some(), "its beginning stays");
+        assert_eq!(name(&window).unwrap(), "Stop reading");
+        assert_eq!(window.app().focus(), Some(&fetch), "the same button");
+        window.press(Key::Enter, Modifiers::NONE);
+        rest(&mut window);
+
+        assert_eq!(
+            standing(&window),
+            "Only the beginning shows. The file has 745.8\u{a0}kB."
+        );
+        window.press(Key::Enter, Modifiers::NONE);
+        rest(&mut window);
+        let lost = ServiceError::Network("it was lost".to_owned()).into();
+        hear(&mut window, Heard::Failed(lost));
+        let said = told(&window, Region::Failure).unwrap();
+        assert!(said.starts_with("Couldn't read all of it. "), "{said}");
+        assert!(painted(&window, "line 0").is_some());
+        window.press(Key::Enter, Modifiers::NONE);
+        rest(&mut window);
+
+        let own = Heard::Read(u64::MAX);
+        hear(&mut window, own);
+        assert!(standing(&window).ends_with("are here, and are made ready to show."));
+        // What a person reads stays where it is when all of it comes.
+        let at = place(&window, &Id::Region(Region::Conversation)).center();
+        window.point(at);
+        window.wheel(Wheel {
+            points: -900.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        let before = read(&window);
+        assert!(before.len() > 5 && before.iter().all(|(line, _)| line != "line 0"));
+        hear(
+            &mut window,
+            text(Kind::Markdown, &lines(900), Part::Whole, None),
+        );
+        let after = read(&window);
+        for ((line, was), (now, at)) in before.iter().zip(&after) {
+            assert!(
+                line == now && (at.top - was.top).abs() < 1.0,
+                "{line} {now}"
+            );
+        }
+        let content = Id::Region(Region::Conversation);
+        assert_eq!(window.app().focus(), Some(&content), "what they asked for");
+        assert_eq!(
+            (told(&window, Region::Standing), name(&window)),
+            (None, None)
+        );
+    }
+}
+
+#[test]
+fn a_text_too_long_or_too_heavy_says_why_and_offers_the_download() {
+    for (part, why) in [
+        (Part::TooLong, "at most 33.6\u{a0}MB show here"),
+        (
+            Part::TooHeavy,
+            "would take more memory than a text may here",
+        ),
+    ] {
+        for size in SIZES {
+            let window = holding(answer::<0>, size, text(Kind::Text, "a line", part, None));
+            let said = standing(&window);
+            assert!(said.starts_with("Only the beginning shows. "), "{said}");
+            assert!(said.contains(why) && said.contains("download it"), "{said}");
+            let page = window.app().page();
+            assert!(page.find(&Id::View(InView::Fetch)).is_none());
+            assert!(page.find(&Id::View(InView::Save)).is_some());
+            // Where the beginning ends too, clear of the words there.
+            let below = Id::View(InView::SaveBelow);
+            assert!(page.find(&below).is_some());
+            let words = painted_below(&window, "Only the beginning shows.").unwrap();
+            assert!(place(&window, &below).top >= words.bottom);
+        }
+    }
+    let mut likely = text(Kind::Text, "a line", Part::Beginning, None);
+    if let Heard::Preview(Preview::Text(text)) = &mut likely {
+        text.may_be_heavy = true;
+    }
+    let window = holding(answer::<0>, SIZES[1], likely);
+    assert!(standing(&window).contains("All of it may take more memory"));
+    let page = window.app().page();
+    assert!(page.find(&Id::View(InView::Fetch)).is_some());
+    assert!(page.find(&Id::View(InView::SaveBelow)).is_none());
+    let grown = text(Kind::Text, "[1]", Part::Whole, Some(Unlaid::TooLong));
+    let window = holding(answer::<4>, SIZES[0], grown);
+    assert!(standing(&window).starts_with("JSON, shown as it was sent. "));
+    let grown = text(Kind::Json, "[1]", Part::Whole, Some(Unlaid::TooLong));
+    let window = holding(answer::<4>, SIZES[0], grown);
+    assert!(standing(&window).starts_with("JSON, laid out only where it begins. "));
 }
 
 #[test]
@@ -361,7 +751,7 @@ fn what_went_wrong_with_the_content_is_told_as_a_trouble_and_can_be_tried_again(
 #[test]
 fn the_download_and_a_long_text_are_reached_by_the_keyboard() {
     let long = "a line of it\n\n".repeat(400);
-    let it = text(Kind::Markdown, &long, true, None);
+    let it = text(Kind::Markdown, &long, Part::Whole, None);
     let mut window = holding(answer::<0>, SIZES[1], it);
     let mut met = Vec::new();
     for _ in 0..40 {
@@ -386,7 +776,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
     for size in SIZES {
         for shows_text in [true, false] {
             let it = if shows_text {
-                text(Kind::Markdown, "a line", true, None)
+                text(Kind::Markdown, "a line", Part::Whole, None)
             } else {
                 Heard::Preview(Preview::Unshown(None))
             };
@@ -419,7 +809,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                     said
                 };
                 let going = hear(Heard::Read(1500));
-                assert!(going.starts_with("Saving: 1.5 kB of "), "{going}");
+                assert!(going.starts_with("Saving: 1.5\u{a0}kB of "), "{going}");
                 let ended = hear(heard);
                 assert!(ended.starts_with(said), "{ended}");
             }
@@ -448,7 +838,7 @@ fn an_item_that_cant_be_read_offers_to_try_again_beneath_why() {
 #[test]
 fn a_text_that_has_the_keyboard_comes_into_view_in_a_low_window() {
     let long = "a line of it\n\n".repeat(400);
-    let it = text(Kind::Markdown, &long, true, None);
+    let it = text(Kind::Markdown, &long, Part::Whole, None);
     let mut window = holding(answer::<0>, (390.0, 400.0), it);
     let content = Id::Region(Region::Conversation);
     let before = window.app().places().find(|(id, ..)| **id == content);
@@ -474,7 +864,7 @@ fn a_text_that_has_the_keyboard_comes_into_view_in_a_low_window() {
 fn a_download_that_ends_leaves_a_person_where_they_have_scrolled() {
     for size in SIZES {
         let long = "a line of it\n\n".repeat(400);
-        let it = text(Kind::Markdown, &long, true, None);
+        let it = text(Kind::Markdown, &long, Part::Whole, None);
         let mut window = holding(answer::<0>, size, it);
         let save = Id::View(InView::Save);
         window.click(place(&window, &save).center());
@@ -601,7 +991,7 @@ fn a_person_who_comes_back_from_what_opens_over_a_text_finds_their_place() {
                     },
                 ],
             ] {
-                let it = text(Kind::Markdown, &long.concat(), true, None);
+                let it = text(Kind::Markdown, &long.concat(), Part::Whole, None);
                 let mut window = holding(answer::<0>, size, it);
                 let content = place(&window, &Id::Region(Region::Conversation));
                 if clicks {
@@ -655,7 +1045,7 @@ fn escape_closes_the_notices_over_a_text_before_it_lets_go_of_what_is_selected()
     let content = Id::Region(Region::Conversation);
     for size in SIZES {
         for selects in [false, true] {
-            let it = text(Kind::Markdown, "some words", true, None);
+            let it = text(Kind::Markdown, "some words", Part::Whole, None);
             let mut window = holding(answer::<0>, size, it);
             window.click(place(&window, &content).center());
             rest(&mut window);

@@ -3,14 +3,31 @@
 use crate::support;
 
 use std::fs;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::support::saving::{CONTENT, names, promise, saved, whole};
 use crate::support::{Script, Service, folder, runtime};
 use native_core::error::Error;
+use native_core::request::Access;
 use native_fixture::server::{wait_for_close, write};
 use native_http::client::Options;
 use native_http::file::{Claim, Partial, read_whole, safe_name, write_whole};
+
+/// The same content, read into memory, and how many bytes had come as it was told last.
+fn gathered(script: &'static [Script], options: Options) -> (Result<Vec<u8>, Error>, u64) {
+    let service = Service::scripted(script);
+    let client = service.client_with(Access::ReadOnly, options);
+    let read = Arc::new(AtomicU64::new(0));
+    let told = read.clone();
+    let result = service.wait(async move {
+        let download = client.download(&["content"]).await?;
+        let told = move |bytes| told.store(bytes, Ordering::Relaxed);
+        download.whole(promise(), told).await
+    });
+    (result, read.load(Ordering::Relaxed))
+}
 
 #[test]
 fn a_download_takes_the_place_of_the_file_once_it_is_whole() {
@@ -21,6 +38,9 @@ fn a_download_takes_the_place_of_the_file_once_it_is_whole() {
     );
     assert_eq!(result, Ok(()));
     assert_eq!(text.as_bytes(), CONTENT);
+    let script: &'static [Script] = &[|stream| whole(stream, CONTENT, "25")];
+    let read = gathered(script, Options::default());
+    assert_eq!(read, (Ok(CONTENT.to_vec()), 25));
 }
 
 #[test]
@@ -53,6 +73,9 @@ fn a_download_that_is_not_what_was_promised_leaves_the_file_as_it_was() {
         let is_told = matches!(result, Err(Error::Corrupt(_) | Error::Network(_)));
         assert!(is_told, "{test}: {result:?}");
         assert_eq!(text, "older", "{test}");
+        let (result, read) = gathered(script, Options::default());
+        let is_told = matches!(result, Err(Error::Corrupt(_) | Error::Network(_)));
+        assert!(is_told && read <= 25, "{test}: {result:?}");
     }
 }
 
@@ -67,6 +90,8 @@ fn a_download_longer_than_promised_is_stopped() {
     let (result, text) = saved("endless", endless, Options::default());
     let is_told = matches!(result, Err(Error::Corrupt(_)));
     assert_eq!((is_told, &*text), (true, "older"), "{result:?}");
+    let (result, _) = gathered(endless, Options::default());
+    assert!(matches!(result, Err(Error::Corrupt(_))), "{result:?}");
 }
 
 #[test]

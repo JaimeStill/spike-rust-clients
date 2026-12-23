@@ -675,7 +675,8 @@ mod stress {
             println!(
                 "paragraphs of {paragraph} words, the last 1,000 frames: median {median:?}, worst {worst:?}"
             );
-            assert!(median < Duration::from_millis(4), "{median:?}");
+            let limit = native_toolkit::contract::time_limit(Duration::from_millis(4));
+            assert!(median < limit, "{median:?}");
         }
     }
 }

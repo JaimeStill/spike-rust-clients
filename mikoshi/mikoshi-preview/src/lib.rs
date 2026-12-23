@@ -4,7 +4,8 @@
 //! It composes what `mikoshi-app` composes, but for the feed: in place of the service and the disk, the
 //! [`client::Fixture`] answers at once from made-up contexts and a made-up conversation.
 //!
-//! `LOOK_SCREEN` names what is open or how the service is, `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette
+//! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`, `reading`,
+//! `unread-rest` and `too-long`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette
 //! set, `PREVIEW_TEXT` the text size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many
 //! contexts there are, and `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a
 //! context three pages down its parent's children. `BENCH_COPIES` puts that many answers, which differ from each
@@ -52,7 +53,7 @@ mod session;
 use bench::Measure;
 use client::{Open, Options};
 use contexts::{DEEP, Stock, name_of};
-use item::Held;
+use item::{Held, Shows};
 use mikoshi_screens::scheme_named;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{SetName, Setting, TextSize};
@@ -124,6 +125,10 @@ fn options() -> Result<Options, String> {
         "help" => options.open = Open::Help,
         "item" => options.open = Open::Item(Held::Markdown),
         "json" => options.open = Open::Item(Held::Json),
+        "beginning" => options.open = Open::Item(Held::Long(Shows::Beginning)),
+        "reading" => options.open = Open::Item(Held::Long(Shows::Reading)),
+        "unread-rest" => options.open = Open::Item(Held::Long(Shows::Failed)),
+        "too-long" => options.open = Open::Item(Held::Long(Shows::TooLong)),
         "picture" => options.open = Open::Item(Held::Picture),
         "unshown" => options.open = Open::Item(Held::Unshown),
         "unread" => options.open = Open::Item(Held::Unread),

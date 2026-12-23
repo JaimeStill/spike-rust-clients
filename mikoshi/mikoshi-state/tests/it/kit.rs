@@ -339,6 +339,8 @@ fn back_lets_go_of_the_oldest_place_past_its_limit_and_knows_the_near_ones() {
         history.leave(place);
     }
     assert_eq!(history.near(2).collect::<Vec<_>>(), [&LIMIT, &(LIMIT + 1)]);
+    let near: Vec<usize> = history.nearest(2).map(|place| *place).collect();
+    assert_eq!(near, [LIMIT + 1, LIMIT]);
     let far: Vec<usize> = history.beyond(2).map(|place| *place).collect();
     assert_eq!(far, (2..LIMIT).collect::<Vec<_>>());
     let mut at = LIMIT + 2;
@@ -350,6 +352,8 @@ fn back_lets_go_of_the_oldest_place_past_its_limit_and_knows_the_near_ones() {
     history.forward(at);
     // The next each way, and no more of either.
     assert_eq!(history.near(1).collect::<Vec<_>>(), [&2, &4]);
+    let near: Vec<_> = history.nearest(9).map(|place| *place).collect();
+    assert_eq!(near[..2], [2, 4]);
 }
 
 #[test]

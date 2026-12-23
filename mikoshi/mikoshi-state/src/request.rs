@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use mikoshi_domain::chat::answer::Update;
 use mikoshi_domain::chat::{Decided, NewMessage, Queued, Session, SubagentTranscript, Transcript};
-use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::{Asked, Preview};
 use mikoshi_domain::contexts::{Context, Name, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
@@ -88,8 +88,8 @@ pub enum Source {
     Upload(UploadId, Order),
     /// Giving up an upload that came this far.
     Cancel(UploadId, Order),
-    /// An item's content, to show. What is no text is fetched when it is at most this many bytes long.
-    Content(Box<Item>, u64),
+    /// An item's content, to show, and who asked for it.
+    Content(Box<Item>, Asked),
     /// An item's content, into this file.
     Save(Box<Item>, PathBuf),
     /// How an item's ingest goes.

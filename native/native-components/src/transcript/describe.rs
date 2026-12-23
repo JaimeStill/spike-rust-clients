@@ -167,7 +167,7 @@ impl Describing<'_> {
         let columns = rows.first().map_or(0, Vec::len);
         let is_joined = joins(self.block);
         let mut table = Node::new(if is_joined {
-            Role::Generic
+            Role::RowGroup
         } else {
             Role::Table
         });

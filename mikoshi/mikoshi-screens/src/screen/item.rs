@@ -5,13 +5,13 @@
 use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::{Part, Preview, Text, WHOLE_AT_MOST};
 use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
 use mikoshi_state::focus::InView;
 use mikoshi_state::state::Saving;
-use mikoshi_state::view::{ItemView, View};
+use mikoshi_state::view::{ItemView, Remainder, View};
 use native_components::{Theme, flow, glyph_button_size, link_size};
-use native_core::content::Kind;
+use native_core::content::{Kind, Unlaid};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::{Job, Laid, Level, List, Page, Picture, Point, Rect, Ui};
 use std::rc::Rc;
@@ -29,6 +29,15 @@ struct Says {
     is_trouble: bool,
     /// Whether it stands in a box of its own, for there is nothing else.
     is_all: bool,
+}
+
+/// How it is said how far a text is read.
+#[derive(Clone, Copy)]
+enum Far {
+    /// To the byte, on the screen.
+    Exact,
+    /// In quarters, to a tool, which reads each change out.
+    Quarters,
 }
 
 /// What a kind of content is called that this client doesn't show yet.
@@ -102,8 +111,8 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Declares what is in the item, and what is said of that.
-    pub(super) fn content_said<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
+    /// Declares what is said of what is in the item.
+    pub(super) fn content_said(&self, page: &mut Page<'_, Id, Command>) {
         for (said, there) in [
             (Region::Standing, self.content_told(false).is_some()),
             (Region::Failure, self.content_told(true).is_some()),
@@ -114,8 +123,16 @@ impl<F: Feed> Screen<F> {
                 page.add(Id::Region(said), self.region(said));
             }
         }
+    }
+
+    /// Declares the text in the item, under what is said of it and the button for the rest, and where only its beginning
+    /// shows what is said of that again, at its end.
+    pub(super) fn text_said<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
         if self.has_text() {
             self.here.transcript.declare(page, Command::Conversation);
+        }
+        if self.below_told().is_some() {
+            page.add(Id::Region(Region::Below), self.region(Region::Below));
         }
     }
 
@@ -139,8 +156,20 @@ impl<F: Feed> Screen<F> {
         Picture::new(picture.size(), levels)
     }
 
-    /// What is said of the content, in the web client's words where it has the same to say.
-    fn says(&self) -> Option<Says> {
+    /// Whether a text shows, and only its beginning.
+    fn is_cut(&self) -> bool {
+        matches!(self.preview(), Some(Preview::Text(text)) if text.part != Part::Whole)
+    }
+
+    /// What a tool is told at the end of a beginning: what it was told over it.
+    pub(super) fn below_told(&self) -> Option<String> {
+        let told = || self.content_told(false).or_else(|| self.content_told(true));
+        self.is_cut().then(told).flatten()
+    }
+
+    /// What is said of the content, in the web client's words where it has the same to say. How far it is read is said as
+    /// `far` says it.
+    fn says(&self, far: Far) -> Option<Says> {
         let view = self.item()?;
         let says = |strong, more: String| Says {
             strong,
@@ -169,18 +198,27 @@ impl<F: Feed> Screen<F> {
             Some(Preview::Picture(_)) => return None,
             Some(Preview::Text(text)) => {
                 let note = text.note.as_ref().map(|why| {
-                    let why = format!("{}.", why.trim_end_matches('.'));
-                    ("Invalid JSON, shown as text.", why)
+                    let strong = match (text.kind, why) {
+                        (Kind::Json, Unlaid::Invalid(_)) => {
+                            "Invalid JSON, laid out only where it begins."
+                        }
+                        (Kind::Json, _) => "JSON, laid out only where it begins.",
+                        (_, Unlaid::Invalid(_)) => "Invalid JSON, shown as text.",
+                        (_, Unlaid::TooLong | Unlaid::TooDeep) => "JSON, shown as it was sent.",
+                    };
+                    (strong, why.to_string())
                 });
-                let cut = (!text.is_whole).then(|| {
-                    // How much shows isn't said: laid out or decoded, a text has another size than its file.
-                    let all = size_in_words(item.size);
-                    let more = format!("The file has {all}: download it for all of it.");
-                    ("Only the beginning shows.", more)
-                });
-                let (strong, more) = note.or(cut)?;
+                let is_trouble = matches!(view.content()?.rest(), Some(Remainder::Failed(_)));
+                let cut = self.says_of_part(text, far);
+                let (strong, more) = match (cut, note) {
+                    (Some((strong, more)), Some((also, why))) => {
+                        (strong, format!("{more} {also} {why}"))
+                    }
+                    (cut, note) => cut.or(note)?,
+                };
                 Says {
                     is_all: false,
+                    is_trouble,
                     ..says(strong, more)
                 }
             }
@@ -198,6 +236,64 @@ impl<F: Feed> Screen<F> {
                     None => format!("{} isn't text.", item.media_type),
                 };
                 says("This content type can't be shown.", more)
+            }
+        })
+    }
+
+    /// What is said where only the beginning of a text shows: why, and how all of it stands, where a person can ask for
+    /// that. How much shows isn't said: laid out or decoded, a text has another size than its file.
+    fn says_of_part(&self, text: &Text, far: Far) -> Option<(&'static str, String)> {
+        let content = self.item()?.content()?;
+        let size = self.detail()?.item.size;
+        let all = size_in_words(size);
+        let beginning = "Only the beginning shows.";
+        Some(match text.part {
+            Part::Whole => return None,
+            Part::Beginning => match content.rest()? {
+                Remainder::Unasked if text.may_be_heavy => {
+                    let more = format!(
+                        "The file has {all}. All of it may take more memory than a text may here, and then only this shows."
+                    );
+                    (beginning, more)
+                }
+                Remainder::Unasked => (beginning, format!("The file has {all}.")),
+                Remainder::LetGo => (
+                    beginning,
+                    format!(
+                        "The file has {all}. All of it showed before, and was let go of to free memory."
+                    ),
+                ),
+                Remainder::Failed(error) => {
+                    let why = error.to_string();
+                    let why = format!("{}.", why.trim_end_matches('.'));
+                    ("Couldn't read all of it.", why)
+                }
+                Remainder::Reading if content.read() >= size => (
+                    "Reading all of it.",
+                    format!("All {all} are here, and are made ready to show."),
+                ),
+                Remainder::Reading => {
+                    let quarters = content.read() * 4 / size.max(1);
+                    let read = match (far, quarters) {
+                        (Far::Exact, _) => format!("{} of {all}.", size_in_words(content.read())),
+                        (Far::Quarters, 0) => format!("The file has {all}."),
+                        (Far::Quarters, 1) => format!("A quarter of {all} is here."),
+                        (Far::Quarters, 2) => format!("Half of {all} is here."),
+                        (Far::Quarters, _) => format!("Three quarters of {all} are here."),
+                    };
+                    ("Reading all of it.", read)
+                }
+            },
+            Part::TooLong => {
+                let most = size_in_words(WHOLE_AT_MOST);
+                let more = format!(
+                    "The file has {all}, and at most {most} show here: download it for all of it."
+                );
+                (beginning, more)
+            }
+            Part::TooHeavy => {
+                let more = "All of it would take more memory than a text may here: download it for all of it.";
+                (beginning, more.to_owned())
             }
         })
     }
@@ -230,12 +326,14 @@ impl<F: Feed> Screen<F> {
 
     /// Whether what is said of the content stands in its place.
     pub(super) fn says_all(&self) -> bool {
-        self.says().is_some_and(|it| it.is_all)
+        self.says(Far::Exact).is_some_and(|it| it.is_all)
     }
 
     /// The same as a tool is told it, where it is a trouble or where it isn't.
     pub(super) fn content_told(&self, is_trouble: bool) -> Option<String> {
-        let says = self.says().filter(|it| it.is_trouble == is_trouble)?;
+        let says = self
+            .says(Far::Quarters)
+            .filter(|it| it.is_trouble == is_trouble)?;
         let both = [says.strong, &says.more].into_iter();
         let both: Vec<_> = both.filter(|it| !it.is_empty()).collect();
         Some(both.join(" "))
@@ -314,7 +412,7 @@ impl<F: Feed> Screen<F> {
         if let Some(stages) = has(InView::Stages) {
             top = put(&mut own, ui, stages, top);
         }
-        let says = self.says();
+        let says = self.says(Far::Exact);
         // Where there is nothing to show, what is said of that offers the file.
         let is_all = says.as_ref().is_some_and(|it| it.is_all);
         let mut save = has(InView::Save);
@@ -330,13 +428,13 @@ impl<F: Feed> Screen<F> {
                 own.said.push((at, words));
             }
         }
-        if let Some(says) = says {
+        if let Some(says) = &says {
             let inner = across - 2.0 * space.s;
             let saved = save
                 .as_ref()
                 .and_then(|_| self.lay_saving(ui, theme, inner));
             let offers = (save, saved);
-            top = say(ui, theme, (top, left, right), (&says, offers), &mut own) + space.xs;
+            top = say(ui, theme, (top, left, right), (says, offers), &mut own) + space.xs;
         }
         // Beneath why it is there, as over a list.
         if let Some(reload) = has(InView::Reload) {
@@ -360,6 +458,19 @@ impl<F: Feed> Screen<F> {
         if has_text {
             own.bottom = top;
             top = space.s;
+            if let Some(says) = says.filter(|_| self.is_cut()) {
+                let place = (top, left, right);
+                top = say(ui, theme, place, (&says, (None, None)), &mut under) + space.xs;
+            }
+            if let Some(fetch) = has(InView::FetchBelow) {
+                top = put(&mut under, ui, fetch, top);
+            }
+            if let Some(save) = has(InView::SaveBelow) {
+                let (wide, high) = link_size(ui, theme, &save, across);
+                let place = Rect::sized(Point::new(left, top), wide, high);
+                under.links.push((save, place));
+                top = place.bottom + space.xs;
+            }
         }
         let last = if has_text { &mut under } else { &mut own };
         for id in tools {
@@ -370,7 +481,7 @@ impl<F: Feed> Screen<F> {
                 top = place.bottom + space.xs3;
             }
         }
-        last.bottom = if last.links.is_empty() && has_text {
+        last.bottom = if last.links.is_empty() && has_text && !self.is_cut() {
             reach
         } else {
             top + reach

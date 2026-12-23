@@ -10,6 +10,7 @@ use crate::follow::Shown;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::{EntryList, Inside, Names, Transcript};
+use native_markdown::Document;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
@@ -21,7 +22,7 @@ pub(super) struct Place {
     /// What the transcript shows.
     pub(super) shown: Option<Shown>,
     /// The text of an item that it shows, where it shows one.
-    pub(super) read: Option<Arc<str>>,
+    pub(super) read: Option<Arc<Document>>,
     /// The main view where it scrolls as one.
     pub(super) scrolled: Body,
     /// The sessions of a context, or an item, which scroll by themselves.

@@ -12,6 +12,7 @@ publish.workspace = true
 jiff.workspace = true
 native-core.workspace = true
 native-http.workspace = true
+native-markdown.workspace = true
 native-picture.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }

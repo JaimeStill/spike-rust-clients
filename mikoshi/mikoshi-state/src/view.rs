@@ -3,7 +3,7 @@
 use std::num::{NonZeroU16, NonZeroU64};
 
 use mikoshi_domain::chat::Session;
-use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::{Asked as AskedFor, Part, Preview};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
@@ -63,19 +63,32 @@ pub struct ItemView {
     pub(crate) stages: Option<StagesView>,
     /// Whether the person opened or closed the stages, if they did.
     pub(crate) opens_stages: Option<bool>,
+    /// Whether all of a long text showed, and was let go of since.
+    pub(crate) lost_whole: bool,
 }
-
-/// The longest content that is fetched into a file without being asked for.
-pub(crate) const AT_FIRST: u64 = 32 << 20;
 
 /// What is in an item.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContentView {
     pub(crate) of: Box<Item>,
     pub(crate) turn: u64,
-    pub(crate) most: u64,
+    pub(crate) asked: AskedFor,
     pub(crate) read: u64,
     pub(crate) shown: Load<Preview, Error>,
+    pub(crate) rest: Remainder,
+}
+
+/// How all of a text stands whose beginning shows, for whoever may ask for it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Remainder {
+    /// Nobody asked for it, or a person stopped it.
+    Unasked,
+    /// It is being read, while the beginning stays.
+    Reading,
+    /// It couldn't be read.
+    Failed(Error),
+    /// It showed before, and was let go of for the memory it took.
+    LetGo,
 }
 
 impl ContentView {
@@ -84,9 +97,36 @@ impl ContentView {
         &self.shown
     }
 
-    /// How many of the item's bytes have come, while a file of it is fetched.
+    /// How many of the item's bytes have come, while a file of it is fetched, or all of a text is read.
     pub fn read(&self) -> u64 {
         self.read
+    }
+
+    /// How all of it stands, where the text that shows is the beginning of one that a person can ask for all of.
+    pub fn rest(&self) -> Option<&Remainder> {
+        let can_ask =
+            matches!(&self.shown, Load::Ready(Preview::Text(text)) if text.part == Part::Beginning);
+        can_ask.then_some(&self.rest)
+    }
+
+    /// Whether a text's beginning shows, and no more of it can.
+    pub fn has_no_more(&self) -> bool {
+        let is_cut = |part| matches!(part, Part::TooLong | Part::TooHeavy);
+        matches!(&self.shown, Load::Ready(Preview::Text(text)) if is_cut(text.part))
+    }
+
+    /// How much memory the text takes that shows.
+    pub(crate) fn weight(&self) -> usize {
+        match self.shown.shown() {
+            Some(Preview::Text(text)) => text.weight,
+            _ => 0,
+        }
+    }
+
+    /// Whether all of a text shows that a person asked for.
+    fn is_asked_whole(&self) -> bool {
+        self.asked == AskedFor::ByPerson
+            && matches!(self.shown.shown(), Some(Preview::Text(text)) if text.part == Part::Whole)
     }
 }
 
@@ -248,6 +288,13 @@ impl ItemView {
         self.content.as_ref()
     }
 
+    /// Lets go of what is in it, which is read again when it shows: where a person had asked for all of it, only its
+    /// beginning is, until they ask again.
+    pub(crate) fn let_go_of_content(&mut self) {
+        let content = self.content.take();
+        self.lost_whole |= content.is_some_and(|it| it.is_asked_whole());
+    }
+
     /// How its ingest goes, for a file.
     pub fn stages(&self) -> Option<&StagesView> {
         self.stages.as_ref()
@@ -357,6 +404,7 @@ impl View {
                 detail: Load::Reading(None),
                 names: None,
                 content: None,
+                lost_whole: false,
                 stages: None,
                 opens_stages: None,
             })),
@@ -421,7 +469,16 @@ impl View {
     /// Lets go of what is large, listened to, or half typed, as the view is left for another that a person may come back from.
     pub(crate) fn put_away(&mut self) {
         match self {
-            Self::Item(view) => (view.content, view.stages) = (None, None),
+            Self::Item(view) => {
+                view.stages = None;
+                // A text stays, since a person comes back to all that was read of it.
+                let is_text =
+                    |it: &mut ContentView| matches!(it.shown, Load::Ready(Preview::Text(_)));
+                view.content = view.content.take_if(is_text);
+                if let Some(content) = &mut view.content {
+                    content.rest = Remainder::Unasked;
+                }
+            }
             Self::Context(view) => {
                 (view.typed, view.is_instead) = (None, false);
                 view.keep_page();
@@ -435,7 +492,10 @@ impl View {
     pub(crate) fn let_go(&mut self) {
         match self {
             Self::Context(view) => view.covered = Load::Reading(None),
-            Self::Item(view) => (view.detail, view.names) = (Load::Reading(None), None),
+            Self::Item(view) => {
+                (view.detail, view.names) = (Load::Reading(None), None);
+                view.let_go_of_content();
+            }
             Self::Search(view) => {
                 if let Some(asked) = &mut view.asked {
                     asked.found = Load::Reading(None);
@@ -443,6 +503,14 @@ impl View {
             }
             Self::Sessions(view) => view.sessions = Growing::reading(),
             Self::Session(_) | Self::Signals | Self::Unknown(_) => {}
+        }
+    }
+
+    /// How much memory the text takes that it holds.
+    pub(crate) fn weight(&self) -> usize {
+        match self {
+            Self::Item(view) => view.content.as_ref().map_or(0, ContentView::weight),
+            _ => 0,
         }
     }
 

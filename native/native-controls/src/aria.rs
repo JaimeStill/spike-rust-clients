@@ -57,6 +57,8 @@ pub enum Role {
     Separator,
     /// `table`.
     Table,
+    /// `rowgroup`: some of the rows of a table.
+    RowGroup,
     /// `row`, of a table.
     Row,
     /// `columnheader`.

@@ -8,6 +8,7 @@ use native_toolkit::{App, Backend, Control, Page, Point, Ui, node_id};
 on_each_backend!(
     a_name_that_comes_twice_is_told_of_once,
     each_of_many_fast_clicks_takes_a_row_away,
+    a_double_click_that_starts_something_does_not_stop_it,
 );
 
 /// A row for each letter, and a click takes away those that have its letter.
@@ -71,5 +72,61 @@ fn each_of_many_fast_clicks_takes_a_row_away<D: Driver<Rows>>() {
         window.click(Point::new(30.0, 30.0));
         let rows: String = window.app().app.0.iter().collect();
         assert_eq!(rows, left);
+    }
+}
+
+/// A button that starts something, and stops it while it goes on.
+struct Starts {
+    is_on: bool,
+    is_stop: bool,
+}
+
+impl App for Starts {
+    type Id = ();
+    type Command = bool;
+
+    fn page(&self) -> Page<'_, (), bool> {
+        let mut page = Page::default();
+        let name = if self.is_on { "Stop" } else { "Start" };
+        let is_stop = self.is_on && self.is_stop;
+        let button = Control::button(name, !self.is_on);
+        page.add((), Control { is_stop, ..button });
+        page
+    }
+
+    fn run(&mut self, is_on: bool, _backend: &mut dyn Backend) {
+        self.is_on = is_on;
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_, ()>) {
+        let at = |_, _| Point::new(20.0, 20.0);
+        button(ui, &usual(false), Kind::Plain, &(), at);
+    }
+}
+
+fn a_double_click_that_starts_something_does_not_stop_it<D: Driver<Starts>>() {
+    for is_stop in [true, false] {
+        let app = Starts {
+            is_on: false,
+            is_stop,
+        };
+        let mut window = D::open((300.0, 200.0), Watched::new(app));
+        window.frame();
+        let mut clicks = |waits: bool| {
+            if waits {
+                // Longer than a double click has.
+                for _ in 0..60 {
+                    window.frame();
+                }
+            }
+            window.click(Point::new(30.0, 30.0));
+            window.app().app.is_on
+        };
+        assert!(clicks(false));
+        // One that doesn't say what it is has each click, as every button has.
+        assert_eq!(clicks(false), is_stop);
+        if is_stop {
+            assert!(!clicks(true), "a click after that stops it");
+        }
     }
 }
