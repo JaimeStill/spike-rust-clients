@@ -2,7 +2,6 @@
 
 use super::body::{BODY, LISTED, TEXT, VIEW};
 use super::dialog::{KEYBOARD, THEME};
-use super::filter::REFUSED;
 use super::names::{asked, field_of, is_below, name, offered, rows};
 use super::picker::PARENT;
 use super::{Command, Id, Region, Screen, TITLE};
@@ -11,7 +10,7 @@ use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::occurrence::Occurrence;
 use mikoshi_state::chat::Standing;
-use mikoshi_state::command::{Address, Command as Asked, Refusal, Task};
+use mikoshi_state::command::{Address, Command as Asked, Field, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{
     BINDINGS, Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView, Offer,
@@ -296,6 +295,10 @@ impl<F: Feed> Screen<F> {
             }
             if id == Id::Dialog(InDialog::Confirm) && std::mem::take(&mut has_body) {
                 page.close();
+                if self.chosen_parent().is_some() {
+                    // It stands by the button, and is read before it.
+                    page.add(Id::Region(Region::Chosen), self.region(Region::Chosen));
+                }
             }
             if let Some(control) = self.control(&at) {
                 let heading = match &id {
@@ -429,12 +432,17 @@ impl<F: Feed> Screen<F> {
     /// One of the state's controls as the toolkit has it.
     fn control(&self, at: &Focus) -> Option<Control<Command>> {
         let own = self.feed.state().control(at)?;
-        let is_invalid = match at {
+        let problem = match at {
             Focus::Dialog(InDialog::Filter(
-                InFilter::Field(index) | InFilter::Op(index) | InFilter::Value(index),
-            )) => self.is_refused(*index),
-            _ => false,
+                InFilter::Field(index)
+                | InFilter::Op(index)
+                | InFilter::Value(index)
+                | InFilter::Word(index, _),
+            )) => self.condition_problem(*index),
+            Focus::Dialog(InDialog::Name) => self.feed.state().problem(Field::Name),
+            _ => None,
         };
+        let is_invalid = problem.is_some();
         // Each Dismiss says which notice it takes away.
         let about = match at {
             Focus::Notices(InNotices::Dismiss(key)) => self
@@ -460,7 +468,7 @@ impl<F: Feed> Screen<F> {
             }
             // The heading has the focus as a delete asks again, and what it asks is told with it.
             Focus::Dialog(InDialog::Top) => self.feed.state().removal().map(ToString::to_string),
-            Focus::Dialog(InDialog::Filter(_)) if is_invalid => Some(REFUSED.to_owned()),
+            Focus::Dialog(InDialog::Filter(_) | InDialog::Name) => problem,
             _ => None,
         };
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
@@ -475,6 +483,8 @@ impl<F: Feed> Screen<F> {
         } else {
             refusal(&own.kind).map(ToString::to_string)
         };
+        // What is wrong with a field may be why it can't be sent as well, which is told once.
+        let about = about.filter(|it| refused.as_ref() != Some(it));
         let is_stop = matches!(own.kind.click(), Some(Ok(command)) if command.stops());
         let is_heading = self.feed.state().is_heading(at);
         let stop = if is_heading { Stop::Program } else { Stop::Tab };

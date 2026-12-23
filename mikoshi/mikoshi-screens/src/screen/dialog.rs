@@ -9,6 +9,7 @@ use super::help::{NOTE, table};
 use super::page::place_of;
 use super::{DIALOG, Id, Region, Screen};
 use crate::Feed;
+use mikoshi_state::command::Field;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{BINDINGS, CitedPlace, InDialog};
 use native_components::{
@@ -25,6 +26,8 @@ const BESIDE: f32 = 34.0;
 const ROWS: f32 = 0.382;
 /// How wide the ring before a citation's place is, in em.
 const RING: f32 = 0.35;
+/// How much room what is chosen needs beside the button that goes ahead, in em. Where there is less it stands over it.
+const CHOSEN: f32 = 16.0;
 /// What Escape is called on a keyboard, beside Close.
 const ESCAPE: &str = "Esc";
 
@@ -134,10 +137,21 @@ impl<F: Feed> Screen<F> {
         let head = row.max(down + title.height);
 
         let confirm = of(InDialog::Confirm);
-        let foot = if ui.control(&confirm).is_some() {
-            self.size(ui, &confirm, inner).1 + theme.space.m
+        let has_confirm = ui.control(&confirm).is_some();
+        let button = if has_confirm {
+            self.size(ui, &confirm, inner)
         } else {
-            0.0
+            (0.0, 0.0)
+        };
+        // What is chosen stands by the button that goes ahead with it, where it can't scroll away: beside it, or over it.
+        let beside = inner - button.0 - theme.space.s;
+        let has_beside = beside >= theme.em(CHOSEN);
+        let chosen = self.chosen_beside(ui, if has_beside { beside } else { inner });
+        let words = chosen.as_ref().map_or(0.0, |it| it.height);
+        let foot = match (has_confirm, has_beside || words == 0.0) {
+            (false, _) => 0.0,
+            (true, true) => button.1.max(words) + theme.space.m,
+            (true, false) => button.1 + theme.space.xs2 + words + theme.space.m,
         };
         let around = 2.0 * (edge - reach) + head + theme.space.m + foot;
         // As a browser caps a modal dialog: by the window less 2em and 6 pixels.
@@ -166,9 +180,23 @@ impl<F: Feed> Screen<F> {
         let face = (glyph::octicons::X, Some(ESCAPE));
         glyph_button(ui, &theme, &id, face, place);
         if foot > 0.0 {
-            let (wide, high) = self.size(ui, &confirm, inner);
+            let (wide, high) = button;
             let corner = Point::new(within.right - wide, within.bottom - high);
             self.put(ui, &confirm, Rect::sized(corner, wide, high));
+            if let Some(words) = chosen {
+                let top = within.bottom - foot + theme.space.m;
+                let down = if has_beside {
+                    ((foot - theme.space.m - words.height) / 2.0).round()
+                } else {
+                    0.0
+                };
+                let at = Point::new(within.left, top + down);
+                ui.place(
+                    &Id::Region(Region::Chosen),
+                    Rect::sized(at, words.width.ceil(), words.height),
+                );
+                ui.backend.text(at, &words, None);
+            }
         }
 
         let top = within.top + head + theme.space.m - reach;
@@ -284,7 +312,13 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Words that break to fit a body this wide.
-    fn lines(&self, ui: &mut Ui<'_, Id>, text: &str, style: Style, width: f32) -> Rc<Laid> {
+    pub(super) fn lines(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        text: &str,
+        style: Style,
+        width: f32,
+    ) -> Rc<Laid> {
         let mut job = Job::new(text, style);
         job.width = width;
         ui.backend.lay(job)
@@ -303,27 +337,42 @@ impl<F: Feed> Screen<F> {
             inside.say(Region::Costs, words, gap);
         }
         let (filter, ids): (Vec<Id>, Vec<Id>) = self.body_ids().into_iter().partition(is_in_filter);
-        let start = inside.next(gap);
-        let sizes: Vec<_> = ids.iter().map(|id| self.size(ui, id, width)).collect();
-        let body = Rect::new(0.0, start, width, start);
-        let (places, _) = flow(body, (gap, gap), sizes);
-        for (id, place) in ids.into_iter().zip(places) {
-            inside.put(id, place);
+        let name = Id::Dialog(InDialog::Name);
+        let after = ids.iter().position(|id| *id == name).map_or(0, |at| at + 1);
+        let (first, rest) = ids.split_at(after);
+        self.flown(ui, &mut inside, first, width);
+        if let Some(problem) = self.feed.state().problem(Field::Name) {
+            let words = self.lines(ui, &problem, theme.small(theme.danger.ink), width);
+            let at = Point::new(0.0, inside.next(theme.space.xs3));
+            let place = Rect::sized(at, words.width.ceil(), words.height);
+            inside.add(place, Part::Said(words));
         }
+        self.flown(ui, &mut inside, rest, width);
         if !filter.is_empty() {
             self.conditions(ui, &mut inside, filter, width);
         }
-        if let Some(chosen) = self.chosen_drawn(width) {
+        if self.chosen_parent().is_some() {
             let high = self.picker_height(ui, room);
             let place = Rect::sized(Point::new(0.0, inside.next(gap)), width, high);
             inside.add(place, Part::Picker);
-            inside.say(Region::Chosen, ui.backend.lay(chosen), gap);
         }
         if let Some(trouble) = ui.control(&Id::Region(Region::Trouble)) {
             let words = self.lines(ui, &trouble.name, theme.reading(theme.danger.ink), width);
             inside.say(Region::Trouble, words, gap);
         }
         inside
+    }
+
+    /// Lays controls out under what is there, as many in a row as have room.
+    fn flown(&self, ui: &mut Ui<'_, Id>, inside: &mut Inside, ids: &[Id], width: f32) {
+        let gap = self.theme.space.xs;
+        let start = inside.next(gap);
+        let sizes: Vec<_> = ids.iter().map(|id| self.size(ui, id, width)).collect();
+        let body = Rect::new(0.0, start, width, start);
+        let (places, _) = flow(body, (gap, gap), sizes);
+        for (id, place) in ids.iter().zip(places) {
+            inside.put(id.clone(), place);
+        }
     }
 
     /// The settings: the rows of the theme with a picture of it beside them, or below where there is no room, and

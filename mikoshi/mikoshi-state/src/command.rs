@@ -68,6 +68,8 @@ pub enum Command {
     Close,
     /// Write this text in a field, in place of what is there.
     Write(Field, String),
+    /// The person has been at this field of the open dialog, and goes on: from now it says what is wrong with it.
+    Leave(Field),
     /// Make the new context of this kind.
     ChooseKind(Kind),
     /// Move the context into this one.
@@ -170,6 +172,7 @@ impl Command {
             | Self::ShowPageSize(_)
             | Self::Begin(Task::FilterSearch | Task::EditRules | Task::Upload | Task::Citations)
             | Self::Close
+            | Self::Leave(_)
             | Self::Write(Field::Search | Field::Page | Field::Condition(_), _)
             | Self::EditFilter(_)
             | Self::ReadOlder
@@ -226,6 +229,7 @@ impl Command {
             | Self::ShowTypedPage
             | Self::ShowPageSize(_)
             | Self::Close
+            | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
             | Self::Cancel(_)

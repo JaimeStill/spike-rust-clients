@@ -1,5 +1,6 @@
 //! What is open on top of the page, and what that covers.
 
+use mikoshi_domain::contexts::Name;
 use mikoshi_domain::error::Error;
 
 use super::State;
@@ -121,6 +122,7 @@ impl State {
             Layer::Dialog => match command {
                 Command::Close
                 | Command::Write(Field::Name | Field::Condition(_), _)
+                | Command::Leave(_)
                 | Command::ChooseKind(_)
                 | Command::ChooseParent(_)
                 | Command::ChooseTarget(_)
@@ -209,6 +211,34 @@ impl State {
         (!said.is_empty()).then(|| said.join(" "))
     }
 
+    /// What is wrong with a field of the open dialog, once the person has been at it. Before that they are still to fill it
+    /// in, and are told of nothing.
+    pub fn problem(&self, field: Field) -> Option<String> {
+        let dialog = self.dialog().filter(|_| !self.dialog_is_over())?;
+        match field {
+            // An answer is saved without one.
+            Field::Name if self.name_was_left && !matches!(dialog, Dialog::SaveAnswer { .. }) => {
+                let error = Name::new(dialog.text(field)?).err()?;
+                Some(error.to_string())
+            }
+            Field::Condition(index) => dialog.filter()?.problem(index, &self.zone),
+            _ => None,
+        }
+    }
+
+    /// Notes that the person has been at a field of the open dialog.
+    pub(super) fn leave_field(&mut self, field: Field) {
+        match field {
+            Field::Name => self.name_was_left = true,
+            Field::Condition(index) => {
+                if let Some(filter) = self.dialog_mut().and_then(Dialog::filter_mut) {
+                    filter.leave(index);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Whether what the open dialog is about is gone, so that all there is to do is to close it.
     pub fn dialog_is_over(&self) -> bool {
         matches!(self.overlay, Some(Overlay::Dialog(_, Some(Trouble::Gone))))
@@ -270,7 +300,7 @@ impl State {
         let dialog = self.dialog().filter(|_| !self.dialog_is_over());
         let dialog = dialog.ok_or(Refusal::NotThere)?;
         let has = match command {
-            Command::Write(field, _) => dialog.text(*field).is_some(),
+            Command::Write(field, _) | Command::Leave(field) => dialog.text(*field).is_some(),
             Command::ChooseKind(_) => matches!(dialog, Dialog::CreateContext { .. }),
             Command::ChooseParent(parent) => match dialog {
                 Dialog::MoveContext { to, .. } => to.has(*parent),
@@ -309,6 +339,7 @@ impl State {
     /// Opens `dialog`.
     pub(super) fn ask(&mut self, dialog: Dialog) {
         self.dialogs += 1;
+        self.name_was_left = false;
         self.overlay = Some(Overlay::Dialog(Box::new(dialog), None));
     }
 

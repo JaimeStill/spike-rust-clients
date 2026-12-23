@@ -173,6 +173,8 @@ pub struct State {
     visits: u64,
     /// How many dialogs have opened: each is a layer of its own.
     dialogs: u64,
+    /// Whether the person has been at the name in the open dialog, and gone on.
+    name_was_left: bool,
     chats: Vec<Chat>,
     posts: Vec<Post>,
     drafts: Vec<(Draft, String)>,
@@ -234,6 +236,7 @@ impl State {
             asked_in: 0,
             visits: 0,
             dialogs: 0,
+            name_was_left: false,
             chats: Vec::new(),
             posts: Vec::new(),
             drafts: Vec::new(),
@@ -442,6 +445,7 @@ impl State {
             Command::Begin(Task::Citations) => self.check_begin_citations(),
             Command::Begin(Task::Answers) => self.check_begin_answers(),
             Command::Write(Field::Name | Field::Condition(_), _)
+            | Command::Leave(_)
             | Command::ChooseKind(_)
             | Command::ChooseParent(_)
             | Command::ChooseTarget(_)
@@ -525,6 +529,7 @@ impl State {
             Command::Write(Field::Page, text) => self.write_page(text),
             Command::Write(Field::Name, text) => self.write_name(text),
             Command::Write(Field::Condition(index), text) => self.write_condition(index, text),
+            Command::Leave(field) => self.leave_field(field),
             Command::ChooseKind(kind) => self.choose_kind(kind),
             Command::ChooseParent(parent) => self.choose_parent(parent),
             Command::ChooseTarget(target) => self.choose_target(target),

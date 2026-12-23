@@ -46,7 +46,7 @@ use crate::Feed;
 use crate::follow;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::id::ContextId;
-use mikoshi_state::command::Command as Asked;
+use mikoshi_state::command::{Command as Asked, Field};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::location::Location;
@@ -220,6 +220,8 @@ pub struct Screen<F> {
     /// What scrolls of each dialog that was open, by which dialog it is: one stays where it was left, and none has
     /// another's place.
     bodies: HashMap<Discriminant<Dialog>, Body>,
+    /// The field of the open dialog that the person is at.
+    filling: Option<Field>,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for.
     refusal: Told,
     /// What happened last that a person is to hear of.
@@ -257,6 +259,7 @@ impl<F: Feed> Screen<F> {
             places: Vec::new(),
             returned: None,
             bodies: HashMap::new(),
+            filling: None,
             refusal: Told::default(),
             said: Told::default(),
             warnings: None,

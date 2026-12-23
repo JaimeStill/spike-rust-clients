@@ -4,6 +4,8 @@
 use super::dialog::{Inside, Part};
 use super::{Id, Screen};
 use crate::Feed;
+use mikoshi_state::command::Field;
+use mikoshi_state::filter::Draft;
 use mikoshi_state::focus::{InDialog, InFilter};
 use native_components::{glyph_button_size, stepper_inline_size};
 use native_toolkit::controls::Kind as Does;
@@ -12,7 +14,7 @@ use native_toolkit::{Point, Rect, Ui};
 /// What stands over the conditions, as the web client's legend.
 const FILTER: &str = "Filter";
 /// What is said on a condition that the service refused, which a tool is told of its value.
-pub(super) const REFUSED: &str = "Refused";
+const REFUSED: &str = "Refused";
 /// How wide a value's field is at least, in em. Where there is less beside the rest, it has a row of its own.
 const VALUE: f32 = 9.0;
 
@@ -42,10 +44,18 @@ pub(super) fn removes(id: &Id) -> bool {
 
 impl<F: Feed> Screen<F> {
     /// Whether the service refused the condition at this place, and it is as it was then.
-    pub(super) fn is_refused(&self, index: usize) -> bool {
+    fn is_refused(&self, index: usize) -> bool {
         let filter = self.feed.state().dialog().and_then(|it| it.filter());
         let draft = filter.and_then(|filter| filter.drafts().get(index));
         draft.is_some_and(|draft| draft.is_refused())
+    }
+
+    /// What is said on the condition at this place: that the service refused it, or what is wrong with its value once the
+    /// person has been at that.
+    pub(super) fn condition_problem(&self, index: usize) -> Option<String> {
+        let problem = self.feed.state().problem(Field::Condition(index));
+        let refused = || self.is_refused(index).then(|| REFUSED.to_owned());
+        problem.or_else(refused)
     }
 
     /// Lays the conditions out under what is there.
@@ -87,7 +97,6 @@ impl<F: Feed> Screen<F> {
         width: f32,
     ) {
         let theme = &self.theme;
-        let is_refused = self.is_refused(index);
         let number = ui.words(&format!("{}.", index + 1), theme.notes());
         let gap = theme.space.xs3;
         // Room for the bar that marks a refused one is there before, so that nothing moves as it comes.
@@ -134,12 +143,21 @@ impl<F: Feed> Screen<F> {
             inside.put(id.clone(), place);
         }
         inside.grow(bottom);
-        if is_refused {
-            let words = ui.words(REFUSED, theme.small(theme.danger.ink));
+        let filter = self.feed.state().dialog().and_then(|it| it.filter());
+        let draft = filter.and_then(|filter| filter.drafts().get(index));
+        let hint = draft.and_then(Draft::hint).map(str::to_owned);
+        let problem = self.condition_problem(index);
+        let is_wrong = problem.is_some();
+        let hint = hint.map(|it| (it, theme.muted));
+        let problem = problem.map(|it| (it, theme.danger.ink));
+        for (said, ink) in hint.into_iter().chain(problem) {
+            let words = self.lines(ui, &said, theme.small(ink), room);
             let at = Point::new(first, inside.next(gap));
-            let place = Rect::sized(at, words.width, words.height);
+            let place = Rect::sized(at, words.width.ceil(), words.height);
             inside.add(place, Part::Said(words));
-            let bar = Rect::new(0.0, top, theme.width.thick, place.bottom);
+        }
+        if is_wrong {
+            let bar = Rect::new(0.0, top, theme.width.thick, inside.next(0.0));
             inside.add(bar, Part::Bar);
         }
     }

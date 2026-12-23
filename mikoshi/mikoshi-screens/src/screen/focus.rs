@@ -3,8 +3,8 @@
 use super::names::{field_of, name};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_state::command::Command as Asked;
-use mikoshi_state::focus::{InDialog, InHeader, InPane, InView};
+use mikoshi_state::command::{Command as Asked, Field};
+use mikoshi_state::focus::{InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::tree::TreeId;
 use native_toolkit::Page;
 
@@ -37,6 +37,15 @@ fn fallbacks(id: &Id) -> Vec<Id> {
         _ => Id::View(InView::Top),
     });
     hints
+}
+
+/// The field of a dialog that a control fills in: a condition's words are its value as much as what is typed.
+fn filled_in(id: &Id) -> Option<Field> {
+    match id {
+        Id::Dialog(InDialog::Filter(InFilter::Word(index, _))) => Some(Field::Condition(*index)),
+        Id::Dialog(_) => field_of(id),
+        _ => None,
+    }
 }
 
 impl<F: Feed> Screen<F> {
@@ -74,6 +83,13 @@ impl<F: Feed> Screen<F> {
             let _ = self.feed.run(Asked::ShowTypedPage);
             self.settle();
         }
+        let field = filled_in(id);
+        if let Some(left) = self.filling.take().filter(|left| field != Some(*left)) {
+            // The dialog may have closed since, or hold still while it sends: then there is nothing to say of it.
+            let _ = self.feed.run(Asked::Leave(left));
+            self.settle();
+        }
+        self.filling = field;
         self.note_focus(id);
         let row = match id {
             Id::Pane(InPane::Row(key)) => Some((TreeId::Side, *key)),

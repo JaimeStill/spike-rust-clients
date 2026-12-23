@@ -14,7 +14,9 @@ type Said = Vec<(String, bool)>;
 impl<F: Feed> Screen<F> {
     fn said_of_subject(&self) -> Option<Said> {
         let plain = |text: &str| (text.to_owned(), false);
-        Some(match self.feed.state().dialog()? {
+        let state = self.feed.state();
+        // There is nothing to ask of what is gone, which the trouble names.
+        Some(match state.dialog().filter(|_| !state.dialog_is_over())? {
             Dialog::CreateContext { parent, .. } => {
                 vec![plain("Under "), (parent.to_string(), true)]
             }
@@ -44,13 +46,10 @@ impl<F: Feed> Screen<F> {
         Some(self.drawn(self.said_of_subject()?, width))
     }
 
-    /// Which context is chosen in the dialog's tree, as it is drawn, in a place this wide.
-    pub(super) fn chosen_drawn(&self, width: f32) -> Option<Job> {
-        let said = vec![
-            (format!("{PARENT}: "), false),
-            (self.chosen_parent()?, true),
-        ];
-        Some(self.drawn(said, width))
+    /// Which context is chosen in the dialog's tree, as it is drawn by this name, in a place this wide.
+    pub(super) fn chosen_drawn(&self, name: &str, width: f32) -> Job {
+        let said = vec![(format!("{PARENT}: "), false), (name.to_owned(), true)];
+        self.drawn(said, width)
     }
 
     fn drawn(&self, said: Said, width: f32) -> Job {
@@ -72,7 +71,8 @@ impl<F: Feed> Screen<F> {
 
     /// What goes with what the open dialog deletes, or loses it: a sentence, and under it a line for each context.
     pub(super) fn costs(&self) -> Option<String> {
-        let removal = self.feed.state().removal()?;
+        let state = self.feed.state();
+        let removal = state.removal().filter(|_| !state.dialog_is_over())?;
         let mut said: Vec<String> = removal.costs().into_iter().collect();
         if !said.is_empty() {
             said.extend(losers(removal));

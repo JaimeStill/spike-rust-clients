@@ -528,6 +528,15 @@ impl<'a> Life<'a> {
             let press = Self::press(&mut copy);
             assert!(press.is_err(), "{before:?} became {now:?}: {trail:?}");
         }
+        // Who sees it is told what others changed of it.
+        let asked = |it: &Option<(String, Option<String>)>| it.as_ref().map(|it| it.0.clone());
+        let is_news = matches!(step, Step::Other(..)) && before.is_some() && now.is_some();
+        if is_news && asked(&before) != asked(&now) {
+            assert!(
+                self.state.trouble().is_some(),
+                "{before:?} became {now:?}: {trail:?}"
+            );
+        }
         // A message below it that wasn't sent is never passed over, whether or not its place is known just now.
         if let Some(removal) = self.state.removal()
             && trail.contains(&Step::Write)
