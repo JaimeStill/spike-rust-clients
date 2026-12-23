@@ -41,6 +41,21 @@ a merge keeps both sides' lines (`.gitattributes`).
     already says which are worth it. The view alone says it.
   - The names of what was found had no limit in all, which could be 13 minutes of "Searching…". They have 10 seconds, and a
     match whose name isn't read by then shows its item's id.
+  - **By use, every time in the app was UTC.** The machine's zone was never read: `Start` had a default, and the default's
+    zone stood in for it without a word, so that a filter's time was sent hours off. A `Start` is made for a zone now and has
+    no default; the composition root alone reads the machine's, as the state's app opens. Where none can be read, times are
+    in UTC and a notice says so and why. Every place that shows or takes a time asked the state for its zone already.
+  - **A screen reader heard fields it could type in as disabled.** The screen took why Enter can't do anything there for why the
+    field can't be used. Whether a field can be typed in is asked of what a write there is told (`State::check_typing`), and
+    the reason of what can't be done is its button's. An empty field is told what stands in it.
+  - By Tab in a low window each match showed its end and not its name: the rule for what has no room was there for what stands
+    around a list's rows, and not for the rows. It is one rule now (`List::offset_for`).
+  - A mark is of whole letters as a person sees them, whoever says where it goes (`Marked::new`).
+  - Words typed and not asked stay as the place that shows is opened again. A search that the service refused, or whose
+    context is gone, is asked again by a person alone, and not each time that a connection returns.
+  - **egui can't turn a font's ligatures off,** and Inter draws an arrow for `->` and a sign for the x of `10x20`, in names and
+    snippets as well. Each character that could join the next has a section of its own there, which egui shapes alone; the
+    backend of our own says it to the shaper (`calt`).
 
 - **Main's run at 0d6255a failed on macOS, in one test: what is paused was already whole** (m3-paused-test).
   - `what_was_paused_stays_so_and_two_clients_never_send_the_same` ran Go on and then Pause, and took it that the pause

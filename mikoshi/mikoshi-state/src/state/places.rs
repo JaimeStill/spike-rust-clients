@@ -34,6 +34,8 @@ pub(super) struct Step {
     is_let_go: bool,
     /// What was typed in the search and not asked.
     unasked: Option<String>,
+    /// What its context was called.
+    was_called: Option<String>,
 }
 
 /// Where the client was left, as the disk has it, for the next time this service is used.
@@ -86,7 +88,13 @@ impl State {
             view,
             is_let_go: false,
             unasked: self.unasked.clone(),
+            was_called: self.path_shown().or_else(|| self.was_called.clone()),
         }
+    }
+
+    /// What the selected context was called when its path was last read, if it was.
+    pub(crate) fn was_called(&self) -> Option<&str> {
+        self.was_called.as_deref()
     }
 
     /// What the search's field holds: what is typed there and wasn't asked, or else the search that shows.
@@ -158,6 +166,7 @@ impl State {
             view,
             is_let_go: _,
             unasked,
+            was_called,
         }: Step,
     ) {
         let is_in_one = view.location(context).context().is_some();
@@ -165,6 +174,7 @@ impl State {
         self.step = number;
         self.view.ask_again();
         self.unasked = unasked;
+        self.was_called = was_called;
     }
 
     /// Goes to `location` as a new step of the history, since a person asked to. Opening where the client already is reads
@@ -225,7 +235,7 @@ impl State {
             && context != self.selected
         {
             self.selected = context;
-            self.path = Load::Reading(None);
+            (self.path, self.was_called) = (Load::Reading(None), None);
             self.tree.go_to(RowKey::Context(context));
         }
         self.view = view;
@@ -275,7 +285,7 @@ impl State {
         if is_context {
             // What acts on the selected context has one that is there.
             self.selected = ContextId::ROOT;
-            self.path = Load::Reading(None);
+            (self.path, self.was_called) = (Load::Reading(None), None);
             self.tree.go_to(RowKey::Context(ContextId::ROOT));
         }
         self.visits += 1;
@@ -373,6 +383,7 @@ impl State {
             return;
         }
         let is_gone = path.as_ref().is_err_and(Error::is_gone);
+        self.was_called = self.path_shown().or(self.was_called.take());
         self.path.settle(path);
         // One that spans every context is there without the one that was selected, and the root is where the way out
         // leads.

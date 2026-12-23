@@ -449,6 +449,8 @@ sandbox() {
     DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/run/bus SWAYSOCK=/tmp/run/sway.sock
     ATSPI_DBUS_IMPLEMENTATION=dbus-daemon
     WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
+    # The same times on every machine, unless --env asks for another zone.
+    TZ=UTC
     WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1 "LOOK_SCREEN=$screen" "LOOK_THEME=$2" "${extra[@]}"
     MIKOSHI_READ_ONLY=1
   )

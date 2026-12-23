@@ -472,10 +472,13 @@ impl State {
         self.path().shown().map(path_label)
     }
 
-    /// What stands for the context atop its views: its path, or its id where that can't be read.
+    /// What stands for the context atop its views: its path, or where that can't be read what it was called last, or its id
+    /// where nothing is known of it.
     pub fn path_said(&self) -> Option<String> {
-        let unread = || self.path().error().map(|_| self.selected().to_string());
-        self.path_shown().or_else(unread)
+        let last = || self.was_called().map(str::to_owned);
+        let unread = |_| last().unwrap_or_else(|| self.selected().to_string());
+        self.path_shown()
+            .or_else(|| self.path().error().map(unread))
     }
 
     /// Whether a person can type in a field now, whatever covers it, or why not. It is what a write there is told, and

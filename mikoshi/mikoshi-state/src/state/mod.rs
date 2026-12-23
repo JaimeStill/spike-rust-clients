@@ -156,6 +156,8 @@ pub struct State {
     step: u64,
     selected: ContextId,
     path: Load<Path, Error>,
+    /// What the selected context was called when its path was last read, for where that can't be read any more.
+    was_called: Option<String>,
     view: View,
     tree: Tree,
     pane: Pane,
@@ -213,6 +215,7 @@ impl State {
             step: 0,
             selected: ContextId::ROOT,
             path: Load::Reading(None),
+            was_called: None,
             view: View::Signals,
             tree: Tree::new(),
             pane: if start.is_wide {

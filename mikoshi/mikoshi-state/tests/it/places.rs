@@ -233,6 +233,7 @@ fn a_first_message_stays_with_its_view_when_another_client_deletes_the_context()
             let is_there = |state: &State| matches!(state.view(), View::Sessions(_));
             assert!(is_there(&state), "{deleted} {is_sent}");
             assert_eq!((state.draft(), state.query()), ("my first words", "typed"));
+            assert_eq!(state.path_said().as_deref(), Some("share/psyops"));
             assert!(state.is_cut_off());
             let View::Sessions(view) = state.view() else {
                 return;
@@ -248,6 +249,7 @@ fn a_first_message_stays_with_its_view_when_another_client_deletes_the_context()
             world.run(&mut state, Command::Back);
             assert!(is_there(&state));
             assert_eq!(state.draft(), "my first words");
+            assert_eq!(state.path_said().as_deref(), Some("share/psyops"));
             world.run(&mut state, write(""));
             world.run(&mut state, Command::Reload);
             assert!(matches!(state.view(), View::Unknown(_)));
