@@ -6,30 +6,49 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 
-/// Reads a list: an address a line, each line ended, and `#` before a comment.
+/// Reads a list that its source has closed: an address a line, and `#` before a comment. RFC 2483 ends each line, and
+/// Chromium, with all that is built on it, leaves the last without an end, so that one is taken as well.
+///
+/// A source that died while it wrote leaves the same. The last name may then be the start of the one that was meant, which
+/// nothing here can tell: the disk is asked for it, and a person is shown it. A cut within an escape is told, and refused.
 ///
 /// # Errors
 ///
-/// Where the whole list is refused: by [`FileList::new`], or since its last line isn't ended. Nothing else tells a list
-/// whose source died while it wrote, and the last name may then be the start of another.
+/// As [`FileList::new`].
 pub fn read(list: &[u8]) -> Result<FileList, NoFiles> {
-    if list.last().is_some_and(|last| *last != b'\n') {
-        return Err(NoFiles::CutShort);
-    }
-    let lines = list.split(|byte| *byte == b'\n');
-    let lines = lines.map(|line| line.strip_suffix(b"\r").unwrap_or(line));
-    let named = lines.filter(|line| !line.is_empty() && line[0] != b'#');
-    FileList::new(named.map(path_of))
+    let ended = list.iter().rposition(|byte| *byte == b'\n');
+    let (ended, last) = list.split_at(ended.map_or(0, |at| at + 1));
+    let ended = ended.split(|byte| *byte == b'\n').filter_map(named);
+    let last = named(last).map(|last| {
+        if ends_within_escape(last) {
+            Err(refused(last, Unfit::NoAddress))
+        } else {
+            path_of(last)
+        }
+    });
+    FileList::new(ended.map(path_of).chain(last))
+}
+
+/// The address on a line, where it has one.
+fn named(line: &[u8]) -> Option<&[u8]> {
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    (!line.is_empty() && line[0] != b'#').then_some(line)
+}
+
+fn ends_within_escape(line: &[u8]) -> bool {
+    matches!(line, [.., b'%']) || matches!(line, [.., b'%', digit] if digit.is_ascii_hexdigit())
+}
+
+fn refused(address: &[u8], why: Unfit) -> Refused {
+    let name = String::from_utf8_lossy(address).into_owned();
+    Refused { name, why }
 }
 
 /// Reads the address of a file on this machine (RFC 8089). What comes is the path that was written, or nothing. The
 /// WHATWG's URL standard, by which browsers read one, mends much in silence, and a name that is mended is another file's:
 /// so this reads the path itself, and refuses what that standard would mend.
 pub fn path_of(address: &[u8]) -> Result<PathBuf, Refused> {
-    path(address).map_err(|why| {
-        let name = String::from_utf8_lossy(address).into_owned();
-        Refused { name, why }
-    })
+    path(address).map_err(|why| refused(address, why))
 }
 
 fn path(address: &[u8]) -> Result<PathBuf, Unfit> {
@@ -146,24 +165,39 @@ mod tests {
         );
     }
 
-    /// A list that ends anywhere within a line is refused whole, so that no name ever comes that wasn't in it: a source
-    /// that dies as it writes leaves such a one.
+    /// Chromium's lists: the version that is out now, and the one after it.
     #[test]
-    fn a_list_that_is_cut_never_names_another_file() {
-        let list = b"file:///a%20b\r\nfile:///%E6%97%A5\r\nfile:///c\r\n";
+    fn a_last_line_needs_no_end() {
+        for list in ["file:///a%20b\nfile:///c", "file:///a%20b\r\nfile:///c"] {
+            let due = ["/a b", "/c"].map(PathBuf::from);
+            assert_eq!(paths(list.as_bytes()), due, "{list:?}");
+        }
+        assert_eq!(paths(b"file:///one"), [PathBuf::from("/one")]);
+    }
+
+    /// A source that dies as it writes ends its list anywhere. What was written before stands, and of the last name comes
+    /// its start at most, letter for letter, or it is refused: never a name that no part of the list has.
+    #[test]
+    fn a_list_that_is_cut_names_no_more_than_the_start_of_its_last_file() {
+        let list = b"file:///a%20b\r\nfile:///%E6%97%A5\r\nfile:///100%25%2B.txt\r\n";
         let whole = paths(list);
         assert_eq!(whole.len(), 3);
-        for end in 0..=list.len() {
+        for end in 1..=list.len() {
             let cut = &list[..end];
-            match read(cut) {
-                Ok(it) => {
-                    assert!(cut.ends_with(b"\n"), "{end}");
-                    assert_eq!(it.paths(), &whole[..it.paths().len()], "{end}");
-                }
-                Err(why) if end == 0 => assert_eq!(why, NoFiles::Empty),
-                Err(why) => assert_eq!(why, NoFiles::CutShort, "{end}"),
+            let it = read(cut).unwrap();
+            let ended = cut.iter().filter(|byte| **byte == b'\n').count();
+            let (before, last) = it.paths().split_at(ended);
+            assert_eq!(before, &whole[..ended], "{end}");
+            assert!(last.len() + it.refused().len() <= 1, "{end}: {it:?}");
+            for last in last {
+                let (start, meant) = (last.as_os_str(), whole[ended].as_os_str());
+                let is_start = meant
+                    .as_encoded_bytes()
+                    .starts_with(start.as_encoded_bytes());
+                assert!(is_start, "{end}: {last:?} of {meant:?}");
             }
         }
+        assert_eq!(read(b""), Err(NoFiles::Empty));
         assert_eq!(read(b"# only words\r\n\r\n"), Err(NoFiles::Empty));
     }
 

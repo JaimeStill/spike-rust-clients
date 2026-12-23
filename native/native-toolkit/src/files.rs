@@ -51,8 +51,6 @@ pub enum NoFiles {
     TooMany,
     /// Their list was over [`FileList::MOST_BYTES`].
     TooLong,
-    /// Their list ended within a line, so that the last name may be another file's.
-    CutShort,
     /// Their list wasn't whole, or the disk hadn't said what they are, within [`FileList::LONGEST`].
     TooSlow,
     /// Their list named nothing.
@@ -67,7 +65,6 @@ impl fmt::Display for NoFiles {
             Self::Failed(why) => write!(f, "The files didn't come: {why}"),
             Self::TooMany => write!(f, "More than {} files at once", FileList::MOST_FILES),
             Self::TooLong => f.write_str("The list of files is too long"),
-            Self::CutShort => f.write_str("The list of files was cut short"),
             Self::TooSlow => f.write_str("The files took too long to come"),
             Self::Empty => f.write_str("No files came"),
         }

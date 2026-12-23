@@ -3,12 +3,14 @@
 # its own, and says of each promise whether it holds. A person runs it, after a change to how files or the clipboard
 # reach the app; it is no gate, since it needs this machine's compositors, GTK 4 and portal, and its times are real.
 #
-# usage: mise run look:files [sway|hypr] [drop|fail|pick|thunar]...     sway, and the first three, unless given
+# usage: mise run look:files [sway|hypr] [drop|unended|fail|pick|thunar|chrome]...     sway, and the first four, unless given
 #   drop   five entries dropped, then a paste, a copy, and a second drop
+#   unended  lists whose last line has no end, as Chromium's
 #   fail   lists cut short, too long, too slow and hostile, and a drag that leaves
 #   pick   the desktop's portal: none, one file, several, cancelled, taken back, and killed
 #   thunar a drop of several files from Xfce's file manager, installed or unpacked to a folder that LOOK_FILES_USR
 #          names, which is laid over the sandbox's /usr
+#   chrome a drop of a download from Chrome, where it is installed, with a profile of the sandbox's own
 #
 # The sandbox shares nothing with the person's session: its own processes, network, bus, files and display. The captures
 # of the dialog, and the log, are in .state/shots/files/COMPOSITOR/. It exits 1 if a promise is broken.
@@ -19,9 +21,9 @@ top="$(cd "$S/../.." && pwd)"
 if [ "${1:-}" != --in ]; then
   compositor=sway
   case "${1:-}" in sway | hypr) compositor=$1 && shift ;; esac
-  [ $# -gt 0 ] || set -- drop fail pick
+  [ $# -gt 0 ] || set -- drop unended fail pick
   for part in "$@"; do
-    [[ $part =~ ^(drop|fail|pick|thunar)$ ]] || { sed -n '/^# usage:/,/^#$/p' "$0" >&2; exit 2; }
+    [[ $part =~ ^(drop|unended|fail|pick|thunar|chrome)$ ]] || { sed -n '/^# usage:/,/^#$/p' "$0" >&2; exit 2; }
   done
   (cd "$top/native" && "$S/bounded.sh" --limit 900 cargo build --locked -p native-egui --example files) || exit 1
   mkdir -p "$top/.agent/tmp"
@@ -39,6 +41,7 @@ CONF
   for it in ld.so.cache ld.so.conf passwd group nsswitch.conf fonts glvnd vulkan egl machine-id gtk-3.0 gtk-4.0 xdg; do
     box+=(--ro-bind-try "/etc/$it" "/etc/$it")
   done
+  box+=(--ro-bind-try /opt/google /opt/google)
   for it in class dev devices bus; do box+=(--ro-bind-try "/sys/$it" "/sys/$it"); done
   for it in /dev/dri/renderD*; do box+=(--dev-bind-try "$it" "$it"); done
   timeout --kill-after=5 300 bwrap --unshare-all --die-with-parent --clearenv "${box[@]}" --bind "$W" /tmp \
@@ -209,6 +212,43 @@ one() {
   end_source
 }
 
+# What Chromium writes, whose last line has no end: the version that is out, and the one after it.
+part_unended() {
+  echo "== lists as Chromium writes them"
+  mkdir -p /tmp/files
+  echo 1 >/tmp/files/plain.txt
+  echo 1 >"/tmp/files/a b.txt"
+  local end
+  for end in '\n' '\r\n'; do
+    printf "file:///tmp/files/a%%20b.txt${end}file:///tmp/files/plain.txt" >/tmp/unended
+    one "two files with '$end' between them and no end arrive" \
+      'paths: ["/tmp/files/a b.txt", "/tmp/files/plain.txt"], refused: []' 10 raw /tmp/unended
+  done
+}
+
+part_chrome() {
+  echo "== a download dragged from Chrome"
+  mkdir -p /tmp/site /tmp/config/chrome /tmp/home/Downloads
+  echo 1 >"/tmp/site/a b.txt"
+  echo '<body><a id="it" href="a%20b.txt" download>it</a><script>it.click()</script>' >/tmp/site/index.html
+  /usr/bin/python3 -I -m http.server --bind 127.0.0.1 --directory /tmp/site 8000 >/tmp/site.log 2>&1 &
+  forget
+  /opt/google/chrome/chrome --user-data-dir=/tmp/config/chrome --ozone-platform=wayland --no-sandbox --disable-gpu \
+    --no-first-run --no-default-browser-check --password-store=basic --disable-background-networking \
+    http://127.0.0.1:8000/ >/tmp/chrome.log 2>&1 &
+  SRC=$!
+  windows 2
+  sleep 6
+  wtype -s 300 -M ctrl -k j -s 200 -m ctrl
+  sleep 3
+  grim /tmp/shots/chrome-downloads.png
+  drag_from 807 236
+  grim /tmp/shots/chrome-over.png
+  p release left
+  expect "the file it downloaded arrives" 'files: Ok(FileList { paths: ["/tmp/home/Downloads/a b.txt"], refused: [] })'
+  end_source
+}
+
 part_fail() {
   echo "== drops that fail"
   mkdir -p /tmp/files
@@ -221,7 +261,8 @@ part_fail() {
   p release left
   end_source
   printf 'file:///tmp/files/plain.txt\r\nfile:///tmp/fil' >/tmp/part
-  one "a list whose source died is refused whole" "Err(CutShort)" 10 partial /tmp/part SIGKILL
+  one "of a list whose source died, the cut name is refused by itself" \
+    'paths: ["/tmp/files/plain.txt"], refused: [Refused { name: "/tmp/fil", why: Gone }]' 10 partial /tmp/part SIGKILL
   one "a source that hangs is given up" "Err(TooSlow)" 9 partial /tmp/part SIGSTOP
   yes 'file:///tmp/files/plain.txt' | head -c 3000000 >/tmp/big
   one "a list of 3 MB is refused whole" "Err(TooLong)" 10 raw /tmp/big
@@ -328,11 +369,15 @@ part_pick() {
   expect "a dialog whose drawer dies ends the ask" "Picked(Err("
   windows 1
   /usr/lib/xdg-desktop-portal-gtk >>/tmp/portal-gtk.log 2>&1 &
+  drawer=$!
   sleep 1
 
   dialog
   kill "$portal"
   expect "a portal that goes ends the ask" 'Picked(Err(Failed("the desktop'"'"'s portal is gone")))'
+  # What drew its dialog still does, with nobody to tell it.
+  kill "$drawer"
+  windows 1
 }
 # Another program on the bus answers for the person, and says that the portal is gone. The bus's own monitor tells it the
 # request's name and the program's, which a real one can't ask for, so this is more than it could know.
@@ -420,6 +465,8 @@ target
 for part in "$@"; do
   case "$part" in
     drop) part_drop ;;
+    unended) part_unended ;;
+    chrome) part_chrome ;;
     fail) part_fail ;;
     pick) part_pick ;;
     thunar) part_thunar ;;
