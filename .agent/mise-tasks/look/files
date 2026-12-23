@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-#MISE description="Drop, paste, copy and pick files for real, in a compositor and a D-Bus of its own; needs sway, Hyprland, GTK 4: look:files -- [sway|hypr] [drop|fail|pick]..."
+#MISE description="Drop, paste, copy and pick files for real, in a compositor and a D-Bus of its own; needs sway, Hyprland, GTK 4: look:files -- [sway|hypr] [drop|unended|fail|pick]..."
 set -euo pipefail
 exec .agent/scripts/look-files.sh "$@"

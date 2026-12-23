@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Refuses a push from the wrong GitHub account, to another repository, or with private details.
+# Refuses a push from the wrong GitHub account, to another repository, with private details, or while a check runs on the work.
 set -euo pipefail
 url="${2:-}"
 case "$url" in
@@ -14,4 +14,6 @@ if [ "$login" != "JaimeStill" ]; then
   echo "pre-push: gh is signed in as $login, not JaimeStill" >&2
   exit 1
 fi
-exec "$(git rev-parse --show-toplevel)/scripts/lint-private.sh"
+top="$(git rev-parse --show-toplevel)"
+"$top/scripts/at-rest.sh" "$top"
+exec "$top/scripts/lint-private.sh"
