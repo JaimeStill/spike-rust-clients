@@ -3,7 +3,7 @@
 //! eframe doesn't tell its app when an accessibility tool asks for the tree anew, and an app that isn't told
 //! sends only what changed since, on which AccessKit panics. So this notes it.
 
-use crate::{Program, bridge};
+use crate::{Program, bridge, drops};
 use eframe::egui::{Context, Id, ViewportBuilder};
 use eframe::{CreationContext, EframeWinitApplication, NativeOptions, UserEvent};
 use native_catalog::Resolving;
@@ -114,8 +114,12 @@ pub fn open<A: App + 'static>(
             let waker = Waker(creation.egui_ctx.clone(), pending);
             let app = build(&adapter(creation), waker);
             let program = Program::new(&creation.egui_ctx, app, is_still, &fonts.feed());
+            let drops = noted
+                .get()
+                .and_then(|it| drops::hear(&creation.egui_ctx, it));
             Ok(Box::new(Handing {
                 program: Some(program),
+                _drops: drops,
                 to: left,
             }))
         }),
@@ -136,6 +140,8 @@ pub fn open<A: App + 'static>(
 /// A program that hands its app on when eframe drops it, for [`open`] to return.
 struct Handing<A: App> {
     program: Option<Program<A>>,
+    /// Heard for as long as the window is open.
+    _drops: Option<drops::Drops>,
     to: Rc<RefCell<Option<A>>>,
 }
 
@@ -156,7 +162,7 @@ impl<A: App> Drop for Handing<A> {
 }
 
 /// The window's own handles, as the system has them, kept from its creation for as long as it is open.
-type Handles = (RawDisplayHandle, RawWindowHandle);
+pub(crate) type Handles = (RawDisplayHandle, RawWindowHandle);
 
 fn raw_handles(creation: &CreationContext<'_>) -> Option<Handles> {
     let display = creation.display_handle().ok()?.as_raw();

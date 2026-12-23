@@ -9,6 +9,22 @@
 ))]
 mod activation;
 mod bridge;
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+mod drops;
+#[cfg(not(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+)))]
+mod drops {
+    //! winit tells of files dropped on the window here, and nothing else has to.
+    pub enum Drops {}
+    pub fn hear(_: &eframe::egui::Context, _: crate::window::Handles) -> Option<Drops> {
+        None
+    }
+}
 mod files;
 mod fonts;
 mod frame;

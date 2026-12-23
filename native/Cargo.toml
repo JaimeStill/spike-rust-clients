@@ -48,6 +48,8 @@ icu_properties = { version = "2.4.0", default-features = false, features = ["com
 image = { version = "0.25.10", default-features = false, features = ["gif", "png", "webp"] }
 parley = "0.12.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
+# The clipboard that egui-winit uses on Wayland, patched below to hear of dropped files.
+smithay-clipboard = "0.7.3"
 # The window's own handles, kept for activating it from the event loop; in the tree through eframe.
 raw-window-handle = "0.6.2"
 # The same as parley's, to say which letter a shape in a font stands for.

@@ -1,8 +1,8 @@
 # smithay-clipboard, patched to hear of dropped files
 
 A copy of [smithay-clipboard](https://github.com/Smithay/smithay-clipboard) 0.7.3, as crates.io has it but for its
-examples, notes and lock file, under its own license, MIT ([LICENSE](LICENSE)). Both workspaces build it in place of the
-published one, by `[patch.crates-io]` in `native/Cargo.toml` and `mikoshi/Cargo.toml`.
+examples, notes and lock file, under its own license, MIT ([LICENSE](LICENSE)). Each workspace that draws with egui
+builds it in place of the published one, by `[patch.crates-io]` in its own manifest.
 
 **What is ours:** `src/drops.rs`, and in `src/state.rs` and `src/lib.rs` the few lines that lead to it. The commit that
 first adds this file is the whole patch, over the commit before it, which holds the copy as published. No line that

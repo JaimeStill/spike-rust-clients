@@ -2419,6 +2419,7 @@ dependencies = [
  "native-catalog",
  "native-toolkit",
  "raw-window-handle",
+ "smithay-clipboard",
  "unicode-segmentation",
  "vello_cpu",
  "wayland-backend",

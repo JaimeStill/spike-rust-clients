@@ -35,6 +35,8 @@ eframe = { workspace = true, features = ["clipboard", "system_fonts", "wayland",
 wayland-backend.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
+# What is dropped on a window on Wayland: ours, by the patch in the workspace's manifest.
+smithay-clipboard.workspace = true
 
 [dev-dependencies]
 egui.workspace = true
