@@ -531,6 +531,12 @@ fn a_client_opens_beside_one_that_is_stuck() {
     assert_eq!(stands(app.state()), ["a.txt: Uploaded"]);
 }
 
+/// Whether a piece of the first upload is on its way.
+fn is_sending(state: &State) -> bool {
+    let now = state.uploads()[0].now();
+    now.is_some_and(|now| matches!(now.reached, Reached::Sending(_)))
+}
+
 #[test]
 fn what_was_paused_stays_so_and_two_clients_never_send_the_same() {
     // The piece after the refused one is held, so that the file can't be whole before the pause.
@@ -548,6 +554,7 @@ fn what_was_paused_stays_so_and_two_clients_never_send_the_same() {
     finished(&mut app, SOON);
     let id = named(app.state(), "a.txt").id();
     assert_eq!(app.run(Command::GoOn(id)), Ok(()));
+    app.wait_until(SOON, is_sending);
     assert_eq!(app.run(Command::Pause(id)), Ok(()));
     drop(hold);
     finished(&mut app, SOON);
@@ -594,10 +601,6 @@ fn a_cancel_while_the_last_piece_is_on_its_way_says_what_became_of_it() {
     finished(&mut app, SOON);
     place.service.arrived();
     assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
-    let is_sending = |state: &State| {
-        let now = state.uploads()[0].now();
-        now.is_some_and(|now| matches!(now.reached, Reached::Sending(_)))
-    };
     app.wait_until(SOON, is_sending);
     let id = named(app.state(), "a.txt").id();
     assert_eq!(app.run(Command::Cancel(id)), Ok(()));

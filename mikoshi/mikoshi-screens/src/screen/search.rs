@@ -384,16 +384,15 @@ impl<F: Feed> Screen<F> {
         let reach = theme.focus_reach;
         let quiet = theme.notes();
         let view = self.searched();
-        let mut job = match view.and_then(|it| it.asked()?.found.error()) {
-            Some(error) => {
-                let loud = theme.notes().weighing(theme.strong);
-                let color = theme.danger.ink;
-                let mut job = Job::new(UNFOUND, native_toolkit::Style { color, ..loud });
-                job.push(&format!(" {error}"), quiet);
-                job
-            }
-            None => Job::new(view.map(Self::found_said).unwrap_or_default(), quiet),
+        let Some(error) = view.and_then(|it| it.asked()?.found.error()) else {
+            let place = Rect::new(reach, top, width - reach, top + quiet.line);
+            placed.lines.push((Id::Region(Region::Standing), place));
+            return place.bottom;
         };
+        let loud = theme.notes().weighing(theme.strong);
+        let color = theme.danger.ink;
+        let mut job = Job::new(UNFOUND, native_toolkit::Style { color, ..loud });
+        job.push(&format!(" {error}"), quiet);
         job.width = width - 2.0 * reach;
         let words = ui.backend.lay(job);
         let bottom = top + words.height;
@@ -401,8 +400,18 @@ impl<F: Feed> Screen<F> {
         bottom
     }
 
-    /// Shows a line that is one line whatever it says.
-    pub(super) fn show_line(ui: &mut Ui<'_, Id>, theme: &Theme, id: &Id, place: Rect) {
-        line(ui, theme, id, (place, theme.small(theme.muted)));
+    /// Shows a line that is one line whatever it says. How the search stands shows alone, where a tool is told its filters
+    /// with it.
+    pub(super) fn show_line(&self, ui: &mut Ui<'_, Id>, theme: &Theme, id: &Id, place: Rect) {
+        let (words, style) = match (id, self.searched()) {
+            (Id::Region(Region::Standing), Some(view)) => (Self::found_said(view), theme.notes()),
+            _ => {
+                let said = ui.control(id).map(|it| it.name);
+                (said.unwrap_or_default(), theme.small(theme.muted))
+            }
+        };
+        if !words.is_empty() {
+            line(ui, theme, (id, &words), (place, style));
+        }
     }
 }

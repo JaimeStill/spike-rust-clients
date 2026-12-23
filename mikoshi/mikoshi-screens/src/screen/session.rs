@@ -401,7 +401,7 @@ impl<F: Feed> Screen<F> {
             ui.backend.text(place.moved(left, top), words, None);
         }
         for (id, place) in &placed.lines {
-            Self::show_line(ui, theme, id, at(place));
+            self.show_line(ui, theme, id, at(place));
         }
         for (id, place) in &placed.links {
             link(ui, theme, id, at(place));

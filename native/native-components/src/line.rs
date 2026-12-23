@@ -5,25 +5,22 @@ use crate::field::cut;
 use native_toolkit::{Hint, Job, Rect, Style, Ui};
 use std::hash::Hash;
 
-/// Shows what a control says on one line, ended by an ellipsis where it has no room. All of it is its hint then, no wider
+/// Shows what stands for a control on one line, `words`, ended by an ellipsis where it has no room. All of it is its hint then, no wider
 /// than the line is.
 pub fn line<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
-    id: &I,
+    (id, words): (&I, &str),
     (rect, style): (Rect, Style),
 ) {
-    let Some(control) = ui.control(id) else {
-        return;
-    };
     ui.place(id, rect);
-    let words = cut(ui, &control.name, style.clone(), rect.width());
-    ui.backend.text(rect.corner(), &words, None);
-    if ui.words(&control.name, style.clone()).width <= rect.width() {
+    let shown = cut(ui, words, style.clone(), rect.width());
+    ui.backend.text(rect.corner(), &shown, None);
+    if ui.words(words, style.clone()).width <= rect.width() {
         return;
     }
     let mut job = Job::new(
-        &control.name,
+        words,
         Style {
             color: theme.bg.base,
             ..style

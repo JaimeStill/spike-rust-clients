@@ -35,8 +35,11 @@ impl Phrase {
 
     /// The place of the first in `letters`.
     pub(crate) fn first_in<T>(&self, letters: &[T], letter: impl Fn(&T) -> char) -> Option<usize> {
-        // A query is never blank, so it has a letter, and `windows` takes no less.
-        let mut windows = letters.windows(self.0.len().max(1));
+        // No query makes an empty one, but it would stand everywhere, and whoever goes on after it would never end.
+        if self.0.is_empty() {
+            return None;
+        }
+        let mut windows = letters.windows(self.0.len());
         windows.position(|window| {
             let mut pairs = window.iter().zip(&self.0);
             pairs.all(|(one, own)| is_same(letter(one), *own))

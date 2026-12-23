@@ -3,10 +3,11 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::{Bare, open};
+use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::search::{Match, Matches, Reason, Search, Semantic};
-use mikoshi_fixture::answers::{DIGEST, SHARE};
+use mikoshi_fixture::answers::{DIGEST, ROOT, SHARE, context, root};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Command, Field};
@@ -313,6 +314,48 @@ fn all_of_a_summary_that_is_cut_is_its_hint() {
     }
     let hint = painted(&window, &whole).expect("the hint");
     assert!(hint.right <= PHONE.0, "{hint:?}");
+}
+
+/// A query is as long as whoever wrote it wants. What it found is said on one line all the same, so that the matches keep
+/// their room, and all of it is that line's hint.
+#[test]
+fn how_many_matches_a_long_query_has_is_one_line_with_all_of_it_as_its_hint() {
+    let long = format!("?q={}", ["ghost"; 60].join("+"));
+    let mut short = at("?q=ghost", many, PHONE);
+    let mut window = at(&long, many, PHONE);
+    let [line, usual] = [&window, &short].map(|it| place(it, &Id::Region(Region::Standing)));
+    assert_eq!(line, usual);
+    let listed = [&window, &short].map(|it| place(it, &Id::Region(Region::Listed)));
+    assert_eq!(listed[0].top, listed[1].top);
+    let whole = told(&window, Region::Standing).unwrap();
+    assert!(whole.starts_with("40 matches for"));
+    assert_eq!(painted(&window, &whole), None);
+    for window in [&mut window, &mut short] {
+        window.point(line.center());
+        for _ in 0..200 {
+            window.frame();
+            window.rest();
+        }
+    }
+    assert!(painted(&window, &whole).is_some(), "the hint");
+}
+
+/// The way down to the context, whose name is `share`.
+fn named(request: &Request) -> Option<Answer> {
+    let Request::Path(_) = request else {
+        return None;
+    };
+    let way = [root(), context(SHARE, ROOT, "share")];
+    let way = way.iter().map(|it| serde_json::from_str(it).unwrap());
+    let way: Vec<Context> = way.collect();
+    Some(Answer::Path(Ok(Path::try_from(way).unwrap())))
+}
+
+/// The field is empty until something is typed, and says what it searches.
+#[test]
+fn the_empty_field_names_the_context_that_it_searches() {
+    let window = at("", named, WIDE);
+    assert!(painted(&window, "Search share").is_some());
 }
 
 #[test]

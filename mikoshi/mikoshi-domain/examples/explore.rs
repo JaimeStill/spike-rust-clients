@@ -90,7 +90,9 @@ async fn results(client: &Client, search: &Search) -> Result<(), Error> {
     if let Semantic::LexicalOnly(reason) = &answer.semantic {
         println!("Lexical only: {reason}");
     }
-    let names = Items::new(client.clone()).names(&answer.items()).await;
+    let names = Items::new(client.clone())
+        .names(&answer.items(), std::time::Duration::from_secs(20))
+        .await;
     let matches = answer.matches(&search.query, &names);
     for unreadable in &matches.unreadable {
         eprintln!("explore: {unreadable}");

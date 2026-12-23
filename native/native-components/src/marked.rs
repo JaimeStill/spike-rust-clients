@@ -1,6 +1,6 @@
 //! A text with parts of it marked, as HTML's `mark` does: where a search's words stand in it.
 
-use native_toolkit::{Color, Job, Laid, Line, Rect, Style};
+use native_toolkit::{Color, Job, Laid, Rect, Style};
 use std::ops::Range;
 
 /// A text, and which parts of it are marked, in bytes. A tool is told the text alone.
@@ -11,9 +11,19 @@ pub struct Marked {
 }
 
 impl Marked {
-    /// This text with these parts marked, in order, none within another.
-    pub fn new(text: impl Into<String>, marks: Vec<Range<usize>>) -> Self {
+    /// This text with these parts marked. They are kept in order and none over another: of two that meet, the one that
+    /// starts first is.
+    pub fn new(text: impl Into<String>, mut marks: Vec<Range<usize>>) -> Self {
         let text = text.into();
+        marks.sort_by_key(|mark| mark.start);
+        let mut end = 0;
+        marks.retain(|mark| {
+            let is_apart = mark.start >= end && !mark.is_empty();
+            if is_apart {
+                end = mark.end;
+            }
+            is_apart
+        });
         Self { text, marks }
     }
 
@@ -46,7 +56,7 @@ impl Marked {
             // A text with no marks has no need of its lines, which take work to find.
             let lines = laid.lines().iter();
             lines.filter_map(move |line| {
-                let (left, right) = spread(line, mark)?;
+                let (left, right) = line.spread(mark)?;
                 Some(Rect::new(left, line.top, right, line.bottom))
             })
         });
@@ -58,15 +68,4 @@ impl From<String> for Marked {
     fn from(text: String) -> Self {
         Self::new(text, Vec::new())
     }
-}
-
-/// From where to where the letters of `range` that are on this line go, if any are.
-pub(crate) fn spread(line: &Line, range: &Range<usize>) -> Option<(f32, f32)> {
-    let (first, last) = (line.stops.first()?, line.stops.last()?);
-    let (from, to) = (range.start.max(first.0), range.end.min(last.0));
-    let across = |offset: usize| {
-        let after = line.stops.partition_point(|stop| stop.0 < offset);
-        line.stops.get(after).unwrap_or(last).1
-    };
-    (from < to).then(|| (across(from), across(to)))
 }

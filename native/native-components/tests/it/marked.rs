@@ -165,3 +165,11 @@ fn a_roomy_list_has_more_space_in_and_between_its_entries<D: Driver<Found>>() {
     assert!((roomy.0 - close.0 - 2.0 * more).abs() <= 1.0);
     assert!((roomy.1 - close.1 - more).abs() <= 1.0);
 }
+
+#[test]
+fn marks_are_in_order_and_none_is_over_another() {
+    let marks = vec![30..35, 4..9, 6..12, 5..8, 9..10, 20..20];
+    let marked = Marked::new(SAYS, marks);
+    assert_eq!(marked, Marked::new(SAYS, vec![4..9, 9..10, 30..35]));
+    assert_ne!(marked, Marked::new(SAYS, vec![4..9, 30..35]));
+}

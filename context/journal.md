@@ -30,6 +30,17 @@ a merge keeps both sides' lines (`.gitattributes`).
   - A plant of the focus's guard went unseen until its test looked at what a second return does.
   - A made-up match in Hebrew failed the contract on egui, which has no right-to-left text by decision (A2 in questions). It
     was taken out.
+  - **The review found that the mend of 133.1 took a person's words:** a first message typed in Chat went from view when
+    another client deleted the context, since only a session stayed. A view that holds words stays with them now, those
+    on their way too, and says that the context is gone and that they can't be sent (`State::holds_words`,
+    `State::is_cut_off`; `.state/shots/preview/cut-off/`).
+  - Typed words had a second hole: the answer that a session was made led there and took them. Four callers took the text
+    and put it back. It is kept as what is typed and not asked now, no view that comes touches it, and only a person who
+    goes elsewhere leaves it behind.
+  - A search that failed in an outage stayed failed: the list of what is read again left searches out, beside the view that
+    already says which are worth it. The view alone says it.
+  - The names of what was found had no limit in all, which could be 13 minutes of "Searching…". They have 10 seconds, and a
+    match whose name isn't read by then shows its item's id.
 
 - **Main's run at 0d6255a failed on macOS, in one test: what is paused was already whole** (m3-paused-test).
   - `what_was_paused_stays_so_and_two_clients_never_send_the_same` ran Go on and then Pause, and took it that the pause

@@ -3,7 +3,6 @@
 use super::lead::leads;
 use super::title;
 use crate::Theme;
-use crate::marked::spread;
 use native_markdown::{Align, Block, Kind, Longest, Look, Piece, Speaker, Text};
 use native_toolkit::{Backend, Job, Laid, Line, Lines, Point, Rect, Spot, Style};
 use std::ops::Range;
@@ -461,7 +460,7 @@ impl Set {
                 let rect = Rect::new(left, line.top, right, line.bottom);
                 rects.push(rect.moved(self.origin.x, self.origin.y));
             };
-            if let Some((left, right)) = spread(line, range) {
+            if let Some((left, right)) = line.spread(range) {
                 add(left, right);
             }
             if breaks {
