@@ -34,10 +34,10 @@ fn put(disk: &mut Disk, note: &Wait) {
     }
 }
 
-fn work(state: &State) -> Vec<(Listen, Order)> {
+fn work(state: &State) -> Vec<(UploadId, Listen, Order)> {
     let listens = state.listens().into_iter();
     let work = listens.filter_map(|it| match it.source.clone() {
-        Source::Upload(_, order) | Source::Cancel(_, order) => Some((it, order)),
+        Source::Upload(id, order) | Source::Cancel(id, order) => Some((id, it, order)),
         _ => None,
     });
     work.collect()
@@ -134,9 +134,14 @@ fn whatever_a_client_was_doing_when_it_ended_the_next_goes_on_with_what_is_on_di
                     let ids = state.uploads().iter().map(|it| it.id());
                     disk = ids.zip(disk.into_values()).collect();
                     assert_eq!(unfinished(&state), noted(&disk), "{told}");
-                    for (listen, order) in work(&state) {
-                        let known = disk.values().any(|it| it.order == order);
-                        assert!(known, "{told}: {listen:?}");
+                    // Each is asked for from there: what begins at once, and any of them once it is given up.
+                    let mut given_up = state.clone();
+                    for id in disk.keys() {
+                        given_up.run(Command::Cancel(*id)).unwrap();
+                    }
+                    assert_eq!(work(&given_up).len(), disk.len(), "{told}");
+                    for (id, _, order) in work(&state).into_iter().chain(work(&given_up)) {
+                        assert_eq!(order, disk[&id].order, "{told}");
                     }
                     restarts += 1;
                     found += disk.len();
@@ -152,16 +157,20 @@ fn whatever_a_client_was_doing_when_it_ended_the_next_goes_on_with_what_is_on_di
                 _ => {
                     let work = work(&state);
                     if !work.is_empty() {
-                        let (listen, _) = &work[dice.roll(work.len())];
+                        let (_, listen, _) = &work[dice.roll(work.len())];
                         state.hear(listen, news(&mut dice, listen));
                     }
                 }
             }
         }
-        while let Some(note) = notes(&state).first() {
-            put(&mut disk, note);
-            state.answer(note, Answer::Note(Ok(())));
+        // Of each file, at most the note that is being written and the one after it.
+        for _ in 0..2 * files {
+            if let Some(note) = notes(&state).first() {
+                put(&mut disk, note);
+                state.answer(note, Answer::Note(Ok(())));
+            }
         }
+        assert_eq!(notes(&state), [], "seed {seed}: it writes on");
         assert_eq!(unfinished(&state), noted(&disk), "seed {seed}");
         for upload in state.uploads().iter().filter(|it| !it.is_over()) {
             if let Some(now) = upload.now() {

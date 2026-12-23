@@ -104,6 +104,7 @@ impl Model {
 impl Model {
     /// The uploads that the client before `left`, by the number each is noted under, and what there is to tell of them.
     /// A client that only reads leaves them waiting as they were noted, for one that may write.
+    #[must_use = "the state has to do what it says"]
     pub(crate) fn take_up(left: Vec<(u64, Noted)>, is_read_only: bool) -> (Self, Option<Event>) {
         let mut model = Self::default();
         for (number, noted) in left {
@@ -253,6 +254,7 @@ impl Model {
     }
 
     /// Takes the end of a note's write.
+    #[must_use = "the state has to do what it says"]
     pub(crate) fn note_written(
         &mut self,
         id: UploadId,
@@ -263,6 +265,7 @@ impl Model {
 
     /// Takes what the work on one gives. Work that was let go of gives nothing any more, which whoever holds this sees
     /// to, by [`listens`](Self::listens).
+    #[must_use = "the state has to do what it says"]
     pub(crate) fn hear(&mut self, id: UploadId, heard: Heard) -> Option<Event> {
         let upload = self.get_mut(id)?;
         match heard {
@@ -297,6 +300,7 @@ impl Model {
     }
 
     /// Goes on with those that only the lost connection had stopped, now that it is back.
+    #[must_use = "the state has to do what it says"]
     pub(crate) fn connection_is_back(
         &mut self,
         is_read_only: bool,
