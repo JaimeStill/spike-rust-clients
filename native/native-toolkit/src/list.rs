@@ -50,6 +50,8 @@ pub struct Row<K, T> {
     pub laid: T,
     /// The space above and below that belongs to it, before it's scaled.
     around: (f32, f32),
+    /// Whether a tool reads it as one with the row above it.
+    pub(crate) joins: bool,
     /// The looks it was measured and laid out in, counted from 1.
     measured: u64,
     drawn: u64,
@@ -184,6 +186,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 height,
                 laid,
                 around,
+                joins: false,
                 measured: 0,
                 drawn: 0,
                 placed: None,
@@ -204,6 +207,12 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         }
         self.moved = true;
         self.unmeasured = true;
+    }
+
+    /// Has a tool read a row as one with those above it, as the next piece of a paragraph: it is told inside the first of
+    /// them, after what is in that, so its own node is a plain one.
+    pub fn join(&mut self, row: usize) {
+        self.rows[row].joins = true;
     }
 
     /// Names the rows from this one on anew, each as the same row that it was.

@@ -63,6 +63,15 @@ pub fn beside(theme: &Theme, speaker: Speaker, width: f32) -> (f32, f32) {
     }
 }
 
+/// Whether a tool reads a block as one with the block before it, of which it is the next piece. The lines of a file are
+/// read a piece at a time, since there may be very many, but each line whole.
+pub fn joins(block: &Block) -> bool {
+    match (&block.kind, block.piece.before) {
+        (_, Joint::Apart) | (Kind::Lines(_), Joint::Line) => false,
+        (_, Joint::Line | Joint::Within) => true,
+    }
+}
+
 /// Whether a block is a message's title.
 pub fn is_title(block: &Block) -> bool {
     matches!(block.kind, Kind::Title(_))

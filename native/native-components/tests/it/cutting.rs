@@ -18,6 +18,7 @@ on_each_backend!(
     code_that_is_cut_stands_in_one_box,
     a_table_that_is_cut_has_the_same_columns_in_every_piece,
     a_tool_is_told_of_one_paragraph_one_code_block_and_one_table,
+    a_line_of_a_file_that_is_cut_is_told_whole,
     a_tool_hears_of_a_block_as_it_grows_past_a_cut,
     an_answer_that_arrives_stays_where_it_is_as_it_passes_a_cut,
 );
@@ -345,6 +346,25 @@ fn a_tool_is_told_of_one_paragraph_one_code_block_and_one_table<D: Driver<Window
             }
         });
     }
+}
+
+/// A tool is told of a file's lines some at a time, and of no line in parts.
+fn a_line_of_a_file_that_is_cut_is_told_whole<D: Driver<Window>>() {
+    let line = words(10_000);
+    let text = format!("{}{line}\nlast", "a line\n".repeat(33));
+    let mut reading = said::<D>(TALL, "");
+    let content = Content {
+        speaker: Speaker::Answer,
+        title: None,
+        text: (Form::File, &text),
+        citations: &Citations::default(),
+    };
+    change(&mut reading).transcript.set(0, &content);
+    frames(&mut reading, 3);
+    let told: Vec<String> = blocks(&reading).into_iter().map(|it| it.3).collect();
+    let lines = "a line\n".repeat(32);
+    let expected = [lines.trim_end(), "a line", &format!("{line}\nlast")];
+    assert_eq!(told, expected);
 }
 
 fn a_tool_hears_of_a_block_as_it_grows_past_a_cut<D: Driver<Window>>() {

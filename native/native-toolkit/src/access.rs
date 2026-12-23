@@ -24,7 +24,7 @@ pub(crate) struct Placed {
     height: f32,
     width: f32,
     /// How many rows are joined to it, and how far from its top the last of them ends.
-    run: (usize, f64),
+    run: (u32, f32),
     /// Whether it was told where the row's parts are.
     pub has_parts: bool,
     /// Whether the row may say another thing now.
@@ -80,15 +80,13 @@ pub(crate) fn content_id(list: &str) -> NodeId {
 impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     /// Describes every row to accessibility tools. `describe` gives a row's node and how far it's set in at each side, and
     /// adds the nodes inside it, with places from the row's corner where it is given what was laid out.
-    /// Rows start at `left`. One that `joins` those above it, as the next piece of a paragraph does, is told inside the
-    /// first of them, after what is in that and in as plain a node, so that a tool reads them as one.
+    /// Rows start at `left`.
     pub fn describe<I: Clone + PartialEq + Hash>(
         &mut self,
         ui: &mut Ui<'_, I>,
         left: f32,
         groups: &Groups<'_>,
         id: impl Fn(&K) -> NodeId,
-        joins: impl Fn(&K) -> bool,
         mut describe: impl FnMut(&K, Option<&T>, &mut Vec<(NodeId, Node)>) -> (Node, (f32, f32)),
     ) {
         let (frame, listener) = ui.listener();
@@ -119,8 +117,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             node.children = ids.collect::<Vec<_>>();
             nodes.push((content_id(self.name), node));
         }
-        let are_left = self.describe_rows(groups.moving, (&id, &joins), &mut describe, &mut nodes);
-        if self.describe_groups(groups, (&id, &joins), &mut nodes) || are_left {
+        let are_left = self.describe_rows(groups.moving, &id, &mut describe, &mut nodes);
+        if self.describe_groups(groups, &id, &mut nodes) || are_left {
             ui.backend.wake();
         }
         ui.add_nodes(self.name, nodes);
@@ -130,7 +128,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     fn describe_rows(
         &mut self,
         moving: usize,
-        (id, joins): (&impl Fn(&K) -> NodeId, &impl Fn(&K) -> bool),
+        id: &impl Fn(&K) -> NodeId,
         describe: &mut impl FnMut(&K, Option<&T>, &mut Vec<(NodeId, Node)>) -> (Node, (f32, f32)),
         nodes: &mut Vec<(NodeId, Node)>,
     ) -> bool {
@@ -142,10 +140,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         let rest = (0..self.rows.len()).filter(|index| !shown.contains(index));
         // While heights are still measured, the end of a long run moves each frame: it is told once that is done.
         let is_at_rest = !self.unmeasured;
-        let joined = |rows: &[Row<K, T>], index: usize| {
-            let row = rows.get(index);
-            row.is_some_and(|row| joins(&row.key))
-        };
+        let joined =
+            |rows: &[Row<K, T>], index: usize| rows.get(index).is_some_and(|row| row.joins);
         // The first row of the run that the row before was in.
         let mut last = (usize::MAX, 0);
         for index in shown.clone().chain(rest) {
@@ -161,13 +157,14 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 above.find(|row| !joined(rows, *row)).unwrap_or(index)
             };
             last = (index, head);
-            let count = if is_joined {
-                0
+            let (count, run_end) = if is_joined || !joined(rows, index + 1) {
+                (0, rows[index].height)
             } else {
-                (index + 1..).take_while(|row| joined(rows, *row)).count()
+                let count = (index + 1..).take_while(|row| joined(rows, *row)).count();
+                let end = &rows[index + count];
+                (count, (end.top - rows[index].top) as f32 + end.height)
             };
-            let end = &rows[index + count];
-            let run_end = end.top + f64::from(end.height) - rows[index].top;
+            let told_count = u32::try_from(count).unwrap_or(u32::MAX);
             // A joined row stands in the first one's node, and is told from there.
             let top = rows[index].top - if is_joined { rows[head].top } else { 0.0 };
             let row = &mut self.rows[index];
@@ -179,8 +176,9 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                     && (placed.has_parts || !is_seen)
             });
             let has_ended = |placed: Placed| placed.run.1.to_bits() == run_end.to_bits();
-            let is_there =
-                |placed: Placed| placed.top.to_bits() == top.to_bits() && placed.run.0 == count;
+            let is_there = |placed: Placed| {
+                placed.top.to_bits() == top.to_bits() && placed.run.0 == told_count
+            };
             if is_same && row.placed.is_some_and(is_there) {
                 if row.placed.is_some_and(has_ended) {
                     continue;
@@ -193,7 +191,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             if let Some(placed) = row.placed {
                 // What it says can't wait while it's in view, and what came to its run is told with it.
                 let can_wait = !is_seen || is_waiting && !placed.is_stale;
-                let can_wait = can_wait && placed.run.0 == count;
+                let can_wait = can_wait && placed.run.0 == told_count;
                 if others == 0 && can_wait {
                     are_left = true;
                     continue;
@@ -209,7 +207,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             // The node that a joined row is in is set in already.
             let across = if is_joined { 0.0 } else { f64::from(inset) };
             node.offset = Some((across, top));
-            let size = (f64::from(width - inset - beside), run_end);
+            let size = (f64::from(width - inset - beside), f64::from(run_end));
             let run = &self.rows[index + 1..=index + count];
             node.children.extend(run.iter().map(|row| id(&row.key)));
             let row = &mut self.rows[index];
@@ -224,7 +222,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 top,
                 height: row.height,
                 width,
-                run: (count, run_end),
+                run: (told_count, run_end),
                 has_parts: is_seen || is_same && row.placed.is_some_and(|placed| placed.has_parts),
                 is_stale: false,
             });
@@ -236,7 +234,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     fn describe_groups(
         &mut self,
         groups: &Groups<'_>,
-        (id, joins): (&impl Fn(&K) -> NodeId, &impl Fn(&K) -> bool),
+        id: &impl Fn(&K) -> NodeId,
         nodes: &mut Vec<(NodeId, Node)>,
     ) -> bool {
         let width = f64::from(self.width().unwrap_or(0.0));
@@ -256,10 +254,24 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             };
             let own_rows = |part: usize| {
                 let rows = self.rows[part_of(part)].iter();
-                rows.filter(|row| !joins(&row.key))
+                rows.filter(|row| !row.joins)
             };
             let has_rows = |part: &usize| own_rows(*part).next().is_some();
-            let mut tell = |number: usize, now: Span, is_changed: bool, node: &dyn Fn() -> _| {
+            // Its name may be another now where a row of it is, or where another group came before it.
+            let is_changed = own.end > changed;
+            // How many are in it is another number only then, and isn't counted in each frame.
+            let told_of = |known: &[Span], number: usize, is_changed: bool| {
+                let told = known.get(number).filter(|_| !is_changed);
+                told.map(|told| told.count)
+            };
+            let count = told_of(known, 0, is_changed);
+            let count = count.unwrap_or_else(|| (0..parts).filter(has_rows).count());
+            let whole = span(count, &self.rows[own.clone()]);
+            let mut tell = |known: &mut Vec<Span>,
+                            number: usize,
+                            now: Span,
+                            is_changed: bool,
+                            node: &dyn Fn() -> _| {
                 let told = known.get(number).copied();
                 if told == Some(now) && !is_changed {
                     return;
@@ -292,10 +304,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 });
                 nodes.push((id, node));
             };
-            let whole = span((0..parts).filter(has_rows).count(), &self.rows[own.clone()]);
-            // Its name may be another now where a row of it is, or where another group came before it.
-            let is_changed = own.end > changed;
-            tell(0, whole, is_changed, &|| {
+            tell(known, 0, whole, is_changed, &|| {
                 let mut node = (groups.node)(group);
                 let ids = (0..parts)
                     .filter(has_rows)
@@ -306,17 +315,15 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             for part in 0..parts {
                 let range = part_of(part);
                 let rows = &self.rows[range.clone()];
-                tell(
-                    part + 1,
-                    span(own_rows(part).count(), rows),
-                    range.end > changed,
-                    &|| {
-                        let mut node = Node::new(groups.part);
-                        let ids = own_rows(part).map(|row| id(&row.key));
-                        node.children = ids.collect::<Vec<_>>();
-                        (self.part_id(group, part), node)
-                    },
-                );
+                let is_changed = range.end > changed;
+                let count = told_of(known, part + 1, is_changed);
+                let count = count.unwrap_or_else(|| own_rows(part).count());
+                tell(known, part + 1, span(count, rows), is_changed, &|| {
+                    let mut node = Node::new(groups.part);
+                    let ids = own_rows(part).map(|row| id(&row.key));
+                    node.children = ids.collect::<Vec<_>>();
+                    (self.part_id(group, part), node)
+                });
             }
             known.truncate(parts + 1);
         }
@@ -352,8 +359,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
             moving: CONTROLS,
         };
         let left = self.view.left;
-        let joins = |_: &K| false;
-        self.describe(ui, left, &groups, node_id, joins, |key, _, _| {
+        self.describe(ui, left, &groups, node_id, |key, _, _| {
             let index = many.index(key);
             let node = index.map(|index| many.control(index).node());
             (node.unwrap_or_default(), (inset, inset))
@@ -430,7 +436,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
                 top: row.top,
                 height: row.height,
                 width,
-                run: (0, f64::from(row.height)),
+                run: (0, row.height),
                 has_parts: true,
                 is_stale: false,
             });

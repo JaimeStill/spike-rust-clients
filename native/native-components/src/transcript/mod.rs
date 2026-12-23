@@ -25,7 +25,7 @@ use native_toolkit::{
     node_id,
 };
 use pointer::Pointer;
-use rows::{around, beside, boxed, estimate, is_title, room};
+use rows::{around, beside, boxed, estimate, is_title, joins, room};
 use shaped::{Shaped, Widths};
 use std::cell::RefCell;
 use std::hash::Hash;
@@ -391,6 +391,11 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         let rows: Vec<_> = rows.collect();
         let new = old.start + from + rows.len();
         self.list.replace(old.start + from..old.end, rows, kept);
+        for (index, block) in blocks.iter().enumerate().skip(from) {
+            if joins(block) {
+                self.list.join(old.start + index);
+            }
+        }
         for start in &mut self.starts[message + 1..] {
             *start = *start + new - old.end;
         }
@@ -670,11 +675,8 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         };
         let (name, names) = (self.name, &self.names);
         let id = |key: &(usize, usize)| row_id(name, &self.conversation, key);
-        let joins = |(message, block): &(usize, usize)| {
-            messages[*message].blocks()[*block].piece.number > 0
-        };
         self.list
-            .describe(ui, view.left, &groups, id, joins, |key, shaped, nodes| {
+            .describe(ui, view.left, &groups, id, |key, shaped, nodes| {
                 let (message, block) = *key;
                 let own = messages[message].key;
                 let link = |source| {

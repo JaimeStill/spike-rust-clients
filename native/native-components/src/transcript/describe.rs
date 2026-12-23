@@ -1,6 +1,7 @@
 //! A block as an accessibility tool reads it.
 
 use super::lead::{Led, leads};
+use super::rows::joins;
 use super::shaped::Shaped;
 use native_markdown::{Block, Joint, Kind, Text};
 use native_toolkit::controls::aria::{Action, Bounds, Node, NodeId, Role};
@@ -29,7 +30,7 @@ pub struct Describing<'a> {
 impl Describing<'_> {
     pub fn block(mut self) -> Node {
         let block = self.block;
-        let is_joined = block.piece.number > 0;
+        let is_joined = joins(block);
         let marked = usize::from(block.marker.is_some());
         match &block.kind {
             Kind::Heading(level, text) => {
@@ -91,7 +92,8 @@ impl Describing<'_> {
 
     /// What stands between its last text and the piece of the same block that is told after it.
     fn break_after(&self) -> &'static str {
-        if self.block.piece.after == Joint::Line {
+        let is_apart = matches!(self.block.kind, Kind::Lines(_));
+        if self.block.piece.after == Joint::Line && !is_apart {
             "\n"
         } else {
             ""
@@ -166,7 +168,7 @@ impl Describing<'_> {
     /// A table, whose first piece says how many rows there are in all, and whose others are the rest of its rows.
     fn table(&mut self, marked: usize, rows: &[Vec<Text>], above: usize) -> Node {
         let columns = rows.first().map_or(0, Vec::len);
-        let is_joined = self.block.piece.number > 0;
+        let is_joined = joins(self.block);
         let mut table = Node::new(if is_joined {
             Role::Generic
         } else {
