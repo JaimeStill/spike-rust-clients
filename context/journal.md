@@ -1,6 +1,7 @@
 # Journal
 
-Newest first. Failures and dead ends stay in. An entry once on `main` is never reworded: a new entry corrects it, since
+Since the end of 2026-12-23 each slice writes a file of its own in [`journal/`](journal/), named by its date and its
+branch, `2026-12-23-m3-journal.md`: branches in flight had all added at this page's top. What is here stays, newest first. Failures and dead ends stay in. An entry once on `main` is never reworded: a new entry corrects it, since
 a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
