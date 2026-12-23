@@ -37,6 +37,8 @@ mod view;
 pub use names::rows;
 
 use self::body::Body;
+use self::focus::Filling;
+
 use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::Told;
@@ -46,7 +48,7 @@ use crate::Feed;
 use crate::follow;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::id::ContextId;
-use mikoshi_state::command::{Command as Asked, Field};
+use mikoshi_state::command::Command as Asked;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::location::Location;
@@ -221,7 +223,7 @@ pub struct Screen<F> {
     /// another's place.
     bodies: HashMap<Discriminant<Dialog>, Body>,
     /// The field of the open dialog that the person is at.
-    filling: Option<Field>,
+    filling: Filling,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for.
     refusal: Told,
     /// What happened last that a person is to hear of.
@@ -259,7 +261,7 @@ impl<F: Feed> Screen<F> {
             places: Vec::new(),
             returned: None,
             bodies: HashMap::new(),
-            filling: None,
+            filling: Filling::default(),
             refusal: Told::default(),
             said: Told::default(),
             warnings: None,
@@ -360,6 +362,8 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
         if self.feed.state().is_wide() != is_wide {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
+        self.filling.press(input.held);
+        self.say_of_left();
         self.settle();
     }
 

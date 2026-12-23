@@ -48,7 +48,47 @@ fn filled_in(id: &Id) -> Option<Field> {
     }
 }
 
+/// Which field of the open dialog the person fills in, and which they have left.
+///
+/// What a field then says takes room, so it waits while the pointer's button is down: a press on something else is what
+/// left the field, and that must still be under the pointer as it ends.
+#[derive(Default)]
+pub(super) struct Filling {
+    at: Option<Field>,
+    left: Option<Field>,
+    is_pressing: bool,
+}
+
+impl Filling {
+    /// Takes whether the pointer's button is down.
+    pub(super) fn press(&mut self, is_pressing: bool) {
+        self.is_pressing = is_pressing;
+    }
+
+    /// Takes where the focus has gone, and says whether that left a field.
+    fn go_to(&mut self, field: Option<Field>) -> bool {
+        let before = std::mem::replace(&mut self.at, field);
+        let left = before.filter(|before| field != Some(*before));
+        self.left = left.or(self.left);
+        left.is_some()
+    }
+
+    /// The field that was left, once, when nothing is pressed.
+    fn take_left(&mut self) -> Option<Field> {
+        self.left.take_if(|_| !self.is_pressing)
+    }
+}
+
 impl<F: Feed> Screen<F> {
+    /// Has the field that was left say what is wrong with it, once nothing is pressed.
+    pub(super) fn say_of_left(&mut self) {
+        if let Some(left) = self.filling.take_left() {
+            // The dialog may have closed since, or hold still while it sends: then there is nothing to say of it.
+            let _ = self.feed.run(Asked::Leave(left));
+            self.settle();
+        }
+    }
+
     /// Declares what the toolkit, which owns the focus, needs to keep it: the layers that open over the page and
     /// what each focuses first; that the view's controls are new ones at each visit, a dialog's in each dialog, and
     /// the notices' whenever they change, as the web makes them anew; where the focus goes from a control that is
@@ -83,14 +123,8 @@ impl<F: Feed> Screen<F> {
             let _ = self.feed.run(Asked::ShowTypedPage);
             self.settle();
         }
-        let field = filled_in(id);
-        let left = self.filling.take().filter(|left| field != Some(*left));
-        if let Some(left) = left {
-            // The dialog may have closed since, or hold still while it sends: then there is nothing to say of it.
-            let _ = self.feed.run(Asked::Leave(left));
-            self.settle();
-        }
-        self.filling = field;
+        let has_left = self.filling.go_to(filled_in(id));
+        self.say_of_left();
         self.note_focus(id);
         let row = match id {
             Id::Pane(InPane::Row(key)) => Some((TreeId::Side, *key)),
@@ -106,6 +140,6 @@ impl<F: Feed> Screen<F> {
             // Text is selected there now, and nowhere else.
             self.here.transcript.deselect();
         }
-        row.is_some() || left.is_some() || field_of(id).is_some()
+        row.is_some() || has_left || field_of(id).is_some()
     }
 }

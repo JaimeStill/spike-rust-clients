@@ -800,6 +800,36 @@ fn a_field_says_what_is_wrong_with_it_once_a_person_has_been_there() {
     }
 }
 
+/// What a field says once it is left comes only as the press that left it ends, so that it moves nothing from under the
+/// pointer: a press held on another control still does what that is for, at its very edge too.
+#[test]
+fn what_a_field_says_as_it_is_left_moves_nothing_that_is_pressed() {
+    let mut window = at(SHARE);
+    begin(&mut window, Task::CreateContext);
+    window.app_mut().app.ask(Command::ChooseKind(Kind::Query));
+    rest(&mut window);
+    let of = |at: InFilter| dialog(InDialog::Filter(at));
+    let count = |window: &Shown| {
+        let filter = state(window).dialog().and_then(|it| it.filter());
+        filter.map_or(0, |it| it.drafts().len())
+    };
+    window.click(place(&window, &of(InFilter::Value(0))).center());
+    rest(&mut window);
+    let why = "route needs a value";
+    let add = place(&window, &of(InFilter::Add));
+    let on = Point::new(add.center().x, add.top + 2.0);
+    window.point(on);
+    window.button(on, false, true);
+    for _ in 0..4 {
+        rest(&mut window);
+    }
+    assert!(!says(&window, why), "the press goes on");
+    window.button(on, false, false);
+    rest(&mut window);
+    assert_eq!(count(&window), 2);
+    assert!(says(&window, why));
+}
+
 /// Goes to a control by Shift and Tab alone.
 fn go_back(window: &mut Shown, to: &Id) {
     for _ in 0..80 {
