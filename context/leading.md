@@ -60,8 +60,8 @@ screens.
 - **Every finding is sorted before the merge** (Jaime, 2026-12-23: a mistake isn't made twice). A reviewer's, a tester's,
   CI's and the lead's own alike. What a machine can catch becomes a check or a test; what needs judgment becomes a rule in
   [STANDARDS](../STANDARDS.md), or sharpens one; what happened once by chance is recorded, and left. **The second of a
-  kind becomes a check,** or the factory's table says why it can't. A milestone's end takes out the rules and checks that
-  caught nothing.
+  kind becomes a check,** or the factory's table says why it can't; the first is found in CLAUDE.md's list of faults and
+  in [evidence](../docs/evidence.md).
 - **Before a question goes to Jaime,** look for the decision that already answers it, in `docs/decisions/` and under
   Answered in [questions](questions.md), not only for the open question.
 - **After each slice, look back** in the journal: rows passed, time, tokens, rework, and the one change worth making. A

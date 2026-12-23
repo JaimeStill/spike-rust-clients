@@ -7,8 +7,9 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 - **Lessons are sorted before each merge** (m3-lessons), after Jaime asked how a mistake is kept from coming again. Until
   now the lead had to remember to make a rule of one. Of 2026-12-23's: a push refused while a check runs is in the hook;
-  a message held to its sender is C11b, and a format tried on what common programs write is C11c; claims stronger than
-  the code are in the list every agent reads. Which of the last a machine could catch isn't known.
+  a message held to its sender is C19, and a format tried on what each program writes is C20; claims stronger than the
+  code are in the list every agent reads, since only reading both sides finds one. The review of this change found two
+  such claims in it, and that its guard, by the folder's beginning, took every worktree's job for the main folder's.
 
 - **The review of how files come in found six faults, and they are mended** (m3-files, issue 82;
   [0013](../docs/decisions/0013-files-in.md) as built).

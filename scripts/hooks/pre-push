@@ -15,12 +15,5 @@ if [ "$login" != "JaimeStill" ]; then
   exit 1
 fi
 top="$(git rev-parse --show-toplevel)"
-# Someone is still at work here, as when the lead pushes a commit that its author hasn't handed over.
-for run in $(pgrep -f '^bash .*bounded\.sh ' || true); do
-  at="$(readlink "/proc/$run/cwd" 2>/dev/null || true)"
-  if [ "$at" = "$top" ] || [[ "$at" == "$top"/* ]]; then
-    echo "pre-push: a check still runs on this work (process $run); push once it has ended and its author is done" >&2
-    exit 1
-  fi
-done
+"$top/scripts/at-rest.sh" "$top"
 exec "$top/scripts/lint-private.sh"

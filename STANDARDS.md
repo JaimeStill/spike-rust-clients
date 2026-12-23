@@ -96,14 +96,14 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | C14a | Every fact and every operation has one owner; everything else asks it, and keeps no copy without a measurement that calls for one | Reviewer | Partly: issues 36, 37, 38 |
 | C14b | Each crate's documentation says what it owns, what it derives, and from what | Reviewer | Partly: about 6 of 16 crates |
 | C15 | A module's interface is Queries, Commands, Events and Reactors, as plain data that names no transport | Reviewer | Partly: 3 of 16 crates list theirs |
-| C11b | A message from another program is believed only from the sender that was asked, and for the request that was made | Tests | Testing: the portal's answers |
-| C11c | What reads another program's format is tried on what the programs in common use write, and not on its specification alone | Tests | Testing: a dropped list |
 | C16 | The established way to do a thing, an open standard first, is found before one is designed; what is added to it says why | Reviewer | Testing: a working rule more than a code rule |
 | C17 | Code and scripts that start heavy work bound its memory as well as its time | `bounded.sh`, its hook | Testing |
 | C18a | A file defines one core type, the operations it owns, and the smaller types that build it. A file that holds only operations of a type defined elsewhere is kept for those that touch fields shared under C18c, and its first line says whose they are | Reviewer | Testing: `native-core`'s `Request` was the first; `State`, `Screen` and the domain's `content/mod.rs` break it (issue 123) |
 | C18b | A folder holds the types that together give one feature, and its `mod.rs` says which | Reviewer | Testing |
 | C18c | Where only one file beside a type's own touches some of its fields, those fields are a type of their own, with private fields | Reviewer | Partly: issue 123 |
 | C18d | An operation against the network, the disk, the system or a UI framework lives in that technology's layer, in a file named for the type it serves | Reviewer | Testing |
+| C19 | A message from another program is believed only from the sender that was asked, and for the request that was made | Tests | Testing: the portal's answers |
+| C20 | What reads another program's format has a test on what each program it is meant to take from writes, named by that program, and not on its specification alone | Tests | Partly: `uri_list.rs` refuses what Chromium writes (issue 142) |
 
 ## Native clients
 
