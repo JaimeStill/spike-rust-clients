@@ -70,12 +70,12 @@ difference with its reason.
 
 | # | Feature | Status | Evidence |
 |---|---------|--------|----------|
-| U1 | Target picked in a tree, opening on the selected context | To do | |
-| U2 | Files picked or dropped; a row each with bytes sent and Cancel | To do | |
-| U3 | Resumable, in chunks, with `Repr-Digest`; resumes from the server's offset after a restart | To do | |
-| U4 | Completed item placed once; already placed says so | To do | |
+| U1 | Target picked in a tree, opening on the selected context | Built | Built (m3-upload): the tree opens on the selected context, or on the root where that takes no files; its keys are the pane's: `uploads::picked_files_go_at_once_where_the_dialog_says`, `contract::page::a_place_to_add_files`; `.state/shots/preview/upload/*.png`, from `mise run look -- preview upload --env PREVIEW_AT=home`, beside the web's in `.state/shots/web.png`. The place to drop has a whole edge, where the web's is dashed. |
+| U2 | Files picked or dropped; a row each with bytes sent and Cancel | Built | Built (m3-upload): picked files go at once and dropped ones are listed first (A21); a row each with its name whole, the bytes sent of all, Pause or Go on, Cancel, and Clear once it is over; a name's hidden characters show as a mark: in `mikoshi-screens`, `uploads::{picked_files_go_at_once_where_the_dialog_says,dropped_files_are_looked_at_and_sent_by_the_keyboard,each_upload_says_how_it_stands_and_what_can_be_done_with_it,an_upload_is_paused_gone_on_with_cancelled_and_cleared_by_the_keyboard,long_names_fit_a_small_window_with_the_largest_text}`, and in `mikoshi-state`, `uploads::{dropped_files_are_listed_and_go_nowhere_until_a_person_says_so,picked_files_go_at_once_only_into_the_context_they_were_picked_for,a_name_shows_no_character_that_changes_how_the_rest_of_it_shows,a_long_list_shows_a_hundred_rows_and_more_when_asked}`; `.state/shots/preview/{dropped,uploads,rows,largest,low,most}/*.png`. |
+| U3 | Resumable, in chunks, with `Repr-Digest`; resumes from the server's offset after a restart | Built | Built (m3-upload): `a_file_that_was_half_sent_goes_on_after_a_restart_is_placed_and_is_read`, on this experiment's own Mikoshi, stopped half-way, gone on with by a new client from the server's offset. The dialog says Paused, and Go on: `uploads::an_upload_is_paused_gone_on_with_cancelled_and_cleared_by_the_keyboard`. |
+| U4 | Completed item placed once; already placed says so | Built | Built (m3-upload): the same live test finds one item, read through all its stages; "Already in this context" is a link to the item: `uploads::each_upload_says_how_it_stands_and_what_can_be_done_with_it`, on made-up answers. |
 | U5 | Uploads outlive the dialog | To do | |
-| U6 | Query or unreadable target disabled with a note | To do | |
+| U6 | Query or unreadable target disabled with a note | Built | Built (m3-upload): a query context can be chosen, and Choose files is refused with why beneath it: `uploads::a_target_that_takes_no_files_says_why`, `what_is_listed_waits_for_a_context_that_takes_files`. |
 
 ## Item view
 

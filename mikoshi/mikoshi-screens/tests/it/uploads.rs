@@ -412,6 +412,7 @@ fn an_upload_is_paused_gone_on_with_cancelled_and_cleared_by_the_keyboard() {
     assert!(said.starts_with("half.pdf: Paused"), "{said}");
     let own = Id::Dialog(InDialog::Pause(half));
     assert_eq!(told(&window, &own).unwrap().0, "Go on with half.pdf");
+    assert!(says(&window, "Go on"));
     press(&mut window, Key::Enter);
     assert!(
         state(&window)
@@ -443,10 +444,13 @@ fn long_names_fit_a_small_window_with_the_largest_text() {
     let largest = *TextSize::ALL.last().unwrap();
     for size in [(390.0, 500.0), (390.0, 844.0), (1280.0, 720.0)] {
         let mut window = opened(PSYOPS, size, largest, false);
-        sending(&mut window, &names);
+        let [half, ..] = sending(&mut window, &names);
         drop_on(&mut window, Ok(list(&names)));
         let sheet = place(&window, &Id::Region(Region::Dialog)).unwrap();
         assert!(sheet.right <= size.0, "{size:?}: {sheet:?}");
+        let named = place(&window, &Id::Region(Region::Upload(half))).unwrap();
+        let told = format!("{size:?}: {named:?} in {sheet:?}");
+        assert!(named.width() * 2.0 > sheet.width(), "{told}");
         let mut seen = 0;
         for _ in 0..60 {
             window.tab(false);
