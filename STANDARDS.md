@@ -98,7 +98,10 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | C15 | A module's interface is Queries, Commands, Events and Reactors, as plain data that names no transport | Reviewer | Partly: 3 of 16 crates list theirs |
 | C16 | The established way to do a thing, an open standard first, is found before one is designed; what is added to it says why | Reviewer | Testing: a working rule more than a code rule |
 | C17 | Code and scripts that start heavy work bound its memory as well as its time | `bounded.sh`, its hook | Testing |
-| C18 | A file defines one core type, the operations it owns and the smaller types that build it, a folder holds the types that together give one feature, and an operation against a technology lives in that technology's layer, in a file named for the type it serves. Where one file alone touches some of a larger type's fields, those fields are a type of their own with private fields; fields that many files share by nature break nothing | Reviewer | Testing: first used on `native-core`'s `Request` and `mikoshi-domain`'s `content`; known breaks in issue 123 |
+| C18a | A file defines one core type, the operations it owns, and the smaller types that build it | Reviewer | Testing: `native-core`'s `Request` was the first; `State`, `Screen` and the domain's `content/mod.rs` break it (issue 123) |
+| C18b | A folder holds the types that together give one feature, and its `mod.rs` says which | Reviewer | Testing |
+| C18c | Where only one file beside a type's own touches some of its fields, those fields are a type of their own, with private fields | Reviewer | Partly: issue 123 |
+| C18d | An operation against the network, the disk, the system or a UI framework lives in that technology's layer, in a file named for the type it serves | Reviewer | Testing |
 
 ## Native clients
 

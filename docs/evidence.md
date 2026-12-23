@@ -113,7 +113,8 @@ process group and not the whole run, which a review found.
 
 Jaime, 2026-12-22, confirmed on issue 123, from how the Go standard's files are cut by role. First used on `Request` (m3-request):
 it was put together by hand in seven places of `native-http`, by three files that each wrote their own headers. As one type
-with an operation for each request it grew no option for a caller, and a write of a resource can't be made without its key
+with an operation for each request it grew no option for a caller, and each operation that writes a resource takes its key. Split into four on
+2026-12-23, since a reviewer couldn't mark the whole: C18c counts files where the first wording spoke of fields shared by nature.
 
 ## N1
 

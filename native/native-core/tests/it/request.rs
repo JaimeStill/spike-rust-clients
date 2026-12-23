@@ -120,7 +120,7 @@ fn an_upload_says_what_the_file_is_and_where_each_piece_goes() {
     is(Request::cancel_upload(there()), Verb::Delete, &[JSON], b"");
 }
 
-/// What is logged of a request can't be what a person wrote in it.
+/// What is logged of a request isn't its body. Its target is shown, and a search's words may be in that.
 #[test]
 fn a_request_shows_how_long_its_body_is_and_not_what_is_in_it() {
     let write = Write::new(IdempotencyKey::new(0, 1));
