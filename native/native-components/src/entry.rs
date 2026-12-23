@@ -1,7 +1,7 @@
 //! One entry of a list of things: its name and how it stands, over a quiet line of what else there is to say of it, as a
 //! button that opens it.
 
-use crate::{Theme, ring};
+use crate::{Marked, Theme, ring};
 use native_toolkit::{
     Backend, Color, Job, Laid, List, Look, Many, Page, Painter, Point, Rect, Style, Ui,
 };
@@ -16,17 +16,21 @@ const NAME: f32 = 9.6;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     /// Its name, broken onto lines to fit.
-    pub name: String,
+    pub name: Marked,
     /// How it stands, at the end of the name's line, and in which color.
     pub status: (String, Color),
     /// What else there is to say, side by side in rows.
-    pub parts: Vec<String>,
+    pub parts: Vec<Marked>,
 }
 
 /// A list of entries.
 pub trait Entries<I, C>: Many<I, C> {
     /// What stands in a place of it: an entry, or why there is none, as a line of text.
     fn entry(&self, index: usize) -> Result<Entry, String>;
+    /// Whether each has more room within it and around it, as those have that are read and not only looked over.
+    fn is_roomy(&self) -> bool {
+        false
+    }
 }
 
 /// Shows the entries of a list that are in view, however many there are, each as a button that opens it.
@@ -85,12 +89,17 @@ struct Drawer<'a, E, C> {
     /// How wide an entry is.
     width: f32,
     scale: f32,
+    /// The space over and under what an entry says, and that between two entries.
+    room: f32,
     command: PhantomData<C>,
 }
 
 impl<'a, E, C> Drawer<'a, E, C> {
     /// What draws a list in a place this wide, and how the list looks there.
-    fn new(theme: &'a Theme, width: f32, entries: &'a E) -> (Self, Look) {
+    fn new<I>(theme: &'a Theme, width: f32, entries: &'a E) -> (Self, Look)
+    where
+        E: Entries<I, C>,
+    {
         let (view, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
         let look = theme.look(view.width());
         let drawer = Self {
@@ -98,6 +107,10 @@ impl<'a, E, C> Drawer<'a, E, C> {
             theme,
             width: (view.width() - 2.0 * theme.focus_reach).max(1.0),
             scale: look.scale,
+            room: match entries.is_roomy() {
+                true => theme.space.xs2,
+                false => theme.space.xs3,
+            },
             command: PhantomData,
         };
         (drawer, look)
@@ -109,7 +122,7 @@ impl<I: Clone + PartialEq + Hash, C, E: Entries<I, C>> Painter<I> for Drawer<'_,
 
     fn lay(&self, backend: &mut dyn Backend, index: usize) -> (Rc<Lines>, f32) {
         let lines = match self.entries.entry(index) {
-            Ok(entry) => lay(backend, self.theme, &entry, self.width),
+            Ok(entry) => lay(backend, self.theme, &entry, (self.width, self.room)),
             Err(why) => {
                 let mut job = Job::new(why, self.theme.small(self.theme.danger.ink));
                 job.width = self.width;
@@ -117,6 +130,7 @@ impl<I: Clone + PartialEq + Hash, C, E: Entries<I, C>> Painter<I> for Drawer<'_,
                 Lines {
                     height: words.height.ceil(),
                     words: vec![(Point::default(), words)],
+                    marks: Vec::new(),
                     is_entry: false,
                 }
             }
@@ -137,6 +151,11 @@ impl<I: Clone + PartialEq + Hash, C, E: Entries<I, C>> Painter<I> for Drawer<'_,
             ui.backend
                 .edge(place, theme.radius.s, theme.width.thin, edge);
         }
+        let behind = self.theme.mark;
+        for mark in &lines.marks {
+            ui.backend
+                .fill(mark.moved(place.left, place.top), 0.0, behind);
+        }
         for (at, words) in &lines.words {
             ui.backend
                 .text(at.moved(place.left, place.top), words, None);
@@ -148,7 +167,7 @@ impl<I: Clone + PartialEq + Hash, C, E: Entries<I, C>> Painter<I> for Drawer<'_,
 
     /// A gap between two, and room for the ring around the first and the last.
     fn around(&self, index: usize) -> (f32, f32) {
-        let (gap, reach) = (self.theme.space.xs3, self.theme.focus_reach);
+        let (gap, reach) = (self.room, self.theme.focus_reach);
         let is_last = index + 1 == self.entries.count();
         let above = if index == 0 { reach + gap } else { 0.0 };
         let below = if is_last { gap + reach } else { gap };
@@ -163,6 +182,8 @@ impl<I: Clone + PartialEq + Hash, C, E: Entries<I, C>> Painter<I> for Drawer<'_,
 /// Where its words go, from its corner, and how high it is.
 struct Lines {
     words: Vec<(Point, Rc<Laid>)>,
+    /// The boxes behind what is marked.
+    marks: Vec<Rect>,
     height: f32,
     /// Whether it is an entry, and not a line of text in the place of one.
     is_entry: bool,
@@ -172,10 +193,15 @@ fn words(backend: &mut dyn Backend, text: &str, style: Style) -> Rc<Laid> {
     backend.lay(Job::new(text, style))
 }
 
-fn lay(backend: &mut dyn Backend, theme: &Theme, entry: &Entry, width: f32) -> Lines {
+fn lay(
+    backend: &mut dyn Backend,
+    theme: &Theme,
+    entry: &Entry,
+    (width, room): (f32, f32),
+) -> Lines {
     let (gap, between) = (theme.space.xs3, theme.space.xs);
     let edge = theme.width.thin;
-    let (left, top) = (theme.space.s + edge, theme.space.xs3 + edge);
+    let (left, top) = (theme.space.s + edge, room + edge);
     let inner = (width - 2.0 * left).max(1.0);
     let sized = |size: f32, color| Style {
         size,
@@ -188,10 +214,12 @@ fn lay(backend: &mut dyn Backend, theme: &Theme, entry: &Entry, width: f32) -> L
         &entry.status.0,
         sized(theme.size.xs, entry.status.1),
     );
-    let whole = words(backend, &entry.name, strong.clone()).width.ceil();
+    let whole = words(backend, entry.name.text(), strong.clone())
+        .width
+        .ceil();
     let beside = inner - status.width.ceil() - between;
     let is_beside = beside >= whole.min(NAME * theme.size.m);
-    let mut name = Job::new(&entry.name, strong);
+    let mut name = Job::new(entry.name.text(), strong);
     // A little over, so that a name laid out at its own width isn't broken by rounding.
     name.width = if is_beside { beside } else { inner } + 0.5;
     let name = backend.lay(name);
@@ -207,30 +235,38 @@ fn lay(backend: &mut dyn Backend, theme: &Theme, entry: &Entry, width: f32) -> L
     if !is_beside {
         end = at.y + status.height;
     }
+    let mut marks = Vec::new();
+    let mut mark = |marked: &Marked, laid: &Laid, at: Point| {
+        let boxes = marked.boxes(laid).into_iter();
+        marks.extend(boxes.map(|it| it.moved(at.x, at.y)));
+    };
+    mark(&entry.name, &name, Point::new(left, top));
     let mut said = vec![(Point::new(left, top), name), (at, status)];
     let quiet = sized(theme.size.s, theme.muted);
     let parts: Vec<_> = entry
         .parts
         .iter()
         .map(|part| {
-            let mut job = Job::new(part, quiet.clone());
+            let mut job = part.job(&quiet, theme.ink);
             job.width = inner + 0.5;
-            backend.lay(job)
+            (part, backend.lay(job))
         })
         .collect();
     // Side by side as far as they fit, each from its row's top: one that takes several lines starts beside the others.
     let mut at = Point::new(left, end + gap);
-    for part in parts {
+    for (own, part) in parts {
         let wide = part.width.ceil();
         if at.x > left && at.x + wide > left + inner {
             at = Point::new(left, end + gap);
         }
         end = end.max(at.y + part.height);
+        mark(own, &part, at);
         said.push((at, part));
         at.x += wide + between;
     }
     Lines {
         words: said,
+        marks,
         height: (end + top).ceil(),
         is_entry: true,
     }

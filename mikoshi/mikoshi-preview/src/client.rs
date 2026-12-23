@@ -4,10 +4,12 @@
 use crate::bench::{Bench, Measure};
 use crate::contexts::{REFUSED, Service, Stock};
 use crate::item::{Held, Shows};
+use crate::search::Went;
 use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Part;
 use mikoshi_domain::content::Preview;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::chat::called;
 use mikoshi_screens::Feed;
 use mikoshi_screens::screen::rows;
@@ -58,6 +60,12 @@ pub(crate) enum Open {
     Help,
     /// The item with this in it, in place of the conversation.
     Item(Held),
+    /// A search that went like this.
+    Search(Went),
+    /// The filters of that search.
+    Filters(Went),
+    /// A first message that is being written in a context, which another client has deleted since.
+    CutOff,
 }
 
 impl Default for Options {
@@ -133,17 +141,27 @@ impl Client {
             Open::Item(held) => Some(held),
             _ => None,
         };
+        let went = match options.open {
+            Open::Search(went) | Open::Filters(went) => Some(went),
+            _ => None,
+        };
         let mut start = Start {
             location: held
                 .and_then(|_| Held::location())
+                .or_else(|| went?.location())
+                .or_else(|| {
+                    let context = options.location.context()?;
+                    let is_it = options.open == Open::CutOff;
+                    is_it.then_some(Location::Sessions(context))
+                })
                 .unwrap_or(options.location),
             is_wide: options.is_wide,
-            ..Start::default()
+            ..Start::in_zone(Zone::UTC)
         };
         start.left.settings = options.settings;
         let feed = Fixture {
             state: State::new(start),
-            service: Service::talking(options.stock, options.talk, held),
+            service: Service::talking(options.stock, options.talk, (held, went)),
         };
         let mut client = Self {
             screen: mikoshi_screens::Screen::new(feed, themes, options.system),
@@ -151,7 +169,8 @@ impl Client {
             answer: Vec::new().into_iter(),
         };
         let opening: &[Asked] = match options.open {
-            Open::Nothing | Open::Item(_) => &[],
+            Open::Nothing | Open::Item(_) | Open::Search(_) | Open::CutOff => &[],
+            Open::Filters(_) => &[Asked::Begin(Task::FilterSearch)],
             Open::Drawer => &[Asked::ToggleContexts],
             Open::Dialog => &[Asked::Begin(Task::CreateContext)],
             Open::Query => &[
@@ -192,6 +211,13 @@ impl Client {
                 }
             }
             Open::Delete => client.confirm(),
+            Open::CutOff => {
+                let words = "What did the harbor master sign, and when?".to_owned();
+                client.ask(Asked::Write(Field::Message, words));
+                client.screen.feed_mut().settle();
+                client.screen.feed_mut().service.lose();
+                client.ask(Asked::Reload);
+            }
             _ => {}
         }
         if let Some(content) = held.and_then(Held::preview) {

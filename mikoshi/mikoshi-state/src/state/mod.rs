@@ -43,7 +43,7 @@ use crate::doubt::Doubts;
 use crate::focus::{Focus, InHeader, InView};
 use crate::kit::history::History;
 use crate::kit::load::Load;
-use crate::kit::notices::Notices;
+use crate::kit::notices::{Notice, Notices};
 use crate::location::Location;
 use crate::request::{Answer, Heard, Listen, Report, Request, Source, Wait};
 use crate::settings;
@@ -54,7 +54,7 @@ use changes::{Sending, Undo};
 use drafts::{Draft, Returned, Said};
 use fresh::Pin;
 use overlay::{Overlay, Pane};
-use places::{Kept, Step};
+use places::{Called, Kept, Step};
 use posts::Post;
 use uploads::Notes;
 
@@ -65,13 +65,17 @@ pub use ended::AllNotices;
 use ended::Ended;
 pub use fresh::Live;
 
+/// What a person is told where the machine's time zone can't be read.
+const NO_ZONE: &str =
+    "Times are shown and typed in UTC, since this machine's time zone can't be read.";
+
 /// How a client opens.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Start {
     /// Where.
     pub location: Location,
-    /// The person's time zone.
-    pub zone: Zone,
+    /// The person's time zone, or why it couldn't be read. Then times are in UTC, and a notice says so.
+    pub zone: Result<Zone, Error>,
     /// Whether the window has room for the side pane beside the view.
     pub is_wide: bool,
     /// What the client before this one [left](crate::disk::Disk::open) on this machine.
@@ -84,12 +88,13 @@ pub struct Start {
     pub is_read_only: bool,
 }
 
-impl Default for Start {
-    /// A wide window at the root, with the side pane, in UTC, which listens.
-    fn default() -> Self {
+impl Start {
+    /// A wide window at the root, with the side pane, which listens, for a person in `zone`. There is no start without
+    /// one: a wrong zone shows as nothing but a time that is hours off.
+    pub fn in_zone(zone: Zone) -> Self {
         Self {
             location: Location::HOME,
-            zone: Zone::UTC,
+            zone: Ok(zone),
             is_wide: true,
             left: Left::default(),
             is_live: true,
@@ -112,9 +117,14 @@ pub enum Event {
     /// The UI is to move the focus here, at once where the control is there and can have it, and otherwise not at
     /// all, as the DOM's `focus()` does. The UI owns the focus; the state keeps none.
     FocusRequested(Focus),
-    /// The UI is to give the focus back to what had it before the state last asked for it, or else to this, and to leave
+    /// The UI is to give the focus back to what had it before it came to a control, where it is there still, and to leave
     /// everything where it is scrolled.
-    FocusReturned(Focus),
+    FocusReturned {
+        /// The control that is left.
+        from: Focus,
+        /// Where it goes if what had it is gone.
+        to: Focus,
+    },
 }
 
 impl std::fmt::Display for Event {
@@ -123,7 +133,7 @@ impl std::fmt::Display for Event {
         match self {
             Self::Reported(report) => report.fmt(f),
             Self::Told(text) => f.write_str(text),
-            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned(_) => Ok(()),
+            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned { .. } => Ok(()),
         }
     }
 }
@@ -133,7 +143,7 @@ impl Event {
     pub fn told(&self) -> Option<String> {
         match self {
             Self::Reported(_) | Self::Told(_) => Some(self.to_string()),
-            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned(_) => None,
+            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned { .. } => None,
         }
     }
 }
@@ -143,6 +153,8 @@ impl Event {
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
     zone: Zone,
+    /// Whether that is the machine's own, and not UTC for want of one.
+    has_own_zone: bool,
     history: History<Step>,
     /// What the disk has of where the client is.
     kept: Kept,
@@ -150,6 +162,8 @@ pub struct State {
     step: u64,
     selected: ContextId,
     path: Load<Path, Error>,
+    /// What a context was called when its path was last read, for where that can't be read any more.
+    was_called: Option<Called>,
     view: View,
     tree: Tree,
     pane: Pane,
@@ -161,7 +175,8 @@ pub struct State {
     saves: Vec<Save>,
     /// How the last download of each item ended.
     saved: Ended,
-    query: String,
+    /// What is typed in the search and wasn't asked.
+    unasked: Option<String>,
     overlay: Option<Overlay>,
     notices: Notices<NoticeKey, Location>,
     sending: Option<Sending>,
@@ -189,12 +204,6 @@ pub struct State {
     pins: Vec<Pin>,
 }
 
-impl Default for State {
-    fn default() -> Self {
-        Self::new(Start::default())
-    }
-}
-
 /// What shows.
 impl State {
     /// The state a client opens in, waiting for its first reads.
@@ -206,12 +215,14 @@ impl State {
             news,
         } = start.left;
         let mut state = Self {
-            zone: start.zone,
+            zone: Zone::UTC,
+            has_own_zone: false,
             history: History::default(),
             kept: Kept::new(place),
             step: 0,
             selected: ContextId::ROOT,
             path: Load::Reading(None),
+            was_called: None,
             view: View::Signals,
             tree: Tree::new(),
             pane: if start.is_wide {
@@ -226,7 +237,7 @@ impl State {
             told_of_notes: false,
             saves: Vec::new(),
             saved: Ended::default(),
-            query: String::new(),
+            unasked: None,
             overlay: None,
             notices: Notices::default(),
             sending: None,
@@ -251,8 +262,27 @@ impl State {
         };
         state.take_up(uploads);
         state.show(start.location);
+        state.take_zone(start.zone);
         state.settled();
         state
+    }
+
+    /// Takes the person's zone. Without one it stays UTC, and a person is told that, by eye as well: nothing else about a
+    /// time says that it is hours off.
+    fn take_zone(&mut self, zone: Result<Zone, Error>) {
+        match zone {
+            Ok(zone) => (self.zone, self.has_own_zone) = (zone, true),
+            Err(_) => {
+                let text = NO_ZONE.to_owned();
+                let to = self.location();
+                let notice = Notice {
+                    text: text.clone(),
+                    to,
+                };
+                let _ = self.notices.set(NoticeKey::Zone, notice);
+                self.tell(text);
+            }
+        }
     }
 
     /// Where the client is.
@@ -293,11 +323,6 @@ impl State {
         }
     }
 
-    /// The text in the search field.
-    pub fn query(&self) -> &str {
-        &self.query
-    }
-
     /// Whether the client may only read at the service: a condition that holds from its start to its end.
     pub fn is_read_only(&self) -> bool {
         self.is_read_only
@@ -318,6 +343,12 @@ impl State {
     /// The zone times are shown and typed in.
     pub fn zone(&self) -> &Zone {
         &self.zone
+    }
+
+    /// Whether times are in UTC since the machine's zone couldn't be read, which each time in a filter says beside it: one
+    /// that is hours off finds what wasn't asked for.
+    pub fn lacks_zone(&self) -> bool {
+        !self.has_own_zone
     }
 
     /// Everything the state waits for. Whoever runs it starts these, cancels what isn't among them any more,
@@ -507,8 +538,10 @@ impl State {
                 self.request_focus(Focus::Header(InHeader::Search));
             }
             Command::LeaveSearch => {
-                self.outbox
-                    .push(Event::FocusReturned(Focus::View(InView::Top)));
+                self.outbox.push(Event::FocusReturned {
+                    from: Focus::Header(InHeader::Search),
+                    to: Focus::View(InView::Top),
+                });
             }
             Command::Expand(tree, id) => self.with_tree(tree, |tree| tree.open(id)),
             Command::Collapse(tree, id) => self.with_tree(tree, |tree| tree.close(id)),
@@ -525,7 +558,7 @@ impl State {
             Command::Begin(Task::Upload) => self.begin_upload(),
             Command::Begin(Task::Citations) => self.begin_citations(),
             Command::Begin(Task::Answers) => self.ask(Dialog::Answers),
-            Command::Write(Field::Search, text) => self.query = text,
+            Command::Write(Field::Search, text) => self.write_query(text),
             Command::Write(Field::Page, text) => self.write_page(text),
             Command::Write(Field::Name, text) => self.write_name(text),
             Command::Write(Field::Condition(index), text) => self.write_condition(index, text),

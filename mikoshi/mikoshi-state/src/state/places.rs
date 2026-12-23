@@ -34,6 +34,16 @@ pub(super) struct Step {
     is_let_go: bool,
     /// What was typed in the search and not asked.
     unasked: Option<String>,
+    /// What its context was called.
+    was_called: Option<Called>,
+}
+
+/// What a context was called when its path was read. The two are one value, since a step may be in no context while another
+/// one is selected, and a name says nothing without whose it is.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Called {
+    context: ContextId,
+    name: String,
 }
 
 /// Where the client was left, as the disk has it, for the next time this service is used.
@@ -85,8 +95,26 @@ impl State {
             context: self.selected,
             view,
             is_let_go: false,
-            unasked: (self.query != asked_in(&self.view)).then(|| self.query.clone()),
+            unasked: self.unasked.clone(),
+            was_called: self.was_called.clone(),
         }
+    }
+
+    /// What the selected context was called when its path was last read, if it was.
+    pub(crate) fn was_called(&self) -> Option<&str> {
+        let own = self.was_called.as_ref();
+        let own = own.filter(|it| it.context == self.selected);
+        own.map(|it| it.name.as_str())
+    }
+
+    /// What the search's field holds: what is typed there and wasn't asked, or else the search that shows.
+    pub fn query(&self) -> &str {
+        self.unasked.as_deref().unwrap_or(asked_in(&self.view))
+    }
+
+    /// Takes what a person has typed there.
+    pub(super) fn write_query(&mut self, text: String) {
+        self.unasked = (text != asked_in(&self.view)).then_some(text);
     }
 
     pub(super) fn check_back(&self) -> Result<(), Refusal> {
@@ -139,7 +167,7 @@ impl State {
         }
     }
 
-    /// Shows a place as it was left, at once, and reads it again. A search is asked again too, as in a browser.
+    /// Shows a place as it was left, at once, and reads it again, but for what a search found.
     fn come_back(
         &mut self,
         Step {
@@ -148,38 +176,72 @@ impl State {
             view,
             is_let_go: _,
             unasked,
+            was_called,
         }: Step,
     ) {
         let is_in_one = view.location(context).context().is_some();
         self.go(is_in_one.then_some(context), view);
         self.step = number;
-        self.view.read_again();
-        if let Some(unasked) = unasked {
-            self.query = unasked;
+        self.view.ask_again();
+        self.unasked = unasked;
+        // What is known of it here was read later.
+        if self.was_called().is_none() {
+            self.was_called = was_called;
         }
     }
 
-    /// Goes to `location` as a new step of the history. Opening where the client already is reads it again.
+    /// Goes to `location` as a new step of the history, since a person asked to. Opening where the client already is reads
+    /// it again, and what is typed in the search and wasn't asked stays there. Otherwise that is left behind with the place
+    /// it was typed at, unless the same search is asked with other filters.
     pub(super) fn open(&mut self, location: Location) {
-        if self.location() != location {
-            let mut left = self.leave();
-            if let Location::Search { terms, .. } = &location {
-                let typed = Query::new(&self.query).ok();
-                left.unasked.take_if(|_| typed == terms.query);
+        let is_same = match (&location, &self.view) {
+            (Location::Search { context, terms }, View::Search(view)) => {
+                *context == self.selected && terms.query == view.terms().query
             }
+            _ => location == self.location(),
+        };
+        // What is asked now is unasked no more, at the place that is left either.
+        if let Location::Search { terms, .. } = &location {
+            let asked = terms.query.as_ref().map(Query::as_str);
+            self.unasked.take_if(|typed| {
+                let typed = Query::new(typed.as_str()).ok();
+                typed.as_ref().map(Query::as_str) == asked
+            });
+        }
+        self.lead(location);
+        if !is_same {
+            self.unasked = None;
+        }
+    }
+
+    /// Goes to `location` as a new step of the history, as an answer leads there and not a person: what they have typed in
+    /// the search meanwhile stays.
+    pub(super) fn lead(&mut self, location: Location) {
+        if self.location() != location {
+            let left = self.leave();
             self.history.leave(left);
             self.let_go_of_far();
         }
+        let is_there = location.context() == Some(self.selected);
+        let before = match (&location, &self.view) {
+            (Location::Search { .. }, View::Search(view)) if is_there => Some(view.clone()),
+            _ => None,
+        };
         self.show(location);
+        if let (View::Search(view), Some(before)) = (&mut self.view, before) {
+            view.follow(&before);
+        }
     }
 
-    /// Shows `location` anew, in the place of what shows.
+    /// Shows `location` anew, in the place of what shows, as when that is gone.
     pub(super) fn show(&mut self, location: Location) {
         self.go(location.context(), View::at(location));
         self.step = self.visits;
     }
 
-    /// Shows a view, in a context where it is in one.
+    /// Shows a view, in a context where it is in one. What a person has typed in the search and not asked stays, whatever
+    /// brings the view: only where they went themselves does [`open`](Self::open) drop it, and a step they come back to
+    /// have its own.
     fn go(&mut self, context: Option<ContextId>, view: View) {
         self.leave_doubt();
         if let Some(context) = context
@@ -190,7 +252,6 @@ impl State {
             self.tree.go_to(RowKey::Context(context));
         }
         self.view = view;
-        self.query = asked_in(&self.view).to_owned();
         self.open_chat();
         let was_covered = self.close_drawer() || self.overlay.is_some();
         self.drop_overlay();
@@ -229,13 +290,11 @@ impl State {
     }
 
     /// Shows that nothing lives where the client is, once the service says that what the place names is gone: as
-    /// when it opens where it was left, or a person goes back, and somebody has deleted that since. A context that has
-    /// shown stays, and says why it can't be read again. It closes nothing that is
-    /// open over it. A session that is gone isn't one: words that a person wrote there, or that may not have arrived,
-    /// stay with it, and it says why it can't be read, under the way to its context.
+    /// when it opens where it was left, or a person goes back, and somebody has deleted that since, or deletes it while it
+    /// shows. It closes nothing that is open over it, and what is typed in the search stays there. A view that
+    /// [holds a person's words](Self::holds_words) stays with them instead, and says that they can't be sent from there.
     pub(super) fn find_nowhere(&mut self, is_context: bool) {
         self.view = View::Unknown(self.location().lost());
-        self.query.clear();
         if is_context {
             // What acts on the selected context has one that is there.
             self.selected = ContextId::ROOT;
@@ -248,7 +307,7 @@ impl State {
     pub(super) fn reload(&mut self) {
         self.path.again();
         self.tree.read_again();
-        self.view.read_again();
+        self.view.ask_again();
         self.reload_item();
         if let View::Session(view) = self.view {
             self.read_chat_again(view.session);
@@ -336,16 +395,25 @@ impl State {
         if path.as_ref().is_err_and(Error::is_gone) && self.selected_is_gone() {
             return;
         }
-        let is_gone = path.as_ref().is_err_and(Error::is_gone) && self.path.shown().is_none();
+        let is_gone = path.as_ref().is_err_and(Error::is_gone);
         self.path.settle(path);
+        if let Some(name) = self.path_shown() {
+            let context = self.selected;
+            self.was_called = Some(Called { context, name });
+        }
         // One that spans every context is there without the one that was selected, and the root is where the way out
         // leads.
         let is_in_one = self
             .location()
             .context()
             .is_some_and(|it| it != ContextId::ROOT);
-        if is_gone && is_in_one && !matches!(self.view, View::Session(_)) {
-            self.find_nowhere(true);
+        if is_gone && is_in_one {
+            if self.holds_words() {
+                // What else it shows was read while the context was there.
+                self.view.read_again();
+            } else {
+                self.find_nowhere(true);
+            }
             return;
         }
         if let Load::Ready(path) = &self.path {

@@ -4,6 +4,7 @@
 
 use super::names::offered;
 use super::page::{UNREAD, refusal};
+use super::places::Shows;
 use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
@@ -25,7 +26,7 @@ use std::rc::Rc;
 
 /// How many lines the items show at the least, as many as two of them have on a phone. Where the window is
 /// too low for them between the head and the foot, all of it scrolls as one, as a session does.
-const LEAST: f32 = 6.0;
+pub(super) const LEAST: f32 = 6.0;
 /// The arrows to the page before and the one after.
 const ARROWS: [&[Segment]; 2] = [octicons::CHEVRON_LEFT, octicons::CHEVRON_RIGHT];
 
@@ -156,12 +157,16 @@ impl Entries<Id, Command> for Rows<'_> {
     fn entry(&self, index: usize) -> Result<Entry, String> {
         let item = self.item(index)?;
         Ok(Entry {
-            name: item.name.clone(),
+            name: item.name.clone().into(),
             status: (
                 item.ingest.as_str().to_owned(),
                 tone(self.theme, &item.ingest),
             ),
-            parts: self.listing.parts[index].clone(),
+            parts: self.listing.parts[index]
+                .iter()
+                .cloned()
+                .map(Into::into)
+                .collect(),
         })
     }
 }
@@ -251,7 +256,8 @@ impl<F: Feed> Screen<F> {
             top = place.bottom + space.xs2;
         }
         let page = self.covered().map(|it| (it.number(), it.page.size));
-        self.here.turn_to(page);
+        self.here
+            .turn_to(page.map(|(number, size)| Shows::Page(number, size)));
         let (foot, foot_height) = if has(InView::PageSize) {
             self.arrange_foot(ui, theme, width)
         } else {

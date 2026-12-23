@@ -4,6 +4,7 @@
 
 use crate::support::{Bare, open, silent};
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::time::Zone;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Command;
@@ -51,7 +52,7 @@ fn named(focus: Focus) -> Option<Id> {
 #[test]
 fn tab_goes_through_the_page_in_the_states_order_and_comes_round() {
     for width in [1280.0, 390.0] {
-        let mut window = open(Start::default(), silent, width);
+        let mut window = open(Start::in_zone(Zone::UTC), silent, width);
         let stops: Vec<Id> = window
             .app()
             .app
@@ -87,7 +88,7 @@ fn tab_goes_through_the_page_in_the_states_order_and_comes_round() {
 
 #[test]
 fn a_dialog_opens_on_its_first_control_and_gives_the_focus_back_to_what_had_it() {
-    let mut window = open(Start::default(), silent, 1280.0);
+    let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
     let settings = Id::Header(InHeader::Settings);
     let palette = Id::Dialog(InDialog::Palette);
     // From its button.
@@ -127,7 +128,7 @@ fn a_dialog_opens_on_its_first_control_and_gives_the_focus_back_to_what_had_it()
 fn the_pane_that_closes_gives_its_focus_to_the_button_that_closed_it() {
     let contexts = Id::Header(InHeader::Contexts);
     let in_pane = |id: &Id| matches!(id, Id::Pane(_) | Id::Region(Region::Contexts));
-    let mut window = open(Start::default(), silent, 1280.0);
+    let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
     tab_to(&mut window, &contexts);
     let mut seen = 0;
     for ahead in 1..40 {
@@ -157,7 +158,7 @@ fn the_pane_that_closes_gives_its_focus_to_the_button_that_closed_it() {
 fn a_new_view_has_new_controls_and_the_focus_in_the_old_one_goes_to_its_heading() {
     let start = Start {
         location: Location::Sessions(ContextId::ROOT),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let mut window = open(start, silent, 1280.0);
     let composer = Id::View(InView::Message);

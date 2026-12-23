@@ -3,9 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading;
-use crate::reading::{
-    ANSWER, CONTROL, Id, Transcript, Window, change, frames, open, painted, shown, usual,
-};
+use crate::reading::{ANSWER, Id, Transcript, Window, change, frames, open, painted, shown, usual};
 use egui::{Context, FullOutput, Plugin};
 use native_egui::testing::Contract;
 use native_markdown::Speaker;
@@ -20,9 +18,10 @@ on_each_backend!(
     tab_reaches_every_link_and_back,
     a_link_with_the_focus_stays_in_view_while_more_arrives,
     a_link_opens_by_a_click_and_not_by_a_drag,
-    escape_lets_go_of_the_selection_and_keeps_the_keyboard,
     a_link_opens_once_while_its_key_is_held,
 );
+
+on_each_system!(escape_lets_go_of_the_selection_and_keeps_the_keyboard);
 
 const SIZE: (f32, f32) = (820.0, 500.0);
 const COPIES: usize = 200;
@@ -328,7 +327,7 @@ fn a_link_opens_by_a_click_and_not_by_a_drag<D: Driver<Window>>() {
 
 fn escape_lets_go_of_the_selection_and_keeps_the_keyboard<D: Driver<Window>>() {
     let mut reading = open::<D>(SIZE, written(2, false));
-    reading.press(Key::Char('a'), CONTROL);
+    reading.select_all();
     assert!(shown(&reading).transcript.selected().is_some());
     reading.press(Key::Escape, Modifiers::NONE);
     assert_eq!(shown(&reading).transcript.selected(), None);

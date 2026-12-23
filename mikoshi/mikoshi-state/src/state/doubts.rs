@@ -31,8 +31,8 @@ impl State {
             let to = self.where_it_is(change);
             let name = sending.name().map(str::to_owned);
             let before = sending.before().cloned();
-            self.doubts
-                .put(Doubt::of((aim, change), name, before, trouble, to));
+            let doubt = Doubt::of((aim, change), name, before, trouble, to);
+            self.doubts.put(doubt.undoing(sending.is_undo()));
         }
     }
 
@@ -161,7 +161,9 @@ impl State {
     fn was_altered(&mut self, now: &Context, doubt: &Doubt) {
         let before = doubt.before().cloned();
         let before = before.filter(|it| (it.parent(), it.name()) != (now.parent(), now.name()));
-        if let Some(before) = &before {
+        if doubt.is_undo() {
+            self.drop_undo(doubt.change());
+        } else if let Some(before) = &before {
             self.keep_undo(before, now);
         }
         let is_its = self.is_dialogs(&Command::Change(doubt.change().clone()));

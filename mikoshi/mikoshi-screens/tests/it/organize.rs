@@ -10,6 +10,7 @@ use mikoshi_domain::events;
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::ItemDetail;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::item;
 use mikoshi_fixture::contexts::{Context as Kept, Contexts, Refusal as Answered};
 use mikoshi_screens::screen::{Id, Region};
@@ -58,6 +59,8 @@ struct Service {
     refused: Vec<usize>,
     /// Whether an answer to a change comes.
     is_silent: bool,
+    /// Whether that answer comes as the next command runs, such as a letter that is typed.
+    comes_with_a_command: bool,
 }
 
 fn parse<T: DeserializeOwned>(json: &str) -> T {
@@ -197,11 +200,14 @@ impl Feed for Service {
     }
 
     fn run(&mut self, command: Command) -> Result<(), Refusal> {
+        if std::mem::take(&mut self.comes_with_a_command) {
+            self.is_silent = false;
+        }
         self.state.run(command)
     }
 
     fn settle(&mut self) {
-        let mut state = std::mem::take(&mut self.state);
+        let mut state = std::mem::replace(&mut self.state, State::new(Start::in_zone(Zone::UTC)));
         state.settle_with(|request| self.answer(request));
         self.state = state;
     }
@@ -238,7 +244,7 @@ fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
     let mut start = Start {
         location: Location::read(path),
         is_wide: size.0 > 768.0,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     start.left.settings = Settings::default().with(Setting::TextSize(text));
     let service = Service {
@@ -247,8 +253,9 @@ fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
         places: vec![PSYOPS, TOUR],
         refused: Vec::new(),
         is_silent: false,
+        comes_with_a_command: false,
     };
-    let mut window = Window::open(
+    let mut window: Window<_> = Window::open(
         size,
         Watched::new(Screen::new(service, themes(), Scheme::Light)),
     );
@@ -560,6 +567,40 @@ fn a_low_dialog_shows_the_row_with_the_focus_and_its_tree_scrolls_alone() {
     assert_eq!(open(&mut window), top);
 }
 
+/// A field is told as disabled only where nothing can be typed in it. That the dialog can't be confirmed yet is its button's
+/// to say, and what is wrong with one field isn't said of another.
+#[test]
+fn a_field_that_can_be_typed_in_is_told_as_enabled_whatever_else_is_wrong() {
+    let mut window = at(SHARE);
+    let begin = Command::Begin(Task::CreateContext);
+    assert_eq!(window.app_mut().app.feed_mut().run(begin), Ok(()));
+    rest(&mut window);
+    let name = told(&window, &NAME);
+    assert_eq!((name.disabled, name.description.clone()), (false, None));
+    go(&mut window, &dialog(InDialog::Kind));
+    press(&mut window, Key::Right);
+    let of = |at: InFilter| dialog(InDialog::Filter(at));
+    go(&mut window, &of(InFilter::Add));
+    press(&mut window, Key::Enter);
+    go(&mut window, &of(InFilter::Value(0)));
+    go(&mut window, &of(InFilter::Value(1)));
+    window.text("record");
+    rest(&mut window);
+    let [first, second] = [0, 1].map(|it| told(&window, &of(InFilter::Value(it))));
+    let faults = [&first, &second].map(|it| (it.disabled, it.invalid));
+    assert_eq!(faults, [(false, true), (false, false)]);
+    assert!(
+        first
+            .description
+            .as_deref()
+            .is_some_and(|it| it.contains("needs a value"))
+    );
+    let of_the_first = second.description.as_deref().map(|it| it.contains("needs"));
+    assert_ne!(of_the_first, Some(true), "{:?}", second.description);
+    let confirm = told(&window, &CONFIRM);
+    assert!(confirm.disabled && confirm.description.is_some());
+}
+
 /// The filter's conditions are filled in by the keyboard, each with its number, and those that are refused say so, to a
 /// tool too. What is typed in one after says nothing of it any more.
 #[test]
@@ -637,14 +678,8 @@ fn a_name_that_is_taken_keeps_the_dialog_and_a_free_one_is_taken_at_once() {
     let mut window = at(SHARE);
     begin(&mut window, Task::RenameContext);
     assert_eq!(words(&window, Region::Subject), "Rename share");
-    // All of it, by Command on macOS and by Control elsewhere.
-    let select = Modifiers {
-        control: !cfg!(target_os = "macos"),
-        meta: cfg!(target_os = "macos"),
-        ..Modifiers::NONE
-    };
     let write = |window: &mut Shown, name: &str| {
-        window.press(Key::Char('a'), select);
+        window.select_all();
         rest(window);
         window.text(name);
         rest(window);
@@ -695,6 +730,37 @@ fn what_cannot_be_done_on_a_context_says_why() {
         usable(&query),
         [Some(false), Some(true), Some(true), Some(true)]
     );
+}
+
+/// The answer to what a person asked in a dialog closes it whenever it comes, also as a letter they type on is taken over,
+/// when the frame has drawn the field already. The window panics where an accessibility tool is sent what isn't a whole tree,
+/// as the system's library ends the program.
+#[test]
+fn a_person_types_on_as_the_answer_to_a_new_name_closes_its_dialog() {
+    for begun in [Task::CreateContext, Task::RenameContext] {
+        let mut window = at(SHARE);
+        begin(&mut window, begun);
+        window.select_all();
+        window.text("harbor");
+        rest(&mut window);
+        window.app_mut().app.feed_mut().is_silent = true;
+        press(&mut window, Key::Enter);
+        for letter in ["a", "b"] {
+            window.text(letter);
+            rest(&mut window);
+        }
+        assert!(state(&window).dialog().is_some(), "{begun:?} waits");
+        window.app_mut().app.feed_mut().comes_with_a_command = true;
+        window.text("c");
+        window.frame();
+        assert!(state(&window).dialog().is_none(), "{begun:?} is done");
+        for letter in ["d", "e"] {
+            window.text(letter);
+            window.frame();
+        }
+        window.rest();
+        assert_ne!(window.app().focus(), Some(&NAME));
+    }
 }
 
 /// An answer that never comes leaves the dialog there, and what was asked for is asked once however often it is pressed.

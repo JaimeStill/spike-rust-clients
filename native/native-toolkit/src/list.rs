@@ -608,14 +608,23 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     }
 
     /// Brings a part of everything into view, by how far its top and bottom are from the top, with some space around it:
-    /// one over the rows or under them. Of a part with no room for all of it, the start.
-    pub fn reveal_part(&mut self, (top, bottom): (f64, f64)) {
+    /// one over the rows or under them.
+    pub fn reveal_part(&mut self, part: (f64, f64)) {
+        if let Some(offset) = self.offset_for(part, self.anchored()) {
+            self.scroll_to(offset);
+        }
+    }
+
+    /// Where a view at `offset` goes to have this part of everything in it, with some space around it: no further than it
+    /// has to. Of a part with no room for all of it, the start is in view. `None` where it is in view already.
+    fn offset_for(&self, (top, bottom): (f64, f64), offset: f64) -> Option<f64> {
         let space = f64::from(self.space_around((bottom - top) as f32));
-        let last = bottom + space - f64::from(self.view.height());
-        if top - space < self.anchored() {
-            self.scroll_to(top - space);
-        } else if last.min(top - space) > self.anchored() {
-            self.scroll_to(last.min(top - space));
+        let first = top - space;
+        let last = (bottom + space - f64::from(self.view.height())).min(first);
+        if offset > first {
+            Some(first)
+        } else {
+            (offset < last).then_some(last)
         }
     }
 
@@ -657,7 +666,8 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
             .min(((self.view.height() - high) / 2.0).max(0.0))
     }
 
-    /// Brings a part of a row into view, from its own top, with some space around it. `None` is all of it.
+    /// Brings a part of a row into view, from its own top, with some space around it. `None` is all of it, or
+    /// as much from its start as there is room for.
     pub fn reveal(
         &mut self,
         (budget, backend): (&mut Budget, &mut dyn Backend),
@@ -669,18 +679,13 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         self.place();
         let own = &self.rows[row];
         let (top, bottom) = part(&own.laid).unwrap_or((0.0, own.height));
-        let space = self.space_around(bottom - top);
-        let (first, last) = (top - space, bottom + space - self.view.height());
-        let shift = if own.top + f64::from(first) < self.offset {
-            first
-        } else if own.top + f64::from(last) > self.offset {
-            last
-        } else {
+        let place = (own.top + f64::from(top), own.top + f64::from(bottom));
+        let Some(offset) = self.offset_for(place, self.offset) else {
             // It stays there, also where more arrives at the end.
             self.hold();
             return;
         };
-        self.anchor = Anchor::Row(row, shift);
+        self.anchor = Anchor::Row(row, (offset - own.top) as f32);
         // It is dropped again if it isn't in view after all.
         self.shown = self.shown.start.min(row)..self.shown.end.max(row + 1);
     }

@@ -16,6 +16,7 @@ use mikoshi_domain::content::Preview;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::stages::Step;
+use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Cancelled, Reached};
 use mikoshi_state::command::{
     Address, Change, Command, Field, FilterEdit, Kind, Pick, Refusal, Task,
@@ -364,7 +365,7 @@ fn escape_closes_what_is_on_top_first() {
     let world = World::new();
     let mut state = world.open_as(Start {
         is_wide: false,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     // Where the focus is, the UI says with each press: here, where the dialog opens.
     let escape = |state: &State, at: &Focus| press(state, at, &Press::from(Key::Escape));
@@ -660,7 +661,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
     for seed in 1..=400 {
         let mut dice = Dice(seed * 0x9e37_79b9);
         world.fill();
-        let mut state = State::default();
+        let mut state = State::new(Start::in_zone(Zone::UTC));
         let mut late: Vec<(Wait, Answer)> = Vec::new();
         let mut over: Vec<Listen> = Vec::new();
         let mut sent: Vec<(Wait, usize)> = Vec::new();

@@ -1,0 +1,104 @@
+//! A text with parts of it marked, as HTML's `mark` does: where a search's words stand in it.
+
+use native_toolkit::{Color, Job, Laid, Rect, Style};
+use std::ops::Range;
+use unicode_segmentation::GraphemeCursor;
+
+/// A text, and which parts of it are marked, in bytes. A tool is told the text alone.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Marked {
+    text: String,
+    marks: Vec<Range<usize>>,
+}
+
+impl Marked {
+    /// This text with these parts marked, each of whole letters as a person sees them: one that ends between a letter and
+    /// the accent that follows it has the accent too. They are kept in order and none over another: of two that meet, the
+    /// one that starts first is.
+    pub fn new(text: impl Into<String>, mut marks: Vec<Range<usize>>) -> Self {
+        let text = text.into();
+        for mark in &mut marks {
+            *mark = whole(&text, mark);
+        }
+        marks.sort_by_key(|mark| mark.start);
+        let mut end = 0;
+        marks.retain(|mark| {
+            let is_apart = mark.start >= end && !mark.is_empty();
+            if is_apart {
+                end = mark.end;
+            }
+            is_apart
+        });
+        Self { text, marks }
+    }
+
+    /// The text.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The text to lay out, what is marked in the color `ink`, since a quiet one is too faint on what lies behind it.
+    pub(crate) fn job(&self, style: &Style, ink: Color) -> Job {
+        let mut job = Job::new("", style.clone());
+        let mut from = 0;
+        for mark in &self.marks {
+            let before = self.text.get(from..mark.start).unwrap_or_default();
+            job.push(before, style.clone());
+            let color = Style {
+                color: ink,
+                ..style.clone()
+            };
+            job.push(self.text.get(mark.clone()).unwrap_or_default(), color);
+            from = mark.end;
+        }
+        job.push(self.text.get(from..).unwrap_or_default(), style.clone());
+        job
+    }
+
+    /// The boxes behind the marks, from the corner of the text as it was `laid` out: one for each line that a mark is on.
+    pub(crate) fn boxes(&self, laid: &Laid) -> Vec<Rect> {
+        let on_each = self.marks.iter().flat_map(|mark| {
+            // A text with no marks has no need of its lines, which take work to find.
+            let lines = laid.lines().iter();
+            lines.filter_map(move |line| {
+                let (left, right) = line.spread(mark)?;
+                Some(Rect::new(left, line.top, right, line.bottom))
+            })
+        });
+        on_each.collect()
+    }
+}
+
+/// The same part of a text, from the start of its first letter to the end of its last: a letter is an extended grapheme
+/// cluster (UAX #29), which is drawn as one.
+fn whole(text: &str, part: &Range<usize>) -> Range<usize> {
+    if part.is_empty() {
+        return part.clone();
+    }
+    let (start, end) = (
+        text.floor_char_boundary(part.start),
+        text.ceil_char_boundary(part.end),
+    );
+    // A cursor that has the whole text always answers.
+    let cursor = |at| GraphemeCursor::new(at, text.len(), true);
+    let is_between = |at| cursor(at).is_boundary(text, 0).unwrap_or(true);
+    let before = |at| cursor(at).prev_boundary(text, 0).ok().flatten();
+    let after = |at| cursor(at).next_boundary(text, 0).ok().flatten();
+    let start = if is_between(start) {
+        start
+    } else {
+        before(start).unwrap_or(0)
+    };
+    let end = if is_between(end) {
+        end
+    } else {
+        after(end).unwrap_or(text.len())
+    };
+    start..end
+}
+
+impl From<String> for Marked {
+    fn from(text: String) -> Self {
+        Self::new(text, Vec::new())
+    }
+}

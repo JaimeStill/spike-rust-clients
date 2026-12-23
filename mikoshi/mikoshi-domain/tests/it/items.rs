@@ -3,7 +3,7 @@
 use native_fixture::server::once;
 use std::net::{TcpListener, TcpStream};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::support::{
     DIGEST, PDF, ROOT, Received, SHARE, Service, TOUR, context, context_id, item, page, pdf,
@@ -380,13 +380,35 @@ fn items_are_read_together_and_given_in_the_order_they_were_asked_for() {
     }
     let asked = [&ids[..], &ids[..2]].concat();
     let names: Vec<_> = runtime
-        .block_on(items.names(&asked))
+        .block_on(items.names(&asked, Duration::from_secs(20)))
         .into_iter()
         .map(|(id, name)| (id, name.ok()))
         .collect();
     let expected =
         ["00", "01", "02", "", "04"].map(|name| (!name.is_empty()).then(|| name.to_owned()));
     assert_eq!(names, ids.into_iter().zip(expected).collect::<Vec<_>>());
+}
+
+/// The service answers for one and never for the other. The names there are come all the same.
+#[test]
+fn a_name_that_is_not_read_within_the_limit_holds_up_no_other() {
+    let service = Service::handled(|request, stream| {
+        let (_, id) = request.line.split_once("/items/").unwrap();
+        if id.ends_with("01") {
+            wait_for_close(stream);
+        } else {
+            respond(stream, 200, &item(id, "read"));
+        }
+    });
+    let ids = ["00", "01"].map(|n| format!("{}{n}", &PDF[..34]).parse().unwrap());
+    let items = Items::new(service.client());
+    let start = Instant::now();
+    let names = service.wait(items.names(&ids, Duration::from_millis(500)));
+    // The one read would end by itself, but much later.
+    assert!(start.elapsed() < Options::default().request_timeout / 2);
+    assert_eq!(names[0], (ids[0], Ok("read".to_owned())));
+    let timed_out = Err(Error::Service(ServiceError::Timeout));
+    assert_eq!(names[1], (ids[1], timed_out));
 }
 
 #[allow(
@@ -403,7 +425,7 @@ fn every_operation_is_send(
     fn send(_: impl Send) {}
     send(items.find(id));
     send(items.find_each(&[]));
-    send(items.names(&[]));
+    send(items.names(&[], Duration::ZERO));
     send(items.all(page));
     send(items.of_content(sha, page));
     send(items.covered(at, page));

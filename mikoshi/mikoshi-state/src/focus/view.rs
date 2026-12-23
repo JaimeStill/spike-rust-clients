@@ -31,8 +31,10 @@ impl State {
             }
             View::Search(view) => {
                 controls.extend([InView::Filters, InView::Reload]);
-                let found = view.asked().and_then(|asked| asked.found.shown());
-                let found = found.into_iter().flat_map(|found| &found.matches.found);
+                let found = view
+                    .found()
+                    .into_iter()
+                    .flat_map(|found| &found.matches.found);
                 controls.extend(found.map(|it| InView::Match(it.text_sha256, it.item)));
             }
             View::Signals => {}
@@ -170,15 +172,9 @@ impl State {
 
     pub(super) fn search_control(&self, view: &SearchView, control: &InView) -> Option<Control> {
         Some(match control {
-            InView::Filters => {
-                let label = match view.conditions().as_slice().len() {
-                    0 => "Filters".to_owned(),
-                    count => format!("Filters, {count} applied"),
-                };
-                self.button(label, Command::Begin(Task::FilterSearch))
-            }
+            InView::Filters => self.button("Filters", Command::Begin(Task::FilterSearch)),
             InView::Match(text, item) => {
-                let found = view.asked()?.found.shown()?.matches.found.iter();
+                let found = view.found()?.matches.found.iter();
                 let mut found = found.filter(|it| (it.text_sha256, it.item) == (*text, *item));
                 let found = found.next()?;
                 let name = found.name.clone().unwrap_or_else(|| item.to_string());

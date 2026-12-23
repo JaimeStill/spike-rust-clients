@@ -109,8 +109,12 @@ impl Plugin for Ears {
 
     fn output_hook(&mut self, _ctx: &Context, output: &mut FullOutput) {
         if let Some(update) = &output.platform_output.accesskit_update {
+            let Some(tree) = &update.tree else {
+                panic!("egui names the tree's root in every update");
+            };
+            let (nodes, focus) = (update.nodes.clone(), update.focus);
             self.0
-                .hear(&Update::from_accesskit(update.nodes.clone(), update.focus));
+                .hear(&Update::from_accesskit(nodes, focus, tree.root));
         }
     }
 }

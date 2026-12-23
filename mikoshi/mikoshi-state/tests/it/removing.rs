@@ -22,6 +22,7 @@
 use mikoshi_domain::contexts::Move;
 use mikoshi_domain::events::{Happening, Put};
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::time::Zone;
 use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::location::Location;
@@ -773,7 +774,7 @@ fn a_message_in_a_context_whose_place_is_not_known_may_go_too() {
     let world = World::new();
     let mut state = State::new(Start {
         location: Location::read(&format!("{}/chat", at(TAPES))),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     // The tree's rows can't be read, so the way down is known only while the chat shows.
     let no_rows = |request: &Request| match request {

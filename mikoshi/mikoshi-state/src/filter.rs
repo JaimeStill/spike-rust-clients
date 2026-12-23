@@ -3,7 +3,8 @@
 use mikoshi_domain::contexts::FILTER_FIELDS;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::{Arity, Condition, Field, FieldKind, Op, Value};
-use mikoshi_domain::search::{Conditions, SEARCH_FIELDS};
+use mikoshi_domain::items::ROUTES;
+use mikoshi_domain::search::{Conditions, REPEATED, SEARCH_FIELDS, repeated};
 use mikoshi_domain::time::{LocalTime, Zone};
 
 use crate::command::{FilterEdit, Refusal};
@@ -74,11 +75,20 @@ impl Draft {
         self.is_refused
     }
 
-    /// How its value is typed, where that can't be guessed.
-    pub fn hint(&self) -> Option<&'static str> {
+    /// How its value is typed, and which values there are, where that can't be guessed.
+    pub fn hint(&self) -> Option<String> {
         let is_typed = !matches!(self.field.kind, FieldKind::Word(_));
-        (is_typed && self.op.arity() == Arity::List)
-            .then_some("One value or more, with commas between them.")
+        let is_list = is_typed && self.op.arity() == Arity::List;
+        let list = is_list.then(|| "One value or more, with commas between them.".to_owned());
+        let routes = || format!("The routes are {}.", ROUTES.join(", "));
+        let routes = (self.field.name == "route").then(routes);
+        let said: Vec<String> = list.into_iter().chain(routes).collect();
+        (!said.is_empty()).then(|| said.join(" "))
+    }
+
+    /// Whether its value is a time, typed in the person's zone.
+    pub fn is_time(&self) -> bool {
+        matches!(self.field.kind, FieldKind::Time) && self.op.arity() != Arity::None
     }
 
     /// Whether `word` is in its list.
@@ -206,26 +216,34 @@ impl FilterDraft {
 
     /// What is wrong, by the condition's place. With nothing wrong, [`read`](Self::read) gives them.
     pub fn problems(&self, zone: &Zone) -> Vec<(usize, String)> {
+        let repeats = self.repeats();
         let drafts = self.drafts.iter().enumerate();
-        let unread = |(index, draft): (usize, &Draft)| {
+        let problem = |(index, draft): (usize, &Draft)| {
+            if repeats.contains(&index) {
+                return Some((index, REPEATED.to_owned()));
+            }
             let error = draft.read(zone).err()?;
             Some((index, error.to_string()))
         };
-        let problems: Vec<(usize, String)> = drafts.filter_map(unread).collect();
-        match self.read(zone) {
-            Err(Error::Conditions { refused, detail }) => {
-                let refused = refused.into_iter();
-                refused.map(|index| (index, detail.clone())).collect()
-            }
-            _ => problems,
+        drafts.filter_map(problem).collect()
+    }
+
+    /// The places of those that repeat another, whatever their values are so far.
+    fn repeats(&self) -> Vec<usize> {
+        match self.purpose {
+            Purpose::Search => repeated(self.drafts.iter().map(|it| (it.field.name, it.op))),
+            Purpose::Context => Vec::new(),
         }
     }
 
-    /// What is wrong with the condition at `index`, once the person has been at its value.
+    /// What is wrong with the condition at `index`: that it repeats another at once, as in the web client, and what is
+    /// wrong with its value once the person has been at that.
     pub fn problem(&self, index: usize, zone: &Zone) -> Option<String> {
-        self.drafts.get(index).filter(|it| it.was_left)?;
-        let mut problems = self.problems(zone).into_iter();
-        problems.find(|(at, _)| *at == index).map(|(_, it)| it)
+        if self.repeats().contains(&index) {
+            return Some(REPEATED.to_owned());
+        }
+        let draft = self.drafts.get(index).filter(|it| it.was_left)?;
+        draft.read(zone).err().map(|error| error.to_string())
     }
 
     /// Notes that the person has been at a condition's value.

@@ -36,6 +36,10 @@ use crate::uploads::UploadId;
 
 const READS_AT_ONCE: NonZeroUsize = NonZeroUsize::new(8).unwrap();
 
+/// How long the names of items are read for, all of an answer's together, which can be of two hundred. What they are for
+/// waits for them, and shows an item by its id where its name isn't there by then.
+const NAMES_LIMIT: Duration = Duration::from_secs(10);
+
 /// How a client treats the service.
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -143,7 +147,7 @@ impl Service {
                 Answer::Item(Box::new(detail))
             }
             Request::Names(_, contexts, items) => {
-                let items = self.items.names(&items).await.into_iter();
+                let items = self.items.names(&items, NAMES_LIMIT).await.into_iter();
                 let named = items.filter_map(|(id, name)| Some((id, name.ok()?)));
                 let names = Names {
                     items: named.collect(),
@@ -152,7 +156,7 @@ impl Service {
                 Answer::Names(names)
             }
             Request::Cited(items) => {
-                let items = self.items.names(&items).await.into_iter();
+                let items = self.items.names(&items, NAMES_LIMIT).await.into_iter();
                 let named = items.filter_map(|(id, name)| Some((id, name.ok()?)));
                 Answer::Names(Names {
                     items: named.collect(),
@@ -184,9 +188,11 @@ impl Service {
                 let answer = self.read(|| self.searches.run(&search)).await;
                 let found = match answer {
                     Ok(answer) => {
-                        let names = self.items.names(&answer.items()).await;
+                        // The matches show without the names that aren't read by then, each by its item's id.
+                        let names = self.items.names(&answer.items(), NAMES_LIMIT).await;
                         Ok(Found {
                             matches: answer.matches(&search.query, &names),
+                            query: search.query,
                             semantic: answer.semantic,
                         })
                     }
@@ -461,11 +467,19 @@ impl Service {
                     let is_the_same = is_in_the_same(&now, places);
                     let now = now.placements;
                     let read = if is_the_same {
-                        self.named_paths(names).await.map_err(Trouble::NotSent)?
+                        match self.named_paths(names).await {
+                            // The item was there just now, so a context that holds it is what is gone.
+                            Err(error) if error.is_gone() => None,
+                            read => Some(read.map_err(Trouble::NotSent)?),
+                        }
                     } else {
-                        Names::default()
+                        None
                     };
-                    if !is_the_same || !are_named_the_same(names, &read) {
+                    let is_as_shown = read
+                        .as_ref()
+                        .is_some_and(|it| are_named_the_same(names, it));
+                    let read = read.unwrap_or_default();
+                    if !is_as_shown {
                         return Err(Trouble::PlacedAnew { now, names: read });
                     }
                 }

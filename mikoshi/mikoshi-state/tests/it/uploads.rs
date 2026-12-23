@@ -13,6 +13,7 @@ use crate::support::service::id;
 use crate::support::states::{at, run};
 use crate::support::{PSYOPS, ROOT, SHARE, VIEWS, World, context, item, silence};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Cancelled, Doing, Reached};
 use mikoshi_fixture::answers::SHARE as SHARED;
 use mikoshi_fixture::server::SOON;
@@ -135,7 +136,7 @@ fn the_dialog_opens_on_the_selected_context_or_on_the_root() {
     }
     let mut unread = State::new(Start {
         location: Location::read(&at(PSYOPS)),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     let upload = Command::Upload(context(PSYOPS), files(&["a"]));
     assert_eq!(unread.check(&upload), Err(Refusal::NotRead));
@@ -531,9 +532,21 @@ fn a_client_opens_beside_one_that_is_stuck() {
     assert_eq!(stands(app.state()), ["a.txt: Uploaded"]);
 }
 
+/// Whether a piece of the first upload is on its way.
+fn is_sending(state: &State) -> bool {
+    let now = state.uploads()[0].now();
+    now.is_some_and(|now| matches!(now.reached, Reached::Sending(_)))
+}
+
 #[test]
 fn what_was_paused_stays_so_and_two_clients_never_send_the_same() {
-    let store = Store::new(4, |it| it.fails("PATCH", 2, Fault::Refused(403)));
+    // The piece after the refused one is held, so that the file can't be whole before the pause.
+    let mut hold = None;
+    let store = Store::new(4, |it| {
+        let (uploads, held) = it.fails("PATCH", 2, Fault::Refused(403)).holds("PATCH", 3);
+        hold = Some(held);
+        uploads
+    });
     let place = Place::new("paused", store);
     let path = place.file("a.txt", b"0123456789ab");
     let mut app = place.open(&share());
@@ -542,7 +555,9 @@ fn what_was_paused_stays_so_and_two_clients_never_send_the_same() {
     finished(&mut app, SOON);
     let id = named(app.state(), "a.txt").id();
     assert_eq!(app.run(Command::GoOn(id)), Ok(()));
+    app.wait_until(SOON, is_sending);
     assert_eq!(app.run(Command::Pause(id)), Ok(()));
+    drop(hold);
     finished(&mut app, SOON);
     assert_eq!(
         place.open("/").state().uploads(),
@@ -587,10 +602,6 @@ fn a_cancel_while_the_last_piece_is_on_its_way_says_what_became_of_it() {
     finished(&mut app, SOON);
     place.service.arrived();
     assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
-    let is_sending = |state: &State| {
-        let now = state.uploads()[0].now();
-        now.is_some_and(|now| matches!(now.reached, Reached::Sending(_)))
-    };
     app.wait_until(SOON, is_sending);
     let id = named(app.state(), "a.txt").id();
     assert_eq!(app.run(Command::Cancel(id)), Ok(()));

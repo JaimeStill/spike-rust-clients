@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::server::runtime;
 use mikoshi_state::app::App;
 use mikoshi_state::disk::Disk;
@@ -28,7 +29,7 @@ fn the_app_lists_the_contexts_of_the_running_service() {
     .unwrap();
     let start = Start {
         is_live: false,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let mut app = App::new(
         Disk::none(client),

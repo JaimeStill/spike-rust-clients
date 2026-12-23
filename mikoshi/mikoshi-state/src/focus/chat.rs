@@ -6,7 +6,7 @@ use mikoshi_domain::id::{ItemId, SessionId, SubagentId};
 
 use super::{Control, InView, Offer};
 use crate::chat::{Chat, Standing};
-use crate::command::{Address, Change, Choice, Command, Refusal, Task};
+use crate::command::{Change, Choice, Command, Refusal, Task};
 use crate::kit::controls::Kind;
 use crate::kit::list::Rest;
 use crate::location::Location;
@@ -307,14 +307,7 @@ impl State {
 
     /// Sends what is written where the client is.
     fn say_draft(&self, interrupts: bool) -> Offer {
-        let (address, agent) = match self.view() {
-            View::Sessions(_) => (Address::New(self.selected()), None),
-            View::Session(view) => {
-                let address = Address::Session(self.selected(), view.session);
-                (address, view.agent)
-            }
-            _ => return Err(Refusal::NotThere),
-        };
+        let (address, agent) = self.here().ok_or(Refusal::NotThere)?;
         let message = NewMessage::new(self.draft());
         let message = message.map_err(|error| Refusal::Unfinished(error.to_string()))?;
         let message = message.to(agent);

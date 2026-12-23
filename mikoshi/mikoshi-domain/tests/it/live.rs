@@ -11,6 +11,7 @@ use crate::support;
 use native_fixture::server::once;
 
 use std::num::{NonZeroU16, NonZeroU64};
+use std::time::Duration;
 
 use crate::support::live::{Cleanup, RECORD, client, create_record};
 use crate::support::tree::{keeps_its_rules, lists_keep_their_rules};
@@ -105,7 +106,7 @@ fn every_query_reads_the_demo_tree() {
 
         let answer = searches.run(&search("harbor", &[])).await.unwrap();
         println!("{} hits, {:?}", answer.hits.len(), answer.semantic);
-        let names = items.names(&answer.items()).await;
+        let names = items.names(&answer.items(), Duration::from_secs(20)).await;
         let query = search("harbor", &[]).query;
         let matches = answer.matches(&query, &names).found;
         assert!(!matches.is_empty() && matches.iter().all(|found| found.name.is_some()));

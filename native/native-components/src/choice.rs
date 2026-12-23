@@ -122,19 +122,24 @@ pub fn choice<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id
     }
 }
 
-/// How wide and high a check is in a place as wide as `width`, its name broken to fit.
+/// How wide and high a check with this `label` is in a place as wide as `width`, broken to fit.
 pub fn check_size<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
-    id: &I,
+    label: &str,
     width: f32,
 ) -> (f32, f32) {
-    let name = ui.control(id).map_or(String::new(), |control| control.name);
-    words(ui, theme, &name, width).1
+    words(ui, theme, label, width).1
 }
 
-/// Shows a control of the page as a box that is checked or not.
-pub fn check<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id: &I, rect: Rect) {
+/// Shows a control of the page as a box that is checked or not, with a `label` beside it: its name, or the start of that
+/// where what stands around it says the rest to the eye (WCAG 2.2's 2.5.3).
+pub fn check<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+    (rect, label): (Rect, &str),
+) {
     let Some(control) = ui.control(id) else {
         return;
     };
@@ -156,13 +161,7 @@ pub fn check<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, id:
         let at = square.center().moved(-tick.width / 2.0, -tick.height / 2.0);
         ui.backend.text(at, &tick, Some(theme.primary.on));
     }
-    name_beside(
-        ui,
-        theme,
-        &control.name,
-        (square, rect),
-        control.refused.is_some(),
-    );
+    name_beside(ui, theme, label, (square, rect), control.refused.is_some());
     if ui.is_marked(id) {
         ring(ui, theme, rect);
     }

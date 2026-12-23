@@ -81,9 +81,10 @@ impl<F: Feed> Screen<F> {
         let words = ui.backend.lay(job);
         let (wide, high) = (words.width + 2.0 * edge, words.height + 2.0 * edge);
         let corner = Point::new(window.center().x - wide / 2.0, window.bottom - high - 12.0);
-        let sheet = Rect::sized(corner, wide, high);
+        let sheet = ui.clear_of_fields(Rect::sized(corner, wide, high), edge);
         self.sheet(ui, &id, sheet);
-        ui.backend.text(corner.moved(edge, edge), &words, None);
+        ui.backend
+            .text(sheet.corner().moved(edge, edge), &words, None);
     }
 
     /// The ground of something that lies over the rest. A press on it is a press on nothing.

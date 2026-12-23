@@ -2291,6 +2291,7 @@ dependencies = [
  "native-markdown",
  "native-tokens",
  "native-toolkit",
+ "unicode-segmentation",
 ]
 
 [[package]]

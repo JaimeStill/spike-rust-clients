@@ -7,23 +7,30 @@ use std::io::Read as _;
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::{Path, PathBuf};
 
+use mikoshi_domain::events::Happening;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::server::{SOON, Service, runtime};
 use mikoshi_fixture::store::Store;
-use mikoshi_state::command::{Change, Command, Field};
+use mikoshi_state::command::{Address, Change, Command, Field, FilterEdit, Refusal, Task};
 use mikoshi_state::disk::{Disk, Left};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::kit::controls::Kind;
+use mikoshi_state::kit::list::Rest;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Request, Wait};
+use mikoshi_state::request::{Answer, Heard, Request, Trouble, Wait};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::view::View;
 use native_core::page::At;
 
-use crate::support::chat::{chat_path, plain, quiet, said, waiting};
+use crate::support::chat::{
+    chat_path, happened, hear, plain, posts, quiet, said, say, the_events, waiting,
+};
 use crate::support::files::{Place, share};
 use crate::support::finished;
 use crate::support::states::{at, of_item};
-use crate::support::{ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, World, context, gone, item, silence};
+use crate::support::{
+    ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, World, context, gone, item, silence,
+};
 
 fn go(world: &World, state: &mut State, path: &str) {
     world.run(state, Command::Open(Location::read(path)));
@@ -149,7 +156,7 @@ fn a_place_that_is_gone_before_any_of_it_showed_is_one_where_nothing_lives() {
     for path in [at(PSYOPS), of_item(PLAIN)] {
         let mut state = State::new(Start {
             location: Location::read(&path),
-            ..Start::default()
+            ..Start::in_zone(Zone::UTC)
         });
         state.run(Command::ShowHelp).unwrap();
         state.settle_with(|request| {
@@ -167,13 +174,157 @@ fn a_place_that_is_gone_before_any_of_it_showed_is_one_where_nothing_lives() {
         world.run(&mut state, Command::Back);
         assert!(nowhere(&state, &path), "{path}");
     }
-    // What has shown stays where it is, and says why it can't be read again.
-    let path = at(PSYOPS);
-    let mut state = world.open(&path);
-    state.run(Command::Reload).unwrap();
-    state.settle_with(|request| Some(request.failed(gone())));
-    assert_eq!(state.location(), Location::read(&path));
-    assert!(state.path().error().is_some());
+}
+
+/// Another client deletes the context that shows, or one above it. What a person had typed in the search stays.
+#[test]
+fn a_context_that_another_client_deletes_while_it_shows_is_nowhere() {
+    let views = ["", "/chat", "/search?q=ghost"];
+    for (view, deleted) in views.into_iter().zip([PSYOPS, SHARE, PSYOPS]) {
+        let world = World::new();
+        let path = format!("{}{view}", at(PSYOPS));
+        let mut state = world.open(&path);
+        let events = the_events(&state);
+        world.run(&mut state, Command::Write(Field::Search, "typed".into()));
+        let id = context(deleted);
+        let below = if deleted == SHARE { 2 } else { 1 };
+        world.store.contexts.delete(&id.to_string(), below).unwrap();
+        hear(
+            &mut state,
+            &events,
+            [happened(Happening::ContextDeleted(id))],
+        );
+        world.settle(&mut state);
+        assert!(matches!(state.view(), View::Unknown(_)), "{path}");
+        assert_eq!(state.location().to_string(), path);
+        assert_eq!((state.selected(), state.query()), (ROOT, "typed"), "{path}");
+        assert!(state.path().shown().is_some(), "{path}");
+    }
+}
+
+/// Another client deletes the context, or one above it, while a person writes their first message there, or after they
+/// sent it and before its answer. The words stay on view, and sending them is refused with why. With none, nothing is there.
+#[test]
+fn a_first_message_stays_with_its_view_when_another_client_deletes_the_context() {
+    let path = format!("{}/chat", at(PSYOPS));
+    let address = Address::New(context(PSYOPS));
+    let write = |text: &str| Command::Write(Field::Message, text.to_owned());
+    for deleted in [PSYOPS, SHARE] {
+        for is_sent in [false, true] {
+            let world = World::new();
+            let mut state = world.open(&path);
+            let events = the_events(&state);
+            world.run(&mut state, Command::Write(Field::Search, "typed".into()));
+            world.run(&mut state, write("my first words"));
+            if is_sent {
+                state.run(say(address, "my first words")).unwrap();
+            }
+            let below = if deleted == SHARE { 2 } else { 1 };
+            let id = context(deleted);
+            world.store.contexts.delete(&id.to_string(), below).unwrap();
+            let gone_now = [happened(Happening::ContextDeleted(id))];
+            hear(&mut state, &events, gone_now);
+            world.settle(&mut state);
+            if is_sent {
+                let post = posts(&state).remove(0);
+                let refused = Heard::Refused(Trouble::Failed(gone()));
+                hear(&mut state, &post, [refused]);
+            }
+            let is_there = |state: &State| matches!(state.view(), View::Sessions(_));
+            assert!(is_there(&state), "{deleted} {is_sent}");
+            assert_eq!((state.draft(), state.query()), ("my first words", "typed"));
+            assert_eq!(state.path_said().as_deref(), Some("share/psyops"));
+            assert!(state.is_cut_off());
+            let View::Sessions(view) = state.view() else {
+                return;
+            };
+            // The list is no more told as if it were there.
+            assert!(matches!(view.sessions().rest(), Rest::Failed(_, error) if error.is_gone()));
+            let send = state.control(&Focus::View(InView::Send)).unwrap();
+            assert_eq!(send.kind, Kind::Button(Err(Refusal::CutOff)));
+            assert_eq!(state.run(say(address, "again")), Err(Refusal::CutOff));
+            // Away and back, they are there still; once they are cleared, nothing is.
+            world.run(&mut state, Command::Open(Location::HOME));
+            assert!(!state.is_cut_off());
+            world.run(&mut state, Command::Back);
+            assert!(is_there(&state));
+            assert_eq!(state.draft(), "my first words");
+            assert_eq!(state.path_said().as_deref(), Some("share/psyops"));
+            world.run(&mut state, write(""));
+            world.run(&mut state, Command::Reload);
+            assert!(matches!(state.view(), View::Unknown(_)));
+        }
+    }
+}
+
+/// A place in no context leaves the one selected that was, and coming back to it shows no other's name: not while the path
+/// of the one selected since is read, nor once that fails, whether it was ever read or not.
+#[test]
+fn back_to_a_place_in_no_context_the_name_is_of_the_context_selected_since() {
+    let of_share = |request: &Request| {
+        let is_it = matches!(request, Request::Path(it) if *it == context(SHARE));
+        is_it.then(|| request.failed(silence()))
+    };
+    for nowhere in ["/signals", "/no/such/place"] {
+        for (was_read, is_answered) in [(false, false), (false, true), (true, true)] {
+            let told = format!("{nowhere} {was_read} {is_answered}");
+            let world = World::new();
+            let mut state = world.open(&at(PSYOPS));
+            go(&world, &mut state, nowhere);
+            assert_eq!(state.selected(), context(PSYOPS), "{told}");
+            let settle = |state: &mut State| {
+                state.settle_with(|request| {
+                    let failed = of_share(request);
+                    failed.or_else(|| world.answer(request))
+                });
+            };
+            state
+                .run(Command::Open(Location::read(&at(SHARE))))
+                .unwrap();
+            if was_read {
+                world.settle(&mut state);
+                state.run(Command::Reload).unwrap();
+            }
+            if is_answered {
+                settle(&mut state);
+            }
+            state.run(Command::Back).unwrap();
+            assert_eq!(state.selected(), context(SHARE), "{told}");
+            if is_answered {
+                settle(&mut state);
+            }
+            let said = match (was_read, is_answered) {
+                (_, false) => None,
+                (false, true) => Some(context(SHARE).to_string()),
+                (true, true) => Some("share".to_owned()),
+            };
+            assert_eq!(state.path_said(), said, "{told}");
+            // It fails only now.
+            settle(&mut state);
+            let id = context(SHARE).to_string();
+            assert_eq!(state.path_said(), Some(said.unwrap_or(id)), "{told}");
+        }
+    }
+}
+
+/// The dialog of a search's filters is about the search and not the view: what is written in it stays too.
+#[test]
+fn a_filter_being_written_stays_when_another_client_deletes_the_context() {
+    let world = World::new();
+    let mut state = world.open(&format!("{}/search?q=ghost", at(PSYOPS)));
+    let events = the_events(&state);
+    let value = Field::Condition(0);
+    world.run(&mut state, Command::Begin(Task::FilterSearch));
+    world.run(&mut state, Command::EditFilter(FilterEdit::Add));
+    world.run(&mut state, Command::Write(value, "2026".into()));
+    let id = context(PSYOPS);
+    world.store.contexts.delete(&id.to_string(), 1).unwrap();
+    let gone_now = [happened(Happening::ContextDeleted(id))];
+    hear(&mut state, &events, gone_now);
+    world.settle(&mut state);
+    assert!(matches!(state.view(), View::Unknown(_)));
+    let written = state.dialog().and_then(|dialog| dialog.text(value));
+    assert_eq!(written, Some("2026"));
 }
 
 #[test]
@@ -429,6 +580,9 @@ fn a_place_keeps_what_it_loaded_for_five_steps_each_way_and_its_own_state_beyond
                         (whole.page(), whole.covered())
                     );
                 }
+                (View::Search(view), View::Search(whole)) => {
+                    assert_eq!(view.asked(), whole.asked());
+                }
                 (view, whole) => assert_eq!(view, whole),
             }
             // It was read there, and is as far away again.
@@ -468,14 +622,31 @@ fn a_place_far_ahead_is_read_anew_too() {
 }
 
 #[test]
-fn a_search_comes_back_with_what_it_found_and_is_asked_again() {
-    let world = World::new();
-    let mut state = world.open(&format!("{}/search?q=ghost", at(PSYOPS)));
-    go(&world, &mut state, &at(PSYOPS));
-    assert_eq!(state.run(Command::Back), Ok(()));
-    assert!(has_loaded(&state));
-    let mut waits = state.waits_for().into_iter();
-    assert!(waits.any(|wait| matches!(wait.request, Request::Search(_))));
+fn a_search_comes_back_with_what_it_found_and_is_asked_again_only_where_that_failed() {
+    let asks = |state: &State| {
+        let mut waits = state.waits_for().into_iter();
+        waits.any(|wait| matches!(wait.request, Request::Search(_)))
+    };
+    let path = format!("{}/search?q=ghost", at(PSYOPS));
+    for has_failed in [false, true] {
+        let world = World::new();
+        let mut state = State::new(Start {
+            location: Location::read(&path),
+            ..Start::in_zone(Zone::UTC)
+        });
+        state.settle_with(|request| {
+            let fails = has_failed && matches!(request, Request::Search(_));
+            fails
+                .then(|| request.failed(silence()))
+                .or_else(|| world.answer(request))
+        });
+        go(&world, &mut state, &at(PSYOPS));
+        assert_eq!(state.run(Command::Back), Ok(()));
+        assert_eq!(
+            (has_loaded(&state), asks(&state)),
+            (!has_failed, has_failed)
+        );
+    }
 }
 
 #[test]
@@ -688,7 +859,7 @@ fn a_kept_place_that_is_gone_is_not_opened_again_the_next_time() {
             place,
             ..Left::default()
         },
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     assert_eq!(place_writes(&state), []);
     state

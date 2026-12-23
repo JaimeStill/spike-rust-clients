@@ -1,6 +1,7 @@
 //! The made-up service's contexts, and its answers to what the state asks of them.
 
 use crate::item::Held;
+use crate::search::Went;
 use crate::session::{self, Talk};
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, NewContext, Path};
 use mikoshi_domain::entry::Entry;
@@ -110,26 +111,41 @@ pub struct Service {
     talk: Talk,
     /// What is in the item that it has.
     held: Option<Held>,
+    /// How a search of it goes.
+    went: Option<Went>,
     has_failed: Cell<bool>,
+    /// Whether the context that shows was deleted since.
+    is_gone: Cell<bool>,
     /// The contexts that were made since.
     made: RefCell<Vec<Context>>,
 }
 
 impl Service {
-    /// One with this stock of contexts, this conversation in its session, and this in its item.
-    pub fn talking(stock: Stock, talk: Talk, held: Option<Held>) -> Self {
+    /// One with this stock of contexts, this conversation in its session, this in its item, and a search that goes like
+    /// this.
+    pub fn talking(stock: Stock, talk: Talk, (held, went): (Option<Held>, Option<Went>)) -> Self {
         Self {
             held,
+            went,
             stock,
             talk,
             has_failed: Cell::new(false),
+            is_gone: Cell::new(false),
             made: RefCell::default(),
         }
     }
 
+    /// Deletes the context that shows, as another client would.
+    pub fn lose(&self) {
+        self.is_gone.set(true);
+    }
+
     /// What it answers, or `None` while it doesn't.
     pub fn answer(&self, request: &Request) -> Option<Answer> {
+        let gone = || session::refused(404, "there is no such context");
         match request {
+            Request::Path(_) if self.is_gone.get() => Some(Answer::Path(Err(gone()))),
+            Request::Sessions(..) if self.is_gone.get() => Some(Answer::Sessions(Err(gone()))),
             Request::Children(_, parent, page) => {
                 let after = match &page.at {
                     At::After(cursor) => cursor.parse().unwrap_or(0),
@@ -150,6 +166,7 @@ impl Service {
             Request::Pause(_) => Some(Answer::Paused),
             Request::Covered(..) => Some(Answer::Covered(Ok(items(self.talk)?))),
             Request::Item(_) => Some(Answer::Item(Box::new(Ok(self.held?.detail()?)))),
+            Request::Search(search) => self.went?.answer(search),
             Request::Session(..) => Some(Answer::Session(Box::new(session::read(self.talk)?))),
             Request::Change(Change::CreateContext(new), _) => {
                 Some(Answer::Change(self.make(new)?.map_err(Trouble::Failed)))

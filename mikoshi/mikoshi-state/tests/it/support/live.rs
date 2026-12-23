@@ -10,6 +10,7 @@ use std::time::Duration;
 use mikoshi_domain::contexts::Contexts;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::server::{Service, runtime, write};
 use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
@@ -39,7 +40,7 @@ pub fn app_on(client: Client) -> App {
     let folder = concat!(env!("CARGO_TARGET_TMPDIR"), "/live-content");
     let mut disk = Disk::none(client);
     disk.cache = Some(Cache::new(folder, 1 << 28));
-    let start = Start::default();
+    let start = Start::in_zone(Zone::UTC);
     let mut app = App::new(disk, runtime, start, Options::default(), || {});
     finish(&mut app);
     app

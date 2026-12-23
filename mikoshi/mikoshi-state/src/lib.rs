@@ -34,7 +34,7 @@
 //! let context = creation.egui_ctx.clone();
 //! let wake = move || context.request_repaint();
 //! let (disk, left) = Disk::open(&folders, client);
-//! let start = Start { left, ..Start::default() };
+//! let start = Start { left, zone: Zone::system(), ..Start::in_zone(Zone::UTC) };
 //! let mut app = App::new(disk, runtime, start, Options::default(), wake);
 //!
 //! // Each frame, and each wake, drawn or not, so that uploads go on while the window is hidden:
@@ -42,7 +42,7 @@
 //! for event in app.events() {
 //!     match event {
 //!         Event::FocusRequested(focus) => toolkit.focus(focus),
-//!         Event::FocusReturned(focus) => toolkit.give_back(focus),
+//!         Event::FocusReturned { from, to } => toolkit.give_back(from, to),
 //!         Event::PickWanted(pick) => ask_the_system(pick),
 //!         told => announce(told.to_string()),
 //!     }

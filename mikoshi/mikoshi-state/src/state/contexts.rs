@@ -179,7 +179,7 @@ impl State {
         if from == Origin::ClosedDialog {
             self.view.read_again();
         } else {
-            self.open(Location::Context(context.id()));
+            self.lead(Location::Context(context.id()));
         }
     }
 

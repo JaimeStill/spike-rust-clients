@@ -12,6 +12,7 @@ on_each_backend!(
     a_glyph_s_name_shows_once_a_person_has_rested_on_it_for_half_a_second,
     a_glyph_that_goes_and_comes_back_shows_its_name_after_half_a_second_again,
     escape_hides_a_name_until_a_person_comes_back_and_does_what_it_does,
+    a_hidden_name_stays_so_until_the_pointer_and_the_focus_have_both_left,
     a_name_stands_clear_of_the_controls_around_it,
 );
 
@@ -206,6 +207,54 @@ fn escape_hides_a_name_until_a_person_comes_back_and_does_what_it_does<D: Driver
         frames(&mut window).is_some(),
         "once the focus has come back"
     );
+}
+
+/// Whatever the press led to, as a dialog over the glyph that is closed again: the pointer hasn't gone anywhere, and then the
+/// focus hasn't. Each stays in turn, and only once neither is there does a return show the name.
+fn a_hidden_name_stays_so_until_the_pointer_and_the_focus_have_both_left<D: Driver<Around>>() {
+    let other = Rect::new(200.0, 20.0, 260.0, 50.0);
+    let away = Point::new(100.0, 199.0);
+    for by_escape in [false, true] {
+        let mut window: D = around(vec![GEAR, other]);
+        window.point(GEAR.center());
+        assert!(frames(&mut window).is_some());
+        window.click(GEAR.center());
+        window.frame();
+        assert!(!is_shown(&window), "it goes");
+        assert_eq!(frames(&mut window), None, "while the pointer stays");
+        let places = std::mem::take(&mut window.app_mut().app.places);
+        assert_eq!(frames(&mut window), None);
+        window.app_mut().app.places = places;
+        assert_eq!(frames(&mut window), None, "though the glyph went and came");
+        for back in [false, true] {
+            window.tab(back);
+            window.frame();
+        }
+        assert_eq!(window.app().focus(), Some(&0));
+        if by_escape {
+            window.press(Key::Escape, Modifiers::NONE);
+            window.frame();
+        }
+        window.point(away);
+        assert_eq!(frames(&mut window), None, "the focus is there still");
+        window.point(GEAR.center());
+        assert_eq!(frames(&mut window), None, "it never left");
+        window.tab(false);
+        window.frame();
+        assert_eq!(frames(&mut window), None, "the pointer is there still");
+        window.point(away);
+        window.frame();
+        window.point(GEAR.center());
+        assert!(frames(&mut window).is_some(), "once it has come back");
+        // By the keyboard.
+        window.point(away);
+        window.frame();
+        window.tab(true);
+        assert!(frames(&mut window).is_some());
+        window.press(Key::Enter, Modifiers::NONE);
+        window.frame();
+        assert_eq!(frames(&mut window), None, "while the focus stays");
+    }
 }
 
 fn a_name_stands_clear_of_the_controls_around_it<D: Driver<Around>>() {

@@ -218,6 +218,19 @@ pub struct Line {
     pub hard: bool,
 }
 
+impl Line {
+    /// From where to where the letters of `range` that are on this line go, if any are.
+    pub fn spread(&self, range: &Range<usize>) -> Option<(f32, f32)> {
+        let (first, last) = (self.stops.first()?, self.stops.last()?);
+        let (from, to) = (range.start.max(first.0), range.end.min(last.0));
+        let across = |offset: usize| {
+            let after = self.stops.partition_point(|stop| stop.0 < offset);
+            self.stops.get(after).unwrap_or(last).1
+        };
+        (from < to).then(|| (across(from), across(to)))
+    }
+}
+
 /// What a backend keeps of a text it laid out.
 pub trait Shaped {
     /// Its lines.

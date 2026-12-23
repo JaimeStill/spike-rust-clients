@@ -43,6 +43,7 @@ pub mod id;
 pub mod items;
 pub mod occurrence;
 pub mod operation;
+pub mod phrase;
 pub mod rules;
 pub mod search;
 pub mod stages;

@@ -8,6 +8,7 @@ use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Turn;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::Citation;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, occurrence, problem};
 use mikoshi_fixture::chat::{self as fixture, Held, SESSION, answered, asked, called, returned};
 use mikoshi_screens::Screen;
@@ -62,7 +63,7 @@ fn start(width: f32) -> Start {
             agent: None,
         },
         is_wide: width > 700.0,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     }
 }
 
@@ -792,14 +793,7 @@ const SHIFT_ENTER: (Key, Modifiers) = (
     },
 );
 /// What sends at once: Command on macOS, and Control elsewhere.
-const URGENT: (Key, Modifiers) = (
-    Key::Enter,
-    Modifiers {
-        control: !cfg!(target_os = "macos"),
-        meta: cfg!(target_os = "macos"),
-        ..Modifiers::NONE
-    },
-);
+const URGENT: (Key, Modifiers) = (Key::Enter, Shown::COMMAND);
 const ESCAPE: (Key, Modifiers) = (Key::Escape, Modifiers::NONE);
 
 /// The composer's keys, as the web client has them, with nothing under way and with an answer that streams.
@@ -854,6 +848,51 @@ fn the_composer_s_keys_send_queue_interrupt_and_stop() {
     frame(&mut window);
     assert_eq!(sending(&window), []);
     assert_eq!(window.app().app.state().draft(), "\u{6771}\u{4eac}");
+}
+
+/// Enter while the message before is on its way says why it can't be sent, clear of the field. What is typed on goes in, and
+/// ends that; so does the end of its reason.
+#[test]
+fn a_refused_enter_says_why_clear_of_the_field_until_a_person_types_on_or_it_holds_no_more() {
+    let why = "The message before is still being sent.";
+    for width in [1280.0, 390.0] {
+        for types_on in [true, false] {
+            keeps(&Held::default());
+            let mut window = at(width);
+            let post = send(&mut window, "Before?");
+            let message = Id::View(InView::Message);
+            go_to(&mut window, &message);
+            window.text("Now");
+            frame(&mut window);
+            assert!(!is_painted(&window, why));
+            window.press(Key::Enter, Modifiers::NONE);
+            frame(&mut window);
+            assert!(is_painted(&window, why));
+            let place = |is_it: fn(&Id) -> bool| {
+                let mut places = window.app().places();
+                places.find(|(id, ..)| is_it(id)).unwrap().1
+            };
+            let over = place(|id| matches!(id, Id::Refused(_)));
+            let field = place(|id| *id == Id::View(InView::Message));
+            assert!(over.bottom <= field.top, "{over:?} over {field:?}");
+            window.point(over.center());
+            frame(&mut window);
+            assert!(is_painted(&window, why), "a pointer is no reason to go");
+            if types_on {
+                window.text(" and then");
+                frame(&mut window);
+            } else {
+                hear(&mut window, &post, [Heard::Started]);
+            }
+            assert!(!is_painted(&window, why), "types on: {types_on}");
+            window.text("?");
+            frame(&mut window);
+            let draft = window.app().app.state().draft();
+            assert_eq!(draft, if types_on { "Now and then?" } else { "Now?" });
+            let control = window.app().page().find(&message).unwrap();
+            assert_eq!(control.refused, None);
+        }
+    }
 }
 
 /// A long session: a frame while its answer streams, and nothing of it is read or laid out again.

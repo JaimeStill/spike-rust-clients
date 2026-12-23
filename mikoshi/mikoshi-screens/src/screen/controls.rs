@@ -1,7 +1,7 @@
 //! Each control as a person sees it, by its role, and how much room it takes.
 
 use super::dialog::is_row;
-use super::filter::{is_in_filter, removes};
+use super::filter::{is_in_filter, label_of, removes};
 use super::names::field_of;
 use super::{Id, Screen};
 use crate::Feed;
@@ -9,12 +9,34 @@ use mikoshi_state::command::Field;
 use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
 use native_components::glyph::octicons;
 use native_components::{
-    Kind, Prompt, button_size, button_size_within, button_within, check, check_size, choice,
+    Kind, Prompt, Theme, button_size, button_size_within, button_within, check, check_size, choice,
     choice_height, danger_button, danger_button_size, field, field_height, glyph_button, stepper,
     stepper_height, stepper_inline,
 };
 use native_toolkit::controls::Kind as Does;
-use native_toolkit::{Job, Rect, Style, Ui};
+use native_toolkit::{Job, Point, Rect, Style, Ui};
+
+/// Shows how many there are of what a button is about over its corner, as the web client does, where there are any.
+pub(super) fn count(ui: &mut Ui<'_, Id>, theme: &Theme, count: usize, button: Rect) {
+    if count == 0 {
+        return;
+    }
+    let size = theme.size.xs;
+    let line = (size * theme.leading.ui).round();
+    let style = Style {
+        size,
+        line,
+        ..theme.words(theme.accent.on)
+    };
+    let words = ui.words(&count.to_string(), style);
+    let wide = (words.width + 2.0 * theme.space.xs3).max(line).ceil();
+    let corner = Point::new(button.right - wide, button.top);
+    let corner = corner.moved((wide / 4.0).round(), -(line / 4.0).round());
+    let pill = Rect::sized(corner, wide, line);
+    ui.backend.fill(pill, line / 2.0, theme.accent.solid);
+    let at = Point::new(pill.center().x - words.width / 2.0, pill.top);
+    ui.backend.text(at, &words, None);
+}
 
 impl<F: Feed> Screen<F> {
     /// How wide and high a control is, where there is room for one this wide.
@@ -26,7 +48,7 @@ impl<F: Feed> Screen<F> {
         match control.kind {
             Does::Check { .. } => {
                 let width = if width > 0.0 { width } else { f32::INFINITY };
-                check_size(ui, theme, id, width)
+                check_size(ui, theme, label_of(id, &control.name), width)
             }
             Does::Choice { .. } if is_row(id) => (width, stepper_height(ui, theme, id, width)),
             Does::Choice { .. } => (width, choice_height(ui, theme, id, width)),
@@ -86,7 +108,9 @@ impl<F: Feed> Screen<F> {
                 button_within(ui, &theme, kind, id, rect.width(), at);
             }
             Does::Link(()) => drop(button_within(ui, &theme, Kind::Link, id, rect.width(), at)),
-            Does::Check { .. } => check(ui, &theme, id, rect),
+            Does::Check { .. } => {
+                check(ui, &theme, id, (rect, label_of(id, &control.name)));
+            }
             Does::Choice { .. } if is_row(id) => stepper(ui, &theme, id, rect),
             Does::Choice { .. } if *id == Id::View(InView::PageSize) => {
                 stepper_inline(ui, &theme, id, (rect, true));
@@ -141,24 +165,29 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// What an empty field says of itself, drawn in it and told alike, where it says anything.
+    pub(super) fn prompt(&self, field: Field) -> Option<String> {
+        let state = self.feed.state();
+        match field {
+            Field::Search if state.query().is_empty() => Some(state.search_prompt()),
+            Field::Message if state.draft().is_empty() => Some(state.message_prompt().to_owned()),
+            _ => None,
+        }
+    }
+
     /// Shows a field with the state's text in it.
     fn edit(&self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
         let Some(which) = field_of(id) else {
             return;
         };
-        let state = self.feed.state();
-        let (words, key) = match which {
-            Field::Search => {
-                let key = BINDINGS.iter().find(|it| it.control == InHeader::Search);
-                (Some(state.search_prompt()), key.map(|it| it.key()))
-            }
-            Field::Message => (Some(state.message_prompt().to_owned()), None),
-            // Its name stands nowhere: the arrows beside it say what it is.
-            Field::Page => (Some(String::new()), None),
-            // Its row says what it is.
-            Field::Condition(_) => (Some(String::new()), None),
-            _ => (None, None),
-        };
+        // The name of these stands nowhere: what is in them says what they are, or the arrows and the row beside them.
+        let is_named = !matches!(
+            which,
+            Field::Search | Field::Message | Field::Page | Field::Condition(_)
+        );
+        let words = (!is_named).then(|| self.prompt(which).unwrap_or_default());
+        let key = BINDINGS.iter().find(|it| it.control == InHeader::Search);
+        let key = key.filter(|_| which == Field::Search).map(|it| it.key());
         let prompt = words.as_deref().map(|words| Prompt {
             words,
             key: key.as_deref(),

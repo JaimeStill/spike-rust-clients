@@ -14,6 +14,7 @@ use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::contexts::Name;
 use mikoshi_domain::events::Happening;
 use mikoshi_domain::id::SessionId;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::chat::{answered, asked, numbered, queued, turn};
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey, Refusal, Task};
@@ -425,7 +426,7 @@ fn words_that_an_agent_was_told_before_its_turns_were_read_are_no_sign_that_a_me
     let side = format!("{}?agent={}", chat_path(waiting()), paused());
     let mut state = State::new(Start {
         location: Location::read(&side),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     while let Some(wait) = state.waits_for().first().cloned() {
         if matches!(wait.request, Request::Subagent(..)) {
@@ -816,6 +817,28 @@ fn a_first_message_makes_its_session_and_goes_there() {
     assert!(state.returned().is_some());
 }
 
+/// The answer that a session was made leads there while the person types the next search, and takes none of it. A place
+/// that they go to themselves starts with nothing typed, and the one they come back to has its own.
+#[test]
+fn a_session_that_is_made_takes_nothing_that_is_typed_in_the_search() {
+    let world = World::new();
+    let list = format!("{}/chat", at(PSYOPS));
+    let mut state = world.open(&list);
+    let address = Address::New(context(PSYOPS));
+    let typed = Command::Write(Field::Search, "half a".to_owned());
+    run(&mut state, [write("hi"), say(address, "hi"), typed]);
+    let post = posts(&state).remove(0);
+    let made = world.chats.borrow_mut().make();
+    let id = made.id;
+    hear(&mut state, &post, [Heard::Made(made)]);
+    assert!(matches!(state.view(), View::Session(view) if view.session == id));
+    assert_eq!(state.query(), "half a");
+    run(&mut state, [Command::Open(Location::HOME)]);
+    assert_eq!(state.query(), "");
+    run(&mut state, [Command::Back]);
+    assert_eq!(state.query(), "half a");
+}
+
 #[test]
 fn decisions_go_out_together_once_every_call_is_chosen() {
     let world = World::new();
@@ -1004,7 +1027,7 @@ fn a_session_that_waits_for_decisions_is_told_of_once() {
     let world = World::new();
     let start = Start {
         location: Location::read(&chat_path(waiting())),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let (mut state, told) = world.open_telling(start);
     let said = "2 calls wait for decisions: start_subagent (main agent), list (Survey), in \

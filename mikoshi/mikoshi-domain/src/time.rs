@@ -62,7 +62,9 @@ impl Zone {
     pub fn system() -> Result<Self, Error> {
         match TimeZone::try_system() {
             Ok(zone) => Ok(Self(zone)),
-            Err(error) => Err(Error::Invalid(format!("no time zone is set: {error}"))),
+            Err(error) => Err(Error::Invalid(format!(
+                "this machine's time zone can't be read: {error}"
+            ))),
         }
     }
 

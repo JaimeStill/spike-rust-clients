@@ -6,6 +6,7 @@ use crate::support::reader::{Reading, read};
 use crate::support::{Bare, open, opening, themes};
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, Path};
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::time::Zone;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Task;
@@ -134,7 +135,7 @@ fn on_psyops() -> Window<Screen<Bare>> {
 fn on_psyops_at(width: f32) -> Window<Screen<Bare>> {
     let start = Start {
         location: Location::Context(id(PSYOPS)),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     open(start, answer, width)
 }
@@ -397,7 +398,7 @@ fn the_views_controls_scroll_into_view_at_390_at_the_largest_text() {
     let mut start = Start {
         location: Location::Context(id(PSYOPS)),
         is_wide: false,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let largest = TextSize::ALL.last().copied();
     let largest = largest.unwrap_or_else(|| panic!("no text sizes"));
@@ -507,7 +508,7 @@ fn scroll(window: &mut Window<Screen<Bare>>, count: usize) -> Vec<Duration> {
 
 #[test]
 fn scrolling_a_tree_at_rest_tells_a_tool_where_its_rows_are_and_nothing_else() {
-    let mut window = open(Start::default(), answer_many::<200>, 1280.0);
+    let mut window = open(Start::in_zone(Zone::UTC), answer_many::<200>, 1280.0);
     rest(&mut window);
     let sent = |window: &Window<Screen<Bare>>| window.told(|heard| heard.sent);
     let (nodes, before) = (window.told(|heard| heard.nodes.clone()), sent(&window));
@@ -547,7 +548,12 @@ mod stress {
     fn five_thousand_rows_open_with_a_tool_listening_within_a_frame() {
         let open = || {
             let began = Instant::now();
-            let mut window = opening(Start::default(), answer_many::<5_000>, 1280.0, themes());
+            let mut window = opening(
+                Start::in_zone(Zone::UTC),
+                answer_many::<5_000>,
+                1280.0,
+                themes(),
+            );
             let (frames, worst) = rest(&mut window);
             let opened = began.elapsed();
             let rows = window.told(|heard| heard.nodes.len());
@@ -655,7 +661,7 @@ fn answer_in_pages(request: &Request) -> Option<Answer> {
 fn read_more_held(meanwhile: impl FnOnce(&mut Window<Screen<Bare>>)) -> Window<Screen<Bare>> {
     let start = Start {
         location: Location::Context(ContextId::ROOT),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let mut window = open(start, answer_in_pages, 1280.0);
     let more = Id::Pane(InPane::Row(RowKey::More(ContextId::ROOT, 2)));
@@ -707,7 +713,7 @@ fn the_pane_s_head_has_the_selected_path_over_one_row_of_what_can_be_done() {
     for (at, path, count) in [(PSYOPS, "share/psyops", 5), (0, "root", 2)] {
         let start = Start {
             location: Location::Context(id(at)),
-            ..Start::default()
+            ..Start::in_zone(Zone::UTC)
         };
         let window = open(start, answer, 1280.0);
         let path_said = Id::Region(Region::Selected);
@@ -732,7 +738,7 @@ fn the_pane_s_head_has_the_selected_path_over_one_row_of_what_can_be_done() {
 fn the_tree_scrolls_to_the_context_that_a_location_opens_and_not_after_one_chosen_in_it() {
     let start = Start {
         location: Location::Context(id(VIEWS)),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let window = open(start, answer, 1280.0);
     let whole = placed(&window, &row(VIEWS)).unwrap_or_else(|| panic!("no views"));
@@ -740,7 +746,7 @@ fn the_tree_scrolls_to_the_context_that_a_location_opens_and_not_after_one_chose
     let low = whole.top - 60.0;
     let start = Start {
         location: Location::Context(id(VIEWS)),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let mut window = open_low(start, low);
     let own = placed(&window, &row(VIEWS)).unwrap_or_else(|| panic!("views is out of view"));
@@ -766,7 +772,7 @@ fn open_low(start: Start, height: f32) -> Window<Screen<Bare>> {
         is_chatty: false,
     };
     let screen = Screen::new(feed, themes(), Scheme::Light);
-    let mut window = Window::open((1280.0, height), Watched::new(screen));
+    let mut window: Window<_> = Window::open((1280.0, height), Watched::new(screen));
     window.frame();
     window.rest();
     window
@@ -804,7 +810,7 @@ fn answer_with_a_query(request: &Request) -> Option<Answer> {
 fn a_query_context_says_so_doesn_t_open_and_offers_no_context_under_it() {
     let start = Start {
         location: Location::Context(id(TOUR)),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let window = open(start, answer_with_a_query, 1280.0);
     assert_eq!(place(&window, TOUR), (2, (2, 3), None));

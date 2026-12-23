@@ -61,7 +61,8 @@ impl Error {
         matches!(self, Self::Service(ServiceError::Refused(problem)) if problem.status == 409)
     }
 
-    pub(crate) fn or_conditions(self, given: impl Fn(usize) -> Vec<usize>) -> Self {
+    /// This, or that conditions were refused, where the detail of a refusal has any `named_in` it.
+    pub(crate) fn or_conditions(self, named_in: impl Fn(&str) -> Vec<usize>) -> Self {
         let Self::Service(ServiceError::Refused(Problem {
             status: 400,
             detail: Some(detail),
@@ -70,7 +71,7 @@ impl Error {
         else {
             return self;
         };
-        let mut refused: Vec<usize> = named_conditions(detail).flat_map(given).collect();
+        let mut refused = named_in(detail);
         refused.sort_unstable();
         refused.dedup();
         if refused.is_empty() {
@@ -83,7 +84,8 @@ impl Error {
     }
 }
 
-fn named_conditions(detail: &str) -> impl Iterator<Item = usize> {
+/// The conditions a refusal names by their numbers.
+pub(crate) fn numbered_in(detail: &str) -> impl Iterator<Item = usize> {
     detail
         .split("filter[")
         .skip(1)

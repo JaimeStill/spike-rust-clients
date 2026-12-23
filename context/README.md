@@ -5,11 +5,12 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** checkpoints 1 to 4 of M3's nine ([milestones](milestones.md)), Make it yours, Ask a question, Find
-and read, and Organize, are done: 46 of 94 rows pass. Of checkpoint 3's rows S4 alone waits, for the search and Signals
-views. Next is checkpoint 5, Search (Q1 to Q8), with issues 121 and 132's first two. The media probe is done
-([0012](../docs/decisions/0012-media.md), a draft; its questions are A14 and A16 to A19), and playing is built in
-checkpoint 9, after Jaime has worked through how a file that can only be saved looks.
+**Next action:** checkpoints 1 to 5 of M3's nine ([milestones](milestones.md)), Make it yours, Ask a question, Find
+and read, Organize, and Search, are done: 54 of 94 rows pass. Of checkpoint 3's rows S4 alone waits, for the Signals
+view. Next is checkpoint 6, Add files (U1 to U6), which opens with the probe of dropping and picking a file (issue 82),
+and takes issue 113. The media probe is done ([0012](../docs/decisions/0012-media.md), a draft; its questions are A14
+and A16 to A19), and playing is built in checkpoint 9, after Jaime has worked through how a file that can only be saved
+looks.
 How the code is arranged around its data structures (issue 123) waits for Jaime's own reading;
 nothing moves before it. One heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items are
 [issues](https://github.com/JaimeStill/spike-rust-clients/issues).

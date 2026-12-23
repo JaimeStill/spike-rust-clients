@@ -16,7 +16,7 @@ use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, SubagentId};
 use mikoshi_domain::occurrence::Occurrence;
 
-use crate::command::{Command, NoticeKey, Refusal, Task};
+use crate::command::{Command, Field, NoticeKey, Refusal, Task};
 use crate::kit::controls::{Kind, Place, Shortcut};
 use crate::location::{Location, Terms};
 use crate::state::State;
@@ -343,7 +343,8 @@ impl Focus {
 }
 
 /// A control as it is now: its name, for its text, its hint, and a screen reader, and what it does. A button
-/// whose offer is a [`Refusal`] is drawn disabled, with the reason as its description.
+/// whose offer is a [`Refusal`] is drawn disabled, with the reason as its description. A field whose offer is one isn't:
+/// it can be typed in while [`check_typing`](State::check_typing) says so, and the reason is its button's.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Control {
     /// Its name.
@@ -471,10 +472,19 @@ impl State {
         self.path().shown().map(path_label)
     }
 
-    /// What stands for the context atop its views: its path, or its id where that can't be read.
+    /// What stands for the context atop its views: its path, or where that can't be read what it was called last, or its id
+    /// where nothing is known of it.
     pub fn path_said(&self) -> Option<String> {
-        let unread = || self.path().error().map(|_| self.selected().to_string());
-        self.path_shown().or_else(unread)
+        let last = || self.was_called().map(str::to_owned);
+        let unread = |_| last().unwrap_or_else(|| self.selected().to_string());
+        self.path_shown()
+            .or_else(|| self.path().error().map(unread))
+    }
+
+    /// Whether a person can type in a field now, whatever covers it, or why not. It is what a write there is told, and
+    /// another question than whether what Enter does there can be done, which an empty field's can't.
+    pub fn check_typing(&self, field: Field) -> Result<(), Refusal> {
+        self.check_uncovered(&Command::Write(field, String::new()))
     }
 
     /// What a control offers, whatever covers it.

@@ -3,7 +3,7 @@
 use crate::access::content_id;
 use crate::adapter::Update;
 use crate::control::{Entry, focus_node, option_id};
-use crate::hint::Rested;
+use crate::hint::{Hushed, Rested};
 use crate::list::Room;
 use crate::{
     Backend, Budget, Control, Event, Hint, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id,
@@ -51,9 +51,14 @@ pub enum Effect<I> {
     /// Moves the focus back to what had it when a person left a view that now comes back, which stands as they left it:
     /// as [`Focus`](Self::Focus), but the view doesn't scroll to it, as the DOM's `focus({ preventScroll: true })`.
     Restore(I),
-    /// Gives the focus back to what had it before it came to where it is, by a person or by [`Focus`](Self::Focus), and
-    /// the view doesn't scroll to it either. Where that is gone it goes to this control, as from any that is gone.
-    Return(I),
+    /// Gives the focus back to what had it before it came to a control, by a person or by [`Focus`](Self::Focus), and the
+    /// view doesn't scroll to it either. Where the focus is on another control by now, nothing is to be given back.
+    Return {
+        /// The control that is left.
+        from: I,
+        /// Where it goes if what had it is gone, as from any that is gone. Where this isn't there either, it stays.
+        to: I,
+    },
 }
 
 /// What had the focus as it went elsewhere, for giving it back.
@@ -227,8 +232,8 @@ pub struct Toolkit<I> {
     /// The hints of the frame's controls, each with where its control stands, and the control that a person rests on.
     pub(crate) hints: Vec<(I, Rect, Hint)>,
     pub(crate) rested: Option<Rested<I>>,
-    /// The controls whose hints Escape has hidden, until the person leaves them.
-    pub(crate) hushed: Vec<I>,
+    /// The controls whose hints Escape or a press has hidden, until the person leaves them.
+    pub(crate) hushed: Vec<Hushed<I>>,
     /// How far the keys turn lists in this frame, in order.
     pub(crate) turns: Vec<(&'static str, Turn)>,
     /// The frame's lists that have more than they show, each with how low a stop has to end for its reveal to show the
@@ -394,6 +399,12 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             if matches!(event, Event::Key(press) if *press == escape) {
                 self.hush();
             }
+            if let Event::Key(press) = event
+                && is_press(press)
+                && let Some(id) = self.focus.clone()
+            {
+                self.hush_at(id);
+            }
             let before = self.focus.clone();
             self.is_by_keyboard = match event {
                 Event::Key(_) | Event::Tab { .. } | Event::Asked(..) => true,
@@ -451,6 +462,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         app.show(&mut ui);
         ui.show_hint();
         self.has_gone = false;
+        self.find_unreached(app, backend);
+        // A tool is told of the page that was drawn, before what was typed is run, which may bring another: a dialog that an
+        // answer closes there has its field drawn already, and nothing that the field would be in. What comes of it is
+        // drawn and told in the next frame.
+        let page = self.page(app);
+        self.update(&page, &input, backend);
+        drop(page);
         let edits = std::mem::take(&mut self.edits);
         let is_edited = !edits.is_empty();
         for (id, text) in edits {
@@ -471,13 +489,11 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             self.has_gone = true;
             backend.wake();
         }
-        self.find_unreached(app, backend);
         let page = self.page(app);
         if self.reach(&page) != self.under {
             // Something else has come under the pointer, and shows it in the next frame.
             backend.wake();
         }
-        self.update(&page, &input, backend);
     }
 
     /// Whether an event is what a key types that has just been a command. The command may have moved the focus to a
@@ -587,6 +603,19 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
     }
 
+    /// Gives the focus back from the control that has it to what had it before, or else has it go `to` another.
+    fn go_back<C: Clone>(&mut self, page: &Page<'_, I, C>, from: &I, to: I) {
+        let came = self.came.take().filter(|(own, _)| own == from);
+        let mut left = came.map_or_else(|| self.left(), |(_, left)| left);
+        // Not to where it is, which it was asked to leave.
+        left.id = left.id.filter(|own| own != from);
+        let has_former = left.id.as_ref().is_some_and(|id| page.place(id).is_some());
+        if has_former || page.place(&to).is_some() {
+            left.fallbacks = vec![to];
+            self.give_back(page, left);
+        }
+    }
+
     /// Moves the focus where the program or a layer sends it, which may be out of view. One that `is_back` is given back,
     /// and nobody moved it: it leaves everything where it was scrolled, as a browser does when it closes a dialog.
     fn send(&mut self, id: I, is_back: bool) {
@@ -608,15 +637,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 let (id, is_back) = match effect {
                     Effect::Focus(id) => (id, false),
                     Effect::Restore(id) => (id, true),
-                    Effect::Return(id) => {
-                        let came = self.came.take();
-                        let came = came.filter(|(to, _)| self.focus.as_ref() == Some(to));
-                        if page.place(&id).is_some() {
-                            let mut left = came.map_or_else(|| self.left(), |(_, left)| left);
-                            // Not to where it is, which it was asked to leave.
-                            left.id = left.id.filter(|own| self.focus.as_ref() != Some(own));
-                            left.fallbacks = vec![id];
-                            self.give_back(&page, left);
+                    Effect::Return { from, to } => {
+                        if self.focus.as_ref() == Some(&from) {
+                            self.go_back(&page, &from, to);
                         }
                         continue;
                     }
@@ -804,6 +827,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let hit = self.hit(at).filter(|hit| !page.covers(&hit.id));
         let hit = hit.map(|hit| (hit.id.clone(), hit.part));
         let (id, part) = hit?;
+        self.hush_at(id.clone());
         let around = around.unwrap_or_default();
         let under = |it: &&Drawn<I>| it.drags && it.shown.contains(at) && around.contains(&it.id);
         let mut drawn = self.drawn.iter().rev().filter(under);
@@ -1177,6 +1201,11 @@ fn shows_focus(press: &Press) -> bool {
     let modifiers = press.modifiers;
     let is_held = modifiers.control || modifiers.alt || modifiers.meta;
     !is_held && !matches!(press.key, Key::Char(_) | Key::Escape)
+}
+
+/// Whether a key presses the control that has the focus.
+fn is_press(press: &Press) -> bool {
+    press.modifiers == Modifiers::NONE && matches!(press.key, Key::Enter | Key::Space)
 }
 
 /// Whether an event can mean something outside of the field that has the focus.

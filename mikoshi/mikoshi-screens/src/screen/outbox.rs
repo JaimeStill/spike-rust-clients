@@ -3,15 +3,18 @@
 use super::names::name;
 use super::{Id, Screen};
 use crate::Feed;
-use mikoshi_state::state::Event as Happened;
+use mikoshi_state::command::{Command as Asked, Refusal};
+use mikoshi_state::focus::Focus;
+use mikoshi_state::state::{Event as Happened, State};
 use native_toolkit::Effect;
+use std::cell::Cell;
 
 /// The last of something told, and how many were told before it: each is another node, since a tool tells a
 /// live node when it comes or its name changes, and the same told again would change nothing.
 #[derive(Default)]
 pub(super) struct Told {
     pub(super) last: Option<(u64, String)>,
-    /// Whether a frame's tree has held the last: a frame begins once the one before was told. Until then, more is
+    /// Whether a frame's tree has held the last: it does once that frame is drawn. Until then, more is
     /// joined onto it, so that two told within one frame are both heard.
     is_told: bool,
 }
@@ -40,7 +43,7 @@ impl Told {
         self.last = None;
     }
 
-    /// Notes that the frame before was told what is told now, as the next begins.
+    /// Notes that the tree of the frame that was drawn holds what is told now.
     pub(super) fn was_told(&mut self) {
         self.is_told = true;
     }
@@ -53,7 +56,54 @@ impl Told {
     }
 }
 
+/// Why something couldn't be done, and what that was.
+pub(super) struct Refused {
+    why: Refusal,
+    /// The command, or none for what a control or a key offers and can't do.
+    command: Option<Asked>,
+}
+
+impl Refused {
+    /// Whether `state` refuses it still, for the same reason.
+    fn holds(&self, state: &State) -> bool {
+        let is_it = |offer: Option<Refusal>| offer.as_ref() == Some(&self.why);
+        if let Some(command) = &self.command {
+            return is_it(state.check(command).err());
+        }
+        let is_offered = |at: &Focus| {
+            let found = Cell::new(false);
+            if let Some(control) = state.control(at) {
+                control.kind.map(|offer| {
+                    found.set(found.get() || is_it(offer.err()));
+                });
+            }
+            found.get()
+        };
+        let mut shortcuts = state.shortcuts().into_iter();
+        let mut ways = [Asked::Back, Asked::Forward].into_iter();
+        ways.any(|way| is_it(state.check(&way).err()))
+            || shortcuts.any(|it| is_it(it.command.err()))
+            || state.order().iter().any(is_offered)
+    }
+}
+
 impl<F: Feed> Screen<F> {
+    /// Tells why something can't be done: `command`, or without one what a control offers.
+    pub(super) fn tell_refused(&mut self, why: Refusal, command: Option<Asked>) {
+        self.refusal.tell(why.to_string());
+        let refused = Refused { why, command };
+        // What only this attempt could show has no end to wait for.
+        self.refused = Some(refused).filter(|it| it.holds(self.feed.state()));
+    }
+
+    /// Ends telling it once it holds no more, as when the message before has been sent.
+    pub(super) fn end_refusal(&mut self) {
+        let state = self.feed.state();
+        if self.refused.take_if(|it| !it.holds(state)).is_some() {
+            self.refusal.clear();
+        }
+    }
+
     /// Takes the state's outbox: what a person is told is told, and where the state asks the focus to go is the
     /// toolkit's, which owns it, as is giving a place that has come back its focus.
     pub(super) fn take_events(&mut self) -> Vec<Effect<Id>> {
@@ -64,8 +114,10 @@ impl<F: Feed> Screen<F> {
                 Happened::FocusRequested(at) => {
                     asked.extend(name(self.feed.state(), &at).map(Effect::Focus));
                 }
-                Happened::FocusReturned(at) => {
-                    asked.extend(name(self.feed.state(), &at).map(Effect::Return));
+                Happened::FocusReturned { from, to } => {
+                    let state = self.feed.state();
+                    let ends = name(state, &from).zip(name(state, &to));
+                    asked.extend(ends.map(|(from, to)| Effect::Return { from, to }));
                 }
                 Happened::Reported(_) | Happened::Told(_) => told.extend(event.told()),
                 // Not yet wired: the screen asks no system dialog for files yet.

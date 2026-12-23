@@ -4,6 +4,7 @@
 //! The conversation has the room the rest leaves, and a few lines at the least. Where the window is lower than that,
 //! all of it scrolls as one, as the web client's page does.
 
+use super::controls::count;
 use super::names::is_below;
 use super::page::is_row;
 use super::view::Banner;
@@ -58,6 +59,8 @@ pub(super) struct Placed {
     pub controls: Vec<(Id, Rect)>,
     pub tabs: Vec<(Id, Rect)>,
     pub glyphs: Vec<(Id, Rect)>,
+    /// What is said on one line, whatever it says.
+    pub lines: Vec<(Id, Rect)>,
     /// Links in running text.
     pub links: Vec<(Id, Rect)>,
     /// Wide buttons with a glyph alone.
@@ -79,7 +82,7 @@ pub(super) struct Placed {
     pub sending: Option<Rect>,
     /// What scrolls by itself, and the place of it: the sessions.
     pub listed: Option<(Rect, Rc<Placed>)>,
-    /// The place of a context's items, which scroll by themselves too.
+    /// The place of a context's items or a search's matches, which scroll by themselves too.
     pub items: Option<Rect>,
     pub bottom: f32,
 }
@@ -154,6 +157,8 @@ impl<F: Feed> Screen<F> {
             self.arrange_item(ui, &theme, inside, tools)
         } else if self.has_items() {
             self.arrange_items(ui, &theme, inside, tools)
+        } else if self.has_search() {
+            self.arrange_search(ui, &theme, inside, tools)
         } else if self.has_sessions() {
             self.arrange_sessions(ui, &theme, inside, tools)
         } else {
@@ -180,16 +185,21 @@ impl<F: Feed> Screen<F> {
                 self.show_text(ui, &theme, place.moved(inside.left, top), parts);
             }
             if let Some(place) = placed.items {
-                self.show_items(ui, &theme, place.moved(inside.left, top));
+                let place = place.moved(inside.left, top);
+                if self.has_search() {
+                    self.show_matches(ui, &theme, place);
+                } else {
+                    self.show_items(ui, &theme, place);
+                }
             }
         });
         self.here.scrolled.frame(ui, &theme, &main, (shown, reach));
     }
 
-    /// The tab of what shows: the context's items, or its sessions. An item is neither, as in the web client.
+    /// The tab of what shows: the context's items, or its sessions. An item is neither, nor a search, as in the web client.
     pub(super) fn current_tab(&self) -> Option<Id> {
         let tab = match self.feed.state().view() {
-            View::Item(_) => return None,
+            View::Item(_) | View::Search(_) => return None,
             View::Context(_) => InView::Context,
             _ => InView::Chat,
         };
@@ -211,7 +221,7 @@ impl<F: Feed> Screen<F> {
         // Until the path is read, the heading's own words stand there, or none where the heading has its own place.
         let path = ui.control(&Id::Region(Region::Path));
         if let Some(path) = path.or_else(|| ui.control(&Id::View(InView::Top))) {
-            let is_blank = (self.has_items() || self.item().is_some())
+            let is_blank = (self.has_items() || self.has_search() || self.item().is_some())
                 && self.feed.state().path_said().is_none();
             let mut job = Job::new(if is_blank { " " } else { &path.name }, quiet);
             job.width = width;
@@ -390,6 +400,9 @@ impl<F: Feed> Screen<F> {
         for (place, words) in &placed.said {
             ui.backend.text(place.moved(left, top), words, None);
         }
+        for (id, place) in &placed.lines {
+            self.show_line(ui, theme, id, at(place));
+        }
         for (id, place) in &placed.links {
             link(ui, theme, id, at(place));
         }
@@ -402,6 +415,9 @@ impl<F: Feed> Screen<F> {
                 }
             } else {
                 self.put(ui, id, at(place));
+                if *id == Id::View(InView::Filters) {
+                    count(ui, theme, self.filters_applied(), at(place));
+                }
             }
         }
         let current = self.current_tab();

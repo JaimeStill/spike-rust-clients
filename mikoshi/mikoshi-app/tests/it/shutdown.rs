@@ -40,7 +40,7 @@ impl Start for Network {
     }
 }
 
-fn folders(name: &str) -> Folders {
+pub(crate) fn folders(name: &str) -> Folders {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     _ = fs::remove_dir_all(&folder);
     Folders {
@@ -51,13 +51,12 @@ fn folders(name: &str) -> Folders {
     }
 }
 
-/// Runs the state's part of the root, which opens where it was left, at `at`, and a window that goes to the signals, chooses a palette and a dark scheme, then ends so.
-fn run(
+/// The state's part of the root, which opens where it was left, for a window to run in, and the state's app.
+pub(crate) fn composed(
     folders: &Folders,
     server: &Server,
-    ends: Ends,
-    at: &Location,
-) -> std::thread::Result<Ended<Result<(), String>>> {
+    wake: Arc<dyn Fn() + Send + Sync>,
+) -> (Lifecycle<'static>, Late<App>) {
     let mut lifecycle = Lifecycle::default();
     let client = lifecycle.late("client");
     let runtime = lifecycle.late("runtime");
@@ -82,15 +81,26 @@ fn run(
     );
     let opened = Opened::new(folders.clone(), client.for_("disk"), None, disk.clone());
     add(&mut lifecycle, "disk", Part::start(opened));
-    let wake = Arc::new(|| {});
     let keeper = Keeper::new(
         disk.for_("state"),
         runtime.for_("state"),
         (None, None),
-        wake.clone(),
+        wake,
         state.clone(),
     );
     add(&mut lifecycle, "state", Part::both(keeper));
+    (lifecycle, state)
+}
+
+/// Runs that at `at`, and a window that goes to the signals, chooses a palette and a dark scheme, then ends so.
+fn run(
+    folders: &Folders,
+    server: &Server,
+    ends: Ends,
+    at: &Location,
+) -> std::thread::Result<Ended<Result<(), String>>> {
+    let wake = Arc::new(|| {});
+    let (lifecycle, state) = composed(folders, server, wake.clone());
     let lent = state.for_("window");
     let window = || {
         let mut app = lent.take();

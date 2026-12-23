@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Doing, Now, Reached};
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Command, Task};
@@ -70,10 +71,14 @@ fn all_noted(state: &mut State) {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut picked = State::default();
-    time("picking them", State::default, |state| {
-        _ = black_box(state.run(pick()));
-    });
+    let mut picked = State::new(Start::in_zone(Zone::UTC));
+    time(
+        "picking them",
+        || State::new(Start::in_zone(Zone::UTC)),
+        |state| {
+            _ = black_box(state.run(pick()));
+        },
+    );
     _ = picked.run(pick());
     let mut noted = picked.clone();
     all_noted(&mut noted);
@@ -154,7 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         client::Options::default(),
     )?;
     let runtime = Arc::new(Runtime::new()?);
-    let (start, options) = (Start::default(), Options::default());
+    let (start, options) = (Start::in_zone(Zone::UTC), Options::default());
     let mut app = App::new(Disk::none(client), runtime, start, options, || {});
     let begun = Instant::now();
     _ = app.run(pick());

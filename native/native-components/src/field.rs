@@ -44,7 +44,7 @@ pub fn area_height<I: Clone + PartialEq + Hash>(
 }
 
 /// Lays a text out on one line this wide, and ends it early where it has no room.
-fn cut<I: Clone + PartialEq + Hash>(
+pub(crate) fn cut<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     text: &str,
     style: Style,

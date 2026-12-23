@@ -8,7 +8,7 @@ use native_core::error::Error as ServiceError;
 use native_core::page::{Page, PageRequest};
 use native_core::request::Write;
 use native_http::client::Client;
-use native_http::gather::gather;
+use native_http::gather::{gather, gather_within};
 use native_http::runtime::Bench;
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
@@ -23,6 +23,23 @@ use crate::time::Timestamp;
 use crate::word::words;
 
 const READS_AT_ONCE: NonZeroUsize = NonZeroUsize::new(8).unwrap();
+
+/// The routes, the way an item goes as it is read, as the web client lists them at `ce3a365`, after those of the service's
+/// own reader of documents (docproc v0.12.0). It is a copy that nothing checks against
+/// the service. A filter by another route is sent all the same.
+pub const ROUTES: [&str; 11] = [
+    "document",
+    "office",
+    "vision",
+    "vision-converted",
+    "nested",
+    "onenote",
+    "archive",
+    "audio",
+    "video",
+    "text",
+    "unrouted",
+];
 
 words! {
     /// What made an item.
@@ -406,15 +423,21 @@ impl Items {
 
     /// Reads the names of `ids`, each once, such as for [`Answer::matches`](crate::search::Answer::matches).
     /// One that can't be read keeps its reason, which may be that the item is
-    /// [gone](Error::is_gone).
-    pub async fn names(&self, ids: &[ItemId]) -> Vec<(ItemId, Result<String, Error>)> {
+    /// [gone](Error::is_gone). It takes `limit` in all at the most, and one that isn't read by then has timed out.
+    pub async fn names(
+        &self,
+        ids: &[ItemId],
+        limit: Duration,
+    ) -> Vec<(ItemId, Result<String, Error>)> {
         let mut seen = HashSet::new();
         let ids: Vec<ItemId> = ids.iter().copied().filter(|&id| seen.insert(id)).collect();
-        let found = self.find_each(&ids).await;
-        let named = |(id, found): (ItemId, Result<ItemDetail, Error>)| {
+        let reads = ids.iter().map(|&id| self.find(id)).collect();
+        let found = gather_within(READS_AT_ONCE, limit, reads).await;
+        let named = |(id, found): (ItemId, Option<Result<ItemDetail, Error>>)| {
+            let found = found.unwrap_or(Err(Error::Service(ServiceError::Timeout)));
             (id, found.map(|found| found.item.name))
         };
-        found.into_iter().map(named).collect()
+        ids.into_iter().zip(found).map(named).collect()
     }
 
     /// Reads one page of every item, the oldest first.

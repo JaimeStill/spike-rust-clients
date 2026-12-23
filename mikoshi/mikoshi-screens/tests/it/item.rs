@@ -2,15 +2,15 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Bare, open};
+use crate::support::{Bare, open, to_the_path};
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::{ItemDetail, Making, Origin, Provenance};
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, item};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::Command;
 use mikoshi_state::focus::{InPane, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
@@ -68,7 +68,7 @@ fn at_letters(
         location: Location::read(&format!("/contexts/{SHARE}/items/{ITEM}")),
         is_wide: size.0 > 700.0,
         downloads: Some("/downloads".into()),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     start.left.settings = Settings::default().with(Setting::TextSize(letters));
     let mut window = open(start, service, size.0);
@@ -1000,7 +1000,7 @@ fn a_person_who_comes_back_from_what_opens_over_a_text_finds_their_place() {
                     window.click(content.center());
                 } else {
                     // Where a person arrives.
-                    window.app_mut().app.ask(Command::LeaveSearch);
+                    to_the_path(&mut window);
                 }
                 rest(&mut window);
                 window.point(content.center());
@@ -1082,11 +1082,7 @@ fn escape_closes_the_notices_over_a_text_before_it_lets_go_of_what_is_selected()
             window.click(place(&window, &content).center());
             rest(&mut window);
             if selects {
-                let control = Modifiers {
-                    control: true,
-                    ..Modifiers::NONE
-                };
-                window.press(Key::Char('a'), control);
+                window.select_all();
                 rest(&mut window);
             }
             window.press(Key::Char('n'), Modifiers::NONE);

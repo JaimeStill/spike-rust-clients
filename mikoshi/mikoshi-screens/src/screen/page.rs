@@ -4,6 +4,7 @@ use super::body::{BODY, LISTED, TEXT, VIEW};
 use super::dialog::{KEYBOARD, THEME};
 use super::names::{asked, field_of, is_below, name, offered, rows};
 use super::picker::PARENT;
+use super::search::MATCHES;
 use super::{Command, Id, Region, Screen, TITLE};
 use crate::Feed;
 use mikoshi_domain::chat::answer::Ending;
@@ -40,6 +41,8 @@ const NO_SESSIONS: &str = "No sessions yet: send a message to start one.";
 const READING_SESSIONS: &str = "Reading the sessions\u{2026}";
 /// What is said where nothing lives at the address, as the web client says it.
 const NOWHERE: &str = "Nothing in the app lives at this address.";
+/// What is said of a message that can't be sent any more, since its context is gone, after why.
+const KEPT: &str = "What you wrote stays, to copy.";
 /// What a tool is told the items are called, as the web client has it, and what is said while they are read, where there
 /// are none, and where they can't be read.
 const ITEMS: &str = "Documents";
@@ -55,15 +58,15 @@ const SESSIONS: &str = "Sessions";
 /// What the part of a dialog that scrolls is called, where a person stops there to scroll it.
 const CONTENT: &str = "Content";
 /// What is said of something that the client will have, and this screen hasn't.
-const MISSING: &str = "This screen doesn't have that yet.";
+pub(super) const MISSING: &str = "This screen doesn't have that yet.";
 
-/// Why none of what a control offers can be done.
+/// Why none of what a control offers can be done. What Enter does in a field isn't why that can't be used:
+/// [`State::check_typing`](mikoshi_state::state::State::check_typing) says it.
 pub(super) fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
     let offer = match kind {
-        Kind::Inert => return None,
+        Kind::Inert | Kind::Field { .. } | Kind::Area { .. } => return None,
         Kind::Button(offer) | Kind::Link(offer) => offer,
         Kind::Check { toggle, .. } => toggle,
-        Kind::Field { submit } | Kind::Area { submit, .. } => submit,
         Kind::Choice { options, .. } => options
             .iter()
             .map(|(_, offer)| offer)
@@ -83,19 +86,25 @@ fn is_missing(at: &Focus) -> bool {
     )
 }
 
-/// Whether a control stands in the list of the view: a context's items or its sessions.
+/// Whether a control stands in the list of the view: a context's items, its sessions, or a search's matches.
 fn is_listed(id: &Id) -> bool {
     matches!(
         id,
-        Id::View(InView::Reload | InView::Session(_) | InView::Older | InView::Item(_))
+        Id::View(
+            InView::Reload
+                | InView::Session(_)
+                | InView::Older
+                | InView::Item(_)
+                | InView::Match(..)
+        )
     )
 }
 
-/// Whether a control is one of the items or the sessions, or reads more of those.
+/// Whether a control is one of the items, the sessions or the matches, or reads more of those.
 pub(super) fn is_row(id: &Id) -> bool {
     matches!(
         id,
-        Id::View(InView::Session(_) | InView::Older | InView::Item(_))
+        Id::View(InView::Session(_) | InView::Older | InView::Item(_) | InView::Match(..))
     )
 }
 
@@ -165,8 +174,8 @@ impl<F: Feed> Screen<F> {
         let mut has_talk = self.has_conversation();
         // Whether what stands above the list is still to be declared.
         let mut has_list = self.has_list();
-        // Whether a context's items are still to be declared, all at once, as the rows of their list.
-        let mut has_items = self.has_items();
+        // Whether a context's items or a search's matches are still to be declared, all at once, as the rows of their list.
+        let mut has_items = self.has_items() || self.has_search();
         // Whether what there is to say of the item, what there is of its content, and a text in it are still to be declared.
         let (mut has_facts, mut has_content) = (self.item().is_some(), self.item().is_some());
         let mut has_text = self.has_text();
@@ -187,7 +196,7 @@ impl<F: Feed> Screen<F> {
                     self.sessions_head(&mut page);
                 }
                 if open == Some(Region::View) && std::mem::take(&mut has_items) {
-                    self.declare_items(&mut page);
+                    self.declare_entries(&mut page);
                 }
                 if open == Some(Region::View) {
                     if std::mem::take(&mut has_facts) {
@@ -251,12 +260,11 @@ impl<F: Feed> Screen<F> {
                 _ => {}
             }
             // One that can't be read is no stop, so there may be none in the order.
-            if matches!(id, Id::View(InView::Item(_) | InView::PageSize))
-                && std::mem::take(&mut has_items)
-            {
-                self.declare_items(&mut page);
+            let is_entry = matches!(id, Id::View(InView::Item(_) | InView::Match(..)));
+            if (is_entry || id == Id::View(InView::PageSize)) && std::mem::take(&mut has_items) {
+                self.declare_entries(&mut page);
             }
-            if matches!(id, Id::View(InView::Item(_))) {
+            if is_entry {
                 continue;
             }
             let scrolls = is_row(&id) || self.item().is_some() && is_of_item(&id);
@@ -366,7 +374,7 @@ impl<F: Feed> Screen<F> {
             self.sessions_head(&mut page);
         }
         if open == Some(Region::View) && has_items {
-            self.declare_items(&mut page);
+            self.declare_entries(&mut page);
         }
         if open == Some(Region::View) && has_facts {
             self.facts_said(&mut page);
@@ -411,10 +419,13 @@ impl<F: Feed> Screen<F> {
             let shortcuts = state.shortcuts().into_iter();
             let shortcuts = shortcuts.map(|it| {
                 let opens = matches!(it.command, Ok(Asked::Begin(Task::Upload)));
-                let missing = Err(Refusal::Unfinished(MISSING.to_owned()));
                 Shortcut {
                     character: it.character,
-                    command: offered(if opens { missing } else { it.command }),
+                    command: if opens {
+                        Command::Missing
+                    } else {
+                        offered(it.command)
+                    },
                 }
             });
             page.shortcuts = shortcuts.collect();
@@ -456,6 +467,10 @@ impl<F: Feed> Screen<F> {
                 let binding = BINDINGS.iter().find(|it| it.control == *way);
                 binding.map(|it| it.key())
             }
+            Focus::View(InView::Filters) => match self.filters_applied() {
+                0 => None,
+                count => Some(format!("{count} applied")),
+            },
             // The warnings are read as what the stop is about, and drawn as running text.
             Focus::Dialog(InDialog::Warnings) => Some(self.warned()?.to_owned()),
             Focus::Dialog(InDialog::Occurrence(cited)) => {
@@ -478,14 +493,29 @@ impl<F: Feed> Screen<F> {
             }
             _ => (own.label, about),
         };
+        let state = self.feed.state();
+        let field = name(state, at).as_ref().and_then(field_of);
         let refused = if is_missing(at) {
             Some(MISSING.to_owned())
+        } else if let Some(field) = field {
+            state.check_typing(field).err().map(|it| it.to_string())
         } else {
             refusal(&own.kind).map(ToString::to_string)
         };
         // What is wrong with a field may be why it can't be sent as well, which is told once.
         let is_told = |it: &String| refused.as_ref().is_some_and(|why| why.ends_with(it));
         let about = about.filter(|it| !is_told(it));
+        // How its value is typed is drawn over what is wrong with it, and told before that. What stands in an empty field is
+        // told of it, as a placeholder is.
+        let hint = match (at, field) {
+            (Focus::Dialog(InDialog::Filter(InFilter::Value(index))), _) => {
+                self.condition_hint(*index)
+            }
+            (_, Some(field)) => self.prompt(field),
+            _ => None,
+        };
+        let said: Vec<String> = hint.into_iter().chain(about).collect();
+        let about = (!said.is_empty()).then(|| said.join(" "));
         let is_stop = matches!(own.kind.click(), Some(Ok(command)) if command.stops());
         let is_heading = self.feed.state().is_heading(at);
         let stop = if is_heading { Stop::Program } else { Stop::Tab };
@@ -528,9 +558,12 @@ impl<F: Feed> Screen<F> {
             Region::Empty if self.is_nowhere() => (NOWHERE.to_owned(), Role::Text),
             Region::Empty => (EMPTY.to_owned(), Role::Text),
             Region::Sessions => (SESSIONS.to_owned(), Role::Heading),
+            Region::Summary => (self.filters_said(), Role::Text),
+            Region::Lexical => (self.lexical_only().unwrap_or_default(), Role::Status),
             Region::Listed => {
                 let name = match self.feed.state().view() {
                     View::Context(_) => ITEMS,
+                    View::Search(_) => MATCHES,
                     View::Item(_) => ITEM,
                     _ => SESSIONS,
                 };
@@ -550,7 +583,8 @@ impl<F: Feed> Screen<F> {
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
             Region::Standing => {
                 // It is told when it changes, as the web client's status line is.
-                (self.standing(), Role::Status)
+                let said = self.standing();
+                (self.found_told(said), Role::Status)
             }
             Region::Notices => {
                 let name = if self.feed.state().notices().is_empty() {
@@ -614,6 +648,7 @@ impl<F: Feed> Screen<F> {
                 Rest::More(_) | Rest::End => String::new(),
             },
             View::Context(view) => counted(view),
+            View::Search(view) => Self::found_said(view),
             View::Item(_) => self.content_told(false).unwrap_or_default(),
             // Each other view says what it is by what it shows.
             _ => String::new(),
@@ -627,6 +662,7 @@ impl<F: Feed> Screen<F> {
                 let error = view.covered().error()?;
                 Some(format!("{UNREAD} {error}"))
             }
+            View::Search(view) => Self::unfound(view),
             View::Sessions(view) => match view.sessions().rest() {
                 Rest::Failed(_, error) => Some(error.to_string()),
                 _ => None,
@@ -665,12 +701,23 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// Declares the entries of the view, as the rows of their list.
+    fn declare_entries<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
+        if self.has_search() {
+            self.declare_matches(page);
+        } else {
+            self.declare_items(page);
+        }
+    }
+
     /// Declares what stands above the list: what there is to say of it, and over the sessions also why the last message
     /// wasn't sent, and their heading.
     fn sessions_head(&self, page: &mut Page<'_, Id, Command>) {
         let address = Address::New(self.feed.state().selected());
-        if self.has_items() {
+        if self.has_items() || self.has_search() {
             for (said, there) in [
+                (Region::Summary, self.filters_applied() > 0),
+                (Region::Lexical, self.lexical_only().is_some()),
                 (Region::Standing, !self.standing().is_empty()),
                 (Region::Unlisted, self.unlisted().is_some()),
             ] {
@@ -705,6 +752,15 @@ impl<F: Feed> Screen<F> {
         if let Some(trouble) = self.feed.state().returned() {
             return Some(trouble.of_message().to_string());
         }
+        if self.feed.state().is_cut_off() {
+            let gone = Refusal::CutOff.to_string();
+            let is_empty = self.feed.state().draft().is_empty();
+            return Some(if is_empty {
+                gone
+            } else {
+                format!("{gone} {KEPT}")
+            });
+        }
         let chat = self.feed.state().shown_chat()?;
         if let Some(trouble) = chat.trouble() {
             return Some(trouble.to_string());
@@ -730,9 +786,9 @@ impl<F: Feed> Screen<F> {
         matches!(self.feed.state().view(), View::Context(_))
     }
 
-    /// Whether what shows is a list of the context's, under a head that stays: its items or its sessions.
+    /// Whether what shows is a list, under a head that stays: a context's items or sessions, or what a search found.
     pub(super) fn has_list(&self) -> bool {
-        self.has_items() || self.has_sessions()
+        self.has_items() || self.has_sessions() || self.has_search()
     }
 
     /// Whether the sessions of a context show.

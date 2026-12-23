@@ -21,7 +21,7 @@ mod screen;
 pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out};
 
-use crate::adapter::{HeardNode, Update};
+use crate::adapter::{HeardNode, Listener, Update};
 use crate::control::Entry;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
@@ -44,6 +44,8 @@ use std::time::{Duration, Instant};
 pub trait Driver<A: App>: Sized {
     /// Whether its fields take the keys of a Mac.
     const MAC: bool = cfg!(target_os = "macos");
+    /// The key that is held for a command: Command on a Mac, and Control elsewhere.
+    const COMMAND: Modifiers = Keys::of(Self::MAC).command;
     /// Opens one that is this wide and high.
     fn open(size: (f32, f32), app: Watched<A>) -> Self;
     /// Shows a frame.
@@ -126,6 +128,17 @@ pub trait Driver<A: App>: Sized {
             self.frame();
         }
     }
+    /// Selects all there is, by the system's own key for it. A test presses no such key by hand, which another system
+    /// takes otherwise; `scripts/check/keys.sh` refuses one that does.
+    fn select_all(&mut self) {
+        self.press(Key::Char('a'), Self::COMMAND);
+    }
+    /// Copies what is selected, by the system's own key for it, and returns what that put on the clipboard.
+    fn copy(&mut self) -> Option<String> {
+        self.copied();
+        self.press(Key::Char('c'), Self::COMMAND);
+        self.copied()
+    }
     /// Clicks, with a frame between the button's two ways and after them.
     fn click(&mut self, at: Point) {
         self.point(at);
@@ -189,8 +202,10 @@ impl Keys {
 }
 
 /// What an accessibility tool knows.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug)]
 pub struct Heard {
+    /// The same, as the system's own library has it, unless a test measures memory.
+    listener: Option<Listener>,
     /// Every node it was ever told of, as the backend handed it over last.
     pub nodes: HashMap<NodeId, HeardNode>,
     /// What has the focus.
@@ -201,7 +216,24 @@ pub struct Heard {
     pub spent: Duration,
 }
 
+impl Default for Heard {
+    fn default() -> Self {
+        Self {
+            listener: Some(Listener::default()),
+            nodes: HashMap::new(),
+            focus: None,
+            sent: 0,
+            spent: Duration::ZERO,
+        }
+    }
+}
+
 impl Heard {
+    /// Keeps no tree of AccessKit's from here on, which takes more than what a test of memory measures.
+    pub fn keep_no_tree(&mut self) {
+        self.listener = None;
+    }
+
     /// Takes over what it's told, and forgets what is in the tree no more, as the system does.
     ///
     /// # Panics
@@ -209,7 +241,11 @@ impl Heard {
     /// If it's told of a node that isn't in the tree, or not of one that is. The system ends the program for it.
     pub fn hear(&mut self, update: &Update) {
         let began = Instant::now();
+        // What is wrong is said by name here, before AccessKit panics over it.
         self.take_over(update);
+        if let Some(listener) = &mut self.listener {
+            listener.hear(update);
+        }
         self.spent += began.elapsed();
     }
 
@@ -236,7 +272,7 @@ impl Heard {
         if !self.nodes.contains_key(&ROOT) {
             return;
         }
-        for (id, was_there) in told {
+        for &(id, was_there) in &told {
             let is_there = was_there || id == ROOT || named.contains(&id);
             assert!(
                 is_there,
@@ -254,6 +290,15 @@ impl Heard {
         if is_less {
             let reached = self.reached();
             let reached = reached.unwrap_or_else(|fault| panic!("accessibility: {fault}"));
+            for (id, _) in told {
+                // AccessKit forgets it with what it was in, or not, by the order of the update's nodes, and ends the program
+                // over it then or at the next update.
+                assert!(
+                    reached.contains(&id),
+                    "accessibility: {id:?}, a {:?}, is told of as what it was in goes",
+                    self.nodes[&id].role
+                );
+            }
             self.nodes.retain(|id, _| reached.contains(id));
         }
     }
@@ -1176,17 +1221,18 @@ fn rest_is_rest<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
         window.frame();
         window.rest();
         look(&window, what);
-        let before = (window.screen(), window.told(Heard::clone));
+        let told = |window: &D| window.told(|heard| (heard.nodes.clone(), heard.focus));
+        let before = (window.screen(), told(&window));
         for _ in 0..4 {
             window.frame();
         }
-        let after = (window.screen(), window.told(Heard::clone));
+        let after = (window.screen(), told(&window));
         assert!(
             before.0 == after.0,
             "rest: after {what}, it looked otherwise later"
         );
         assert!(
-            before.1.nodes == after.1.nodes && before.1.focus == after.1.focus,
+            before.1 == after.1,
             "rest: after {what}, a tool was told more later"
         );
     }

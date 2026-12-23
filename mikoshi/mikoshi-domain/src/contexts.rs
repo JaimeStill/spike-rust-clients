@@ -9,7 +9,7 @@ use native_http::client::Client;
 use serde::{Deserialize, Serialize};
 
 use crate::entry::{Entry, Listed, entries};
-use crate::error::Error;
+use crate::error::{Error, numbered_in};
 use crate::filter::{Field, FieldKind, Filter, Op};
 use crate::id::ContextId;
 use crate::time::Timestamp;
@@ -315,8 +315,8 @@ impl Contexts {
         let count = new.filter.as_ref().map_or(0, |f| f.conditions().len());
         let created = self.client.post(&["contexts"], &body, write).await;
         created.map_err(|error| {
-            Error::from(error)
-                .or_conditions(|index| (index < count).then_some(index).into_iter().collect())
+            let refused = |detail: &str| numbered_in(detail).filter(|it| *it < count).collect();
+            Error::from(error).or_conditions(refused)
         })
     }
 

@@ -30,6 +30,7 @@ mod pane;
 mod picker;
 mod places;
 mod removal;
+mod search;
 mod session;
 mod sessions;
 mod view;
@@ -41,14 +42,16 @@ use self::focus::Filling;
 
 use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
-use self::outbox::Told;
+use self::outbox::{Refused, Told};
+use self::page::MISSING;
 use self::picker::Choosing;
 use self::places::{Place, content_name};
+use self::search::Results;
 use crate::Feed;
 use crate::follow;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::id::ContextId;
-use mikoshi_state::command::Command as Asked;
+use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::location::Location;
@@ -132,15 +135,19 @@ pub enum Region {
     Standing,
     /// What is said of a text of which only the beginning shows, at its end.
     Below,
-    /// An item of the list that can't be read, by its place there.
+    /// By which filters a search was asked.
+    Summary,
+    /// Why a search was by words alone.
+    Lexical,
+    /// An item or a match of the list that can't be read, by its place there.
     Damaged(usize),
     /// The heading over the sessions of a context.
     Sessions,
-    /// The items or the sessions themselves, which scroll beneath all that stands over them.
+    /// The items, the sessions or the matches themselves, which scroll beneath all that stands over them.
     Listed,
     /// That the first message of a session is on its way.
     Sending,
-    /// Why the items or the sessions, or more of these, can't be read.
+    /// Why the items or the sessions, or more of these, can't be read, or a search failed.
     Unlisted,
     /// The path of the selected context, over its actions.
     Selected,
@@ -189,6 +196,8 @@ pub enum Command {
     Mikoshi(Box<Offer>),
     /// Something in the conversation.
     Conversation(Reading),
+    /// What the client will have, and this screen hasn't, which it says.
+    Missing,
     /// Closes the window.
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
@@ -224,8 +233,11 @@ pub struct Screen<F> {
     bodies: HashMap<Discriminant<Dialog>, Body>,
     /// The field of the open dialog that the person is at.
     filling: Filling,
-    /// Why the last thing that was asked for couldn't be done, until something else is asked for.
+    /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
+    /// what is told holds no more.
     refusal: Told,
+    /// What that is told of, where it can come to hold no more.
+    refused: Option<Refused>,
     /// What happened last that a person is to hear of.
     said: Told,
     /// Where the palette of this name fails the check, as the settings list it. Kept, since the check resolves the
@@ -233,6 +245,8 @@ pub struct Screen<F> {
     warnings: Option<(String, Option<String>)>,
     /// What the items on view say, and where each goes.
     listing: RefCell<Option<Rc<Listing>>>,
+    /// What the matches on view say, and where each goes.
+    results: RefCell<Option<Rc<Results>>>,
 }
 
 impl<F: Feed> Screen<F> {
@@ -263,9 +277,11 @@ impl<F: Feed> Screen<F> {
             bodies: HashMap::new(),
             filling: Filling::default(),
             refusal: Told::default(),
+            refused: None,
             said: Told::default(),
             warnings: None,
             listing: RefCell::new(None),
+            results: RefCell::new(None),
         };
         client.settle();
         client
@@ -310,9 +326,12 @@ impl<F: Feed> Screen<F> {
             // A set a person added since shows in the list.
             self.read_sets();
         }
-        match self.feed.run(command) {
-            Ok(()) => self.refusal.clear(),
-            Err(refusal) => self.refusal.tell(refusal.to_string()),
+        match self.feed.run(command.clone()) {
+            Ok(()) => {
+                self.refusal.clear();
+                self.refused = None;
+            }
+            Err(refusal) => self.tell_refused(refusal, Some(command)),
         }
         self.settle();
     }
@@ -348,6 +367,7 @@ impl<F: Feed> Screen<F> {
     fn settle(&mut self) {
         self.feed.settle();
         self.follow();
+        self.end_refusal();
     }
 }
 
@@ -356,8 +376,6 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
     type Command = Command;
 
     fn begin(&mut self, input: &Input, _backend: &mut dyn Backend) {
-        // The frame before told its tree; what comes from here on is this frame's.
-        self.said.was_told();
         let is_wide = input.size.0 >= WIDE;
         if self.feed.state().is_wide() != is_wide {
             let _ = self.feed.run(Asked::SetWide(is_wide));
@@ -376,13 +394,19 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             Command::Mikoshi(offer) => match *offer {
                 // One that can't be done is shown as such, and some keys have nowhere to show it.
                 Ok(command) => self.ask(command),
-                Err(refusal) => self.refusal.tell(refusal.to_string()),
+                // Enter in what isn't filled in yet does nothing, as on the web: its button says what is missing.
+                Err(Refusal::Unfinished(_)) => {}
+                Err(refusal) => self.tell_refused(refusal, None),
             },
             Command::Conversation(command) => {
                 let left = self.here.transcript.run(command, backend);
                 if let Some(Reading::Open(lead)) = left {
                     self.open(&lead, backend);
                 }
+            }
+            Command::Missing => {
+                self.refused = None;
+                self.refusal.tell(MISSING.to_owned());
             }
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
@@ -436,5 +460,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             self.dialog(ui, window);
         }
         self.refusal(ui, window);
+        // The tree is told of what was drawn; what comes from here on, as of a letter that was typed, is the next frame's.
+        self.said.was_told();
     }
 }

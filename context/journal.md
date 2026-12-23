@@ -5,6 +5,95 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **A person searches a context, reads what was found, filters it, and goes back and forth** (m3-search, checkpoint 5, Q1 to
+  Q8, and S4 for the search view).
+  - The wire, the state and the filter editor were there; the view drew none of what was found.
+  - **A search isn't asked again by going back.** What was found answers a question asked then, and each asking costs an
+    embedding. It is asked again where it failed or never came, and by Try again. The web asks again each time.
+  - What the search before found shows until the next answer, as on the web, so an answer says which query it is of
+    (`Found::query`): the marks and the count follow that. A walk over the orders of what a person does and what answers
+    holds that none stands for another.
+  - Typed words were lost as the answer to a delete led to another view, and as other filters were applied. `unasked` is the
+    one place that says what is typed and not asked.
+  - Where a query's words stand is one type, `Phrase`, which the snippet and the marks both ask. A mark follows the web: any
+    case, one phrase, an accent as part of its letter.
+  - **The hue's tint can't be a search's mark,** which `docs/tokens.md` has it as: it is made for the window's ground and is
+    hardly seen on a control's, in the dark not at all. The mark is as much of the yellow as leaves the ink readable there,
+    up to the web's 30% (`Theme::mark`), and marked letters are in the ink. Under the pointer the contrast falls below 4.5
+    in some sets, to no less than 3.8.
+  - Two hundred matches show at the most, with the number of all: a page of a hundred hits can be in many more items. The
+    frame that opens them takes 3.5 ms of gate 2's 4, with 28 marks in each
+    (`search::stress::the_most_matches_open_and_scroll_within_a_frame`).
+  - The first four: a delete whose context went is not called done, an undo that was done isn't undone by the next, a context
+    that another client deletes shows as not found (issues 132 and 133), and the two cases of a focus that is given back
+    (issue 121).
+  - A plant of the focus's guard went unseen until its test looked at what a second return does.
+  - A made-up match in Hebrew failed the contract on egui, which has no right-to-left text by decision (A2 in questions). It
+    was taken out.
+  - **The review found that the mend of 133.1 took a person's words:** a first message typed in Chat went from view when
+    another client deleted the context, since only a session stayed. A view that holds words stays with them now, those
+    on their way too, and says that the context is gone and that they can't be sent (`State::holds_words`,
+    `State::is_cut_off`; `.state/shots/preview/cut-off/`).
+  - Typed words had a second hole: the answer that a session was made led there and took them. Four callers took the text
+    and put it back. It is kept as what is typed and not asked now, no view that comes touches it, and only a person who
+    goes elsewhere leaves it behind.
+  - A search that failed in an outage stayed failed: the list of what is read again left searches out, beside the view that
+    already says which are worth it. The view alone says it.
+  - The names of what was found had no limit in all, which could be 13 minutes of "Searching…". They have 10 seconds, and a
+    match whose name isn't read by then shows its item's id.
+  - **By use, every time in the app was UTC.** The machine's zone was never read: `Start` had a default, and the default's
+    zone stood in for it without a word, so that a filter's time was sent hours off. A `Start` is made for a zone now and has
+    no default; the composition root alone reads the machine's, as the state's app opens. Where none can be read, times are
+    in UTC and a notice says so and why. Every place that shows or takes a time asked the state for its zone already.
+  - **A screen reader heard fields it could type in as disabled.** The screen took why Enter can't do anything there for why the
+    field can't be used. Whether a field can be typed in is asked of what a write there is told (`State::check_typing`), and
+    the reason of what can't be done is its button's. An empty field is told what stands in it.
+  - By Tab in a low window each match showed its end and not its name: the rule for what has no room was there for what stands
+    around a list's rows, and not for the rows. It is one rule now (`List::offset_for`).
+  - A mark is of whole letters as a person sees them, whoever says where it goes (`Marked::new`).
+  - Words typed and not asked stay as the place that shows is opened again. A search that the service refused, or whose
+    context is gone, is asked again by a person alone, and not each time that a connection returns.
+  - **egui can't turn a font's ligatures off,** and Inter draws an arrow for `->` and a sign for the x of `10x20`, in names and
+    snippets as well. Each character that could join the next has a section of its own there, which egui shapes alone; the
+    backend of our own says it to the shaper (`calt`).
+  - **The review found one context's name over another's Rename, Move and Delete.** The last known name was a bare name, kept in
+    step by the order of calls, and a step in no context, such as Signals, brought back the name of the context it was left
+    from. A name is one value with the id it is of now (`Called`), and is said only of that one.
+  - **Use found the message field frozen after a refused Enter, by a mend of the day before.** Since a field that can be typed in
+    is no longer told as disabled (5969bce), its Enter says why it can't send, in a box over the field and under the
+    pointer; checkpoint 4 said nothing there, and typing went on (both builds were run on the same steps). What froze it is
+    older: egui has one switch for a field's pointer and its keys, and the backend turned it off wherever the pointer
+    rested on something over the field. A field with the focus keeps its keys now, and what lies over it takes the pointer.
+    The box stands clear of every field (`Ui::clear_of_fields`), and goes as a person types on or its reason ends.
+  - A second message still waits for the first to arrive, where the web sends both: the service orders them by when they
+    come, and two on their way could change places.
+  - A hint that was dismissed came back as the pointer left, since the focus was there still. Escape and a press hide it by
+    one rule now, until both have left.
+  - The session that a first message makes opened with the focus on its heading, so that the next letters were shortcuts. The
+    message field keeps it where a person was in it.
+  - Where the zone can't be read, each time in a filter says UTC beside it, and the notice is in our own words.
+  - **With an accessibility tool attached, the app crashed about half the times that an answer closed a dialog as a person typed
+    on.** A frame drew the page, then ran what was typed, and only then told the tool, of the page as it had become. An
+    answer that came between the two closed the dialog, so the update held the field that was drawn, with its text, and no
+    dialog for it to be in (`.state/shots/crash/before-updates.log`, update 70). AccessKit takes such an update for a node
+    it knows, and panics over it. A frame's tree is now of the page that it drew, from before what was typed is run, as
+    in a browser, where a frame's tree and picture are of one state. What comes of the letter is drawn and told a frame later.
+  - The contract's own model of a tool let it pass: it asked whether a node was known before the update, and not whether it
+    is in the tree after it. The drivers apply every update to AccessKit's own tree now, so every test that shows a frame
+    holds it.
+  - What is told as a letter is taken over comes after the frame's tree. The next frame took it for told, and dropped it where
+    something else was told then; it is noted as told once the frame is drawn.
+  - **A test pressed Control with A and C, which a Mac's fields don't take,** the second in two checkpoints. The driver
+    selects and copies by the system's own key, our own backend takes the system as a value as egui does, the tests of it
+    run with both, and the check refuses a text key pressed by hand (`scripts/check/keys.sh`).
+
+- **Main's run at 0d6255a failed on macOS, in one test: what is paused was already whole** (m3-paused-test).
+  - `what_was_paused_stays_so_and_two_clients_never_send_the_same` ran Go on and then Pause, and took it that the pause
+    came before the last piece. On a slow runner the file was whole first. The cancel then said so, "Cancelled too late:
+    the service has it as an item", which is true; the test wanted it gone.
+  - Shown by a wait of 500 ms between the two: the same failure, on Linux. The stand-in now holds the next piece until the
+    pause is in, and the test passes with that wait too.
+
 - **A person makes, renames, moves and deletes contexts, and deletes items** (m3-organize, checkpoint 4, A1 to A8 and I10,
   issue 95).
   - The state and the frames were there; what they drew, and what a delete may do, were not. A delete is a type of its own

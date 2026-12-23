@@ -1,11 +1,12 @@
 //! The header, across the top: the web client's controls in its order, each a glyph with its key, around the search.
 
+use super::controls::count;
 use super::{Id, Screen, TITLE, WIDE};
 use crate::Feed;
 use mikoshi_state::focus::{BINDINGS, Binding, InHeader};
 use native_components::glyph::octicons;
 use native_components::{Theme, field_height, glyph_button, glyph_button_size};
-use native_toolkit::{Point, Rect, Segment, Style, Ui};
+use native_toolkit::{Point, Rect, Segment, Ui};
 
 /// The icon of each control that has one.
 fn icon(control: InHeader) -> Option<&'static [Segment]> {
@@ -153,22 +154,8 @@ impl<F: Feed> Screen<F> {
     ) {
         let id = Id::Header(*control);
         glyph_button(ui, theme, &id, (icon, key.as_deref()), place);
-        let count = self.feed.state().notices().len();
-        if *control != InHeader::Notices || count == 0 {
-            return;
+        if *control == InHeader::Notices {
+            count(ui, theme, self.feed.state().notices().len(), place);
         }
-        let size = theme.size.xs;
-        let line = (size * theme.leading.ui).round();
-        let style = Style {
-            size,
-            line,
-            ..theme.words(theme.accent.on)
-        };
-        let words = ui.words(&count.to_string(), style);
-        let wide = (words.width + 2.0 * theme.space.xs3).max(line).ceil();
-        let pill = Rect::sized(Point::new(place.right - wide, place.top), wide, line);
-        ui.backend.fill(pill, line / 2.0, theme.accent.solid);
-        let at = Point::new(pill.center().x - words.width / 2.0, pill.top);
-        ui.backend.text(at, &words, None);
     }
 }

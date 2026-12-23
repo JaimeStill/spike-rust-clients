@@ -131,7 +131,18 @@ fn a_refusal_names_conditions_in_the_order_they_were_given() {
             })
         );
     }
+    // One that its value was no good for is named as it was sent.
+    let detail = "query route[in]=\"b\": no";
+    let service = Service::answering([problem(400, detail, "")]);
+    let refused = service.wait(Searches::new(service.client()).run(&search("a", &params)));
+    let named = Err(Error::Conditions {
+        refused: vec![1, 3],
+        detail: detail.to_owned(),
+    });
+    assert_eq!(refused, named);
     for (status, detail) in [
+        (400, "query subroute[in]=\"b\": no"),
+        (400, "query my_route[in]=\"b\": no"),
         (400, "filter[5]: none such"),
         (400, "bad size"),
         (404, "filter[0]"),
@@ -273,4 +284,23 @@ fn an_unknown_context_is_the_services_own_refusal() {
 fn a_search_is_send(searches: &Searches, search: &Search) {
     fn send(_: impl Send) {}
     send(searches.run(search));
+}
+
+/// The service says no limit to how many items a text is in, and each match has its item's name read.
+#[test]
+fn a_text_in_very_many_items_gives_the_first_matches_and_counts_them_all() {
+    let ids: Vec<String> = (0..150)
+        .map(|at| format!("01a28f0b-4c9b-7a07-a0f3-{at:012}"))
+        .collect();
+    let occurrences: Vec<String> = ids.iter().map(|id| occurrence(id, "output")).collect();
+    let hits = [hit("one", &occurrences), hit("two", &occurrences)];
+    let service = Service::answering([(200, answer(&hits, r#"{"ran":true}"#))]);
+    let answer = service.wait(Searches::new(service.client()).run(&search("a", &[])));
+    let answer = answer.unwrap();
+    let matches = answer.matches(&Query::new("a").unwrap(), &[]);
+    assert_eq!((matches.found.len(), matches.total), (200, 300));
+    // The names read are those of the matches, each once.
+    let items = answer.items();
+    assert_eq!(items.len(), 150);
+    assert!(matches.found.iter().all(|it| items.contains(&it.item)));
 }

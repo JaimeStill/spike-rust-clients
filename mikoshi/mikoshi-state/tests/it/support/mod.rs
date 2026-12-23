@@ -17,6 +17,7 @@ use mikoshi_domain::filter::Condition;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId};
 use mikoshi_domain::items::{IngestState, ItemDetail};
 use mikoshi_domain::search::{Conditions, Query, SEARCH_FIELDS};
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers;
 use mikoshi_fixture::contexts::{self as fixture, Contexts};
 use mikoshi_fixture::server::Service as Server;
@@ -65,7 +66,7 @@ pub trait Frame {
             match event {
                 Event::Reported(_) | Event::Told(_) => taken.told.extend(event.told()),
                 Event::PickWanted(pick) => taken.pick = Some(pick.clone()),
-                Event::FocusRequested(focus) | Event::FocusReturned(focus) => {
+                Event::FocusRequested(focus) | Event::FocusReturned { to: focus, .. } => {
                     taken.focus = Some(focus.clone())
                 }
             }
@@ -109,7 +110,7 @@ pub fn finished(app: &mut App, limit: std::time::Duration) -> Taken {
     };
     for event in &events {
         match event {
-            Event::FocusRequested(focus) | Event::FocusReturned(focus) => {
+            Event::FocusRequested(focus) | Event::FocusReturned { to: focus, .. } => {
                 taken.focus = Some(focus.clone())
             }
             Event::PickWanted(pick) => taken.pick = Some(pick.clone()),
@@ -331,7 +332,7 @@ impl World {
     pub fn open(&self, path: &str) -> State {
         self.open_as(Start {
             location: Location::read(path),
-            ..Start::default()
+            ..Start::in_zone(Zone::UTC)
         })
     }
 

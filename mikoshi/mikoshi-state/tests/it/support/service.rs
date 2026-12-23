@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use mikoshi_domain::contexts::{Name, NewContext};
 use mikoshi_domain::id::{ContextId, ItemId};
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{PDF, SHARE, TOUR};
 use mikoshi_fixture::pages::USUAL;
 use mikoshi_fixture::server::{Received, SOON, Service, respond, runtime};
@@ -46,7 +47,7 @@ pub fn opened(service: &Service, path: &str) -> App {
     let start = Start {
         location: Location::read(path),
         is_live: false,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let options = Options {
         pauses: vec![Duration::from_millis(1); 2],

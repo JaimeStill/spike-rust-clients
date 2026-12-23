@@ -39,6 +39,7 @@ use std::time::Duration;
 
 use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::contexts::Path;
+use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::id::{SessionId, SubagentId};
 
@@ -49,7 +50,7 @@ use crate::request::{Pace, Request, Trouble, Wait};
 use crate::view::{SessionView, View};
 
 /// Where a text that a person writes goes.
-pub(super) type Draft = (Address, Option<SubagentId>);
+pub(crate) type Draft = (Address, Option<SubagentId>);
 
 /// How long after a message came back a person can have seen that it did. It is longer than a double click, which
 /// systems let take half a second, with the time to look on top.
@@ -237,7 +238,23 @@ impl State {
         draft.unwrap_or_default()
     }
 
-    pub(super) fn here(&self) -> Option<Draft> {
+    /// Whether the view has words of a person's that would be out of sight with it: written there, or sent from there
+    /// and on their way, which come back there when they don't arrive. A session has its conversation as well.
+    pub(super) fn holds_words(&self) -> bool {
+        self.here().is_some_and(|(address, _)| match address {
+            Address::Session(..) => true,
+            Address::New(_) => !self.draft().is_empty() || self.sent_to(address).is_some(),
+        })
+    }
+
+    /// Whether the context that shows is known to be gone while the view stays for its words, so that they can go nowhere
+    /// from here.
+    pub fn is_cut_off(&self) -> bool {
+        self.here().is_some() && self.path.error().is_some_and(Error::is_gone)
+    }
+
+    /// Where what a person writes in the view goes, where they can: the one place that says which views those are.
+    pub(crate) fn here(&self) -> Option<Draft> {
         match &self.view {
             View::Sessions(_) => Some((Address::New(self.selected), None)),
             View::Session(SessionView { session, agent }) => {

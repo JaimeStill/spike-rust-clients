@@ -186,7 +186,8 @@ impl State {
                 self.live = Live::Connected;
                 self.connection_is_back();
                 // After an outage what shows is read again, as after a missed event: the reads that failed meanwhile
-                // are among it, and the rest cost one read each, once.
+                // are among it, and the rest cost one read each, once. What a view has of it that isn't worth reading
+                // again, the view itself keeps (`View::read_again`).
                 if missed || was_lost {
                     self.doubts.look_again(|_| true);
                     self.all()
@@ -221,16 +222,14 @@ impl State {
         }
     }
 
-    /// Everything that shows. A search isn't among it, for what it found is the answer to a question a person
-    /// asked then.
+    /// Everything that shows.
     fn all(&self) -> Vec<Topic> {
-        let mut topics = vec![Topic::Path, Topic::Rules, Topic::Losers];
+        let mut topics = vec![Topic::Path, Topic::View, Topic::Rules, Topic::Losers];
         for id in [TreeId::Side, TreeId::Target] {
             let open = self.tree(id).map(|tree| tree.open_branches());
             let open = open.into_iter().flatten();
             topics.extend(open.map(|context| Topic::Branch(id, context)));
         }
-        topics.extend((!matches!(self.view, View::Search(_))).then_some(Topic::View));
         let chats = self.chats.iter().filter(|chat| self.concerns_anyone(chat));
         topics.extend(chats.map(|chat| Topic::Chat(chat.id)));
         topics

@@ -4,8 +4,10 @@ use std::num::NonZeroUsize;
 use std::pin::pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
-use native_http::gather::gather;
+use native_http::gather::{gather, gather_within};
+use native_http::runtime::Runtime;
 
 /// Work that a test starts by polling and ends by hand.
 #[derive(Default)]
@@ -113,4 +115,18 @@ fn no_work_is_done_at_once() {
     let mut none = pin!(gather(NonZeroUsize::MIN, Pieces::new(0).work()));
     let mut context = Context::from_waker(Waker::noop());
     assert_eq!(none.as_mut().poll(&mut context), Poll::Ready(vec![]));
+}
+
+/// The first has ended, the second never does, and the third would start after it.
+#[test]
+fn what_has_not_ended_within_the_limit_is_cancelled_or_never_starts() {
+    let pieces = Pieces::new(3);
+    pieces.end(0);
+    let limit = Duration::from_millis(50);
+    let all = gather_within(NonZeroUsize::MIN, limit, pieces.work());
+    let all = Runtime::new().unwrap().block_on(all);
+    assert_eq!(all, [Some(0), None, None]);
+    // The one that has ended is never asked to wait.
+    assert_eq!(pieces.started(), 1);
+    assert_eq!(pieces.count(|piece| piece.dropped), 3);
 }

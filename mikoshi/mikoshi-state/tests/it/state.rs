@@ -13,6 +13,7 @@ use mikoshi_domain::contexts::{Contents, Move, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::IngestState;
 use mikoshi_domain::search::Conditions;
+use mikoshi_domain::time::Zone;
 use mikoshi_state::command::{Change, Command, Field, Kind, NoticeKey, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InPane, InView};
@@ -193,7 +194,7 @@ fn an_analysis_links_to_what_it_came_from_by_name() {
     assert_eq!(label(&state, 2), None);
     state = State::new(Start {
         location: Location::read(&path),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     state.settle_with(|request| match request {
         Request::Names(..) => Some(request.failed(gone())),
@@ -247,7 +248,7 @@ fn every_task_says_why_it_cannot_begin() {
     assert_eq!(query.check(&begin(Task::RenameContext)), Ok(()));
     let unread = State::new(Start {
         location: at(SHARE),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     assert_eq!(
         unread.check(&begin(Task::MoveContext)),
@@ -673,7 +674,7 @@ fn a_command_given_under_a_dialog_is_refused_like_the_controls_it_covers() {
 fn nothing_opens_under_the_drawer() {
     let mut state = World::new().open_as(Start {
         is_wide: false,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     assert_eq!(state.run(Command::ToggleContexts), Ok(()));
     for command in [
@@ -717,7 +718,7 @@ fn a_read_sent_before_a_change_does_not_answer_after_it() {
 #[test]
 fn a_reload_is_not_answered_by_a_read_already_on_its_way() {
     let world = World::new();
-    let mut state = State::default();
+    let mut state = State::new(Start::in_zone(Zone::UTC));
     let early = state.waits_for();
     assert_eq!(state.run(Command::Reload), Ok(()));
     let before = state.clone();
@@ -812,5 +813,70 @@ fn what_someone_else_changed_shows_as_they_left_it() {
         assert_eq!(tree.parent(context(PSYOPS)), parent);
         assert_eq!(tree.names(context(PSYOPS)).unwrap().last().unwrap(), text);
         assert_eq!(state.notices().len(), 1);
+    }
+}
+
+/// An undo whose answer was lost, and that was done, is one that was done: the next takes back the change before it.
+#[test]
+fn an_undo_that_was_done_after_its_answer_was_lost_is_not_undone_by_the_next() {
+    let world = World::new();
+    let mut state = world.open(&at(TOUR).to_string());
+    for to in ["one", "two"] {
+        let rename = Change::RenameContext(context(TOUR), name(to));
+        world.run(&mut state, Command::Change(rename));
+    }
+    for (is, next) in [("one", Ok(())), ("tour", Err(Refusal::NothingToUndo))] {
+        assert_eq!(state.run(Command::Undo), Ok(()));
+        let sent = state.waits_for().into_iter();
+        let mut sent = sent.filter(|it| matches!(it.request, Request::Change(..)));
+        let sent = sent.next_back().unwrap();
+        world.answer(&sent.request).unwrap();
+        state.answer(&sent, sent.request.failed(silence()));
+        world.settle(&mut state);
+        assert_eq!(state.search_prompt(), format!("Search {is}"));
+        assert_eq!(state.check(&Command::Undo), next, "{is}");
+    }
+}
+
+/// Nobody asked to go where the answer to a delete leads, once its dialog is closed.
+/// As a click on the tab or the tree row that is current does.
+#[test]
+fn what_is_typed_in_the_search_stays_as_a_person_opens_the_place_that_shows() {
+    let world = World::new();
+    let searched = format!("{}/search?q=a", at(SHARE));
+    for path in [at(SHARE).to_string(), searched, "/signals".to_owned()] {
+        let mut state = world.open(&path);
+        let typed = Command::Write(Field::Search, "half a".to_owned());
+        assert_eq!(state.run(typed), Ok(()));
+        assert_eq!(state.run(Command::Open(Location::read(&path))), Ok(()));
+        assert_eq!(state.query(), "half a", "{path}");
+        assert_eq!(state.run(Command::Open(at(TAPES))), Ok(()));
+        assert_eq!(state.query(), "", "{path}: it was typed there");
+    }
+}
+
+#[test]
+fn what_is_typed_in_the_search_stays_as_the_answer_to_a_delete_shows_another_view() {
+    let paths = [
+        (at(PSYOPS).to_string(), Task::DeleteContext),
+        (crate::support::states::of_item(ANALYSIS), Task::DeleteItem),
+    ];
+    for (path, task) in paths {
+        let world = World::new();
+        let mut state = world.open(&path);
+        assert_eq!(
+            world.store.contexts.delete(&context(TAPES).to_string(), 0),
+            Ok(())
+        );
+        world.run(&mut state, Command::Begin(task));
+        let button = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
+        let delete = button.kind.click().unwrap().clone().unwrap();
+        assert_eq!(state.run(delete), Ok(()));
+        assert_eq!(state.run(Command::Close), Ok(()));
+        let typed = Command::Write(Field::Search, "half a".to_owned());
+        assert_eq!(state.run(typed), Ok(()));
+        world.settle(&mut state);
+        assert_ne!(state.location(), Location::read(&path));
+        assert_eq!(state.query(), "half a", "{path}");
     }
 }

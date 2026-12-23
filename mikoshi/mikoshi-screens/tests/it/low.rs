@@ -5,6 +5,7 @@
 use crate::support::{Bare, open};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::items::ItemDetail;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, item, occurrence};
 use mikoshi_fixture::chat::{Held, answered, asked, numbered as chat, session, transcript, turn};
 use mikoshi_screens::Screen;
@@ -89,7 +90,7 @@ fn opened(path: &str, height: f32, is_read_only: bool) -> Shown {
         is_wide: false,
         is_read_only,
         downloads: Some("/downloads".into()),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     start.left.settings = Settings::default().with(Setting::TextSize(TextSize::Largest));
     let mut window = open(start, service, 390.0);

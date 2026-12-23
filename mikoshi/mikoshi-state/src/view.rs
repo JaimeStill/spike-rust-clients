@@ -155,6 +155,8 @@ impl StagesView {
 pub struct SearchView {
     pub(crate) conditions: Conditions,
     pub(crate) asked: Option<Asked>,
+    /// Which answer the matches came in.
+    pub(crate) edition: u64,
 }
 
 /// A context's chat sessions, the newest first.
@@ -187,7 +189,7 @@ impl SessionsView {
 pub struct Asked {
     /// What to find.
     pub query: Query,
-    /// What was found.
+    /// What was found. While that is being read, what the search before it found stays.
     pub found: Load<Found, Error>,
 }
 
@@ -366,9 +368,35 @@ impl SearchView {
         &self.conditions
     }
 
+    /// Asks it again if it failed and `may` says so of why.
+    fn ask_again(&mut self, may: impl Fn(&Error) -> bool) {
+        let asked = self.asked.as_mut();
+        if let Some(asked) = asked.filter(|it| it.found.error().is_some_and(may)) {
+            asked.found.again();
+        }
+    }
+
     /// The search, or `None` before anything was asked, when the view prompts for it.
     pub fn asked(&self) -> Option<&Asked> {
         self.asked.as_ref()
+    }
+
+    /// A number for the answer that shows, another for each that found something else.
+    pub fn edition(&self) -> u64 {
+        self.edition
+    }
+
+    /// What was found that shows now.
+    pub fn found(&self) -> Option<&Found> {
+        self.asked.as_ref()?.found.shown()
+    }
+
+    /// Goes on showing what the search `before` this one found, until its own answer is there.
+    pub(crate) fn follow(&mut self, before: &Self) {
+        if let Some(asked) = &mut self.asked {
+            asked.found = Load::Reading(before.found().cloned());
+            self.edition = before.edition;
+        }
     }
 
     /// The conditions the service refused, by their place.
@@ -410,6 +438,7 @@ impl View {
             })),
             Location::Search { terms, .. } => Self::Search(SearchView {
                 conditions: terms.conditions,
+                edition: 0,
                 asked: terms.query.map(|query| Asked {
                     query,
                     found: Load::Reading(None),
@@ -448,15 +477,23 @@ impl View {
         }
     }
 
+    /// Reads what shows again since a person asks for it: as [`read_again`](Self::read_again), and a search that failed is
+    /// asked again whyever it did.
+    pub(crate) fn ask_again(&mut self) {
+        match self {
+            Self::Search(view) => view.ask_again(|_| true),
+            _ => self.read_again(),
+        }
+    }
+
+    /// Reads what shows again since something happened. What a search found is the answer to a question a person asked
+    /// then, and to ask it costs the service an embedding: it is asked again only where it failed for what can pass, and not
+    /// where the service refused it.
     pub(crate) fn read_again(&mut self) {
         match self {
             Self::Context(view) => view.covered.again(),
             Self::Item(view) => view.detail.again(),
-            Self::Search(view) => {
-                if let Some(asked) = &mut view.asked {
-                    asked.found.again();
-                }
-            }
+            Self::Search(view) => view.ask_again(Error::is_transient),
             Self::Sessions(view) => {
                 let (usual, most) = PAGE_SIZES;
                 let held = view.sessions.entries().len();

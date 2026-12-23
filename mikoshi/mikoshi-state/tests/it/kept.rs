@@ -25,6 +25,7 @@ use std::cell::RefCell;
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::events::Happening;
 use mikoshi_domain::id::{SessionId, SubagentId};
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::SHARE as IN;
 use mikoshi_fixture::chat::{
     self as fixture, Held, answered, asked, child, child_transcript, numbered, queued, transcript,
@@ -339,7 +340,7 @@ impl Life {
         let state = State::new(Start {
             location: Location::read(&chat_path(quiet())),
             is_live: true,
-            ..Start::default()
+            ..Start::in_zone(Zone::UTC)
         });
         let first = || turn(1, &[asked("Hello?"), answered("Yes.")]);
         let mut life = Self {
