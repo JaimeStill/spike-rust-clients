@@ -408,7 +408,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 backend.wake();
                 break;
             }
-            let is_in_field = self.is_in_field(&self.page(app));
+            let page = self.page(app);
+            let is_in_field = self.is_in_field(&page);
             if self.is_spent(event) || self.is_adrift(event, input.time, is_in_field) {
                 dropped.push(index);
                 continue;
@@ -434,7 +435,6 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             if let Event::Key(press) = event {
                 self.is_marked |= shows_focus(press);
             }
-            let page = self.page(app);
             let is_for_field = matches!(event, Event::Text(_) | Event::Own(_));
             is_typed |= is_for_field && is_in_field;
             let outcome = self.take(event, input.time, &page);
