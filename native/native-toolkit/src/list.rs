@@ -276,6 +276,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 placed.is_stale = true;
             }
         }
+        self.teller.is_due = true;
         self.unmeasured = true;
     }
 
@@ -337,6 +338,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         }
         self.look = Some(now);
         self.draw += 1;
+        self.teller.is_due = true;
         if !is_measured {
             self.measure += 1;
             self.unmeasured = true;
@@ -350,6 +352,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         if !std::mem::take(&mut self.moved) {
             return;
         }
+        self.teller.is_due = true;
         let scale = self.look.map_or(1.0, |(look, _)| look.scale);
         let mut y = f64::from(self.lead.0);
         for row in &mut self.rows {

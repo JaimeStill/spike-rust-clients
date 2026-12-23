@@ -1,0 +1,176 @@
+//! A long text as an accessibility tool is told of it: a share in each frame, from the view outwards, with a word where
+//! more follows, so that no tool takes the end of what it was told for the end of the text.
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use crate::reading;
+use crate::reading::{Window, change, frames, open, shown};
+use native_components::{Command, Scroll};
+use native_markdown::{Document, Form, Speaker};
+use native_own::Window as Own;
+use native_toolkit::ROOT;
+use native_toolkit::contract::{Driver, Heard};
+use native_toolkit::controls::aria::NodeId;
+use std::sync::Arc;
+
+on_each_backend!(
+    a_long_text_is_told_a_share_a_frame_from_the_view_outwards,
+    what_a_tool_hears_first_is_where_a_person_goes,
+);
+
+const SIZE: (f32, f32) = (820.0, 500.0);
+const MORE: &str = "More of it follows in a moment.";
+/// The most nodes that stand in one: 32 of a block's own, as many parts of the rest of it, and words on what follows.
+const MOST: usize = 72;
+
+/// Texts of this many numbered lines: as many paragraphs, one block of code, one paragraph, and one table.
+fn texts(lines: usize) -> [String; 4] {
+    let each = |line: &dyn Fn(usize) -> String| (0..lines).map(line).collect::<String>();
+    [
+        each(&|line| format!("n{line}\n\n")),
+        format!("```\n{}```\n", each(&|line| format!("n{line}\n"))),
+        each(&|line| format!("n{line} and other words to go on with\n")),
+        "|a|b|\n|-|-|\n".to_owned() + &each(&|line| format!("|n{line}|x|\n")),
+    ]
+}
+
+fn say(reading: &mut impl Driver<Window>, text: &str) {
+    let document = Document::read_all(Form::Markdown, text.to_owned(), usize::MAX, || true);
+    let document = Arc::new(document.unwrap());
+    change(reading).transcript.show_document(0, document);
+}
+
+fn said<D: Driver<Window>>(text: &str) -> D {
+    let mut transcript = reading::transcript();
+    transcript.add(Speaker::Nobody);
+    let mut reading = open::<D>(SIZE, transcript);
+    say(&mut reading, text);
+    reading
+}
+
+/// The numbers a tool reads on from one to the next, `None` where it is told that more follows.
+fn told(heard: &Heard) -> Vec<Option<usize>> {
+    fn walk(heard: &Heard, id: NodeId, told: &mut Vec<Option<usize>>) {
+        let node = &heard.nodes[&id];
+        assert!(node.children.len() <= MOST, "{:?}", node.role);
+        let words = node.label.as_deref().or(node.value.as_deref());
+        let words = words.unwrap_or_default();
+        if words == MORE {
+            told.push(None);
+        }
+        let words = words.split_whitespace();
+        let numbers = words.filter_map(|word| word.strip_prefix('n')?.parse().ok());
+        told.extend(numbers.map(Some));
+        for child in &node.children {
+            walk(heard, *child, told);
+        }
+    }
+    let mut all = Vec::new();
+    walk(heard, ROOT, &mut all);
+    all
+}
+
+/// That wherever a number is followed by another than the next, a tool is told that more follows. Returns how many it knows.
+fn assert_no_false_end(told: &[Option<usize>], lines: usize) -> usize {
+    let mut next = Some(0);
+    for number in told {
+        if let (Some(next), Some(number)) = (next, number) {
+            assert_eq!(*number, next, "a tool isn't told what is missing");
+        }
+        next = number.map(|number| number + 1);
+    }
+    assert!(next.is_none_or(|next| next == lines), "it ends at {next:?}");
+    told.iter().flatten().count()
+}
+
+fn a_long_text_is_told_a_share_a_frame_from_the_view_outwards<D: Driver<Window>>() {
+    const LINES: usize = 40_000;
+    for text in texts(LINES) {
+        let mut reading = said::<D>(&text);
+        let (mut known, mut count) = (0, 0);
+        while known < LINES {
+            let before = reading.told(|heard| heard.sent);
+            reading.frame();
+            let sent = reading.told(|heard| heard.sent) - before;
+            assert!(sent < 1200, "{sent} nodes in a frame");
+            if count % 40 == 0 || known > LINES - 2000 {
+                let now = assert_no_false_end(&reading.told(told), LINES);
+                assert!(now > known || now == LINES, "it stays at {now}");
+                known = now;
+            }
+            count += 1;
+        }
+        assert!(reading.told(told).iter().all(Option::is_some), "{count}");
+    }
+}
+
+fn what_a_tool_hears_first_is_where_a_person_goes<D: Driver<Window>>() {
+    const LINES: usize = 40_000;
+    for text in texts(LINES) {
+        let mut reading = said::<D>(&text);
+        reading.frame();
+        change(&mut reading)
+            .asked
+            .push(Command::Scroll(Scroll::Start));
+        frames(&mut reading, 2);
+        change(&mut reading)
+            .asked
+            .push(Command::Scroll(Scroll::End));
+        frames(&mut reading, 2);
+        let told = reading.told(told);
+        let known = assert_no_false_end(&told, LINES);
+        assert!(known < LINES / 2, "{known}");
+        assert_eq!(told.last(), Some(&Some(LINES - 1)));
+        assert_eq!(told.first(), Some(&Some(0)));
+    }
+}
+
+/// Whatever comes and goes meanwhile, a tool is never told of a node in two places, or of one that isn't there, which the
+/// driver sees to, nor of an end that isn't one, and what it knows in the end is what a fresh one is told.
+#[test]
+fn whatever_shows_meanwhile_a_tool_ends_with_all_of_it() {
+    let mut seed = 7_u64;
+    let mut next = |below: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % below as u64) as usize
+    };
+    for _ in 0..12 {
+        let mut reading = said::<Own<_>>("n0\n");
+        let mut lines = 1;
+        let mut shows = String::new();
+        for _ in 0..25 {
+            match next(6) {
+                0 | 1 => {
+                    lines = [1, 40, 700, 1100, 3000, 9000][next(6)] + next(40);
+                    shows = texts(lines)[next(4)].clone();
+                    say(&mut reading, &shows);
+                }
+                2 => change(&mut reading)
+                    .asked
+                    .push(Command::Scroll(Scroll::End)),
+                3 => change(&mut reading)
+                    .asked
+                    .push(Command::Scroll(Scroll::Start)),
+                4 => reading.resize(([400.0, 820.0, 1100.0][next(3)], 500.0)),
+                _ => {
+                    change(&mut reading).theme = shown(&reading)
+                        .theme
+                        .clone()
+                        .with_text(12.0 + next(9) as f32)
+                }
+            }
+            for _ in 0..next(4) {
+                reading.frame();
+                assert_no_false_end(&reading.told(told), lines);
+            }
+        }
+        if shows.is_empty() {
+            continue;
+        }
+        frames(&mut reading, 1500);
+        let whole = reading.told(told);
+        assert_eq!(assert_no_false_end(&whole, lines), lines);
+        assert!(whole.iter().all(Option::is_some));
+    }
+}

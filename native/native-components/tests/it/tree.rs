@@ -93,16 +93,20 @@ fn words(reading: &impl Driver<Window>) -> Vec<(usize, Role, String)> {
 
 fn every_block_of_two_hundred_answers_is_in_the_tree<D: Driver<Window>>() {
     for split in [false, true] {
-        let reading = open::<D>(SIZE, written(COPIES, split));
+        let mut reading = open::<D>(SIZE, written(COPIES, split));
+        frames(&mut reading, 60);
         let all = words(&reading);
-        for (depth, role, _) in all.iter().filter(|(depth, ..)| *depth < 3) {
-            assert_eq!(*role, [Role::Section, Role::Article, Role::Section][*depth]);
+        // Sections stand in larger ones where there are many: a block's depth is counted from the one it is in.
+        let mut within = 0;
+        let mut blocks = Vec::new();
+        for (index, (depth, role, words)) in all.into_iter().enumerate() {
+            assert_eq!(index == 0, depth == 0);
+            match role {
+                Role::Article => assert_eq!(depth, 1),
+                Role::Section => within = depth + 1,
+                _ => blocks.push((depth - within, role, words)),
+            }
         }
-        let blocks: Vec<_> = all
-            .iter()
-            .filter(|(depth, ..)| *depth >= 3)
-            .cloned()
-            .collect();
         assert_eq!(blocks.len() % COPIES, 0);
         let each = blocks.len() / COPIES;
         for copy in blocks.chunks(each) {
@@ -111,7 +115,7 @@ fn every_block_of_two_hundred_answers_is_in_the_tree<D: Driver<Window>>() {
         let first: Vec<String> = blocks[..each]
             .iter()
             .map(|(depth, role, words)| {
-                format!("{}{role:?} {words}", "  ".repeat(depth - 3))
+                format!("{}{role:?} {words}", "  ".repeat(*depth))
                     .trim_end()
                     .to_owned()
             })
