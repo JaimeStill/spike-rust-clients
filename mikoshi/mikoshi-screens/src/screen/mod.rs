@@ -124,6 +124,8 @@ pub enum Region {
     Empty,
     /// How the session stands, or why there is nothing to see.
     Standing,
+    /// What is said of a text of which only the beginning shows, at its end.
+    Below,
     /// An item of the list that can't be read, by its place there.
     Damaged(usize),
     /// The heading over the sessions of a context.

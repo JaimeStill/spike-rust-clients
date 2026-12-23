@@ -71,11 +71,12 @@ impl IngestState {
     }
 }
 
-/// A length in bytes in words, as in "6.8 MB": in steps of a thousand, to a tenth, as the web client says it.
+/// A length in bytes in words, as in "6.8 MB": in steps of a thousand, to a tenth, as the web client says it. No line
+/// breaks between the number and its unit.
 pub fn size_in_words(bytes: u64) -> String {
     const STEPS: [&str; 5] = ["kB", "MB", "GB", "TB", "PB"];
     if bytes < 1000 {
-        return format!("{bytes} byte{}", if bytes == 1 { "" } else { "s" });
+        return format!("{bytes}\u{a0}byte{}", if bytes == 1 { "" } else { "s" });
     }
     let mut unit = 1000_u64;
     let mut step = 0;
@@ -95,7 +96,7 @@ pub fn size_in_words(bytes: u64) -> String {
     } else {
         format!(".{tenth}")
     };
-    format!("{whole}{tenth} {}", STEPS[step])
+    format!("{whole}{tenth}\u{a0}{}", STEPS[step])
 }
 
 /// One item, as every list has it.

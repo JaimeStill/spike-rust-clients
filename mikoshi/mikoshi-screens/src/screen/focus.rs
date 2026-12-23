@@ -27,7 +27,7 @@ fn fallbacks(id: &Id) -> Vec<Id> {
             | InView::Decide,
         ) => vec![Id::View(InView::Message)],
         // Once all of the text is there, which was asked for by it.
-        Id::View(InView::Fetch) => vec![Id::Region(Region::Conversation)],
+        Id::View(InView::Fetch | InView::FetchBelow) => vec![Id::Region(Region::Conversation)],
         Id::Notice(..) => vec![Id::Region(Region::Notices), Id::Header(InHeader::Notices)],
         _ => Vec::new(),
     };

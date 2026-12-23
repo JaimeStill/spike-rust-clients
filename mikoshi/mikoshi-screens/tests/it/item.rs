@@ -101,6 +101,15 @@ fn painted(window: &Shown, words: &str) -> Option<Rect> {
     })
 }
 
+/// The same words where they are painted last, for what is said over a text is painted out of view too.
+fn painted_below(window: &Shown, words: &str) -> Option<Rect> {
+    let marks = window.app().marks();
+    marks.iter().rev().find_map(|mark| match mark {
+        Mark::Text(text) if text.text.contains(words) => Some(text.rect),
+        _ => None,
+    })
+}
+
 fn told(window: &Shown, region: Region) -> Option<String> {
     let page = window.app().page();
     page.find(&Id::Region(region)).map(|it| it.name)
@@ -122,7 +131,7 @@ fn an_item_says_its_name_type_size_date_and_how_its_ingest_stands() {
         for (fact, words) in facts.iter().zip([
             "Type: File",
             "Media type: text/markdown",
-            "Size: 745.8 kB",
+            "Size: 745.8\u{a0}kB",
             "Created: Dec 19, 2026, ",
             "Ingest: completed",
         ]) {
@@ -274,7 +283,7 @@ fn what_shows_of_a_text_that_isn_t_whole_says_so_over_it() {
     let window = holding(answer::<0>, SIZES[0], it);
     let said = told(&window, Region::Standing).unwrap();
     assert!(said.starts_with("Only the beginning shows. "), "{said}");
-    assert!(said.contains("745.8 kB"), "{said}");
+    assert!(said.contains("745.8\u{a0}kB"), "{said}");
     let over = painted(&window, "Only the beginning shows.").unwrap();
     assert!(over.bottom <= painted(&window, "the start").unwrap().top);
 
@@ -292,6 +301,75 @@ fn what_shows_of_a_text_that_isn_t_whole_says_so_over_it() {
 
 fn standing(window: &Shown) -> String {
     told(window, Region::Standing).unwrap()
+}
+
+/// Who reads to the end of a beginning finds there what is said over it, and the button, and reads on at the same letters.
+#[test]
+fn the_end_of_a_beginning_says_so_and_offers_the_rest_there_too() {
+    let lines = |count: usize| {
+        (0..count)
+            .map(|at| format!("line {at}\n\n"))
+            .collect::<String>()
+    };
+    let below = Id::View(InView::FetchBelow);
+    for size in SIZES {
+        let beginning = |part| text(Kind::Markdown, &lines(200), part, None);
+        let to_its_end = |window: &mut Shown| {
+            let at = place(window, &Id::Region(Region::Conversation)).center();
+            window.point(at);
+            window.wheel(Wheel {
+                points: -90_000.0,
+                ..Wheel::default()
+            });
+            rest(window);
+        };
+        let mut window = holding(answer::<0>, size, beginning(Part::Beginning));
+        to_its_end(&mut window);
+        let last = painted(&window, "line 199").unwrap();
+        let said = painted_below(&window, "Only the beginning shows.").unwrap();
+        let name = window.app().page().find(&below).unwrap().name;
+        assert_eq!(name, "Show all of it (745.8\u{a0}kB)");
+        let button = painted_below(&window, &name).unwrap();
+        assert!(last.bottom <= said.top && said.bottom <= button.top);
+        assert!(button.bottom <= size.1, "it is in view");
+        assert_eq!(told(&window, Region::Below), Some(standing(&window)));
+        window.click(button.center());
+        rest(&mut window);
+        let name = window.app().page().find(&below).unwrap().name;
+        assert_eq!(name, "Stop reading");
+        let before = painted(&window, "line 199").unwrap();
+        let all = text(Kind::Markdown, &lines(900), Part::Whole, None);
+        hear(&mut window, all);
+        let after = painted(&window, "line 199").unwrap();
+        assert!((after.top - before.top).abs() < 1.0, "{before:?} {after:?}");
+        assert_eq!(window.app().page().find(&below), None);
+        assert_eq!(told(&window, Region::Below), None);
+
+        let mut window = holding(answer::<0>, size, beginning(Part::TooLong));
+        to_its_end(&mut window);
+        let said = painted_below(&window, "Only the beginning shows.").unwrap();
+        assert!(said.top > 0.0 && said.bottom <= size.1);
+        assert_eq!(window.app().page().find(&below), None);
+    }
+}
+
+/// What a double click starts, its second press doesn't stop. A press after that does.
+#[test]
+fn a_double_click_on_the_button_reads_all_of_a_text() {
+    let beginning = text(Kind::Markdown, "a\n", Part::Beginning, None);
+    let mut window = holding(answer::<0>, SIZES[0], beginning);
+    let fetch = Id::View(InView::Fetch);
+    let name = |window: &Shown| window.app().page().find(&fetch).unwrap().name;
+    let at = place(&window, &fetch).center();
+    window.click(at);
+    assert_eq!(name(&window), "Stop reading");
+    window.click(at);
+    assert_eq!(name(&window), "Stop reading");
+    for _ in 0..60 {
+        window.frame();
+    }
+    window.click(at);
+    assert!(name(&window).starts_with("Show all of it"));
 }
 
 /// By the keyboard, and with what is said and offered at each step in the tree and on the screen.
@@ -316,9 +394,9 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
         };
         assert_eq!(
             standing(&window),
-            "Only the beginning shows. The file has 745.8 kB."
+            "Only the beginning shows. The file has 745.8\u{a0}kB."
         );
-        assert_eq!(name(&window).unwrap(), "Show all of it (745.8 kB)");
+        assert_eq!(name(&window).unwrap(), "Show all of it (745.8\u{a0}kB)");
         // A tool comes to it as a person does: after what is said, and before the text.
         let content = Id::Region(Region::Conversation);
         let own = [&Id::Region(Region::Standing), &fetch, &content].map(node_id);
@@ -332,9 +410,27 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
         window.press(Key::Enter, Modifiers::NONE);
         rest(&mut window);
 
-        assert_eq!(standing(&window), "Reading all of it. 0 bytes of 745.8 kB.");
-        hear(&mut window, Heard::Read(400_000));
-        assert_eq!(standing(&window), "Reading all of it. 400 kB of 745.8 kB.");
+        assert_eq!(
+            standing(&window),
+            "Reading all of it. The file has 745.8\u{a0}kB."
+        );
+        // The screen says each step, and a tool only the quarters, since it reads out each change.
+        let mut heard = Vec::new();
+        for read in (0..=70).map(|step| step * 10_000) {
+            hear(&mut window, Heard::Read(read));
+            heard.push(standing(&window));
+        }
+        heard.dedup();
+        let of = |what| format!("Reading all of it. {what} 745.8\u{a0}kB.");
+        let quarters = [
+            "The file has",
+            "A quarter is here of",
+            "Half is here of",
+            "Three quarters are here of",
+        ];
+        assert_eq!(heard, quarters.map(of));
+        let exact = "700\u{a0}kB of 745.8\u{a0}kB.";
+        assert!(painted(&window, exact).is_some());
         assert!(painted(&window, "line 0").is_some(), "its beginning stays");
         assert_eq!(name(&window).unwrap(), "Stop reading");
         assert_eq!(window.app().focus(), Some(&fetch), "the same button");
@@ -343,7 +439,7 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
 
         assert_eq!(
             standing(&window),
-            "Only the beginning shows. The file has 745.8 kB."
+            "Only the beginning shows. The file has 745.8\u{a0}kB."
         );
         window.press(Key::Enter, Modifiers::NONE);
         rest(&mut window);
@@ -391,7 +487,7 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
 #[test]
 fn a_text_too_long_or_too_heavy_says_why_and_offers_the_download() {
     for (part, why) in [
-        (Part::TooLong, "at most 33.6 MB show here"),
+        (Part::TooLong, "at most 33.6\u{a0}MB show here"),
         (
             Part::TooHeavy,
             "would take more memory than a text may here",
@@ -550,7 +646,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
                     said
                 };
                 let going = hear(Heard::Read(1500));
-                assert!(going.starts_with("Saving: 1.5 kB of "), "{going}");
+                assert!(going.starts_with("Saving: 1.5\u{a0}kB of "), "{going}");
                 let ended = hear(heard);
                 assert!(ended.starts_with(said), "{ended}");
             }

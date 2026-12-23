@@ -158,7 +158,7 @@ fn a_file_too_long_to_decode_is_not_even_fetched() {
     item.size = PICTURE_LIMIT + 1;
     let shown = shelf.show(&item);
     assert!(
-        matches!(&shown, Ok(Preview::Unshown(Some(why))) if why.contains("67.1 MB")),
+        matches!(&shown, Ok(Preview::Unshown(Some(why))) if why.contains("67.1\u{a0}MB")),
         "{shown:?}"
     );
     assert!(shelf.service.arrived().is_empty());

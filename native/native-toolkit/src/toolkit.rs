@@ -186,6 +186,8 @@ pub struct Toolkit<I> {
     pub(crate) drags: Vec<(I, Drag)>,
     /// When and where the pointer last went down, and how often in a row.
     last: Option<(f64, Point, u32)>,
+    /// What the first of those was on, by its name then.
+    named: Option<(I, String)>,
     /// The letter of the key that is down, where that was a command.
     spent: Option<char>,
     /// The lists that a press or a turn of the wheel at the pointer is for, or `None` where nothing is drawn.
@@ -258,6 +260,7 @@ impl<I> Default for Toolkit<I> {
             long: None,
             drags: Vec::new(),
             last: None,
+            named: None,
             spent: None,
             reached: None,
             pointer: None,
@@ -793,7 +796,15 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let long = drawn.find(|_| is_finger && drags.is_none());
         self.long = long.map(|it| (it.id.clone(), at, now));
         // With Shift, and the second time in a row, it's a drag's alone.
-        let is_click = drags.is_none() || !shift && count == 1;
+        let mut is_click = drags.is_none() || !shift && count == 1;
+        // A button that has become another meanwhile, as one that starts something becomes the one that stops it, isn't
+        // what a double click is meant for.
+        let named = page.find(&id).map(|control| (id.clone(), control.name));
+        if count == 1 {
+            self.named = named;
+        } else if self.named != named {
+            is_click = false;
+        }
         self.held = drags.map(|it| Held {
             id: it.id.clone(),
             from: at,

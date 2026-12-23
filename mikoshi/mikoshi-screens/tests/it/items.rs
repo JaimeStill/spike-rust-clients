@@ -162,19 +162,19 @@ fn each_item_says_how_it_stands_its_size_its_type_with_where_it_is_and_its_date(
     let (name, about) = said(2);
     assert_eq!(name, "completed.pdf");
     assert!(
-        about.starts_with("completed, 745.8 kB, application/pdf, Dec 19, 2026, "),
+        about.starts_with("completed, 745.8\u{a0}kB, application/pdf, Dec 19, 2026, "),
         "{about}"
     );
     let (_, about) = said(6);
     let below = "application/pdf \u{b7} in psyops/tapes";
     assert!(
-        about.starts_with(&format!("cancelled, 745.8 kB, {below}, Dec 19")),
+        about.starts_with(&format!("cancelled, 745.8\u{a0}kB, {below}, Dec 19")),
         "{about}"
     );
     for words in [
         "completed.pdf",
         "completed",
-        "745.8 kB",
+        "745.8\u{a0}kB",
         "application/pdf",
         below,
     ] {

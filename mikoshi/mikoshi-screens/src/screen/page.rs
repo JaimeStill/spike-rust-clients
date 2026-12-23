@@ -267,7 +267,9 @@ impl<F: Feed> Screen<F> {
                     self.facts_said(&mut page);
                 }
                 let is_after = match id {
-                    Id::View(InView::Reload | InView::Fetch | InView::Origin(_)) => true,
+                    Id::View(
+                        InView::Reload | InView::Fetch | InView::FetchBelow | InView::Origin(_),
+                    ) => true,
                     Id::View(InView::Save) => self.says_all(),
                     _ => false,
                 };
@@ -507,6 +509,8 @@ impl<F: Feed> Screen<F> {
                 (saved.unwrap_or_default(), Role::Text)
             }
             Region::Picture => (self.item_name(), Role::Image),
+            // It says what is told over the text already, so this is no status.
+            Region::Below => (self.below_told().unwrap_or_default(), Role::Text),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
             Region::Standing => {
                 // It is told when it changes, as the web client's status line is.

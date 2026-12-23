@@ -270,13 +270,15 @@ impl State {
                 view.stages()?;
                 self.button("Stages", Command::ToggleStages)
             }
-            InView::Fetch if let Some(rest) = view.content()?.rest() => match rest {
-                Remainder::Reading => self.button("Stop reading", Command::StopFetching),
-                Remainder::Unasked | Remainder::Failed(_) | Remainder::LetGo => {
-                    let all = size_in_words(item.size);
-                    self.button(format!("Show all of it ({all})"), Command::Fetch)
+            InView::Fetch | InView::FetchBelow if let Some(rest) = view.content()?.rest() => {
+                match rest {
+                    Remainder::Reading => self.button("Stop reading", Command::StopFetching),
+                    Remainder::Unasked | Remainder::Failed(_) | Remainder::LetGo => {
+                        let all = size_in_words(item.size);
+                        self.button(format!("Show all of it ({all})"), Command::Fetch)
+                    }
                 }
-            },
+            }
             InView::Fetch => match view.content()?.shown() {
                 Load::Failed(_) => self.button("Read the content again", Command::Fetch),
                 Load::Ready(Preview::Large(_)) => self.button("Load the content", Command::Fetch),
