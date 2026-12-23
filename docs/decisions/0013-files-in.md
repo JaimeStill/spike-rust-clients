@@ -127,7 +127,7 @@ isn't used as one.
 
 ## The port
 
-One event and one ask, in `native-toolkit` (layer 5), as plain data (`files.rs`, `backend.rs`):
+One event and one ask, in `native-toolkit` (layer 5), as plain data (`files.rs`, `picking.rs`, `backend.rs`):
 
 ```rust
 enum Files {
@@ -135,44 +135,69 @@ enum Files {
     Over(Option<Point>),
     /// They went, and nothing was dropped.
     Left,
-    /// Dropped, or picked, with what was refused of them.
-    Came { list: FileList, at: Option<Point> },
-    /// None came, and why.
-    None(NoFiles),
+    /// They were dropped: which, and what was refused of them, or why none came.
+    Dropped { files: Result<FileList, NoFiles>, at: Option<Point> },
+    /// The answer to an ask for them, which each has once.
+    Picked(Result<FileList, NoFiles>),
 }
 
 /// Asks the person to pick files, by this title; with none, takes the ask back.
 fn pick(&mut self, title: Option<&str>);
+/// Whether such an ask waits, until the frame that hears its answer.
+fn is_picking(&self) -> bool;
 ```
 
-- **`FileList` is the one reader,** whatever brought the list. Its fields are private, so no path passes it by. It takes
-  the bytes of a list, addresses, or paths, touches no disk and no system, and runs on every platform.
+- **`FileList` keeps what is true on every system:** each path is whole and has no NUL, what isn't taken is refused by name
+  with its reason, and the limits on count and weight. Its one constructor takes entries as they are read and stops at the
+  first over a limit, so a hostile list is given up before it is all read, and what reads it knows no limit. Its fields are
+  private, so no path passes it by.
+- **Each technology is a provider, in one place: `native-egui`'s `files/providers/`.** `uri_list.rs` reads the freedesktop
+  desktops' list and is built for Linux alone; `wayland.rs` and `portal.rs` bring one; `winit.rs` and `rfd.rs` hand on
+  paths as they come. A phone's goes beside them; `phone.rs` says today that there is none. `files/mod.rs` above them is the
+  one door to the window. It asks the disk what each path is, on a thread, and opens no file.
 - **A program says in `Page::files` what files do,** as `Page::write` says of text: a function from what came, and the
   controls beneath its place, to a command. Under a dialog that covers it, no control is told. With no place, it is told
   none.
-- **`native-egui` (layer 6) makes the events:** `drops.rs` on Wayland, winit's own elsewhere, `portal.rs` and `pick.rs` for
-  the dialog. `files.rs` is the one door they come in by. It asks the disk what each path is, on a thread, and opens no
-  file.
-- **One dialog at a time.** A second ask does nothing while one is open. Each ask that opened one has one answer, a late
-  answer to an ask that was taken back is dropped, and a window with no dialog says so.
+- **`Picking` owns the ask, for every backend:** one dialog at a time, one answer to each ask, a late answer dropped, and
+  what was opened closed. A backend holds one and does as it says. A program needs no note of its own that a dialog is
+  open, and a drop that fails meanwhile isn't taken for its answer.
 - When a second program needs the picker, it moves to layer 2, since of the window it needs only a name.
 
 **Limits:** 1 MiB of list, 1000 entries, 5 s for a source to write it, and 5 s for the disk to say what the files are. Past
 any of them the whole drop is refused, and told. What one upload may weigh is for the slice that builds U3.
 
 **Refused one by one,** by name and reason, while those beside them arrive: what is on the web or another machine, a
-folder (A20 in [questions](../../context/questions.md)), a pipe or a device, what isn't there, a NUL in a name, a path that
-starts nowhere, and an address that the URL standard would mend in silence into another file's: one with a bare `?`, `#`,
-`\` or control character, or a space at its end.
+folder (A20 in [questions](../../context/questions.md)), a pipe or a device, what isn't there, a NUL in a name, and a path
+that starts nowhere. Of an address, also what leads elsewhere than it says, or what the URL standard would mend in silence:
+a step (`.` or `..`), plain or escaped, an escaped `/` in a name, a bare `?`, `#`, `\` or control character, and a space at
+its end. So a path that comes is the one that was written, letter for letter.
+
+### What a phone would change
+
+Android gives a `content://` address and iOS one that is open only while the program holds its scope. Neither is a path that
+any code may open later, so M4 may need `Files` to give files that can be opened. Nothing is built for it. It would change:
+
+- **An entry of `FileList`:** from a `PathBuf` to a name, a size, and a way to open it that its provider makes: a file of
+  the disk's, a descriptor from Android's `ContentResolver`, or a scoped address that is held until the file is dropped.
+- **The rule that a path is whole,** which would be the desktop's kind of entry's own, and not the list's.
+- **The look at the disk** (`refuse`, `looked_at`), which asks by path. A provider would say what its entry is.
+- **Whoever reads the files,** which must open them by the entry and not by its path. It is worth having U3's upload take
+  something to read from the start.
+
+The events, `Picking`, the limits, and the refusals would stay.
 
 ## As built
 
 | Part | Where | Lines |
 |---|---|---|
 | The patch | `native/patched/smithay-clipboard`: `drops.rs`, with 3 lines more in `lib.rs`, and 8 more and 27 fewer in `state.rs` | 245, on 856 that aren't ours |
-| The port and the list | `native-toolkit`'s `files.rs` | 264 |
-| Drops, the door, the dialog | `native-egui`'s `drops.rs`, `files.rs`, `pick.rs`, `portal.rs` | 839, tests with them |
+| The port, the list, the ask | `native-toolkit`'s `files.rs` and `picking.rs` | 271 |
+| The door and the providers | `native-egui`'s `files/` | 1307, tests with them |
 
+- **The portal is known by its owner on the bus.** Any program can send a signal straight to ours, and at first one that
+  guessed the request's name could have picked files for the person. An answer is taken from the portal's owner alone, its
+  end from the bus alone, the call goes to that owner, and each request's name is random. A portal that names a request by
+  itself, as before 0.9, is told as failed.
 - **The portal's key isn't taken.** A source that offers only the key hands over nothing. None was found that does, it can't
   be tried without the document portal, and it would be a second way in for a stranger's list.
 - **The patch leaves the data device as it was.** Pull request 68 also makes one for a seat with a pointer and no keyboard,
@@ -180,7 +205,7 @@ starts nowhere, and an address that the URL standard would mend in silence into 
 - **`finish` is sent only where the action `copy` was told.** Without one it is an error of the protocol, which ends the
   program. Hyprland tells none, and its source heard that it was finished all the same.
 - **The program closes the dialog by leaving the bus:** the portal closes the dialogs of a peer that goes, which also holds
-  where the program dies. Each ask has a connection of its own.
+  where the program dies. Each ask has a connection of its own, which is closed however the ask ends.
 - **The dialog stands over the window,** by `xdg-foreign` on Wayland, tried, and by the window's number on X11, not tried.
   Where the name can't be had it stands by itself.
 - **`rfd` can't close its dialog** on Windows and macOS. Taking the ask back answers at once, and what is picked there
@@ -201,6 +226,7 @@ starts nowhere, and an address that the URL standard would mend in silence into 
 | No portal: it says so. Three files picked at once. Cancelled by the person | Kept | Kept |
 | The program takes its ask back, or ends: the dialog closes | Kept | Kept |
 | The portal is killed, or what draws its dialog is: the ask ends | Kept | Kept |
+| Another program on the bus, told the request's name, forges the answer and the portal's end: nothing happens | Kept | Kept |
 
 ## What remains unknown
 

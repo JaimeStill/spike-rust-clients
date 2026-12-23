@@ -5,6 +5,23 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **The review of how files come in found six faults, and they are mended** (m3-files, issue 82;
+  [0013](../docs/decisions/0013-files-in.md) as built).
+  - **Windows' checks failed on an address that Windows never meets.** The reader of a `text/uri-list` stood in the toolkit
+    and ran everywhere, where only Linux's desktops write one. Jaime asked whether each file system should have a provider:
+    each technology has one now, in `native-egui`'s `files/providers/`, and `FileList` keeps what is true on every system.
+    The limits stayed in one owner, since the list takes its entries as they are read.
+  - **Any program on the session bus could have picked files for the person,** or ended the ask: the portal's answer was
+    taken from whoever sent it, at a path that could be guessed. The tests' stand-in for the bus gave no senders, so none
+    could tell. It gives them now, a second program forges both, and `look:files` does the same on a real bus.
+  - The rule of one dialog at a time was written in both backends, and they differed already. It is `Picking`, in the
+    toolkit. Moving it showed one more, that no test had: an ask taken back, asked anew and taken back before the
+    window's loop came by left the first dialog open.
+  - The event didn't say whether files were dropped or picked, so a drop that failed would have ended a client's wait for a
+    dialog.
+  - The reader said that it refuses what the URL standard mends, and let `..`, and a `/` escaped in a name, lead elsewhere. It
+    reads the path itself now, and a test makes 20,000 addresses of known names and holds what comes to them.
+
 - **Jaime gave the lead the review and refactoring of the code's structure** (issue 123), after reading `native-core`
   with it. Agreed: `request.rs` gets the `Request` that it lacks, and `content.rs` moves to the domain. Restructuring
   comes before checkpoint 6's screens, since the rows that remain would be built on the parts that most need it. It
