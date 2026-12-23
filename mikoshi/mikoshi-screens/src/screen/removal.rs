@@ -55,7 +55,7 @@ impl<F: Feed> Screen<F> {
 
     fn drawn(&self, said: Said, width: f32) -> Job {
         let theme = &self.theme;
-        let style = theme.words(theme.ink);
+        let style = theme.reading(theme.ink);
         let mut job = Job::new("", style.clone());
         for (text, is_name) in said {
             let style = style.clone();

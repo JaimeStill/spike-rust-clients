@@ -299,7 +299,7 @@ impl<F: Feed> Screen<F> {
             inside.say(Region::Subject, ui.backend.lay(subject), gap);
         }
         if let Some(costs) = self.costs() {
-            let words = self.lines(ui, &costs, theme.words(theme.ink), width);
+            let words = self.lines(ui, &costs, theme.reading(theme.ink), width);
             inside.say(Region::Costs, words, gap);
         }
         let (filter, ids): (Vec<Id>, Vec<Id>) = self.body_ids().into_iter().partition(is_in_filter);
@@ -320,7 +320,7 @@ impl<F: Feed> Screen<F> {
             inside.say(Region::Chosen, ui.backend.lay(chosen), gap);
         }
         if let Some(trouble) = ui.control(&Id::Region(Region::Trouble)) {
-            let words = self.lines(ui, &trouble.name, theme.words(theme.danger.ink), width);
+            let words = self.lines(ui, &trouble.name, theme.reading(theme.danger.ink), width);
             inside.say(Region::Trouble, words, gap);
         }
         inside

@@ -135,7 +135,7 @@ impl<F: Feed> Screen<F> {
         }
         inside.grow(bottom);
         if is_refused {
-            let words = ui.words(REFUSED, theme.words(theme.danger.ink));
+            let words = ui.words(REFUSED, theme.small(theme.danger.ink));
             let at = Point::new(first, inside.next(gap));
             let place = Rect::sized(at, words.width, words.height);
             inside.add(place, Part::Said(words));
