@@ -30,7 +30,7 @@ winit.workspace = true
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 eframe = { workspace = true, features = ["clipboard", "system_fonts", "wayland", "x11"] }
 
-# The system's own dialog to pick files, where there is no portal to ask: see `pick.rs`.
+# The system's own dialog to pick files, where there is no portal to ask: see `files/providers/rfd.rs`.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 rfd.workspace = true
 
@@ -41,7 +41,7 @@ wayland-client.workspace = true
 wayland-protocols.workspace = true
 # What is dropped on a window on Wayland: ours, by the patch in the workspace's manifest.
 smithay-clipboard.workspace = true
-# The desktop's own dialog to pick files: see `portal.rs`.
+# The desktop's own dialog to pick files: see `files/providers/portal.rs`.
 zbus.workspace = true
 
 # A test's own portal, over a socket and no bus.

@@ -723,7 +723,7 @@ fn what_is_asked_for_comes_out<D: Driver<Form>>() {
 /// A list of one file, by the name of a path that every system has.
 fn list() -> FileList {
     let path = std::env::temp_dir().join("one file");
-    FileList::from_paths([path]).unwrap_or_else(|why| panic!("files: {why}"))
+    FileList::new([Ok(path)]).unwrap_or_else(|why| panic!("files: {why}"))
 }
 
 /// What files from outside do is told as it was, in order, each once, with what they are on where the system tells a place.

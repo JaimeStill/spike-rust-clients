@@ -20,8 +20,8 @@ copies or pastes is changed.
 - The limits, in bytes and time, are its caller's. A list that another drop overtakes is told as failed.
 - A data device is made and dropped as before, with the keyboard; the pull request also makes one for a seat with none.
 
-**Who owns it:** this repository, until it goes. `native-egui`'s `drops.rs` is its one caller, and `mise run look:files`
-tries it by hand in sway and in Hyprland, pasting and copying too. cargo-deny reads its license, but asks for no
+**Who owns it:** this repository, until it goes. `native-egui`'s `files/providers/wayland.rs` is its one caller, and
+`mise run look:files` tries it by hand in sway and in Hyprland, pasting and copying too. cargo-deny reads its license, but asks for no
 advisories on a crate that isn't from a registry: look there when eframe is updated.
 
 **When it goes:** in the change that brings an eframe on winit 0.31, whose own events carry drops and the clipboard.

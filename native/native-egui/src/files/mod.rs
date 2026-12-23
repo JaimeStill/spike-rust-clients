@@ -1,12 +1,15 @@
 //! Files from outside, on their way to the toolkit: what the system says of a drop, and what came of picking.
 //!
-//! What a [`Door`] takes in waits for the window's next frame. It comes from any thread: on Wayland from the
-//! clipboard's (see `patched/smithay-clipboard`), elsewhere with egui's input, and from the system's dialog
-//! (`pick.rs`). Every list goes through [`arrive`], which asks the disk what each path is, off the window's thread and
+//! What a [`Door`] takes in waits for the window's next frame. It comes from any thread, by one of the
+//! [`providers`], of which each knows one technology. Every list goes through [`arrive`], which asks the disk what each path is, off the window's thread and
 //! within [`FileList::LONGEST`]. No file is opened.
 
+pub mod providers;
+
+use self::providers::Picker;
 use crate::bridge;
-use eframe::egui::{Context, RawInput};
+use crate::window::Handles;
+use eframe::egui::Context;
 use native_toolkit::{Event, FileList, Files, NoFiles, Point, Unfit};
 use std::fs;
 use std::io::ErrorKind;
@@ -96,23 +99,18 @@ impl Door {
     pub fn ask(&mut self) -> Option<Ask> {
         self.ask.take()
     }
+}
 
-    /// Takes what X11, Windows and macOS say by winit, which tells no place.
-    pub fn hear(&mut self, ctx: &Context, input: &mut RawInput) {
-        let dropped = std::mem::take(&mut input.dropped_files);
-        let is_over = !input.hovered_files.is_empty();
-        let was_over = std::mem::replace(&mut self.is_over, is_over);
-        if !dropped.is_empty() {
-            let paths = dropped.iter().map(|it| it.path().to_owned());
-            let list = FileList::from_paths(paths);
-            if let Err(why) = look(ctx, list, None, By::Drop) {
-                self.take(why, By::Drop);
-            }
-        } else if is_over && !was_over {
-            self.take(Files::Over(None), By::Drop);
-        } else if was_over && !is_over {
-            self.take(Files::Left, By::Drop);
+/// Does what the program asked of the system's dialog. The window of `handles` is the one it stands over, where it has some.
+pub fn answer(picker: &mut Picker, ctx: &Context, ask: Ask, handles: Option<Handles>) {
+    match ask {
+        Ask::Open(title, ask) => {
+            let own = ctx.clone();
+            picker.open(&title, handles, move |list| {
+                arrive(&own, list, None, By::Pick(ask));
+            });
         }
+        Ask::Close => picker.close(),
     }
 }
 
@@ -185,7 +183,7 @@ mod tests {
     fn a_disk_that_never_answers_is_given_up() {
         let (hold, held) = mpsc::channel::<()>();
         let path = std::env::temp_dir().join("any");
-        let list = FileList::from_paths([path]).unwrap();
+        let list = FileList::new([Ok(path)]).unwrap();
         let held = std::sync::Mutex::new(held);
         let never = move |_: &Path| {
             _ = held.lock().unwrap().recv();

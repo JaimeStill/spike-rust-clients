@@ -1,13 +1,12 @@
 //! Files that a person hands the program from outside it: dropped on its window, or picked in the system's dialog.
 //!
-//! What came is a [`FileList`], which reads a list, bounds it and refuses by itself, whatever brought it. It names files
-//! and opens none: a backend asks the disk what each path is, by [`FileList::refuse`], off the window's thread.
+//! What came is a [`FileList`], which bounds it and holds to whole paths, whatever brought it. How each system writes its
+//! list is its provider's to know, in the backend. It names files and opens none: a backend asks the disk what each path is, by [`FileList::refuse`], off the window's thread.
 
 use crate::Point;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use url::Url;
 
 /// What becomes of files from outside. [`Over`](Self::Over) stands until one of the others comes, which may take as long
 /// after a drop as the list's source and the disk may, [`FileList::LONGEST`] each.
@@ -123,79 +122,42 @@ impl fmt::Display for Unfit {
 }
 
 impl FileList {
-    /// The most that a list may weigh.
+    /// The most that a list may weigh, as a system writes it and as it is gathered.
     pub const MOST_BYTES: usize = 1 << 20;
     /// The most entries it may have, those that are refused too.
     pub const MOST_FILES: usize = 1000;
     /// The longest that its source may take to write it, and then the disk to say what its files are.
     pub const LONGEST: Duration = Duration::from_secs(5);
 
-    /// Reads a list as `text/uri-list` has it (RFC 2483): an address a line, each line ended, and `#` before a comment.
-    ///
-    /// # Errors
-    ///
-    /// Where the whole list is refused: it is over a limit, names nothing, or its last line isn't ended. Nothing else tells
-    /// a list whose source died while it wrote, and the last name may then be the start of another.
-    pub fn read(list: &[u8]) -> Result<Self, NoFiles> {
-        if list.len() > Self::MOST_BYTES {
-            return Err(NoFiles::TooLong);
-        }
-        if list.last().is_some_and(|last| *last != b'\n') {
-            return Err(NoFiles::CutShort);
-        }
-        let lines = list.split(|byte| *byte == b'\n');
-        let lines = lines.map(|line| line.strip_suffix(b"\r").unwrap_or(line));
-        Self::gather(
-            lines
-                .filter(|line| !line.is_empty() && line[0] != b'#')
-                .map(address),
-        )
-    }
-
-    /// Takes addresses that came one by one, as from a desktop's portal, each as a line of [`read`](Self::read).
+    /// Gathers what a system gives, each entry a path or refused already by the backend that reads it. A path is whole:
+    /// one that starts nowhere, or has a NUL in it, which would end its name early, is refused here, whoever gives it.
+    /// It takes no more entries than it may hold and one, so what makes them need not know the limits.
     ///
     /// # Errors
     ///
     /// Where all are refused: they are over a limit, or there are none.
-    pub fn from_addresses(addresses: &[String]) -> Result<Self, NoFiles> {
-        if addresses.iter().map(String::len).sum::<usize>() > Self::MOST_BYTES {
-            return Err(NoFiles::TooLong);
-        }
-        Self::gather(addresses.iter().map(|it| address(it.as_bytes())))
-    }
-
-    /// Takes the paths that a system gives as such.
-    ///
-    /// # Errors
-    ///
-    /// As [`from_addresses`](Self::from_addresses).
-    pub fn from_paths(paths: impl IntoIterator<Item = PathBuf>) -> Result<Self, NoFiles> {
-        let mut bytes = 0;
-        let list = Self::gather(paths.into_iter().map(|path| {
-            bytes += path.as_os_str().len();
-            let is_whole = path.is_absolute() && !has_nul(&path);
-            let name = || path.to_string_lossy().into_owned();
-            is_whole.then_some(()).ok_or_else(|| Refused {
-                name: name(),
-                why: Unfit::NoAddress,
-            })?;
-            Ok(path)
-        }))?;
-        if bytes > Self::MOST_BYTES {
-            return Err(NoFiles::TooLong);
-        }
-        Ok(list)
-    }
-
-    /// The one place that counts them.
-    fn gather(entries: impl Iterator<Item = Result<PathBuf, Refused>>) -> Result<Self, NoFiles> {
+    pub fn new(
+        entries: impl IntoIterator<Item = Result<PathBuf, Refused>>,
+    ) -> Result<Self, NoFiles> {
         let (mut paths, mut refused) = (Vec::new(), Vec::new());
-        for (index, entry) in entries.enumerate() {
+        let mut bytes = 0;
+        for (index, entry) in entries.into_iter().enumerate() {
             if index == Self::MOST_FILES {
                 return Err(NoFiles::TooMany);
             }
+            bytes += match &entry {
+                Ok(path) => path.as_os_str().len(),
+                Err(entry) => entry.name.len(),
+            };
+            if bytes > Self::MOST_BYTES {
+                return Err(NoFiles::TooLong);
+            }
             match entry {
-                Ok(path) => paths.push(path),
+                Ok(path) if path.is_absolute() && !has_nul(&path) => paths.push(path),
+                Ok(path) => refused.push(Refused {
+                    name: path.to_string_lossy().into_owned(),
+                    why: Unfit::NoAddress,
+                }),
                 Err(entry) => refused.push(entry),
             }
         }
@@ -230,35 +192,4 @@ impl FileList {
 
 fn has_nul(path: &Path) -> bool {
     path.as_os_str().as_encoded_bytes().contains(&0)
-}
-
-/// Reads the address of a file on this machine (RFC 8089), by the WHATWG's URL standard. What that standard mends in
-/// silence is refused, since a name that is mended is another file's: letters that its writer had to escape, such as `?`
-/// and `\`, spaces around it, and a path that starts nowhere.
-fn address(line: &[u8]) -> Result<PathBuf, Refused> {
-    let refuse = |why| {
-        let name = String::from_utf8_lossy(line).into_owned();
-        Err(Refused { name, why })
-    };
-    let Ok(text) = std::str::from_utf8(line) else {
-        return refuse(Unfit::NoAddress);
-    };
-    let is_mended = |letter: char| letter.is_control() || letter == '\\';
-    if text.contains(is_mended) || text.trim_matches(' ') != text {
-        return refuse(Unfit::NoAddress);
-    }
-    let Ok(url) = Url::parse(text) else {
-        return refuse(Unfit::NoAddress);
-    };
-    if url.scheme() != "file" || url.host().is_some() {
-        return refuse(Unfit::NotLocal);
-    }
-    let is_rooted = text.as_bytes().get("file:".len()) == Some(&b'/');
-    if !is_rooted || url.query().is_some() || url.fragment().is_some() {
-        return refuse(Unfit::NoAddress);
-    }
-    match url.to_file_path() {
-        Ok(path) if !has_nul(&path) => Ok(path),
-        _ => refuse(Unfit::NoAddress),
-    }
 }

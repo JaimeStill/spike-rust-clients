@@ -2,6 +2,9 @@
 //! AccessKit brings. `rfd` does the same and can't close the dialog, doesn't say that there is no portal, and waits for
 //! ever for one that is gone (decision 0013).
 
+use super::uri_list;
+use crate::activation;
+use crate::window::Handles;
 use native_toolkit::{FileList, NoFiles};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -22,6 +25,42 @@ const REQUEST: &str = "org.freedesktop.portal.Request";
 /// itself has no limit, since a person is at it: it ends by them, by [`Dialog`]'s end, or with the portal.
 const CALL: Duration = Duration::from_secs(25);
 
+/// Opens dialogs for one window. Dropped, it closes the one that is open.
+#[derive(Default)]
+pub struct Picker {
+    open: Option<Dialog>,
+    /// The window's name for other programs, asked for once.
+    name: Option<String>,
+}
+
+impl Picker {
+    /// Opens one by this title, in the place of one that is open. The window of `handles` is the one it stands over, where
+    /// it has some.
+    pub fn open(
+        &mut self,
+        title: &str,
+        handles: Option<Handles>,
+        tell: impl FnOnce(Result<FileList, NoFiles>) + Send + Clone + 'static,
+    ) {
+        if let (None, Some(handles)) = (&self.name, handles) {
+            // Without a name the dialog stands by itself.
+            self.name = activation::name(handles)
+                .inspect_err(|why| eprintln!("the file dialog stands by itself: {why}"))
+                .ok();
+        }
+        let name = self.name.clone().unwrap_or_default();
+        match open_on(None, title, name, tell.clone()) {
+            Ok(dialog) => self.open = Some(dialog),
+            Err(why) => tell(Err(why)),
+        }
+    }
+
+    /// Closes the one that is open.
+    pub fn close(&mut self) {
+        self.open = None;
+    }
+}
+
 /// The connection it goes over, once there is one, and whether it is over.
 #[derive(Default)]
 struct At {
@@ -34,7 +73,7 @@ fn lock(at: &Mutex<At>) -> MutexGuard<'_, At> {
 }
 
 /// A dialog that is open, or about to be. Dropped, it closes, and answers nothing.
-pub struct Dialog(Arc<Mutex<At>>);
+struct Dialog(Arc<Mutex<At>>);
 
 impl Drop for Dialog {
     /// Closes the connection, which is the dialog's owner: the portal closes the dialogs of whoever leaves the bus, as
@@ -48,17 +87,8 @@ impl Drop for Dialog {
     }
 }
 
-/// Opens one by this title over the window of this name, `parent`, where it isn't empty. `tell` is called once, on
-/// another thread, unless the [`Dialog`] is dropped before.
-pub fn open(
-    title: &str,
-    parent: String,
-    tell: impl FnOnce(Result<FileList, NoFiles>) + Send + 'static,
-) -> Result<Dialog, NoFiles> {
-    open_on(None, title, parent, tell)
-}
-
-/// The same, over `builder`'s connection, or the session bus's.
+/// Opens one by this title over the window of this name, `parent`, where it isn't empty, on `builder`'s connection or the
+/// session bus's. `tell` is called once, on another thread, unless the [`Dialog`] is dropped before.
 fn open_on(
     builder: Option<Builder<'static>>,
     title: &str,
@@ -169,7 +199,9 @@ fn answer(message: &Message, request: &str) -> Option<Result<FileList, NoFiles>>
             }
             let picked = results.remove("uris");
             let picked = picked.and_then(|it| Vec::<String>::try_from(it).ok());
-            Some(FileList::from_addresses(&picked.unwrap_or_default()))
+            let picked = picked.unwrap_or_default();
+            let paths = picked.iter().map(|it| uri_list::path_of(it.as_bytes()));
+            Some(FileList::new(paths))
         }
         _ => None,
     }

@@ -3,8 +3,8 @@
 //! eframe doesn't tell its app when an accessibility tool asks for the tree anew, and an app that isn't told
 //! sends only what changed since, on which AccessKit panics. So this notes it.
 
-use crate::pick::Picker;
-use crate::{Program, bridge, drops};
+use crate::files::providers::{self, Picker};
+use crate::{Program, bridge, files};
 use eframe::egui::{Context, Id, ViewportBuilder};
 use eframe::{CreationContext, EframeWinitApplication, NativeOptions, UserEvent};
 use native_catalog::Resolving;
@@ -118,7 +118,7 @@ pub fn open<A: App + 'static>(
             bridge::with(&creation.egui_ctx, |bridge| bridge.door.has_picker = true);
             let drops = noted
                 .get()
-                .and_then(|it| drops::hear(&creation.egui_ctx, it));
+                .and_then(|it| providers::hear(&creation.egui_ctx, it));
             Ok(Box::new(Handing {
                 program: Some(program),
                 _drops: drops,
@@ -144,7 +144,7 @@ pub fn open<A: App + 'static>(
 struct Handing<A: App> {
     program: Option<Program<A>>,
     /// Heard for as long as the window is open.
-    _drops: Option<drops::Drops>,
+    _drops: Option<providers::Drops>,
     to: Rc<RefCell<Option<A>>>,
 }
 
@@ -253,7 +253,7 @@ impl ApplicationHandler<UserEvent> for Loop<'_> {
                 activate(context, handles, &token);
             }
             if let Some(ask) = bridge::with(context, |bridge| bridge.door.ask()) {
-                self.picker.answer(context, ask, self.handles.get());
+                files::answer(&mut self.picker, context, ask, self.handles.get());
             }
         }
         self.inner.user_event(events, event);

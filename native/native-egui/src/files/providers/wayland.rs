@@ -1,6 +1,7 @@
 //! Files dropped on the window on Wayland, which winit 0.30 doesn't tell. They are heard on the one data device that the
 //! program has, the clipboard's: a compositor may tell no other. See `patched/smithay-clipboard/PATCHED.md`.
 
+use super::uri_list;
 use crate::files::{self, By};
 use crate::window::Handles;
 use eframe::egui::Context;
@@ -31,7 +32,7 @@ pub fn hear(ctx: &Context, handles: Handles) -> Option<Drops> {
             Drag::Left => files::tell(&ctx, Files::Left, By::Drop),
             Drag::Dropped(x, y, list) => {
                 let list = list.map_err(|why| unread(&why));
-                let list = list.and_then(|list| FileList::read(&list));
+                let list = list.and_then(|list| uri_list::read(&list));
                 files::arrive(&ctx, list, place(x, y), By::Drop);
             }
         }
