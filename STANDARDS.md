@@ -102,6 +102,8 @@ A rule keeps its number. A letter marks one of several that shared a number unti
 | C18b | A folder holds the types that together give one feature, and its `mod.rs` says which | Reviewer | Testing |
 | C18c | Where only one file beside a type's own touches some of its fields, those fields are a type of their own, with private fields | Reviewer | Partly: issue 123 |
 | C18d | An operation against the network, the disk, the system or a UI framework lives in that technology's layer, in a file named for the type it serves | Reviewer | Testing |
+| C19 | A message from another program is believed only from the sender that was asked, and for the request that was made | Tests | Testing: the portal's answers |
+| C20 | What reads another program's format has a test on what each program it is meant to take from writes, named by that program, and not on its specification alone | Tests | Partly: `uri_list.rs` refuses what Chromium writes (issue 142) |
 
 ## Native clients
 

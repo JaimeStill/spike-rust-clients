@@ -32,7 +32,7 @@ build into `target/` at the top. The agent's tasks are in `.agent/mise-tasks/`, 
 - **Start with the brief's probe:** the riskiest assumption, tried in about 15 minutes and reported before building on it.
 - **Give a time limit to any command that could hang.**
 - **Commit as you go,** each commit naming the item it closes, so that a crash or a handoff loses nothing.
-- **Look for the faults reviews keep finding** before handing back: a test that claims more than it holds; safety that
+- **Look for the faults reviews keep finding** before handing back: a test, a comment or a record that claims more than the code holds; safety that
   rests on the order of calls; a read, a walk, or a wait without a stated limit; a test that depends on the machine (its
   fonts, paths, clock, or speed); an operation with more than one owner (C14); a record left stale.
 - **Inject one fault for each new or changed test, once,** running only the tests that should see it.

@@ -116,6 +116,22 @@ it was put together by hand in seven places of `native-http`, by three files tha
 with an operation for each request it grew no option for a caller, and each operation that writes a resource takes its key. Split into four on
 2026-12-23, since a reviewer couldn't mark the whole: C18c counts files where the first wording spoke of fields shared by nature.
 
+## C19
+
+**First worded:** A message from another program is believed only from the sender that was asked, and for the request that was made.
+
+2026-12-23: the file dialog's answer was checked by the path of its request and not by who sent it, so any program on the
+session's bus could have given the client files that the person never picked. Its author's 21 planted faults didn't show
+it, since the tests' stand-in sent no sender at all; a review found it. The tests forge the answer and the portal's end now.
+
+## C20
+
+**First worded:** What reads another program's format has a test on what each program it is meant to take from writes, named by that program, and not on its specification alone.
+
+2026-12-23: a list whose last line isn't ended was refused as cut short, as RFC 2483 has it. Chromium's source ends
+none, so a download dragged from Chrome would be refused: read there, and not yet seen. It isn't C10e, which is about
+our stand-in for one service and that service's code.
+
 ## N1
 
 **First worded:** Only the backends name the UI framework: components and apps reach it through the toolkit contract ([layers](layers.md), rows 6 and 7).
