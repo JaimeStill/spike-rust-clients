@@ -6,6 +6,7 @@
 use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use native_core::content::{Kind, decode, format_json, sniff};
 use native_core::error::Error as ServiceError;
@@ -53,8 +54,9 @@ pub enum Preview {
 pub struct Text {
     /// How: as it is, as Markdown, or as JSON.
     pub kind: Kind,
-    /// The text. JSON is laid out already.
-    pub text: String,
+    /// The text. JSON is laid out already. It is one and the same for as long as it is this text, so whoever shows it
+    /// knows by that whether it is another, and needn't compare the letters.
+    pub text: Arc<str>,
     /// Whether that is all of it.
     pub is_whole: bool,
     /// Why JSON shows as it was sent.
@@ -173,7 +175,7 @@ impl Items {
             let is_whole = is_whole && !is_cut;
             Preview::Text(Text {
                 kind,
-                text,
+                text: text.into(),
                 is_whole,
                 note,
             })

@@ -50,10 +50,10 @@ impl Held {
 
     /// What is in it, ready to show, once it is read.
     pub fn preview(self) -> Option<Preview> {
-        let text = |kind, text| {
+        let text = |kind, text: String| {
             Preview::Text(Text {
                 kind,
-                text,
+                text: text.into(),
                 is_whole: true,
                 note: None,
             })
@@ -183,7 +183,7 @@ mod stress {
         window.frame();
         let content = Preview::Text(Text {
             kind,
-            text: text.to_owned(),
+            text: text.into(),
             is_whole: false,
             note: None,
         });

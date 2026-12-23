@@ -11,6 +11,7 @@ use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::{EntryList, Inside, Names, Transcript};
 use std::num::NonZeroU64;
+use std::sync::Arc;
 
 /// One step of the history as the screen shows it.
 pub(super) struct Place {
@@ -19,6 +20,8 @@ pub(super) struct Place {
     pub(super) transcript: Transcript<Id>,
     /// What the transcript shows.
     pub(super) shown: Option<Shown>,
+    /// The text of an item that it shows, where it shows one.
+    pub(super) read: Option<Arc<str>>,
     /// The main view where it scrolls as one.
     pub(super) scrolled: Body,
     /// The sessions of a context, or an item, which scroll by themselves.
@@ -53,6 +56,7 @@ impl Place {
                 None => Transcript::new("conversation", names),
             },
             shown: None,
+            read: None,
             scrolled: Body::new(VIEW),
             listed: Body::new(LISTED),
             items: EntryList::new(ITEMS),
