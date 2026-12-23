@@ -88,9 +88,17 @@ impl Refused {
 }
 
 impl<F: Feed> Screen<F> {
-    /// Tells why something can't be done: `command`, or without one what a control offers.
+    /// Tells why something can't be done: `command`, or without one what a control offers. What is asked again is told
+    /// again, and what is typed on isn't: each letter asks for the same, and it is told once for as long as it holds.
     pub(super) fn tell_refused(&mut self, why: Refusal, command: Option<Asked>) {
-        self.refusal.tell(why.to_string());
+        let known = self.refused.as_ref().filter(|it| it.why == why);
+        let is_told = match (known.map(|it| &it.command), &command) {
+            (Some(Some(Asked::Write(told, _))), Some(Asked::Write(field, _))) => told == field,
+            _ => false,
+        };
+        if !is_told {
+            self.refusal.tell(why.to_string());
+        }
         let refused = Refused { why, command };
         // What only this attempt could show has no end to wait for.
         self.refused = Some(refused).filter(|it| it.holds(self.feed.state()));

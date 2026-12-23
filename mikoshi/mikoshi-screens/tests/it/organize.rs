@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::themes;
+use crate::support::{Announced, themes};
 use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events;
@@ -764,6 +764,50 @@ fn a_person_types_on_as_the_answer_to_a_new_name_closes_its_dialog() {
         assert_eq!(state(&window).dialog(), None, "{begun:?}");
         assert!(state(&window).shows_contexts(), "{begun:?}");
         assert!(!state(&window).shows_notices(), "{begun:?}");
+    }
+}
+
+/// While what a dialog sent is on its way, a person who types on hears once that it is, and no letter shows in the field and
+/// goes again. The next time it is news.
+#[test]
+fn what_is_typed_while_a_change_is_sent_is_refused_once_and_never_shows() {
+    let why = Refusal::Busy.to_string();
+    let mut window = at(SHARE);
+    let mut heard = Announced::default();
+    for (number, (begun, name)) in [
+        (Task::CreateContext, "harbor"),
+        (Task::RenameContext, "pier"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        window.app_mut().app.feed_mut().is_silent = false;
+        begin(&mut window, begun);
+        window.select_all();
+        window.text(name);
+        rest(&mut window);
+        window.app_mut().app.feed_mut().is_silent = true;
+        press(&mut window, Key::Enter);
+        heard.hear(&window);
+        assert_eq!(
+            heard.times(&why),
+            number,
+            "{begun:?}: nothing is refused yet"
+        );
+        for letter in "a longer name".chars() {
+            window.text(&letter.to_string());
+            for _ in 0..3 {
+                window.frame();
+                let value = told(&window, &NAME).value.clone();
+                assert_eq!(value.as_deref(), Some(name), "{begun:?}: {letter:?}");
+                heard.hear(&window);
+            }
+        }
+        assert_eq!(heard.times(&why), number + 1, "{begun:?}: {:?}", heard.said);
+        window.app_mut().app.feed_mut().is_silent = false;
+        rest(&mut window);
+        assert!(state(&window).dialog().is_none(), "{begun:?} is done");
+        heard.hear(&window);
     }
 }
 

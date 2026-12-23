@@ -188,6 +188,9 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     ///
     /// One line that Tab comes to is selected whole, so that what is typed next takes its place, as in a browser and in
     /// the systems' own fields.
+    ///
+    /// One that is [refused](crate::Control::refused) keeps its text, and nothing typed there shows. The program is still
+    /// asked to write what is there each time a person tries, so that it can say why not.
     pub fn edit(&mut self, id: &I, field: Field<'_>) {
         self.place_drag(id, field.rect);
         let drags = self.drags(id);
@@ -199,9 +202,9 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         let at = self.pointer_in(field.rect);
         let mut controls = self.toolkit.controls.iter();
         let is_covered = controls.any(|(own, _, is_covered)| own == id && *is_covered);
-        let own = self
-            .control(id)
-            .map_or_else(|| Node::new(Role::Textbox), |it| it.node());
+        let control = self.control(id);
+        let is_held = control.as_ref().is_some_and(|it| it.refused.is_some());
+        let own = control.map_or_else(|| Node::new(Role::Textbox), |it| it.node());
         let doing = Doing {
             node: &own,
             typed,
@@ -209,6 +212,7 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
             is_under: is_covered || at.is_some() && self.pointer_on(id).is_none(),
             is_new,
             is_whole: typed.is_some() && self.toolkit.is_tabbed && !field.lines,
+            is_held,
         };
         let Field { text, .. } = field;
         let field = Field {

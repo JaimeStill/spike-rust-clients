@@ -55,6 +55,19 @@ fn area(rect: Rect) -> Box2 {
     Box2::from_min_max(pos2(rect.left, rect.top), pos2(rect.right, rect.bottom))
 }
 
+/// Whether an event would change a field's text.
+fn is_writing(event: &Event) -> bool {
+    match event {
+        Event::Text(_) | Event::Paste(_) | Event::Cut | Event::Ime(_) => true,
+        Event::Key { key, modifiers, .. } => match key {
+            Key::Backspace | Key::Delete => true,
+            Key::Enter => modifiers.shift,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// What is selected in a field, where it has been shown.
 fn selected(ctx: &Context, id: Id) -> Option<CCursorRange> {
     TextEditState::load(ctx, id)?.cursor.char_range()
@@ -247,8 +260,17 @@ impl Backend for Frame<'_> {
         let caret = |ui: &Ui| selected(ui.ctx(), id).map(|it| it.primary.index.0);
         let stood = caret(self.ui);
         let mut before = None;
+        let mut is_refused = false;
         if let Some(typed) = typed {
             let mut typed: Vec<_> = typed.iter().filter_map(theirs).collect();
+            if doing.is_held {
+                // egui itself would leave the text, and lose the selection.
+                is_refused = typed.iter().any(is_writing);
+                for event in typed.iter_mut().filter(|it| **it == Event::Cut) {
+                    *event = Event::Copy;
+                }
+                typed.retain(|it| !is_writing(it));
+            }
             // One it knows nothing of yet has its caret at the text's end, or is given it there.
             if let Some(range) = selected(self.ui.ctx(), id) {
                 let range = (range.secondary.index.0, range.primary.index.0);
@@ -277,6 +299,9 @@ impl Backend for Frame<'_> {
             (margin.top, margin.bottom) = (0, 0);
         }
         let inside = UiBuilder::new().id_salt(id).max_rect(area(own));
+        // What can't be changed is another kind of text to egui, which it shows and selects all the same.
+        let held = doing.is_held.then(|| field.text.clone());
+        let mut held = held.as_deref();
         let mut show = |ui: &mut Ui| {
             let ink = color(field.style.color);
             let visuals = ui.visuals_mut();
@@ -297,14 +322,19 @@ impl Backend for Frame<'_> {
                 let (text, font) = (text.as_str().to_owned(), font.clone());
                 lines::whole(ui.ctx(), LayoutJob::simple_singleline(text, font, ink))
             };
+            let is_held = held.is_some();
+            let text: &mut dyn TextBuffer = match &mut held {
+                Some(text) => text,
+                None => &mut *field.text,
+            };
             let mut edit = if field.lines {
-                TextEdit::multiline(field.text)
+                TextEdit::multiline(text)
                     .layouter(&mut lines)
                     .desired_rows(1)
                     .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
             } else {
                 // Its line is lower than the toolkit's, so it stands in the middle of the place.
-                TextEdit::singleline(field.text)
+                TextEdit::singleline(text)
                     .layouter(&mut alone)
                     .min_size(ui.available_size())
                     .align(if field.is_centered {
@@ -320,7 +350,7 @@ impl Backend for Frame<'_> {
                 .frame(Around::NONE.inner_margin(margin))
                 .interactive(is_on)
                 .desired_width(f32::INFINITY);
-            let is_changed = ui.add(edit).changed();
+            let is_changed = ui.add(edit).changed() && !is_held;
             if is_typed {
                 keep_letters_whole(ui.ctx(), id, field.text, before);
             }
@@ -366,7 +396,7 @@ impl Backend for Frame<'_> {
         }
         note(self.ui.ctx(), id, field.text);
         Edited {
-            is_changed: shown.inner,
+            is_changed: shown.inner || is_refused,
             has_caret_moved: has_keys && caret(self.ui) != stood,
         }
     }

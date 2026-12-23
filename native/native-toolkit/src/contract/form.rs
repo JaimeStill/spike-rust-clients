@@ -23,6 +23,8 @@ pub struct Form {
     fault: Option<&'static str>,
     /// Why the field can't be used.
     refused: Option<&'static str>,
+    /// How often the program was told what the field says.
+    written: usize,
     /// What of the window the field shows in, where that isn't all of it, and whether it has one line.
     cut: Option<(Rect, bool)>,
     /// What is said to the backend in each frame.
@@ -81,7 +83,10 @@ impl App for Form {
 
     fn run(&mut self, act: Act, _backend: &mut dyn Backend) {
         match act {
-            Act::Write(text) => self.draft = text,
+            Act::Write(text) => {
+                self.written += 1;
+                self.draft = text;
+            }
             Act::Send => self.sent.push(std::mem::take(&mut self.draft)),
         }
     }
@@ -138,6 +143,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     a_text_the_program_changes_leaves_a_person_where_they_type::<D>();
     a_field_shows_its_text::<D>();
     a_field_is_told_as_its_control_says::<D>();
+    a_field_that_is_refused_keeps_its_text::<D>();
     what_is_typed_shows_as_it_was_typed::<D>();
     a_field_shows_only_where_what_is_around_it_does::<D>();
     a_field_s_lines_break_between_words::<D>();
@@ -461,6 +467,66 @@ fn a_field_is_told_as_its_control_says<D: Driver<Form>>() {
             assert_eq!(how, (said.disabled, said.invalid), "{fault:?} {refused:?}");
         });
     }
+}
+
+/// Whatever a person types in a field that can't be used, it is never in it, not for one frame: a letter, a paste, what is
+/// taken out or composed, a new line, and a cut, which only copies. The program is asked each time, to say why not. What
+/// was selected stays so.
+fn a_field_that_is_refused_keeps_its_text<D: Driver<Form>>() {
+    let mut window = form::<D>(None);
+    window.text("kept");
+    settle(&mut window);
+    let letters = |window: &D| {
+        let shown = window.screen().into_iter().map(|it| it.what);
+        let shown = shown.filter(|it| matches!(it, Ink::Letters(_)));
+        shown.collect::<Vec<_>>()
+    };
+    let before = letters(&window);
+    let app = &mut window.app_mut().app;
+    app.refused = Some("It is being sent");
+    app.written = 0;
+    settle(&mut window);
+    window.select_all();
+    window.frame();
+    window.copied();
+    type Try<D> = (&'static str, fn(&mut D));
+    let tries: [Try<D>; 7] = [
+        ("a letter", |window| window.text("a")),
+        ("a paste", |window| window.text("two words")),
+        ("Backspace", |window| window.erase(true, false)),
+        ("Delete", |window| window.erase(false, true)),
+        ("a cut", |window| {
+            window.key(Key::Char('x'), D::COMMAND, true);
+            window.key(Key::Char('x'), D::COMMAND, false);
+        }),
+        ("composing", |window| window.compose("\u{6771}")),
+        ("a new line", |window| {
+            let shift = Modifiers {
+                shift: true,
+                ..Modifiers::NONE
+            };
+            window.key(Key::Enter, shift, true);
+            window.key(Key::Enter, shift, false);
+        }),
+    ];
+    for (number, (what, tried)) in tries.into_iter().enumerate() {
+        tried(&mut window);
+        for _ in 0..3 {
+            window.frame();
+            assert!(letters(&window) == before, "field: {what} shows in it");
+            assert_eq!(window.app().app.draft, "kept", "field: {what}");
+        }
+        let asked = window.app().app.written;
+        assert_eq!(asked, number + 1, "field: asked of {what}");
+        let copied = (what == "a cut").then_some("kept");
+        assert_eq!(window.copied().as_deref(), copied, "field: {what}");
+    }
+    assert_eq!(window.copy().as_deref(), Some("kept"), "field: to copy");
+    window.app_mut().app.refused = None;
+    settle(&mut window);
+    window.text("!");
+    settle(&mut window);
+    assert_eq!(window.app().app.draft, "!", "field: it stays selected");
 }
 
 /// A field of several lines breaks them as any text's: none starts with the spaces between two words, whatever
