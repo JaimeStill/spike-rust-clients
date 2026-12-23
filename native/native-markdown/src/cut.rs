@@ -158,8 +158,16 @@ fn pack<T>(
 
 fn split_lines(lines: Vec<Text>) -> impl Iterator<Item = (Joint, Text)> {
     lines.into_iter().flat_map(|line| {
-        let parts = split(line).into_iter().enumerate();
-        parts.map(|(part, (joint, text))| (if part == 0 { Joint::Line } else { joint }, text))
+        // Most are short, and there may be very many.
+        let (short, mut parts) = if line.as_str().len() <= MOST {
+            (Some((Joint::Line, line)), Vec::new())
+        } else {
+            (None, split(line))
+        };
+        if let Some((joint, _)) = parts.first_mut() {
+            *joint = Joint::Line;
+        }
+        short.into_iter().chain(parts)
     })
 }
 

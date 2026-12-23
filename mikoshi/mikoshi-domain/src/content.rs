@@ -22,9 +22,9 @@ use crate::items::{Item, Items};
 
 /// The most of JSON that is read, since it has to be whole to be laid out.
 pub const JSON_LIMIT: usize = 4 << 20;
-/// The most of a text that is shown. A screen lays a paragraph or a page of code out as one, so this is what bounds the
-/// time that a file can take of a frame: the worst of eight shapes, a table, took 68 ms of the 100 that a person doesn't
-/// notice (`docs/foundation-proof.md`).
+/// The most of a text that is shown. A text is laid out where it shows, however long it is, but all of it is read as
+/// Markdown and told to a tool in the frame that opens it, so this is what bounds that frame: the worst of ten shapes, a
+/// table, takes 43 ms of the 100 that a person doesn't notice (`docs/foundation-proof.md`).
 pub const TEXT_LIMIT: usize = 128 << 10;
 /// How much of content of an unknown type is looked at.
 const SNIFF_LIMIT: usize = 1 << 20;

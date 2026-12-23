@@ -137,6 +137,8 @@ fn a_link_that_is_cut_is_one_link_in_both_pieces<D: Driver<Window>>() {
             .collect::<Vec<_>>()
     });
     assert_eq!(links, [name]);
+    let read = format!("{before} {name} after {}", words(500));
+    assert_eq!(blocks(&reading)[0].3, read, "its words are told once");
     // The one link is in both pieces, and each half opens it.
     let ink = shown(&reading).theme.primary.ink;
     let mut halves = Vec::new();

@@ -142,7 +142,14 @@ fn a_cut_adds_nothing_to_what_is_copied_and_takes_nothing_away() {
 /// A cut falls between two words where there are any, and never within a letter of several code points.
 #[test]
 fn a_cut_falls_at_the_end_of_a_word_or_else_between_two_letters() {
+    // The space with an accent on it stands where the first cut is looked for.
+    let accent = format!(
+        "{}{}",
+        "x".repeat(9),
+        "one two\u{20}\u{301}three ".repeat(900)
+    );
     for text in [
+        accent,
         "one two, three ".repeat(1000),
         "one two\u{20}\u{301}three ".repeat(900),
         "e\u{301}".repeat(9000),

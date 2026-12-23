@@ -168,6 +168,28 @@ scrolling 0.60 at worst.
 The worst frame after the first is 6.3 ms, one line scrolling. All are within the limit, so 128 KiB stays, on this laptop; a
 slower machine wasn't measured. A table is one block and is laid out whole, so it is what a larger limit would break first.
 
+**Since a long block is cut** (issue 120, on the same day and laptop, by the same tests): a block over 4 KiB or 32 lines or
+rows is laid out a piece at a time, so a frame costs by what shows. 1 MiB of each shape at 1280 pixels, one run each,
+milliseconds, before / after: the first frame, the worst of the next, which rest and scroll, and a copy of all.
+
+| | egui, first | next | copy | Own window, first | next | copy |
+|---|---|---|---|---|---|---|
+| One line | 198 / 4.6 | 7.9 / 1.3 | 6 / 1.3 | 186 / 2.2 | 31.0 / 1.0 | 30 / 0.7 |
+| One word | 217 / 3.1 | 7.3 / 1.7 | 6 / 0.7 | 188 / 2.4 | 37.0 / 1.7 | 30 / 0.6 |
+| Short lines | 21 / 38 | 1.4 / 1.4 | 7.4 / 5.5 | 17 / 24 | 1.2 / 1.2 | 6.3 / 4.5 |
+| Deep JSON | 4 / 4.2 | 2.2 / 1.8 | 2.3 / 1.7 | 2.8 / 3.3 | 1.9 / 1.7 | 1.9 / 1.6 |
+| A table of 232,000 cells | 896 / 730 | 17.6 / 2.2 | 16,289 / 9.3 | 451 / 421 | 14.6 / 1.7 | 16,034 / 8.3 |
+| A table of words | 197 / 165 | 5.0 / 2.1 | 1,988 / 3.8 | 116 / 109 | 3.3 / 1.6 | 1,932 / 3.4 |
+| One paragraph | 247 / 5.9 | 3.1 / 1.4 | 5.4 / 0.7 | 267 / 5.7 | 28.6 / 1.4 | 29 / 0.7 |
+| One paragraph, from the right | 554 / 7.0 | 12.0 / 2.0 | 2.8 / 0.7 | 139 / 5.0 | 16.3 / 0.9 | 17 / 0.6 |
+| A block of code | 98 / 33 | 0.9 / 1.4 | 14 / 5.3 | 35 / 29 | 0.8 / 1.2 | 12 / 4.4 |
+| Many paragraphs | 357 / 358 | 2.8 / 2.4 | 5.3 / 4.8 | 214 / 232 | 2.1 / 2.2 | 5.3 / 4.2 |
+
+What is left of a first frame is reading the Markdown and telling a tool of all of it. Short lines took
+more to open than before, and why wasn't found. At 128 KiB the worst is that of a table, 43 ms (67 before), and short
+lines take 3.8 (3.2). A word that streams into a session of 200 turns takes 81 µs in the median on egui (66 before) and
+109 on our own window (94), of the 4 ms that a frame has (`replacing::stress`).
+
 ## What was built
 
 - `native/native-markdown` names no toolkit: the blocks of a message, read again only where they changed; a

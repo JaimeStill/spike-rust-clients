@@ -5,6 +5,28 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **A long block is cut into pieces, so a frame costs by what shows** (m3-long, issue 120, the first of two parts;
+  [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)). The limit is still
+  128 KiB, so a person sees no other change than the two defects mended.
+  - `native-markdown` alone cuts, after its links are made: at the first end of a word after 4 KiB, or after 32 lines or
+    rows. A cut waits for the word that follows it, so an answer that streams never moves what is shown. A piece says how it
+    goes on, and all that is one is asked of the whole: a copy, a word, a passage, a link, code's box, a table's widths.
+  - The two defects: a table was copied in the square of its cells (16 s for 232,000, now 9 ms), and our own window filled
+    an icon far above the view in a loop that never ended, since `y += 0.25` adds nothing beyond 4 million pixels.
+  - Our own window paints nothing now that is out of its clip. Two tests had read letters that no one sees, to tell whether
+    something had scrolled; they read what shows now.
+  - A sample of a table's cells gives its widths. The first try took the cells with the most letters, and numbers wrapped,
+    since digits differ in width. The sample goes by about how wide letters are now, and a cell that is a little wider runs
+    into the space beside it.
+  - The first try also made a word that streams into 200 turns cost 119 µs, from 66: each row was asked in each frame
+    whether it goes on from the last. It is noted once now, as a row is put in: 81.
+  - Three of the plants went unseen at first: a letter of two code points never stood at a cut, a link told twice was one in
+    the tool's map, and a rule guarded what can't be, which is gone.
+  - Left as they are: a heading, an image's words and one giant cell aren't cut; a tool that hears of a block compares its
+    pieces with each other, so a block of code with very many short lines costs more than its length, which matters at 32
+    MiB; what is lit of text from the right is wrong, cut or not (question A2).
+- **A correction to the entry on a focus whose opener is gone:** that a layer which closed "put the focus on a heading out of
+  view" was shown in the toolkit's harness, and in the client by Settings over a list whose item goes, not by a delete.
 - **Checkpoint 3, Find and read, is done** (m3-find and m3-kept; pull request 116; [parity](parity.md)). 37 of 94 rows pass, from
   23. Jaime ran checkpoint 2's build that day: "Checkpoint 2 looks good on my machine".
   - What a person can do: walk the tree, open a context and its items, read Markdown, JSON, text and pictures, download the
