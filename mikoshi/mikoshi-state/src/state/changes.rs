@@ -75,6 +75,10 @@ impl Sending {
     pub(super) fn before(&self) -> Option<&Context> {
         self.before.as_ref()
     }
+
+    pub(super) fn is_undo(&self) -> bool {
+        self.from == Origin::Undo
+    }
 }
 
 /// Reads what became of any change but a delete. The context to rename or move is read first, so that one that isn't there
@@ -286,6 +290,13 @@ impl State {
         self.undo.push(Undo { change, left });
         if self.undo.len() > UNDO_LIMIT {
             self.undo.remove(0);
+        }
+    }
+
+    /// Drops the undo that `change` was, which was done.
+    pub(super) fn drop_undo(&mut self, change: &Change) {
+        if let Some(own) = self.undo.iter().rposition(|undo| undo.change == *change) {
+            self.undo.remove(own);
         }
     }
 

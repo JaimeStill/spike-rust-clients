@@ -63,6 +63,8 @@ pub(crate) struct Doubt {
     name: Option<String>,
     /// The context it was to alter, as it was before.
     before: Option<Context>,
+    /// Whether it was to take another change back.
+    is_undo: bool,
     trouble: Trouble,
     notice: Notice<Location>,
     /// Whether what it is about is being looked for.
@@ -85,6 +87,7 @@ impl Doubt {
             key: NoticeKey::Failed(change.clone()),
             name,
             before,
+            is_undo: false,
             trouble: trouble.clone(),
             notice: Notice {
                 text: String::new(),
@@ -94,6 +97,15 @@ impl Doubt {
         };
         doubt.notice.text = doubt.to_string();
         doubt
+    }
+
+    /// The same, of a change that `is_undo` says was to take another back.
+    pub(crate) fn undoing(self, is_undo: bool) -> Self {
+        Self { is_undo, ..self }
+    }
+
+    pub(crate) fn is_undo(&self) -> bool {
+        self.is_undo
     }
 
     pub(crate) fn name(&self) -> Option<&str> {

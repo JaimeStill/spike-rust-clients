@@ -814,3 +814,25 @@ fn what_someone_else_changed_shows_as_they_left_it() {
         assert_eq!(state.notices().len(), 1);
     }
 }
+
+/// An undo whose answer was lost, and that was done, is one that was done: the next takes back the change before it.
+#[test]
+fn an_undo_that_was_done_after_its_answer_was_lost_is_not_undone_by_the_next() {
+    let world = World::new();
+    let mut state = world.open(&at(TOUR).to_string());
+    for to in ["one", "two"] {
+        let rename = Change::RenameContext(context(TOUR), name(to));
+        world.run(&mut state, Command::Change(rename));
+    }
+    for (is, next) in [("one", Ok(())), ("tour", Err(Refusal::NothingToUndo))] {
+        assert_eq!(state.run(Command::Undo), Ok(()));
+        let sent = state.waits_for().into_iter();
+        let sent = sent.filter(|it| matches!(it.request, Request::Change(..)));
+        let sent = sent.last().unwrap();
+        world.answer(&sent.request).unwrap();
+        state.answer(&sent, sent.request.failed(silence()));
+        world.settle(&mut state);
+        assert_eq!(state.search_prompt(), format!("Search {is}"));
+        assert_eq!(state.check(&Command::Undo), next, "{is}");
+    }
+}
