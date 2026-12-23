@@ -369,11 +369,15 @@ part_pick() {
   expect "a dialog whose drawer dies ends the ask" "Picked(Err("
   windows 1
   /usr/lib/xdg-desktop-portal-gtk >>/tmp/portal-gtk.log 2>&1 &
+  drawer=$!
   sleep 1
 
   dialog
   kill "$portal"
   expect "a portal that goes ends the ask" 'Picked(Err(Failed("the desktop'"'"'s portal is gone")))'
+  # What drew its dialog still does, with nobody to tell it.
+  kill "$drawer"
+  windows 1
 }
 # Another program on the bus answers for the person, and says that the portal is gone. The bus's own monitor tells it the
 # request's name and the program's, which a real one can't ask for, so this is more than it could know.
