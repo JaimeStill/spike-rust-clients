@@ -19,8 +19,12 @@ own went too, since each view only has to be divided where its first row, messag
 - The capture is gone again: kept, it would fail at every change of a word. What stays is
   `mikoshi-preview`'s `page` test, over the made-up service's states: the parts are there once, in `Part::ALL`'s order,
   no id is there twice, and the state's controls are all there, in its order. Three faults were injected, and each was
-  seen: two parts in the other's place, the heading said twice, and the dialog's button left out. It doesn't hold what is
-  only said, such as how a list stands: the screens' own tests do.
+  seen: two parts in the other's place, the heading said twice, and the dialog's button left out.
+- **What is only said was held by nothing once the capture was gone.** This entry first claimed that the screens' own
+  tests held it, which nobody had tried. The review injected eleven faults, and seven went unseen, all of where something
+  said stands: which context is chosen after the button that moves there, how a list stands after what turns the pages.
+  `what_is_said_is_heard_where_it_belongs_among_the_controls` holds it now: 21 states, each with every region of a part
+  and the controls they stand by, in the order a person hears them. It sees all seven. No case has the banner of a client that only reads.
 - Found, and left as it is: a context with no items says "No documents." after what turns the pages, where the web client
   says it first ([issue 152](https://github.com/JaimeStill/spike-rust-clients/issues/152)).
 - The dialogs of uploads and of tool rules have rows in the state and none on the page, since no control opens them yet.
