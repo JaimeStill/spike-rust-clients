@@ -89,7 +89,13 @@ fn files_dropped_by_winit_are_told_and_looked_at() {
         }
         std::thread::sleep(Duration::from_millis(5));
     };
-    let [Files::Came { list, at: None }] = &came[..] else {
+    let [
+        Files::Dropped {
+            files: Ok(list),
+            at: None,
+        },
+    ] = &came[..]
+    else {
         panic!("{came:?}");
     };
     assert_eq!(list.paths(), &names[..2]);

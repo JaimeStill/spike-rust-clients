@@ -16,23 +16,23 @@ pub enum Files {
     Over(Option<Point>),
     /// They went, and nothing was dropped.
     Left,
-    /// They were dropped, or picked, which has no place.
-    Came {
-        /// Which, and what was refused of them.
-        list: FileList,
-        /// Where they were dropped, where the system tells it.
+    /// They were dropped.
+    Dropped {
+        /// Which, and what was refused of them, or why none came.
+        files: Result<FileList, NoFiles>,
+        /// Where, where the system tells it.
         at: Option<Point>,
     },
-    /// None came of a drop or a pick, and why.
-    None(NoFiles),
+    /// The answer to an ask for them ([`Backend::pick`](crate::Backend::pick)), which each has once.
+    Picked(Result<FileList, NoFiles>),
 }
 
 impl Files {
     /// Where they are, or were dropped, where the system tells it.
     pub fn at(&self) -> Option<Point> {
         match self {
-            Self::Over(at) | Self::Came { at, .. } => *at,
-            Self::Left | Self::None(_) => None,
+            Self::Over(at) | Self::Dropped { at, .. } => *at,
+            Self::Left | Self::Picked(_) => None,
         }
     }
 }

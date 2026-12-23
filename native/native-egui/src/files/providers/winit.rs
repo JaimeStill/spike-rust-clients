@@ -29,13 +29,13 @@ impl Door {
         let was_over = std::mem::replace(&mut self.is_over, is_over);
         if !dropped.is_empty() {
             let list = FileList::new(dropped.iter().map(|it| Ok(it.path().to_owned())));
-            if let Err(why) = look(ctx, list, None, By::Drop) {
-                self.take(why, By::Drop);
+            if let Err(why) = look(ctx, list, By::Drop(None)) {
+                self.end(Err(why), By::Drop(None));
             }
         } else if is_over && !was_over {
-            self.take(Files::Over(None), By::Drop);
+            self.take(Files::Over(None));
         } else if was_over && !is_over {
-            self.take(Files::Left, By::Drop);
+            self.take(Files::Left);
         }
     }
 }

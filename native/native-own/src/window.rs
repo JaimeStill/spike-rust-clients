@@ -8,7 +8,8 @@ use native_toolkit::contract::{self, Driver, Heard, Out, Watched};
 use native_toolkit::controls::aria::{Action, NodeId};
 use native_toolkit::controls::{Key, Modifiers, Press};
 use native_toolkit::{
-    App, Budget, Event, Files, Input, Laid, NoFiles, Own, Point, ROOT, Rect, Shape, Toolkit, Wheel,
+    App, Ask, AskId, Budget, Event, FileList, Files, Input, Laid, NoFiles, Own, Picking, Point,
+    ROOT, Rect, Shape, Toolkit, Wheel,
 };
 use std::collections::HashMap;
 use std::time::Duration;
@@ -27,6 +28,10 @@ pub struct Window<A: App, const MAC: bool = { cfg!(target_os = "macos") }> {
     /// The keys that are down.
     down: Vec<Key>,
     heard: Heard,
+    /// The titles of the dialogs that were opened to pick files, with `None` for each that was closed, and every ask that
+    /// opened one.
+    picks: Vec<Option<String>>,
+    asks: Vec<AskId>,
 }
 
 impl<A: App, const MAC: bool> Window<A, MAC> {
@@ -56,9 +61,7 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
                 nodes: Vec::new(),
                 focus: accesskit_id(ROOT),
                 copied: None,
-                picks: Vec::new(),
-                is_picking: false,
-                is_taken_back: false,
+                picking: Picking::default(),
                 visited: None,
                 wake: None,
                 shape: None,
@@ -73,6 +76,8 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
             },
             down: Vec::new(),
             heard: Heard::default(),
+            picks: Vec::new(),
+            asks: Vec::new(),
         };
         window.frame();
         window
@@ -80,6 +85,7 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
 
     fn frame(&mut self) {
         self.input.time += f64::from(STEP);
+        self.input.events.extend(self.kit.picking.answers());
         let input = self.input.clone();
         self.input.events.clear();
         self.input.wheel = Wheel::default();
@@ -89,8 +95,14 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
             kit: &mut self.kit,
         };
         self.toolkit.frame(&mut self.app, input, &mut frame);
-        if std::mem::take(&mut self.kit.is_taken_back) {
-            self.happens(Event::Files(Files::None(NoFiles::Cancelled)));
+        // Its system opens a dialog as soon as it is asked for, and closes it so.
+        match self.kit.picking.due() {
+            Some(Ask::Open(title, id)) => {
+                self.asks.push(id);
+                self.picks.push(Some(title));
+            }
+            Some(Ask::Close) => self.picks.push(None),
+            None => {}
         }
         let nodes = std::mem::take(&mut self.kit.nodes);
         self.heard.hear(&Update::from_accesskit(
@@ -243,13 +255,12 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
         self.happens(Event::Files(files));
     }
 
-    fn answer(&mut self, files: Files) {
-        self.kit.is_picking = false;
-        self.happens(Event::Files(files));
+    fn answer(&mut self, ask: usize, files: Result<FileList, NoFiles>) {
+        self.kit.picking.answer(self.asks[ask], files);
     }
 
     fn picks(&mut self) -> Vec<Option<String>> {
-        std::mem::take(&mut self.kit.picks)
+        std::mem::take(&mut self.picks)
     }
 
     fn visited(&mut self) -> Option<String> {

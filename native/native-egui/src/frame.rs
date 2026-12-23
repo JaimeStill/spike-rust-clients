@@ -392,6 +392,10 @@ impl Backend for Frame<'_> {
         self.ui.ctx().request_repaint();
     }
 
+    fn is_picking(&self) -> bool {
+        bridge::with(self.ui.ctx(), |bridge| bridge.door.picking.is_open())
+    }
+
     fn wake_after(&mut self, time: Duration) {
         self.ui.ctx().request_repaint_after(time);
     }

@@ -28,12 +28,12 @@ pub fn hear(ctx: &Context, handles: Handles) -> Option<Drops> {
         let zoom = ctx.zoom_factor();
         let place = |x: f64, y: f64| Some(Point::new(x as f32 / zoom, y as f32 / zoom));
         match drag {
-            Drag::Over(x, y) => files::tell(&ctx, Files::Over(place(x, y)), By::Drop),
-            Drag::Left => files::tell(&ctx, Files::Left, By::Drop),
+            Drag::Over(x, y) => files::tell(&ctx, |door| door.take(Files::Over(place(x, y)))),
+            Drag::Left => files::tell(&ctx, |door| door.take(Files::Left)),
             Drag::Dropped(x, y, list) => {
                 let list = list.map_err(|why| unread(&why));
                 let list = list.and_then(|list| uri_list::read(&list));
-                files::arrive(&ctx, list, place(x, y), By::Drop);
+                files::arrive(&ctx, list, By::Drop(place(x, y)));
             }
         }
     };

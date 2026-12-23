@@ -2,7 +2,7 @@
 
 use crate::Program;
 use crate::bridge;
-use crate::files::{self, Ask, By};
+use crate::files;
 use crate::fonts::{self, Families};
 use crate::lines;
 use crate::shaped::Text;
@@ -21,7 +21,9 @@ use native_toolkit::adapter::{Update, accesskit_action, accesskit_id};
 use native_toolkit::contract::{self, Area, Driver, Heard, Ink, Letters, Out, Watched};
 use native_toolkit::controls::aria::{Action, NodeId};
 use native_toolkit::controls::{self, Key};
-use native_toolkit::{App, Budget, Color, Files, Laid, Point, Rect, Wheel};
+use native_toolkit::{
+    App, Ask, AskId, Budget, Color, FileList, Files, Laid, NoFiles, Point, Rect, Wheel,
+};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use winit::event::WindowEvent;
@@ -98,9 +100,9 @@ pub struct Contract<A: App, const MAC: bool = { cfg!(target_os = "macos") }> {
     copied: Option<String>,
     visited: Option<String>,
     is_closed: bool,
-    /// What the program asked of the system's dialog, as the window's loop takes it, and the last ask that opened one.
+    /// What the program asked of the system's dialog, as the window's loop takes it, and every ask that opened one.
     picks: Vec<Option<String>>,
-    asked: Option<u64>,
+    asks: Vec<AskId>,
 }
 
 /// Hears what egui hands on to accessibility tools.
@@ -185,15 +187,15 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
             visited: None,
             is_closed: false,
             picks: Vec::new(),
-            asked: None,
+            asks: Vec::new(),
         }
     }
 
     fn frame(&mut self) {
         self.window.step();
-        match bridge::with(&self.window.ctx, |bridge| bridge.door.ask()) {
+        match bridge::with(&self.window.ctx, |bridge| bridge.door.picking.due()) {
             Some(Ask::Open(title, ask)) => {
-                self.asked = Some(ask);
+                self.asks.push(ask);
                 self.picks.push(Some(title));
             }
             Some(Ask::Close) => self.picks.push(None),
@@ -480,14 +482,12 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
     }
 
     fn files(&mut self, files: Files) {
-        files::tell(&self.window.ctx, files, By::Drop);
+        files::tell(&self.window.ctx, |door| door.take(files));
     }
 
-    fn answer(&mut self, files: Files) {
-        let Some(ask) = self.asked else {
-            panic!("no dialog was opened");
-        };
-        files::tell(&self.window.ctx, files, By::Pick(ask));
+    fn answer(&mut self, ask: usize, files: Result<FileList, NoFiles>) {
+        let ask = self.asks[ask];
+        files::tell(&self.window.ctx, |door| door.picking.answer(ask, files));
     }
 
     fn picks(&mut self) -> Vec<Option<String>> {

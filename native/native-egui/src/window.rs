@@ -252,7 +252,7 @@ impl ApplicationHandler<UserEvent> for Loop<'_> {
             if let (Some(token), Some(handles)) = (token, self.handles.get()) {
                 activate(context, handles, &token);
             }
-            if let Some(ask) = bridge::with(context, |bridge| bridge.door.ask()) {
+            if let Some(ask) = bridge::with(context, |bridge| bridge.door.picking.due()) {
                 files::answer(&mut self.picker, context, ask, self.handles.get());
             }
         }

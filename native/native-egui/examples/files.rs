@@ -35,7 +35,6 @@ struct Sample {
     draft: String,
     frames: u64,
     time: f64,
-    is_picking: bool,
     /// When the ask is taken back, where it is a brief one.
     until: Option<f64>,
     /// Whether files are over the zone.
@@ -67,24 +66,31 @@ impl Sample {
         }
         self.say(&format!("{files:?}, on the zone: {is_on_zone}"));
         self.lines.clear();
+        if let Files::Picked(_) = &files {
+            self.until = None;
+        }
         match files {
-            Files::Came { list, .. } => {
+            Files::Dropped {
+                files: Ok(list), ..
+            }
+            | Files::Picked(Ok(list)) => {
                 let came = list.paths().iter().map(|it| it.display().to_string());
                 let refused = list.refused().iter();
                 self.lines.extend(came);
                 self.lines
                     .extend(refused.map(|it| format!("{}: {}", it.name, it.why)));
             }
-            Files::None(why) => {
+            Files::Dropped {
+                files: Err(why), ..
+            }
+            | Files::Picked(Err(why)) => {
                 if let NoFiles::NoPicker(_) = why {
                     self.refused = Some(why.to_string());
                 }
                 self.lines.push(why.to_string());
             }
-            Files::Over(_) | Files::Left => return,
+            Files::Over(_) | Files::Left => {}
         }
-        // The sample doesn't tell a drop from an answer, as an upload's rows wouldn't.
-        (self.is_picking, self.until) = (false, None);
     }
 }
 
@@ -94,7 +100,7 @@ impl App for Sample {
 
     fn begin(&mut self, input: &Input, backend: &mut dyn Backend) {
         self.frames += 1;
-        if self.is_picking {
+        if backend.is_picking() {
             backend.wake();
             if self.frames.is_multiple_of(10) {
                 println!("frame {}", self.frames);
@@ -139,7 +145,6 @@ impl App for Sample {
             }
             Act::Pick => {
                 self.say("asks for files");
-                self.is_picking = true;
                 backend.pick(Some("Add files"));
             }
             Act::PickBriefly => {

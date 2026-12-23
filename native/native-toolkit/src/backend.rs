@@ -48,10 +48,12 @@ pub trait Backend {
     /// they were shown. The system does it, and says nothing of how it went.
     fn visit(&mut self, page: &WebAddress);
     /// Asks the person to pick files, several at once, in the system's own dialog, which this title names. The answer
-    /// comes as an [`Event::Files`]: those that [came](Files::Came), or [why none did](Files::None). Frames go on
+    /// comes as an [`Event::Files`] that says that they were [picked](Files::Picked), or why none were. Frames go on
     /// meanwhile. With no title, the ask is taken back, and the dialog closes where the system can close it. A second ask
     /// while one is open does nothing, and so does taking back none.
     fn pick(&mut self, title: Option<&str>);
+    /// Whether such an ask waits: until the frame that hears its answer, so that a program needs no note of its own.
+    fn is_picking(&self) -> bool;
     /// Asks for another frame after a time, or earlier.
     fn wake_after(&mut self, time: Duration);
     /// Asks for another frame.
