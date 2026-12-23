@@ -38,7 +38,7 @@ impl App for Far {
 }
 
 fn painted(at: Rect) -> Vec<Ink> {
-    let mut window = Window::open(SIZE, Watched::new(Far(at)));
+    let mut window: Window<_> = Window::open(SIZE, Watched::new(Far(at)));
     window.frame();
     window.screen().into_iter().map(|out| out.what).collect()
 }
@@ -98,7 +98,7 @@ fn a_path_without_an_end_ends() {
 #[test]
 fn a_line_whose_path_is_out_of_the_window_shows_as_far_as_it_is_wide() {
     let count = |y: f32| {
-        let mut window = Window::open(SIZE, Watched::new(Line(y)));
+        let mut window: Window<_> = Window::open(SIZE, Watched::new(Line(y)));
         window.frame();
         window.screen().len()
     };
@@ -133,7 +133,7 @@ impl App for Line {
 #[test]
 fn letters_beside_the_window_are_not_painted() {
     let count = |x: f32| {
-        let mut window = Window::open(SIZE, Watched::new(Word(x)));
+        let mut window: Window<_> = Window::open(SIZE, Watched::new(Word(x)));
         window.frame();
         window.screen().len()
     };

@@ -249,7 +249,7 @@ fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
         refused: Vec::new(),
         is_silent: false,
     };
-    let mut window = Window::open(
+    let mut window: Window<_> = Window::open(
         size,
         Watched::new(Screen::new(service, themes(), Scheme::Light)),
     );
@@ -672,14 +672,8 @@ fn a_name_that_is_taken_keeps_the_dialog_and_a_free_one_is_taken_at_once() {
     let mut window = at(SHARE);
     begin(&mut window, Task::RenameContext);
     assert_eq!(words(&window, Region::Subject), "Rename share");
-    // All of it, by Command on macOS and by Control elsewhere.
-    let select = Modifiers {
-        control: !cfg!(target_os = "macos"),
-        meta: cfg!(target_os = "macos"),
-        ..Modifiers::NONE
-    };
     let write = |window: &mut Shown, name: &str| {
-        window.press(Key::Char('a'), select);
+        window.select_all();
         rest(window);
         window.text(name);
         rest(window);

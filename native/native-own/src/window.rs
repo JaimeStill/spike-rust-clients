@@ -16,8 +16,9 @@ use std::time::Duration;
 /// What a frame takes, in seconds.
 const STEP: f32 = 0.016;
 
-/// A program, and all that a window would keep for it.
-pub struct Window<A: App> {
+/// A program, and all that a window would keep for it. It takes the keys of the system that it runs on, or with `MAC` those
+/// of a Mac.
+pub struct Window<A: App, const MAC: bool = { cfg!(target_os = "macos") }> {
     app: Watched<A>,
     toolkit: Toolkit<A::Id>,
     kit: Kit,
@@ -28,13 +29,15 @@ pub struct Window<A: App> {
     heard: Heard,
 }
 
-impl<A: App> Window<A> {
+impl<A: App, const MAC: bool> Window<A, MAC> {
     fn happens(&mut self, event: Event) {
         self.input.events.push(event);
     }
 }
 
-impl<A: App> Driver<A> for Window<A> {
+impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
+    const MAC: bool = MAC;
+
     fn open(size: (f32, f32), app: Watched<A>) -> Self {
         let mut toolkit = Toolkit::default();
         toolkit.set_budget(contract::budget());
@@ -52,6 +55,7 @@ impl<A: App> Driver<A> for Window<A> {
                 wake: None,
                 shape: None,
                 is_closed: false,
+                is_mac: MAC,
             },
             input: Input {
                 size,
@@ -93,6 +97,17 @@ impl<A: App> Driver<A> for Window<A> {
             return;
         }
         self.down.push(key);
+        // On a Mac a command is held with Command, which the toolkit knows as Control, as from the other backend.
+        let is_command = if MAC {
+            modifiers.meta
+        } else {
+            modifiers.control
+        };
+        let modifiers = Modifiers {
+            control: modifiers.control || is_command,
+            meta: modifiers.meta && !MAC,
+            ..modifiers
+        };
         self.happens(Event::Key(Press {
             key,
             modifiers,
@@ -100,6 +115,10 @@ impl<A: App> Driver<A> for Window<A> {
             composed: false,
         }));
         let typed = match key {
+            Key::Char(letter @ ('a' | 'c' | 'x')) if is_command => {
+                self.happens(Event::Own(Own::new(Edit::Command(letter))));
+                return;
+            }
             Key::Char(typed) => typed,
             Key::Space => ' ',
             _ => return,

@@ -4,14 +4,13 @@
 use crate::reading::usual;
 use native_components::field;
 use native_toolkit::contract::{Driver, Watched};
+use native_toolkit::controls;
 use native_toolkit::controls::aria::Role;
-use native_toolkit::controls::{self, Key, Modifiers};
 use native_toolkit::{App, Backend, Control, Page, Point, Rect, Ui};
 
-on_each_backend!(
-    a_field_takes_every_key_while_the_pointer_rests_on_what_lies_over_it,
-    what_lies_over_a_field_takes_the_pointer_from_it,
-);
+on_each_backend!(what_lies_over_a_field_takes_the_pointer_from_it);
+
+on_each_system!(a_field_takes_every_key_while_the_pointer_rests_on_what_lies_over_it);
 
 const FIELD: Rect = Rect::new(10.0, 60.0, 290.0, 120.0);
 const OVER: Rect = Rect::new(60.0, 50.0, 240.0, 130.0);
@@ -78,10 +77,6 @@ fn open<D: Driver<Under>>(is_area: bool) -> D {
 }
 
 fn a_field_takes_every_key_while_the_pointer_rests_on_what_lies_over_it<D: Driver<Under>>() {
-    let control = Modifiers {
-        control: true,
-        ..Modifiers::NONE
-    };
     for is_area in [false, true] {
         let mut window: D = open(is_area);
         for letter in [" ", "w", "o"] {
@@ -96,10 +91,8 @@ fn a_field_takes_every_key_while_the_pointer_rests_on_what_lies_over_it<D: Drive
         window.button(OVER.center(), false, false);
         window.frame();
         assert_eq!(window.app().app.text, "second words", "area: {is_area}");
-        window.press(Key::Char('a'), control);
-        window.press(Key::Char('c'), control);
-        window.frame();
-        assert_eq!(window.copied().as_deref(), Some("second words"));
+        window.select_all();
+        assert_eq!(window.copy().as_deref(), Some("second words"));
         window.erase(true, false);
         window.frame();
         assert_eq!(window.app().app.text, "", "area: {is_area}");

@@ -1,7 +1,6 @@
 //! A transcript in a window without a screen, with a pointer, and eyes that read what is painted.
 use native_components::{Command, Grip, Inside, LinkKey, Names, Theme};
 use native_toolkit::contract::{Driver, Ink, Mark, Watched, look};
-use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{App, Backend, Input, Page, Point, Rect, Ui, Wheel};
 
 /// Makes a test on each backend of a function that takes one.
@@ -18,6 +17,25 @@ macro_rules! on_each_backend {
             $(#[test]
             fn $test() {
                 super::$test::<native_own::Window<_>>();
+            })*
+        }
+    };
+}
+
+/// Runs each test on each backend, with the keys of a Mac and with those of any other system, on whichever it runs. For a
+/// test in which a person selects or copies by the keyboard.
+macro_rules! on_each_system {
+    ($($test:ident),* $(,)?) => {
+        on_each_system!(@egui_as_a_mac native_egui::testing::Contract<_, true>; $($test)*);
+        on_each_system!(@egui_as_another native_egui::testing::Contract<_, false>; $($test)*);
+        on_each_system!(@own_as_a_mac native_own::Window<_, true>; $($test)*);
+        on_each_system!(@own_as_another native_own::Window<_, false>; $($test)*);
+    };
+    (@$on:ident $driver:ty; $($test:ident)*) => {
+        mod $on {
+            $(#[test]
+            fn $test() {
+                super::$test::<$driver>();
             })*
         }
     };
@@ -119,11 +137,6 @@ pub fn frames(reading: &mut impl Driver<Window>, count: usize) {
     }
 }
 
-pub const CONTROL: Modifiers = Modifiers {
-    control: true,
-    ..Modifiers::NONE
-};
-
 /// Two fingers that move as far as this.
 pub fn fingers(points: f32) -> Wheel {
     Wheel { lines: 0.0, points }
@@ -131,11 +144,7 @@ pub fn fingers(points: f32) -> Wheel {
 
 /// What a copy puts on the clipboard.
 pub fn copied(reading: &mut impl Driver<Window>) -> String {
-    reading.copied();
-    reading.key(Key::Char('c'), CONTROL, true);
-    reading.key(Key::Char('c'), CONTROL, false);
-    reading.frame();
-    reading.copied().unwrap_or_default()
+    reading.copy().unwrap_or_default()
 }
 
 /// A line of text as painted.

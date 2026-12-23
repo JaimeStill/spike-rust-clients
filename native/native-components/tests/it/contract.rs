@@ -77,9 +77,11 @@ fn the_backend_keeps_the_contract<D: Driver<Form>>() {
     keep_backend::<D>();
 }
 
-/// egui asks while it runs which system it's on, so that its keys for a Mac can be tested on any.
+/// Each backend takes the system as a value, so that its keys for a Mac can be tested on any.
 #[test]
-fn egui_keeps_the_contract_with_the_keys_of_each_system() {
+fn each_backend_keeps_the_contract_with_the_keys_of_each_system() {
+    keep_backend::<native_own::Window<Form, true>>();
+    keep_backend::<native_own::Window<Form, false>>();
     keep_backend::<native_egui::testing::Contract<Form, true>>();
     keep_backend::<native_egui::testing::Contract<Form, false>>();
 }

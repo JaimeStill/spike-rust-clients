@@ -44,6 +44,8 @@ use std::time::{Duration, Instant};
 pub trait Driver<A: App>: Sized {
     /// Whether its fields take the keys of a Mac.
     const MAC: bool = cfg!(target_os = "macos");
+    /// The key that is held for a command: Command on a Mac, and Control elsewhere.
+    const COMMAND: Modifiers = Keys::of(Self::MAC).command;
     /// Opens one that is this wide and high.
     fn open(size: (f32, f32), app: Watched<A>) -> Self;
     /// Shows a frame.
@@ -125,6 +127,17 @@ pub trait Driver<A: App>: Sized {
             self.key(key, modifiers, is_down);
             self.frame();
         }
+    }
+    /// Selects all there is, by the system's own key for it. A test presses no such key by hand, which another system
+    /// takes otherwise; `scripts/check/keys.sh` refuses one that does.
+    fn select_all(&mut self) {
+        self.press(Key::Char('a'), Self::COMMAND);
+    }
+    /// Copies what is selected, by the system's own key for it, and returns what that put on the clipboard.
+    fn copy(&mut self) -> Option<String> {
+        self.copied();
+        self.press(Key::Char('c'), Self::COMMAND);
+        self.copied()
     }
     /// Clicks, with a frame between the button's two ways and after them.
     fn click(&mut self, at: Point) {

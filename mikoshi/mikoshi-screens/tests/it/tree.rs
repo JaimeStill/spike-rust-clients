@@ -772,7 +772,7 @@ fn open_low(start: Start, height: f32) -> Window<Screen<Bare>> {
         is_chatty: false,
     };
     let screen = Screen::new(feed, themes(), Scheme::Light);
-    let mut window = Window::open((1280.0, height), Watched::new(screen));
+    let mut window: Window<_> = Window::open((1280.0, height), Watched::new(screen));
     window.frame();
     window.rest();
     window

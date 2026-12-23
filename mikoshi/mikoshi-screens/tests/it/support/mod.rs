@@ -110,7 +110,7 @@ pub fn opening_in(
         answer,
         is_chatty: false,
     };
-    let mut window = Window::open(
+    let mut window: Window<_> = Window::open(
         (width, 720.0),
         Watched::new(Screen::new(feed, themes, scheme)),
     );
