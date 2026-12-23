@@ -1,0 +1,374 @@
+#!/usr/bin/env bash
+# Drops, pastes, copies and picks files by hand in native-egui's example `files`, in a compositor and a session bus of
+# its own, and says of each promise whether it holds. A person runs it, after a change to how files or the clipboard
+# reach the app; it is no gate, since it needs this machine's compositors, GTK 4 and portal, and its times are real.
+#
+# usage: mise run look:files [sway|hypr] [drop|fail|pick]...     sway, and all three, unless given
+#   drop   five entries dropped, then a paste, a copy, and a second drop
+#   fail   lists cut short, too long, too slow and hostile, and a drag that leaves
+#   pick   the desktop's portal: none, one file, several, cancelled, taken back, and killed
+#
+# The sandbox shares nothing with the person's session: its own processes, network, bus, files and display. The captures
+# of the dialog, and the log, are in .state/shots/files/COMPOSITOR/. It exits 1 if a promise is broken.
+set -uo pipefail
+S="$(cd "$(dirname "$0")" && pwd)"
+top="$(cd "$S/../.." && pwd)"
+
+if [ "${1:-}" != --in ]; then
+  compositor=sway
+  case "${1:-}" in sway | hypr) compositor=$1 && shift ;; esac
+  [ $# -gt 0 ] || set -- drop fail pick
+  for part in "$@"; do
+    [[ $part =~ ^(drop|fail|pick)$ ]] || { sed -n '/^# usage:/,/^#$/p' "$0" >&2; exit 2; }
+  done
+  (cd "$top/native" && "$S/bounded.sh" --limit 900 cargo build --locked -p native-egui --example files) || exit 1
+  mkdir -p "$top/.agent/tmp"
+  W="$(mktemp -d "$top/.agent/tmp/look-files.XXXX")"
+  trap 'chmod -R u+rwX "$W"; rm -rf "$W"' EXIT
+  mkdir -m 700 "$W"/{run,home,config,cache,data,state,shots}
+  cp "$top/target/debug/examples/files" "$W/files-example"
+  cat >"$W/bus.conf" <<CONF
+<busconfig><type>session</type><listen>unix:path=/tmp/run/bus</listen>
+<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
+CONF
+  box=(--ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 --dev /dev --proc /proc)
+  for it in ld.so.cache ld.so.conf passwd group nsswitch.conf fonts glvnd vulkan egl machine-id gtk-3.0 gtk-4.0 xdg; do
+    box+=(--ro-bind-try "/etc/$it" "/etc/$it")
+  done
+  for it in class dev devices bus; do box+=(--ro-bind-try "/sys/$it" "/sys/$it"); done
+  for it in /dev/dri/renderD*; do box+=(--dev-bind-try "$it" "$it"); done
+  timeout --kill-after=5 300 bwrap --unshare-all --die-with-parent --clearenv "${box[@]}" --bind "$W" /tmp \
+    --ro-bind "$S" "$S" --setenv PATH /usr/bin --setenv HOME /tmp/home --setenv USER look --setenv LANG C.UTF-8 \
+    --setenv XDG_RUNTIME_DIR /tmp/run --setenv XDG_CONFIG_HOME /tmp/config --setenv XDG_CACHE_HOME /tmp/cache \
+    --setenv XDG_DATA_HOME /tmp/data --setenv XDG_STATE_HOME /tmp/state --setenv SWAYSOCK /tmp/run/sway.sock \
+    --setenv DBUS_SESSION_BUS_ADDRESS unix:path=/tmp/run/bus --setenv WGPU_BACKEND gl \
+    --setenv LIBGL_ALWAYS_SOFTWARE 1 --setenv GSK_RENDERER cairo --setenv GTK_A11Y none \
+    --setenv XDG_CURRENT_DESKTOP look --chdir /tmp bash "$S/look-files.sh" --in "$compositor" "$@" | tee "$W/log.txt"
+  ended=${PIPESTATUS[0]}
+  shots="$top/.state/shots/files/$compositor"
+  mkdir -p "$shots"
+  find "$shots" -type f -delete
+  cp "$W/log.txt" "$shots/"
+  find "$W/shots" -maxdepth 1 -type f -name '*.png' -exec cp {} "$shots/" \;
+  echo "captures and log: $shots"
+  exit "$ended"
+fi
+
+shift
+compositor=$1
+shift
+failures=0 T='' SRC=''
+
+await() {
+  local _
+  for _ in {1..200}; do
+    "$@" >/dev/null 2>&1 && return
+    sleep 0.05
+  done
+  echo "look-files: it didn't come: $*"
+  grep -hv 'dconf-WARNING\|^$' /tmp/*.log | tail -n 20
+  exit 1
+}
+
+# Whether the program says a line with these words within some seconds; what it said is then shown.
+expect() {
+  local promise=$1 words=$2 limit=$((SECONDS + ${3:-10}))
+  until grep -qF -- "$words" /tmp/target.out; do
+    if ((SECONDS >= limit)); then
+      echo "BROKEN  $promise: nothing said '$words'. It said:"
+      sed 's/^/        /' /tmp/target.out | cut -c1-300 | tail -n 15
+      failures=$((failures + 1))
+      return
+    fi
+    sleep 0.05
+  done
+  echo "ok      $promise"
+  echo "        $(grep -F -- "$words" /tmp/target.out | tail -n 1 | cut -c1-400)"
+}
+
+check() {
+  local promise=$1
+  shift
+  if "$@"; then
+    echo "ok      $promise"
+  else
+    echo "BROKEN  $promise"
+    failures=$((failures + 1))
+  fi
+}
+
+p() {
+  echo "$*" >&5
+  sleep 0.12
+}
+click() {
+  p move "$1" "$2"
+  p press left
+  p release left
+}
+forget() { : >/tmp/target.out; }
+
+target() {
+  /tmp/files-example >>/tmp/target.out 2>&1 &
+  T=$!
+  windows 1
+  sleep 1
+}
+count() {
+  if [ "$compositor" = hypr ]; then
+    hyprctl clients -j | jq length
+  else
+    swaymsg -t get_tree | jq '[.. | objects | select(.pid? != null and (.type == "con" or .type == "floating_con"))] | length'
+  fi
+}
+# Waits until there are this many windows.
+windows() {
+  local _
+  for _ in {1..200}; do
+    [ "$(count 2>/dev/null)" = "$1" ] && return
+    sleep 0.05
+  done
+  echo "look-files: there are $(count) windows, and not $1"
+  grep -hv 'dconf-WARNING\|^$' /tmp/*.log | tail -n 20
+  exit 1
+}
+source_of() {
+  /usr/bin/python3 "$S/look-files-source.py" "$@" >>/tmp/source.out 2>&1 &
+  SRC=$!
+  windows 2
+  sleep 1
+}
+end_source() {
+  kill -KILL "$SRC" 2>/dev/null
+  wait "$SRC" 2>/dev/null
+  windows 1
+  sleep 0.5
+}
+drag() {
+  local at
+  p move 960 360
+  p press left
+  for at in 940 900 500 320 310; do p move "$at" 300; done
+  sleep 0.3
+}
+drop() {
+  drag
+  p release left
+}
+
+part_drop() {
+  echo "== a drop, a paste, a copy, and a drop, on one data device"
+  mkdir -p "/tmp/files/a folder"
+  local names=("plain.txt" "with spaces & 100%.txt" "日本語 ファイル.pdf" "été.md") name
+  for name in "${names[@]}"; do echo 1 >"/tmp/files/$name"; done
+  forget
+  source_of files "${names[@]/#//tmp/files/}" "/tmp/files/a folder" "sftp://example.org/x.txt"
+  click 320 80
+  grim /tmp/shots/windows.png
+  drop
+  expect "files over the window are told, with their place" "over Some(Point"
+  expect "four files arrive, by their exact names" \
+    'paths: ["/tmp/files/plain.txt", "/tmp/files/with spaces & 100%.txt", "/tmp/files/日本語 ファイル.pdf", "/tmp/files/été.md"]'
+  expect "what isn't here is refused by itself" 'Refused { name: "sftp://example.org/x.txt", why: NotLocal }'
+  expect "a folder is refused by itself" 'Refused { name: "/tmp/files/a folder", why: Folder }'
+  expect "the place of the drop comes too" 'at: Some(Point { x: 310'
+  printf 'from outside' | wl-copy
+  sleep 0.5
+  click 320 80
+  wtype -M ctrl v -m ctrl
+  expect "a paste from another program comes in" 'the field says "from outside"'
+  wtype " and more"
+  expect "typing goes on after it" 'the field says "from outside and more"'
+  wtype -M ctrl a -m ctrl
+  wtype -M ctrl c -m ctrl
+  sleep 0.5
+  local copied
+  copied="$(timeout 3 wl-paste -n || true)"
+  check "another program pastes what was copied: '$copied'" [ "$copied" = "from outside and more" ]
+  forget
+  drop
+  expect "a second drop comes, after both" 'paths: ["/tmp/files/plain.txt"'
+  sed 's/^/        /' /tmp/source.out | tail -n 6
+  end_source
+}
+
+# one PROMISE WORDS SECONDS SOURCE...: one drop from a source.
+one() {
+  local promise=$1 words=$2 limit=$3
+  shift 3
+  forget
+  source_of "$@"
+  drop
+  expect "$promise" "$words" "$limit"
+  check "the program goes on" kill -0 "$T"
+  end_source
+}
+
+part_fail() {
+  echo "== drops that fail"
+  mkdir -p /tmp/files
+  echo 1 >/tmp/files/plain.txt
+  forget
+  source_of files /tmp/files/plain.txt
+  drag
+  p move 900 300
+  expect "files that leave are told" ": Left,"
+  p release left
+  end_source
+  printf 'file:///tmp/files/plain.txt\r\nfile:///tmp/fil' >/tmp/part
+  one "a list whose source died is refused whole" "None(CutShort)" 10 partial /tmp/part SIGKILL
+  one "a source that hangs is given up" "None(TooSlow)" 9 partial /tmp/part SIGSTOP
+  yes 'file:///tmp/files/plain.txt' | head -c 3000000 >/tmp/big
+  one "a list of 3 MB is refused whole" "None(TooLong)" 10 raw /tmp/big
+  yes 'file:///tmp/files/plain.txt' | head -n 1001 >/tmp/many
+  one "1001 files are refused whole" "None(TooMany)" 10 raw /tmp/many
+  printf 'file:///tmp/files/plain.txt\r\nfile:///tmp/a%%00b\r\nfile:///dev/null\r\n' >/tmp/odd
+  one "a name with NUL, and a device, are refused by themselves" \
+    'paths: ["/tmp/files/plain.txt"], refused: [Refused { name: "file:///tmp/a%00b", why: NoAddress }, Refused { name: "/dev/null", why: NoFile }]' \
+    10 raw /tmp/odd
+  one "and the next drop comes" 'paths: ["/tmp/files/plain.txt"], refused: []' 10 files /tmp/files/plain.txt
+}
+
+part_pick() {
+  echo "== picking, by the desktop's portal"
+  mkdir -p /tmp/home/docs /tmp/config/xdg-desktop-portal
+  # Where GTK's dialog stands, by the compositor's own sense of how wide it may be.
+  local name left=38 right=1241
+  if [ "$compositor" = hypr ]; then left=320 right=960; fi
+  for name in "a b.txt" "日本.txt" "100%.txt"; do echo 1 >"/tmp/home/docs/$name"; done
+  forget
+  click 60 25
+  expect "where there is no portal, it says so" "None(NoPicker("
+  kill "$T"
+  wait "$T" 2>/dev/null
+  printf '[preferred]\ndefault=gtk\n' >/tmp/config/xdg-desktop-portal/portals.conf
+  /usr/lib/xdg-desktop-portal-gtk >/tmp/portal-gtk.log 2>&1 &
+  local drawer=$! portal
+  sleep 1
+  /usr/lib/xdg-desktop-portal >/tmp/portal.log 2>&1 &
+  portal=$!
+  await gdbus wait --session --timeout 5 org.freedesktop.portal.Desktop
+  sleep 1
+  target
+  dialog
+  grim /tmp/shots/dialog.png
+  check "the dialog stands over the window, and not beside it" test "$(floating)" = 1
+  local before after
+  before="$(frames)"
+  sleep 1
+  after="$(frames)"
+  check "frames go on while it is open: $before, then $after" [ "$after" -gt "$((before + 10))" ]
+  to_docs
+  click $((left + 400)) 132
+  # A click with Shift held takes in all up to there.
+  wtype -s 300 -M shift -s 1500 -m shift &
+  sleep 1
+  click $((left + 400)) 184
+  sleep 1
+  grim /tmp/shots/several.png
+  open_picked
+  expect "several files come at once, by their exact names" \
+    'paths: ["/tmp/home/docs/100%.txt", "/tmp/home/docs/a b.txt", "/tmp/home/docs/日本.txt"]'
+  windows 1
+
+  dialog
+  click $((left + 47)) 23
+  expect "the person cancels" "None(Cancelled)"
+  windows 1
+
+  forget
+  click 170 25
+  expect "the program takes its ask back" "None(Cancelled)"
+  windows 1
+  echo "ok      and the dialog closes"
+
+  dialog
+  kill "$T"
+  wait "$T" 2>/dev/null
+  windows 0
+  echo "ok      the dialog of a program that is gone closes"
+  target
+
+  dialog
+  kill "$drawer"
+  expect "a dialog whose drawer dies ends the ask" "None("
+  windows 1
+  /usr/lib/xdg-desktop-portal-gtk >>/tmp/portal-gtk.log 2>&1 &
+  sleep 1
+
+  dialog
+  kill "$portal"
+  expect "a portal that goes ends the ask" 'None(Failed("the desktop'"'"'s portal is gone"))'
+}
+# How many frames the program says it has shown.
+frames() { grep -oE '^frame [0-9]+' /tmp/target.out | tail -n 1 | cut -d' ' -f2; }
+to_docs() {
+  click $((left + 82)) 107
+  sleep 0.7
+  click $((left + 400)) 85
+  wtype -k Return
+  sleep 0.7
+}
+open_picked() {
+  click $((right - 48)) 23
+}
+dialog() {
+  forget
+  click 60 25
+  windows 2
+  sleep 1
+}
+floating() {
+  if [ "$compositor" = hypr ]; then
+    hyprctl clients -j | jq 'map(select(.floating)) | length'
+  else
+    swaymsg -t get_tree | jq '[.. | objects | select(.type? == "floating_con")] | length'
+  fi
+}
+
+dbus-daemon --config-file=/tmp/bus.conf --nofork >/tmp/bus.log 2>&1 &
+await test -S /tmp/run/bus
+printf 'output HEADLESS-1 resolution 1280x720\ndefault_border none\nfocus_follows_mouse no\nxwayland disable\n' >/tmp/sway.conf
+export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1
+if [ "$compositor" = hypr ]; then
+  mkdir -p /tmp/config/hypr
+  cat >/tmp/config/hypr/hyprland.lua <<'LUA'
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
+hl.config({
+  general = { gaps_in = 0, gaps_out = 0, border_size = 0 },
+  animations = { enabled = false },
+  input = { follow_mouse = 0 },
+  dwindle = { force_split = 2 },
+})
+LUA
+  WLR_RENDERER=gles2 env -u LIBGL_ALWAYS_SOFTWARE sway --config /tmp/sway.conf >/tmp/sway.log 2>&1 &
+  await swaymsg -t get_outputs
+  /usr/bin/python3 "$S/look-files-proxy.py" &
+  await test -S /tmp/run/wayland-9
+  WAYLAND_DISPLAY=wayland-9 HYPRLAND_NO_CRASHREPORTER=1 HYPRLAND_NO_SD_NOTIFY=1 HYPRLAND_NO_SD_VARS=1 \
+    env -u LIBGL_ALWAYS_SOFTWARE Hyprland --config /tmp/config/hypr/hyprland.lua >/tmp/hypr.log 2>&1 &
+  await test -S /tmp/run/wayland-2
+  export WAYLAND_DISPLAY=wayland-2
+  sleep 1
+  HYPRLAND_INSTANCE_SIGNATURE="$(find /tmp/run/hypr -mindepth 1 -maxdepth 1 -printf '%f\n' | head -n 1)"
+  export HYPRLAND_INSTANCE_SIGNATURE
+else
+  WLR_RENDERER=pixman env -u LIBGL_ALWAYS_SOFTWARE sway --config /tmp/sway.conf >/tmp/sway.log 2>&1 &
+  await swaymsg -t get_outputs
+  export WAYLAND_DISPLAY=wayland-1
+fi
+wtype -s 2000000 &
+mkfifo /tmp/pointer
+exec 5<>/tmp/pointer
+/usr/bin/python3 "$S/look-pointer.py" 1280 720 <&5 &
+sleep 0.5
+target
+for part in "$@"; do
+  case "$part" in
+    drop) part_drop ;;
+    fail) part_fail ;;
+    pick) part_pick ;;
+  esac
+done
+[ "$failures" = 0 ] && echo "all kept, on $compositor" || echo "$failures broken, on $compositor"
+exit "$((failures > 0))"
