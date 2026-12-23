@@ -42,10 +42,7 @@ impl<F: Feed> Screen<F> {
                 let words = ui.words(&control.name, self.heading());
                 (words.width.ceil(), words.height)
             }
-            _ if self.destroys(id) => {
-                let width = if width > 0.0 { width } else { f32::INFINITY };
-                danger_button_size(ui, theme, id, width)
-            }
+            _ if self.destroys(id) => danger_button_size(ui, theme, id, width),
             _ if width > 0.0 => button_size_within(ui, theme, id, width),
             _ => button_size(ui, theme, id),
         }

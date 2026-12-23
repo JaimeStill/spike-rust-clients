@@ -131,6 +131,11 @@ each_state! {
     notices_over_it: screen(WIDE, Open::Notices), |it| it.alike > 20, |it| it.controls > 20;
     a_dialog_over_it: screen(WIDE, Open::Dialog), |it| it.alike > 1, |it| it.controls > 1;
     a_dialog_with_a_filter: screen(WIDE, Open::Query), |it| it.alike > 2, |it| it.controls > 2;
+    a_filter_that_was_refused: screen(PHONE, Open::Refused), |it| it.alike > 2, |it| it.controls > 2;
+    a_context_to_rename: screen(PHONE, Open::Rename), |it| it.sent > 0, |it| it.controls > 0;
+    a_context_to_move: screen(WIDE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
+    a_context_to_move_on_a_phone: screen(PHONE, Open::Move), |it| it.alike > 2, |it| it.controls > 2;
+    a_context_to_delete: screen(PHONE, Open::Delete), |it| it.sent > 0, |it| it.controls > 0;
     the_settings: screen(WIDE, Open::Settings), |it| it.alike > 10, |it| it.controls > 10;
     the_settings_on_a_phone: screen(PHONE, Open::Settings), |it| it.alike > 5, |it| it.controls > 5;
     the_help: screen(WIDE, Open::Help), |it| it.sent > 0, |it| it.controls > 20;

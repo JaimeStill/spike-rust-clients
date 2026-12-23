@@ -135,7 +135,7 @@ impl<F: Feed> Screen<F> {
 
         let confirm = of(InDialog::Confirm);
         let foot = if ui.control(&confirm).is_some() {
-            self.size(ui, &confirm, 0.0).1 + theme.space.m
+            self.size(ui, &confirm, inner).1 + theme.space.m
         } else {
             0.0
         };
@@ -166,7 +166,7 @@ impl<F: Feed> Screen<F> {
         let face = (glyph::octicons::X, Some(ESCAPE));
         glyph_button(ui, &theme, &id, face, place);
         if foot > 0.0 {
-            let (wide, high) = self.size(ui, &confirm, 0.0);
+            let (wide, high) = self.size(ui, &confirm, inner);
             let corner = Point::new(within.right - wide, within.bottom - high);
             self.put(ui, &confirm, Rect::sized(corner, wide, high));
         }

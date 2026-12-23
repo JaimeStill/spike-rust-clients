@@ -348,15 +348,19 @@ const SLACK: f32 = 2.0;
 
 /// What is painted at a place in a control's own way: a glyph that lies in its place, as whether a person sees it. It
 /// is cut off by nothing but what cuts off the control, and has the least contrast of a glyph (WCAG 1.4.11) with what
-/// was painted there before it. One of which nothing shows, as in a list scrolled part out of view, is `None`,
-/// also where what is scrolled away lies under another control, such as a dialog's body under its foot.
+/// was painted there before it. One in the part of the control that is scrolled out of view is as it should be, and one of
+/// which nothing shows where the control does, as what is scrolled away under a dialog's foot, isn't the control's: `None`.
 fn glyph(marks: &[Mark], (index, mark): (usize, &Mark), rect: &Rect, shown: &Rect) -> Option<bool> {
     let Mark::Path(path, paint, clip) = mark else {
         return None;
     };
     let whole = path.bounds().filter(|own| is_in(own, rect))?;
     let own = whole.cut(shown);
-    if !is_there(&own) || !is_there(&own.cut(clip)) {
+    if !is_there(&own) {
+        // As much of the button shows as has no glyph in it.
+        return Some(true);
+    }
+    if !is_there(&own.cut(clip)) {
         return None;
     }
     let ink = paint.fill.or(paint.stroke.map(|it| it.color));

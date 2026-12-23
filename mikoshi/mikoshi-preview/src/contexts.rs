@@ -99,6 +99,11 @@ fn items(talk: Talk) -> Option<Covered> {
     })
 }
 
+/// How many contexts are below any that is to be deleted.
+const BELOW: u64 = 12;
+/// The value that no condition can have.
+pub const REFUSED: &str = "by-the-moon";
+
 /// A made-up service.
 pub struct Service {
     stock: Stock,
@@ -149,6 +154,11 @@ impl Service {
             Request::Change(Change::CreateContext(new), _) => {
                 Some(Answer::Change(self.make(new)?.map_err(Trouble::Failed)))
             }
+            // It never deletes: it counts what is below, which the dialog then asks about.
+            Request::Change(Change::DeleteContext { .. }, _) => {
+                let counted = Error::Unconfirmed { descendants: BELOW };
+                Some(Answer::Change(Err(Trouble::Failed(counted))))
+            }
             _ => None,
         }
     }
@@ -162,6 +172,18 @@ impl Service {
                 409,
                 &format!("a context named {:?} is already there", new.name.as_str()),
             )));
+        }
+        let conditions = new.filter.iter().flat_map(|filter| filter.conditions());
+        let values = conditions
+            .enumerate()
+            .map(|(at, it)| (at, format!("{:?}", it.values())));
+        let refused: Vec<usize> = values
+            .filter(|(_, values)| values.contains(REFUSED))
+            .map(|(at, _)| at)
+            .collect();
+        if let Some(first) = refused.first() {
+            let detail = format!("filter[{first}]: there is no route {REFUSED:?}");
+            return Some(Err(Error::Conditions { refused, detail }));
         }
         let mut made = self.made.borrow_mut();
         let contents = match &new.filter {

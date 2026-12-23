@@ -104,7 +104,7 @@ impl<F: Feed> Screen<F> {
                 id if removes(id) => glyph_button_size(ui, theme, None),
                 id if is_field(ui, id) => (0.0, native_components::field_height(theme, 1, false)),
                 Id::Dialog(InDialog::Filter(InFilter::Word(..))) => self.size(ui, id, room),
-                id => stepper_inline_size(ui, theme, id, false),
+                id => stepper_inline_size(ui, theme, id, (room, false)),
             });
         }
         let last = sizes.last().map_or(0.0, |it| it.0);
