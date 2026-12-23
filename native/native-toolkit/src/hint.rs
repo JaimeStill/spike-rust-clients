@@ -4,9 +4,10 @@
 //! A component says in each frame which hint its control has, and that is all it does: the frame's end picks the one to
 //! show and paints it, so that none is forgotten, shows beneath something, or outlives its control.
 //!
-//! Escape hides it, as a browser's does, until the person has left the control and come back. The same press does what it
-//! does with no hint there, such as closing a dialog. Pressing the control hides it too, since whoever presses it knows what
-//! it is: the pointer has to have left its place, wherever the press led meanwhile.
+//! Escape hides it, as a browser's does, and does what it does with no hint there, such as closing a dialog. Pressing the
+//! control hides it too, since whoever presses it knows what it is. Either way it stays hidden until both the pointer and
+//! the focus have left the control, wherever the press led meanwhile, and one of them has come back. The focus counts where
+//! it is marked, as it does for showing a hint: a page opens with it on its first control, where nobody sees it.
 
 use crate::toolkit::{Part, Toolkit};
 use crate::{Color, Laid, Point, Rect, Ui};
@@ -50,26 +51,26 @@ pub(crate) struct Rested<I> {
 #[derive(Debug)]
 pub(crate) struct Hushed<I> {
     id: I,
-    /// Where it stood as the pointer pressed it, which is what the pointer has to leave: a dialog that opens over the control
-    /// takes the pointer from it, and it hasn't gone anywhere. `None` where a key hid the hint.
-    pressed: Option<Rect>,
+    /// Where it stood then, which the pointer has to leave: a dialog that opens over the control takes the pointer from it,
+    /// and it hasn't gone anywhere.
+    place: Rect,
 }
 
 impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     /// Hides the hint that shows, if one does, until the person has left its control.
     pub(crate) fn hush(&mut self) {
         let last = self.frame.saturating_sub(1);
-        let shown = self.rested.take_if(|it| it.shows && it.frame >= last);
-        self.hushed.extend(shown.map(|it| Hushed {
-            id: it.id,
-            pressed: None,
-        }));
+        if let Some(shown) = self.rested.take_if(|it| it.shows && it.frame >= last) {
+            self.hush_at(shown.id);
+        }
     }
 
-    /// Hides the hint of a control that is pressed, whether it shows yet or not: by the pointer in this place, or by a key.
-    pub(crate) fn hush_pressed(&mut self, id: I, pressed: Option<Rect>) {
+    /// Hides the hint of a control, whether it shows yet or not, as when it is pressed.
+    pub(crate) fn hush_at(&mut self, id: I) {
+        let own = self.drawn.iter().find(|it| it.id == id);
+        let place = own.map(|it| it.shown).unwrap_or_default();
         self.hushed.retain(|it| it.id != id);
-        self.hushed.push(Hushed { id, pressed });
+        self.hushed.push(Hushed { id, place });
     }
 }
 
@@ -84,9 +85,10 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
     pub(crate) fn show_hint(&mut self) {
         let hints = std::mem::take(&mut self.toolkit.hints);
         let mut hushed = std::mem::take(&mut self.toolkit.hushed);
-        hushed.retain(|it| match it.pressed {
-            Some(place) => self.toolkit.pointer.is_some_and(|at| place.contains(at)),
-            None => self.pointer_on(&it.id).is_some() || self.is_marked(&it.id),
+        hushed.retain(|it| {
+            let pointer = self.toolkit.pointer;
+            let is_there = pointer.is_some_and(|at| it.place.contains(at));
+            is_there || self.pointer_on(&it.id).is_some() || self.is_marked(&it.id)
         });
         self.toolkit.hushed = hushed;
         let pointed = hints.iter().find(|(id, ..)| self.pointer_on(id).is_some());

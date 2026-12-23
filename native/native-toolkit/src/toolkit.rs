@@ -403,7 +403,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 && is_press(press)
                 && let Some(id) = self.focus.clone()
             {
-                self.hush_pressed(id, None);
+                self.hush_at(id);
             }
             let before = self.focus.clone();
             self.is_by_keyboard = match event {
@@ -820,9 +820,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let (around, lists) = self.reach(page).unzip();
         self.reached = lists.map(|lists| self.at_pointer(lists));
         let hit = self.hit(at).filter(|hit| !page.covers(&hit.id));
-        let hit = hit.map(|hit| (hit.id.clone(), hit.part, hit.shown));
-        let (id, part, place) = hit?;
-        self.hush_pressed(id.clone(), Some(place));
+        let hit = hit.map(|hit| (hit.id.clone(), hit.part));
+        let (id, part) = hit?;
+        self.hush_at(id.clone());
         let around = around.unwrap_or_default();
         let under = |it: &&Drawn<I>| it.drags && it.shown.contains(at) && around.contains(&it.id);
         let mut drawn = self.drawn.iter().rev().filter(under);
