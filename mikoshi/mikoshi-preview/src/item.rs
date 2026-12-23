@@ -68,50 +68,53 @@ impl Held {
     }
 }
 
-/// The longest texts there can be: stress tests (STANDARDS C10), run in release by `mise run stress`.
+/// Long texts: stress tests (STANDARDS C10), run in release by `mise run stress`.
 #[cfg(test)]
 mod stress {
     use super::{Held, Kind, Preview, Text, format_json};
     use crate::client::{Client, Open, Options, shipped};
     use mikoshi_domain::content::TEXT_LIMIT;
     use native_toolkit::contract::{Driver, Watched};
+    use native_toolkit::controls::{Key, Modifiers};
     use native_toolkit::{Budget, Point, Wheel};
     use std::time::{Duration, Instant};
 
     on_each_backend!(
         #[ignore = "a measure, in release"]
         the_longest_text_opens_before_a_person_notices,
+        #[ignore = "a measure, in release"]
+        eight_times_the_longest_text_scrolls_and_copies_in_time,
     );
 
     /// Within this what follows a click is felt to follow at once (Nielsen, "Usability Engineering", 1993).
     const NOTICED: Duration = Duration::from_millis(100);
+    /// What a frame has, of sixty in a second.
+    const FRAME: Duration = Duration::from_micros(16_700);
 
-    /// This again and again, as much of it as is ever shown.
-    fn filled(with: &str) -> String {
-        with.repeat(TEXT_LIMIT / with.len())
-    }
-
-    /// As long as a text may be, it opens within [`NOTICED`], and each frame after that has the 16.7 ms of one, with a tool
-    /// listening. Whatever else the machine does only adds to them, so each is of the best of five runs.
-    fn the_longest_text_opens_before_a_person_notices<D: Driver<Client>>() {
+    /// Each shape that a text can have which costs in its own way, about this long.
+    fn shapes(long: usize) -> Vec<(&'static str, Kind, String)> {
+        let filled = |with: &str| with.repeat(long / with.len());
         let deep = format!("{}1{}", "{\"a\":[".repeat(50), "]}".repeat(50));
         let one = format_json(&deep).unwrap_or_default();
         let head = "| a | b | c | d |\n|---|---|---|---|\n";
-        for (what, kind, text) in [
+        let table = |row: &str| head.to_owned() + &filled(row);
+        vec![
             ("one long line", Kind::Text, filled("a word and ")),
+            ("one long word", Kind::Text, filled("aword")),
             ("many short lines", Kind::Text, filled("a line\n")),
             ("deep JSON", Kind::Json, filled(&(one + ",\n"))),
-            (
-                "a table",
-                Kind::Markdown,
-                head.to_owned() + &filled("| 1 | 2 | 3 | 4 |\n"),
-            ),
+            ("a table", Kind::Markdown, table("| 1 | 2 | 3 | 4 |\n")),
             (
                 "a table of words",
                 Kind::Markdown,
-                head.to_owned() + &filled("| some words | of a cell | that wrap on | a phone |\n"),
+                table("| some words | of a cell | that wrap on | a phone |\n"),
             ),
             ("a paragraph", Kind::Markdown, filled("a word and ")),
+            (
+                "a paragraph from the right",
+                Kind::Markdown,
+                filled("מילה ועוד "),
+            ),
             (
                 "a block of code",
                 Kind::Markdown,
@@ -122,21 +125,50 @@ mod stress {
                 Kind::Markdown,
                 filled("a *word* and\n\n"),
             ),
-        ] {
+        ]
+    }
+
+    /// As long as a text may be, it opens within [`NOTICED`], and each frame after that has the 16.7 ms of one, with a tool
+    /// listening. Whatever else the machine does only adds to them, so each is of the best of five runs.
+    fn the_longest_text_opens_before_a_person_notices<D: Driver<Client>>() {
+        for (what, kind, text) in shapes(TEXT_LIMIT) {
             for width in [1280.0, 390.0] {
                 let mut five: Vec<_> = (0..5).map(|_| opened::<D>(width, kind, &text)).collect();
-                five.sort_by_key(|(first, _)| *first);
-                let (first, [after, scrolling]) = five[0];
-                eprintln!("{what} at {width}: {first:?}, then {after:?}, scrolling {scrolling:?}");
-                assert!(first < NOTICED, "{what} at {width}: {first:?}");
-                assert!(after.max(scrolling) < Duration::from_micros(16_700));
+                five.sort_by_key(|it| it.first);
+                let best = &five[0];
+                eprintln!("{what} at {width}: {best:?}");
+                assert!(best.first < NOTICED, "{what} at {width}: {best:?}");
+                assert!(best.after < FRAME, "{what} at {width}: {best:?}");
             }
         }
     }
 
-    /// Opens a text in a window that rests, and returns what the first frame of it took, and what the worst of the next
-    /// did, while it rests and then as it scrolls.
-    fn opened<D: Driver<Client>>(width: f32, kind: Kind, text: &str) -> (Duration, [Duration; 2]) {
+    /// A text of 1 MiB, longer than is shown yet: what comes after its first frame costs by what shows, however the text is
+    /// made (N2b), and copying all of it costs by its length and no more. The first frame is only said, since all of the
+    /// text is still read in it.
+    fn eight_times_the_longest_text_scrolls_and_copies_in_time<D: Driver<Client>>() {
+        let mut slow = Vec::new();
+        for (what, kind, text) in shapes(8 * TEXT_LIMIT) {
+            let one = opened::<D>(1280.0, kind, &text);
+            eprintln!("{what}: {one:?}");
+            if one.after > FRAME || one.copied > NOTICED {
+                slow.push(what);
+            }
+        }
+        assert!(slow.is_empty(), "too slow: {slow:?}");
+    }
+
+    /// What a text took: its first frame, the worst of the next while it rests and then scrolls, and the frame in which all
+    /// of it is copied.
+    #[derive(Debug)]
+    struct Took {
+        first: Duration,
+        after: Duration,
+        copied: Duration,
+    }
+
+    /// Opens a text in a window that rests.
+    fn opened<D: Driver<Client>>(width: f32, kind: Kind, text: &str) -> Took {
         let options = Options {
             open: Open::Item(Held::Unread),
             is_wide: width > 700.0,
@@ -169,6 +201,29 @@ mod stress {
         };
         let first = frame(0.0);
         let mut worst = |wheel| (0..60).map(|_| frame(wheel)).max().unwrap_or_default();
-        (first, [worst(0.0), worst(-300.0)])
+        let after = worst(0.0).max(worst(-300.0));
+        let at = Point::new(width * 0.7, 600.0);
+        window.click(at);
+        let mut press = |key| {
+            let control = Modifiers {
+                control: true,
+                ..Modifiers::NONE
+            };
+            window.key(Key::Char(key), control, true);
+            let began = Instant::now();
+            window.frame();
+            let took = began.elapsed();
+            window.key(Key::Char(key), control, false);
+            window.frame();
+            took
+        };
+        press('a');
+        let copied = press('c');
+        assert!(window.copied().is_some_and(|it| it.len() > text.len() / 3));
+        Took {
+            first,
+            after,
+            copied,
+        }
     }
 }
