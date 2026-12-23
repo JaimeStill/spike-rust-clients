@@ -12,8 +12,8 @@ and takes issue 113. The media probe is done ([0012](../docs/decisions/0012-medi
 and A16 to A19), and playing is built in checkpoint 9, after Jaime has worked through how a file that can only be saved
 looks.
 How the code is arranged around its data structures (C18, issue 123) is being mended before checkpoint 6, one move at a
-time: a request's own type and what a file is shown as are done. One heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items are
-[issues](https://github.com/JaimeStill/spike-rust-clients/issues).
+time: a request's own type, what a file is shown as, and the tree a context is chosen from (`Picker`) are done. Next is
+`uploads::Model`. One heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items are [issues](https://github.com/JaimeStill/spike-rust-clients/issues).
 
 **Blockers:** none.
 

@@ -5,6 +5,15 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **Every tree that a context is chosen from is a `Picker`** (m3-picker, issue 123, C18a and C18c). It was there three
+  times: for a move, for an upload, and for a tool rule, the last two put together by hand. Nothing a person meets changes.
+  - A rule being written is a type of its own with private fields too (`rule.rs`): it says what is missing, and readies
+    itself for the next one.
+  - **The three weren't alike,** which a run of the same steps on each showed, before and after. When another client deletes
+    the context that was chosen, a move chooses it no more; an upload and a rule go on with it, and would send files or a
+    rule to a context that is gone. A rule's tree also marks nothing as chosen, where the other two do. Both stand as they
+    were (`Picker::picked` beside `Picker::chosen`) until it is said which is meant.
+
 - **Typing on while something else happens** (m3-typing; issues 140 and 134, and item 12 of 138).
   - **What a person types on when its field goes from under them is for that field,** as long as they type on. Once an
     answer closed a dialog, the rest of a name acted as shortcuts, and a Space pressed what had the focus. The toolkit
