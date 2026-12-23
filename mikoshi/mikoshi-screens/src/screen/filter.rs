@@ -43,6 +43,15 @@ pub(super) fn is_in_filter(id: &Id) -> bool {
     matches!(id, Id::Dialog(InDialog::Filter(_)))
 }
 
+/// What stands beside a check: one of the words that a value may be is that word alone, since its row has the number that a
+/// tool is told in its name.
+pub(super) fn label_of<'a>(id: &'a Id, name: &'a str) -> &'a str {
+    match id {
+        Id::Dialog(InDialog::Filter(InFilter::Word(_, word))) => word,
+        _ => name,
+    }
+}
+
 /// Whether a control takes a condition away, which it is drawn as a mark for.
 pub(super) fn removes(id: &Id) -> bool {
     matches!(id, Id::Dialog(InDialog::Filter(InFilter::Remove(_))))

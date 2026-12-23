@@ -5,7 +5,8 @@
 //! show and paints it, so that none is forgotten, shows beneath something, or outlives its control.
 //!
 //! Escape hides it, as a browser's does, until the person has left the control and come back. The same press does what it
-//! does with no hint there, such as closing a dialog.
+//! does with no hint there, such as closing a dialog. Pressing the control hides it too, since whoever presses it knows what
+//! it is: the pointer has to have left its place, wherever the press led meanwhile.
 
 use crate::toolkit::{Part, Toolkit};
 use crate::{Color, Laid, Point, Rect, Ui};
@@ -45,12 +46,30 @@ pub(crate) struct Rested<I> {
     shows: bool,
 }
 
+/// A control whose hint is hidden, until the person has left it.
+#[derive(Debug)]
+pub(crate) struct Hushed<I> {
+    id: I,
+    /// Where it stood as the pointer pressed it, which is what the pointer has to leave: a dialog that opens over the control
+    /// takes the pointer from it, and it hasn't gone anywhere. `None` where a key hid the hint.
+    pressed: Option<Rect>,
+}
+
 impl<I: Clone + PartialEq + Hash> Toolkit<I> {
     /// Hides the hint that shows, if one does, until the person has left its control.
     pub(crate) fn hush(&mut self) {
         let last = self.frame.saturating_sub(1);
         let shown = self.rested.take_if(|it| it.shows && it.frame >= last);
-        self.hushed.extend(shown.map(|it| it.id));
+        self.hushed.extend(shown.map(|it| Hushed {
+            id: it.id,
+            pressed: None,
+        }));
+    }
+
+    /// Hides the hint of a control that is pressed, whether it shows yet or not: by the pointer in this place, or by a key.
+    pub(crate) fn hush_pressed(&mut self, id: I, pressed: Option<Rect>) {
+        self.hushed.retain(|it| it.id != id);
+        self.hushed.push(Hushed { id, pressed });
     }
 }
 
@@ -65,7 +84,10 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
     pub(crate) fn show_hint(&mut self) {
         let hints = std::mem::take(&mut self.toolkit.hints);
         let mut hushed = std::mem::take(&mut self.toolkit.hushed);
-        hushed.retain(|id| self.pointer_on(id).is_some() || self.is_marked(id));
+        hushed.retain(|it| match it.pressed {
+            Some(place) => self.toolkit.pointer.is_some_and(|at| place.contains(at)),
+            None => self.pointer_on(&it.id).is_some() || self.is_marked(&it.id),
+        });
         self.toolkit.hushed = hushed;
         let pointed = hints.iter().find(|(id, ..)| self.pointer_on(id).is_some());
         let found = pointed.or_else(|| hints.iter().find(|(id, ..)| self.is_marked(id)));
@@ -73,7 +95,7 @@ impl<I: Clone + PartialEq + Hash> Ui<'_, I> {
             return;
         };
         let (now, frame) = (self.time(), self.toolkit.frame);
-        if self.toolkit.hushed.contains(id) {
+        if self.toolkit.hushed.iter().any(|it| it.id == *id) {
             return;
         }
         let rested = self.toolkit.rested.take();

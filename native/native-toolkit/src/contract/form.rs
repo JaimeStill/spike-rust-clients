@@ -138,6 +138,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     a_text_the_program_changes_leaves_a_person_where_they_type::<D>();
     a_field_shows_its_text::<D>();
     a_field_is_told_as_its_control_says::<D>();
+    what_is_typed_shows_as_it_was_typed::<D>();
     a_field_shows_only_where_what_is_around_it_does::<D>();
     a_field_s_lines_break_between_words::<D>();
     a_caret_goes_by_whole_letters::<D>();
@@ -915,6 +916,35 @@ fn lines_break_between_words<D: Driver<Form>>() {
                             told(from)
                         );
                     }
+                }
+            }
+        }
+    });
+    window.frame();
+}
+
+/// Nothing that a person writes is drawn as another character, as fonts for programming and some others would: an arrow for
+/// `->`, or the sign of multiplication for the x of a picture's size. Each letter is as wide there as it is alone.
+fn what_is_typed_shows_as_it_was_typed<D: Driver<Form>>() {
+    let mut window = form::<D>(None);
+    window.app_mut().app.say = Some(|backend| {
+        let mono = Style {
+            family: Family::Generic(Generic::Monospace),
+            ..INK
+        };
+        for (style, name) in [(INK, "sans"), (mono, "mono")] {
+            for text in ["->", "<-", "=>", "-->", "<->", "1x2", "!=", "a->b"] {
+                let laid = backend.lay(Job::new(text, style.clone()));
+                let stops = &laid.lines()[0].stops;
+                assert_eq!(stops.len(), text.len() + 1, "text: {text:?} in {name}");
+                for (letter, pair) in text.chars().zip(stops.windows(2)) {
+                    let alone = backend.lay(Job::new(letter.to_string(), style.clone()));
+                    let wide = pair[1].1 - pair[0].1;
+                    assert!(
+                        (wide - alone.width).abs() < 1.0,
+                        "text: the {letter} of {text:?} is {wide} wide in {name}, and {} alone",
+                        alone.width
+                    );
                 }
             }
         }

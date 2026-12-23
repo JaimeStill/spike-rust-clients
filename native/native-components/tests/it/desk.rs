@@ -11,6 +11,9 @@ use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Kind, OwnKey, Shortcut};
 use native_toolkit::{App, Backend, Branch, Control, Effect, Many, Page, Point, Rect, Ui};
 
+/// The name of its check.
+const LOUD: &str = "Loud";
+
 /// The key beside the glyph of the settings.
 const GEAR: &str = "S";
 /// More rows than show at once, so that the wheel has something to move.
@@ -158,7 +161,7 @@ impl App for Desk {
         let (checked, toggle) = (self.is_loud, Act::Loud);
         page.add(
             Id::Loud,
-            Control::new("Loud", Kind::Check { checked, toggle }),
+            Control::new(LOUD, Kind::Check { checked, toggle }),
         );
         let options = ["Small", "Usual", "Large"].into_iter().enumerate();
         let kind = Kind::Choice {
@@ -241,10 +244,10 @@ impl App for Desk {
 
         let draft = row(gap, field_height(&theme, 3, true));
         field(ui, &theme, &Id::Draft, draft, (&self.draft, None));
-        let (wide, high) = check_size(ui, &theme, &Id::Loud, width);
+        let (wide, high) = check_size(ui, &theme, LOUD, width);
         let top = draft.bottom + gap;
         let loud = Rect::new(left, top, left + wide, top + high);
-        check(ui, &theme, &Id::Loud, loud);
+        check(ui, &theme, &Id::Loud, (loud, LOUD));
         let height = choice_height(ui, &theme, &Id::Size, width);
         let size = row(loud.bottom + gap, height);
         choice(ui, &theme, &Id::Size, size);

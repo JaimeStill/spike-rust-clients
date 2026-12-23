@@ -88,11 +88,41 @@ pub fn whole(ctx: &Context, job: LayoutJob) -> Arc<Galley> {
     ctx.fonts_mut(|fonts| laid(fonts, job))
 }
 
+/// The job with a section of its own from each place where a font would draw two characters as another: an arrow for `->`,
+/// a sign for the x of `10x20`. What a person wrote shows as they typed it. CSS turns such letters off
+/// (`font-variant-ligatures: no-contextual`), which egui can't yet; it shapes each section alone.
+fn apart(mut job: LayoutJob) -> LayoutJob {
+    let is_apart = |pair: &[u8]| {
+        let is_sign = pair[0].is_ascii_punctuation() && pair[1].is_ascii_punctuation();
+        is_sign || pair[0].is_ascii_digit() && pair[1] == b'x'
+    };
+    let bytes = job.text.as_bytes();
+    if !bytes.windows(2).any(is_apart) {
+        return job;
+    }
+    let mut sections = Vec::with_capacity(job.sections.len());
+    for section in &job.sections {
+        let (mut from, end) = (section.byte_range.start.0, section.byte_range.end.0);
+        let pairs = bytes[from..end].windows(2).enumerate();
+        let first = from;
+        let places = pairs.filter(|(_, pair)| is_apart(pair));
+        for at in places.map(|(at, _)| first + at + 1).chain([end]) {
+            sections.push(LayoutSection {
+                byte_range: ByteIndex(from)..ByteIndex(at),
+                ..section.clone()
+            });
+            from = at;
+        }
+    }
+    job.sections = sections;
+    job
+}
+
 /// Lays a text out that egui breaks no line of, with one glyph for each character. egui adds what is missing, but where
 /// a font draws a letter in more parts than it has characters, as some do one with three marks, it has a glyph for
 /// each part. Those that are too many go: the ink is in the mesh already.
 fn laid(fonts: &mut FontsView<'_>, job: LayoutJob) -> Arc<Galley> {
-    let galley = fonts.layout_job(job);
+    let galley = fonts.layout_job(apart(job));
     let more = |own: &str, row: &PlacedRow| row.glyphs.len().saturating_sub(own.chars().count());
     let mut paragraphs = galley.text().split('\n').zip(&galley.rows);
     if paragraphs.all(|(own, row)| more(own, row) == 0) {

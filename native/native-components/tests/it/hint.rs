@@ -12,6 +12,7 @@ on_each_backend!(
     a_glyph_s_name_shows_once_a_person_has_rested_on_it_for_half_a_second,
     a_glyph_that_goes_and_comes_back_shows_its_name_after_half_a_second_again,
     escape_hides_a_name_until_a_person_comes_back_and_does_what_it_does,
+    a_press_hides_a_name_until_the_pointer_has_left_and_come_back,
     a_name_stands_clear_of_the_controls_around_it,
 );
 
@@ -206,6 +207,36 @@ fn escape_hides_a_name_until_a_person_comes_back_and_does_what_it_does<D: Driver
         frames(&mut window).is_some(),
         "once the focus has come back"
     );
+}
+
+/// Whatever the press led to, as a dialog over the glyph that is closed again, the pointer hasn't gone anywhere.
+fn a_press_hides_a_name_until_the_pointer_has_left_and_come_back<D: Driver<Gear>>() {
+    let away = Point::new(200.0, 199.0);
+    let mut window = D::open((300.0, 200.0), Watched::new(Gear(true)));
+    window.frame();
+    window.point(GEAR.center());
+    assert!(frames(&mut window).is_some());
+    window.click(GEAR.center());
+    window.frame();
+    assert!(!is_shown(&window), "it goes");
+    assert_eq!(frames(&mut window), None, "while the pointer stays");
+    for is_there in [false, true] {
+        window.app_mut().app.0 = is_there;
+        assert_eq!(frames(&mut window), None, "though the glyph went and came");
+    }
+    window.point(away);
+    window.frame();
+    window.point(GEAR.center());
+    assert!(frames(&mut window).is_some(), "once it has come back");
+    // By the keyboard, until the focus has left.
+    window.point(away);
+    window.frame();
+    window.tab(false);
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&0));
+    window.press(Key::Enter, Modifiers::NONE);
+    window.frame();
+    assert_eq!(frames(&mut window), None, "while the focus stays");
 }
 
 fn a_name_stands_clear_of_the_controls_around_it<D: Driver<Around>>() {

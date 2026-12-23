@@ -202,9 +202,10 @@ impl Condition {
     pub fn parse(field: &Field, op: Op, text: &str) -> Result<Self, Error> {
         let value = |text: &str| match field.kind {
             FieldKind::Text | FieldKind::Word(_) => Ok(Value::Text(text.to_owned())),
-            FieldKind::Number => match text.trim().parse() {
-                Ok(number) => Ok(Value::Number(number)),
-                Err(_) => Err(Error::Invalid(format!(
+            // One that is too large is read as no number at all, and is refused in the words it was typed in.
+            FieldKind::Number => match text.trim().parse::<f64>() {
+                Ok(number) if number.is_finite() => Ok(Value::Number(number)),
+                _ => Err(Error::Invalid(format!(
                     "{} takes a number, not {text:?}",
                     field.name
                 ))),

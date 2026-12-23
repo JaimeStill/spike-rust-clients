@@ -289,6 +289,10 @@ impl Backend for Frame<'_> {
                 let whole = lines::whole(ui.ctx(), whole);
                 lines::held(&lines::broken(ui.ctx(), &whole, room).0, room)
             };
+            let mut alone = |ui: &Ui, text: &dyn TextBuffer, _room: f32| {
+                let (text, font) = (text.as_str().to_owned(), font.clone());
+                lines::whole(ui.ctx(), LayoutJob::simple_singleline(text, font, ink))
+            };
             let mut edit = if field.lines {
                 TextEdit::multiline(field.text)
                     .layouter(&mut lines)
@@ -297,6 +301,7 @@ impl Backend for Frame<'_> {
             } else {
                 // Its line is lower than the toolkit's, so it stands in the middle of the place.
                 TextEdit::singleline(field.text)
+                    .layouter(&mut alone)
                     .min_size(ui.available_size())
                     .align(if field.is_centered {
                         Align2::CENTER_CENTER

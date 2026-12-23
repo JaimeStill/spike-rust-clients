@@ -4,8 +4,8 @@
 use native_toolkit::{Color, Job, Laid, Line, Shaped, Style};
 use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
 use parley::{
-    Cluster, FontContext, FontData, FontFamily, FontFamilyName, FontStyle, FontWeight,
-    GenericFamily, Layout, LayoutContext, LineHeight, OverflowWrap, StyleProperty,
+    Cluster, FontContext, FontData, FontFamily, FontFamilyName, FontFeatures, FontStyle,
+    FontWeight, GenericFamily, Layout, LayoutContext, LineHeight, OverflowWrap, StyleProperty,
 };
 use skrifa::{FontRef, MetadataProvider as _, string::StringId};
 use std::any::Any;
@@ -164,6 +164,8 @@ impl Fonts {
             StyleProperty::Strikethrough(style.strikethrough),
             StyleProperty::LineHeight(LineHeight::Absolute(style.line)),
             StyleProperty::OverflowWrap(OverflowWrap::BreakWord),
+            // CSS's `font-variant-ligatures: no-contextual`: no arrow is drawn for `->`, and no sign for the x of `10x20`.
+            StyleProperty::FontFeatures(FontFeatures::from("\"calt\" 0")),
         ]
     }
 

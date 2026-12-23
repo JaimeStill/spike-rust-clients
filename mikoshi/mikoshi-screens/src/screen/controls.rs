@@ -1,7 +1,7 @@
 //! Each control as a person sees it, by its role, and how much room it takes.
 
 use super::dialog::is_row;
-use super::filter::{is_in_filter, removes};
+use super::filter::{is_in_filter, label_of, removes};
 use super::names::field_of;
 use super::{Id, Screen};
 use crate::Feed;
@@ -48,7 +48,7 @@ impl<F: Feed> Screen<F> {
         match control.kind {
             Does::Check { .. } => {
                 let width = if width > 0.0 { width } else { f32::INFINITY };
-                check_size(ui, theme, id, width)
+                check_size(ui, theme, label_of(id, &control.name), width)
             }
             Does::Choice { .. } if is_row(id) => (width, stepper_height(ui, theme, id, width)),
             Does::Choice { .. } => (width, choice_height(ui, theme, id, width)),
@@ -108,7 +108,9 @@ impl<F: Feed> Screen<F> {
                 button_within(ui, &theme, kind, id, rect.width(), at);
             }
             Does::Link(()) => drop(button_within(ui, &theme, Kind::Link, id, rect.width(), at)),
-            Does::Check { .. } => check(ui, &theme, id, rect),
+            Does::Check { .. } => {
+                check(ui, &theme, id, (rect, label_of(id, &control.name)));
+            }
             Does::Choice { .. } if is_row(id) => stepper(ui, &theme, id, rect),
             Does::Choice { .. } if *id == Id::View(InView::PageSize) => {
                 stepper_inline(ui, &theme, id, (rect, true));

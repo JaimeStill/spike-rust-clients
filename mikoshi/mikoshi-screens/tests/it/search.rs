@@ -12,7 +12,7 @@ use mikoshi_fixture::answers::{DIGEST, ROOT, SHARE, context, root};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Command, Field};
-use mikoshi_state::focus::{InDialog, InHeader, InView};
+use mikoshi_state::focus::{InDialog, InFilter, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Found, Request};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
@@ -518,6 +518,22 @@ fn the_filters_of_a_search_open_under_the_name_the_web_gives_them() {
     assert_eq!(window.app().focus(), Some(&Id::View(InView::Filters)));
     let page = window.app().page();
     assert!(page.find(&Id::Dialog(InDialog::Confirm)).is_none());
+}
+
+/// Its row has the number of the condition, which a tool is told with each word.
+#[test]
+fn a_word_to_check_is_that_word_alone_to_the_eye_and_has_its_condition_for_a_tool() {
+    let mut window = at("?q=ghost&type%5Bin%5D=file", many, PHONE);
+    window.click(place(&window, &Id::View(InView::Filters)).center());
+    rest(&mut window);
+    let file = Id::Dialog(InDialog::Filter(InFilter::Word(0, "file")));
+    let heard = window.told(|heard| {
+        let node = heard.nodes.get(&node_id(&file)).unwrap();
+        (node.checked, node.label.clone())
+    });
+    let name = "file, condition 1".to_owned();
+    assert_eq!(heard, (Some(true), Some(name.clone())));
+    assert!(painted(&window, "file").is_some() && painted(&window, &name).is_none());
 }
 
 mod stress {

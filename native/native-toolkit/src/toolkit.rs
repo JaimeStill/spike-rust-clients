@@ -3,7 +3,7 @@
 use crate::access::content_id;
 use crate::adapter::Update;
 use crate::control::{Entry, focus_node, option_id};
-use crate::hint::Rested;
+use crate::hint::{Hushed, Rested};
 use crate::list::Room;
 use crate::{
     Backend, Budget, Control, Event, Hint, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id,
@@ -232,8 +232,8 @@ pub struct Toolkit<I> {
     /// The hints of the frame's controls, each with where its control stands, and the control that a person rests on.
     pub(crate) hints: Vec<(I, Rect, Hint)>,
     pub(crate) rested: Option<Rested<I>>,
-    /// The controls whose hints Escape has hidden, until the person leaves them.
-    pub(crate) hushed: Vec<I>,
+    /// The controls whose hints Escape or a press has hidden, until the person leaves them.
+    pub(crate) hushed: Vec<Hushed<I>>,
     /// How far the keys turn lists in this frame, in order.
     pub(crate) turns: Vec<(&'static str, Turn)>,
     /// The frame's lists that have more than they show, each with how low a stop has to end for its reveal to show the
@@ -398,6 +398,12 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             let escape = Press::from(Key::Escape);
             if matches!(event, Event::Key(press) if *press == escape) {
                 self.hush();
+            }
+            if let Event::Key(press) = event
+                && is_press(press)
+                && let Some(id) = self.focus.clone()
+            {
+                self.hush_pressed(id, None);
             }
             let before = self.focus.clone();
             self.is_by_keyboard = match event {
@@ -814,8 +820,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let (around, lists) = self.reach(page).unzip();
         self.reached = lists.map(|lists| self.at_pointer(lists));
         let hit = self.hit(at).filter(|hit| !page.covers(&hit.id));
-        let hit = hit.map(|hit| (hit.id.clone(), hit.part));
-        let (id, part) = hit?;
+        let hit = hit.map(|hit| (hit.id.clone(), hit.part, hit.shown));
+        let (id, part, place) = hit?;
+        self.hush_pressed(id.clone(), Some(place));
         let around = around.unwrap_or_default();
         let under = |it: &&Drawn<I>| it.drags && it.shown.contains(at) && around.contains(&it.id);
         let mut drawn = self.drawn.iter().rev().filter(under);
@@ -1189,6 +1196,11 @@ fn shows_focus(press: &Press) -> bool {
     let modifiers = press.modifiers;
     let is_held = modifiers.control || modifiers.alt || modifiers.meta;
     !is_held && !matches!(press.key, Key::Char(_) | Key::Escape)
+}
+
+/// Whether a key presses the control that has the focus.
+fn is_press(press: &Press) -> bool {
+    press.modifiers == Modifiers::NONE && matches!(press.key, Key::Enter | Key::Space)
 }
 
 /// Whether an event can mean something outside of the field that has the focus.
