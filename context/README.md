@@ -1,7 +1,7 @@
 # Context
 
 What is in flight. Settled design is in [`docs/`](../docs/), and what happened, slice by slice, in the
-[journal](journal.md).
+[journal](journal/), whose entries to 2026-12-23 are in [one page](journal.md).
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
