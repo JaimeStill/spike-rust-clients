@@ -48,6 +48,9 @@ icu_properties = { version = "2.4.0", default-features = false, features = ["com
 image = { version = "0.25.10", default-features = false, features = ["gif", "png", "webp"] }
 parley = "0.12.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
+# The system's own file dialog, on Windows and macOS alone: on Linux it would bring pollster and wait without a limit.
+# See docs/decisions/0013-files-in.md
+rfd = { version = "0.18.0", default-features = false }
 # The clipboard that egui-winit uses on Wayland, patched below to hear of dropped files.
 smithay-clipboard = "0.7.3"
 # The window's own handles, kept for activating it from the event loop; in the tree through eframe.
@@ -64,7 +67,7 @@ url = { version = "2.5.9", default-features = false, features = ["std"] }
 # winit already.
 wayland-backend = { version = "0.3.17", features = ["client_system"] }
 wayland-client = "0.31.15"
-wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
+wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
 # Not called here: eframe opens a page with it, and `hardened` makes it refuse all but http and https, where it would
 # open what it can't read as a file. scripts/check/deps.sh sees that the one eframe uses has it.
 webbrowser = { version = "1.2.8", default-features = false, features = ["hardened"] }

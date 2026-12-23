@@ -3,6 +3,7 @@
 //! eframe doesn't tell its app when an accessibility tool asks for the tree anew, and an app that isn't told
 //! sends only what changed since, on which AccessKit panics. So this notes it.
 
+use crate::pick::Picker;
 use crate::{Program, bridge, drops};
 use eframe::egui::{Context, Id, ViewportBuilder};
 use eframe::{CreationContext, EframeWinitApplication, NativeOptions, UserEvent};
@@ -114,6 +115,7 @@ pub fn open<A: App + 'static>(
             let waker = Waker(creation.egui_ctx.clone(), pending);
             let app = build(&adapter(creation), waker);
             let program = Program::new(&creation.egui_ctx, app, is_still, &fonts.feed());
+            bridge::with(&creation.egui_ctx, |bridge| bridge.door.has_picker = true);
             let drops = noted
                 .get()
                 .and_then(|it| drops::hear(&creation.egui_ctx, it));
@@ -131,6 +133,7 @@ pub fn open<A: App + 'static>(
         context,
         token,
         handles,
+        picker: Picker::default(),
     });
     let app = shown.borrow_mut().take();
     ran?;
@@ -220,6 +223,7 @@ struct Loop<'a> {
     token: Arc<Mutex<Option<String>>>,
     /// The window's handles, from its creation until it is asked to close.
     handles: Rc<Cell<Option<Handles>>>,
+    picker: Picker,
 }
 
 /// Notes it where a tool asks for the tree anew, for a loop that isn't [`open`]'s, such as a phone's.
@@ -247,6 +251,9 @@ impl ApplicationHandler<UserEvent> for Loop<'_> {
             let token = self.token.lock().ok().and_then(|mut it| it.take());
             if let (Some(token), Some(handles)) = (token, self.handles.get()) {
                 activate(context, handles, &token);
+            }
+            if let Some(ask) = bridge::with(context, |bridge| bridge.door.ask()) {
+                self.picker.answer(context, ask, self.handles.get());
             }
         }
         self.inner.user_event(events, event);

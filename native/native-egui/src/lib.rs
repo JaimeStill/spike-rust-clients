@@ -31,7 +31,13 @@ mod frame;
 mod letters;
 mod lines;
 mod path;
+mod pick;
 mod pictures;
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+mod portal;
 mod program;
 mod shaped;
 #[cfg(feature = "testing")]
