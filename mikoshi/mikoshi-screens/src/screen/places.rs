@@ -122,7 +122,14 @@ impl<F: Feed> Screen<F> {
         // that goes, it can't stay where it is either: it goes to the heading, and leaves the place where it was scrolled.
         let is_leaving = kept.is_some() && self.here.focus.is_some();
         let heading = is_leaving.then_some(Id::View(InView::Top));
-        self.returned = next.focus.clone().or(heading);
+        // The first message makes a session, which shows once it is made, and a person types on in the message field
+        // meanwhile. It is the same field to them: with the focus elsewhere, their next letters would be shortcuts.
+        let message = Id::View(InView::Message);
+        let is_typing = kept.is_none()
+            && matches!(state.view(), View::Session(_))
+            && self.here.focus.as_ref() == Some(&message);
+        let message = is_typing.then_some(message);
+        self.returned = next.focus.clone().or(heading).or(message);
         let left = std::mem::replace(&mut self.here, next);
         self.places.push(left);
         // Those of a history that has gone another way, or that are further than the state keeps whole.

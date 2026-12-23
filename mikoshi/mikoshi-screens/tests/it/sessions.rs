@@ -204,6 +204,47 @@ fn a_first_message_that_is_refused_comes_back_with_the_reason() {
     assert_eq!(window.app().focus(), Some(&message));
 }
 
+/// The session that a first message makes takes the place of the list while a person types on. The message field that they
+/// are in is there too, and has the focus: their letters stay text, and none is a shortcut. With the focus elsewhere it
+/// goes to the heading.
+#[test]
+fn a_person_types_on_in_the_message_as_the_session_they_began_opens() {
+    let message = Id::View(InView::Message);
+    for is_typing in [true, false] {
+        let mut window = list(two);
+        go_to(&mut window, &message);
+        window.text("Who was there?");
+        window.frame();
+        window.press(Key::Enter, Modifiers::NONE);
+        window.frame();
+        window.text("half a ");
+        window.frame();
+        if !is_typing {
+            go_to(&mut window, &row(1));
+        }
+        let listens = window.app().app.state().listens().into_iter();
+        let mut posts = listens.filter(|it| matches!(it.source, Source::Message(..)));
+        let post = posts.next().unwrap();
+        let made = serde_json::from_str(&session(&numbered(7))).unwrap();
+        let feed = window.app_mut().app.feed_mut();
+        feed.state.hear(&post, Heard::Made(made));
+        // A letter that comes in the very frame that shows the session.
+        window.text("f");
+        window.frame();
+        window.frame();
+        let location = window.app().app.state().location();
+        if is_typing {
+            assert!(matches!(location, Location::Session { .. }), "{location}");
+            assert_eq!(window.app().focus(), Some(&message));
+            window.text("ew");
+            window.frame();
+            assert_eq!(window.app().app.state().draft(), "half a few");
+        } else {
+            assert_ne!(window.app().focus(), Some(&message));
+        }
+    }
+}
+
 fn gone(request: &Request) -> Option<Answer> {
     let (_, body) = problem(404, "gone", "");
     let error = Error::Service(ServiceError::Refused(serde_json::from_str(&body).unwrap()));
