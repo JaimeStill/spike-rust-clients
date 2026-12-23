@@ -77,14 +77,8 @@ impl<F: Feed> Screen<F> {
         if !said.is_empty() {
             said.extend(losers(removal));
         }
-        said.extend(self.draft_lost().map(str::to_owned));
+        said.extend(removal.unsent().map(str::to_owned));
         (!said.is_empty()).then(|| said.join("\n"))
-    }
-
-    /// What is said where a message that wasn't sent goes with what is deleted.
-    pub(super) fn draft_lost(&self) -> Option<&'static str> {
-        let takes = self.feed.state().takes_a_draft();
-        takes.then_some("A message you wrote in its chat and haven't sent goes with it.")
     }
 }
 

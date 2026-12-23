@@ -10,10 +10,9 @@ use native_toolkit::{Page, Rect, Ui};
 
 /// What the tree is called, and what is said under it of what is chosen in it, as the web client has both.
 pub(super) const PARENT: &str = "New parent";
-/// How high its frame is, in em: at most, of the window's height, and at least.
+/// How high its frame is, in em: at most, and of the window's height.
 const MOST: f32 = 18.0;
 const OF_WINDOW: f32 = 0.4;
-const LEAST: f32 = 7.0;
 
 /// The tree of one dialog, which another dialog doesn't find as it was left.
 pub(super) struct Choosing {
@@ -60,7 +59,7 @@ impl<F: Feed> Screen<F> {
     pub(super) fn picker_height(&self, ui: &Ui<'_, Id>, room: f32) -> f32 {
         let theme = &self.theme;
         let most = (ui.window().height() * OF_WINDOW).min(theme.em(MOST));
-        most.max(theme.em(LEAST)).min(room).floor()
+        most.min(room).floor()
     }
 
     /// Shows the tree in its frame.

@@ -459,11 +459,7 @@ impl<F: Feed> Screen<F> {
                 Some(said.join(", "))
             }
             // The heading has the focus as a delete asks again, and what it asks is told with it.
-            Focus::Dialog(InDialog::Top) => {
-                let removal = self.feed.state().removal().map(ToString::to_string);
-                let lost = self.draft_lost().unwrap_or_default();
-                removal.map(|it| format!("{it} {lost}").trim_end().to_owned())
-            }
+            Focus::Dialog(InDialog::Top) => self.feed.state().removal().map(ToString::to_string),
             Focus::Dialog(InDialog::Filter(_)) if is_invalid => Some(REFUSED.to_owned()),
             _ => None,
         };
