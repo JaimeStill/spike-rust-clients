@@ -7,6 +7,7 @@ use mikoshi_domain::occurrence::Occurrence;
 use super::{CitedPlace, Control, InDialog, InView, Offer};
 use crate::command::{Command, Refusal, Task};
 use crate::dialog::Dialog;
+use crate::handed::ListedFile;
 use crate::kit::controls::{Key, Kind, OwnKey};
 use crate::kit::load::Load;
 use crate::location::Location;
@@ -35,7 +36,7 @@ impl InDialog {
 
 impl State {
     /// How many uploads are under way.
-    pub(super) fn uploads_going(&self) -> usize {
+    pub fn uploads_going(&self) -> usize {
         let going = self.uploads().iter();
         going.filter(|it| !it.is_over() && !it.is_stopped()).count()
     }
@@ -70,9 +71,9 @@ impl State {
         if !matches!(dialog, Dialog::Upload { .. }) {
             return Vec::new();
         }
-        let (files, uploads, _) = self.rows_of_files();
-        let listed = files.iter().map(|file| InDialog::LeaveOut(file.id()));
-        let row = |upload: &Upload| {
+        let rows = self.rows_of_files();
+        let of = |file: &ListedFile| InDialog::LeaveOut(file.id());
+        let row = |upload: &&Upload| {
             let id = upload.id();
             [
                 InDialog::Uploaded(id),
@@ -80,9 +81,13 @@ impl State {
                 InDialog::Cancel(id),
             ]
         };
-        let rows = listed.chain(uploads.iter().flat_map(row));
-        let choose = std::iter::once(InDialog::Choose);
-        choose.chain(rows).chain([InDialog::MoreFiles]).collect()
+        let mut controls = vec![InDialog::Choose, InDialog::ClearRefused];
+        controls.extend(rows.files.iter().map(of));
+        controls.push(InDialog::MoreFiles);
+        controls.extend(rows.last.map(of));
+        controls.extend(rows.uploads.iter().flat_map(row));
+        controls.push(InDialog::MoreUploads);
+        controls
     }
 
     pub(super) fn setting_control(&self, dialog: &Dialog, control: InDialog) -> Option<Control> {
@@ -268,6 +273,17 @@ impl State {
         })
     }
 
+    /// The button that shows more of a list, of which so many are left.
+    fn more(&self, left: usize, what: &str, command: Command) -> Option<Control> {
+        let more = left.min(crate::handed::ROWS);
+        let label = if more == left {
+            format!("Show {left} more {what}")
+        } else {
+            format!("Show {more} more of {left} {what}")
+        };
+        (left > 0).then(|| self.button(label, command))
+    }
+
     pub(super) fn hand_control(&self, dialog: &Dialog, control: InDialog) -> Option<Control> {
         let Dialog::Upload { listed, .. } = dialog else {
             return None;
@@ -279,18 +295,20 @@ impl State {
             },
             InDialog::LeaveOut(id) => {
                 let file = listed.files().iter().find(|it| it.id() == id)?;
-                self.button(format!("Leave out {}", file.name()), Command::LeaveOut(id))
+                self.button(format!("Leave out {}", file.said()), Command::LeaveOut(id))
             }
-            InDialog::MoreFiles => match self.rows_of_files().2 {
-                0 => return None,
-                left => {
-                    let more = left.min(crate::handed::ROWS);
-                    self.button(
-                        format!("Show {more} more of {left}"),
-                        Command::ShowMoreFiles,
-                    )
-                }
-            },
+            InDialog::ClearRefused if listed.refused().0.is_empty() => return None,
+            InDialog::ClearRefused => self.button("Clear what wasn't taken", Command::ClearRefused),
+            InDialog::MoreFiles => self.more(
+                self.rows_of_files().files_left,
+                "files",
+                Command::ShowMoreFiles,
+            )?,
+            InDialog::MoreUploads => self.more(
+                self.rows_of_files().uploads_left,
+                "uploads",
+                Command::ShowMoreUploads,
+            )?,
             _ => return None,
         })
     }

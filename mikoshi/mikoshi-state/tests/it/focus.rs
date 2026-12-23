@@ -475,10 +475,6 @@ fn offers(state: &State) -> Vec<Command> {
         Command::Open(Location::read(&chat_path(waiting()))),
         Command::Stop(quiet()),
         Command::Stop(waiting()),
-        Command::Upload(
-            context(SHARE),
-            ["a", "b", "c", "d", "e"].map(Into::into).into(),
-        ),
         Command::Save(Box::new(detail(item(PLAIN)).item), "a".into()),
         Command::Settings(settings::Command::Set(Setting::Palette(SetName::new(
             "github",
@@ -487,11 +483,10 @@ fn offers(state: &State) -> Vec<Command> {
             "catppuccin",
         )))),
         Command::Begin(Task::Upload),
-        Command::Take(Handed {
-            files: ["f", "g"].map(Into::into).into(),
-            refused: vec![NotTaken::new("h", "It is a folder")],
-            picked_for: None,
-        }),
+        Command::Take(Handed::dropped(
+            ["/f", "/g"].map(Into::into).into(),
+            vec![NotTaken::new("h", "It is a folder")],
+        )),
         Command::Open(Location::read(&support::states::of_item(PLAIN))),
     ];
     for focus in state.controls() {
@@ -614,10 +609,18 @@ fn in_hand(state: &State) -> (Option<Dialog>, Written, bool, bool, String, Strin
             context,
             to: Picker::new(),
         },
-        Dialog::Upload { listed, rows, .. } => Dialog::Upload {
-            to: Picker::new(),
+        Dialog::Upload {
+            is_asking,
             listed,
-            rows,
+            files_shown,
+            uploads_shown,
+            ..
+        } => Dialog::Upload {
+            to: Picker::new(),
+            is_asking,
+            listed,
+            files_shown,
+            uploads_shown,
         },
         other => other,
     });

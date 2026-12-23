@@ -2194,6 +2194,7 @@ dependencies = [
  "native-core",
  "native-fixture",
  "native-http",
+ "native-markdown",
  "serde",
  "serde_json",
 ]

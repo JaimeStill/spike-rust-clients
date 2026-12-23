@@ -81,9 +81,13 @@ pub fn run(app: &mut App, command: Command) -> Vec<String> {
     finish(app)
 }
 
-/// This experiment's own Mikoshi's answer to `request`, byte for byte, which it is handed as it came.
+/// This experiment's own Mikoshi's answer to `request`, byte for byte, which it is handed as it came. The service
+/// has [`LONG`] for each part of it.
 fn passed_on(request: &Received) -> Vec<u8> {
-    let mut upstream = TcpStream::connect(OWN_ADDRESS).unwrap();
+    let address = OWN_ADDRESS.parse().unwrap();
+    let mut upstream = TcpStream::connect_timeout(&address, LONG).unwrap();
+    upstream.set_read_timeout(Some(LONG)).unwrap();
+    upstream.set_write_timeout(Some(LONG)).unwrap();
     let mut head = format!("{} HTTP/1.1\r\n", request.line);
     for (name, value) in &request.headers {
         if !name.eq_ignore_ascii_case("connection") {
@@ -139,6 +143,25 @@ pub fn in_pieces(size: usize, room: Arc<AtomicUsize>) -> Service {
             [head.collect::<String>().as_bytes(), &answer[end + 2..]].concat(),
         );
     })
+}
+
+/// Gives up what a test that failed has sent of its uploads, which the folder's notes know, by the client that sent it.
+pub struct HalfSent<'a>(pub &'a Path, pub Client);
+
+impl Drop for HalfSent<'_> {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            return;
+        }
+        let mut app = app_in(self.0, self.1.clone());
+        let uploads = app.state().uploads().iter();
+        let uploads: Vec<_> = uploads.map(|it| it.id()).collect();
+        for id in uploads {
+            _ = app.run(Command::Cancel(id));
+        }
+        app.finish(LONG);
+        println!("left: {:?}", app.state().uploads());
+    }
 }
 
 /// Deletes the item a test made, which is known by its id alone.

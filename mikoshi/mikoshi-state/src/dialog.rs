@@ -33,8 +33,13 @@ pub enum Dialog {
         to: Picker,
         /// The files that were handed over and wait for the person's word.
         listed: Listed,
-        /// How many rows show at the most, of those files and of the uploads each.
-        rows: usize,
+        /// Whether the person was asked for files for that context, and hasn't answered yet: what they pick goes there at
+        /// once. It ends with the dialog, and where another context is chosen.
+        is_asking: bool,
+        /// How many of those files show at the most.
+        files_shown: usize,
+        /// How many of the uploads do.
+        uploads_shown: usize,
     },
     /// Every place that one side of the session that shows cites.
     Citations {

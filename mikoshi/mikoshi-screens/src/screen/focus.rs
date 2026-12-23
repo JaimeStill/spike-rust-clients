@@ -36,7 +36,9 @@ fn fallbacks(id: &Id) -> Vec<Id> {
             InDialog::Cancel(_)
             | InDialog::Uploaded(_)
             | InDialog::LeaveOut(_)
+            | InDialog::ClearRefused
             | InDialog::MoreFiles
+            | InDialog::MoreUploads
             | InDialog::Confirm,
         ) => vec![Id::Dialog(InDialog::Choose)],
         // Once all of the text is there, which was asked for by it.

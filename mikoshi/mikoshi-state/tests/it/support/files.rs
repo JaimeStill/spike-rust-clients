@@ -17,6 +17,8 @@ use mikoshi_fixture::store::Store;
 use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
 use mikoshi_state::disk::Disk;
+use mikoshi_state::focus::{Focus, InDialog};
+use mikoshi_state::handed::Handed;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Listen, Source};
 use mikoshi_state::service::Options;
@@ -28,7 +30,7 @@ use native_http::folders::Folders;
 use native_http::upload;
 
 use super::chat::hear;
-use super::{SHARE, context, gone, item};
+use super::{Frame, gone, item};
 
 fn first(state: &State, is_it: impl Fn(&Source) -> bool) -> Option<Listen> {
     let mut listens = state.listens().into_iter();
@@ -92,12 +94,24 @@ pub fn placed(item: ItemId, was_there: bool) -> Heard {
     Heard::Placed(Placed { item, was_there })
 }
 
+/// Uploads files as a person does, one after the other, into the selected context: each is listed, and they say that it
+/// goes. What they are told meanwhile is taken.
+pub fn send(client: &mut impl Frame, files: impl IntoIterator<Item = PathBuf>) {
+    for file in files {
+        let handed = Handed::dropped(vec![file], Vec::new());
+        assert_eq!(client.send(Command::Take(handed)), Ok(()));
+        let confirm = client.shows().control(&Focus::Dialog(InDialog::Confirm));
+        let goes = confirm.and_then(|it| it.kind.click().cloned());
+        assert_eq!(client.send(goes.unwrap().unwrap()), Ok(()));
+    }
+    assert_eq!(client.send(Command::Close), Ok(()));
+    client.outbox();
+}
+
 /// Uploads five files into share: one is there, one failed, one is paused, one is given up, and one is sent.
 pub fn uploads(state: &mut State) {
     let files = ["there", "failed", "paused", "cancelled", "sent"];
-    let files = files.map(PathBuf::from).to_vec();
-    let upload_all = Command::Upload(context(SHARE), files);
-    assert_eq!(state.run(upload_all), Ok(()));
+    send(state, files.map(|it| PathBuf::from(format!("/{it}"))));
     let listen = upload(state, "there").unwrap();
     hear(state, &listen, [placed(item(1), true)]);
     let listen = upload(state, "failed").unwrap();

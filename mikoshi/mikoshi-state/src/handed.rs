@@ -4,24 +4,58 @@
 //! A drop can be an accident, and a list of it that was cut short can name another real file (0013). So what is dropped is
 //! [`Listed`] by its names in the upload dialog, and goes nowhere until the person says so.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use mikoshi_domain::id::ContextId;
-
 /// How many rows show of a list of files, and how many more each time a person asks for more: a frame costs by what shows.
 pub const ROWS: usize = 100;
+/// How many letters show at most of the name of something that isn't taken. No file system names a file in more, and what
+/// a program writes as a name in a list can be as long as the list.
+const LONGEST: usize = 255;
+/// How many of those are kept until the person clears them. Of more there is a count.
+const KEPT: usize = 100;
 
 /// Files that the system handed over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Handed {
-    /// Where each is.
-    pub files: Vec<PathBuf>,
-    /// What came with them and isn't taken.
-    pub refused: Vec<NotTaken>,
-    /// The context that the person asked for them to be uploaded into, or none where they were dropped.
-    pub picked_for: Option<ContextId>,
+    files: Vec<PathBuf>,
+    refused: Vec<NotTaken>,
+    was_picked: bool,
+}
+
+impl Handed {
+    /// Files that were dropped, by where each is, and what came with them and isn't taken. One whose path isn't whole isn't
+    /// taken either: it would be another file wherever the client runs next.
+    pub fn dropped(files: Vec<PathBuf>, refused: Vec<NotTaken>) -> Self {
+        let (files, partial): (Vec<_>, Vec<_>) = files.into_iter().partition(|it| it.has_root());
+        let partial = partial.iter();
+        let partial =
+            partial.map(|it| NotTaken::new(&it.to_string_lossy(), "Its path isn't whole"));
+        Self {
+            files,
+            refused: refused.into_iter().chain(partial).collect(),
+            was_picked: false,
+        }
+    }
+
+    /// Files that the person picked where the upload dialog asked for some, as [`dropped`](Self::dropped) has them.
+    pub fn picked(files: Vec<PathBuf>, refused: Vec<NotTaken>) -> Self {
+        Self {
+            was_picked: true,
+            ..Self::dropped(files, refused)
+        }
+    }
+
+    /// Whether nothing came.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.refused.is_empty()
+    }
+
+    /// The files, what isn't taken, and whether they were picked.
+    pub(crate) fn into_parts(self) -> (Vec<PathBuf>, Vec<NotTaken>, bool) {
+        (self.files, self.refused, self.was_picked)
+    }
 }
 
 /// Something that isn't taken.
@@ -33,16 +67,16 @@ pub struct NotTaken {
 
 impl NotTaken {
     /// The entry `name`, as it was named, which isn't taken for this reason. Of a path only the last name is kept, as of a
-    /// file's.
+    /// file's, and of a name longer than any file's its start and its end.
     pub fn new(name: &str, why: impl Into<String>) -> Self {
         let path = Path::new(name);
-        let name = if path.is_absolute() {
+        let name = if path.has_root() {
             name_of(path)
         } else {
             shown(name)
         };
         Self {
-            name,
+            name: cut(name),
             why: why.into(),
         }
     }
@@ -68,6 +102,8 @@ pub struct ListedFile {
     id: ListedId,
     path: PathBuf,
     name: String,
+    /// The folder it is in, where another listed file is called the same.
+    folder: Option<String>,
 }
 
 impl ListedFile {
@@ -80,13 +116,30 @@ impl ListedFile {
     pub fn name(&self) -> &str {
         &self.name
     }
+
+    /// The folder it is in, safe to show too, where another listed file is called the same.
+    pub fn folder(&self) -> Option<&str> {
+        self.folder.as_deref()
+    }
+
+    /// What tells it from every other listed file: its name, and its folder where that is needed.
+    pub fn said(&self) -> String {
+        match &self.folder {
+            Some(folder) => format!("{} in {folder}", self.name),
+            None => self.name.clone(),
+        }
+    }
 }
 
-/// The files that a person is to look at before they are sent, and what wasn't taken of those that came last.
+/// The files that a person is to look at before they are sent, and what wasn't taken of all that came.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Listed {
     files: Vec<ListedFile>,
+    /// What came last first.
     refused: Vec<NotTaken>,
+    /// How many more there were than are kept.
+    refused_more: usize,
+    came: Option<Came>,
     /// The number of the next one.
     next: u64,
 }
@@ -97,9 +150,14 @@ impl Listed {
         &self.files
     }
 
-    /// What wasn't taken of what came last.
-    pub fn refused(&self) -> &[NotTaken] {
-        &self.refused
+    /// What wasn't taken, what came last first, and how many more there were, until the person has cleared it.
+    pub fn refused(&self) -> (&[NotTaken], usize) {
+        (&self.refused, self.refused_more)
+    }
+
+    /// What came last.
+    pub fn came(&self) -> Option<Came> {
+        self.came
     }
 
     /// Where each file is.
@@ -107,22 +165,62 @@ impl Listed {
         self.files.iter().map(|it| it.path.clone()).collect()
     }
 
-    /// Lists files that aren't listed yet.
-    pub(crate) fn add(&mut self, files: Vec<PathBuf>) {
+    /// Lists files that aren't listed yet, and returns how many those are.
+    fn add(&mut self, files: Vec<PathBuf>) -> usize {
+        let before = self.files.len();
         let mut known: HashSet<PathBuf> = self.paths().into_iter().collect();
         for path in files {
             if known.insert(path.clone()) {
                 let id = ListedId(self.next);
                 self.next += 1;
                 let name = name_of(&path);
-                self.files.push(ListedFile { id, path, name });
+                let folder = None;
+                self.files.push(ListedFile {
+                    id,
+                    path,
+                    name,
+                    folder,
+                });
             }
         }
+        self.tell_apart();
+        self.files.len() - before
     }
 
-    /// Says what wasn't taken of what has just come, in place of what was said before.
-    pub(crate) fn refuse(&mut self, refused: Vec<NotTaken>) {
+    /// Lists what has come, and returns how many files are new to the list. What wasn't taken stands with what wasn't
+    /// before, since a person may not have seen that yet.
+    pub(crate) fn take(&mut self, files: Vec<PathBuf>, mut refused: Vec<NotTaken>) -> usize {
+        let is_refused = !refused.is_empty();
+        self.refused.retain(|it| !refused.contains(it));
+        refused.append(&mut self.refused);
+        self.refused_more += refused.len().saturating_sub(KEPT);
+        refused.truncate(KEPT);
         self.refused = refused;
+        let count = self.add(files);
+        let first = self.files.len() - count;
+        self.came = Some(Came {
+            number: self.came.map_or(0, |it| it.number + 1),
+            is_refused,
+            first: self.files.get(first).map(ListedFile::id),
+        });
+        count
+    }
+
+    /// Puts what wasn't taken away, which the person has seen.
+    pub(crate) fn clear_refused(&mut self) {
+        (self.refused, self.refused_more) = (Vec::new(), 0);
+    }
+
+    /// Has files that are called the same say which folder each is in.
+    fn tell_apart(&mut self) {
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for file in &self.files {
+            *counts.entry(file.name.clone()).or_default() += 1;
+        }
+        for file in &mut self.files {
+            let folder = file.path.parent().filter(|_| counts[&file.name] > 1);
+            file.folder = folder.map(|it| shown(&it.to_string_lossy()));
+        }
     }
 
     /// Whether a file is listed.
@@ -130,16 +228,46 @@ impl Listed {
         self.files.iter().any(|it| it.id == id)
     }
 
-    /// Takes one away.
-    pub(crate) fn leave_out(&mut self, id: ListedId) {
-        self.files.retain(|it| it.id != id);
+    /// Takes one away. It returns the one after it, or the last where that was the last.
+    pub(crate) fn leave_out(&mut self, id: ListedId) -> Option<ListedId> {
+        let at = self.files.iter().position(|it| it.id == id)?;
+        self.files.remove(at);
+        self.tell_apart();
+        let next = self.files.get(at).or(self.files.last());
+        next.map(ListedFile::id)
     }
 
     /// Takes away those that are sent now.
     pub(crate) fn sent(&mut self, files: &[PathBuf]) {
         let files: HashSet<&OsStr> = files.iter().map(|it| it.as_os_str()).collect();
         self.files.retain(|it| !files.contains(it.path.as_os_str()));
+        self.tell_apart();
     }
+}
+
+/// What came last to a list, for the UI to bring into view once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Came {
+    /// Tells it from what came before.
+    pub number: u64,
+    /// Whether something of it isn't taken.
+    pub is_refused: bool,
+    /// The first file that is new to the list, if one is.
+    pub first: Option<ListedId>,
+}
+
+/// A name that is longer than any file's, by its start and its end, which has what kind of file it says it is.
+fn cut(name: String) -> String {
+    let count = name.chars().count();
+    if count <= LONGEST {
+        return name;
+    }
+    let side = LONGEST / 2;
+    let start = name.chars().take(side);
+    start
+        .chain(['\u{2026}'])
+        .chain(name.chars().skip(count - side))
+        .collect()
 }
 
 /// What a file is called, [safe to show](shown).

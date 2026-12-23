@@ -6,7 +6,7 @@ use mikoshi_state::command::Command as Asked;
 use mikoshi_state::handed::{Handed, NotTaken};
 use mikoshi_state::request::{Heard, Listen, Source};
 use native_core::error::Error as ServiceError;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What the upload dialog has in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,16 +33,18 @@ const NAMES: [&str; 6] = [
 impl Client {
     /// Has the open upload dialog hold these.
     pub(crate) fn add_files(&mut self, adding: Adding) {
-        let paths = |names: &[&str]| names.iter().map(PathBuf::from).collect();
+        let folder = Path::new("/home/demo/recordings");
+        let paths = |names: &[&str]| names.iter().map(|it| folder.join(it)).collect();
         let files: Vec<PathBuf> = match adding {
             Adding::Nothing => return,
             Adding::Listed => paths(&NAMES),
             Adding::Most => (1..=1000)
-                .map(|it| PathBuf::from(format!("recording {it:04}.wav")))
+                .map(|it| folder.join(format!("recording {it:04}.wav")))
                 .collect(),
             Adding::Going => {
-                let into = self.state().selected();
-                self.ask(Asked::Upload(into, paths(&NAMES[..5])));
+                let (into, files) = (self.state().selected(), paths(&NAMES[..5]));
+                self.ask(Asked::Take(Handed::dropped(files.clone(), Vec::new())));
+                self.ask(Asked::Upload(into, files));
                 self.stand();
                 return;
             }
@@ -51,11 +53,7 @@ impl Client {
             Adding::Listed => vec![NotTaken::new("photographs", "It is a folder")],
             _ => Vec::new(),
         };
-        self.ask(Asked::Take(Handed {
-            files,
-            refused,
-            picked_for: None,
-        }));
+        self.ask(Asked::Take(Handed::dropped(files, refused)));
     }
 
     /// One is half sent, one failed, one is there, one was there, and one is paused.

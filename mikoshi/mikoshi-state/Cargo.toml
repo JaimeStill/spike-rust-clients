@@ -18,6 +18,7 @@ serde.workspace = true
 [dev-dependencies]
 mikoshi-fixture.workspace = true
 native-fixture.workspace = true
+native-markdown.workspace = true
 serde_json.workspace = true
 
 [lints]

@@ -47,7 +47,7 @@ use self::outbox::{Refused, Told};
 use self::picker::Choosing;
 use self::places::{Place, content_name};
 use self::search::Results;
-use self::uploads::Asking;
+use self::uploads::Ask;
 use crate::Feed;
 use crate::follow;
 use mikoshi_domain::content::Preview;
@@ -182,7 +182,7 @@ pub enum Region {
     Chosen,
     /// The place to drop files.
     Drop,
-    /// What wasn't taken of what was dropped or picked last, and why.
+    /// What wasn't taken of what was dropped or picked, and why.
     NotTaken,
     /// The name of a file that waits for the person's word.
     Waiting(ListedId),
@@ -244,8 +244,8 @@ pub struct Screen<F> {
     /// What scrolls of each dialog that was open, by which dialog it is: one stays where it was left, and none has
     /// another's place.
     bodies: HashMap<Discriminant<Dialog>, Body>,
-    /// The ask for files to upload, until they come or it is taken back.
-    asking: Option<Asking>,
+    /// What the system's dialog for files is to be asked, in order: to open, or to close.
+    asks: Vec<Ask>,
     /// The field of the open dialog that the person is at.
     filling: Filling,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
@@ -290,7 +290,7 @@ impl<F: Feed> Screen<F> {
             places: Vec::new(),
             returned: None,
             bodies: HashMap::new(),
-            asking: None,
+            asks: Vec::new(),
             filling: Filling::default(),
             refusal: Told::default(),
             refused: None,
@@ -440,7 +440,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
 
     fn show(&mut self, ui: &mut Ui<'_, Id>) {
         let window = ui.window();
-        self.follow_asking(ui.backend);
+        self.ask_system(ui.backend);
         self.restyle(window.width());
         let theme = self.theme.clone();
         ui.backend.fill(window, 0.0, theme.bg.base);

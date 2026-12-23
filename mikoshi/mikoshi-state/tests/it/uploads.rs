@@ -9,7 +9,6 @@ use crate::support::Frame;
 use crate::support::chat::{happened, hear, the_events};
 use crate::support::files::{Place, named, placed, sending, share, upload, uploads};
 use crate::support::finished;
-use crate::support::service::id;
 use crate::support::states::{at, run};
 use crate::support::{PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, context, item, silence};
 use mikoshi_domain::error::Error;
@@ -27,18 +26,19 @@ use mikoshi_state::focus::{Focus, InDialog, InHeader};
 use mikoshi_state::handed::{Handed, NotTaken, shown};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
-use mikoshi_state::state::{Start, State};
+use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
-use mikoshi_state::uploads::Stage;
+use mikoshi_state::uploads::{Stage, UploadId};
 use native_core::error::Error as ServiceError;
 use native_http::upload::Ticket;
 
 fn files(names: &[&str]) -> Vec<PathBuf> {
-    names.iter().map(PathBuf::from).collect()
+    let whole = |name: &&str| PathBuf::from("/").join(name);
+    names.iter().map(whole).collect()
 }
 
 fn send(state: &mut State, names: &[&str]) {
-    run(state, [Command::Upload(context(SHARE), files(names))]);
+    support::files::send(state, files(names));
 }
 
 fn run_all(app: &mut App, commands: impl IntoIterator<Item = Command>) {
@@ -101,7 +101,6 @@ fn three_go_at_once_and_the_next_begins_when_one_ends() {
 fn an_upload_holds_back_neither_a_change_nor_a_dialog_and_outlives_both() {
     let world = World::new();
     let mut state = world.open(&at(SHARE));
-    run(&mut state, [Command::Begin(Task::Upload)]);
     uploads(&mut state);
     let told = [
         "there is already in this context.",
@@ -109,7 +108,7 @@ fn an_upload_holds_back_neither_a_change_nor_a_dialog_and_outlives_both() {
     ];
     assert_eq!(state.told(), told);
     let sent = upload(&state, "sent").unwrap();
-    run(&mut state, [Command::Close]);
+    run(&mut state, [Command::Begin(Task::Upload), Command::Close]);
     assert_eq!(state.dialog(), None);
     let rename = Change::RenameContext(context(SHARE), support::name("shared"));
     world.run(&mut state, Command::Change(rename));
@@ -142,12 +141,14 @@ fn the_dialog_opens_on_the_selected_context_or_on_the_root() {
         location: Location::read(&at(PSYOPS)),
         ..Start::in_zone(Zone::UTC)
     });
-    let upload = Command::Upload(context(PSYOPS), files(&["a"]));
-    assert_eq!(unread.check(&upload), Err(Refusal::NotRead));
+    let opens_on_root = |state: &State| {
+        let mut state = state.clone();
+        run(&mut state, [Command::Begin(Task::Upload)]);
+        state.marked(TreeId::Target) == Some(ROOT)
+    };
+    assert!(opens_on_root(&unread), "it isn't read yet");
     unread.settle_with(|request| Some(request.failed(silence())));
-    assert_eq!(unread.check(&upload), Err(Refusal::Unreadable));
-    run(&mut unread, [Command::Begin(Task::Upload)]);
-    assert_eq!(unread.marked(TreeId::Target), Some(ROOT));
+    assert!(opens_on_root(&unread), "it can't be read");
 }
 
 /// A branch that was closed in the side pane doesn't hide what the dialog opens on, and stays closed there.
@@ -362,7 +363,7 @@ fn what_is_picked_for_a_context_that_is_gone_by_then_is_listed_and_not_sent() {
     let events = the_events(&state);
     let gone = Happening::ContextDeleted(context(PSYOPS));
     state.hear(&events, happened(gone));
-    run(&mut state, [picked(&["/a"], PSYOPS)]);
+    run(&mut state, [picked(&["/a"])]);
     assert_eq!(
         (listed(&state), state.uploads().len()),
         (vec!["a".to_owned()], 0)
@@ -447,10 +448,10 @@ fn what_the_dialog_opens_on_is_chosen_before_the_tree_has_read_it() {
 fn a_query_context_takes_no_file_and_says_why() {
     let world = World::new();
     let mut state = world.open(&at(VIEWS));
-    let upload = Command::Upload(context(VIEWS), files(&["a"]));
-    assert_eq!(state.run(upload.clone()), Err(Refusal::HoldsNoFiles));
-    world.run(&mut state, Command::Begin(Task::Upload));
+    world.run(&mut state, dropped(&["/a"]));
     run(&mut state, [Command::ChooseTarget(context(VIEWS))]);
+    let upload = Command::Upload(context(VIEWS), files(&["/a"]));
+    assert_eq!(state.run(upload), Err(Refusal::HoldsNoFiles));
     let choose = state.control(&Focus::Dialog(InDialog::Choose)).unwrap();
     let Some(Err(refusal)) = choose.kind.click() else {
         panic!("{choose:?}");
@@ -674,8 +675,7 @@ fn files_go_up_into_the_context_and_nothing_is_left_noted() {
     );
     let mut app = place.open(&share());
     finished(&mut app, SOON);
-    let upload = Command::Upload(id(SHARED), vec![a, b]);
-    assert_eq!(app.run(upload), Ok(()));
+    support::files::send(&mut app, [a, b]);
     finished(&mut app, SOON);
     assert_eq!(stands(app.state()), ["a.txt: Uploaded", "b.md: Uploaded"]);
     let mut held = place.store.items();
@@ -706,7 +706,7 @@ fn an_upload_goes_on_in_the_next_client_from_where_it_was() {
     let path = place.file("a.txt", b"0123456789abcdef");
     let mut app = place.open(&share());
     finished(&mut app, SOON);
-    assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
+    support::files::send(&mut app, [path]);
     let has_sent = |state: &State| {
         let now = state.uploads()[0].now();
         now.is_some_and(|now| now.doing == Doing::Sending(12))
@@ -750,7 +750,7 @@ fn nothing_of_a_file_is_sent_before_what_finds_it_again_is_on_disk() {
     let path = place.file("a.txt", b"0123456789ab");
     let mut app = place.open(&share());
     finished(&mut app, SOON);
-    assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
+    support::files::send(&mut app, [path]);
     // The state hears nothing meanwhile, so nothing can be noted, however fast the disk is.
     while !place.service.line().starts_with("POST") {}
     std::thread::sleep(Duration::from_millis(200));
@@ -777,7 +777,7 @@ fn an_upload_waits_for_the_service_it_was_meant_for() {
     let path = place.file("a.txt", b"0123456789ab");
     let mut app = place.open(&share());
     finished(&mut app, SOON);
-    assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
+    support::files::send(&mut app, [path]);
     let is_so = |state: &State| {
         let now = state.uploads()[0].now();
         let doing = now.map(|now| now.doing.clone());
@@ -838,7 +838,7 @@ fn a_client_opens_beside_one_that_is_stuck() {
     assert_eq!(news.len(), 1, "{news:?}");
     assert!(news[0].starts_with("Uploads won't go on after a restart"));
     let path = place.file("a.txt", b"0123456789ab");
-    assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
+    support::files::send(&mut app, [path]);
     finished(&mut app, SOON);
     assert_eq!(stands(app.state()), ["a.txt: Uploaded"]);
 }
@@ -862,7 +862,7 @@ fn what_was_paused_stays_so_and_two_clients_never_send_the_same() {
     let path = place.file("a.txt", b"0123456789ab");
     let mut app = place.open(&share());
     finished(&mut app, SOON);
-    assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
+    support::files::send(&mut app, [path]);
     finished(&mut app, SOON);
     let id = named(app.state(), "a.txt").id();
     assert_eq!(app.run(Command::GoOn(id)), Ok(()));
@@ -881,10 +881,7 @@ fn what_was_paused_stays_so_and_two_clients_never_send_the_same() {
     assert_eq!(stands(app.state()), ["a.txt: Paused"]);
     let id = named(app.state(), "a.txt").id();
     let other = place.file("b.txt", b"b");
-    assert_eq!(
-        app.run(Command::Upload(self::id(SHARED), vec![other])),
-        Ok(())
-    );
+    support::files::send(&mut app, [other]);
     assert_ne!(named(app.state(), "b.txt").id(), id);
     finished(&mut app, SOON);
     let clear = Command::Clear(named(app.state(), "b.txt").id());
@@ -912,7 +909,7 @@ fn a_cancel_while_the_last_piece_is_on_its_way_says_what_became_of_it() {
     let mut app = place.open(&share());
     finished(&mut app, SOON);
     place.service.arrived();
-    assert_eq!(app.run(Command::Upload(id(SHARED), vec![path])), Ok(()));
+    support::files::send(&mut app, [path]);
     app.wait_until(SOON, is_sending);
     let id = named(app.state(), "a.txt").id();
     assert_eq!(app.run(Command::Cancel(id)), Ok(()));
@@ -931,19 +928,11 @@ fn a_cancel_while_the_last_piece_is_on_its_way_says_what_became_of_it() {
 }
 
 fn dropped(names: &[&str]) -> Command {
-    Command::Take(Handed {
-        files: files(names),
-        refused: Vec::new(),
-        picked_for: None,
-    })
+    Command::Take(Handed::dropped(files(names), Vec::new()))
 }
 
-fn picked(names: &[&str], number: u32) -> Command {
-    Command::Take(Handed {
-        files: files(names),
-        refused: Vec::new(),
-        picked_for: Some(context(number)),
-    })
+fn picked(names: &[&str]) -> Command {
+    Command::Take(Handed::picked(files(names), Vec::new()))
 }
 
 fn listed(state: &State) -> Vec<String> {
@@ -969,7 +958,10 @@ fn dropped_files_are_listed_and_go_nowhere_until_a_person_says_so() {
     );
     assert_eq!(state.marked(TreeId::Target), Some(context(PSYOPS)));
     assert_eq!(listed(&state), ["one", "two", "one"]);
-    assert_eq!(state.told(), ["4 files listed, and not uploaded yet."]);
+    assert_eq!(
+        state.told(),
+        ["3 files listed for share/psyops, and not uploaded yet. 1 file listed already."]
+    );
     assert_eq!(
         (state.uploads().len(), state.listens().iter().any(is_sent)),
         (0, false)
@@ -988,6 +980,8 @@ fn dropped_files_are_listed_and_go_nowhere_until_a_person_says_so() {
     assert_eq!(click(&state, InDialog::Confirm), Ok(goes));
     // Another drop joins what is listed already.
     run(&mut state, [dropped(&["/a/two", "/c/three"])]);
+    let told = "1 file listed for share/psyops, and not uploaded yet. 1 file listed already.";
+    assert_eq!(state.told(), [told]);
     assert_eq!(listed(&state), ["two", "one", "three"]);
     assert_eq!(state.uploads().len(), 0);
 
@@ -1005,32 +999,132 @@ fn is_sent(listen: &mikoshi_state::request::Listen) -> bool {
     matches!(listen.source, Source::Upload(..))
 }
 
-/// What a person picked for the context that is still chosen has their word. Where that has changed since, or the dialog
-/// has closed, the files wait like any others.
+/// What a person picked for the context that is still chosen has their word. Where that has changed since, even if it has
+/// come back, or the dialog has closed, the files wait like any others.
 #[test]
 fn picked_files_go_at_once_only_into_the_context_they_were_picked_for() {
     let world = World::new();
     let mut state = world.open(&at(PSYOPS));
+    let ask = |of: u32| Command::Pick(Pick::Files(context(of)));
+    let stand = |state: &State| (listed(state), state.uploads().len());
     world.run(&mut state, Command::Begin(Task::Upload));
-    run(&mut state, [picked(&["/a"], PSYOPS)]);
+    run(&mut state, [ask(PSYOPS), picked(&["/a"])]);
     assert_eq!(listed(&state), [""; 0]);
     assert_eq!(named(&state, "a").context(), context(PSYOPS));
     assert!(state.listens().iter().any(is_sent));
 
-    run(&mut state, [Command::ChooseTarget(context(TOUR))]);
-    run(&mut state, [picked(&["/b"], PSYOPS)]);
-    assert_eq!(
-        (listed(&state), state.uploads().len()),
-        (vec!["b".to_owned()], 1)
-    );
-    let goes = Command::Upload(context(TOUR), files(&["/b"]));
+    run(&mut state, [picked(&["/b"])]);
+    assert_eq!(stand(&state), (vec!["b".to_owned()], 1), "asked for once");
+    let away = Command::ChooseTarget(context(TOUR));
+    let back = Command::ChooseTarget(context(PSYOPS));
+    run(&mut state, [ask(PSYOPS), away, back, picked(&["/c"])]);
+    assert_eq!(stand(&state), (vec!["b".to_owned(), "c".to_owned()], 1));
+    let goes = Command::Upload(context(PSYOPS), files(&["/b", "/c"]));
     assert_eq!(click(&state, InDialog::Confirm), Ok(goes));
 
-    run(&mut state, [Command::Close, picked(&["/c"], PSYOPS)]);
-    assert_eq!(
-        (listed(&state), state.uploads().len()),
-        (vec!["c".to_owned()], 1)
+    // The first dialog's ask is over with it, though another opened on the same context at once.
+    state.take();
+    let anew = [ask(PSYOPS), Command::Close, Command::Begin(Task::Upload)];
+    run(&mut state, anew);
+    let events = state.events();
+    let at = |wanted: &Event| events.iter().position(|it| it == wanted);
+    let (asked, over) = (
+        at(&Event::PickWanted(Pick::Files(context(PSYOPS)))),
+        at(&Event::PickOver),
     );
+    assert!(asked.is_some() && asked < over, "{events:?}");
+    run(&mut state, [picked(&["/d"])]);
+    assert_eq!(stand(&state), (vec!["d".to_owned()], 1));
+    run(&mut state, [ask(PSYOPS), Command::Close, picked(&["/e"])]);
+    assert_eq!(stand(&state), (vec!["e".to_owned()], 1));
+}
+
+/// Nothing but the dialog, which lists them, sends files.
+#[test]
+fn files_go_up_by_the_dialog_that_lists_them_and_by_nothing_else() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    let upload = Command::Upload(context(SHARE), files(&["/a"]));
+    let ask = Command::Pick(Pick::Files(context(SHARE)));
+    assert_eq!(state.check(&upload), Err(Refusal::NotThere));
+    assert_eq!(state.check(&ask), Err(Refusal::NotThere));
+    run(&mut state, [Command::Begin(Task::CreateContext)]);
+    assert_eq!(state.check(&upload), Err(Refusal::Covered));
+    run(&mut state, [Command::Close, dropped(&["/a", "/b"])]);
+    assert_eq!(
+        state.check(&upload),
+        Err(Refusal::Covered),
+        "not all it lists"
+    );
+    let elsewhere = Command::Upload(context(TOUR), files(&["/a", "/b"]));
+    assert_eq!(state.check(&elsewhere), Err(Refusal::Covered));
+    let goes = Command::Upload(context(SHARE), files(&["/a", "/b"]));
+    assert_eq!(state.check(&goes), Ok(()));
+}
+
+/// A path that isn't whole is another file's wherever the client runs next.
+#[test]
+fn a_file_whose_path_is_not_whole_is_not_taken() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    let paths = ["/a", "b", "../c"].map(PathBuf::from).to_vec();
+    run(
+        &mut state,
+        [Command::Take(Handed::dropped(paths, Vec::new()))],
+    );
+    assert_eq!(listed(&state), ["a"]);
+    let refused = state.files_listed().unwrap().refused().0.iter();
+    let refused: Vec<_> = refused.map(|it| (it.name(), it.why())).collect();
+    let why = "Its path isn't whole";
+    assert_eq!(refused, [("b", why), ("../c", why)]);
+}
+
+/// Files of one name are told apart by their folders, and only while there are several.
+#[test]
+fn files_of_one_name_say_which_folder_each_is_in() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    run(
+        &mut state,
+        [dropped(&["/tapes/one", "/plans/one", "/tapes/two"])],
+    );
+    let said = |state: &State| -> Vec<String> {
+        let files = state.files_listed().unwrap().files().iter();
+        files.map(|it| it.said()).collect()
+    };
+    assert_eq!(said(&state), ["one in /tapes", "one in /plans", "two"]);
+    let ids: Vec<_> = state
+        .files_listed()
+        .unwrap()
+        .files()
+        .iter()
+        .map(|it| it.id())
+        .collect();
+    let button = state.control(&Focus::Dialog(InDialog::LeaveOut(ids[1])));
+    assert_eq!(button.unwrap().label, "Leave out one in /plans");
+    run(&mut state, [Command::LeaveOut(ids[0])]);
+    assert_eq!(said(&state), ["one", "two"]);
+}
+
+/// A person who takes files off goes on down the list, by the keyboard too.
+#[test]
+fn after_one_is_left_out_the_focus_goes_to_the_next() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    run(&mut state, [dropped(&["/a", "/b", "/c"])]);
+    let ids: Vec<_> = state
+        .files_listed()
+        .unwrap()
+        .files()
+        .iter()
+        .map(|it| it.id())
+        .collect();
+    let row = |at: usize| Some(Focus::Dialog(InDialog::LeaveOut(ids[at])));
+    state.take();
+    for (gone, next) in [(1, row(2)), (2, row(0)), (0, None)] {
+        run(&mut state, [Command::LeaveOut(ids[gone])]);
+        assert_eq!(state.take().focus, next);
+    }
 }
 
 /// Closing the dialog is no word to send what it lists, and neither is opening it again.
@@ -1074,38 +1168,69 @@ fn what_is_listed_waits_for_a_context_that_takes_files() {
     assert_eq!(click(&state, InDialog::Confirm), Ok(goes));
 }
 
-/// What isn't taken of a drop is said beside the rest of it, by its name alone, until the next one comes.
+/// What isn't taken of a drop is said beside the rest of it, by its name alone. The next drop may come before a person has
+/// seen that, so it stays until they put it away.
 #[test]
-fn what_is_not_taken_is_named_until_the_next_files_come() {
+fn what_is_not_taken_is_named_until_a_person_clears_it() {
     let world = World::new();
     let mut state = world.open(&at(SHARE));
-    let refused = vec![
-        NotTaken::new("/home/someone/tapes", "It is a folder"),
-        NotTaken::new("https://example.test/a", "It isn't on this machine"),
-    ];
-    let some = Command::Take(Handed {
-        files: files(&["/a"]),
-        refused,
-        picked_for: None,
-    });
-    run(&mut state, [some]);
-    let told = "1 file listed, and not uploaded yet. 2 files not taken.";
+    let folder = || NotTaken::new("/home/someone/tapes", "It is a folder");
+    let web = || NotTaken::new("https://example.test/a", "It isn't on this machine");
+    let take = |names: &[&str], refused| Command::Take(Handed::dropped(files(names), refused));
+    assert_eq!(state.check(&Command::ClearRefused), Err(Refusal::NotThere));
+    run(&mut state, [take(&["/a"], vec![folder()])]);
+    let told = "1 file listed for share, and not uploaded yet. 1 file not taken.";
     assert_eq!(state.told(), [told]);
-    let refused = state.files_listed().unwrap().refused().iter();
-    let refused: Vec<_> = refused.map(|it| (it.name(), it.why())).collect();
-    let expected = [
-        ("tapes", "It is a folder"),
-        ("https://example.test/a", "It isn't on this machine"),
-    ];
-    assert_eq!(refused, expected);
+    let refused = |state: &State| -> Vec<(String, String)> {
+        let refused = state.files_listed().unwrap().refused().0.iter();
+        refused
+            .map(|it| (it.name().to_owned(), it.why().to_owned()))
+            .collect()
+    };
+    let one = |name: &str, why: &str| (name.to_owned(), why.to_owned());
+    let (tapes, page) = (
+        one("tapes", "It is a folder"),
+        one("https://example.test/a", "It isn't on this machine"),
+    );
     run(&mut state, [dropped(&["/b"])]);
-    assert_eq!(state.files_listed().unwrap().refused(), []);
-    let nothing = Command::Take(Handed {
-        files: Vec::new(),
-        refused: Vec::new(),
-        picked_for: None,
-    });
-    assert_eq!(state.run(nothing), Err(Refusal::NotThere));
+    assert_eq!(
+        refused(&state),
+        std::slice::from_ref(&tapes),
+        "the next drop leaves it"
+    );
+    run(&mut state, [take(&[], vec![web(), folder()])]);
+    assert_eq!(refused(&state), [page, tapes], "each once, the last first");
+    let clear = click(&state, InDialog::ClearRefused).unwrap();
+    run(&mut state, [clear.clone()]);
+    assert_eq!((refused(&state).len(), listed(&state).len()), (0, 2));
+    assert_eq!(state.control(&Focus::Dialog(InDialog::ClearRefused)), None);
+    assert_eq!(state.run(clear), Err(Refusal::NotThere));
+    assert_eq!(state.run(take(&[], Vec::new())), Err(Refusal::NotThere));
+
+    let many = (0..130).map(|it| NotTaken::new(&format!("/{it}"), "It is a folder"));
+    run(&mut state, [take(&[], many.collect())]);
+    let (kept, more) = state.files_listed().unwrap().refused();
+    assert_eq!((kept.len(), more), (100, 30));
+}
+
+/// What a program writes as a name may be as long as the whole list. A person sees its start, and its end with the kind of
+/// file it says it is.
+#[test]
+fn a_name_that_is_not_taken_is_cut_to_what_a_file_can_be_called() {
+    let whole = format!("{}.pdf", "a".repeat(251));
+    let name = |name: &str| NotTaken::new(name, "").name().to_owned();
+    assert_eq!(name(&whole), whole);
+    for long in [
+        "\u{E9}".repeat(1 << 19),
+        format!("/tapes/{}", "\u{E9}".repeat(1 << 19)),
+    ] {
+        let cut = name(&format!("start{long}end.pdf"));
+        assert_eq!(cut.chars().count(), 255);
+        assert!(
+            cut.contains('\u{2026}') && cut.ends_with("end.pdf"),
+            "{cut}"
+        );
+    }
 }
 
 /// A name can hold what turns the rest of it around, so that a program shows as a document.
@@ -1149,35 +1274,95 @@ fn a_name_shows_no_character_that_changes_how_the_rest_of_it_shows() {
     assert_eq!(state.uploads()[0].name(), "invoice\u{FFFD}fdp.exe");
 }
 
-/// A frame costs by the rows that show, so a list of many shows its first hundred, and more as a person asks.
+/// A frame costs by the rows that show, so a list of many shows its first hundred, and more as a person asks. The last always
+/// shows, since it is the one that a list which was cut short may name wrongly.
 #[test]
-fn a_long_list_shows_a_hundred_rows_and_more_when_asked() {
+fn a_long_list_shows_a_hundred_rows_its_last_and_more_when_asked() {
     let world = World::new();
     let mut state = world.open(&at(SHARE));
     let names: Vec<String> = (0..250).map(|it| format!("/{it}")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     run(&mut state, [dropped(&names)]);
-    let rows = |state: &State| {
+    let ids: Vec<_> = state
+        .files_listed()
+        .unwrap()
+        .files()
+        .iter()
+        .map(|it| it.id())
+        .collect();
+    let rows = |state: &State| -> Vec<usize> {
         let order = state.order().into_iter();
-        let rows = order.filter(|it| matches!(it, Focus::Dialog(InDialog::LeaveOut(_))));
-        rows.count()
+        let rows = order.filter_map(|it| match it {
+            Focus::Dialog(InDialog::LeaveOut(id)) => ids.iter().position(|it| *it == id),
+            _ => None,
+        });
+        rows.collect()
     };
     let more = |state: &State| {
         let control = state.control(&Focus::Dialog(InDialog::MoreFiles));
         control.map(|it| it.label)
     };
-    assert_eq!(rows(&state), 100);
-    assert_eq!(more(&state).as_deref(), Some("Show 100 more of 150"));
+    let first = |count: usize| -> Vec<usize> { (0..count).chain([249]).collect() };
+    assert_eq!(rows(&state), first(100));
+    assert_eq!(more(&state).as_deref(), Some("Show 100 more of 149 files"));
     run(&mut state, [Command::ShowMoreFiles]);
-    assert_eq!(rows(&state), 200);
-    assert_eq!(more(&state).as_deref(), Some("Show 50 more of 50"));
+    assert_eq!(rows(&state), first(200));
+    assert_eq!(more(&state).as_deref(), Some("Show 49 more files"));
     run(&mut state, [Command::ShowMoreFiles]);
-    assert_eq!((rows(&state), more(&state)), (250, None));
+    assert_eq!((rows(&state), more(&state)), (first(249), None));
     assert_eq!(state.run(Command::ShowMoreFiles), Err(Refusal::NotThere));
+    // With one more than show, that is the last, which shows.
+    run(&mut state, [Command::Close, dropped(&names[..101])]);
+    assert_eq!((rows(&state).len(), more(&state)), (101, None));
     // All of them go, whether they showed or not.
     run(&mut state, [Command::Close, dropped(&names)]);
-    assert_eq!(rows(&state), 100);
+    assert_eq!(rows(&state).len(), 101);
     let goes = click(&state, InDialog::Confirm).unwrap();
     run(&mut state, [goes]);
     assert_eq!(state.uploads().len(), 250);
+}
+
+/// One that failed waits for the person, so it stands before the others, however far down it was. Where so many have failed
+/// that it doesn't show even so, a notice says it, though the dialog is open.
+#[test]
+fn an_upload_that_failed_stands_first_and_none_fails_unseen() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    let names: Vec<String> = (0..205).map(|it| format!("/{it}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    run(&mut state, [dropped(&names)]);
+    let goes = click(&state, InDialog::Confirm).unwrap();
+    run(&mut state, [goes]);
+    let rows = |state: &State| -> Vec<UploadId> {
+        let order = state.order().into_iter();
+        let rows = order.filter_map(|it| match it {
+            Focus::Dialog(InDialog::Cancel(id)) => Some(id),
+            _ => None,
+        });
+        rows.collect()
+    };
+    let ids: Vec<UploadId> = state.uploads().iter().map(|it| it.id()).collect();
+    assert_eq!(rows(&state), ids[..100]);
+    let fail = |state: &mut State, at: usize| {
+        let listen = upload(state, &at.to_string()).unwrap();
+        hear(state, &listen, [Heard::Failed(silence())]);
+    };
+    // The three that go fail, and so does each that takes their place.
+    for at in 0..100 {
+        fail(&mut state, at);
+    }
+    assert!(state.notices().is_empty(), "each showed as it failed");
+    fail(&mut state, 100);
+    let keys: Vec<_> = state.notices().iter().map(|(key, _)| key.clone()).collect();
+    assert_eq!(keys, [NoticeKey::Upload(ids[100])]);
+    let more = state
+        .control(&Focus::Dialog(InDialog::MoreUploads))
+        .unwrap();
+    assert_eq!(more.label, "Show 100 more of 105 uploads");
+    run(&mut state, [Command::ShowMoreUploads]);
+    assert_eq!(rows(&state), ids[..200]);
+    // The first goes on, and is behind those that wait for the person.
+    run(&mut state, [Command::GoOn(ids[0])]);
+    assert_eq!(rows(&state)[..100], ids[1..101]);
+    assert_eq!(rows(&state)[100], ids[0]);
 }

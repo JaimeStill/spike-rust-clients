@@ -14,9 +14,9 @@ use mikoshi_state::state::{Start, State};
 use mikoshi_state::uploads::{Stage, UploadId};
 use native_core::error::Error as ServiceError;
 
-use crate::support::files::{placed, sending};
+use crate::support::files::{placed, send, sending};
 use crate::support::states::Dice;
-use crate::support::{SHARE, TOUR, context, gone, item, silence};
+use crate::support::{gone, item, silence};
 
 type Disk = BTreeMap<UploadId, Noted>;
 
@@ -110,8 +110,7 @@ fn whatever_a_client_was_doing_when_it_ended_the_next_goes_on_with_what_is_on_di
                     let new = files..files + [1, 3, 14][dice.roll(3)];
                     files = new.end;
                     let paths = new.map(|it| PathBuf::from(format!("/files/{it}")));
-                    let to = context([SHARE, TOUR][dice.roll(2)]);
-                    state.run(Command::Upload(to, paths.collect())).unwrap();
+                    send(&mut state, paths);
                 }
                 it @ 1..=4 if !state.uploads().is_empty() => {
                     let id = state.uploads()[dice.roll(state.uploads().len())].id();

@@ -335,8 +335,12 @@ pub enum InDialog {
     Choose,
     /// The button that takes a listed file off the list.
     LeaveOut(ListedId),
-    /// The button that shows more rows of a list of files.
+    /// The button that puts away what is said of files that weren't taken.
+    ClearRefused,
+    /// The button that shows more of the listed files.
     MoreFiles,
+    /// The button that shows more of the uploads.
+    MoreUploads,
     /// The button that stops an upload for now, or goes on with it.
     Pause(UploadId),
     /// The button that gives an upload up, or takes a finished one off the list.

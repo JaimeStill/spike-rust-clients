@@ -13,8 +13,9 @@ use mikoshi_domain::uploads::{Doing, Now, Placed, Reached};
 use mikoshi_fixture::contexts::{Context as Kept, Contexts};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::{Command, Refusal};
+use mikoshi_state::command::{Command, Pick, Refusal, Task};
 use mikoshi_state::focus::{InDialog, InHeader};
+use mikoshi_state::handed::Handed;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Heard, Listen, Request, Source};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
@@ -228,6 +229,51 @@ fn what_is_picked_for_what_has_changed_since_goes_nowhere() {
     assert_eq!(window.picks().len(), 1, "it asks anew after a no");
 }
 
+/// The dialog that asked may be closed and another opened before a frame has shown it. What is picked for the first is for
+/// nobody then, and what is picked for the second goes where that says.
+#[test]
+fn an_ask_goes_with_its_dialog_though_another_opens_within_the_frame() {
+    let mut window = at(PSYOPS);
+    press(&mut window, Key::Char('u'));
+    enter(&mut window, InDialog::Choose);
+    assert_eq!(window.picks().len(), 1);
+    let ask = Command::Pick(Pick::Files(id(PSYOPS)));
+    for command in [Command::Close, Command::Begin(Task::Upload), ask] {
+        window.app_mut().app.ask(command);
+    }
+    rest(&mut window);
+    assert_eq!(window.picks(), [Some("Choose files to upload".to_owned())]);
+    assert!(!says(&window, "is open already"));
+    window.answer(0, Ok(list(&["one.pdf"])));
+    rest(&mut window);
+    assert_eq!(names(&window), []);
+    assert!(!says(&window, "one.pdf"));
+    window.answer(1, Ok(list(&["two.pdf"])));
+    rest(&mut window);
+    assert_eq!(names(&window), [("two.pdf".to_owned(), id(PSYOPS))]);
+}
+
+/// Of a thousand files a hundred show, and the last, and beside the button stands how many names a person hasn't seen.
+#[test]
+fn a_long_list_says_how_many_names_do_not_show_and_shows_the_last() {
+    let mut window = at(PSYOPS);
+    let names: Vec<String> = (1..=1000).map(|it| format!("tape {it}.wav")).collect();
+    drop_on(
+        &mut window,
+        Ok(list(&names.iter().map(String::as_str).collect::<Vec<_>>())),
+    );
+    let into = words(&window, Region::Chosen).unwrap();
+    assert_eq!(into, "Into share/psyops. 899 names don't show.");
+    assert!(says(&window, "899 names don't show"));
+    let last = state(&window).files_listed().unwrap().files()[999].id();
+    enter(&mut window, InDialog::MoreFiles);
+    let into = words(&window, Region::Chosen).unwrap();
+    assert_eq!(into, "Into share/psyops. 799 names don't show.");
+    enter(&mut window, InDialog::LeaveOut(last));
+    let into = words(&window, Region::Chosen).unwrap();
+    assert_eq!(into, "Into share/psyops. 798 names don't show.");
+}
+
 /// Files dropped on the page open the dialog where they would go. A person takes one off, by the keyboard, and sends the rest.
 #[test]
 fn dropped_files_are_looked_at_and_sent_by_the_keyboard() {
@@ -251,7 +297,7 @@ fn dropped_files_are_looked_at_and_sent_by_the_keyboard() {
     let label = |window: &Shown| told(window, &confirm).map(|it| it.0);
     assert_eq!(label(&window).as_deref(), Some("Upload 3 files"));
     let into = words(&window, Region::Chosen);
-    assert_eq!(into.as_deref(), Some("Into: share/psyops"));
+    assert_eq!(into.as_deref(), Some("Into share/psyops"));
 
     let two = state(&window).files_listed().unwrap().files()[1].id();
     let leave_out = InDialog::LeaveOut(two);
@@ -259,8 +305,14 @@ fn dropped_files_are_looked_at_and_sent_by_the_keyboard() {
     assert_eq!(named, "Leave out two.pdf");
     enter(&mut window, leave_out);
     assert!(!says(&window, "two.pdf"));
+    let three = state(&window).files_listed().unwrap().files()[1].id();
+    let next = Id::Dialog(InDialog::LeaveOut(three));
+    assert_eq!(
+        window.app().focus(),
+        Some(&next),
+        "it goes on down the list"
+    );
     let choose = Id::Dialog(InDialog::Choose);
-    assert_eq!(window.app().focus(), Some(&choose), "it stays in the list");
     enter(&mut window, InDialog::Confirm);
     let sent: Vec<String> = names(&window).into_iter().map(|it| it.0).collect();
     assert_eq!(sent, ["one.pdf", "three.pdf"]);
@@ -340,6 +392,8 @@ fn gone() -> Error {
 fn sending(window: &mut Shown, names: &[&str; 3]) -> [UploadId; 3] {
     press(window, Key::Char('u'));
     let files = names.map(path).to_vec();
+    let listed = Handed::dropped(files.clone(), Vec::new());
+    window.app_mut().app.ask(Command::Take(listed));
     window.app_mut().app.ask(Command::Upload(id(PSYOPS), files));
     let now = Now {
         length: 4_000_000,
@@ -369,7 +423,7 @@ fn each_upload_says_how_it_stands_and_what_can_be_done_with_it() {
         "half.pdf: Sending, 25% \u{b7} 1\u{a0}MB of 4\u{a0}MB"
     );
     let why = gone().to_string();
-    assert_eq!(said(failed), format!("failed.pdf: {why}"));
+    assert_eq!(said(failed), format!("failed.pdf: Not uploaded: {why}"));
     assert_eq!(said(there), "there.pdf: Already in this context");
     let tally = words(&window, Region::Tally);
     assert_eq!(tally.as_deref(), Some("1 under way, 1 failed, 1 done"));

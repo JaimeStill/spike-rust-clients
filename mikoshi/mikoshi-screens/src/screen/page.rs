@@ -429,7 +429,10 @@ impl<F: Feed> Screen<F> {
             Region::Targets => (self.tree_said().0.to_owned(), Role::Tree),
             Region::Chosen => {
                 let chosen = self.chosen_in_tree().unwrap_or_default();
-                (format!("{}: {chosen}", self.tree_said().1), Role::Text)
+                let left = self
+                    .names_left()
+                    .map_or(String::new(), |it| format!(". {it}."));
+                (format!("{}{chosen}{left}", self.tree_said().1), Role::Text)
             }
             Region::Drop => (DROP.to_owned(), Role::Text),
             Region::NotTaken => (self.not_taken().unwrap_or_default(), Role::Text),

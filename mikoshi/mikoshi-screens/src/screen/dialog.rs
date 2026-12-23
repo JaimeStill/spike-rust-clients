@@ -57,7 +57,7 @@ pub(super) enum Part {
 #[derive(Default)]
 pub(super) struct Inside {
     controls: Vec<(Id, Rect)>,
-    parts: Vec<(Rect, Part)>,
+    pub(super) parts: Vec<(Rect, Part)>,
     height: f32,
 }
 

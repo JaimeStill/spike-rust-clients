@@ -55,6 +55,8 @@ pub struct Taken {
 pub trait Frame {
     /// The outbox.
     fn outbox(&mut self) -> Vec<Event>;
+    /// What shows.
+    fn shows(&self) -> &State;
     /// Runs a command.
     fn send(&mut self, command: Command) -> Result<(), Refusal>;
 
@@ -65,6 +67,7 @@ pub trait Frame {
         for event in &events {
             match event {
                 Event::Reported(_) | Event::Told(_) => taken.told.extend(event.told()),
+                Event::PickOver => {}
                 Event::PickWanted(pick) => taken.pick = Some(pick.clone()),
                 Event::FocusRequested(focus) | Event::FocusReturned { to: focus, .. } => {
                     taken.focus = Some(focus.clone())
@@ -114,7 +117,7 @@ pub fn finished(app: &mut App, limit: std::time::Duration) -> Taken {
                 taken.focus = Some(focus.clone())
             }
             Event::PickWanted(pick) => taken.pick = Some(pick.clone()),
-            Event::Reported(_) | Event::Told(_) => {}
+            Event::Reported(_) | Event::Told(_) | Event::PickOver => {}
         }
     }
     taken.events = events;
@@ -127,6 +130,10 @@ pub fn told_of(events: Vec<Event>) -> Vec<String> {
 }
 
 impl Frame for State {
+    fn shows(&self) -> &State {
+        self
+    }
+
     fn outbox(&mut self) -> Vec<Event> {
         self.events()
     }
@@ -137,6 +144,10 @@ impl Frame for State {
 }
 
 impl Frame for App {
+    fn shows(&self) -> &State {
+        self.state()
+    }
+
     fn outbox(&mut self) -> Vec<Event> {
         self.events()
     }

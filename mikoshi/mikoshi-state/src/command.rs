@@ -94,8 +94,8 @@ pub enum Command {
     Decide(SessionId, Vec<Decided>),
     /// Ask the person for files or for a place, which the shell does with the system's own dialog.
     Pick(Pick),
-    /// Upload these files into a context. Like a message it isn't a [`Change`], since it can take hours. It and
-    /// [`Save`](Self::Save) are what the system's dialog answers with, so they go through whatever is open.
+    /// Upload these files into a context. Like a message it isn't a [`Change`], since it can take hours. Only the
+    /// upload dialog sends it, which lists them.
     Upload(ContextId, Vec<PathBuf>),
     /// Take files that the system handed over. Those picked for the context that the upload dialog still has chosen are
     /// uploaded there, since the person has just seen both. All others are listed in that dialog, which opens for them,
@@ -103,8 +103,12 @@ pub enum Command {
     Take(Handed),
     /// Take a listed file off the list, so that it isn't uploaded.
     LeaveOut(ListedId),
+    /// Put away what is said of files that weren't taken.
+    ClearRefused,
     /// Show more rows of the open dialog's list of files.
     ShowMoreFiles,
+    /// Show more rows of its uploads.
+    ShowMoreUploads,
     /// Stop an upload for now.
     Pause(UploadId),
     /// Go on with an upload that was paused or failed.
@@ -188,7 +192,9 @@ impl Command {
             | Self::ReadOlder
             | Self::Pick(Pick::Place(_))
             | Self::LeaveOut(_)
+            | Self::ClearRefused
             | Self::ShowMoreFiles
+            | Self::ShowMoreUploads
             | Self::Pause(_)
             | Self::Cancel(_)
             | Self::Clear(_)
@@ -214,7 +220,9 @@ impl Command {
             | Self::Upload(..)
             | Self::Take(_)
             | Self::LeaveOut(_)
+            | Self::ClearRefused
             | Self::ShowMoreFiles
+            | Self::ShowMoreUploads
             | Self::GoOn(_)
             | Self::ChooseKind(_)
             | Self::ChooseParent(_)

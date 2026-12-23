@@ -90,8 +90,7 @@ impl State {
         // UI and the catalog tell is no person's doing, and nothing covers it.
         if matches!(
             command,
-            Command::Upload(..)
-                | Command::Save(..)
+            Command::Save(..)
                 | Command::SetWide(_)
                 | Command::Settings(settings::Command::Offer(_) | settings::Command::TellOfLook(_))
         ) {
@@ -142,15 +141,18 @@ impl State {
                 | Command::Clear(_)
                 | Command::Take(_)
                 | Command::LeaveOut(_)
-                | Command::ShowMoreFiles => {
+                | Command::ClearRefused
+                | Command::ShowMoreFiles
+                | Command::ShowMoreUploads => {
                     matches!(self.dialog(), Some(Dialog::Upload { .. }))
                 }
                 Command::Begin(Task::SaveAnswer(_)) => {
                     matches!(self.dialog(), Some(Dialog::Answers))
                 }
-                Command::Open(_) | Command::Change(_) | Command::Pick(Pick::Files(_)) => {
-                    self.is_dialogs(command)
-                }
+                Command::Open(_)
+                | Command::Change(_)
+                | Command::Pick(Pick::Files(_))
+                | Command::Upload(..) => self.is_dialogs(command),
                 _ => false,
             },
         }
@@ -286,7 +288,7 @@ impl State {
             }
             Pane::Drawer { is_open: true } => self.close(),
             Pane::Drawer { is_open: false } => {
-                self.overlay = None;
+                self.put_over(None);
                 self.pane = Pane::Drawer { is_open: true };
             }
         }
@@ -296,7 +298,7 @@ impl State {
         if self.shows_notices() {
             self.close();
         } else {
-            self.overlay = Some(Overlay::Notices);
+            self.put_over(Some(Overlay::Notices));
         }
     }
 
@@ -358,7 +360,15 @@ impl State {
     pub(super) fn ask(&mut self, dialog: Dialog) {
         self.dialogs += 1;
         self.name_was_left = false;
-        self.overlay = Some(Overlay::Dialog(Box::new(dialog), None));
+        self.put_over(Some(Overlay::Dialog(Box::new(dialog), None)));
+    }
+
+    /// Puts this on top, or nothing, in place of what is there, whose ask for files goes with it.
+    pub(super) fn put_over(&mut self, overlay: Option<Overlay>) {
+        if self.files_listed().is_some() {
+            self.outbox.push(super::Event::PickOver);
+        }
+        self.overlay = overlay;
     }
 
     /// What is on top, which takes the focus as it opens, and the control that it takes it to: as a modal
@@ -407,7 +417,7 @@ impl State {
     }
 
     pub(super) fn drop_overlay(&mut self) {
-        self.overlay = None;
+        self.put_over(None);
         self.dialog_closed();
     }
 

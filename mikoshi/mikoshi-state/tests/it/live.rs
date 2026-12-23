@@ -14,14 +14,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use crate::support::files::send;
 use crate::support::live::{
-    Cleanup, ItemCleanup, app, app_in, app_on, breaking, client, finish, in_pieces, run,
+    Cleanup, HalfSent, ItemCleanup, app, app_in, app_on, breaking, client, finish, in_pieces, run,
 };
 use mikoshi_domain::chat::Sessions;
-use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::{Part, Preview};
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::rules::{Effect, NewRule};
+use mikoshi_domain::stages::{Stage, Standing};
 use mikoshi_domain::uploads::Doing;
 use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::app::App;
@@ -35,6 +37,7 @@ use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::view::{ItemView, View};
 use native_core::request::Access;
 use native_fixture::server::once;
+use native_markdown::{Block, Text};
 
 /// The longest a small text's ingest may take, which waits for a model of another machine.
 const INGEST: Duration = Duration::from_secs(120);
@@ -320,8 +323,10 @@ fn a_file_that_was_half_sent_goes_on_after_a_restart_is_placed_and_is_read() {
 
     let room = Arc::new(AtomicUsize::new(pieces / 2));
     let way = in_pieces(PIECE, Arc::clone(&room));
+    let _half = HalfSent(&folder, way.client());
     let mut first = app_in(&folder, way.client());
-    assert_eq!(first.run(Command::Upload(into, vec![path])), Ok(()));
+    run(&mut first, Command::Open(Location::Context(into)));
+    send(&mut first, [path]);
     let is_stuck = |state: &State| {
         let now = state.uploads()[0].now();
         now.is_some_and(|now| matches!(now.doing, Doing::Waiting(_)))
@@ -360,18 +365,35 @@ fn a_file_that_was_half_sent_goes_on_after_a_restart_is_placed_and_is_read() {
         _ => false,
     };
     third.wait_until(INGEST, shown);
+    assert!(shown(third.state()), "the ingest ended");
     let View::Item(view) = third.state().view() else {
         panic!("{:?}", third.state().view());
     };
-    for stage in view.steps().into_iter().flatten() {
+    let steps: Vec<_> = view.steps().into_iter().flatten().collect();
+    for stage in &steps {
         println!("  {}: {:?}, {:?}", stage.name, stage.standing, stage.note);
     }
+    let is_done = |it: &Stage| it.standing == Standing::Complete;
+    assert!(!steps.is_empty() && steps.iter().all(is_done), "{steps:?}");
     let Some(Preview::Text(kept)) = view.content().unwrap().shown().shown() else {
         panic!("{:?}", view.content().unwrap().shown());
     };
-    println!("{:?}", kept.part);
-    assert!(shown(third.state()), "the ingest ended");
+    let read = kept.document.blocks().iter().flat_map(Block::texts);
+    let read: String = read.map(Text::as_str).collect();
+    let is_same = read.trim_end() == text.trim_end();
+    assert!(
+        is_same && kept.part == Part::Whole,
+        "{:?}: {read}",
+        kept.part
+    );
     let items = mikoshi_domain::items::Items::new(client(Access::ReadOnly));
-    let read = runtime().block_on(items.find(item)).unwrap();
-    println!("{read:?}");
+    let held = runtime().block_on(items.covered(into, &Default::default()));
+    let held: Vec<_> = held
+        .unwrap()
+        .items
+        .into_iter()
+        .flatten()
+        .map(|it| it.id)
+        .collect();
+    assert_eq!(held, [item], "it is there once");
 }

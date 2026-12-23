@@ -9,13 +9,30 @@ use mikoshi_domain::id::ContextId;
 use super::State;
 use super::fresh::Topic;
 use super::overlay::Overlay;
-use crate::command::{NoticeKey, Refusal};
+use crate::command::{NoticeKey, Pick, Refusal};
 use crate::dialog::Dialog;
+use crate::focus::{Focus, InDialog};
 use crate::handed::{Handed, Listed, ListedFile, ListedId, ROWS};
 use crate::kit::notices::Notice;
 use crate::picker::Picker;
-use crate::uploads::{Event, Upload, UploadId};
+use crate::uploads::{Event, Stage, Upload, UploadId};
 use crate::view::View;
+
+/// What shows of the two lists of the upload dialog. A frame costs by it.
+#[derive(Debug, Default)]
+pub struct FileRows<'a> {
+    /// The files that wait for the person's word, from the first.
+    pub files: &'a [ListedFile],
+    /// How many of them don't show, after those.
+    pub files_left: usize,
+    /// The last of them, where it isn't among those. It always shows: a list that was cut short can name another file than
+    /// was meant, and it is the last that does (0013).
+    pub last: Option<&'a ListedFile>,
+    /// The uploads, those that failed first, which wait for the person, and else in the order they were asked for.
+    pub uploads: Vec<&'a Upload>,
+    /// How many of them don't show.
+    pub uploads_left: usize,
+}
 
 /// What shows.
 impl State {
@@ -61,16 +78,20 @@ impl State {
         let to = Picker::on(self.subject(target), self.tree.clone(), path);
         self.ask(Dialog::Upload {
             to,
+            is_asking: false,
             listed: Listed::default(),
-            rows: ROWS,
+            files_shown: ROWS,
+            uploads_shown: ROWS,
         });
     }
 
     pub(super) fn choose_target(&mut self, chosen: ContextId) {
         if let Some(Overlay::Dialog(dialog, trouble)) = &mut self.overlay
-            && let Dialog::Upload { to, .. } = &mut **dialog
+            && let Dialog::Upload { to, is_asking, .. } = &mut **dialog
         {
             to.choose(chosen);
+            // What was asked for was asked for the context before.
+            *is_asking = false;
             // It said that what was chosen before is gone.
             *trouble = None;
         }
@@ -81,10 +102,25 @@ impl State {
         context: ContextId,
         files: &[PathBuf],
     ) -> Result<(), Refusal> {
-        if files.is_empty() {
+        // Only a person who has seen the files in the dialog sends them.
+        if files.is_empty() || self.files_listed().is_none() {
             return Err(Refusal::NotThere);
         }
         self.check_target(context)
+    }
+
+    pub(super) fn check_pick(&self, context: ContextId) -> Result<(), Refusal> {
+        self.files_listed().ok_or(Refusal::NotThere)?;
+        self.check_target(context)
+    }
+
+    /// Asks the person for what only the system's own dialog can say.
+    pub(super) fn pick(&mut self, pick: Pick) {
+        if let (Some(Dialog::Upload { is_asking, .. }), Pick::Files(_)) = (self.dialog_mut(), &pick)
+        {
+            *is_asking = true;
+        }
+        self.outbox.push(super::Event::PickWanted(pick));
     }
 
     /// Uploads files, which are listed no more then.
@@ -111,52 +147,68 @@ impl State {
     }
 
     pub(super) fn check_take(&self, handed: &Handed) -> Result<(), Refusal> {
-        let is_empty = handed.files.is_empty() && handed.refused.is_empty();
-        (!is_empty).then_some(()).ok_or(Refusal::NotThere)
+        (!handed.is_empty()).then_some(()).ok_or(Refusal::NotThere)
     }
 
-    /// Whether the open dialog has this context chosen still, and it takes files.
-    fn is_target(&self, context: ContextId) -> bool {
-        let Some(Dialog::Upload { to, .. }) = self.dialog() else {
-            return false;
+    /// Ends the open dialog's ask for files, which has its answer. It returns the context that they were asked for, where
+    /// that is chosen still and takes files.
+    fn end_ask(&mut self) -> Option<ContextId> {
+        let Some(Dialog::Upload { to, is_asking, .. }) = self.dialog_mut() else {
+            return None;
         };
-        to.chosen().is_some_and(|it| it.id == context) && self.check_target(context).is_ok()
+        let chosen = to.chosen().filter(|_| std::mem::take(is_asking))?.id;
+        self.check_target(chosen).is_ok().then_some(chosen)
     }
 
     pub(super) fn take_files(&mut self, handed: Handed) {
-        let Handed {
-            files,
-            refused,
-            picked_for,
-        } = handed;
-        // One that opens for them is no dialog that they were picked in, whatever context it opens on.
-        let into = picked_for.filter(|context| self.is_target(*context));
+        let (mut files, refused, was_picked) = handed.into_parts();
+        // A dialog that opens for them asked for none.
+        let into = was_picked.then(|| self.end_ask()).flatten();
         if self.files_listed().is_none() {
             self.begin_upload();
         }
-        let not_taken = refused.len();
-        if let Some(listed) = self.listed_mut() {
-            listed.refuse(refused);
-        }
-        let count = files.len();
-        match into {
-            Some(context) if count > 0 => self.upload_into(context, files),
-            _ => {
-                if let Some(listed) = self.listed_mut() {
-                    listed.add(files);
-                }
+        if let Some(context) = into {
+            let files = std::mem::take(&mut files);
+            if !files.is_empty() {
+                self.upload_into(context, files);
             }
         }
+        let (came, not_taken) = (files.len(), refused.len());
+        let Some(Dialog::Upload { to, listed, .. }) = self.dialog_mut() else {
+            return;
+        };
+        let new = listed.take(files, refused);
+        let place = to.chosen().map_or(String::new(), |to| format!(" for {to}"));
         let files = |count: usize| match count {
             1 => "1 file".to_owned(),
             count => format!("{count} files"),
         };
-        let listed = (into.is_none() && count > 0)
-            .then(|| format!("{} listed, and not uploaded yet.", files(count)));
-        let not_taken = (not_taken > 0).then(|| format!("{} not taken.", files(not_taken)));
-        let said: Vec<String> = listed.into_iter().chain(not_taken).collect();
+        let said = [
+            (
+                new,
+                format!("{} listed{place}, and not uploaded yet.", files(new)),
+            ),
+            (came - new, format!("{} listed already.", files(came - new))),
+            (not_taken, format!("{} not taken.", files(not_taken))),
+        ];
+        let said: Vec<String> = said
+            .into_iter()
+            .filter(|it| it.0 > 0)
+            .map(|it| it.1)
+            .collect();
         if !said.is_empty() {
             self.tell(said.join(" "));
+        }
+    }
+
+    pub(super) fn check_clear_refused(&self) -> Result<(), Refusal> {
+        let refused = self.files_listed().map_or(&[][..], |it| it.refused().0);
+        (!refused.is_empty()).then_some(()).ok_or(Refusal::NotThere)
+    }
+
+    pub(super) fn clear_refused(&mut self) {
+        if let Some(listed) = self.listed_mut() {
+            listed.clear_refused();
         }
     }
 
@@ -166,34 +218,64 @@ impl State {
     }
 
     pub(super) fn leave_out(&mut self, id: ListedId) {
-        if let Some(listed) = self.listed_mut() {
-            listed.leave_out(id);
+        let next = self.listed_mut().and_then(|listed| listed.leave_out(id));
+        if let Some(next) = next {
+            // The person goes on down the list. With none left the focus goes where a gone row's does.
+            self.request_focus(Focus::Dialog(InDialog::LeaveOut(next)));
         }
     }
 
-    /// The files and the uploads that show in the open dialog, and how many of the longer list are left out.
-    pub fn rows_of_files(&self) -> (&[ListedFile], &[Upload], usize) {
-        let Some(Dialog::Upload { listed, rows, .. }) = self.dialog() else {
-            return (&[], &[], 0);
+    /// The files and the uploads that show in the open dialog.
+    pub fn rows_of_files(&self) -> FileRows<'_> {
+        let Some(Dialog::Upload {
+            listed,
+            files_shown,
+            uploads_shown,
+            ..
+        }) = self.dialog()
+        else {
+            return FileRows::default();
         };
-        let (files, uploads) = (listed.files(), self.uploads());
-        let shown = |count: usize| count.min(*rows);
-        let longest = files.len().max(uploads.len());
-        (
-            &files[..shown(files.len())],
-            &uploads[..shown(uploads.len())],
-            longest - shown(longest),
-        )
+        let all = listed.files();
+        // Where only the last is left, it shows as itself.
+        let count = match all.len() {
+            count if count <= files_shown + 1 => count,
+            _ => *files_shown,
+        };
+        let (files, rest) = all.split_at(count);
+        let last = rest.last();
+        let has_failed = |it: &&Upload| matches!(it.stage(), Stage::Failed(_));
+        let (failed, others): (Vec<_>, Vec<_>) = self.uploads().iter().partition(has_failed);
+        let uploads = failed.into_iter().chain(others).take(*uploads_shown);
+        let uploads: Vec<&Upload> = uploads.collect();
+        FileRows {
+            files,
+            files_left: rest.len() - usize::from(last.is_some()),
+            last,
+            uploads_left: self.uploads().len() - uploads.len(),
+            uploads,
+        }
     }
 
     pub(super) fn check_more_files(&self) -> Result<(), Refusal> {
-        let has_more = self.rows_of_files().2 > 0;
+        let has_more = self.rows_of_files().files_left > 0;
         has_more.then_some(()).ok_or(Refusal::NotThere)
     }
 
     pub(super) fn show_more_files(&mut self) {
-        if let Some(Dialog::Upload { rows, .. }) = self.dialog_mut() {
-            *rows += ROWS;
+        if let Some(Dialog::Upload { files_shown, .. }) = self.dialog_mut() {
+            *files_shown += ROWS;
+        }
+    }
+
+    pub(super) fn check_more_uploads(&self) -> Result<(), Refusal> {
+        let has_more = self.rows_of_files().uploads_left > 0;
+        has_more.then_some(()).ok_or(Refusal::NotThere)
+    }
+
+    pub(super) fn show_more_uploads(&mut self) {
+        if let Some(Dialog::Upload { uploads_shown, .. }) = self.dialog_mut() {
+            *uploads_shown += ROWS;
         }
     }
 }
@@ -208,7 +290,8 @@ impl State {
                 Event::Resumed(id) => self.notices.clear(&NoticeKey::Upload(id)),
                 Event::Failed { id, text, to } => {
                     self.tell(text.clone());
-                    if !matches!(self.dialog(), Some(Dialog::Upload { .. })) {
+                    let rows = self.rows_of_files();
+                    if !rows.uploads.iter().any(|it| it.id() == id) {
                         self.notices.set(NoticeKey::Upload(id), Notice { text, to });
                     }
                 }

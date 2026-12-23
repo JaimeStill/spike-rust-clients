@@ -115,6 +115,9 @@ pub enum Event {
     /// The shell is to ask the person for this with the system's own dialog. Its answer comes back as a command
     /// that carries all of it.
     PickWanted(Pick),
+    /// The dialog that wanted [files](Pick::Files) has gone, so the shell closes the system's, if one is open still: what is
+    /// picked there would come where nobody waits for it.
+    PickOver,
     /// The UI is to move the focus here, at once where the control is there and can have it, and otherwise not at
     /// all, as the DOM's `focus()` does. The UI owns the focus; the state keeps none.
     FocusRequested(Focus),
@@ -134,7 +137,10 @@ impl std::fmt::Display for Event {
         match self {
             Self::Reported(report) => report.fmt(f),
             Self::Told(text) => f.write_str(text),
-            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned { .. } => Ok(()),
+            Self::PickWanted(_)
+            | Self::PickOver
+            | Self::FocusRequested(_)
+            | Self::FocusReturned { .. } => Ok(()),
         }
     }
 }
@@ -144,7 +150,10 @@ impl Event {
     pub fn told(&self) -> Option<String> {
         match self {
             Self::Reported(_) | Self::Told(_) => Some(self.to_string()),
-            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned { .. } => None,
+            Self::PickWanted(_)
+            | Self::PickOver
+            | Self::FocusRequested(_)
+            | Self::FocusReturned { .. } => None,
         }
     }
 }
@@ -482,12 +491,14 @@ impl State {
             Command::Stop(session) => self.check_stop(*session),
             Command::Choose(session, call, _) => self.check_choose(*session, *call),
             Command::Decide(session, decisions) => self.check_decide(*session, decisions),
-            Command::Pick(Pick::Files(context)) => self.check_target(*context),
+            Command::Pick(Pick::Files(context)) => self.check_pick(*context),
             Command::Pick(Pick::Place(item)) => self.check_save(item),
             Command::Upload(context, files) => self.check_upload(*context, files),
             Command::Take(handed) => self.check_take(handed),
             Command::LeaveOut(id) => self.check_leave_out(*id),
+            Command::ClearRefused => self.check_clear_refused(),
             Command::ShowMoreFiles => self.check_more_files(),
+            Command::ShowMoreUploads => self.check_more_uploads(),
             Command::Pause(id) => self.uploads.check_pause(*id),
             Command::GoOn(id) => self.uploads.check_go_on(*id),
             Command::Cancel(id) => self.uploads.check_cancel(*id),
@@ -530,7 +541,7 @@ impl State {
             Command::SetWide(is_wide) => self.fit_width(is_wide),
             Command::Close => self.close(),
             Command::EditSearch => {
-                self.overlay = None;
+                self.put_over(None);
                 self.request_focus(Focus::Header(InHeader::Search));
             }
             Command::LeaveSearch => {
@@ -571,11 +582,13 @@ impl State {
             Command::Stop(session) => self.stop(session),
             Command::Choose(session, call, choice) => self.choose(session, call, choice),
             Command::Decide(session, decisions) => self.decide(session, decisions),
-            Command::Pick(pick) => self.outbox.push(Event::PickWanted(pick)),
+            Command::Pick(pick) => self.pick(pick),
             Command::Upload(context, files) => self.upload_into(context, files),
             Command::Take(handed) => self.take_files(handed),
             Command::LeaveOut(id) => self.leave_out(id),
+            Command::ClearRefused => self.clear_refused(),
             Command::ShowMoreFiles => self.show_more_files(),
+            Command::ShowMoreUploads => self.show_more_uploads(),
             Command::Pause(id) => self.uploads.pause(id, &mut self.turns),
             Command::GoOn(id) => {
                 let event = self.uploads.go_on(id, &mut self.turns);

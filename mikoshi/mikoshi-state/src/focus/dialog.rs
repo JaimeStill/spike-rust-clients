@@ -106,9 +106,11 @@ impl State {
             | InDialog::CodeLines
             | InDialog::Shortcuts
             | InDialog::Warnings => self.setting_control(dialog, control)?,
-            InDialog::Choose | InDialog::LeaveOut(_) | InDialog::MoreFiles => {
-                self.hand_control(dialog, control)?
-            }
+            InDialog::Choose
+            | InDialog::ClearRefused
+            | InDialog::LeaveOut(_)
+            | InDialog::MoreFiles
+            | InDialog::MoreUploads => self.hand_control(dialog, control)?,
             InDialog::Pause(id) | InDialog::Cancel(id) | InDialog::Uploaded(id) => {
                 self.upload_control(dialog, control, id)?
             }

@@ -10,8 +10,10 @@ use native_toolkit::{Laid, Page, Rect, Ui};
 use std::rc::Rc;
 
 /// What the tree is called, and what is said under it of what is chosen in it, as the web client has both.
-const PARENT: (&str, &str) = ("New parent", "New parent");
-const TARGET: (&str, &str) = ("Target context", "Into");
+const PARENT: (&str, &str) = ("New parent", "New parent: ");
+const TARGET: (&str, &str) = ("Target context", INTO);
+/// What stands before the context that files go into, over the tree and beside the button.
+pub(super) const INTO: &str = "Into ";
 /// How high its frame is, in em: at most, and of the window's height.
 const MOST: f32 = 18.0;
 const OF_WINDOW: f32 = 0.4;
@@ -79,7 +81,8 @@ impl<F: Feed> Screen<F> {
         let whole = self.chosen_in_tree()?;
         let mut lay = |shown: &str| {
             let laid = ui.backend.lay(self.chosen_drawn(shown, width));
-            (laid.lines().len() <= CHOSEN_LINES).then_some(laid)
+            let most = CHOSEN_LINES + usize::from(self.names_left().is_some());
+            (laid.lines().len() <= most).then_some(laid)
         };
         if let Some(laid) = lay(&whole) {
             return Some(laid);

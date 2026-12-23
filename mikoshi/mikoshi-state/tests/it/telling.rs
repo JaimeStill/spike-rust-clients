@@ -51,11 +51,7 @@ fn read_only(world: &World, left: Left) -> State {
 }
 
 fn dropped() -> Handed {
-    Handed {
-        files: vec![PathBuf::from("/x/b.pdf")],
-        refused: Vec::new(),
-        picked_for: None,
-    }
+    Handed::dropped(vec![PathBuf::from("/x/b.pdf")], Vec::new())
 }
 
 /// A file that some client lists.
@@ -152,7 +148,9 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         ),
         (Command::Take(dropped()), true),
         (Command::LeaveOut(listed()), false),
+        (Command::ClearRefused, false),
         (Command::ShowMoreFiles, false),
+        (Command::ShowMoreUploads, false),
         (Command::Pause(upload), false),
         (Command::GoOn(upload), true),
         (Command::Cancel(upload), false),
@@ -211,7 +209,9 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::Upload(..)
             | Command::Take(_)
             | Command::LeaveOut(_)
+            | Command::ClearRefused
             | Command::ShowMoreFiles
+            | Command::ShowMoreUploads
             | Command::Pause(_)
             | Command::GoOn(_)
             | Command::Cancel(_)

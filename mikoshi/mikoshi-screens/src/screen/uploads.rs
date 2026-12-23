@@ -6,7 +6,7 @@ use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::size_in_words;
-use mikoshi_state::command::{Command as Asked, Pick};
+use mikoshi_state::command::Command as Asked;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::handed::{Handed, Listed, ListedFile, ListedId, NotTaken};
@@ -30,83 +30,70 @@ const NAME: f32 = 14.0;
 /// Whether an upload is of a kind.
 type Is = fn(&Upload) -> bool;
 
-/// An ask for files to upload, from when the state wants them to when they come.
-pub(super) struct Asking {
-    /// The context they are for.
-    context: ContextId,
-    /// Whether the system was asked, or is to be in the next frame.
-    is_asked: bool,
+/// What the system's dialog for files is asked.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ask {
+    /// To open, where none is open.
+    Open,
+    /// To close, where one is open.
+    Close,
 }
 
 /// What came from outside as the state takes it.
-fn handed(files: &FileList, picked_for: Option<ContextId>) -> Handed {
+fn handed(files: &FileList, was_picked: bool) -> Handed {
     let refused = files.refused().iter();
     let refused = refused.map(|it| NotTaken::new(&it.name, it.why.to_string()));
-    Handed {
-        files: files.paths().to_vec(),
-        refused: refused.collect(),
-        picked_for,
+    let (files, refused) = (files.paths().to_vec(), refused.collect());
+    if was_picked {
+        Handed::picked(files, refused)
+    } else {
+        Handed::dropped(files, refused)
     }
 }
 
-/// The command that takes files from outside. Those that are only over the window change nothing yet, and a person who
-/// closed the system's dialog wants nothing.
+/// The command that takes files from outside. A person who closed the system's dialog wants nothing.
 pub(super) fn take(files: &Files, _on: Option<&[Id]>) -> Option<Command> {
     match files {
-        Files::Over(_) | Files::Left | Files::Picked(Err(NoFiles::Cancelled)) => None,
-        Files::Dropped { .. } | Files::Picked(_) => Some(Command::Files(files.clone())),
+        Files::Picked(Err(NoFiles::Cancelled)) => None,
+        _ => Some(Command::Files(files.clone())),
     }
 }
 
 impl<F: Feed> Screen<F> {
-    /// Notes that the state wants files picked.
-    pub(super) fn want_files(&mut self, pick: &Pick) {
-        let Pick::Files(context) = pick else {
-            // Not yet wired: a place to save to.
-            return;
-        };
-        if self.asking.as_ref().is_some_and(|it| it.is_asked) {
-            self.tell_once(IS_OPEN);
-            return;
-        }
-        self.asking = Some(Asking {
-            context: *context,
-            is_asked: false,
-        });
-    }
-
-    /// Asks the system for the files that are wanted, and takes the ask back once the dialog that wants them has closed: what
-    /// is picked then would come where nobody waits for it.
-    pub(super) fn follow_asking(&mut self, backend: &mut dyn Backend) {
-        let is_open = self.feed.state().files_listed().is_some();
-        match &mut self.asking {
-            // The backend knows whether one is open still, which the person may have closed.
-            Some(it) if it.is_asked && !backend.is_picking() => self.asking = None,
-            Some(it) if is_open && !it.is_asked => {
-                it.is_asked = true;
-                backend.pick(Some(PICK));
+    /// Passes on, in order, what the state asked of the system's dialog for files. The backend alone knows whether one is
+    /// open, which the person may have closed, and answers each ask once.
+    pub(super) fn ask_system(&mut self, backend: &mut dyn Backend) {
+        let asks = std::mem::take(&mut self.asks);
+        for (at, ask) in asks.iter().enumerate() {
+            let was_closed = asks[..at].contains(&Ask::Close);
+            match ask {
+                Ask::Close => backend.pick(None),
+                Ask::Open if backend.is_picking() && !was_closed => self.tell_once(IS_OPEN),
+                Ask::Open => backend.pick(Some(PICK)),
             }
-            Some(it) if !is_open => {
-                if it.is_asked {
-                    backend.pick(None);
-                }
-                self.asking = None;
-            }
-            _ => {}
         }
     }
 
     /// Takes files from outside, or tells why none came.
     pub(super) fn take_files(&mut self, files: Files) {
-        let (files, picked_for) = match files {
+        let (files, was_picked) = match files {
             Files::Over(_) | Files::Left => return,
-            Files::Dropped { files, .. } => (files, None),
-            Files::Picked(files) => (files, self.asking.take().map(|it| it.context)),
+            Files::Dropped { files, .. } => (files, false),
+            Files::Picked(files) => (files, true),
         };
         match files {
-            Ok(files) => self.ask(Asked::Take(handed(&files, picked_for))),
+            Ok(files) => self.ask(Asked::Take(handed(&files, was_picked))),
             Err(why) => self.tell_once(&format!("{why}.")),
         }
+    }
+
+    /// How many listed files have a name that doesn't show, though the button sends those too.
+    pub(super) fn names_left(&self) -> Option<String> {
+        Some(match self.feed.state().rows_of_files().files_left {
+            0 => return None,
+            1 => "1 name doesn't show".to_owned(),
+            left => format!("{left} names don't show"),
+        })
     }
 
     /// Tells why something came to nothing, which only this attempt can show.
@@ -145,7 +132,7 @@ impl<F: Feed> Screen<F> {
         })
     }
 
-    /// The name of a file that waits for the person's word, all of it.
+    /// The name of a file that waits for the person's word, all of it, with its folder where that tells it from another.
     pub(super) fn waiting_said(&self, id: ListedId) -> String {
         let files = self
             .feed
@@ -153,7 +140,7 @@ impl<F: Feed> Screen<F> {
             .files_listed()
             .map_or(&[][..], Listed::files);
         let file = files.iter().find(|it| it.id() == id);
-        file.map_or(String::new(), |it| it.name().to_owned())
+        file.map_or(String::new(), ListedFile::said)
     }
 
     /// How many uploads there are of each kind, where there are several.
@@ -175,9 +162,9 @@ impl<F: Feed> Screen<F> {
         Some(said.collect::<Vec<_>>().join(", "))
     }
 
-    /// What wasn't taken of what came last, and why, a line each.
+    /// What wasn't taken, what came last first, and why, a line each.
     pub(super) fn not_taken(&self) -> Option<String> {
-        let refused = self.feed.state().files_listed()?.refused();
+        let (refused, more) = self.feed.state().files_listed()?.refused();
         if refused.is_empty() {
             return None;
         }
@@ -185,8 +172,9 @@ impl<F: Feed> Screen<F> {
         let named = named.map(|it| format!("{}: {}.", it.name(), it.why()));
         let mut lines = vec![NOT_TAKEN.to_owned()];
         lines.extend(named);
-        if refused.len() > NAMED {
-            lines.push(format!("and {} more", refused.len() - NAMED));
+        let more = more + refused.len().saturating_sub(NAMED);
+        if more > 0 {
+            lines.push(format!("and {more} more"));
         }
         Some(lines.join("\n"))
     }
@@ -205,6 +193,7 @@ impl<F: Feed> Screen<F> {
             },
             InDialog::Cancel(id) if state.upload(*id)?.is_over() => "Clear",
             InDialog::Cancel(_) => "Cancel",
+            InDialog::ClearRefused => "Clear",
             _ => return None,
         })
     }
@@ -258,24 +247,38 @@ impl<F: Feed> Screen<F> {
         if let Some(said) = self.not_taken() {
             let words = self.lines(ui, &said, theme.small(theme.danger.ink), width);
             inside.say(Region::NotTaken, words, gap);
+            let clear = Id::Dialog(InDialog::ClearRefused);
+            let size = label_size(ui, theme, self.short(&clear).unwrap_or_default());
+            let at = Point::new(0.0, inside.next(theme.space.xs3));
+            inside.put(clear, Rect::sized(at, size.0, size.1));
         }
-        let (files, uploads, _) = self.feed.state().rows_of_files();
-        if !files.is_empty() {
+        let rows = self.feed.state().rows_of_files();
+        if !rows.files.is_empty() {
             // Else the first would read as one more that isn't taken.
             inside.grow(inside.next(theme.space.xs));
         }
-        for file in files {
+        for file in rows.files {
             self.waiting(ui, &mut inside, file, width);
+        }
+        let more = |control| {
+            let id = Id::Dialog(control);
+            ui.control(&id).map(|_| id)
+        };
+        let (files, uploads) = (more(InDialog::MoreFiles), more(InDialog::MoreUploads));
+        if let Some(more) = files {
+            self.flown(ui, &mut inside, &[more], width);
+        }
+        if let Some(last) = rows.last {
+            self.waiting(ui, &mut inside, last, width);
         }
         if let Some(tally) = self.tally() {
             let words = self.lines(ui, &tally, theme.reading(theme.ink), width);
             inside.say(Region::Tally, words, theme.space.s);
         }
-        for upload in uploads {
+        for upload in rows.uploads {
             self.upload_row(ui, &mut inside, upload, width);
         }
-        let more = Id::Dialog(InDialog::MoreFiles);
-        if ui.control(&more).is_some() {
+        if let Some(more) = uploads {
             self.flown(ui, &mut inside, &[more], width);
         }
         inside
@@ -340,6 +343,18 @@ impl<F: Feed> Screen<F> {
         let at = Point::new(0.0, top + ((first - line) / 2.0).round());
         let place = Rect::sized(at, words.width.ceil(), words.height);
         inside.add(place, Part::Words(Region::Waiting(file.id()), words));
+        if let Some(folder) = file.folder() {
+            // Another is called the same.
+            let words = self.lines(
+                ui,
+                &format!("in {folder}"),
+                theme.small(theme.muted),
+                across,
+            );
+            let at = Point::new(0.0, inside.next(0.0));
+            let place = Rect::sized(at, words.width.ceil(), words.height);
+            inside.add(place, Part::Said(words));
+        }
         let at = Point::new(width - wide, top + ((first - high) / 2.0).round());
         let id = Id::Dialog(InDialog::LeaveOut(file.id()));
         inside.put(id, Rect::sized(at, wide, high));
