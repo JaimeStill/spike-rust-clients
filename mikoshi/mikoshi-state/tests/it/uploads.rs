@@ -22,7 +22,8 @@ use mikoshi_fixture::uploads::Fault;
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Change, Command, NoticeKey, Pick, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
-use mikoshi_state::focus::{Focus, InDialog, InHeader};
+use mikoshi_state::disk::Left;
+use mikoshi_state::focus::{Focus, InDialog, InHeader, InNotices};
 use mikoshi_state::handed::{Handed, NotTaken, shown};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
@@ -492,6 +493,90 @@ fn a_failure_with_the_dialog_closed_is_a_notice_until_it_goes_on() {
     hear(&mut state, &listen, [Heard::Lost]);
     assert!(state.notices().is_empty(), "the dialog says it");
     assert!(matches!(named(&state, "b").stage(), Stage::Failed(_)));
+}
+
+/// A failure that a person had on the screen isn't one they have seen: its row can be below what shows. So as the dialog
+/// goes, by whatever way, a notice says it, until it goes on or is given up.
+#[test]
+fn a_failure_with_the_dialog_open_is_a_notice_once_that_goes() {
+    let world = World::new();
+    let open = Command::Open(Location::Context(context(TOUR)));
+    let there = |state: &State| Command::Open(link_of(state, "there"));
+    let failed_in = |leave: &dyn Fn(&State) -> Command| {
+        let mut state = world.open(&at(SHARE));
+        send(&mut state, &["there", "a"]);
+        run(&mut state, [Command::Begin(Task::Upload)]);
+        let listen = upload(&state, "there").unwrap();
+        hear(&mut state, &listen, [placed(item(1), false)]);
+        let listen = upload(&state, "a").unwrap();
+        hear(&mut state, &listen, [Heard::Failed(silence())]);
+        assert!(state.notices().is_empty(), "the dialog says it");
+        let leave = leave(&state);
+        run(&mut state, [leave]);
+        assert!(state.dialog().is_none());
+        state
+    };
+    for leave in [
+        &|_: &State| Command::Close,
+        &there as &dyn Fn(&State) -> Command,
+    ] {
+        let mut state = failed_in(leave);
+        let id = named(&state, "a").id();
+        let key = NoticeKey::Upload(id);
+        let notice = state.notices().get(&key).unwrap().clone();
+        assert_eq!(notice.text, format!("a wasn't uploaded: {}.", silence()));
+        assert_eq!(notice.to, Location::Context(context(SHARE)));
+        run(&mut state, [open.clone()]);
+        assert_eq!(state.notices().len(), 1, "it stays wherever they go");
+        run(&mut state, [Command::Begin(Task::Upload)]);
+        for goes in [Command::GoOn(id), Command::Cancel(id)] {
+            let mut state = state.clone();
+            run(&mut state, [goes]);
+            assert!(state.notices().is_empty());
+            run(&mut state, [Command::Close]);
+            assert!(state.notices().is_empty());
+        }
+    }
+}
+
+/// A client that closes with a failure on its screen leaves no notice, since the next one goes on with the file by itself.
+/// If that fails too, a notice says so there.
+#[test]
+fn what_failed_goes_on_after_a_restart_and_is_a_notice_if_it_fails_again() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    run(&mut state, [dropped(&["/a"])]);
+    let goes = click(&state, InDialog::Confirm).unwrap();
+    run(&mut state, [goes]);
+    let listen = upload(&state, "a").unwrap();
+    hear(&mut state, &listen, [Heard::Failed(silence())]);
+    let waits = state.waits_for().into_iter();
+    let mut notes = waits.filter_map(|wait| match wait.request {
+        Request::Note(_, noted) => noted.map(|it| *it),
+        _ => None,
+    });
+    let left = Left {
+        uploads: vec![(0, notes.next().unwrap())],
+        ..Left::default()
+    };
+    let (mut next, told) = world.open_telling(Start {
+        left,
+        ..Start::in_zone(Zone::UTC)
+    });
+    assert_eq!(told, ["Going on with a."]);
+    let listen = upload(&next, "a").unwrap();
+    hear(&mut next, &listen, [Heard::Failed(silence())]);
+    let key = NoticeKey::Upload(named(&next, "a").id());
+    assert!(next.notices().get(&key).is_some());
+}
+
+/// Where a link in the row of an upload that is there leads.
+fn link_of(state: &State, name: &str) -> Location {
+    let link = click(state, InDialog::Uploaded(named(state, name).id()));
+    let Ok(Command::Open(to)) = link else {
+        panic!("{link:?}");
+    };
+    to
 }
 
 /// Only what a lost connection stopped goes on by itself when the events are back.
@@ -1334,9 +1419,9 @@ fn a_long_list_shows_a_hundred_rows_its_last_and_more_when_asked() {
 }
 
 /// One that failed waits for the person, so it stands before the others, however far down it was. Where so many have failed
-/// that it doesn't show even so, a notice says it, though the dialog is open.
+/// that it doesn't show even so, a notice says it, though the dialog is open, and once that is closed, of them all.
 #[test]
-fn an_upload_that_failed_stands_first_and_none_fails_unseen() {
+fn an_upload_that_failed_stands_first_and_a_notice_says_it_of_all_in_the_end() {
     let world = World::new();
     let mut state = world.open(&at(SHARE));
     let names: Vec<String> = (0..205).map(|it| format!("/{it}")).collect();
@@ -1364,8 +1449,15 @@ fn an_upload_that_failed_stands_first_and_none_fails_unseen() {
     }
     assert!(state.notices().is_empty(), "each showed as it failed");
     fail(&mut state, 100);
-    let keys: Vec<_> = state.notices().iter().map(|(key, _)| key.clone()).collect();
-    assert_eq!(keys, [NoticeKey::Upload(ids[100])]);
+    let said = |state: &State| -> Vec<_> {
+        let notices = state.notices().iter();
+        let said = notices.map(|(key, it)| (key.clone(), it.text.clone()));
+        said.collect()
+    };
+    let [(NoticeKey::Upload(id), _)] = said(&state)[..] else {
+        panic!("{:?}", said(&state));
+    };
+    assert_eq!(id, ids[100]);
     let more = state
         .control(&Focus::Dialog(InDialog::MoreUploads))
         .unwrap();
@@ -1376,4 +1468,29 @@ fn an_upload_that_failed_stands_first_and_none_fails_unseen() {
     run(&mut state, [Command::GoOn(ids[0])]);
     assert_eq!(rows(&state)[..100], ids[1..101]);
     assert_eq!(rows(&state)[100], ids[0]);
+    // Nobody knows how far down the person looked, so with the dialog closed one line says it of all that failed. It leads
+    // back to them.
+    run(&mut state, [Command::Close]);
+    let stopped = |count: usize| {
+        let text = "uploads stopped before they were done. Upload says why, and tries again.";
+        vec![(NoticeKey::Uploads, format!("{count} {text}"))]
+    };
+    assert_eq!(said(&state), stopped(100));
+    run(&mut state, [Command::ToggleNotices]);
+    let follow = state
+        .control(&Focus::Notices(InNotices::Follow(NoticeKey::Uploads)))
+        .unwrap();
+    assert_eq!(follow.kind.click(), Some(&Ok(Command::Begin(Task::Upload))));
+    run(&mut state, [Command::GoOn(ids[1])]);
+    assert_eq!(said(&state), stopped(99));
+    fail(&mut state, 101);
+    assert_eq!(
+        said(&state),
+        stopped(100),
+        "one that fails since is one more"
+    );
+    run(&mut state, [Command::Dismiss(NoticeKey::Uploads)]);
+    assert!(state.notices().is_empty());
+    fail(&mut state, 102);
+    assert!(matches!(said(&state)[..], [(NoticeKey::Upload(id), _)] if id == ids[102]));
 }

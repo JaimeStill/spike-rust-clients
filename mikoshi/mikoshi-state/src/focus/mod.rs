@@ -626,6 +626,11 @@ impl State {
                 label: notice.text.clone(),
                 kind: Kind::Link(self.offer(Command::ShowSettings)),
             },
+            // Each of them says there why, and is tried again.
+            InNotices::Follow(NoticeKey::Uploads) => Control {
+                label: notice.text.clone(),
+                kind: Kind::Link(self.offer(Command::Begin(Task::Upload))),
+            },
             InNotices::Follow(_) => self.link(&notice.text, notice.to.clone()),
             InNotices::Dismiss(_) => self.button("Dismiss", Command::Dismiss(key.clone())),
         })

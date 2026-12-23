@@ -141,6 +141,7 @@ impl State {
     /// Takes a notice away; the list stays open.
     pub(super) fn dismiss(&mut self, key: &NoticeKey) {
         self.notices.clear(key);
+        self.dismiss_stopped(key);
         self.doubts.dismiss(key);
         self.saved.see(key);
     }

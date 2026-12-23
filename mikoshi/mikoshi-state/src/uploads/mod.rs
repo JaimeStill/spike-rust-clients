@@ -37,7 +37,6 @@ use native_core::error::Error as ServiceError;
 use crate::command::Refusal;
 use crate::disk::Noted;
 use crate::kit::turns::Turns;
-use crate::location::Location;
 use crate::request::{Heard, Listen, Wait};
 use notes::Notes;
 
@@ -58,8 +57,6 @@ pub(crate) enum Event {
         id: UploadId,
         /// Why, as a person is told.
         text: String,
-        /// Where it was to go.
-        to: Location,
     },
     /// It is in its context.
     Placed {
@@ -329,17 +326,9 @@ fn left(upload: &mut Upload, item: ItemId) -> Event {
 }
 
 fn failed(upload: &mut Upload, error: Error) -> Event {
-    let why = error.to_string();
     upload.end(Stage::Failed(error));
-    let name = upload.name();
-    let text = if upload.may_be_there() {
-        format!("No answer came to all of {name}, so it may have arrived: {why}.")
-    } else {
-        format!("{name} wasn't uploaded: {why}.")
-    };
     Event::Failed {
         id: upload.id(),
-        text,
-        to: upload.place(),
+        text: upload.failure().unwrap_or_default(),
     }
 }

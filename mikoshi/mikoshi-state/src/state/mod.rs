@@ -27,6 +27,7 @@ mod removals;
 mod rules;
 mod search;
 mod settings_held;
+mod stopped;
 mod uploads_held;
 
 use mikoshi_domain::contexts::Path;
@@ -58,6 +59,7 @@ use fresh::Pin;
 use overlay::{Overlay, Pane};
 use places::{Called, Kept, Step};
 use posts::Post;
+use stopped::Stopped;
 
 pub(crate) use answers::beginning;
 pub(crate) use chat::is_savable;
@@ -186,6 +188,7 @@ pub struct State {
     unasked: Option<String>,
     overlay: Option<Overlay>,
     notices: Notices<NoticeKey, Location>,
+    stopped: Stopped,
     sending: Option<Sending>,
     doubts: Doubts,
     undo: Vec<Undo>,
@@ -245,6 +248,7 @@ impl State {
             unasked: None,
             overlay: None,
             notices: Notices::default(),
+            stopped: Stopped::default(),
             sending: None,
             doubts: Doubts::default(),
             undo: Vec::new(),

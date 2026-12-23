@@ -9,11 +9,10 @@ use mikoshi_domain::id::ContextId;
 use super::State;
 use super::fresh::Topic;
 use super::overlay::Overlay;
-use crate::command::{NoticeKey, Pick, Refusal};
+use crate::command::{Pick, Refusal};
 use crate::dialog::Dialog;
 use crate::focus::{Focus, InDialog};
 use crate::handed::{Handed, Listed, ListedFile, ListedId, ROWS};
-use crate::kit::notices::Notice;
 use crate::picker::Picker;
 use crate::uploads::{Event, Stage, Upload, UploadId};
 use crate::view::View;
@@ -287,12 +286,12 @@ impl State {
         for event in events {
             match event {
                 Event::Told(text) => self.tell(text),
-                Event::Resumed(id) => self.notices.clear(&NoticeKey::Upload(id)),
-                Event::Failed { id, text, to } => {
-                    self.tell(text.clone());
+                Event::Resumed(id) => self.is_stopped_no_more(id),
+                Event::Failed { id, text } => {
+                    self.tell(text);
                     let rows = self.rows_of_files();
                     if !rows.uploads.iter().any(|it| it.id() == id) {
-                        self.notices.set(NoticeKey::Upload(id), Notice { text, to });
+                        self.note_stopped(id);
                     }
                 }
                 Event::Placed { context, text } => {

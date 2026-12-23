@@ -436,8 +436,10 @@ pub enum NoticeKey {
     Broke(SessionId),
     /// A message to an agent of a session that came back to its draft while something else showed.
     Unsent(SessionId, Option<SubagentId>),
-    /// An upload that failed with nothing open to say so.
+    /// An upload that failed, while it is the only one there is to say that of.
     Upload(UploadId),
+    /// Several uploads that failed.
+    Uploads,
     /// An item whose content couldn't be saved to the disk.
     Save(ItemId),
     /// The sets the screen is drawn from: one chosen that is missing or damaged.

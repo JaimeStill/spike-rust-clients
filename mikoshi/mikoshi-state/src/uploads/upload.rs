@@ -139,6 +139,19 @@ impl Upload {
         }
     }
 
+    /// What a person is told of its failure, if it failed.
+    pub(crate) fn failure(&self) -> Option<String> {
+        let Stage::Failed(why) = &self.stage else {
+            return None;
+        };
+        let name = &self.name;
+        Some(if self.may_be_there() {
+            format!("No answer came to all of {name}, so it may have arrived: {why}.")
+        } else {
+            format!("{name} wasn't uploaded: {why}.")
+        })
+    }
+
     /// Whether going on with it is for the person to say.
     pub fn is_stopped(&self) -> bool {
         matches!(self.stage, Stage::Paused | Stage::Failed(_))

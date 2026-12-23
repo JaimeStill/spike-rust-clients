@@ -363,10 +363,12 @@ impl State {
         self.put_over(Some(Overlay::Dialog(Box::new(dialog), None)));
     }
 
-    /// Puts this on top, or nothing, in place of what is there, whose ask for files goes with it.
+    /// Puts this on top, or nothing, in place of what is there. With the upload dialog goes its ask for files, and what it said of
+    /// uploads that failed becomes a notice.
     pub(super) fn put_over(&mut self, overlay: Option<Overlay>) {
         if self.files_listed().is_some() {
             self.outbox.push(super::Event::PickOver);
+            self.note_all_stopped();
         }
         self.overlay = overlay;
     }
