@@ -797,14 +797,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.long = long.map(|it| (it.id.clone(), at, now));
         // With Shift, and the second time in a row, it's a drag's alone.
         let mut is_click = drags.is_none() || !shift && count == 1;
-        // A button that has become another meanwhile, as one that starts something becomes the one that stops it, isn't
-        // what a double click is meant for.
-        let named = page.find(&id).map(|control| (id.clone(), control.name));
-        if count == 1 {
-            self.named = named;
-        } else if self.named != named {
-            is_click = false;
+        let control = page.find(&id);
+        let was = self.named.take().filter(|(it, _)| count > 1 && *it == id);
+        if let (Some((_, was)), Some(control)) = (&was, &control) {
+            // It started that a moment ago. Every other click is for what is under it then.
+            is_click &= !control.is_stop || *was == control.name;
         }
+        self.named = was.or(control.map(|control| (id.clone(), control.name)));
         self.held = drags.map(|it| Held {
             id: it.id.clone(),
             from: at,

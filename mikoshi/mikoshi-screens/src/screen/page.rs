@@ -453,6 +453,10 @@ impl<F: Feed> Screen<F> {
         } else {
             refusal(&own.kind).map(ToString::to_string)
         };
+        let is_stop = matches!(
+            own.kind.click(),
+            Some(Ok(Asked::StopFetching | Asked::StopSaving(_)))
+        );
         let is_heading = self.feed.state().is_heading(at);
         let stop = if is_heading { Stop::Program } else { Stop::Tab };
         Some(Control {
@@ -462,6 +466,7 @@ impl<F: Feed> Screen<F> {
             about,
             is_current: name(self.feed.state(), at) == self.current_tab()
                 && self.current_tab().is_some(),
+            is_stop,
             ..Control::new(label, own.kind.map(offered))
         })
     }

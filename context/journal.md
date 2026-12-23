@@ -5,6 +5,24 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **What review and use found in a text shown whole** (m3-whole, issue 120;
+  [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)).
+  - The beginning of JSON showed as it was sent and the whole laid out, so a reader at record 28 was at record 2 when the
+    rest came. The beginning is laid out by the same walk now. Where the rest proves invalid, or too long to lay out, the laid
+    out beginning stays, with the rest after it as it was sent, and the words over it say so.
+  - A tool heard the progress ten times a second. It hears the start, each quarter and the end; the screen counts on. A
+    download's "Saving: …" is plain words in the tree and no status, so nothing announced it.
+  - A table of 15 MiB was fetched whole and then refused. The weight of the first 128 KiB says it at once, where it is over
+    the limit by a quarter or more. Nearer than that the button stays.
+  - The end of a beginning says that more follows, with the same button.
+  - A double click on "Show all of it" stopped what it had started. The second press of a double click does nothing now on a
+    control that says it stops what it started, as a download's does too. Every other click stays for what is under it then,
+    as Jaime chose on 2026-12-20; a first version of the rule was for every button, and the test of that caught it.
+  - A stop waited up to 1.1 s in one long block; now 0.16 at most, since the parser is asked within a step.
+  - The plant that went unseen, that a pass starts at the head of a block when a row inside it moves, has its test: the view
+    just under a table's first piece, and a far piece that wraps once the window is narrower. The same rule stood in a second
+    place, where nothing needed it, and is gone there.
+  - "512 MiB" is a weight. What the process holds at it is some 850 MB, and up to 500 more while another text is read.
 - **A long text is shown whole** (m3-whole, issue 120, the second of two parts;
   [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)).
   - What a person meets: a text to 1 MiB shows whole by itself. One to 32 MiB shows its beginning and "Show all of it (SIZE)",
