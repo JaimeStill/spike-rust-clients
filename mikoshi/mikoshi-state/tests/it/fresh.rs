@@ -15,7 +15,7 @@ use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::ContextId;
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::chat::{answered, asked, turn};
-use mikoshi_state::command::{Change, Command, Field, Task};
+use mikoshi_state::command::{Change, Command, Field, Refusal, RuleEdit, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Pace, Request};
@@ -321,6 +321,34 @@ fn a_command_after_an_event_asks_for_everything_anew() {
     world.settle(&mut state);
     let side = Location::read(&format!("{}?agent={}", chat_path(waiting()), paused()));
     world.run(&mut state, Command::Open(side));
+}
+
+/// What another client deletes is chosen no more for a rule either, so that no rule is written for what isn't there. Until
+/// then the tree marks it.
+#[test]
+fn what_a_rule_is_to_be_about_is_marked_until_it_is_gone() {
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    world.run(&mut state, Command::Begin(Task::EditRules));
+    let edit = Command::EditRule;
+    let tool = RuleEdit::Tool("start_subagent".to_owned());
+    world.run(&mut state, edit(tool));
+    assert_eq!(state.marked(TreeId::Target), None);
+    world.run(&mut state, edit(RuleEdit::Target(context(TOUR))));
+    assert_eq!(state.marked(TreeId::Target), Some(context(TOUR)));
+    let command = |state: &State| state.dialog().unwrap().command(state.zone());
+    assert!(command(&state).is_ok());
+    world
+        .store
+        .contexts
+        .delete(&context(TOUR).to_string(), 0)
+        .unwrap();
+    let gone = Happening::ContextDeleted(context(TOUR));
+    hear(&mut state, happened(gone));
+    world.settle(&mut state);
+    assert_eq!(state.marked(TreeId::Target), None);
+    let missing = Refusal::Unfinished("Choose a context.".to_owned());
+    assert_eq!(command(&state), Err(missing));
 }
 
 /// What is chosen to move a context into is named as the tree has it by now, and is chosen no more once it is gone, so that

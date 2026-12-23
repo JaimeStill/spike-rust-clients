@@ -6,13 +6,13 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
 **Next action:** checkpoints 1 to 5 of M3's nine ([milestones](milestones.md)) are done: 54 of 94 rows pass. How files
-reach the platform is built ([0013](../docs/decisions/0013-files-in.md), issue 82). Before the client's upload dialog and
-rows, checkpoint 6 (U1 to U6, with issue 113), comes the code's structure (C18, issue 123), whose review and refactoring
-Jaime gave the lead on 2026-12-23: one move a pull request, none of which changes behavior. A request's own type and what
-a file is shown as are done; next are `Picker`, the uploads' own type, and the page declared by region. The media probe
-is done ([0012](../docs/decisions/0012-media.md)); its open questions are A16 to A19, and playing is built in checkpoint
-9, after Jaime has worked through how a file that can only be saved looks. One heavy job at a time, by
-`.agent/scripts/bounded.sh`. Carried items are
+reach the platform is built ([0013](../docs/decisions/0013-files-in.md), issue 82). Before the client's upload dialog
+and rows, checkpoint 6 (U1 to U6, with issue 113), comes the code's structure (C18, issue 123), whose review and
+refactoring Jaime gave the lead on 2026-12-23: one move a pull request. A move changes no behavior; a commit that does
+says so. A request's own type, what a file is shown as and `Picker` are done; next are the uploads' own type, and the
+page declared by region. The media probe is done ([0012](../docs/decisions/0012-media.md)); its open questions are A16
+to A19, and playing is built in checkpoint 9, after Jaime has worked through how a file that can only be saved looks.
+One heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items are
 [issues](https://github.com/JaimeStill/spike-rust-clients/issues).
 
 **Blockers:** none.

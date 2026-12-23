@@ -6,7 +6,7 @@ use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::Filter;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
-use mikoshi_domain::rules::{Effect, NewRule, Tool};
+use mikoshi_domain::rules::Tool;
 use mikoshi_domain::search::{Conditions, Query};
 use mikoshi_domain::time::Zone;
 
@@ -17,7 +17,7 @@ use crate::location::{Location, Terms};
 use crate::picker::Picker;
 use crate::removal::{Removal, Target};
 use crate::request::{Names, Request, Ruled};
-use crate::tree::Tree;
+use crate::rule::RuleDraft;
 
 /// The open dialog, with what was filled in so far.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,10 +28,8 @@ pub enum Dialog {
     Settings,
     /// Uploading files, over the list of uploads. It can close while they go on.
     Upload {
-        /// The tree to choose from.
-        tree: Tree,
-        /// The context to upload into.
-        target: ContextId,
+        /// The context to upload into, as it is chosen. One is from the start, until it is gone.
+        to: Picker,
     },
     /// Every place that one side of the session that shows cites.
     Citations {
@@ -102,20 +100,6 @@ pub enum Dialog {
     },
 }
 
-/// A rule being written.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RuleDraft {
-    /// The tool's name, once one is chosen.
-    pub tool: Option<String>,
-    /// What becomes of the calls.
-    pub effect: Effect,
-    /// The context it is about, once one is chosen. It counts for a tool whose rules are about one alone, and
-    /// is kept while another is chosen.
-    pub target: Option<ContextId>,
-    /// The tree to choose that from.
-    pub tree: Tree,
-}
-
 /// The context a dialog is about. It shows as its path of names, or as its id when they aren't known.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Subject {
@@ -183,7 +167,10 @@ impl Dialog {
             Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers => {
                 return Err(Refusal::NotThere);
             }
-            Self::Upload { target, .. } => Command::Pick(Pick::Files(*target)),
+            Self::Upload { to } => {
+                let missing = || Refusal::Unfinished("Choose a context to upload into.".to_owned());
+                Command::Pick(Pick::Files(to.chosen().ok_or_else(missing)?.id))
+            }
             Self::CreateContext {
                 parent,
                 name,
@@ -217,21 +204,7 @@ impl Dialog {
             }
             Self::Delete(removal) => Command::Change(removal.ready()?),
             Self::Rules { context, draft, .. } => {
-                let missing = |what: &str| Refusal::Unfinished(what.to_owned());
-                let tool = self.tool().ok_or_else(|| missing("Choose a tool."))?;
-                let only = match &tool.key {
-                    None => None,
-                    Some(key) => {
-                        let target = draft.target.ok_or_else(|| missing("Choose a context."))?;
-                        Some((key.clone(), vec![target.to_string()]))
-                    }
-                };
-                let rule = NewRule {
-                    tool: tool.name.clone(),
-                    only,
-                    effect: draft.effect.clone(),
-                };
-                Command::Change(Change::AddRule(context.id, rule))
+                Command::Change(Change::AddRule(context.id, draft.ready(self.tool())?))
             }
             Self::SaveAnswer {
                 context,
@@ -315,9 +288,9 @@ impl Dialog {
         let Self::Rules { read, draft, .. } = self else {
             return None;
         };
-        let name = draft.tool.as_ref()?;
+        let name = draft.tool()?;
         let mut tools = read.shown()?.tools.iter().flatten();
-        tools.find(|tool| tool.name == *name)
+        tools.find(|tool| tool.name == name)
     }
 
     /// The context it is about, where it shows its name.
@@ -374,20 +347,20 @@ impl Dialog {
         }
     }
 
-    pub(crate) fn tree(&self) -> Option<&Tree> {
+    /// The tree it chooses a context from, while it shows: a rule's does for a tool whose rules are about one context.
+    pub(crate) fn picker(&self) -> Option<&Picker> {
         match self {
-            Self::Rules { draft, .. } if self.tool()?.key.is_some() => Some(&draft.tree),
-            Self::MoveContext { to, .. } => Some(to.tree()),
-            Self::Upload { tree, .. } => Some(tree),
+            Self::Rules { draft, .. } if self.tool()?.key.is_some() => Some(draft.target()),
+            Self::MoveContext { to, .. } | Self::Upload { to } => Some(to),
             _ => None,
         }
     }
 
-    pub(crate) fn tree_mut(&mut self) -> Option<&mut Tree> {
+    /// The same, whether or not it shows.
+    pub(crate) fn picker_mut(&mut self) -> Option<&mut Picker> {
         match self {
-            Self::Rules { draft, .. } => Some(&mut draft.tree),
-            Self::MoveContext { to, .. } => Some(to.tree_mut()),
-            Self::Upload { tree, .. } => Some(tree),
+            Self::Rules { draft, .. } => Some(draft.target_mut()),
+            Self::MoveContext { to, .. } | Self::Upload { to } => Some(to),
             _ => None,
         }
     }

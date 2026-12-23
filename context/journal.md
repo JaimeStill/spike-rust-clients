@@ -5,6 +5,22 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **Every tree that a context is chosen from is a `Picker`** (m3-picker, issue 123, C18a and C18c). It was there three
+  times: for a move, for an upload, and for a tool rule, the last two put together by hand. The move itself changed nothing a person meets; the commit after it did.
+  - A rule being written is a type of its own with private fields too (`rule.rs`): it says what is missing, and readies
+    itself for the next one.
+  - **The three weren't alike,** which a run of the same steps on each showed, before and after. When another client deletes
+    the context that was chosen, a move chose it no more; an upload and a rule went on with it, and would have sent files
+    or a rule to a context that is gone. A rule's tree also marked nothing as chosen, where the other two did.
+  - **An upload and a rule let go of a context that is gone now, as a move does, and a rule's tree marks what is chosen.**
+    An upload says at once which one is gone, and goes nowhere until a person chooses again: into another context by itself,
+    its files would go where nobody chose.
+  - The review found that an upload kept a context whose parent was deleted before the dialog's tree had read as far. The
+    way down to it is the path's to say until then.
+  - Which one is gone is said only of an upload, and only where its delete is heard of. A context that a tree merely stops
+    having, as when a read again no longer finds it, is let go of without a reason told.
+  - Left as it is, in all three: a context in a branch that the person has closed is chosen no more once anything in that
+    branch changes, since a closed branch forgets what is below it. Nothing says why.
 - **Every download dragged from Chrome was refused** (m3-list-end, issue 82; [0013](../docs/decisions/0013-files-in.md) as
   built). A list whose last line has no end was taken for one whose source had died, by the RFC, and Chromium never ends it.
   Every source that had been tried does. Such a line is taken now. A name cut short is mostly no file, which the disk says;

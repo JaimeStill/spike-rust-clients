@@ -5,7 +5,7 @@ use mikoshi_domain::rules::{Effect, Rule};
 
 use super::{Control, Focus, InDialog, InFilter, Offer, path_label};
 use crate::command::{Change, Command, Field, FilterEdit, Kind, Refusal, RuleEdit};
-use crate::dialog::{Dialog, RuleDraft};
+use crate::dialog::Dialog;
 use crate::filter::FilterDraft;
 use crate::kit::controls::Kind as Does;
 use crate::request::Ruled;
@@ -121,7 +121,7 @@ impl State {
         let Dialog::Rules {
             context,
             read,
-            draft: RuleDraft { tool, effect, .. },
+            draft,
         } = dialog
         else {
             return None;
@@ -147,13 +147,15 @@ impl State {
         Some(match control {
             InDialog::Tool => {
                 let names = ruled.tools.iter().flatten().map(|tool| &tool.name);
-                let chosen = names.clone().position(|name| Some(name) == tool.as_ref());
+                let chosen = names
+                    .clone()
+                    .position(|name| Some(name.as_str()) == draft.tool());
                 let options = names.map(|name| (name.clone(), RuleEdit::Tool(name.clone())));
                 choice("Tool", options.collect(), chosen)
             }
             InDialog::Effect => {
                 let options = Effect::ALL.map(|it| (it.as_str().to_owned(), RuleEdit::Effect(it)));
-                let chosen = Effect::ALL.iter().position(|it| it == effect);
+                let chosen = Effect::ALL.iter().position(|it| it == draft.effect());
                 choice("Effect", options.into(), chosen)
             }
             InDialog::RemoveRule(id) => {

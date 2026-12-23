@@ -15,13 +15,14 @@ use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
 use mikoshi_domain::id::SessionId;
+use mikoshi_domain::rules::Effect;
 use mikoshi_domain::stages::Step;
 use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Cancelled, Reached};
 use mikoshi_state::command::{
     Address, Change, Command, Field, FilterEdit, Kind, Pick, Refusal, Task,
 };
-use mikoshi_state::dialog::{Dialog, RuleDraft};
+use mikoshi_state::dialog::Dialog;
 use mikoshi_state::disk::Noted;
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::kit::controls::{Key, Kind as Does, Modifiers, Press, route};
@@ -29,9 +30,10 @@ use mikoshi_state::kit::load::Load;
 use mikoshi_state::location::Location;
 use mikoshi_state::picker::Picker;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
+use mikoshi_state::rule::RuleDraft;
 use mikoshi_state::settings::{self, SetName, Setting, Settings};
 use mikoshi_state::state::{Start, State};
-use mikoshi_state::tree::{RowKey, Tree, TreeId};
+use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::uploads::{Stage, UploadId};
 
 const KEYS: [Key; 17] = [
@@ -582,31 +584,35 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
     }
 }
 
+/// What is written of a rule beside the context it is about: its tool and its effect.
+type Written = Option<(Option<String>, Effect)>;
+
 /// What a person sees that nothing heard may take from them.
-fn in_hand(state: &State) -> (Option<Dialog>, bool, bool, String, String) {
+fn in_hand(state: &State) -> (Option<Dialog>, Written, bool, bool, String, String) {
+    let written = match state.dialog() {
+        Some(Dialog::Rules { draft, .. }) => {
+            Some((draft.tool().map(str::to_owned), draft.effect().clone()))
+        }
+        _ => None,
+    };
     let dialog = state.dialog().cloned().map(|dialog| match dialog {
-        // Its lists are read again, and what is written in it stays.
-        Dialog::Rules { context, draft, .. } => Dialog::Rules {
+        // Its lists and its tree are read again, and what is written in it stays.
+        Dialog::Rules { context, .. } => Dialog::Rules {
             context,
             read: Load::Reading(None),
-            draft: RuleDraft {
-                tree: Tree::new(),
-                ..draft
-            },
+            draft: RuleDraft::new(),
         },
-        // Its tree is read again too. What was chosen there is followed in `fresh`.
+        // Its tree is read again too, and what was chosen there may be gone.
         Dialog::MoveContext { context, .. } => Dialog::MoveContext {
             context,
             to: Picker::new(),
         },
-        Dialog::Upload { target, .. } => Dialog::Upload {
-            target,
-            tree: Tree::new(),
-        },
+        Dialog::Upload { .. } => Dialog::Upload { to: Picker::new() },
         other => other,
     });
     (
         dialog,
+        written,
         state.shows_notices(),
         state.shows_contexts(),
         state.query().to_owned(),
@@ -763,6 +769,11 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                     assert!(
                         opens || in_hand(&state) == in_hand(&before),
                         "{told}: {heard:?}"
+                    );
+                    let chosen = state.marked(TreeId::Target);
+                    assert!(
+                        opens || chosen.is_none() || chosen == before.marked(TreeId::Target),
+                        "{told}: {heard:?} chose another context"
                     );
                     if listen.source == Source::Events {
                         let after = state.waits_for();
