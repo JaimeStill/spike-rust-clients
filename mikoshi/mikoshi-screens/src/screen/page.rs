@@ -164,8 +164,9 @@ impl<F: Feed> Screen<F> {
         let mut has_list = self.has_list();
         // Whether a context's items are still to be declared, all at once, as the rows of their list.
         let mut has_items = self.has_items();
-        // Whether what there is to say of the item, and what is in it, are still to be declared.
+        // Whether what there is to say of the item, what there is of its content, and a text in it are still to be declared.
         let (mut has_facts, mut has_content) = (self.item().is_some(), self.item().is_some());
+        let mut has_text = self.has_text();
         // Whether the rows themselves are being declared.
         let mut has_rows = false;
         // Whether the open dialog's body is being declared.
@@ -191,6 +192,9 @@ impl<F: Feed> Screen<F> {
                     }
                     if std::mem::take(&mut has_content) {
                         self.content_said(&mut page);
+                    }
+                    if std::mem::take(&mut has_text) {
+                        self.text_said(&mut page);
                     }
                 }
                 if std::mem::take(&mut has_body) {
@@ -270,6 +274,11 @@ impl<F: Feed> Screen<F> {
                 if is_after && std::mem::take(&mut has_content) {
                     self.content_said(&mut page);
                 }
+                // The button for the rest of a text stands over it.
+                let is_over = matches!(id, Id::View(InView::Fetch));
+                if is_after && !is_over && std::mem::take(&mut has_text) {
+                    self.text_said(&mut page);
+                }
             }
             if id == Id::Dialog(InDialog::Confirm) && std::mem::take(&mut has_body) {
                 page.close();
@@ -346,6 +355,9 @@ impl<F: Feed> Screen<F> {
         }
         if open == Some(Region::View) && has_content {
             self.content_said(&mut page);
+        }
+        if open == Some(Region::View) && has_text {
+            self.text_said(&mut page);
         }
         if has_body {
             page.close();

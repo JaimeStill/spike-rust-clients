@@ -9,7 +9,7 @@ use native_markdown::{Document, Form, Speaker};
 use native_own::Window as Own;
 use native_toolkit::ROOT;
 use native_toolkit::contract::{Driver, Heard};
-use native_toolkit::controls::aria::{NodeId, Role};
+use native_toolkit::controls::aria::{Node, NodeId, Role};
 use std::sync::Arc;
 
 on_each_backend!(
@@ -55,6 +55,17 @@ fn seen_in(heard: &Heard, id: NodeId) -> usize {
         _ => 1,
     });
     each.sum()
+}
+
+/// Shows frames until nothing is left to measure or to tell.
+fn rest(reading: &mut impl Driver<Window>) {
+    for _ in 0..3000 {
+        reading.frame();
+        if reading.is_resting() {
+            return;
+        }
+    }
+    panic!("it never rests");
 }
 
 /// The numbers a tool reads on from one to the next, `None` where it is told that more follows.
@@ -161,6 +172,7 @@ fn whatever_shows_meanwhile_a_tool_ends_with_all_of_it() {
         let mut reading = said::<Own<_>>("n0\n");
         let mut lines = 1;
         let mut shows = String::new();
+        let mut size = SIZE;
         for _ in 0..25 {
             match next(6) {
                 0 | 1 => {
@@ -174,7 +186,10 @@ fn whatever_shows_meanwhile_a_tool_ends_with_all_of_it() {
                 3 => change(&mut reading)
                     .asked
                     .push(Command::Scroll(Scroll::Start)),
-                4 => reading.resize(([400.0, 820.0, 1100.0][next(3)], 500.0)),
+                4 => {
+                    size.0 = [400.0, 820.0, 1100.0][next(3)];
+                    reading.resize(size);
+                }
                 _ => {
                     change(&mut reading).theme = shown(&reading)
                         .theme
@@ -190,9 +205,30 @@ fn whatever_shows_meanwhile_a_tool_ends_with_all_of_it() {
         if shows.is_empty() {
             continue;
         }
-        frames(&mut reading, 1500);
+        let mut fresh = said::<Own<_>>(&shows);
+        fresh.resize(size);
+        change(&mut fresh).theme = shown(&reading).theme.clone();
+        for window in [&mut reading, &mut fresh] {
+            rest(window);
+            let start = Command::Scroll(Scroll::Start);
+            change(window).asked.push(start);
+            rest(window);
+        }
         let whole = reading.told(told);
         assert_eq!(assert_no_false_end(&whole, lines), lines);
         assert!(whole.iter().all(Option::is_some));
+        // What is in a row has places only once it was in view, which is all that may differ.
+        let fresh = fresh.told(|heard| heard.nodes.clone());
+        reading.told(|heard| {
+            for (id, node) in &fresh {
+                let own = &heard.nodes[id];
+                let is_inside = node.offset.is_none();
+                if is_inside && (own.bounds.is_none() || node.bounds.is_none()) {
+                    continue;
+                }
+                let stands = |it: &Node| (it.role, it.offset, it.bounds);
+                assert_eq!(stands(own), stands(node), "{:?}", node.value);
+            }
+        });
     }
 }

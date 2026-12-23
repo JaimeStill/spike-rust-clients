@@ -102,8 +102,8 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Declares what is in the item, and what is said of that.
-    pub(super) fn content_said<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
+    /// Declares what is said of what is in the item.
+    pub(super) fn content_said(&self, page: &mut Page<'_, Id, Command>) {
         for (said, there) in [
             (Region::Standing, self.content_told(false).is_some()),
             (Region::Failure, self.content_told(true).is_some()),
@@ -114,6 +114,10 @@ impl<F: Feed> Screen<F> {
                 page.add(Id::Region(said), self.region(said));
             }
         }
+    }
+
+    /// Declares the text in the item, under what is said of it and the button for the rest.
+    pub(super) fn text_said<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
         if self.has_text() {
             self.here.transcript.declare(page, Command::Conversation);
         }

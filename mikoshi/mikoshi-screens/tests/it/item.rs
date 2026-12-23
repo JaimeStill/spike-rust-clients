@@ -20,7 +20,7 @@ use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Rect, Wheel};
+use native_toolkit::{App, Rect, Wheel, node_id};
 
 type Shown = Window<Screen<Bare>>;
 
@@ -319,6 +319,15 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
             "Only the beginning shows. The file has 745.8 kB."
         );
         assert_eq!(name(&window).unwrap(), "Show all of it (745.8 kB)");
+        // A tool comes to it as a person does: after what is said, and before the text.
+        let content = Id::Region(Region::Conversation);
+        let own = [&Id::Region(Region::Standing), &fetch, &content].map(node_id);
+        let stand = window.told(|heard| {
+            let mut each = heard.nodes.values();
+            let around = each.find(|it| it.children.contains(&own[1])).unwrap();
+            own.map(|own| around.children.iter().position(|it| *it == own).unwrap())
+        });
+        assert!(stand.is_sorted(), "{stand:?}");
         go_to(&mut window, &fetch);
         window.press(Key::Enter, Modifiers::NONE);
         rest(&mut window);
