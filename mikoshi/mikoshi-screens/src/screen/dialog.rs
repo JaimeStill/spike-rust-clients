@@ -529,9 +529,8 @@ impl<F: Feed> Screen<F> {
         controls: &[Focus],
     ) {
         let state = self.feed.state();
-        let is_head = |id: &Id| matches!(id, Id::Dialog(InDialog::Top | InDialog::Close));
-        let (head, rest) = self.before(controls, |id| !is_head(id));
-        let (body, foot) = self.before(rest, |id| *id == Id::Dialog(InDialog::Confirm));
+        let (head, rest) = self.before(controls, |id| band(id) != Some(Band::Head));
+        let (body, foot) = self.before(rest, |id| band(id) == Some(Band::Foot));
         self.declare_controls(page, head);
         let around = Region::Body;
         page.open(Id::Region(around), self.region(around), Vec::new());
@@ -574,12 +573,31 @@ impl<F: Feed> Screen<F> {
 
     /// The controls in the open dialog's body, in order.
     fn body_ids(&self) -> Vec<Id> {
-        use InDialog::{Close, Confirm, Top};
-        self.ids(|id| match id {
-            Id::Dialog(control) => !matches!(control, Top | Close | Confirm),
-            _ => false,
-        })
+        self.ids(|id| band(id) == Some(Band::Body))
     }
+}
+
+/// The bands of a dialog, from its top.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Band {
+    /// Its heading and Close, which stay.
+    Head,
+    /// What scrolls between the others.
+    Body,
+    /// The button that goes ahead, which stays.
+    Foot,
+}
+
+/// The band of the open dialog that a control is in, where it is one of a dialog's: the page and the drawing both ask here.
+fn band(id: &Id) -> Option<Band> {
+    let Id::Dialog(control) = id else {
+        return None;
+    };
+    Some(match control {
+        InDialog::Top | InDialog::Close => Band::Head,
+        InDialog::Confirm => Band::Foot,
+        _ => Band::Body,
+    })
 }
 
 /// What the part of the settings that says how it looks is called, and the one that says what keys do.

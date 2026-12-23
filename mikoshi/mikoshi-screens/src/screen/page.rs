@@ -135,7 +135,10 @@ impl<F: Feed> Screen<F> {
     /// Declares the page: each part of it in the state's order, and what is heard and told wherever the focus is.
     pub(super) fn declare(&self) -> Page<'_, Id, Command> {
         let state = self.feed.state();
+        let place = state.place(&Focus::Elsewhere);
         let mut page = Page::default();
+        // Before the parts, whose controls each say only where Escape does something else.
+        page.leave = place.leave.map(offered);
         for part in Part::ALL {
             self.declare_part(&mut page, part);
         }
@@ -161,8 +164,6 @@ impl<F: Feed> Screen<F> {
             page.add(Id::Said(count), Control::inert(said, Role::Status));
         }
         self.declare_said(&mut page, [(Region::Over, self.is_over)]);
-        let place = state.place(&Focus::Elsewhere);
-        page.leave = place.leave.map(offered);
         self.declare_focus(&mut page);
         if place.hears_shortcuts {
             let shortcuts = state.shortcuts().into_iter();
@@ -219,11 +220,11 @@ impl<F: Feed> Screen<F> {
         let Some((id, control)) = name(state, at).zip(self.control(at)) else {
             return;
         };
-        let leave = state.place(at).leave;
-        match leave.filter(|leave| Some(leave) != state.place(&Focus::Elsewhere).leave.as_ref()) {
+        let leave = state.place(at).leave.map(offered);
+        match leave.filter(|leave| Some(leave) != page.leave.as_ref()) {
             Some(leave) => {
                 // Escape leaves this control otherwise than the page, as the search field does.
-                page.open(id, control, vec![(Key::Escape.into(), offered(leave))]);
+                page.open(id, control, vec![(Key::Escape.into(), leave)]);
                 page.close();
             }
             None => page.add(id, control),

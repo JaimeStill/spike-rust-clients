@@ -1,5 +1,5 @@
 //! The page the screen declares, over every state the made-up service has: each part of it once, in the state's order,
-//! and nothing twice or left out. What is said in it is held by the tests of `mikoshi-screens`.
+//! and nothing twice or left out. And in a few states what a person hears in a part, in order, what is only said with it.
 
 use crate::client::{Client, Id, Open, Options, Region, shipped};
 use crate::contexts::{DEEP, Stock, name_of};
@@ -7,11 +7,16 @@ use crate::item::{Held, Shows};
 use crate::search::{Texts, Went};
 use crate::session::{self, Talk};
 use crate::upload::Adding;
+use mikoshi_domain::error::Error;
+use mikoshi_fixture::chat::{numbered, session as listed};
 use mikoshi_screens::screen::InNotice;
 use mikoshi_state::command::{Command as Asked, Task};
-use mikoshi_state::focus::{Focus, InNotices, Part};
+use mikoshi_state::focus::{Focus, InDialog, InNotices, InPane, InView, Part};
 use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::state::State;
+use native_core::error::Error as ServiceError;
+use native_core::page::Page;
 use native_toolkit::App as _;
 use std::collections::HashSet;
 
@@ -206,4 +211,440 @@ fn wherever_it_is_and_however_the_service_answers_so_it_has() {
         })
     });
     hold_all(&options.flat_map(on_both_widths).collect::<Vec<_>>());
+}
+
+/// What a person hears in a part of the page, in order, by id: every region in it, which is all that is only said, and of
+/// its controls those that `wanted` names, which are where the regions stand by.
+fn heard(client: &Client, part: Part, wanted: &[Id]) -> Vec<Id> {
+    let ids = client.page().ids().into_iter();
+    let from = ids.skip_while(|(_, id)| *id != Id::Region(region(part)));
+    let own = from
+        .enumerate()
+        .take_while(|(at, (deep, _))| *at == 0 || *deep > 0);
+    let ids = own.map(|(_, (_, id))| id);
+    ids.filter(|id| matches!(id, Id::Region(_)) || wanted.contains(id))
+        .collect()
+}
+
+fn opened(options: Options) -> Client {
+    Client::new(options, shipped(), "none")
+}
+
+fn open(open: Open) -> Client {
+    opened(Options {
+        open,
+        ..Options::default()
+    })
+}
+
+fn talking(talk: Talk) -> Client {
+    opened(Options {
+        talk,
+        ..Options::default()
+    })
+}
+
+fn at(location: Option<Location>) -> Client {
+    opened(Options {
+        location: location.unwrap_or(Location::HOME),
+        ..Options::default()
+    })
+}
+
+/// The same, read again from a service that answers so.
+fn read_again(location: Option<Location>, answer: fn(&Request) -> Option<Answer>) -> Client {
+    let mut client = at(location);
+    let state = client.fixture();
+    assert_eq!(state.run(Asked::Reload), Ok(()));
+    state.settle_with(answer);
+    client
+}
+
+fn page_of<T>(items: Vec<T>, more: bool) -> Page<T> {
+    Page {
+        size: 20,
+        more,
+        next: more.then(|| "after".to_owned()),
+        page: Some(1),
+        total: Some(items.len() as u64),
+        items,
+    }
+}
+
+fn no_items(request: &Request) -> Option<Answer> {
+    let is_it = matches!(request, Request::Covered(..));
+    is_it.then(|| {
+        Answer::Covered(Ok(Covered {
+            page: page_of(Vec::new(), false),
+            below: Vec::new(),
+        }))
+    })
+}
+
+fn a_session(request: &Request) -> Option<Answer> {
+    let Request::Sessions(..) = request else {
+        return None;
+    };
+    let row = serde_json::from_str(&listed(&numbered(1))).ok()?;
+    Some(Answer::Sessions(Ok(page_of(vec![Ok(row)], true))))
+}
+
+fn no_answer(request: &Request) -> Option<Answer> {
+    Some(request.failed(Error::Service(ServiceError::Timeout)))
+}
+
+/// The order is the one that the client had before each part said its own (3d8b930), whether or not it is the best one: where
+/// it isn't, the case names the issue. Two things are newer: the dialog that uploads, and a list with nothing in it, which
+/// says so before what turns its pages. What a case expects is every region of the part, so one said twice, or left out, or
+/// said where it wasn't, fails too.
+#[test]
+fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
+    use InView::{Chat, Context, Filters, Message, Reload, Save, Send, Top};
+    use Region as Said;
+    let said = Id::Region;
+    let view = Id::View;
+    let dialog = Id::Dialog;
+    let pane = Id::Pane;
+    // Each view of a context begins so.
+    let head = || {
+        let tabs = [Context, Chat].map(view);
+        let top = [said(Said::View), view(Top), said(Said::Path)];
+        top.into_iter().chain(tabs)
+    };
+    let within = |rest: Vec<Id>| -> Vec<Id> { head().chain(rest).collect() };
+    // The same while the service can't be reached.
+    let cut_off = |rest: Vec<Id>| {
+        let mut ids = within(rest);
+        ids.insert(1, said(Said::Unreachable));
+        ids
+    };
+    let facts = || (0..5).map(|at| said(Said::Fact(at)));
+    let context = session::location().and_then(|it| it.context());
+    let sessions = context.map(Location::Sessions);
+    let items = context.map(Location::Context);
+    let first = "00000000-0000-0000-0001-000000000000".parse();
+    let first = first.map(InView::Item).unwrap_or(Top);
+    let listed = numbered(1).parse().map(InView::Session).unwrap_or(Top);
+
+    // The dialog that uploads begins so.
+    let adding = |rest: Vec<Id>| -> Vec<Id> {
+        let begins = [
+            said(Said::Dialog),
+            dialog(InDialog::Close),
+            said(Said::Body),
+            said(Said::Subject),
+            said(Said::Targets),
+            said(Said::Drop),
+            dialog(InDialog::Choose),
+        ];
+        begins.into_iter().chain(rest).collect()
+    };
+    let waiting = open(Open::Upload(Adding::Listed));
+    let files = waiting.state().files_listed().map(|it| it.files());
+    let files = files.into_iter().flatten().map(|it| it.id());
+    let files = files.flat_map(|id| [said(Said::Waiting(id)), dialog(InDialog::LeaveOut(id))]);
+    let refused = [said(Said::NotTaken), dialog(InDialog::ClearRefused)];
+    let foot = [said(Said::Chosen), dialog(InDialog::Confirm)];
+    let waiting_said: Vec<Id> = refused.into_iter().chain(files).chain(foot).collect();
+    assert_eq!(waiting_said.len(), 16, "six files");
+    let going = open(Open::Upload(Adding::Going));
+    let mut ids: Vec<_> = going.state().uploads().iter().map(|it| it.id()).collect();
+    assert_eq!(ids.len(), 5);
+    // The second failed.
+    ids.swap(0, 1);
+    let rows = ids
+        .into_iter()
+        .flat_map(|id| [said(Said::Upload(id)), dialog(InDialog::Cancel(id))]);
+    let going_said: Vec<Id> = [said(Said::Tally)].into_iter().chain(rows).collect();
+
+    let cases: Vec<(&str, Client, Part, Vec<Id>)> = vec![
+        (
+            "a session whose answer failed",
+            talking(Talk::Failing),
+            Part::View,
+            within(vec![
+                view(InView::Answers),
+                said(Said::Conversation),
+                said(Said::Standing),
+                said(Said::Failure),
+                view(Message),
+                view(Send),
+            ]),
+        ),
+        (
+            "a session that is answered",
+            talking(Talk::Working),
+            Part::View,
+            within(vec![
+                said(Said::Conversation),
+                said(Said::Standing),
+                view(Message),
+                view(InView::Stop),
+            ]),
+        ),
+        (
+            "a session with nothing in it",
+            talking(Talk::Empty),
+            Part::View,
+            within(vec![
+                said(Said::Conversation),
+                said(Said::Empty),
+                view(Message),
+            ]),
+        ),
+        (
+            "the sessions",
+            read_again(sessions.clone(), a_session),
+            Part::View,
+            within(vec![
+                view(Message),
+                view(Send),
+                said(Said::Sessions),
+                said(Said::Listed),
+                view(listed),
+                view(InView::Older),
+            ]),
+        ),
+        (
+            "sessions that can't be read",
+            read_again(sessions, no_answer),
+            Part::View,
+            cut_off(vec![
+                view(Message),
+                said(Said::Sessions),
+                said(Said::Unlisted),
+                view(Reload),
+            ]),
+        ),
+        (
+            "a message whose context is gone",
+            open(Open::CutOff),
+            Part::View,
+            within(vec![
+                view(Message),
+                said(Said::Failure),
+                said(Said::Sessions),
+                said(Said::Unlisted),
+                view(Reload),
+            ]),
+        ),
+        (
+            "a context's items",
+            at(items.clone()),
+            Part::View,
+            within(vec![
+                said(Said::Standing),
+                said(Said::Listed),
+                view(first),
+                view(InView::PageSize),
+                view(InView::NextPage),
+            ]),
+        ),
+        (
+            "a context with none, which says so first",
+            read_again(items.clone(), no_items),
+            Part::View,
+            within(vec![
+                said(Said::Standing),
+                view(InView::PageSize),
+                view(InView::NextPage),
+            ]),
+        ),
+        (
+            "items that can't be read",
+            read_again(items, no_answer),
+            Part::View,
+            cut_off(vec![
+                said(Said::Unlisted),
+                view(Reload),
+                view(InView::PageSize),
+            ]),
+        ),
+        (
+            "a search by words alone, under filters",
+            open(Open::Search(Went::Found(Texts::Dozen))),
+            Part::View,
+            within(vec![
+                view(Filters),
+                said(Said::Summary),
+                said(Said::Lexical),
+                said(Said::Standing),
+                said(Said::Listed),
+            ]),
+        ),
+        (
+            "a search that was refused",
+            open(Open::Search(Went::Refused)),
+            Part::View,
+            within(vec![
+                view(Filters),
+                said(Said::Summary),
+                said(Said::Unlisted),
+                view(Reload),
+            ]),
+        ),
+        (
+            "the beginning of a text",
+            open(Open::Item(Held::Long(Shows::Beginning))),
+            Part::View,
+            within(
+                [said(Said::Listed), view(InView::Delete)]
+                    .into_iter()
+                    .chain(facts())
+                    .chain([
+                        view(InView::Stages),
+                        view(Save),
+                        said(Said::Standing),
+                        view(InView::Fetch),
+                        said(Said::Conversation),
+                        said(Said::Below),
+                        view(InView::FetchBelow),
+                    ])
+                    .collect(),
+            ),
+        ),
+        (
+            "what can't be shown",
+            open(Open::Item(Held::Unshown)),
+            Part::View,
+            within(
+                [said(Said::Listed), view(InView::Delete)]
+                    .into_iter()
+                    .chain(facts())
+                    .chain([view(InView::Stages), said(Said::Standing), view(Save)])
+                    .collect(),
+            ),
+        ),
+        (
+            "a picture",
+            open(Open::Item(Held::Picture)),
+            Part::View,
+            within(
+                [said(Said::Listed), view(InView::Delete)]
+                    .into_iter()
+                    .chain(facts())
+                    .chain([view(Save), said(Said::Picture)])
+                    .collect(),
+            ),
+        ),
+        (
+            "where nothing lives",
+            at(Some(Location::read("/nowhere/at/all"))),
+            Part::View,
+            vec![
+                said(Said::View),
+                view(Top),
+                said(Said::Empty),
+                view(InView::Home),
+            ],
+        ),
+        (
+            "the side pane",
+            open(Open::Nothing),
+            Part::Pane,
+            vec![
+                said(Said::Pane),
+                said(Said::Selected),
+                pane(InPane::Begin(Task::CreateContext)),
+                pane(InPane::Begin(Task::RenameContext)),
+                said(Said::Contexts),
+            ],
+        ),
+        (
+            "a context to move",
+            open(Open::Move),
+            Part::Dialog,
+            vec![
+                said(Said::Dialog),
+                dialog(InDialog::Top),
+                dialog(InDialog::Close),
+                said(Said::Body),
+                said(Said::Subject),
+                said(Said::Targets),
+                said(Said::Chosen),
+                dialog(InDialog::Confirm),
+            ],
+        ),
+        (
+            "a context to delete",
+            open(Open::Delete),
+            Part::Dialog,
+            vec![
+                said(Said::Dialog),
+                dialog(InDialog::Top),
+                dialog(InDialog::Close),
+                said(Said::Body),
+                said(Said::Subject),
+                said(Said::Costs),
+                dialog(InDialog::Confirm),
+            ],
+        ),
+        (
+            "a place to add files",
+            open(Open::Upload(Adding::Nothing)),
+            Part::Dialog,
+            adding(Vec::new()),
+        ),
+        (
+            "files listed, and one not taken",
+            waiting,
+            Part::Dialog,
+            adding(waiting_said),
+        ),
+        (
+            "uploads in each state, of which one that failed is first",
+            going,
+            Part::Dialog,
+            adding(going_said),
+        ),
+        (
+            "a new context that was refused",
+            open(Open::Refused),
+            Part::Dialog,
+            vec![
+                said(Said::Dialog),
+                dialog(InDialog::Close),
+                said(Said::Body),
+                said(Said::Subject),
+                said(Said::Trouble),
+                dialog(InDialog::Name),
+                dialog(InDialog::Confirm),
+            ],
+        ),
+        (
+            "the settings",
+            open(Open::Settings),
+            Part::Dialog,
+            vec![
+                said(Said::Dialog),
+                dialog(InDialog::Close),
+                said(Said::Body),
+                said(Said::Theme),
+                dialog(InDialog::Palette),
+                dialog(InDialog::Scheme),
+                said(Said::Keyboard),
+                dialog(InDialog::Shortcuts),
+            ],
+        ),
+        (
+            "the keys",
+            open(Open::Help),
+            Part::Dialog,
+            vec![
+                said(Said::Dialog),
+                dialog(InDialog::Close),
+                said(Said::Body),
+                said(Said::Keys),
+                said(Said::Note),
+            ],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (told, client, part, wanted) in cases {
+        let heard = heard(&client, part, &wanted);
+        if heard != wanted {
+            wrong.push(format!("{told}:\n  heard  {heard:?}\n  wanted {wanted:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
