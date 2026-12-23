@@ -17,15 +17,14 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use native_core::request::{JSON, Verb};
+use native_core::request::{Piece, Request, Uploaded};
 
 use crate::client::Client;
 use crate::digest::Digest;
 use crate::file::{BLOCK, Print, Source};
 use crate::runtime::{pause, within};
-use crate::transport::{Answer, Content, Outgoing, Taken};
+use crate::transport::{Answer, Taken};
 use native_core::error::Error;
-use native_core::escape::escape;
 use native_core::events::Reconnect;
 
 /// How an upload deals with a service that fails or is slow.
@@ -282,26 +281,15 @@ impl Upload {
         };
         let length = self.source.length();
         let path: Vec<&str> = self.path.iter().map(String::as_str).collect();
-        let (size, field) = (length.to_string(), digest.field());
-        let name = format!(
-            "attachment; filename*=UTF-8''{}",
-            escape(self.source.name())
-        );
-        let outgoing = Outgoing {
-            verb: Verb::Post,
-            target: self.client.target(&path, &[])?,
-            accept: JSON,
-            headers: vec![
-                ("upload-complete", "?0"),
-                ("upload-length", &size),
-                ("repr-digest", &field),
-                ("content-type", &self.media_type),
-                ("content-disposition", &name),
-            ],
-            body: Content::default(),
+        let file = Uploaded {
+            name: self.source.name(),
+            media_type: &self.media_type,
+            length,
+            digest: &digest.field(),
         };
+        let request = Request::create_upload(self.client.target(&path, &[])?, &file);
         let limit = self.client.options().request_timeout;
-        let answer = within(limit, self.client.open(outgoing)).await?;
+        let answer = within(limit, self.client.open(request)).await?;
         // Only the id is taken from it. An address could lead to another machine.
         let location = answer.header("location").unwrap_or_default();
         let id = location.trim_end_matches('/').rsplit('/').next();
@@ -337,32 +325,24 @@ impl Upload {
         if is_last && bytes.is_empty() {
             tell(Progress::Finishing);
         }
-        let digest = Digest::of(&bytes).field();
-        let at = offset.to_string();
+        let piece = Piece {
+            offset,
+            is_last,
+            digest: &Digest::of(&bytes).field(),
+            bytes,
+        };
+        let request = Request::append_upload(target_of(&self.client, &self.path, ticket)?, piece);
         let taken = Arc::new(AtomicU64::new(offset));
-        let body = {
+        let told: Taken = {
             let (taken, tell) = (Arc::clone(&taken), Arc::clone(tell));
-            let taken: Taken = Box::new(move |length| {
+            Box::new(move |length| {
                 let length = length as u64;
                 let so_far = taken.fetch_add(length, Ordering::Relaxed) + length;
                 tell(Progress::Sending(so_far));
                 if is_last && so_far == end {
                     tell(Progress::Finishing);
                 }
-            });
-            Content::told(bytes, taken)
-        };
-        let outgoing = Outgoing {
-            verb: Verb::Patch,
-            target: target_of(&self.client, &self.path, ticket)?,
-            accept: JSON,
-            headers: vec![
-                ("content-type", "application/partial-upload"),
-                ("upload-offset", &at),
-                ("upload-complete", if is_last { "?1" } else { "?0" }),
-                ("content-digest", &digest),
-            ],
-            body,
+            })
         };
         let patience = self.options.patience;
         let patience = if is_last {
@@ -370,7 +350,7 @@ impl Upload {
         } else {
             patience.piece
         };
-        let sent = self.client.exchange(outgoing);
+        let sent = self.client.exchange(request, Some(told));
         let mut answer = while_moving(patience, &taken, sent).await?;
         let is_final = answer.header("upload-complete") == Some("?1");
         if answer.is_success() && is_last {
@@ -450,15 +430,8 @@ fn target_of(client: &Client, path: &[String], ticket: &Ticket) -> Result<String
     client.target(&path, &[])
 }
 
-async fn ask(client: &Client, verb: Verb, target: String) -> Result<Answer, Error> {
-    let outgoing = Outgoing {
-        verb,
-        target,
-        accept: JSON,
-        headers: Vec::new(),
-        body: Content::default(),
-    };
-    let answer = within(client.options().request_timeout, client.open(outgoing));
+async fn ask(client: &Client, request: Request) -> Result<Answer, Error> {
+    let answer = within(client.options().request_timeout, client.open(request));
     answer.await.map_err(|error| match error {
         Error::Refused(problem) if problem.status == 404 => Error::UnknownUpload,
         error => error,
@@ -466,11 +439,13 @@ async fn ask(client: &Client, verb: Verb, target: String) -> Result<Answer, Erro
 }
 
 async fn held(client: &Client, path: &[String], ticket: &Ticket) -> Result<Answer, Error> {
-    ask(client, Verb::Head, target_of(client, path, ticket)?).await
+    let target = target_of(client, path, ticket)?;
+    ask(client, Request::upload_offset(target)).await
 }
 
 async fn drop_upload(client: &Client, path: &[String], ticket: &Ticket) -> Result<bool, Error> {
-    match ask(client, Verb::Delete, target_of(client, path, ticket)?).await {
+    let target = target_of(client, path, ticket)?;
+    match ask(client, Request::cancel_upload(target)).await {
         Ok(_) => Ok(true),
         Err(Error::UnknownUpload) => Ok(false),
         Err(error) => Err(error),
