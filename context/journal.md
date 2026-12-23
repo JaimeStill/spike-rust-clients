@@ -5,6 +5,11 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **Lessons are sorted before each merge** (m3-lessons), after Jaime asked how a mistake is kept from coming again. Until
+  now the lead had to remember to make a rule of one. Of 2026-12-23's: a push refused while a check runs is in the hook;
+  a message held to its sender is C11b, and a format tried on what common programs write is C11c; claims stronger than
+  the code are in the list every agent reads. Which of the last a machine could catch isn't known.
+
 - **The review of how files come in found six faults, and they are mended** (m3-files, issue 82;
   [0013](../docs/decisions/0013-files-in.md) as built).
   - **Windows' checks failed on an address that Windows never meets.** The reader of a `text/uri-list` stood in the toolkit

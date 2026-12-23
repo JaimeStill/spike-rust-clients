@@ -15,6 +15,7 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
    `reviewed`, which the ruleset requires, and GitHub merges it once CI passes. No person approves a pull request.
    Read each run's result when the next report comes: a failure on one system alone shows nowhere else.
    Close the last round by name; what comes after is an issue, unless it loses a person's work or place.
+   **Push once the author has handed the commit over,** and not before.
 5. With every slice, update README, the parity matrix and the journal, and commit them. Work that isn't recorded there
    is lost at the next compaction or handoff.
 6. After a merge, see that `main`'s own run is green, the stress tests above all, which no pull request waits for: a
@@ -56,6 +57,13 @@ screens.
   factory.
 - **The factory serves the client** (Jaime, 2026-12-21): a change to it answers a cost already seen in feature work, in
   its simplest form. Past about a fifth of the time, features come first. No bike-shedding.
+- **Every finding is sorted before the merge** (Jaime, 2026-12-23: a mistake isn't made twice). A reviewer's, a tester's,
+  CI's and the lead's own alike. What a machine can catch becomes a check or a test; what needs judgment becomes a rule in
+  [STANDARDS](../STANDARDS.md), or sharpens one; what happened once by chance is recorded, and left. **The second of a
+  kind becomes a check,** or the factory's table says why it can't. A milestone's end takes out the rules and checks that
+  caught nothing.
+- **Before a question goes to Jaime,** look for the decision that already answers it, in `docs/decisions/` and under
+  Answered in [questions](questions.md), not only for the open question.
 - **After each slice, look back** in the journal: rows passed, time, tokens, rework, and the one change worth making. A
   rule that didn't help is taken out.
 

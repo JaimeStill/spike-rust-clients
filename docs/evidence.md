@@ -99,6 +99,21 @@ Jaime, 2026-12-20, extending the operation kinds from a domain to every module (
 
 Jaime, 2026-12-21. Found after the fact: the runner sent a create that isn't idempotent twice; HTTP's idempotency keys are the idiom for that. Uploads follow the IETF's resumable upload draft (`native-http`'s `upload.rs`)
 
+## C11b
+
+**First worded:** A message from another program is believed only from the sender that was asked, and for the request that was made.
+
+2026-12-23: the file dialog's answer was checked by the path of its request and not by who sent it, so any program on the
+session's bus could have given the client files that the person never picked. Its author's 21 planted faults didn't show
+it, since the tests' stand-in sent no sender at all; a review found it. Two programs that forge are in the tests now.
+
+## C11c
+
+**First worded:** What reads another program's format is tried on what the programs in common use write, and not on its specification alone.
+
+2026-12-23: a list whose last line isn't ended was refused as cut short, as RFC 2483 has it. Chromium ends none, so every
+download dragged from Chrome would have been refused. Its source said so, and no test of ours could.
+
 ## C17
 
 **First worded:** Code and scripts that start heavy work bound its memory as well as its time.

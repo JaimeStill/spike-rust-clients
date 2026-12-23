@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Refuses a push from the wrong GitHub account, to another repository, or with private details.
+# Refuses a push from the wrong GitHub account, to another repository, with private details, or while a check runs on the work.
 set -euo pipefail
 url="${2:-}"
 case "$url" in
@@ -14,4 +14,13 @@ if [ "$login" != "JaimeStill" ]; then
   echo "pre-push: gh is signed in as $login, not JaimeStill" >&2
   exit 1
 fi
-exec "$(git rev-parse --show-toplevel)/scripts/lint-private.sh"
+top="$(git rev-parse --show-toplevel)"
+# Someone is still at work here, as when the lead pushes a commit that its author hasn't handed over.
+for run in $(pgrep -f '^bash .*bounded\.sh ' || true); do
+  at="$(readlink "/proc/$run/cwd" 2>/dev/null || true)"
+  if [ "$at" = "$top" ] || [[ "$at" == "$top"/* ]]; then
+    echo "pre-push: a check still runs on this work (process $run); push once it has ended and its author is done" >&2
+    exit 1
+  fi
+done
+exec "$top/scripts/lint-private.sh"
