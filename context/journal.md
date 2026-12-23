@@ -3,6 +3,31 @@
 Newest first. Failures and dead ends stay in. An entry once on `main` is never reworded: a new entry corrects it, since
 a merge keeps both sides' lines (`.gitattributes`).
 
+## 2026-12-23
+
+- **A person makes, renames, moves and deletes contexts, and deletes items** (m3-organize, checkpoint 4, A1 to A8 and I10,
+  issue 95).
+  - The state and the frames were there; what they drew, and what a delete may do, were not. A delete is a type of its own
+    now (`Removal`), with what it is of, what was shown, and whether its answer was lost; so is the choice of a context to
+    move into (`Picker`). The filter was one already.
+  - **Every change is sent once.** Before, a rename, a move and a delete whose answer was lost were sent again by the
+    client, which the settled design allowed since a second one changes nothing or is refused. But a second delete can meet
+    what another client made meanwhile. What became of it is read, or said not to be known.
+  - A delete looks right before it is sent, whether the context has the name and the parent that were shown, and whether
+    the item is where it was shown to be. The service checks a number alone, so a change in the moment between is still
+    open (`docs/proposals/safe-writes.md`, 3).
+  - The model that walks the orders found two faults: the button came alive in the instant that the names of the contexts
+    came, so a press could confirm what nobody had read; and while a second delete was on its way, a read that said "not
+    found" took the page away, and the doubt with it. What has only just shown can't be confirmed for a second now.
+  - **A field never said why it was refused.** Both backends build the node of a field themselves, for the letters in it, and
+    kept only its name; the toolkit's description was told and then written over. The toolkit hands them what it tells of
+    the field now, by one function, and the backends' contract holds it. A control says that it is refused, as
+    `aria-invalid` does.
+  - The contract's own rule for a glyph took an arrow that was scrolled away beneath a dialog's foot for the button's own.
+  - A test answered every read of an item with the first of twelve, so a delete of the twelfth named another; it had passed.
+  - A dialog says that a message written in the context's chat and not sent goes with it. Where such a message is kept
+    when the service deletes the session is still issue 111.
+
 ## 2026-12-22
 
 - **What review and use found in a text shown whole** (m3-whole, issue 120;

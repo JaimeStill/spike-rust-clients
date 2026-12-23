@@ -47,14 +47,14 @@ difference with its reason.
 
 | # | Feature | Status | Evidence |
 |---|---------|--------|----------|
-| A1 | New explicit context | To do | |
-| A2 | New query context with the filter editor, refused conditions marked | To do | |
-| A3 | Rename | To do | |
-| A4 | Move, with a tree picker of its own | To do | |
-| A5 | Delete, confirming the descendant count, asking again when it changed | To do | |
-| A6 | New context disabled on a query context, with the reason; root offers New alone | To do | |
-| A7 | Refusals show in the dialog, which stays open | To do | |
-| A8 | The tree updates in place after each change | To do | |
+| A1 | New explicit context | Built | Built (m3-organize): mikoshi-screens' `organize::what_cannot_be_done_on_a_context_says_why`, `overlay::a_context_is_made_by_keys_and_by_clicks`; on the service, `.state/shots/app-writes/flow/1280-light-1-made.png`, `.state/shots/app-writes/wide/` |
+| A2 | New query context with the filter editor, refused conditions marked | Built | Built (m3-organize): mikoshi-screens' `organize::a_refused_condition_is_marked_until_it_is_changed`; `.state/shots/app-writes/wide/`, `nd/`; refused, `.state/shots/preview/refused*/`. The client refuses a value that isn't one before it is sent, so the service refused none in use |
+| A3 | Rename | Built | Built (m3-organize): mikoshi-screens' `organize::a_name_that_is_taken_keeps_the_dialog_and_a_free_one_is_taken_at_once`; `.state/shots/app-writes/flow/1280-light-2-renamed.png` |
+| A4 | Move, with a tree picker of its own | Built | Built (m3-organize): mikoshi-screens' `organize::a_context_is_moved_to_one_chosen_by_keys_in_a_tree_of_the_dialog`, `a_context_is_chosen_by_a_click_and_another_after_a_refusal`, `fresh::what_is_chosen_to_move_into_is_called_as_it_is_now_until_it_is_gone`; `.state/shots/app-writes/flow/1280-light-3-to.png` and `4-moved`, `nd/` |
+| A5 | Delete, confirming the descendant count, asking again when it changed | Built | Built (m3-organize): the model `removing::*` over orders of press, answer, loss and another client's change; mikoshi-screens' `organize::a_context_is_deleted_after_it_is_named_with_what_goes_with_it`, `a_delete_that_the_service_counts_otherwise_asks_again`; `.state/shots/app-writes/wide/`, `nd/`, `flow/1280-light-6-deleted.png` |
+| A6 | New context disabled on a query context, with the reason; root offers New alone | Built | Built (m3-organize): mikoshi-screens' `organize::what_cannot_be_done_on_a_context_says_why` |
+| A7 | Refusals show in the dialog, which stays open | Built | Built (m3-organize): mikoshi-screens' `organize::a_name_that_is_taken_keeps_the_dialog_and_a_free_one_is_taken_at_once`; `.state/shots/app-writes/wide/1280-light-a7-taken.png` |
+| A8 | The tree updates in place after each change | Built | Built (m3-organize): on the service, `.state/shots/app-writes/flow/`, a context made, renamed, moved and deleted, the tree after each |
 
 ## Context view
 
@@ -90,7 +90,7 @@ difference with its reason.
 | I7 | Stages timeline, live, with attempts, replica, batches, and failure reason | To do | |
 | I8 | Stages open while ingest runs and close when it ends, unless toggled | To do | |
 | I9 | Retry on a failed, cancelled, or incomplete ingest | To do | |
-| I10 | Delete, naming the contexts that lose the item | To do | |
+| I10 | Delete, naming the contexts that lose the item | Built | Built (m3-organize): `removing::*` with an item; mikoshi-screens' `organize::an_item_is_deleted_after_each_context_that_loses_it_is_named`; `.state/shots/app-writes/idel/` |
 | I11 | Analysis origin: saved answer, extraction, and bound analysis, with links | To do | |
 
 ## Search
