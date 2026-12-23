@@ -5,16 +5,18 @@
 use crate::support::{Bare, open};
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::{ItemDetail, Making, Origin, Provenance};
 use mikoshi_fixture::answers::{SHARE, item};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Command;
-use mikoshi_state::focus::InView;
+use mikoshi_state::focus::{InPane, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
+use mikoshi_state::tree::RowKey;
 use native_core::content::{Kind, Unlaid};
 use native_core::error::Error as ServiceError;
 use native_own::Window;
@@ -1036,6 +1038,36 @@ fn a_person_who_comes_back_from_what_opens_over_a_text_finds_their_place() {
             }
         }
     }
+}
+
+/// A person who scrolled down a text and left it by the side pane's tree, which has the focus since, comes back to where they
+/// were, also after they have been at something else in the view meanwhile.
+#[test]
+fn a_text_left_by_the_tree_comes_back_where_it_was_scrolled() {
+    let long: Vec<_> = (0..200).map(|at| format!("line {at}\n\n")).collect();
+    let it = text(Kind::Markdown, &long.concat(), Part::Whole, None);
+    let mut window = holding(answer::<0>, SIZES[0], it);
+    window.point(place(&window, &Id::Region(Region::Conversation)).center());
+    window.frame();
+    window.wheel(Wheel {
+        points: -2000.0,
+        ..Wheel::default()
+    });
+    rest(&mut window);
+    let before = read(&window);
+    assert!(before.iter().all(|(line, _)| line != "line 0") && before.len() > 5);
+    let root = Id::Pane(InPane::Row(RowKey::Context(ContextId::ROOT)));
+    window.click(place(&window, &root).center());
+    rest(&mut window);
+    assert_eq!(window.app().app.state().location(), Location::HOME);
+    window.ask(Action::Focus, node_id(&Id::View(InView::Context)));
+    rest(&mut window);
+    assert_eq!(window.app().focus(), Some(&Id::View(InView::Context)));
+    window.travel(true, true);
+    rest(&mut window);
+    assert_ne!(window.app().app.state().location(), Location::HOME);
+    assert_eq!(read(&window), before);
+    assert_eq!(window.app().focus(), Some(&Id::View(InView::Top)));
 }
 
 /// Notices with nothing in them take no focus, so it stays in the text, which hears Escape for its selection. The list closes
