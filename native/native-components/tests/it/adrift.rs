@@ -11,6 +11,8 @@ on_each_backend!(
     letters_typed_on_as_their_field_goes_are_no_shortcuts,
     letters_typed_on_as_another_field_takes_its_place_are_typed_there,
     a_shortcut_is_one_again_once_the_run_has_ended,
+    a_pause_of_three_quarters_of_a_second_ends_the_run_and_a_shorter_one_does_not,
+    a_shortcut_that_is_tried_again_and_again_is_one_after_three_seconds,
 );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -138,19 +140,19 @@ fn strike<D: Driver<Room>>(window: &mut D, letter: char) {
     window.press(Key::Char(letter), Modifiers::NONE);
 }
 
-/// Lets this many frames pass, each a sixtieth of a second by the window's own time.
+/// Lets this many frames pass, each 16 ms by the window's own time.
 fn pass<D: Driver<Room>>(window: &mut D, frames: usize) {
     for _ in 0..frames {
         window.frame();
     }
 }
 
-/// For longer than a pause may be from the first letter on, with a Space and the Enter that would send it, which would press
+/// For longer in all than one pause may be, with a Space and the Enter that would send it, which would press
 /// what the focus has come to.
 fn letters_typed_on_as_their_field_goes_are_no_shortcuts<D: Driver<Room>>() {
     for from in [At::Dialog, At::View] {
         let mut window: D = typed(from, At::Nowhere);
-        for _ in 0..3 {
+        for _ in 0..2 {
             for letter in ['s', '?'] {
                 strike(&mut window, letter);
                 pass(&mut window, 20);
@@ -209,4 +211,35 @@ fn a_shortcut_is_one_again_once_the_run_has_ended<D: Driver<Room>>() {
     strike(&mut window, 's');
     window.frame();
     assert_eq!(window.app().app.done, [Act::Send, Act::Settings]);
+}
+
+/// Presses `s` this many frames after it was last pressed, the two that the driver gives a key among them.
+fn strike_after<D: Driver<Room>>(window: &mut D, frames: usize) {
+    pass(window, frames - 2);
+    strike(window, 's');
+}
+
+fn a_pause_of_three_quarters_of_a_second_ends_the_run_and_a_shorter_one_does_not<
+    D: Driver<Room>,
+>() {
+    // 736 ms, and 752 ms.
+    for (frames, done) in [(46, vec![]), (47, vec![Act::Settings])] {
+        let mut window: D = typed(At::Dialog, At::Nowhere);
+        strike(&mut window, 's');
+        strike_after(&mut window, frames);
+        assert_eq!(window.app().app.done, done, "{frames} frames");
+    }
+}
+
+/// Each try is within a pause of the one before, and dropped, until the field has been gone for too long.
+fn a_shortcut_that_is_tried_again_and_again_is_one_after_three_seconds<D: Driver<Room>>() {
+    let mut window: D = typed(At::Dialog, At::Nowhere);
+    strike(&mut window, 's');
+    // To 2.7 s and a little, and then to 3.4 s.
+    for _ in 0..4 {
+        strike_after(&mut window, 42);
+        assert_eq!(window.app().app.done, []);
+    }
+    strike_after(&mut window, 42);
+    assert_eq!(window.app().app.done, [Act::Settings]);
 }
