@@ -103,8 +103,9 @@ pub struct Doing<'a> {
     /// What the pointer did to it, with the press that gave it the focus, for a backend whose field doesn't follow
     /// the pointer itself.
     pub drags: &'a [Drag],
-    /// Whether something covers it, or the pointer is over it and on something that lies over it, so that a field that follows the pointer
-    /// itself must not.
+    /// Whether something covers it, or the pointer is over it and on something that lies over it, so that a field that
+    /// follows the pointer itself must not. It says nothing of the keyboard: a field that is [typed](Self::typed) in takes
+    /// every key, wherever the pointer rests.
     pub is_under: bool,
     /// Whether the last frame didn't show it. It starts with the caret at its end then, and keeps nothing of what
     /// was shown under its name before.

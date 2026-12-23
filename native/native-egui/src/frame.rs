@@ -12,7 +12,7 @@ use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
     Align2, Color32, Context, CursorIcon, Event, Frame as Around, Id, Key, KeyboardShortcut,
-    Margin, Modifiers, OpenUrl, Painter, Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind,
+    Margin, Modifiers, OpenUrl, Painter, Pos2, Rect as Box2, ScrollArea, Sense, Stroke, StrokeKind,
     TextBuffer, TextEdit, Theme, Ui, UiBuilder, ViewportCommand, pos2,
 };
 use native_toolkit::adapter::{Update, accesskit_id};
@@ -259,6 +259,10 @@ impl Backend for Frame<'_> {
             }
             self.ui.input_mut(|input| input.events.extend(typed));
         }
+        // egui has one switch for the pointer and the keys, and a person types on wherever the pointer rests. So a field with
+        // the focus stays switched on, and what lies over it takes the pointer from it, as one of egui's own widgets there
+        // would.
+        let is_on = !doing.is_under || is_typed;
         let line = field.style.line;
         let place = text_place(field.rect, line, field.lines);
         // The bar of what scrolls stands nearer the edge than the text does.
@@ -314,7 +318,7 @@ impl Backend for Frame<'_> {
                 .font(font.clone())
                 .text_color(ink)
                 .frame(Around::NONE.inner_margin(margin))
-                .interactive(!doing.is_under)
+                .interactive(is_on)
                 .desired_width(f32::INFINITY);
             let is_changed = ui.add(edit).changed();
             if is_typed {
@@ -355,6 +359,11 @@ impl Backend for Frame<'_> {
                 show(ui)
             }
         });
+        if doing.is_under && is_typed {
+            let taken = area(field.rect).intersect(clip);
+            self.ui
+                .interact(taken, id.with("over"), Sense::CLICK | Sense::DRAG);
+        }
         note(self.ui.ctx(), id, field.text);
         Edited {
             is_changed: shown.inner,

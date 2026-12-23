@@ -3,8 +3,11 @@
 use super::names::name;
 use super::{Id, Screen};
 use crate::Feed;
-use mikoshi_state::state::Event as Happened;
+use mikoshi_state::command::{Command as Asked, Refusal};
+use mikoshi_state::focus::Focus;
+use mikoshi_state::state::{Event as Happened, State};
 use native_toolkit::Effect;
+use std::cell::Cell;
 
 /// The last of something told, and how many were told before it: each is another node, since a tool tells a
 /// live node when it comes or its name changes, and the same told again would change nothing.
@@ -53,7 +56,54 @@ impl Told {
     }
 }
 
+/// Why something couldn't be done, and what that was.
+pub(super) struct Refused {
+    why: Refusal,
+    /// The command, or none for what a control or a key offers and can't do.
+    command: Option<Asked>,
+}
+
+impl Refused {
+    /// Whether `state` refuses it still, for the same reason.
+    fn holds(&self, state: &State) -> bool {
+        let is_it = |offer: Option<Refusal>| offer.as_ref() == Some(&self.why);
+        if let Some(command) = &self.command {
+            return is_it(state.check(command).err());
+        }
+        let is_offered = |at: &Focus| {
+            let found = Cell::new(false);
+            if let Some(control) = state.control(at) {
+                control.kind.map(|offer| {
+                    found.set(found.get() || is_it(offer.err()));
+                });
+            }
+            found.get()
+        };
+        let mut shortcuts = state.shortcuts().into_iter();
+        let mut ways = [Asked::Back, Asked::Forward].into_iter();
+        ways.any(|way| is_it(state.check(&way).err()))
+            || shortcuts.any(|it| is_it(it.command.err()))
+            || state.order().iter().any(is_offered)
+    }
+}
+
 impl<F: Feed> Screen<F> {
+    /// Tells why something can't be done: `command`, or without one what a control offers.
+    pub(super) fn tell_refused(&mut self, why: Refusal, command: Option<Asked>) {
+        self.refusal.tell(why.to_string());
+        let refused = Refused { why, command };
+        // What only this attempt could show has no end to wait for.
+        self.refused = Some(refused).filter(|it| it.holds(self.feed.state()));
+    }
+
+    /// Ends telling it once it holds no more, as when the message before has been sent.
+    pub(super) fn end_refusal(&mut self) {
+        let state = self.feed.state();
+        if self.refused.take_if(|it| !it.holds(state)).is_some() {
+            self.refusal.clear();
+        }
+    }
+
     /// Takes the state's outbox: what a person is told is told, and where the state asks the focus to go is the
     /// toolkit's, which owns it, as is giving a place that has come back its focus.
     pub(super) fn take_events(&mut self) -> Vec<Effect<Id>> {

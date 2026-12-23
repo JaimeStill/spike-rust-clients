@@ -222,6 +222,43 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         }
     }
 
+    /// The nearest place at or above a box where it covers no field that was shown so far, with this much space between
+    /// them: what is told a person must not hide what they type. Where the window has no room above, it is under the lowest
+    /// field that it would cover, and where there is none either, it stays.
+    pub fn clear_of_fields(&self, rect: Rect, gap: f32) -> Rect {
+        let drawn = self.toolkit.drawn.iter();
+        let fields = drawn.filter(|it| self.toolkit.fields.contains(&node_id(&it.id)));
+        let fields: Vec<Rect> = fields.map(|it| it.shown).collect();
+        let covers = |own: &Rect| {
+            let mut fields = fields.iter();
+            let cut = |field: &&Rect| {
+                let both = field.cut(own);
+                both.width() > 0.0 && both.height() > 0.0
+            };
+            fields.find(cut).copied()
+        };
+        let (window, high) = (self.window(), rect.height());
+        let clear = |mut own: Rect, step: fn(&Rect, f32, f32) -> f32| {
+            // Each step passes a field, and comes back to none.
+            for _ in 0..=fields.len() {
+                let Some(field) = covers(&own) else {
+                    let is_held = own.top >= window.top && own.bottom <= window.bottom;
+                    return is_held.then_some(own);
+                };
+                let top = step(&field, gap, high);
+                own = Rect {
+                    top,
+                    bottom: top + high,
+                    ..own
+                };
+            }
+            None
+        };
+        let above = clear(rect, |field, gap, high| field.top - gap - high);
+        let below = || clear(rect, |field, gap, _| field.bottom + gap);
+        above.or_else(below).unwrap_or(rect)
+    }
+
     /// The node that an accessibility tool asks a list to have in view.
     pub fn wanted(&self, list: &str) -> Option<NodeId> {
         if self.is_covered(list) {

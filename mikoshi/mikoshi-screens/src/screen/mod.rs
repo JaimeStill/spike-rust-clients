@@ -42,7 +42,7 @@ use self::focus::Filling;
 
 use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
-use self::outbox::Told;
+use self::outbox::{Refused, Told};
 use self::page::MISSING;
 use self::picker::Choosing;
 use self::places::{Place, content_name};
@@ -233,8 +233,11 @@ pub struct Screen<F> {
     bodies: HashMap<Discriminant<Dialog>, Body>,
     /// The field of the open dialog that the person is at.
     filling: Filling,
-    /// Why the last thing that was asked for couldn't be done, until something else is asked for.
+    /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
+    /// what is told holds no more.
     refusal: Told,
+    /// What that is told of, where it can come to hold no more.
+    refused: Option<Refused>,
     /// What happened last that a person is to hear of.
     said: Told,
     /// Where the palette of this name fails the check, as the settings list it. Kept, since the check resolves the
@@ -274,6 +277,7 @@ impl<F: Feed> Screen<F> {
             bodies: HashMap::new(),
             filling: Filling::default(),
             refusal: Told::default(),
+            refused: None,
             said: Told::default(),
             warnings: None,
             listing: RefCell::new(None),
@@ -322,9 +326,12 @@ impl<F: Feed> Screen<F> {
             // A set a person added since shows in the list.
             self.read_sets();
         }
-        match self.feed.run(command) {
-            Ok(()) => self.refusal.clear(),
-            Err(refusal) => self.refusal.tell(refusal.to_string()),
+        match self.feed.run(command.clone()) {
+            Ok(()) => {
+                self.refusal.clear();
+                self.refused = None;
+            }
+            Err(refusal) => self.tell_refused(refusal, Some(command)),
         }
         self.settle();
     }
@@ -360,6 +367,7 @@ impl<F: Feed> Screen<F> {
     fn settle(&mut self) {
         self.feed.settle();
         self.follow();
+        self.end_refusal();
     }
 }
 
@@ -390,7 +398,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
                 Ok(command) => self.ask(command),
                 // Enter in what isn't filled in yet does nothing, as on the web: its button says what is missing.
                 Err(Refusal::Unfinished(_)) => {}
-                Err(refusal) => self.refusal.tell(refusal.to_string()),
+                Err(refusal) => self.tell_refused(refusal, None),
             },
             Command::Conversation(command) => {
                 let left = self.here.transcript.run(command, backend);
@@ -398,7 +406,10 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
                     self.open(&lead, backend);
                 }
             }
-            Command::Missing => self.refusal.tell(MISSING.to_owned()),
+            Command::Missing => {
+                self.refused = None;
+                self.refusal.tell(MISSING.to_owned());
+            }
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),
