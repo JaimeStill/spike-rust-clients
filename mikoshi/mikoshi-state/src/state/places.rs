@@ -229,13 +229,14 @@ impl State {
     }
 
     /// Shows that nothing lives where the client is, once the service says that what the place names is gone: as
-    /// when it opens where it was left, or a person goes back, and somebody has deleted that since. A context that has
-    /// shown stays, and says why it can't be read again. It closes nothing that is
-    /// open over it. A session that is gone isn't one: words that a person wrote there, or that may not have arrived,
+    /// when it opens where it was left, or a person goes back, and somebody has deleted that since, or deletes it while it
+    /// shows. It closes nothing that is open over it, and what is typed in the search stays there. A session that is gone isn't one: words that a person wrote there, or that may not have arrived,
     /// stay with it, and it says why it can't be read, under the way to its context.
     pub(super) fn find_nowhere(&mut self, is_context: bool) {
+        if self.query == asked_in(&self.view) {
+            self.query.clear();
+        }
         self.view = View::Unknown(self.location().lost());
-        self.query.clear();
         if is_context {
             // What acts on the selected context has one that is there.
             self.selected = ContextId::ROOT;
@@ -336,7 +337,7 @@ impl State {
         if path.as_ref().is_err_and(Error::is_gone) && self.selected_is_gone() {
             return;
         }
-        let is_gone = path.as_ref().is_err_and(Error::is_gone) && self.path.shown().is_none();
+        let is_gone = path.as_ref().is_err_and(Error::is_gone);
         self.path.settle(path);
         // One that spans every context is there without the one that was selected, and the root is where the way out
         // leads.

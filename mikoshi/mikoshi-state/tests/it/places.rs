@@ -7,6 +7,7 @@ use std::io::Read as _;
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::{Path, PathBuf};
 
+use mikoshi_domain::events::Happening;
 use mikoshi_fixture::server::{SOON, Service, runtime};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::command::{Change, Command, Field};
@@ -19,11 +20,13 @@ use mikoshi_state::state::{Start, State};
 use mikoshi_state::view::View;
 use native_core::page::At;
 
-use crate::support::chat::{chat_path, plain, quiet, said, waiting};
+use crate::support::chat::{chat_path, happened, hear, plain, quiet, said, the_events, waiting};
 use crate::support::files::{Place, share};
 use crate::support::finished;
 use crate::support::states::{at, of_item};
-use crate::support::{ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, World, context, gone, item, silence};
+use crate::support::{
+    ANALYSIS, FAILED, PLAIN, PSYOPS, ROOT, SHARE, World, context, gone, item, silence,
+};
 
 fn go(world: &World, state: &mut State, path: &str) {
     world.run(state, Command::Open(Location::read(path)));
@@ -167,13 +170,32 @@ fn a_place_that_is_gone_before_any_of_it_showed_is_one_where_nothing_lives() {
         world.run(&mut state, Command::Back);
         assert!(nowhere(&state, &path), "{path}");
     }
-    // What has shown stays where it is, and says why it can't be read again.
-    let path = at(PSYOPS);
-    let mut state = world.open(&path);
-    state.run(Command::Reload).unwrap();
-    state.settle_with(|request| Some(request.failed(gone())));
-    assert_eq!(state.location(), Location::read(&path));
-    assert!(state.path().error().is_some());
+}
+
+/// Another client deletes the context that shows, or one above it. What a person had typed in the search stays.
+#[test]
+fn a_context_that_another_client_deletes_while_it_shows_is_nowhere() {
+    let views = ["", "/chat", "/search?q=ghost"];
+    for (view, deleted) in views.into_iter().zip([PSYOPS, SHARE, PSYOPS]) {
+        let world = World::new();
+        let path = format!("{}{view}", at(PSYOPS));
+        let mut state = world.open(&path);
+        let events = the_events(&state);
+        world.run(&mut state, Command::Write(Field::Search, "typed".into()));
+        let id = context(deleted);
+        let below = if deleted == SHARE { 2 } else { 1 };
+        world.store.contexts.delete(&id.to_string(), below).unwrap();
+        hear(
+            &mut state,
+            &events,
+            [happened(Happening::ContextDeleted(id))],
+        );
+        world.settle(&mut state);
+        assert!(matches!(state.view(), View::Unknown(_)), "{path}");
+        assert_eq!(state.location().to_string(), path);
+        assert_eq!((state.selected(), state.query()), (ROOT, "typed"), "{path}");
+        assert!(state.path().shown().is_some(), "{path}");
+    }
 }
 
 #[test]
