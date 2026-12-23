@@ -91,6 +91,7 @@ struct Span {
     is_partial: bool,
     top: f64,
     bottom: f64,
+    width: f64,
 }
 
 impl Teller {
@@ -541,6 +542,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 is_partial,
                 top: rows.first().map_or(0.0, |row| row.top) - above,
                 bottom: last.unwrap_or(above) - above,
+                width,
             });
             let before = parts.levels[level][part];
             let is_moved = before
@@ -561,7 +563,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 node.bounds = Some(Bounds {
                     left: 0.0,
                     top: now.top,
-                    right: width,
+                    right: now.width,
                     bottom: now.bottom,
                 });
                 node.children = children(own, &slots, nodes);
@@ -614,6 +616,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 bottom: rows
                     .last()
                     .map_or(0.0, |row| row.top + f64::from(row.height)),
+                width: f64::from(self.width().unwrap_or(0.0)),
             };
             if known == Some(now) {
                 continue;
@@ -640,7 +643,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             node.bounds = Some(Bounds {
                 left: 0.0,
                 top: now.top,
-                right: f64::from(self.width().unwrap_or(0.0)),
+                right: now.width,
                 bottom: now.bottom,
             });
             nodes.push((own, node));

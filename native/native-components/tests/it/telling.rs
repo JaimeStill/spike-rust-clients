@@ -161,6 +161,10 @@ fn what_a_tool_hears_first_is_where_a_person_goes<D: Driver<Window>>() {
 /// driver sees to, nor of an end that isn't one, and what it knows in the end is what a fresh one is told.
 #[test]
 fn whatever_shows_meanwhile_a_tool_ends_with_all_of_it() {
+    comes_and_goes(3);
+}
+
+fn comes_and_goes(rounds: usize) {
     let mut seed = 7_u64;
     let mut next = |below: usize| {
         seed ^= seed << 13;
@@ -168,7 +172,7 @@ fn whatever_shows_meanwhile_a_tool_ends_with_all_of_it() {
         seed ^= seed << 17;
         (seed % below as u64) as usize
     };
-    for _ in 0..12 {
+    for _ in 0..rounds {
         let mut reading = said::<Own<_>>("n0\n");
         let mut lines = 1;
         let mut shows = String::new();
@@ -230,5 +234,14 @@ fn whatever_shows_meanwhile_a_tool_ends_with_all_of_it() {
                 assert_eq!(stands(own), stands(node), "{:?}", node.value);
             }
         });
+    }
+}
+
+/// The same for longer: a stress test (STANDARDS C10), run in release.
+mod stress {
+    #[test]
+    #[ignore = "long, in release"]
+    fn whatever_shows_meanwhile_for_long_a_tool_ends_with_all_of_it() {
+        super::comes_and_goes(40);
     }
 }
