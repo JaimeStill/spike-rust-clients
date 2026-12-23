@@ -8,8 +8,11 @@
 //!   [`Answer`](request::Answer)s to the [`Request`](request::Request)s it waits for. It sends nothing itself.
 //!   What happened leaves by its outbox, [`State::events`](state::State::events), and by nothing else.
 //! - [`settings`] is the first closed module: its own data, which nothing outside it writes, its own `Command`,
-//!   `Request`, and `Event`, and `check`, `apply`, `effects`, `answer`, and `events`. The shell, `State`, owns
-//!   focus, dialogs, the turns, and notices, and delegates to it. The others are still files of `State`.
+//!   `Request`, and `Event`, and `check`, `apply`, `effects`, `answer`, and `events`. [`uploads`] is closed too,
+//!   by another interface: a method for each command, a check for each of the four that a person gives an upload, what it
+//!   listens to and writes, and what each operation returns for the shell to do. It is handed the turns, and whether the
+//!   client only reads. The shell, `State`, owns focus, dialogs, the turns, and notices, and delegates to both. The others
+//!   are still files of `State`.
 //! - What gives many answers is a [`Listen`](request::Listen): the service's events, and the answer to a chat
 //!   message. The state [hears](state::State::hear) each piece, which no open dialog keeps out. An event only
 //!   says what changed, and the state reads that again.

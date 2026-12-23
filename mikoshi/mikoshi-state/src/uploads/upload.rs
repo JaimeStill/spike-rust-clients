@@ -1,10 +1,16 @@
-//! Files on their way into contexts, as they show.
+//! One file on its way into a context, and how it stands.
 
 use std::fmt;
+use std::path::Path;
 
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId};
-use mikoshi_domain::uploads::{Doing, Now, Order};
+use mikoshi_domain::uploads::{Doing, Now, Order, Reached};
+use native_core::error::Error as ServiceError;
+
+use crate::disk::Noted;
+use crate::location::Location;
+use crate::request::{Listen, Source};
 
 /// Tells one upload of this client from the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -13,15 +19,16 @@ pub struct UploadId(pub(crate) u64);
 /// One file on its way into a context, or there.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Upload {
-    pub(crate) id: UploadId,
+    id: UploadId,
     /// As far as it is known to be.
-    pub(crate) order: Order,
+    order: Order,
     /// As it was when the work on it began, which names that work.
-    pub(crate) from: Order,
-    pub(crate) turn: u64,
-    pub(crate) name: String,
-    pub(crate) now: Option<Now>,
-    pub(crate) stage: Stage,
+    from: Order,
+    /// The turn that work was asked in.
+    turn: u64,
+    name: String,
+    now: Option<Now>,
+    stage: Stage,
 }
 
 /// How an upload stands.
@@ -49,6 +56,19 @@ pub enum Stage {
 }
 
 impl Upload {
+    pub(super) fn new(id: UploadId, order: Order, stage: Stage) -> Self {
+        let name = order.path.file_name().unwrap_or(order.path.as_os_str());
+        Self {
+            id,
+            name: name.to_string_lossy().into_owned(),
+            from: order.clone(),
+            order,
+            turn: 0,
+            now: None,
+            stage,
+        }
+    }
+
     /// Its id.
     pub fn id(&self) -> UploadId {
         self.id
@@ -57,6 +77,11 @@ impl Upload {
     /// The file's name.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Where the file is.
+    pub(super) fn path(&self) -> &Path {
+        &self.order.path
     }
 
     /// The context it goes in.
@@ -92,12 +117,64 @@ impl Upload {
         matches!(self.stage, Stage::Paused | Stage::Failed(_))
     }
 
-    pub(crate) fn place(&self) -> crate::location::Location {
+    /// Where it is, or is to go.
+    pub(crate) fn place(&self) -> Location {
         let context = self.order.context;
         match self.item() {
-            Some(item) => crate::location::Location::Item { context, item },
-            None => crate::location::Location::Context(context),
+            Some(item) => Location::Item { context, item },
+            None => Location::Context(context),
         }
+    }
+}
+
+/// What becomes of it, which only the uploads' own [model](super::Model) says.
+impl Upload {
+    /// Puts it in `stage`, with the work for that beginning from what is known now.
+    pub(super) fn begin(&mut self, stage: Stage, turn: u64) {
+        self.from = self.order.clone();
+        self.turn = turn;
+        self.stage = stage;
+    }
+
+    /// Takes how far the work came.
+    pub(super) fn reach(&mut self, now: Now) {
+        self.order.reached = now.reached.clone();
+        self.now = Some(now);
+    }
+
+    /// Ends the work in `stage`.
+    pub(super) fn end(&mut self, stage: Stage) {
+        self.stage = stage;
+    }
+
+    /// Forgets what is shown of the work so far, and all that was reached where the file has changed since.
+    pub(super) fn rewind(&mut self) {
+        if let Stage::Failed(Error::Service(ServiceError::FileChanged)) = self.stage {
+            self.order.reached = Reached::Nothing;
+        }
+        self.now = None;
+    }
+
+    /// What is to be on disk of it: nothing once it is over.
+    pub(super) fn to_note(&self) -> Option<Noted> {
+        (!self.is_over()).then(|| Noted {
+            order: self.order.clone(),
+            is_paused: self.stage == Stage::Paused,
+        })
+    }
+
+    /// The work under way on it.
+    pub(super) fn listen(&self) -> Option<Listen> {
+        let (id, order) = (self.id, self.from.clone());
+        let source = match self.stage {
+            Stage::Going => Source::Upload(id, order),
+            Stage::Cancelling => Source::Cancel(id, order),
+            _ => return None,
+        };
+        Some(Listen {
+            turn: self.turn,
+            source,
+        })
     }
 }
 
