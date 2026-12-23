@@ -754,12 +754,16 @@ fn a_person_types_on_as_the_answer_to_a_new_name_closes_its_dialog() {
         window.text("c");
         window.frame();
         assert!(state(&window).dialog().is_none(), "{begun:?} is done");
-        for letter in ["d", "e"] {
-            window.text(letter);
-            window.frame();
+        // Shortcuts of the page's, and a Space, which would press what has the focus now.
+        for letter in ['s', '?', 't', 'n'] {
+            window.press(Key::Char(letter), Modifiers::NONE);
+            window.press(Key::Space, Modifiers::NONE);
         }
         window.rest();
         assert_ne!(window.app().focus(), Some(&NAME));
+        assert_eq!(state(&window).dialog(), None, "{begun:?}");
+        assert!(state(&window).shows_contexts(), "{begun:?}");
+        assert!(!state(&window).shows_notices(), "{begun:?}");
     }
 }
 

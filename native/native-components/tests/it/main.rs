@@ -2,6 +2,7 @@
 
 #[macro_use]
 mod reading;
+mod adrift;
 mod contract;
 mod copying;
 mod cutting;
