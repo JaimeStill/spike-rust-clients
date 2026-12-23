@@ -257,6 +257,15 @@ pub enum Address {
     Session(ContextId, SessionId),
 }
 
+impl Address {
+    /// The context it is in.
+    pub fn context(self) -> ContextId {
+        match self {
+            Self::New(context) | Self::Session(context, _) => context,
+        }
+    }
+}
+
 /// What a person chooses on a call, one part at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Choice {

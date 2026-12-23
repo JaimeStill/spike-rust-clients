@@ -1,7 +1,8 @@
 //! Choosing a context in a tree of its own, as the one to move another into.
 //!
 //! What is chosen is named from the tree, as the tree has it now, so another client's rename shows in it, and a context
-//! that is deleted meanwhile is chosen no more.
+//! that is deleted meanwhile is chosen no more. Neither is one whose new name puts it beyond what the tree has read, since
+//! nobody can see there what it is called.
 
 use mikoshi_domain::id::ContextId;
 

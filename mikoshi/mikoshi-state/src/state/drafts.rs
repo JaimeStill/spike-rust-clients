@@ -42,6 +42,7 @@ use mikoshi_domain::id::{SessionId, SubagentId};
 
 use super::State;
 use crate::command::{Address, NoticeKey, Refusal};
+use crate::removal::Removal;
 use crate::request::{Pace, Request, Trouble, Wait};
 use crate::view::{SessionView, View};
 
@@ -242,6 +243,16 @@ impl State {
             }
             _ => None,
         }
+    }
+
+    /// Whether the delete that the open dialog asks about takes a message with it that was written in one of its chats
+    /// and not sent. A context below it counts where its row has been read, as it was to be gone to.
+    pub fn takes_a_draft(&self) -> bool {
+        let gone = self.removal().and_then(Removal::subject);
+        gone.is_some_and(|gone| {
+            let mut drafts = self.drafts.iter().map(|((to, _), _)| to.context());
+            drafts.any(|at| at == gone.id || self.tree.is_below(at, gone.id))
+        })
     }
 
     pub(super) fn draft_for(&self, to: Draft) -> Option<&str> {

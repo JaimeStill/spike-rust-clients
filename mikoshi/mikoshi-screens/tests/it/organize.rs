@@ -659,3 +659,28 @@ fn a_delete_that_waits_for_its_answer_is_not_pressed_again() {
     assert!(told(&window, &CONFIRM).disabled);
     assert!(parent(&mut window, TOUR).is_some());
 }
+
+/// A message that was written in a chat of what is deleted, and not sent, is said to go with it; one elsewhere isn't.
+#[test]
+fn a_message_that_was_not_sent_is_said_to_go_with_the_context_of_its_chat() {
+    for (written, deleted, is_lost) in [
+        (PSYOPS, PSYOPS, true),
+        (PSYOPS, SHARE, true),
+        (TOUR, SHARE, false),
+        (SHARE, PSYOPS, false),
+    ] {
+        let path = format!("/contexts/{}/chat", numbered(written));
+        let mut window = opened(&path, (1280.0, 720.0), TextSize::default());
+        let write = Command::Write(Field::Message, "What is in them?".to_owned());
+        let open = Command::Open(Location::Context(id(deleted)));
+        for command in [write, open, Command::Begin(Task::DeleteContext)] {
+            assert_eq!(window.app_mut().app.feed_mut().run(command), Ok(()));
+            rest(&mut window);
+        }
+        assert_eq!(
+            says(&window, "haven't sent"),
+            is_lost,
+            "{written} in {deleted}"
+        );
+    }
+}

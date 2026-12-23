@@ -73,12 +73,18 @@ impl<F: Feed> Screen<F> {
     /// What goes with what the open dialog deletes, or loses it: a sentence, and under it a line for each context.
     pub(super) fn costs(&self) -> Option<String> {
         let removal = self.feed.state().removal()?;
-        let mut said = removal.costs()?;
-        for line in losers(removal) {
-            said.push('\n');
-            said.push_str(&line);
+        let mut said: Vec<String> = removal.costs().into_iter().collect();
+        if !said.is_empty() {
+            said.extend(losers(removal));
         }
-        Some(said)
+        said.extend(self.draft_lost().map(str::to_owned));
+        (!said.is_empty()).then(|| said.join("\n"))
+    }
+
+    /// What is said where a message that wasn't sent goes with what is deleted.
+    pub(super) fn draft_lost(&self) -> Option<&'static str> {
+        let takes = self.feed.state().takes_a_draft();
+        takes.then_some("A message you wrote in its chat and haven't sent goes with it.")
     }
 }
 

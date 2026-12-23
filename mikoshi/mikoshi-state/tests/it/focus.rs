@@ -593,7 +593,7 @@ fn in_hand(state: &State) -> (Option<Dialog>, bool, bool, String, String) {
                 ..draft
             },
         },
-        // Its tree is read again too. What was chosen there is held in `it_stays_chosen`.
+        // Its tree is read again too. What was chosen there is followed in `fresh`.
         Dialog::MoveContext { context, .. } => Dialog::MoveContext {
             context,
             to: Picker::new(),
