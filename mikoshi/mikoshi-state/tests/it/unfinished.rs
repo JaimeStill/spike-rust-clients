@@ -92,9 +92,9 @@ fn news(dice: &mut Dice, listen: &Listen) -> Heard {
     }
 }
 
-/// The rules: (1) a client that opens finds every note there is, each as it was noted, and no other upload; (2) it goes on
-/// from where the note says; and (3) once no note is being written, the disk holds just the uploads that aren't over, as
-/// they stand. A client can end while notes are being written, of which some are on disk then.
+/// The rules: (1) a client that opens finds every note there is, each as it was noted, and no other upload; (2) it goes
+/// on from where the note says; and (3) once no note is being written, the disk holds just the uploads that aren't
+/// over, as they stand. A client can end while notes are being written, of which some are on disk then.
 #[test]
 fn whatever_a_client_was_doing_when_it_ended_the_next_goes_on_with_what_is_on_disk() {
     let (mut restarts, mut found) = (0, 0);

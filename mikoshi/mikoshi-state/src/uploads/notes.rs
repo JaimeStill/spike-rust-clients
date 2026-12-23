@@ -12,7 +12,8 @@ use crate::request::{Pace, Request, Wait};
 /// How many notes are written at once.
 const WRITES: usize = 8;
 
-/// What is on disk, and on its way there. With thousands of uploads, only those that something changed on are looked at.
+/// What is on disk, and on its way there. With thousands of uploads, only those that something changed on are looked
+/// at.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Notes {
     /// What is there.
@@ -47,7 +48,7 @@ impl Notes {
             }
             let wanted = wanted(id);
             if self.kept.get(&id) != wanted.as_ref() {
-                self.writing.push((id, turns.next(), wanted));
+                self.writing.push((id, turns.take(), wanted));
             }
         }
     }

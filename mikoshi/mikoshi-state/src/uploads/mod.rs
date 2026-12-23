@@ -1,21 +1,21 @@
-//! Files on their way into contexts: several at once, each on its own, whatever else is open or sent. A closed module of
-//! the state.
+//! Files on their way into contexts: several at once, each on its own, whatever else is open or sent. A closed module
+//! of the state.
 //!
 //! One is no [`Change`](crate::command::Change), since it can take hours. It is listened to like an answer, and how far
-//! it is comes through a [`Slot`](crate::kit::streams::Slot), so a window that is hidden holds nothing back. Letting go of
-//! it pauses it, and what it reached is noted on disk each time that changes.
+//! it is comes through a [`Slot`](crate::kit::streams::Slot), so a window that is hidden holds nothing back. Letting go
+//! of it pauses it, and what it reached is noted on disk each time that changes.
 //!
 //! # What it owns, derives, and keeps (C14)
 //!
-//! It owns the uploads since the client opened and those found unfinished, how each stands, and what is noted of them on
-//! disk. Nothing outside it writes them. It is handed the turn that each piece of work is asked in, which the state that
-//! holds it counts for all that it asks, and whether the client only reads.
+//! It owns the uploads since the client opened and those found unfinished, how each stands, and what is noted of them
+//! on disk. Nothing outside it writes them. It is handed the turn that each piece of work is asked in, which the state
+//! that holds it counts for all that it asks, and whether the client only reads.
 //!
 //! # Its interface (C15)
 //!
 //! - **Queries:** [`Model::all`] and [`Model::get`].
-//! - **Commands:** `add`, `pause`, `go_on`, `cancel`, and `clear`, where the last four have a check each, which is asked
-//!   first. [`Model::settle`] comes after any of them and after what is heard: it begins what there is room for.
+//! - **Commands:** `add`, `pause`, `go_on`, `cancel`, and `clear`, where the last four have a check each, which is
+//!   asked first. [`Model::settle`] comes after any of them and after what is heard: it begins what there is room for.
 //! - **Requests:** what [`Model::listens`] and [`Model::writes`] give, whose answers go to [`Model::hear`] and
 //!   [`Model::note_written`].
 //! - **Events:** each operation returns what the state that holds it has to do.
@@ -102,8 +102,8 @@ impl Model {
 
 /// What a person does.
 impl Model {
-    /// The uploads that the client before `left`, by the number each is noted under, and what there is to tell of them. A
-    /// client that only reads leaves them waiting as they were noted, for one that may write.
+    /// The uploads that the client before `left`, by the number each is noted under, and what there is to tell of them.
+    /// A client that only reads leaves them waiting as they were noted, for one that may write.
     pub(crate) fn take_up(left: Vec<(u64, Noted)>, is_read_only: bool) -> (Self, Option<Event>) {
         let mut model = Self::default();
         for (number, noted) in left {
@@ -217,7 +217,7 @@ impl Model {
 
     fn begin(&mut self, id: UploadId, stage: Stage, turns: &mut Turns) {
         if let Some(upload) = self.get_mut(id) {
-            upload.begin(stage, turns.next());
+            upload.begin(stage, turns.take());
         }
     }
 
@@ -261,8 +261,8 @@ impl Model {
         self.notes.written(id, written).map(Event::Told)
     }
 
-    /// Takes what the work on one gives. Work that was let go of gives nothing any more, which whoever holds this sees to,
-    /// by [`listens`](Self::listens).
+    /// Takes what the work on one gives. Work that was let go of gives nothing any more, which whoever holds this sees
+    /// to, by [`listens`](Self::listens).
     pub(crate) fn hear(&mut self, id: UploadId, heard: Heard) -> Option<Event> {
         let upload = self.get_mut(id)?;
         match heard {

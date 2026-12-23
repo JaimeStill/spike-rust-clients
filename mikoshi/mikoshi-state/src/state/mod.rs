@@ -404,7 +404,7 @@ impl State {
     }
 
     fn next_turn(&mut self) -> u64 {
-        self.turns.next()
+        self.turns.take()
     }
 }
 

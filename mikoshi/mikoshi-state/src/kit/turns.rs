@@ -6,7 +6,7 @@ pub struct Turns(u64);
 
 impl Turns {
     /// The next one, which nobody had before.
-    pub fn next(&mut self) -> u64 {
+    pub fn take(&mut self) -> u64 {
         self.0 += 1;
         self.0
     }
