@@ -370,7 +370,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     }
 
     /// The first of the rows that this one is joined to, whose node goes on to the end of the last of them.
-    pub(crate) fn head_of(&self, row: usize) -> usize {
+    fn head_of(&self, row: usize) -> usize {
         let back = self.rows.get(row).map_or(0, |row| row.back as usize);
         row.saturating_sub(back)
     }

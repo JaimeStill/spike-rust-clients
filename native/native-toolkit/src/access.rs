@@ -283,8 +283,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         };
         // What a pass hadn't come to is still to come to.
         let from = self.teller.pass.take().map_or(changed, |(_, first)| first);
-        let row = changed.min(self.rows.len().saturating_sub(1));
-        self.teller.look_again(from.min(self.head_of(row)));
+        // The first row of a run that changed is told below, with its run.
+        self.teller.look_again(from.min(changed));
         let all = &mut self.teller.groups;
         all.resize_with(groups.starts.len(), Parts::default);
         for (group, parts) in all.iter_mut().enumerate() {

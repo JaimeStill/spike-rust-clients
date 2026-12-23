@@ -3,9 +3,9 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading;
-use crate::reading::{Window, change, frames, open, shown};
+use crate::reading::{Window, change, fingers, frames, open, shown};
 use native_components::{Command, Scroll};
-use native_markdown::{Document, Form, Speaker};
+use native_markdown::{Citations, Content, Document, Form, Speaker, Title, Tone};
 use native_own::Window as Own;
 use native_toolkit::ROOT;
 use native_toolkit::contract::{Driver, Heard};
@@ -157,9 +157,68 @@ fn what_a_tool_hears_first_is_where_a_person_goes<D: Driver<Window>>() {
     }
 }
 
-/// That a tool knows each node, once all is at rest, as one does that comes to the same text in the same window.
-fn assert_as_fresh(reading: &mut Own<Window>, text: &str, size: (f32, f32), at: Scroll) {
-    let mut fresh = said::<Own<_>>(text);
+/// What a window says: a text, words that arrive after it in a group of their own, and a step that a title folds.
+#[derive(Clone, Default)]
+struct Says {
+    text: String,
+    arrived: Option<String>,
+    is_open: Option<bool>,
+}
+
+impl Says {
+    /// Adds the group with the words so far, and the step after them, folded.
+    fn add_groups(&mut self, reading: &mut impl Driver<Window>) {
+        let transcript = &mut change(reading).transcript;
+        let words = self.arrived.get_or_insert_default();
+        let (title, citations) = (step_title(), Citations::default());
+        for (speaker, title, text) in [
+            (Speaker::Answer, None, (Form::Markdown, words.as_str())),
+            (Speaker::Step, Some(&title), (Form::Code, "a = 1\nb = 2\n")),
+        ] {
+            let message = transcript.add(speaker);
+            let content = Content {
+                speaker,
+                title,
+                text,
+                citations: &citations,
+            };
+            transcript.set(message, &content);
+        }
+        self.is_open = Some(false);
+    }
+
+    /// Opens the step, or folds it.
+    fn fold(&mut self, reading: &mut impl Driver<Window>) {
+        if let Some(is_open) = &mut self.is_open {
+            *is_open = !*is_open;
+            change(reading).asked.push(Command::Fold(2));
+        }
+    }
+
+    /// A window that says all of it from the start.
+    fn fresh(&self) -> Own<Window> {
+        let mut fresh = said::<Own<_>>(&self.text);
+        let mut again = self.clone();
+        if self.arrived.is_some() {
+            again.add_groups(&mut fresh);
+        }
+        if self.is_open == Some(true) {
+            again.fold(&mut fresh);
+        }
+        fresh
+    }
+}
+
+fn step_title() -> Title {
+    Title {
+        pieces: vec![(Tone::Name, "A step".to_owned())],
+        folds: true,
+    }
+}
+
+/// That a tool knows the same nodes, once all is at rest, as one does that comes to the same texts in the same window.
+fn assert_as_fresh(reading: &mut Own<Window>, says: &Says, size: (f32, f32), at: Scroll) {
+    let mut fresh = says.fresh();
     fresh.resize(size);
     change(&mut fresh).theme = shown(reading).theme.clone();
     for window in [&mut *reading, &mut fresh] {
@@ -169,14 +228,35 @@ fn assert_as_fresh(reading: &mut Own<Window>, text: &str, size: (f32, f32), at: 
     }
     let fresh = fresh.told(|heard| heard.nodes.clone());
     reading.told(|heard| {
+        let missing: Vec<_> = fresh
+            .iter()
+            .filter(|(id, _)| !heard.nodes.contains_key(id))
+            .collect();
+        assert!(missing.is_empty(), "missing: {missing:?}");
+        let more: Vec<_> = heard
+            .nodes
+            .iter()
+            .filter(|(id, _)| !fresh.contains_key(id))
+            .collect();
+        assert!(more.is_empty(), "more: {more:?}");
         for (id, node) in &fresh {
             let own = &heard.nodes[id];
+            let says = |it: &Node| {
+                (
+                    it.role,
+                    it.label.clone(),
+                    it.value.clone(),
+                    it.expanded,
+                    it.children.clone(),
+                )
+            };
+            assert_eq!(says(own), says(node));
             // What is in a row has places only once it was in view.
             let is_inside = node.offset.is_none();
             if is_inside && (own.bounds.is_none() || node.bounds.is_none()) {
                 continue;
             }
-            let stands = |it: &Node| (it.role, it.offset, it.bounds);
+            let stands = |it: &Node| (it.offset, it.bounds);
             assert_eq!(stands(own), stands(node), "{:?}", node.value);
         }
     });
@@ -202,7 +282,43 @@ fn what_moves_out_of_view_is_told_where_it_stands_then() {
         let narrow = (500.0, SIZE.1);
         reading.resize(narrow);
         // At its end still: what comes into view is looked at anyway.
-        assert_as_fresh(&mut reading, &text, narrow, Scroll::End);
+        let says = Says {
+            text,
+            ..Says::default()
+        };
+        assert_as_fresh(&mut reading, &says, narrow, Scroll::End);
+    }
+}
+
+/// A table is told in its first piece, whose node goes on to the end of the last. Where a piece far below the view proves
+/// higher once that first one was told, it is told again, though it is out of view above.
+#[test]
+fn a_table_whose_end_moves_is_told_to_its_end() {
+    let long = "words to go on with ".repeat(6);
+    for lines in [100, 700, 3000, 9000] {
+        let far = lines - 40;
+        let [.., table] = texts(lines);
+        let table = table.replacen(&format!("|n{far}|x|"), &format!("|n{far}|x {long}|"), 1);
+        let mut reading = said::<Own<_>>(&table);
+        rest(&mut reading);
+        change(&mut reading)
+            .asked
+            .push(Command::Scroll(Scroll::Start));
+        rest(&mut reading);
+        for _ in 0..3 {
+            change(&mut reading)
+                .asked
+                .push(Command::Scroll(Scroll::PageDown));
+            rest(&mut reading);
+        }
+        let narrow = (400.0, SIZE.1);
+        reading.resize(narrow);
+        rest(&mut reading);
+        let says = Says {
+            text: table,
+            ..Says::default()
+        };
+        assert_as_fresh(&mut reading, &says, narrow, Scroll::End);
     }
 }
 
@@ -238,14 +354,22 @@ fn comes_and_goes(rounds: usize) {
     for _ in 0..rounds {
         let mut reading = said::<Own<_>>("n0\n");
         let mut lines = 1;
-        let mut shows = String::new();
+        let mut says = Says {
+            text: "n0\n".to_owned(),
+            ..Says::default()
+        };
         let mut size = SIZE;
         for _ in 0..25 {
-            match next(6) {
+            match next(10) {
                 0 | 1 => {
                     lines = [1, 40, 700, 1100, 3000, 9000][next(6)] + next(40);
-                    shows = texts(lines)[next(4)].clone();
-                    say(&mut reading, &shows);
+                    // What arrived after the text before counts on from its lines.
+                    change(&mut reading).transcript.truncate(1);
+                    says = Says {
+                        text: texts(lines)[next(4)].clone(),
+                        ..Says::default()
+                    };
+                    say(&mut reading, &says.text);
                 }
                 2 => change(&mut reading)
                     .asked
@@ -256,6 +380,23 @@ fn comes_and_goes(rounds: usize) {
                 4 => {
                     size.0 = [400.0, 820.0, 1100.0][next(3)];
                     reading.resize(size);
+                }
+                5 | 6 => {
+                    if says.arrived.is_none() {
+                        says.add_groups(&mut reading);
+                    }
+                    let count = [1, 30, 900][next(3)];
+                    let end = ["", "\n\n"][next(2)];
+                    let words = (lines..lines + count).map(|word| format!("n{word} "));
+                    let words = words.collect::<String>() + end;
+                    lines += count;
+                    change(&mut reading).transcript.push(1, &words);
+                    says.arrived.get_or_insert_default().push_str(&words);
+                }
+                7 => says.fold(&mut reading),
+                8 => {
+                    let by = next(200_000) as f32 - 100_000.0;
+                    reading.wheel(fingers(by));
                 }
                 _ => {
                     change(&mut reading).theme = shown(&reading)
@@ -269,10 +410,7 @@ fn comes_and_goes(rounds: usize) {
                 assert_no_false_end(&reading.told(told), lines);
             }
         }
-        if shows.is_empty() {
-            continue;
-        }
-        assert_as_fresh(&mut reading, &shows, size, Scroll::Start);
+        assert_as_fresh(&mut reading, &says, size, Scroll::Start);
         let whole = reading.told(told);
         assert_eq!(assert_no_false_end(&whole, lines), lines);
         assert!(whole.iter().all(Option::is_some));
@@ -284,6 +422,6 @@ mod stress {
     #[test]
     #[ignore = "long, in release"]
     fn whatever_shows_meanwhile_for_long_a_tool_ends_with_all_of_it() {
-        super::comes_and_goes(40);
+        super::comes_and_goes(100);
     }
 }
