@@ -290,6 +290,119 @@ fn what_shows_of_a_text_that_isn_t_whole_says_so_over_it() {
     assert!(painted(&window, "{oops").is_some());
 }
 
+fn standing(window: &Shown) -> String {
+    told(window, Region::Standing).unwrap()
+}
+
+/// By the keyboard, and with what is said and offered at each step in the tree and on the screen.
+#[test]
+fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
+    let lines = |count: usize| {
+        (0..count)
+            .map(|at| format!("line {at}\n\n"))
+            .collect::<String>()
+    };
+    let fetch = Id::View(InView::Fetch);
+    for size in SIZES {
+        let beginning = text(Kind::Markdown, &lines(200), Part::Beginning, None);
+        let mut window = holding(answer::<0>, size, beginning);
+        let name = |window: &Shown| {
+            let name = window.app().page().find(&fetch).map(|it| it.name);
+            if let Some(name) = &name {
+                assert!(painted(window, name).is_some(), "{name} at {size:?}");
+                assert!(place(window, &fetch).right <= size.0);
+            }
+            name
+        };
+        assert_eq!(
+            standing(&window),
+            "Only the beginning shows. The file has 745.8 kB."
+        );
+        assert_eq!(name(&window).unwrap(), "Show all of it (745.8 kB)");
+        go_to(&mut window, &fetch);
+        window.press(Key::Enter, Modifiers::NONE);
+        rest(&mut window);
+
+        assert_eq!(standing(&window), "Reading all of it. 0 bytes of 745.8 kB.");
+        hear(&mut window, Heard::Read(400_000));
+        assert_eq!(standing(&window), "Reading all of it. 400 kB of 745.8 kB.");
+        assert!(painted(&window, "line 0").is_some(), "its beginning stays");
+        assert_eq!(name(&window).unwrap(), "Stop reading");
+        assert_eq!(window.app().focus(), Some(&fetch), "the same button");
+        window.press(Key::Enter, Modifiers::NONE);
+        rest(&mut window);
+
+        assert_eq!(
+            standing(&window),
+            "Only the beginning shows. The file has 745.8 kB."
+        );
+        window.press(Key::Enter, Modifiers::NONE);
+        rest(&mut window);
+        let lost = ServiceError::Network("it was lost".to_owned()).into();
+        hear(&mut window, Heard::Failed(lost));
+        let said = told(&window, Region::Failure).unwrap();
+        assert!(said.starts_with("Couldn't read all of it. "), "{said}");
+        assert!(painted(&window, "line 0").is_some());
+        window.press(Key::Enter, Modifiers::NONE);
+        rest(&mut window);
+
+        let own = Heard::Read(u64::MAX);
+        hear(&mut window, own);
+        assert!(standing(&window).ends_with("are here, and are made ready to show."));
+        // What a person reads stays where it is when all of it comes.
+        let at = place(&window, &Id::Region(Region::Conversation)).center();
+        window.point(at);
+        window.wheel(Wheel {
+            points: -900.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        let before = read(&window);
+        assert!(before.len() > 5 && before.iter().all(|(line, _)| line != "line 0"));
+        hear(
+            &mut window,
+            text(Kind::Markdown, &lines(900), Part::Whole, None),
+        );
+        let after = read(&window);
+        for ((line, was), (now, at)) in before.iter().zip(&after) {
+            assert!(
+                line == now && (at.top - was.top).abs() < 1.0,
+                "{line} {now}"
+            );
+        }
+        let content = Id::Region(Region::Conversation);
+        assert_eq!(window.app().focus(), Some(&content), "what they asked for");
+        assert_eq!(
+            (told(&window, Region::Standing), name(&window)),
+            (None, None)
+        );
+    }
+}
+
+#[test]
+fn a_text_too_long_or_too_heavy_says_why_and_offers_the_download() {
+    for (part, why) in [
+        (Part::TooLong, "at most 33.6 MB show here"),
+        (
+            Part::TooHeavy,
+            "would take more memory than a text may here",
+        ),
+    ] {
+        for size in SIZES {
+            let window = holding(answer::<0>, size, text(Kind::Text, "a line", part, None));
+            let said = standing(&window);
+            assert!(said.starts_with("Only the beginning shows. "), "{said}");
+            assert!(said.contains(why) && said.contains("download it"), "{said}");
+            let page = window.app().page();
+            assert!(page.find(&Id::View(InView::Fetch)).is_none());
+            assert!(page.find(&Id::View(InView::Save)).is_some());
+        }
+    }
+    let grown = text(Kind::Text, "[1]", Part::Whole, Some(Unlaid::TooLong));
+    let window = holding(answer::<4>, SIZES[0], grown);
+    assert!(standing(&window).starts_with("JSON, shown as it was sent. "));
+}
+
 #[test]
 fn a_picture_shows_no_larger_than_it_is_and_no_wider_than_there_is_room() {
     for size in SIZES {

@@ -105,7 +105,9 @@ fn a_long_text_is_told_a_share_a_frame_from_the_view_outwards<D: Driver<Window>>
 
 fn what_a_tool_hears_first_is_where_a_person_goes<D: Driver<Window>>() {
     const LINES: usize = 40_000;
-    for text in texts(LINES) {
+    // The others are fewer pieces than a frame or two tell.
+    let [paragraphs, _, _, table] = texts(LINES);
+    for text in [paragraphs, table] {
         let mut reading = said::<D>(&text);
         reading.frame();
         change(&mut reading)

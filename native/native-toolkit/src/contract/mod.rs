@@ -197,6 +197,8 @@ pub struct Heard {
     pub focus: Option<NodeId>,
     /// How many nodes it has been sent, over every update: what the system's adapter has had to read.
     pub sent: usize,
+    /// How long taking all that over, and checking it, took: a test's own time, and no part of a frame that is measured.
+    pub spent: Duration,
 }
 
 impl Heard {
@@ -206,6 +208,12 @@ impl Heard {
     ///
     /// If it's told of a node that isn't in the tree, or not of one that is. The system ends the program for it.
     pub fn hear(&mut self, update: &Update) {
+        let began = Instant::now();
+        self.take_over(update);
+        self.spent += began.elapsed();
+    }
+
+    fn take_over(&mut self, update: &Update) {
         self.focus = Some(update.focus());
         if !self.nodes.contains_key(&ROOT) {
             // What was there before the toolkit had said anything is the backend's own.
@@ -831,7 +839,17 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
     let shown = shown.filter(|shown| shown.width() > 1.0 && shown.height() > 1.0);
     let places = shown.map(|shown| shown.center());
     let places = places.filter_map(|at| Some((at, hit(&window, at)?)));
-    let places: Vec<(Point, Seen<A::Id>)> = places.collect();
+    let mut places: Vec<(Point, Seen<A::Id>)> = places.collect();
+    // The middle of a region may lie on a control in it, and two clicks on it so near each other would be a double one.
+    let mut met: Vec<(Point, Seen<A::Id>)> = Vec::new();
+    places.retain(|(at, hit)| {
+        let is_near = |(other, seen): &(Point, Seen<A::Id>)| {
+            seen.id == hit.id && (other.x - at.x).hypot(other.y - at.y) < 16.0
+        };
+        let is_new = !met.iter().any(is_near);
+        met.push((*at, hit.clone()));
+        is_new
+    });
     let mut sent = 0;
     let both = places
         .into_iter()

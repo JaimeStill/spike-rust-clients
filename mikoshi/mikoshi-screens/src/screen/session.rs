@@ -488,6 +488,9 @@ impl<F: Feed> Screen<F> {
                 .or_else(under)
                 .map(|it| (it.top - reach, it.bottom + reach))
         });
+        // A person who reads on in it is there already.
+        let seen = bottom.min(view.bottom) - top.max(view.top);
+        let is_there = ui.focus() == Some(&TALK) && seen >= FIRST.min(bottom - top);
         let height = over.bottom + under.bottom;
         let transcript = &mut self.here.transcript;
         let held = &mut self.here.listed.held;
@@ -496,7 +499,7 @@ impl<F: Feed> Screen<F> {
                 over: over.bottom,
                 under: under.bottom,
                 inset: reach,
-                wanted,
+                wanted: wanted.filter(|_| !is_there),
             };
             transcript.show_in(ui, theme, view, sheet).0 - over.bottom
         });

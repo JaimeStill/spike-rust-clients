@@ -22,11 +22,26 @@ const DOT: &[u8] = &[
 pub(crate) enum Held {
     Markdown,
     Json,
+    /// A long text, of which this shows.
+    Long(Shows),
     Picture,
     /// What this client can't show.
     Unshown,
     /// The service hasn't said yet.
     Unread,
+}
+
+/// How much of a long text shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shows {
+    /// Its beginning.
+    Beginning,
+    /// The same, while all of it is read.
+    Reading,
+    /// The same, once that failed.
+    Failed,
+    /// The same, of one longer than shows.
+    TooLong,
 }
 
 impl Held {
@@ -40,22 +55,35 @@ impl Held {
     /// What its own read gives.
     pub fn detail(self) -> Option<ItemDetail> {
         let (name, media) = match self {
-            Self::Markdown | Self::Unread => ("keeping.md", "text/markdown"),
+            Self::Markdown | Self::Unread | Self::Long(_) => ("keeping.md", "text/markdown"),
             Self::Json => ("waybill-of-the-harbor-warehouse.json", "application/json"),
             Self::Picture => ("harbor.gif", "image/gif"),
             Self::Unshown => ("goods.xlsx", "application/vnd.ms-excel"),
         };
-        serde_json::from_str(&item(ID, name).replace("application/pdf", media)).ok()
+        let own = item(ID, name).replace("application/pdf", media);
+        let mut detail: ItemDetail = serde_json::from_str(&own).ok()?;
+        match self {
+            Self::Long(Shows::TooLong) => detail.item.size = 48_200_000,
+            Self::Long(_) => detail.item.size = 7_400_000,
+            _ => {}
+        }
+        Some(detail)
     }
 
     /// What is in it, ready to show, once it is read.
     pub fn preview(self) -> Option<Preview> {
+        let part = match self {
+            Self::Long(Shows::TooLong) => Part::TooLong,
+            Self::Long(_) => Part::Beginning,
+            _ => Part::Whole,
+        };
         let text = |kind, text| {
-            let text = Text::read(kind, text, Part::Whole, None, || true);
+            let text = Text::read(kind, text, part, None, || true);
             text.map(Preview::Text)
         };
         Some(match self {
             Self::Markdown => text(Kind::Markdown, MARKDOWN.to_owned()).ok()?,
+            Self::Long(_) => text(Kind::Markdown, MARKDOWN.repeat(40)).ok()?,
             Self::Json => text(Kind::Json, format_json(JSON).ok()?).ok()?,
             Self::Picture => Preview::Picture(native_picture::read(DOT).ok()?),
             Self::Unshown => Preview::Unshown(None),
@@ -188,6 +216,15 @@ mod stress {
         }
     }
 
+    /// How long a frame takes, without what the test does of its own.
+    fn took(window: &mut impl Driver<Client>) -> Duration {
+        let before = window.told(|heard| heard.spent);
+        let began = Instant::now();
+        window.frame();
+        let whole = began.elapsed();
+        whole.saturating_sub(window.told(|heard| heard.spent) - before)
+    }
+
     /// Opens a text in a window that rests.
     fn opened<D: Driver<Client>>(width: f32, kind: Kind, text: &str) -> Option<Took> {
         let began = Instant::now();
@@ -215,9 +252,7 @@ mod stress {
                     ..Wheel::default()
                 });
             }
-            let began = Instant::now();
-            window.frame();
-            began.elapsed()
+            took(&mut window)
         };
         let first = taken + frame(0.0);
         let mut worst = |wheel| (0..60).map(|_| frame(wheel)).max().unwrap_or_default();
@@ -230,12 +265,10 @@ mod stress {
                 ..Modifiers::NONE
             };
             window.key(Key::Char(key), control, true);
-            let began = Instant::now();
-            window.frame();
-            let took = began.elapsed();
+            let long = took(&mut window);
             window.key(Key::Char(key), control, false);
             window.frame();
-            took
+            long
         };
         press('a');
         let copied = press('c');
