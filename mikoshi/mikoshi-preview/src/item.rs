@@ -191,6 +191,58 @@ mod stress {
         assert!(slow.is_empty(), "too slow: {slow:?}");
     }
 
+    /// How much memory this process holds, by the system's own count.
+    #[cfg(target_os = "linux")]
+    fn held() -> usize {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:"));
+        let count = line.and_then(|line| line.trim().strip_suffix(" kB")?.parse::<usize>().ok());
+        count.unwrap_or_default() << 10
+    }
+
+    /// The limit is of a text's weight, an estimate of what it takes with the rows of a list and all that a tool is told. In the
+    /// shape that weighs the most for its length, the text and its rows take under half of it as the system counts, and
+    /// leave the rest to what a tool is told. What the test's own tool keeps is taken off: with the system's library in its
+    /// place, the whole process holds 1.7 times the weight (`docs/foundation-proof.md`).
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "a measure, in release"]
+    fn a_text_and_its_rows_take_under_half_of_its_weight() {
+        let table = shapes(WHOLE_BY_ITSELF as usize).into_iter();
+        let (_, kind, text) = table.max_by_key(|(what, ..)| *what == "a table").unwrap();
+        let options = Options {
+            open: Open::Item(Held::Unread),
+            ..Options::default()
+        };
+        let app = Watched::new(Client::new(options, shipped(), "none"));
+        // The other window's harness keeps a tree of its own too.
+        let mut window = <native_own::Window<_> as Driver<_>>::open((1280.0, 720.0), app);
+        window.set_budget(Budget::default());
+        window.frame();
+        window.rest();
+        let before = held();
+        let text = Text::read(kind, text, Part::Whole, None, || true).unwrap();
+        let (weight, read) = (text.weight, held() - before);
+        window.app_mut().app.give(Preview::Text(text));
+        // A tool is told of so many cells in shares.
+        window.frame();
+        window.rest();
+        let shown = held() - before;
+        let nodes = window.told(|heard| heard.nodes.clone());
+        let kept = held() - before - shown;
+        let own = shown.saturating_sub(kept);
+        eprintln!(
+            "bytes: weight {weight}, read {read}, shown {shown}, of which the test keeps {kept} in {} nodes",
+            nodes.len()
+        );
+        assert!(
+            nodes.len() > 200_000,
+            "a tool knows of {} alone",
+            nodes.len()
+        );
+        assert!(own < weight / 2, "{own} for {weight}");
+    }
+
     /// What a text took: its first frame, the worst of the next while it rests and then scrolls, and the frame in which all
     /// of it is copied.
     struct Took {

@@ -152,6 +152,48 @@ fn the_beginning_stays_while_all_of_a_text_is_read_and_when_that_stops_or_fails(
     assert_eq!((content(&state), name(&state)), (None, None));
 }
 
+/// An item whose content is another than it was, by its digest, reads that anew: what is still on the way of the old one,
+/// and the wish for all of it, go with it.
+#[test]
+fn an_item_that_holds_another_content_drops_what_is_read_of_the_old() {
+    let mut state = at_a_beginning(&World::new());
+    run(&mut state, [Command::Fetch]);
+    let old = content(&state).unwrap();
+    hear(&mut state, &old, [Heard::Read(9)]);
+    let reload = |state: &mut State, digest: char| {
+        let mut held = detail(item(PLAIN));
+        let is_other = digest != ' ';
+        if is_other {
+            held.item.sha256 = digest.to_string().repeat(64).parse().unwrap();
+        }
+        run(state, [Command::Reload]);
+        state.settle_with(|request| match request {
+            Request::Item(_) => Some(Answer::Item(Box::new(Ok(held.clone())))),
+            _ => None,
+        });
+    };
+    reload(&mut state, ' ');
+    assert_eq!(content(&state), Some(old.clone()), "it is the same still");
+    assert_eq!(shown(&state).content().unwrap().read(), 9);
+
+    reload(&mut state, 'b');
+    let new = content(&state).unwrap();
+    assert_ne!(new, old);
+    assert!(matches!(new.source, Source::Content(_, Asked::ByNobody)));
+    assert_eq!(shown(&state).content().unwrap().read(), 0);
+    hear(&mut state, &old, [Heard::Preview(text(Part::Whole, 100))]);
+    assert_eq!(stands(&state).0, None, "it is the old one's");
+    hear(
+        &mut state,
+        &new,
+        [Heard::Preview(text(Part::Beginning, 100))],
+    );
+    assert_eq!(
+        stands(&state),
+        (Some(Part::Beginning), Some(Remainder::Unasked))
+    );
+}
+
 #[test]
 fn a_text_that_was_left_is_there_again_without_being_read() {
     let world = World::new();

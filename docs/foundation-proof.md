@@ -218,8 +218,20 @@ without what the test itself takes. The first frame may take 100, and each after
 - **At 32 MiB,** one line, one word, a paragraph either way and deep JSON take 77 to 122 MB: first frame at most 7.0, the next
   at most 4.2, a copy of all at most 33, which misses a frame once. The other five would take over 512 MiB as they show,
   the limit (`MEMORY_LIMIT`), and offer the download.
-- **Memory near the limit:** a table of 3 MiB weighs 468 MB, and the process holds 776 with a tool listening, whose own tree
-  comes on top. While a text is read, it may take as much beside what shows.
+- **Memory near the limit:** the 512 MiB is a weight, an estimate, and the process holds more. A table of 3 MiB weighs 468 MB,
+  and the process held 776 with a tool listening and the system's own library in it, which keeps a tree of all that a tool
+  was told: 1.7 times the weight, so some 850 MB at the limit. A read under way takes up to about 500 more until it is
+  shown, stopped or refused. The text and its rows alone take 59 MB of the 156 that a table of 1 MiB weighs, by the
+  system's count, and the rest of the weight is for the tool (`a_text_and_its_rows_take_under_half_of_its_weight`).
+- **What is refused before it is read:** the first 128 KiB say how much a byte of the file weighs, 2.3 for JSON as sent, 4.9 for
+  code, 5.6 for prose, 8.1 for Markdown, 48 for a table, and 92 for lines of one letter. At 1 to 31 MiB the whole weighed
+  0.96 to 1.00 of that estimate. Where it says over 5/4 of the limit, the button isn't offered, and the download is: a table
+  of 15 MiB is at 1.42. Nearer to the limit, or under it, the button stays, and all is read before it is refused. The one
+  wrong refusal left is a file whose first 128 KiB are all dense table and most of whose rest is prose, of 13 MiB or more; at
+  31 MiB, where the table is less than a fifth of it.
+- **A stop within one block:** the parser is asked after each 1,024 events, but finds the blocks of a step in one call that
+  can't be asked. The longest wait was 0.16 s, in one paragraph of 31 MiB, 0.13 in a table and 0.12 in a block of code;
+  it was up to 1.1 (`a_stop_in_one_long_block_is_heard_soon`).
 - **Letting go of a text** takes 25 ms for the table of 1 MiB on our own window and 50 on egui, the test's own tree of it
   included, once, on the drawing thread. That is over a frame, and is left so.
 - **The system's own library for Linux,** measured in a copy with its adapter in the test's place: an update of 512 nodes takes
