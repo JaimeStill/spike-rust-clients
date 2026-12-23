@@ -397,7 +397,7 @@ fn the_head_stays_while_the_matches_scroll() {
     }
 }
 
-/// At 390 by 500 in the largest text there is no room beneath the head.
+/// At 390 by 500 in the largest text there is no room beneath the head for all of a match: what shows of it is its name.
 #[test]
 fn in_a_low_window_at_the_largest_text_each_match_comes_into_view() {
     let mut start = starting_at("?q=ghost", (390.0, 500.0));
@@ -410,6 +410,10 @@ fn in_a_low_window_at_the_largest_text_each_match_comes_into_view() {
         rest(&mut window);
         let own = place(&window, &row(number));
         assert!(own.height() > 60.0 && own.bottom <= 500.0, "{own:?}");
+        let view = place(&window, &Id::Region(Region::Listed));
+        let name = painted(&window, &format!("ghost-{number}.pdf")).unwrap();
+        let is_in_view = name.top >= view.top && name.bottom <= view.bottom;
+        assert!(is_in_view, "{number}: {name:?} in {view:?}");
     }
     go_to_back(&mut window, &Id::View(InView::Filters));
     rest(&mut window);
