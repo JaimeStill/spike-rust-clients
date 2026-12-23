@@ -16,7 +16,8 @@ How the lead session cuts the work, gives it to agents, and merges it. What ever
    Read each run's result when the next report comes: a failure on one system alone shows nowhere else.
    Close the last round by name; what comes after is an issue, unless it loses a person's work or place.
    **Push once the author has handed the commit over,** and not before.
-5. With every slice, update README, the parity matrix and the journal, and commit them. Work that isn't recorded there
+5. With every slice, update README, the parity matrix and the journal (a file of the slice's own in
+   [`journal/`](journal/)), and commit them. Work that isn't recorded there
    is lost at the next compaction or handoff.
 6. After a merge, see that `main`'s own run is green, the stress tests above all, which no pull request waits for: a
    red one is the next thing mended. Put the main folder at `origin/main`, and remove the branch's worktree or give it to
