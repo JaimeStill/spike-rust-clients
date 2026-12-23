@@ -376,6 +376,28 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         })
     }
 
+    /// Every control and region, the rows of its lists among them, in the order they were declared in, each with how many
+    /// regions it is in.
+    #[cfg(feature = "contract")]
+    pub fn ids(&self) -> Vec<(usize, I)> {
+        let mut deep = 0;
+        let mut ids = Vec::new();
+        for entry in self.entries() {
+            match entry {
+                Entry::Open(id, _) => {
+                    ids.push((deep, id.clone()));
+                    deep += 1;
+                }
+                Entry::Close => deep -= 1,
+                Entry::One(id, _) => ids.push((deep, id.clone())),
+                Entry::List(_, many) => {
+                    ids.extend((0..many.count()).map(|index| (deep, many.id(index))));
+                }
+            }
+        }
+        ids
+    }
+
     /// Every key that is heard around controls.
     #[cfg(feature = "contract")]
     pub(crate) fn around(&self) -> impl Iterator<Item = &Press> {
