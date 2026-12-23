@@ -59,6 +59,19 @@ a merge keeps both sides' lines (`.gitattributes`).
   - **The review found one context's name over another's Rename, Move and Delete.** The last known name was a bare name, kept in
     step by the order of calls, and a step in no context, such as Signals, brought back the name of the context it was left
     from. A name is one value with the id it is of now (`Called`), and is said only of that one.
+  - **Use found the message field frozen after a refused Enter, by a mend of the day before.** Since a field that can be typed in
+    is no longer told as disabled (5969bce), its Enter says why it can't send, in a box over the field and under the
+    pointer; checkpoint 4 said nothing there, and typing went on (both builds were run on the same steps). What froze it is
+    older: egui has one switch for a field's pointer and its keys, and the backend turned it off wherever the pointer
+    rested on something over the field. A field with the focus keeps its keys now, and what lies over it takes the pointer.
+    The box stands clear of every field (`Ui::clear_of_fields`), and goes as a person types on or its reason ends.
+  - A second message still waits for the first to arrive, where the web sends both: the service orders them by when they
+    come, and two on their way could change places.
+  - A hint that was dismissed came back as the pointer left, since the focus was there still. Escape and a press hide it by
+    one rule now, until both have left.
+  - The session that a first message makes opened with the focus on its heading, so that the next letters were shortcuts. The
+    message field keeps it where a person was in it.
+  - Where the zone can't be read, each time in a filter says UTC beside it, and the notice is in our own words.
 
 - **Main's run at 0d6255a failed on macOS, in one test: what is paused was already whole** (m3-paused-test).
   - `what_was_paused_stays_so_and_two_clients_never_send_the_same` ran Go on and then Pause, and took it that the pause
