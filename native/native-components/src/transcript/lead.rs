@@ -87,8 +87,21 @@ pub fn lead(words: &str, target: &str, about: Option<&str>) -> Option<Lead> {
     })
 }
 
-/// The links in a text that can be followed: where each is, where it leads, and where it stands in the source.
-pub fn leads(text: &Text) -> Vec<(Range<usize>, Lead, usize)> {
+/// A link in a text that can be followed, or as much of one as is in it.
+pub struct Led {
+    /// Where it is.
+    pub range: Range<usize>,
+    pub lead: Lead,
+    /// Where it stands in the source.
+    pub source: usize,
+    /// Its words, all of them.
+    pub words: String,
+    /// Whether it starts in a piece of the block before this one.
+    pub is_rest: bool,
+}
+
+/// The links in a text that can be followed. One that its block is cut within is judged by all of its words.
+pub fn leads(text: &Text) -> Vec<Led> {
     let mut links: Vec<(Range<usize>, &Link)> = Vec::new();
     for (range, look) in text.spans() {
         let Some(link) = &look.link else {
@@ -101,12 +114,15 @@ pub fn leads(text: &Text) -> Vec<(Range<usize>, Lead, usize)> {
     }
     let links = links.into_iter();
     let found = links.filter_map(|(range, link)| {
-        let lead = lead(
-            &text.as_str()[range.clone()],
-            &link.target,
-            link.about.as_deref(),
-        )?;
-        Some((range, lead, link.source))
+        let words = link.words(&text.as_str()[range.clone()]);
+        let lead = lead(words, &link.target, link.about.as_deref())?;
+        Some(Led {
+            range,
+            lead,
+            source: link.source,
+            words: words.to_owned(),
+            is_rest: link.cut.as_ref().is_some_and(|it| it.is_rest),
+        })
     });
     found.collect()
 }

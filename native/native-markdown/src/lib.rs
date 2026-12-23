@@ -6,6 +6,7 @@
 mod builder;
 mod citation;
 mod conversation;
+mod cut;
 mod document;
 mod parser;
 mod selection;
@@ -17,7 +18,7 @@ pub use conversation::{At, Content, Conversation, Message, Reference, Speaker, S
 pub use document::{Change, Document, Form};
 pub use selection::{Grain, Selection, Stood};
 use std::sync::Arc;
-pub use text::{Link, Look, Place, Text};
+pub use text::{Cut, Link, Look, Place, Text};
 pub use title::{Title, Tone};
 
 /// A heading, a paragraph, or another piece of a document that stands on lines of its own. Lists and
@@ -34,8 +35,33 @@ pub struct Block {
     pub quotes: usize,
     /// Whether it belongs close under the block before it.
     pub close: bool,
+    /// Which piece of a block that is cut for its length it is.
+    pub piece: Piece,
     /// Where it starts in the source.
     pub(crate) source: usize,
+}
+
+/// How one of the pieces that a long block is cut into goes on from another: see [`Block::piece`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Joint {
+    /// It doesn't: what stands beside it is another block.
+    #[default]
+    Apart,
+    /// On the next line or row.
+    Line,
+    /// Within the line, with no letter between them.
+    Within,
+}
+
+/// Where a piece stands in the block that it is cut from. A block that isn't cut is its own only piece.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Piece {
+    /// How many come before it.
+    pub number: usize,
+    /// How it goes on from the one before it.
+    pub before: Joint,
+    /// How the one after it goes on from it.
+    pub after: Joint,
 }
 
 /// What a block is, and its text.
@@ -56,12 +82,17 @@ pub enum Kind {
     },
     /// Some of the lines of a file, a text to each: see [`Form::File`].
     Lines(Vec<Text>),
-    /// A table. The first row is its head.
+    /// A table, or a piece of one.
     Table {
         /// How each column is aligned.
         columns: Vec<Align>,
         /// The cells of each row.
         rows: Vec<Vec<Text>>,
+        /// How many rows of the table are in the pieces before it. Its first row, where there are none, is the head.
+        above: usize,
+        /// Of a table that is cut, the cells of each column that its width follows from, the head's first, so that it is
+        /// the same in every piece.
+        longest: Option<Longest>,
     },
     /// An image that stands alone. One among words shows as its words.
     Image {
@@ -73,6 +104,9 @@ pub enum Kind {
     /// A line across.
     Rule,
 }
+
+/// Some cells of each column.
+pub type Longest = Arc<[Vec<Text>]>;
 
 /// Where a table's column puts its text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -135,7 +169,7 @@ impl Block {
     pub(crate) fn reads_as(&self, other: &Self) -> bool {
         let is_same_kind =
             std::mem::discriminant(&self.kind) == std::mem::discriminant(&other.kind);
-        let place = |it: &Self| (it.depth, it.quotes, it.marker.is_some());
+        let place = |it: &Self| (it.depth, it.quotes, it.marker.is_some(), it.piece);
         let letters = |it: &Self| {
             it.texts()
                 .map(|text| text.as_str().to_owned())
@@ -166,6 +200,10 @@ impl Block {
 /// [`Block::texts`] does, and for the first text the one before is in the block above.
 pub(crate) fn separator(block: &Block, index: usize) -> String {
     let marked = usize::from(block.marker.is_some());
+    if index == 0 && block.piece.before != Joint::Apart {
+        let is_line = block.piece.before == Joint::Line;
+        return if is_line { "\n" } else { "" }.to_owned();
+    }
     if index == 0 {
         let lines = if block.close { "\n" } else { "\n\n" };
         return lines.to_owned() + &"  ".repeat(block.depth.saturating_sub(marked));

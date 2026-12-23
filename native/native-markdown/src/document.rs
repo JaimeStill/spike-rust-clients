@@ -3,7 +3,7 @@
 use crate::builder::Rooted;
 use crate::parser::{self, Definition};
 use crate::text::{Look, Text};
-use crate::{Block, Citations, Kind, Title};
+use crate::{Block, Citations, Kind, Piece, Title, cut};
 
 /// How a document's text is read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -17,13 +17,9 @@ pub enum Form {
     Plain,
     /// As code.
     Code,
-    /// As the lines of a file that is a document by itself, in parts of a few, so that no more of a long one has to be
-    /// laid out than shows.
+    /// As the lines of a file that is a document by itself.
     File,
 }
-
-/// How many lines of a file are together in one block.
-const TOGETHER: usize = 32;
 
 /// Which blocks a change touched: those from `from` on, but for the last `kept`, which show the same letters as as many
 /// did at the end before. Where they stand in the source may be another place now.
@@ -108,6 +104,7 @@ impl Document {
             depth: 0,
             quotes: 0,
             close: false,
+            piece: Piece::default(),
             source: 0,
         });
         if self.blocks[..had].iter().eq(&now) {
@@ -134,7 +131,7 @@ impl Document {
                 language: String::new(),
                 lines: text.into_lines(),
             }),
-            Form::File => self.parts(),
+            Form::File => self.whole(|text| Kind::Lines(text.into_lines())),
             Form::Markdown | Form::Lines => {
                 let has_lines = self.form == Form::Lines;
                 let known = self.defined_before(start);
@@ -155,6 +152,7 @@ impl Document {
         for (_, block) in &mut found {
             block.cite(&self.citations);
         }
+        let found = cut::cut(found);
         if matches!(self.form, Form::Markdown | Form::Lines) {
             self.settle(&found, kept);
         }
@@ -186,36 +184,10 @@ impl Document {
             depth: 0,
             quotes: 0,
             close: false,
+            piece: Piece::default(),
             source: 0,
         };
         vec![(0, block)]
-    }
-
-    /// The whole source as blocks of a few lines, close under each other.
-    fn parts(&self) -> Vec<Rooted> {
-        let mut parts = Vec::new();
-        let mut lines = Vec::new();
-        for (_, whole) in self.whole(Kind::Paragraph) {
-            if let Kind::Paragraph(text) = whole.kind {
-                lines = text.into_lines();
-            }
-        }
-        let mut lines = lines.into_iter();
-        loop {
-            let some: Vec<Text> = lines.by_ref().take(TOGETHER).collect();
-            let Some(source) = some.first().map(|line| line.place(0).source()) else {
-                return parts;
-            };
-            let block = Block {
-                kind: Kind::Lines(some),
-                marker: None,
-                depth: 0,
-                quotes: 0,
-                close: source > 0,
-                source,
-            };
-            parts.push((source, block));
-        }
     }
 
     /// The definitions that stand before a place in the source.

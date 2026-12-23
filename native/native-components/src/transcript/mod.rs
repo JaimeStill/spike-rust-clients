@@ -16,7 +16,7 @@ use describe::Describing;
 use lead::lead;
 pub use lead::{Destination, Lead};
 use native_markdown::{
-    At, Block, Change, Content, Conversation, Reference, Selection, Speaker, Title,
+    At, Block, Change, Content, Conversation, Joint, Piece, Reference, Selection, Speaker, Title,
 };
 use native_toolkit::controls::aria::{Node, NodeId, Role};
 use native_toolkit::controls::{Key, Kind, Modifiers, Press};
@@ -26,7 +26,8 @@ use native_toolkit::{
 };
 use pointer::Pointer;
 use rows::{around, beside, boxed, estimate, is_title, room};
-use shaped::Shaped;
+use shaped::{Shaped, Widths};
+use std::cell::RefCell;
 use std::hash::Hash;
 use std::ops::Range;
 
@@ -69,6 +70,14 @@ impl Held {
                 text: 0,
                 offset: 0,
             },
+        }
+    }
+
+    /// The last block that some of it is in: a link goes on in the next where its block is cut within it.
+    fn end(&self) -> At {
+        match self {
+            Self::Link(link, _) => link.rest.last().map_or(link.at, |(at, _)| *at),
+            Self::Fold(_) => self.at(),
         }
     }
 
@@ -127,6 +136,8 @@ pub struct Transcript<I> {
     is_touched: bool,
     /// The size of the text it was last shown in.
     text: f32,
+    /// How wide the columns are of tables that are cut.
+    widths: RefCell<Widths>,
     /// Whether a message was opened or folded since it was last shown.
     has_folded: bool,
 }
@@ -167,6 +178,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             starts: Vec::new(),
             held: Vec::new(),
             has_folded: false,
+            widths: RefCell::default(),
             version: 0,
             selection: None,
             pointer: Pointer::default(),
@@ -250,16 +262,17 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         self.selection = self.selection.and_then(|it| it.moved(at, gone, came));
         self.is_touched &= self.selection.is_some();
         let next = self.held.partition_point(|it| it.at().message < at + gone);
+        let moved = |message: &mut usize| *message = *message - gone + came;
         for held in &mut self.held[next..] {
-            let (Held::Link(
-                Reference {
-                    at: At { message, .. },
-                    ..
-                },
-                _,
-            )
-            | Held::Fold(message)) = held;
-            *message = *message - gone + came;
+            match held {
+                Held::Link(link, _) => {
+                    let rest = link.rest.iter_mut().map(|(at, _)| at);
+                    for at in rest.chain([&mut link.at]) {
+                        moved(&mut at.message);
+                    }
+                }
+                Held::Fold(message) => moved(message),
+            }
         }
         if let Some(row) = self.starts.get(at + came) {
             let name = |(message, block): &(usize, usize)| (*message - gone + came, *block);
@@ -541,7 +554,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             ring(ui, theme, own.inset(4.0, 4.0));
         }
         self.describe(ui, theme, view);
-        let mut lay = lay(&self.conversation, theme, view.width);
+        let mut lay = lay(&self.conversation, &self.widths, theme, view.width);
         if self.list.measure(ui.budget(), &mut lay) {
             ui.backend.wake();
         }
@@ -590,7 +603,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
     }
 
     fn settle(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, view: View) {
-        let mut lay = lay(&self.conversation, theme, view.width);
+        let mut lay = lay(&self.conversation, &self.widths, theme, view.width);
         let look = theme.look(view.width);
         self.list.settle(ui.budget(), view.rect, &look, &mut lay);
     }
@@ -622,7 +635,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             (row, None)
         };
         {
-            let mut lay = lay(&self.conversation, theme, view.width);
+            let mut lay = lay(&self.conversation, &self.widths, theme, view.width);
             self.list.reveal(ui.budget(), row, &mut lay, |shaped| {
                 let (text, range) = part?;
                 let rects = shaped.rects(text, &range).into_iter();
@@ -657,8 +670,11 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         };
         let (name, names) = (self.name, &self.names);
         let id = |key: &(usize, usize)| row_id(name, &self.conversation, key);
+        let joins = |(message, block): &(usize, usize)| {
+            messages[*message].blocks()[*block].piece.number > 0
+        };
         self.list
-            .describe(ui, view.left, &groups, id, |key, shaped, nodes| {
+            .describe(ui, view.left, &groups, id, joins, |key, shaped, nodes| {
                 let (message, block) = *key;
                 let own = messages[message].key;
                 let link = |source| {
@@ -670,6 +686,12 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 let is_open = messages[message].is_open().filter(|_| block == 0);
                 // The same whether it is in view or not, so the box of what a person wrote is told as the widest it gets.
                 let content = &messages[message].blocks()[block];
+                let place = At {
+                    message,
+                    block,
+                    text: 0,
+                    offset: 0,
+                };
                 let speaker = messages[message].speaker;
                 let beside = beside(theme, speaker, view.width);
                 let describing = Describing {
@@ -679,6 +701,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                     is_open: is_open == Some(true),
                     link: &link,
                     block: content,
+                    rows: self.conversation.rows(place).unwrap_or(0),
                     shaped,
                     nodes,
                 };
@@ -692,19 +715,30 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
 
     /// The boxes around a link or a title on the screen, where it's in view.
     fn rects_of(&self, view: View, held: &Held) -> Vec<Rect> {
-        let at = held.at();
-        let row = self.starts[at.message] + at.block;
-        if !self.list.shown().contains(&row) {
-            return Vec::new();
-        }
-        let origin = self.origin(view, row);
-        let shaped = &self.list.rows()[row].laid;
-        let rects = match held {
-            Held::Link(link, _) => shaped.rects(at.text, &(at.offset..link.end)),
-            Held::Fold(_) => vec![Rect::new(0.0, 0.0, shaped.reach, shaped.height)],
+        let rects_in = |at: At, end: Option<usize>| {
+            let row = self.starts[at.message] + at.block;
+            if !self.list.shown().contains(&row) {
+                return Vec::new();
+            }
+            let origin = self.origin(view, row);
+            let shaped = &self.list.rows()[row].laid;
+            let rects = match end {
+                Some(end) => shaped.rects(at.text, &(at.offset..end)),
+                None => vec![Rect::new(0.0, 0.0, shaped.reach, shaped.height)],
+            };
+            let rects = rects.into_iter();
+            rects.map(|rect| rect.moved(origin.x, origin.y)).collect()
         };
-        let rects = rects.into_iter();
-        rects.map(|rect| rect.moved(origin.x, origin.y)).collect()
+        match held {
+            Held::Link(link, _) => {
+                let parts = [(link.at, link.end)].into_iter();
+                let parts = parts.chain(link.rest.iter().copied());
+                parts
+                    .flat_map(|(at, end)| rects_in(at, Some(end)))
+                    .collect()
+            }
+            Held::Fold(_) => rects_in(held.at(), None),
+        }
     }
 
     /// The top left corner of a row on the screen.
@@ -730,7 +764,9 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                     offset: 0,
                 };
                 let part = self.conversation.part(range, at)?;
-                Some((part, at < range.1.start()))
+                // Nothing is between the letters on either side of a cut within a line.
+                let is_cut = block.piece.after == Joint::Within && text + 1 == block.count();
+                Some((part, at < range.1.start() && !is_cut))
             };
             let origin = self.origin(view, index);
             let time = ui.time();
@@ -812,6 +848,51 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             backend.fill(whole, theme.radius.m, theme.bg.raised);
             next = to;
         }
+        self.paint_code(backend, theme, view);
+    }
+
+    /// The box behind code that is cut: one for all of its pieces, of which no more is painted than shows, and a row's
+    /// height beyond.
+    fn paint_code(&self, backend: &mut dyn Backend, theme: &Theme, view: View) {
+        let rows = self.list.rows();
+        let shown = self.list.shown();
+        let beyond = 2.0 * theme.radius.m + theme.space.m;
+        let mut next = shown.start;
+        while next < shown.end {
+            let (message, number) = rows[next].key;
+            let block = &self.conversation.messages()[message].blocks()[number];
+            let is_code = matches!(block.kind, native_markdown::Kind::Code { .. });
+            if !is_code || block.piece == Piece::default() {
+                next += 1;
+                continue;
+            }
+            let from = next - block.piece.number;
+            let goes_on = |row: &usize| {
+                let (message, block) = rows[*row].key;
+                self.conversation.messages()[message].blocks()[block]
+                    .piece
+                    .after
+                    != Joint::Apart
+            };
+            let to = (next..).find(|row| !goes_on(row)).unwrap_or(next);
+            let (left, right) = rows[next].laid.sides();
+            let left_at = self.origin(view, next).x;
+            let bottom = self.list.top(to) + rows[to].height;
+            let whole = Rect::new(
+                left_at + left,
+                self.list.top(from).max(view.rect.top - beyond),
+                left_at + right,
+                bottom.min(view.rect.bottom + beyond),
+            );
+            let is_on_raised = block.quotes > 0;
+            let color = if is_on_raised {
+                theme.bg.base
+            } else {
+                theme.bg.raised
+            };
+            backend.fill(whole, theme.radius.m, color);
+            next = to + 1;
+        }
     }
 }
 
@@ -827,6 +908,7 @@ fn row_id(
 /// Lays a block out, as a list asks for it.
 fn lay<'a>(
     conversation: &'a Conversation,
+    widths: &'a RefCell<Widths>,
     theme: &'a Theme,
     width: f32,
 ) -> impl FnMut(&mut dyn Backend, &(usize, usize), &mut Shaped) -> f32 + 'a {
@@ -837,7 +919,8 @@ fn lay<'a>(
         let shape = |backend: &mut dyn Backend, block: &Block, earlier: Shaped| {
             let room = room(theme, said.speaker, width);
             let who = (said.speaker, said.is_open() == Some(true));
-            Shaped::new(backend, theme, who, block, room, earlier)
+            let widths = &mut widths.borrow_mut();
+            Shaped::new(backend, theme, who, block, room, (earlier, widths))
         };
         *shaped = shape(backend, block, earlier);
         if said.speaker == Speaker::Person {

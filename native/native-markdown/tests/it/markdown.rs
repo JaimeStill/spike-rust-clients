@@ -37,7 +37,7 @@ fn the_fixture_has_every_block() {
             Kind::Heading(level, _) => format!("h{level}"),
             Kind::Paragraph(_) => format!("p{}{}", block.depth, block.quotes),
             Kind::Code { language, lines } => format!("{language} {}", lines.len()),
-            Kind::Table { rows, columns } => format!("table {}x{}", rows.len(), columns.len()),
+            Kind::Table { rows, columns, .. } => format!("table {}x{}", rows.len(), columns.len()),
             Kind::Image { .. } => "image".to_owned(),
             Kind::Lines(lines) => format!("lines {}", lines.len()),
             Kind::Title(_) | Kind::Rule => "rule".to_owned(),

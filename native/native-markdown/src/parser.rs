@@ -149,6 +149,7 @@ impl Walk<'_> {
                     about: None,
                     target: dest_url.as_ref().into(),
                     source: at,
+                    cut: None,
                 });
             }),
             Tag::Image { dest_url, .. } => {

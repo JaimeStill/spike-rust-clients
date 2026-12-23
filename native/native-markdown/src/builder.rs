@@ -1,7 +1,7 @@
 //! Puts blocks together from what a parser reports, whichever parser that is.
 
 use crate::text::{Look, Text};
-use crate::{Align, Block, Kind};
+use crate::{Align, Block, Kind, Piece};
 use std::sync::Arc;
 
 /// A block, and where the outermost list, quote, or block around it starts in the source.
@@ -210,7 +210,13 @@ impl<'a> Builder<'a> {
         let rows = std::mem::take(&mut self.rows);
         let first = rows.iter().flatten().next();
         let source = first.map_or(self.root, Text::start);
-        self.add(Kind::Table { columns, rows }, source, false);
+        let table = Kind::Table {
+            columns,
+            rows,
+            above: 0,
+            longest: None,
+        };
+        self.add(table, source, false);
     }
 
     pub fn rule(&mut self, source: usize) {
@@ -230,6 +236,7 @@ impl<'a> Builder<'a> {
                 depth: self.lists.len(),
                 quotes: self.quotes,
                 close: tight && !first,
+                piece: Piece::default(),
             },
         ));
     }

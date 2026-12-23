@@ -3,7 +3,7 @@
 use super::lead::leads;
 use super::title;
 use crate::Theme;
-use native_markdown::{Align, Block, Kind, Look, Speaker, Text};
+use native_markdown::{Align, Block, Joint, Kind, Longest, Look, Piece, Speaker, Text};
 use native_toolkit::{Backend, Job, Laid, Line, Point, Rect, Style};
 use std::ops::Range;
 use std::rc::Rc;
@@ -91,7 +91,7 @@ impl Shaped {
         (speaker, is_open): (Speaker, bool),
         block: &Block,
         width: f32,
-        earlier: Self,
+        (earlier, widths): (Self, &mut Widths),
     ) -> Self {
         let mut setter = Setter {
             backend,
@@ -124,14 +124,16 @@ impl Shaped {
             }
             Kind::Code { lines, .. } => {
                 let style = style(index);
-                let mut y = code;
+                // The box around code that is cut is one, so it has room only where it starts and ends.
+                let pad = |joint| if joint == Joint::Apart { code } else { 0.0 };
+                let mut y = pad(block.piece.before);
                 for line in lines {
                     let room = (room - 2.0 * code).max(1.0);
                     let laid = setter.lay(&style, line, Point::new(left + code, y), room);
                     y = laid.area.bottom;
                     shaped.texts.push(laid);
                 }
-                y + code
+                y + pad(block.piece.after)
             }
             Kind::Lines(lines) => {
                 let style = style(index);
@@ -151,7 +153,12 @@ impl Shaped {
                 shaped.texts.push(laid);
                 bottom + code
             }
-            Kind::Table { columns, rows } => {
+            Kind::Table {
+                columns,
+                rows,
+                longest,
+                ..
+            } => {
                 let earlier: Vec<_> = setter.earlier.by_ref().collect();
                 let count = rows.first().map_or(1, Vec::len).max(1);
                 let whole: Vec<_> = rows
@@ -163,14 +170,27 @@ impl Shaped {
                         setter.set(earlier.get(cell), job)
                     })
                     .collect();
-                let widths = column_widths(rows, &whole, room, cell.0);
+                let widths = match longest {
+                    Some(longest) => {
+                        let look = (theme, speaker);
+                        widths.of(setter.backend, look, longest, (room, cell.0))
+                    }
+                    None => {
+                        let column = |column| whole.iter().skip(column).step_by(count);
+                        let columns = (0..count).map(|it| column(it).cloned().collect());
+                        column_widths(&columns.collect::<Vec<_>>(), room, cell.0)
+                    }
+                };
+                // The widths of a table that is cut follow from some of its cells: another that is a little wider runs into
+                // the space between two columns, and doesn't wrap.
+                let over = longest.as_ref().map_or(0.0, |_| cell.0 / 2.0);
                 let mut y = 0.0;
                 for (row, cells) in rows.iter().enumerate() {
                     let mut tallest: f32 = 0.0;
                     let mut x = left;
                     for (column, (text, width)) in cells.iter().zip(&widths).enumerate() {
                         let number = row * count + column;
-                        let laid = if whole[number].width <= *width {
+                        let laid = if whole[number].width <= *width + over {
                             whole[number].clone()
                         } else {
                             let job = style(index + number).job(text, *width);
@@ -250,6 +270,11 @@ impl Shaped {
         self.title.as_ref()
     }
 
+    /// How far from its corner the box around it starts and ends.
+    pub fn sides(&self) -> (f32, f32) {
+        (self.left, self.width)
+    }
+
     /// The space a text has.
     pub fn area(&self, index: usize) -> Option<Rect> {
         self.texts.get(index).map(|laid| laid.area)
@@ -281,12 +306,15 @@ impl Shaped {
         };
         let is_quoted = block.quotes > 0;
         match &block.kind {
+            // The transcript paints the box of what is cut, since it is one for all the pieces.
+            Kind::Code { .. } if block.piece != Piece::default() => {}
             Kind::Code { .. } => backend.fill(boxed, theme.radius.m, behind(is_quoted)),
             Kind::Image { .. } => {
                 backend.edge(boxed, theme.radius.m, theme.width.thin, theme.rule);
             }
             Kind::Table { .. } => {
-                for down in self.rules.iter().rev().skip(1) {
+                let last = usize::from(block.piece.after == Joint::Apart);
+                for down in self.rules.iter().rev().skip(last) {
                     backend.fill(across(*down), 0.0, theme.rule);
                 }
             }
@@ -424,27 +452,72 @@ fn indent(theme: &Theme, block: &Block) -> f32 {
     list_indent(theme, block.depth) + theme.space.xs * block.quotes as f32
 }
 
-/// The width of each column: what its longest cell needs, or where there is no room for that, its
-/// longest word and a share of what is left.
-fn column_widths(rows: &[Vec<Text>], cells: &[Rc<Laid>], room: f32, gap: f32) -> Vec<f32> {
-    let count = rows.first().map_or(0, Vec::len);
-    let room = (room - gap * (count as f32 - 1.0)).max(1.0);
-    let widest: Vec<f32> = (0..count)
-        .map(|column| {
-            let cells = cells.iter().skip(column).step_by(count);
-            cells.map(|cell| cell.width).fold(1.0, f32::max)
-        })
-        .collect();
+/// How many tables' widths are kept.
+const TABLES: usize = 4;
+
+/// The columns' widths of the tables that are cut and were laid out last, which every piece of one asks for.
+#[derive(Default)]
+pub struct Widths(Vec<(WidthsOf, Vec<f32>)>);
+
+/// What the widths of a table's columns follow from.
+#[derive(PartialEq)]
+struct WidthsOf {
+    longest: Longest,
+    /// The room there is, and the size of the text, each by its bits, and the fonts.
+    room: u32,
+    size: u32,
+    fonts: u64,
+}
+
+impl Widths {
+    fn of(
+        &mut self,
+        backend: &mut dyn Backend,
+        (theme, speaker): (&Theme, Speaker),
+        longest: &Longest,
+        (room, gap): (f32, f32),
+    ) -> Vec<f32> {
+        let of = WidthsOf {
+            longest: longest.clone(),
+            room: room.to_bits(),
+            size: theme.text.to_bits(),
+            fonts: backend.fonts(),
+        };
+        if let Some((_, widths)) = self.0.iter().find(|(own, _)| *own == of) {
+            return widths.clone();
+        }
+        let columns = longest.iter().map(|cells| {
+            let cells = cells.iter().enumerate();
+            let laid = cells.map(|(cell, text)| {
+                let base = Base::cell(theme, speaker, cell == 0);
+                backend.lay(base.job(text, f32::INFINITY))
+            });
+            laid.collect()
+        });
+        let columns: Vec<Vec<_>> = columns.collect();
+        let widths = column_widths(&columns, room, gap);
+        self.0.truncate(TABLES - 1);
+        self.0.insert(0, (of, widths.clone()));
+        widths
+    }
+}
+
+/// The width of each column, by its cells: what its longest cell needs, or where there is no room for that, its longest
+/// word and a share of what is left.
+fn column_widths(columns: &[Vec<Rc<Laid>>], room: f32, gap: f32) -> Vec<f32> {
+    let room = (room - gap * (columns.len() as f32 - 1.0)).max(1.0);
+    let most = |of: fn(&Laid) -> f32| -> Vec<f32> {
+        let columns = columns.iter();
+        columns
+            .map(|cells| cells.iter().map(|cell| of(cell)).fold(1.0, f32::max))
+            .collect()
+    };
+    let widest = most(|cell| cell.width);
     let all: f32 = widest.iter().sum();
     if all <= room {
         return widest;
     }
-    let narrowest: Vec<f32> = (0..count)
-        .map(|column| {
-            let cells = cells.iter().skip(column).step_by(count);
-            cells.map(|cell| cell.longest_word()).fold(1.0, f32::max)
-        })
-        .collect();
+    let narrowest = most(Laid::longest_word);
     let least: f32 = narrowest.iter().sum();
     if least >= room {
         return shares(&narrowest, room);
@@ -480,11 +553,7 @@ impl<'a> Base<'a> {
     fn of(theme: &'a Theme, speaker: Speaker, block: &Block, index: usize) -> Self {
         let is_marker = block.marker.is_some() && index == 0;
         let index = index - usize::from(block.marker.is_some() && index > 0);
-        let style = theme.reading(match speaker {
-            Speaker::Refusal => theme.danger.ink,
-            Speaker::Step => theme.muted,
-            _ => theme.ink,
-        });
+        let style = Self::reading(theme, speaker);
         let style = match &block.kind {
             _ if is_marker => style,
             Kind::Heading(level, _) => {
@@ -502,10 +571,9 @@ impl<'a> Base<'a> {
             Kind::Code { .. } => theme.code(style.color),
             // As large as other text: here it isn't set among any.
             Kind::Lines(_) => style.in_family(theme.font.code.clone()),
-            Kind::Table { rows, .. } => {
+            Kind::Table { rows, above, .. } => {
                 let is_head = rows.first().is_some_and(|head| index < head.len());
-                let weight = if is_head { theme.strong } else { style.weight };
-                style.weighing(weight)
+                return Self::cell(theme, speaker, is_head && *above == 0);
             }
             Kind::Image { .. } => Style {
                 color: theme.muted,
@@ -514,6 +582,24 @@ impl<'a> Base<'a> {
             Kind::Title(_) | Kind::Paragraph(_) | Kind::Rule => style,
         };
         Self { theme, style }
+    }
+
+    fn reading(theme: &Theme, speaker: Speaker) -> Style {
+        theme.reading(match speaker {
+            Speaker::Refusal => theme.danger.ink,
+            Speaker::Step => theme.muted,
+            _ => theme.ink,
+        })
+    }
+
+    /// A table's cell, in its head or beneath it.
+    fn cell(theme: &'a Theme, speaker: Speaker, is_head: bool) -> Self {
+        let style = Self::reading(theme, speaker);
+        let weight = if is_head { theme.strong } else { style.weight };
+        Self {
+            theme,
+            style: style.weighing(weight),
+        }
     }
 
     fn job(&self, text: &Text, width: f32) -> Job {
@@ -526,10 +612,10 @@ impl<'a> Base<'a> {
         let mut at = 0;
         let links = leads(text);
         for (range, look) in text.spans() {
-            let link = links.partition_point(|(link, ..)| link.end <= range.start);
+            let link = links.partition_point(|it| it.range.end <= range.start);
             let is_link = links
                 .get(link)
-                .is_some_and(|it| it.0.contains(&range.start));
+                .is_some_and(|it| it.range.contains(&range.start));
             if at < range.start {
                 job.push(&letters[at..range.start], self.style.clone());
             }

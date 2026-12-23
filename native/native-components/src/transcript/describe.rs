@@ -1,11 +1,10 @@
 //! A block as an accessibility tool reads it.
 
-use super::lead::{Lead, leads};
+use super::lead::{Led, leads};
 use super::shaped::Shaped;
-use native_markdown::{Block, Kind, Text};
+use native_markdown::{Block, Joint, Kind, Text};
 use native_toolkit::controls::aria::{Action, Bounds, Node, NodeId, Role};
 use native_toolkit::{Rect, node_id};
-use std::ops::Range;
 
 /// A block to describe.
 pub struct Describing<'a> {
@@ -16,6 +15,8 @@ pub struct Describing<'a> {
     /// How far right of the block's node its texts stand.
     pub shift: f32,
     pub block: &'a Block,
+    /// How many rows a table has, in all of its pieces.
+    pub rows: usize,
     /// The node of the button that opens and folds the message, where this is a title that does, and whether it is open.
     pub fold: Option<NodeId>,
     pub is_open: bool,
@@ -28,6 +29,7 @@ pub struct Describing<'a> {
 impl Describing<'_> {
     pub fn block(mut self) -> Node {
         let block = self.block;
+        let is_joined = block.piece.number > 0;
         let marked = usize::from(block.marker.is_some());
         match &block.kind {
             Kind::Heading(level, text) => {
@@ -37,7 +39,7 @@ impl Describing<'_> {
                 node.children = self.links(marked, text);
                 node
             }
-            Kind::Table { rows, .. } => self.table(marked, rows),
+            Kind::Table { rows, above, .. } => self.table(marked, rows, *above),
             Kind::Rule => Node::new(Role::Separator),
             Kind::Title(title) => {
                 if let Some(id) = self.fold {
@@ -66,12 +68,15 @@ impl Describing<'_> {
             }
             Kind::Code { lines, .. } | Kind::Lines(lines) => {
                 let lines: Vec<&str> = lines.iter().map(Text::as_str).collect();
-                let mut node = Node::new(Role::Code);
-                node.children = vec![self.text(0, &lines.join("\n"))];
+                let mut node = Node::new(if is_joined { Role::Generic } else { Role::Code });
+                let break_after = self.break_after();
+                node.children = vec![self.text(0, &(lines.join("\n") + break_after))];
                 node
             }
             Kind::Paragraph(text) => {
-                let mut node = Node::new(if marked > 0 {
+                let mut node = Node::new(if is_joined {
+                    Role::Generic
+                } else if marked > 0 {
                     Role::ListItem
                 } else if block.quotes > 0 {
                     Role::Blockquote
@@ -81,6 +86,15 @@ impl Describing<'_> {
                 node.children = self.pieces(marked, text);
                 node
             }
+        }
+    }
+
+    /// What stands between its last text and the piece of the same block that is told after it.
+    fn break_after(&self) -> &'static str {
+        if self.block.piece.after == Joint::Line {
+            "\n"
+        } else {
+            ""
         }
     }
 
@@ -98,15 +112,20 @@ impl Describing<'_> {
         let mut before = marker.map_or_else(String::new, |marker| marker.as_str().to_owned() + " ");
         let mut children = Vec::new();
         let mut at = 0;
-        for (range, lead, source) in leads(text) {
-            before += &text.as_str()[at..range.start];
-            at = range.end;
+        for link in leads(text) {
+            before += &text.as_str()[at..link.range.start];
+            at = link.range.end;
+            if link.is_rest {
+                // The piece before this one told of it, with all of its words.
+                continue;
+            }
             if !before.is_empty() {
                 children.push(self.text(children.len(), &std::mem::take(&mut before)));
             }
-            children.push(self.link(index, text, range, lead, source));
+            children.push(self.link(index, link));
         }
         before += &text.as_str()[at..];
+        before += self.break_after();
         if !before.is_empty() {
             children.push(self.text(children.len(), &before));
         }
@@ -116,21 +135,21 @@ impl Describing<'_> {
     fn links(&mut self, index: usize, text: &Text) -> Vec<NodeId> {
         leads(text)
             .into_iter()
-            .map(|(range, lead, source)| self.link(index, text, range, lead, source))
+            .map(|link| self.link(index, link))
             .collect()
     }
 
-    fn link(
-        &mut self,
-        index: usize,
-        text: &Text,
-        range: Range<usize>,
-        lead: Lead,
-        source: usize,
-    ) -> NodeId {
+    fn link(&mut self, index: usize, link: Led) -> NodeId {
+        let Led {
+            range,
+            lead,
+            source,
+            words,
+            ..
+        } = link;
         let id = (self.link)(source);
         let mut node = Node::new(Role::Link);
-        node.label = Some(text.as_str()[range.clone()].to_owned());
+        node.label = Some(words);
         node.description = lead.about().map(str::to_owned);
         node.url = Some(lead.url().to_owned());
         node.actions = vec![Action::Click, Action::Focus];
@@ -144,23 +163,31 @@ impl Describing<'_> {
         id
     }
 
-    fn table(&mut self, marked: usize, rows: &[Vec<Text>]) -> Node {
+    /// A table, whose first piece says how many rows there are in all, and whose others are the rest of its rows.
+    fn table(&mut self, marked: usize, rows: &[Vec<Text>], above: usize) -> Node {
         let columns = rows.first().map_or(0, Vec::len);
-        let mut table = Node::new(Role::Table);
-        table.row_count = Some(rows.len());
-        table.column_count = Some(columns);
+        let is_joined = self.block.piece.number > 0;
+        let mut table = Node::new(if is_joined {
+            Role::Generic
+        } else {
+            Role::Table
+        });
+        if !is_joined {
+            table.row_count = Some(self.rows);
+            table.column_count = Some(columns);
+        }
         for (index, cells) in rows.iter().enumerate() {
             let mut row = Node::new(Role::Row);
-            row.row = Some(index + 1);
+            row.row = Some(above + index + 1);
             for (column, text) in cells.iter().enumerate() {
                 let number = marked + index * columns + column;
-                let mut cell = Node::new(if index == 0 {
+                let mut cell = Node::new(if above + index == 0 {
                     Role::ColumnHeader
                 } else {
                     Role::Cell
                 });
                 cell.label = Some(text.as_str().to_owned());
-                cell.row = Some(index + 1);
+                cell.row = Some(above + index + 1);
                 cell.column = Some(column + 1);
                 cell.children = self.links(number, text);
                 if let Some(area) = self.shaped.and_then(|shaped| shaped.area(number)) {

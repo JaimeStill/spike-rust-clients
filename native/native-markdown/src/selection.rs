@@ -1,6 +1,6 @@
 //! What is selected, by a pointer that is pressed in one place and let go in another.
 
-use crate::{At, Conversation, Kind, Spot};
+use crate::{At, Conversation, Joint, Kind, Spot};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// What a selection grows by.
@@ -134,50 +134,108 @@ impl Selection {
 fn around(conversation: &Conversation, near: At, under: At, grain: Grain) -> Option<(Spot, Spot)> {
     let (start, end) = match grain {
         Grain::Letter => (near, near),
-        Grain::Word => {
-            let letters = conversation.text(under)?.as_str();
-            let mut words = letters.split_word_bound_indices();
-            let found = words.rfind(|(start, _)| *start <= under.offset);
-            let (start, word) = found.unwrap_or_default();
-            let end = start + word.len();
-            (
-                At {
-                    offset: start,
-                    ..under
-                },
-                At {
-                    offset: end,
-                    ..under
-                },
-            )
-        }
-        Grain::Passage => {
-            let block = &conversation.messages().get(under.message)?.blocks()[under.block];
-            let (first, last) = match &block.kind {
-                Kind::Code { lines, .. } => {
-                    let marked = usize::from(block.marker.is_some());
-                    (marked, marked + lines.len().saturating_sub(1))
-                }
-                _ => (under.text, under.text),
-            };
-            let last = At {
-                text: last,
-                ..under
-            };
-            let end = conversation.text(last)?.as_str().len();
-            let first = At {
-                text: first,
-                offset: 0,
-                ..under
-            };
-            (
-                first,
-                At {
-                    offset: end,
-                    ..last
-                },
-            )
-        }
+        Grain::Word => word(conversation, under)?,
+        Grain::Passage => passage(conversation, under)?,
     };
     Some((conversation.spot(start)?, conversation.spot(end)?))
+}
+
+/// The word that a letter is in, also where the block is cut within it.
+fn word(conversation: &Conversation, under: At) -> Option<(At, At)> {
+    let letters = conversation.text(under)?.as_str();
+    let mut words = letters.split_word_bound_indices();
+    let found = words.rfind(|(start, _)| *start <= under.offset);
+    let (from, word) = found.unwrap_or_default();
+    let (mut start, mut end) = (under.start(), under.start());
+    (start.offset, end.offset) = (from, from + word.len());
+    while let Some((at, before)) = beside(conversation, start, false) {
+        let before = before.split_word_bounds().next_back()?;
+        let letters = &conversation.text(start)?.as_str()[..first(conversation, start)?];
+        if start.offset > 0 || !is_one(before, letters) {
+            break;
+        }
+        start = At {
+            offset: at.offset - before.len(),
+            ..at
+        };
+    }
+    while let Some((at, after)) = beside(conversation, end, true) {
+        let letters = conversation.text(end)?.as_str();
+        let after = after.split_word_bounds().next()?;
+        let last = letters.split_word_bounds().next_back()?;
+        if end.offset < letters.len() || !is_one(last, after) {
+            break;
+        }
+        end = At {
+            offset: after.len(),
+            ..at
+        };
+    }
+    Some((start, end))
+}
+
+/// How long the first word is of the text a place is in.
+fn first(conversation: &Conversation, at: At) -> Option<usize> {
+    let letters = conversation.text(at)?.as_str();
+    letters.split_word_bounds().next().map(str::len)
+}
+
+/// Whether two stretches of letters are one word where nothing stands between them.
+fn is_one(one: &str, other: &str) -> bool {
+    let both = one.to_owned() + other;
+    both.split_word_bounds().next().map(str::len) == Some(both.len())
+}
+
+/// The text that goes on from the one a place is in, or that this goes on from, where a cut falls within a line: its
+/// letters, and its start or its end.
+fn beside(conversation: &Conversation, at: At, is_after: bool) -> Option<(At, &str)> {
+    let blocks = conversation.messages().get(at.message)?.blocks();
+    let own = &blocks[at.block];
+    let (joint, is_edge, block) = if is_after {
+        let last = at.text + 1 == own.count();
+        (own.piece.after, last, at.block + 1)
+    } else {
+        // What goes on has no marker, so its first text is what goes on.
+        (own.piece.before, at.text == 0, at.block.checked_sub(1)?)
+    };
+    if joint != Joint::Within || !is_edge {
+        return None;
+    }
+    let text = if is_after {
+        0
+    } else {
+        blocks[block].count() - 1
+    };
+    let there = At {
+        block,
+        text,
+        offset: 0,
+        ..at
+    };
+    let letters = conversation.text(there)?.as_str();
+    let offset = if is_after { 0 } else { letters.len() };
+    Some((At { offset, ..there }, letters))
+}
+
+/// All of the paragraph, the cell, the line of a file, or the code that a letter is in, however it is cut.
+fn passage(conversation: &Conversation, under: At) -> Option<(At, At)> {
+    let blocks = conversation.messages().get(under.message)?.blocks();
+    let own = &blocks[under.block];
+    let (mut start, mut end) = (under.start(), under.start());
+    if let Kind::Code { .. } = own.kind {
+        let pieces = conversation.pieces(under)?;
+        let head = &blocks[pieces.start];
+        (start.block, start.text) = (pieces.start, usize::from(head.marker.is_some()));
+        end.block = pieces.end - 1;
+        end.text = blocks[end.block].count().checked_sub(1)?;
+    } else {
+        while let Some((at, _)) = beside(conversation, start, false) {
+            start = at.start();
+        }
+        while let Some((at, _)) = beside(conversation, end, true) {
+            end = at;
+        }
+    }
+    end.offset = conversation.text(end)?.as_str().len();
+    Some((start, end))
 }
