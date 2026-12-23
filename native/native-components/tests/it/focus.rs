@@ -343,6 +343,16 @@ fn a_focus_is_given_back_from_the_control_that_is_left_alone<D: Driver<Focusing>
             Some(&lands),
             "to {to:?}, gone: {goes}"
         );
+        if at == Id::In('a') {
+            let to = Id::Row(2);
+            window
+                .app_mut()
+                .app
+                .asked
+                .push(Effect::Return { from: at, to });
+            window.frame();
+            assert_eq!(window.app().focus(), Some(&Id::In('b')));
+        }
     }
 }
 

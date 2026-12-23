@@ -26,7 +26,9 @@ fn a_phrase_is_marked_wherever_it_stands_whole_in_capitals_or_not() {
         (".*", "a[.*]b.c*"),
         // An accent is part of its letter, and a capital has one too.
         ("café", "[CAFÉ], [café], cafe"),
+        // Two small letters of one capital, and the sign for kelvins, whose small letter is a k.
         ("ΟΔΟΣ", "[οδος]"),
+        ("5 k", "[5 \u{212a}]"),
         ("東京", "[東京]倉庫、[東京]"),
         ("שלום", "אבא [שלום] לך"),
         ("🙂", "a [🙂]"),

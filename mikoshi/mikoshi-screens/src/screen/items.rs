@@ -156,12 +156,12 @@ impl Entries<Id, Command> for Rows<'_> {
     fn entry(&self, index: usize) -> Result<Entry, String> {
         let item = self.item(index)?;
         Ok(Entry {
-            name: item.name.clone(),
+            name: item.name.clone().into(),
             status: (
                 item.ingest.as_str().to_owned(),
                 tone(self.theme, &item.ingest),
             ),
-            parts: self.listing.parts[index].clone(),
+            parts: self.listing.parts[index].iter().cloned().map(Into::into).collect(),
         })
     }
 }

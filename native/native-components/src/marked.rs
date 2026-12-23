@@ -1,0 +1,54 @@
+//! A text with parts of it marked, as HTML's `mark` does: where a search's words stand in it.
+
+use native_toolkit::{Laid, Line, Rect};
+use std::ops::Range;
+
+/// A text, and which parts of it are marked, in bytes. A tool is told the text alone.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Marked {
+    text: String,
+    marks: Vec<Range<usize>>,
+}
+
+impl Marked {
+    /// This text with these parts marked.
+    pub fn new(text: impl Into<String>, marks: Vec<Range<usize>>) -> Self {
+        let text = text.into();
+        Self { text, marks }
+    }
+
+    /// The text.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The boxes behind the marks, from the corner of the text as it was `laid` out: one for each line that a mark is on.
+    pub(crate) fn boxes(&self, laid: &Laid) -> Vec<Rect> {
+        let on_each = self.marks.iter().flat_map(|mark| {
+            // A text with no marks has no need of its lines, which take work to find.
+            let lines = laid.lines().iter();
+            lines.filter_map(move |line| {
+                let (left, right) = spread(line, mark)?;
+                Some(Rect::new(left, line.top, right, line.bottom))
+            })
+        });
+        on_each.collect()
+    }
+}
+
+impl From<String> for Marked {
+    fn from(text: String) -> Self {
+        Self::new(text, Vec::new())
+    }
+}
+
+/// From where to where the letters of `range` that are on this line go, if any are.
+pub(crate) fn spread(line: &Line, range: &Range<usize>) -> Option<(f32, f32)> {
+    let (first, last) = (line.stops.first()?, line.stops.last()?);
+    let (from, to) = (range.start.max(first.0), range.end.min(last.0));
+    let across = |offset: usize| {
+        let after = line.stops.partition_point(|stop| stop.0 < offset);
+        line.stops.get(after).unwrap_or(last).1
+    };
+    (from < to).then(|| (across(from), across(to)))
+}

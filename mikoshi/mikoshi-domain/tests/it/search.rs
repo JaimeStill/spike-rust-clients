@@ -142,6 +142,7 @@ fn a_refusal_names_conditions_in_the_order_they_were_given() {
     assert_eq!(refused, named);
     for (status, detail) in [
         (400, "query subroute[in]=\"b\": no"),
+        (400, "query my_route[in]=\"b\": no"),
         (400, "filter[5]: none such"),
         (400, "bad size"),
         (404, "filter[0]"),

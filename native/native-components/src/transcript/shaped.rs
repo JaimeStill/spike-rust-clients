@@ -3,6 +3,7 @@
 use super::lead::leads;
 use super::title;
 use crate::Theme;
+use crate::marked::spread;
 use native_markdown::{Align, Block, Kind, Longest, Look, Piece, Speaker, Text};
 use native_toolkit::{Backend, Job, Laid, Line, Lines, Point, Rect, Spot, Style};
 use std::ops::Range;
@@ -448,25 +449,20 @@ impl Set {
         let mut rects = Vec::new();
         let lines = self.laid.lines();
         for (index, line) in lines.iter().enumerate() {
-            let (Some(first), Some(last)) = (line.stops.first(), line.stops.last()) else {
+            let Some(last) = line.stops.last() else {
                 continue;
             };
-            let (from, to) = (range.start.max(first.0), range.end.min(last.0));
             let breaks = if index + 1 == lines.len() {
                 broken
             } else {
                 line.hard && range.contains(&last.0)
             };
-            let across = |offset: usize| {
-                let after = line.stops.partition_point(|stop| stop.0 < offset);
-                line.stops.get(after).unwrap_or(last).1
-            };
             let mut add = |left: f32, right: f32| {
                 let rect = Rect::new(left, line.top, right, line.bottom);
                 rects.push(rect.moved(self.origin.x, self.origin.y));
             };
-            if from < to {
-                add(across(from), across(to));
+            if let Some((left, right)) = spread(line, range) {
+                add(left, right);
             }
             if breaks {
                 add(last.1, last.1 + BREAK);
