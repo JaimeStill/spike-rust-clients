@@ -299,6 +299,10 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                     0
                 };
                 parts.forget(from, group, &mut dirty.groups);
+                if own.is_empty() {
+                    // No part of it leads to it, as of a message that has no words yet.
+                    dirty.groups.insert((parts.levels.len(), group, 0));
+                }
             }
         }
         self.teller.runs.retain(|head, _| *head < changed);

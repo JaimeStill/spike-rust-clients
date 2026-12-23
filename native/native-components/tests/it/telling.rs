@@ -157,6 +157,70 @@ fn what_a_tool_hears_first_is_where_a_person_goes<D: Driver<Window>>() {
     }
 }
 
+/// That a tool knows each node, once all is at rest, as one does that comes to the same text in the same window.
+fn assert_as_fresh(reading: &mut Own<Window>, text: &str, size: (f32, f32)) {
+    let mut fresh = said::<Own<_>>(text);
+    fresh.resize(size);
+    change(&mut fresh).theme = shown(reading).theme.clone();
+    for window in [&mut *reading, &mut fresh] {
+        rest(window);
+        let start = Command::Scroll(Scroll::Start);
+        change(window).asked.push(start);
+        rest(window);
+    }
+    let fresh = fresh.told(|heard| heard.nodes.clone());
+    reading.told(|heard| {
+        for (id, node) in &fresh {
+            let own = &heard.nodes[id];
+            // What is in a row has places only once it was in view.
+            let is_inside = node.offset.is_none();
+            if is_inside && (own.bounds.is_none() || node.bounds.is_none()) {
+                continue;
+            }
+            let stands = |it: &Node| (it.role, it.offset, it.bounds);
+            assert_eq!(stands(own), stands(node), "{:?}", node.value);
+        }
+    });
+}
+
+/// In a narrower window one line of many wraps, far above the view, and is measured long after a tool was told of all: the
+/// rows after it move, the block it is in ends lower, and where none wraps the groups are narrower still.
+#[test]
+fn what_moves_out_of_view_is_told_where_it_stands_then() {
+    let long = "words to go on with ".repeat(6);
+    let [each, code, ..] = texts(700);
+    let texts = [
+        each.clone(),
+        each.replacen("n9\n", &format!("n9 {long}\n"), 1),
+        code.replacen("n40\n", &format!("n40 {long}\n"), 1),
+    ];
+    for text in texts {
+        let mut reading = said::<Own<_>>(&text);
+        rest(&mut reading);
+        change(&mut reading)
+            .asked
+            .push(Command::Scroll(Scroll::End));
+        rest(&mut reading);
+        let narrow = (500.0, SIZE.1);
+        reading.resize(narrow);
+        assert_as_fresh(&mut reading, &text, narrow);
+    }
+}
+
+/// What a tool wasn't told of yet is still told when something comes after it.
+#[test]
+fn a_message_that_comes_meanwhile_keeps_nothing_before_it_untold() {
+    const LINES: usize = 9000;
+    let mut reading = said::<Own<_>>(&texts(LINES)[0]);
+    frames(&mut reading, 3);
+    assert!(reading.told(told).contains(&None));
+    change(&mut reading).transcript.add(Speaker::Nobody);
+    rest(&mut reading);
+    let whole = reading.told(told);
+    assert_eq!(assert_no_false_end(&whole, LINES), LINES);
+    assert!(!whole.contains(&None));
+}
+
 /// Whatever comes and goes meanwhile, a tool is never told of a node in two places, or of one that isn't there, which the
 /// driver sees to, nor of an end that isn't one, and what it knows in the end is what a fresh one is told.
 #[test]
@@ -209,31 +273,10 @@ fn comes_and_goes(rounds: usize) {
         if shows.is_empty() {
             continue;
         }
-        let mut fresh = said::<Own<_>>(&shows);
-        fresh.resize(size);
-        change(&mut fresh).theme = shown(&reading).theme.clone();
-        for window in [&mut reading, &mut fresh] {
-            rest(window);
-            let start = Command::Scroll(Scroll::Start);
-            change(window).asked.push(start);
-            rest(window);
-        }
+        assert_as_fresh(&mut reading, &shows, size);
         let whole = reading.told(told);
         assert_eq!(assert_no_false_end(&whole, lines), lines);
         assert!(whole.iter().all(Option::is_some));
-        // What is in a row has places only once it was in view, which is all that may differ.
-        let fresh = fresh.told(|heard| heard.nodes.clone());
-        reading.told(|heard| {
-            for (id, node) in &fresh {
-                let own = &heard.nodes[id];
-                let is_inside = node.offset.is_none();
-                if is_inside && (own.bounds.is_none() || node.bounds.is_none()) {
-                    continue;
-                }
-                let stands = |it: &Node| (it.role, it.offset, it.bounds);
-                assert_eq!(stands(own), stands(node), "{:?}", node.value);
-            }
-        });
     }
 }
 

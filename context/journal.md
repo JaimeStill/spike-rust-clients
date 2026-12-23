@@ -20,8 +20,12 @@ a merge keeps both sides' lines (`.gitattributes`).
     It still takes 30 to 115 ms once or twice in a text of hundreds of thousands of nodes, as its own table of them grows.
   - Two faults that the new tests found: when all of a text came, the focus fell from the button that went to the heading, and
     the view jumped to the top; and letters that a person chose anew left a list's old rows as they were.
-  - Two plants of nineteen went unseen: no test held that what a jump passes over is told, and one does now; and a call that
+  - Two of the first nineteen plants went unseen: no test held that what a jump passes over is told, and one does now; and a call that
     let go of kept texts did nothing where it stood, and is gone.
+  - A capture of the system's own tree showed "Show all of it" after 128 KiB of text, where a person sees it above; it is told
+    there too now. The stress run, all green, showed a word that streams at five times its cost, since only 4 ms was held.
+  - Two more plants, on where rows are told to stand, went unseen: a test said that a tool ends with what a fresh one is told,
+    and compared nothing. It does now, and at once found that a group kept its old width after the window changed.
   - A test that found the busy mark by its exact color failed once the frames before it changed, since a faint one is read
     back rounded. It allows for that now.
 - **Which run proves a gate** ([C10b](../STANDARDS.md)): the stress run on `main` failed on a slow shared runner, 4.72 ms of 4,

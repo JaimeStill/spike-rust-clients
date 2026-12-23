@@ -364,9 +364,9 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             y += f64::from(row.height + (row.around.1 * scale).round());
         }
         self.height = y + f64::from(self.lead.1);
-        if let Some(changed) = changed {
-            self.teller.look_again(self.head_of(changed));
-        }
+        // Where the first that moved starts, the one before it ends.
+        let last = changed.unwrap_or(self.rows.len()).saturating_sub(1);
+        self.teller.look_again(self.head_of(last));
     }
 
     /// The first of the rows that this one is joined to, whose node goes on to the end of the last of them.
@@ -434,7 +434,6 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             *shift *= height / old;
         }
         self.moved = true;
-        self.teller.look_again(self.head_of(row));
     }
 
     /// Spends a little time on measuring what is out of view. Returns whether some is left to measure, or

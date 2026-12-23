@@ -198,6 +198,42 @@ each shape there finds the memory as the shape before left it. What remains is t
 piece's lines at once saved 0.5 of its 3.5, too little for a rule of its own. Of the word that streams, what is left is 4 µs in
 the walk over all rows in each frame, about 3 ns a row.
 
+**Since a long text is shown whole** (issue 120, part 2, the same day, laptop and tests): the text is read off the drawing
+thread, and a tool is told of it in shares. 1 MiB of each shape at 1280 pixels, one run, with a tool listening, milliseconds,
+without what the test itself takes. The first frame may take 100, and each after it 16.7. "Read" is off the drawing thread.
+
+| | Memory, MB | Read | egui, first | next | copy | Own window, first | next | copy |
+|---|---|---|---|---|---|---|---|---|
+| One line | 2 | 0.5 | 1.9 | 1.2 | 0.8 | 1.6 | 1.1 | 0.5 |
+| One word | 2 | 0.6 | 2.0 | 1.5 | 1.1 | 1.6 | 1.5 | 0.7 |
+| Short lines | 28 | 12 | 3.0 | 1.8 | 5.4 | 2.5 | 1.2 | 4.5 |
+| Deep JSON | 3 | 1.2 | 2.2 | 2.0 | 2.3 | 1.5 | 1.7 | 1.7 |
+| A table of 232,000 cells | 156 | 135 | 3.9 | 5.5 | 9.6 | 3.5 | 1.3 | 8.3 |
+| A table of words | 54 | 37 | 2.2 | 4.2 | 4.3 | 1.7 | 1.3 | 3.1 |
+| One paragraph | 2 | 4.6 | 1.8 | 1.3 | 0.9 | 1.5 | 1.5 | 0.6 |
+| One paragraph, from the right | 2 | 4.6 | 2.6 | 2.0 | 0.9 | 1.3 | 1.0 | 0.6 |
+| A block of code | 28 | 33 | 3.0 | 1.8 | 5.7 | 2.5 | 1.4 | 4.6 |
+| Many paragraphs | 137 | 45 | 12.6 | 7.0 | 4.2 | 15.1 | 1.4 | 3.5 |
+
+- **At 32 MiB,** one line, one word, a paragraph either way and deep JSON take 77 to 122 MB: first frame at most 7.0, the next
+  at most 4.2, a copy of all at most 31.5, which misses a frame once. The other five would take over 512 MiB as they show,
+  the limit (`MEMORY_LIMIT`), and offer the download.
+- **Memory near the limit:** a table of 3 MiB weighs 468 MB, and the process holds 776 with a tool listening, whose own tree
+  comes on top. While a text is read, it may take as much beside what shows.
+- **Letting go of a text** takes 25 ms for the table of 1 MiB on our own window and 50 on egui, the test's own tree of it
+  included, once, on the drawing thread. That is over a frame, and is left so.
+- **The system's own library for Linux,** measured in a copy with its adapter in the test's place: an update of 512 nodes takes
+  2 to 4 ms, and at worst 59 in the table of 1 MiB and 115 at 3 MiB, once each, as its own table of nodes grows. It
+  was 438 while the parts had no role, since it sees through those and compares all that is in one with each other.
+- **Until a tool knows all:** 1.3 s for the table of 1 MiB, 1 for short lines, 5.1 for the table of 3 MiB. Until then it reads
+  that more follows.
+- **A word that streams** into 200 turns takes 71 µs in the median on egui and 99 on our own window. It was 359 and 389
+  for a while, as a tool's pass went over every row after each word; it starts at the first row that can have moved now, and
+  the test holds 200 turns to four times what 2 take.
+
+**Which run proves a limit:** the one on a person's machine, this laptop here. Where `CI` is set each limit is twice as long
+(`contract::time_limit`), and guards against growth alone.
+
 ## What was built
 
 - `native/native-markdown` names no toolkit: the blocks of a message, read again only where they changed; a
