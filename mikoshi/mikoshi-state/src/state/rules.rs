@@ -2,15 +2,14 @@
 
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, RuleId};
-use mikoshi_domain::rules::Effect;
 
 use super::State;
 use crate::command::{Refusal, RuleEdit};
-use crate::dialog::{Dialog, RuleDraft};
+use crate::dialog::Dialog;
 use crate::focus::{Focus, InDialog};
 use crate::kit::load::Load;
 use crate::request::Ruled;
-use crate::tree::{RowKey, Tree};
+use crate::rule::RuleDraft;
 
 impl State {
     /// Unlike the other tasks on a context, the root has this one too.
@@ -23,12 +22,7 @@ impl State {
         self.ask(Dialog::Rules {
             context: self.subject(self.selected),
             read: Load::Reading(None),
-            draft: RuleDraft {
-                tool: None,
-                effect: Effect::Allow,
-                target: None,
-                tree: Tree::new(),
-            },
+            draft: RuleDraft::new(),
         });
     }
 
@@ -39,16 +33,8 @@ impl State {
     }
 
     pub(super) fn edit_rule(&mut self, edit: RuleEdit) {
-        let Some(Dialog::Rules { draft, .. }) = self.dialog_mut() else {
-            return;
-        };
-        match edit {
-            RuleEdit::Tool(tool) => draft.tool = Some(tool),
-            RuleEdit::Effect(effect) => draft.effect = effect,
-            RuleEdit::Target(context) => {
-                draft.target = Some(context);
-                draft.tree.go_to(RowKey::Context(context));
-            }
+        if let Some(Dialog::Rules { draft, .. }) = self.dialog_mut() {
+            draft.edit(edit);
         }
     }
 
@@ -68,8 +54,7 @@ impl State {
         }
         read.again();
         if was_added {
-            draft.tool = None;
-            draft.target = None;
+            draft.clear();
             self.request_focus(Focus::Dialog(InDialog::Tool));
         }
     }

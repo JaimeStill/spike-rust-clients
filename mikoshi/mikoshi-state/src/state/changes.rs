@@ -13,7 +13,7 @@ use crate::doubt::Aim;
 use crate::kit::notices::Notice;
 use crate::removal::{Removal, Target, became_of};
 use crate::request::{Expected, Outcome, Pace, Report, Request, Trouble, Wait};
-use crate::tree::Tree;
+use crate::tree::{Tree, TreeId};
 
 const UNDO_LIMIT: usize = 50;
 
@@ -386,7 +386,7 @@ impl State {
 
     /// The trees a context may be in: the open dialog's, and the side pane's.
     fn trees(&self) -> impl Iterator<Item = &Tree> {
-        let own = self.dialog().and_then(Dialog::tree);
+        let own = self.tree(TreeId::Target);
         own.into_iter().chain([&self.tree])
     }
 

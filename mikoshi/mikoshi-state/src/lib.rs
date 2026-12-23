@@ -98,6 +98,7 @@ pub mod location;
 pub mod picker;
 pub mod removal;
 pub mod request;
+pub mod rule;
 pub mod service;
 pub mod settings;
 pub mod state;

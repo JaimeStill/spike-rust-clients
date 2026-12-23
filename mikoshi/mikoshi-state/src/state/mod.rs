@@ -45,6 +45,7 @@ use crate::kit::history::History;
 use crate::kit::load::Load;
 use crate::kit::notices::{Notice, Notices};
 use crate::location::Location;
+use crate::picker::Picker;
 use crate::request::{Answer, Heard, Listen, Report, Request, Source, Wait};
 use crate::settings;
 use crate::tree::{Tree, TreeId};
@@ -309,7 +310,7 @@ impl State {
     pub fn tree(&self, tree: TreeId) -> Option<&Tree> {
         match tree {
             TreeId::Side => Some(&self.tree),
-            TreeId::Target => self.dialog()?.tree(),
+            TreeId::Target => self.dialog()?.picker().map(Picker::tree),
         }
     }
 
@@ -318,7 +319,7 @@ impl State {
         match (tree, self.dialog()) {
             (TreeId::Side, _) => Some(self.selected),
             (TreeId::Target, Some(Dialog::MoveContext { to, .. })) => to.chosen().map(|it| it.id),
-            (TreeId::Target, Some(Dialog::Upload { target, .. })) => Some(*target),
+            (TreeId::Target, Some(Dialog::Upload { to })) => to.picked(),
             (TreeId::Target, _) => None,
         }
     }

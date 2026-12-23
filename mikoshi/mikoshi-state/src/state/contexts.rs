@@ -44,7 +44,10 @@ impl State {
     pub(super) fn with_tree(&mut self, tree: TreeId, change: impl FnOnce(&mut Tree)) {
         let tree = match tree {
             TreeId::Side => Some(&mut self.tree),
-            TreeId::Target => self.dialog_mut().and_then(Dialog::tree_mut),
+            TreeId::Target => {
+                let picker = self.dialog_mut().and_then(Dialog::picker_mut);
+                picker.map(Picker::tree_mut)
+            }
         };
         if let Some(tree) = tree {
             change(tree);

@@ -78,6 +78,29 @@ fn rules_are_added_one_after_another_in_one_dialog() {
     assert_eq!(last, "deny start_subagent when target is tour");
 }
 
+/// The next rule is about another context, so what the last one was about isn't taken for it. What it does stays.
+#[test]
+fn the_next_rule_starts_with_no_tool_and_no_context() {
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    world.run(&mut state, Command::Begin(Task::EditRules));
+    let edit = |edit: RuleEdit| Command::EditRule(edit);
+    let tool = || edit(RuleEdit::Tool("start_subagent".to_owned()));
+    let deny = edit(RuleEdit::Effect(Effect::Deny));
+    let target = || edit(RuleEdit::Target(context(TOUR)));
+    for command in [tool(), deny, target()] {
+        world.run(&mut state, command);
+    }
+    let add = confirm(&state).unwrap();
+    world.run(&mut state, add.clone());
+    let missing = |text: &str| Err(Refusal::Unfinished(text.to_owned()));
+    assert_eq!(confirm(&state), missing("Choose a tool."));
+    world.run(&mut state, tool());
+    assert_eq!(confirm(&state), missing("Choose a context."));
+    world.run(&mut state, target());
+    assert_eq!(confirm(&state), Ok(add));
+}
+
 #[test]
 fn a_rule_is_removed_by_the_context_it_is_on() {
     let world = World::new();

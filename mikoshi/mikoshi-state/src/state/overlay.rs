@@ -316,7 +316,7 @@ impl State {
                 _ => false,
             },
             Command::ChooseTarget(target) => match dialog {
-                Dialog::Upload { tree, .. } => tree.contents(*target).is_some(),
+                Dialog::Upload { to } => to.has(*target),
                 _ => false,
             },
             Command::EditRule(RuleEdit::Tool(tool)) => match dialog {
@@ -329,8 +329,8 @@ impl State {
             },
             Command::EditRule(RuleEdit::Effect(_)) => matches!(dialog, Dialog::Rules { .. }),
             Command::EditRule(RuleEdit::Target(target)) => {
-                let tree = dialog.tree().filter(|_| dialog.tool().is_some());
-                tree.is_some_and(|tree| tree.contents(*target).is_some())
+                let picker = dialog.picker().filter(|_| dialog.tool().is_some());
+                picker.is_some_and(|picker| picker.has(*target))
             }
             Command::EditFilter(edit) => {
                 let filter = dialog.filter();
@@ -371,8 +371,9 @@ impl State {
             Dialog::CreateContext { .. }
             | Dialog::RenameContext { .. }
             | Dialog::SaveAnswer { .. } => InDialog::Name,
-            Dialog::MoveContext { to, .. } => InDialog::Row(to.tree().current()),
-            Dialog::Upload { tree, .. } => InDialog::Row(tree.current()),
+            Dialog::MoveContext { to, .. } | Dialog::Upload { to } => {
+                InDialog::Row(to.tree().current())
+            }
             Dialog::Settings => InDialog::Palette,
             Dialog::FilterSearch { filter, .. } if filter.drafts().is_empty() => {
                 InDialog::Filter(InFilter::Add)

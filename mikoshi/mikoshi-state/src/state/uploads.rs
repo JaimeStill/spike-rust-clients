@@ -20,8 +20,8 @@ use crate::command::{NoticeKey, Refusal};
 use crate::dialog::Dialog;
 use crate::disk::Noted;
 use crate::kit::notices::Notice;
+use crate::picker::Picker;
 use crate::request::{Heard, Listen, Pace, Request, Source, Wait};
-use crate::tree::RowKey;
 use crate::uploads::{Stage, Upload, UploadId};
 use crate::view::View;
 
@@ -94,20 +94,14 @@ impl State {
             ContextId::ROOT
         };
         // What the side pane has read needn't be read again before a person can choose.
-        let mut tree = self.tree.clone();
-        if let Some(path) = self.path.shown()
-            && is_usable
-        {
-            tree.reveal(path);
-        }
-        tree.go_to(RowKey::Context(target));
-        self.ask(Dialog::Upload { tree, target });
+        let path = self.path.shown().filter(|_| is_usable);
+        let to = Picker::on(target, self.tree.clone(), path);
+        self.ask(Dialog::Upload { to });
     }
 
     pub(super) fn choose_target(&mut self, chosen: ContextId) {
-        if let Some(Dialog::Upload { tree, target }) = self.dialog_mut() {
-            *target = chosen;
-            tree.go_to(RowKey::Context(chosen));
+        if let Some(Dialog::Upload { to }) = self.dialog_mut() {
+            to.choose(chosen);
         }
     }
 

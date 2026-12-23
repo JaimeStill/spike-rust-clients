@@ -1,9 +1,11 @@
-//! Choosing a context in a tree of its own, as the one to move another into.
+//! Choosing a context in a tree of its own: the one to move another into, to upload into, or that a tool rule is about.
 //!
-//! What is chosen is named from the tree, as the tree has it now, so another client's rename shows in it, and a context
-//! that is deleted meanwhile is chosen no more. Neither is one whose new name puts it beyond what the tree has read, since
-//! nobody can see there what it is called.
+//! What is [chosen](Picker::chosen) is named from the tree, as the tree has it now, so another client's rename shows in it,
+//! and a context that is deleted meanwhile is chosen no more. Neither is one whose new name puts it beyond what the tree
+//! has read, since nobody can see there what it is called. An upload and a rule go by what was
+//! [picked](Picker::picked), whatever became of it.
 
+use mikoshi_domain::contexts::Path;
 use mikoshi_domain::id::ContextId;
 
 use crate::dialog::Subject;
@@ -25,6 +27,17 @@ impl Picker {
         }
     }
 
+    /// One that opens on `id`, which is chosen, in a tree that has read something already. It is opened down to where
+    /// `path` ends.
+    pub(crate) fn on(id: ContextId, mut tree: Tree, path: Option<&Path>) -> Self {
+        if let Some(path) = path {
+            tree.reveal(path);
+        }
+        let mut picker = Self { tree, chosen: None };
+        picker.choose(id);
+        picker
+    }
+
     /// The tree.
     pub fn tree(&self) -> &Tree {
         &self.tree
@@ -37,6 +50,11 @@ impl Picker {
         Some(Subject { id, names })
     }
 
+    /// The context that was chosen last, whether or not the tree has it now.
+    pub fn picked(&self) -> Option<ContextId> {
+        self.chosen
+    }
+
     /// Whether the tree has a context, so that it can be chosen.
     pub(crate) fn has(&self, id: ContextId) -> bool {
         self.tree.contents(id).is_some()
@@ -46,6 +64,11 @@ impl Picker {
     pub(crate) fn choose(&mut self, id: ContextId) {
         self.chosen = Some(id);
         self.tree.go_to(RowKey::Context(id));
+    }
+
+    /// Chooses none. The tree stays where it was.
+    pub(crate) fn unchoose(&mut self) {
+        self.chosen = None;
     }
 
     pub(crate) fn tree_mut(&mut self) -> &mut Tree {

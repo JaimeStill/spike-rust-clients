@@ -146,6 +146,22 @@ fn the_dialog_opens_on_the_selected_context_or_on_the_root() {
     assert_eq!(unread.marked(TreeId::Target), Some(ROOT));
 }
 
+/// A branch that was closed in the side pane doesn't hide what the dialog opens on, and stays closed there.
+#[test]
+fn the_dialog_opens_down_to_the_selected_context_and_leaves_the_side_pane_as_it_is() {
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS));
+    let row = RowKey::Context(context(PSYOPS));
+    let shows = |state: &State, tree| state.tree(tree).unwrap().shows(row);
+    assert!(shows(&state, TreeId::Side));
+    let close = Command::Collapse(TreeId::Side, context(SHARE));
+    run(&mut state, [close, Command::Begin(Task::Upload)]);
+    assert!(shows(&state, TreeId::Target));
+    let first = Focus::Dialog(InDialog::Row(row));
+    assert_eq!(state.first_control(), Some(first));
+    assert!(!shows(&state, TreeId::Side));
+}
+
 #[test]
 fn a_query_context_takes_no_file_and_says_why() {
     let world = World::new();
