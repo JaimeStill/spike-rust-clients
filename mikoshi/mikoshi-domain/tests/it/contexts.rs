@@ -472,9 +472,24 @@ fn an_answer_over_the_clients_limit_is_not_read() {
 }
 
 #[test]
-fn an_empty_name_is_refused_before_it_is_sent() {
-    assert!(matches!(Name::new(""), Err(Error::Invalid(_))));
-    assert_eq!(Name::new(" ").unwrap().as_str(), " ");
+fn a_name_that_nobody_could_see_is_refused_before_it_is_sent_and_read_where_there_is_one() {
+    for name in ["", " ", "\t \u{a0}"] {
+        assert!(
+            matches!(Name::new(name), Err(Error::Invalid(_))),
+            "{name:?}"
+        );
+    }
+    assert_eq!(
+        Name::new(" a ").unwrap().as_str(),
+        " a ",
+        "it is kept as it is"
+    );
+    // Another client can have given it to a context that is there.
+    assert_eq!(Name::try_from(" ".to_owned()).unwrap().as_str(), " ");
+    assert!(matches!(
+        Name::try_from(String::new()),
+        Err(Error::Invalid(_))
+    ));
 }
 
 #[allow(

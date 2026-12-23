@@ -50,13 +50,18 @@ pub const FILTER_FIELDS: &[Field] = &[
 pub struct Name(String);
 
 impl Name {
-    /// Takes `name` as it is, unless it is empty.
+    /// Takes the name that a person gives as it is, unless it is empty or has nothing but spaces, which nobody could see.
+    /// The service takes that, so one that another client gave can be [read](Self::try_from).
     pub fn new(name: impl Into<String>) -> Result<Self, Error> {
         let name = name.into();
-        if name.is_empty() {
-            return Err(Error::Invalid("a context needs a name".to_owned()));
+        if name.trim().is_empty() {
+            return Err(Self::missing());
         }
         Ok(Self(name))
+    }
+
+    fn missing() -> Error {
+        Error::Invalid("a context needs a name".to_owned())
     }
 
     /// The name as text.
@@ -69,7 +74,10 @@ impl TryFrom<String> for Name {
     type Error = Error;
 
     fn try_from(name: String) -> Result<Self, Error> {
-        Self::new(name)
+        if name.is_empty() {
+            return Err(Self::missing());
+        }
+        Ok(Self(name))
     }
 }
 
