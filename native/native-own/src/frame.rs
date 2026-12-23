@@ -176,6 +176,7 @@ impl Backend for Frame<'_> {
             typed,
             drags,
             is_whole,
+            is_held,
             ..
         } = doing;
         let node = accesskit_id(node);
@@ -186,7 +187,7 @@ impl Backend for Frame<'_> {
         let edited = kept.follow(
             &mut kit.fonts,
             &mut field,
-            (typed, drags, is_whole),
+            (typed, drags, (is_whole, is_held)),
             (copy, kit.is_mac),
         );
         kept.tell(node, doing.node, &mut kit.nodes);

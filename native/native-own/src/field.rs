@@ -59,7 +59,7 @@ impl Kept {
         &mut self,
         fonts: &mut Fonts,
         field: &mut Field<'_>,
-        (typed, drags, is_whole): (Option<&[Event]>, &[Drag], bool),
+        (typed, drags, (is_whole, is_held)): (Option<&[Event]>, &[Drag], (bool, bool)),
         (copy, is_mac): (&mut dyn FnMut(String), bool),
     ) -> Edited {
         if self.style != field.style {
@@ -81,8 +81,13 @@ impl Kept {
             self.editor.select_all(fonts);
         }
         let stood = self.editor.selection().1;
+        let mut is_refused = false;
         for event in typed.unwrap_or_default() {
             match event {
+                _ if is_held && Self::writes(event, field.lines) => {
+                    // An input method also says that its state is another, by no text, and nobody typed that.
+                    is_refused |= !Self::is_empty(event);
+                }
                 Event::Text(text) => {
                     let text = fit(text, field.lines);
                     self.editor.insert(fonts, &text);
@@ -94,6 +99,10 @@ impl Kept {
                     Some(Edit::Compose(text)) => self.editor.compose(fonts, text, None),
                     Some(Edit::Erase { back, word }) => self.editor.erase(fonts, *back, *word),
                     Some(Edit::Command(_)) if self.editor.is_composing() => {}
+                    Some(Edit::Command('x')) if is_held => {
+                        is_refused = true;
+                        self.command(fonts, 'c', copy);
+                    }
                     Some(Edit::Command(letter)) => self.command(fonts, *letter, copy),
                     None => {}
                 },
@@ -110,11 +119,30 @@ impl Kept {
         self.center(field);
         self.show_caret(field.lines.then_some(field.style.line));
         self.text = self.editor.text();
-        let is_changed = self.text != *field.text;
+        let is_changed = is_refused || self.text != *field.text;
         field.text.clone_from(&self.text);
         Edited {
             is_changed,
             has_caret_moved,
+        }
+    }
+
+    /// Whether an event would change the text, a cut apart, which copies as well.
+    fn writes(event: &Event, has_lines: bool) -> bool {
+        match event {
+            Event::Text(_) => true,
+            Event::Key(press) => has_lines && press.key == Key::Enter && press.modifiers.shift,
+            Event::Own(own) => matches!(own.get(), Some(Edit::Compose(_) | Edit::Erase { .. })),
+            _ => false,
+        }
+    }
+
+    /// Whether an event types no text at all.
+    fn is_empty(event: &Event) -> bool {
+        match event {
+            Event::Text(text) => text.is_empty(),
+            Event::Own(own) => matches!(own.get(), Some(Edit::Compose(text)) if text.is_empty()),
+            _ => false,
         }
     }
 

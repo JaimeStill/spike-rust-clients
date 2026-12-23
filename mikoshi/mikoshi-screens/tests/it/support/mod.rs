@@ -13,8 +13,33 @@ use native_catalog::Themes;
 use native_components::tokens::Scheme;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Watched};
-use native_toolkit::controls::aria::Action;
+use native_toolkit::controls::aria::{Action, NodeId};
 use native_toolkit::node_id;
+
+/// What an accessibility tool says by itself, heard after each frame: a live node's name, as that comes or changes.
+#[derive(Default)]
+pub struct Announced {
+    live: Vec<(NodeId, String)>,
+    pub said: Vec<String>,
+}
+
+impl Announced {
+    pub fn hear<F: Feed>(&mut self, window: &Window<Screen<F>>) {
+        let live: Vec<(NodeId, String)> = window.told(|heard| {
+            let live = heard.nodes.iter().filter(|(_, it)| it.live.is_some());
+            let named = live.map(|(id, it)| (*id, it.label.as_deref().unwrap_or("").to_owned()));
+            named.filter(|(_, it)| !it.is_empty()).collect()
+        });
+        let news = live.iter().filter(|it| !self.live.contains(it));
+        self.said.extend(news.map(|(_, it)| it.clone()));
+        self.live = live;
+    }
+
+    /// How often it said this.
+    pub fn times(&self, words: &str) -> usize {
+        self.said.iter().filter(|it| it.contains(words)).count()
+    }
+}
 
 /// The state, answered by `answer` at once.
 pub struct Bare {

@@ -5,6 +5,33 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **Typing on while something else happens** (m3-typing; issues 140 and 134, and item 12 of 138).
+  - **What a person types on when its field goes from under them is for that field,** as long as they type on. Once an
+    answer closed a dialog, the rest of a name acted as shortcuts, and a Space pressed what had the focus. The toolkit
+    owns the rule (`Toolkit::is_adrift`): a letter that comes with no field there, in a run that a field began, is
+    dropped. The run ends by a pause of 0.75 s, by a press, by a key that types nothing, and 3 s after the last letter
+    that the field took, so that a shortcut which is tried again and again is soon one. Both times were judged and not
+    measured. They are counted by the window's own frames, so no test waits by a clock.
+  - **Its limit is an Enter.** It says that a person is done, so the next key is what it is anywhere, as in a browser.
+    Where the answer closes the dialog before they type anything more, a letter is a shortcut and a Space presses what
+    has the focus. The rule holds after an Enter only where the field still took a letter before it went.
+  - A field that is refused is read-only now, as `readonly` is on the web: nothing typed shows for a frame and goes
+    again, and what is selected stays so, to copy. The program is still asked at each try, so that it can say why, and
+    says it once for as long as it holds.
+  - Another client deletes the context that a new one was to be in: the dialog keeps the name and the whole filter, to
+    copy, with the reason, as Chat keeps a message (`State::dialog_is_kept`; `.state/shots/preview/kept/`). It hid them.
+    The same where the service says so only as it is sent, which was "Not Found".
+  - Left open: that dialog's reason stands under its filter, so in a window too low for all of it, as 390 by 500 at the
+    Largest text, a person has to scroll to it; a tool is told at once (`.state/shots/preview/kept-low/`). A dialog's trouble
+    stood there before too, but beside its button, which had the focus and is gone here.
+  - A move whose destination is gone says which one, and chooses it no more (`Trouble::NoPlace`). It said "Not Found"
+    twice: what a dialog says as an alert was told as a status too, for every change that failed in one.
+  - "Sending…" was told by the list and again by the session that takes its place. It is one region now. That the
+    session is open is told where the focus stays in the message.
+  - **A test of ours was empty at first:** the driver's `text` on our own backend presses no key, so it can show no
+    shortcut. The tests press the letters' keys. Another counted what a composed text asks, which the two backends
+    handed over differently; the backend says now itself what it held back.
+  - `plant.sh` can't put a fault in `native/` and run a test of `mikoshi/`: that one was done by hand.
 - **The review of how files come in found six faults, and they are mended** (m3-files, issue 82;
   [0013](../docs/decisions/0013-files-in.md) as built).
   - **Windows' checks failed on an address that Windows never meets.** The reader of a `text/uri-list` stood in the toolkit

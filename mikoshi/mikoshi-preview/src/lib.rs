@@ -4,13 +4,14 @@
 //! It composes what `mikoshi-app` composes, but for the feed: in place of the service and the disk, the
 //! [`client::Fixture`] answers at once from made-up contexts and a made-up conversation.
 //!
-//! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`, `reading`,
-//! `unread-rest` and `too-long`) and a search's (`results`, `most`, `prompt`, `none`, `searching`, `refused-search`,
-//! `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette
-//! set, `PREVIEW_TEXT` the text size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many
-//! contexts there are, and `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a
-//! context three pages down its parent's children. `BENCH_COPIES` puts that many answers, which differ from each
-//! other, before the last.
+//! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`,
+//! `reading`, `unread-rest` and `too-long`) and a search's (`results`, `most`, `prompt`, `none`, `searching`,
+//! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `kept`, a
+//! new context whose place is, `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
+//! size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many contexts there are, and
+//! `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a context three pages
+//! down its parent's children. `BENCH_COPIES` puts that many answers, which differ from each other, before the
+//! last.
 //!
 //! `BENCH` measures: `live` while an answer streams beside the tree, `scroll` from the first message to the last,
 //! `changes` around each change of width, text size, and scheme while an answer streams, `tree`, `dialog`, and, in a
@@ -148,6 +149,7 @@ fn options() -> Result<Options, String> {
         "filters" => options.open = Open::Filters(Went::Found(Texts::Dozen)),
         "refused-filters" => options.open = Open::Filters(Went::Refused),
         "cut-off" => options.open = Open::CutOff,
+        "kept" => options.open = Open::Kept,
         "long" => options.talk = Talk::Long,
         "working" => options.talk = Talk::Working,
         "failing" => options.talk = Talk::Failing,

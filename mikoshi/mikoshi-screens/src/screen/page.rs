@@ -610,7 +610,12 @@ impl<F: Feed> Screen<F> {
                 (format!("{PARENT}: {chosen}"), Role::Text)
             }
             Region::Subject => (self.subject().unwrap_or_default(), Role::Text),
-            Region::Trouble => (self.feed.state().trouble().unwrap_or_default(), Role::Alert),
+            Region::Trouble => {
+                let state = self.feed.state();
+                let kept = state.dialog_is_kept().then(|| KEPT.to_owned());
+                let said: Vec<String> = state.trouble().into_iter().chain(kept).collect();
+                (said.join(" "), Role::Alert)
+            }
             Region::Unreachable => {
                 let why = self.feed.state().unreachable().map(ToString::to_string);
                 return Control {
@@ -684,6 +689,17 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// The region that says how the session stands. While its message is on its way that is the one which says so of a first
+    /// message, wherever that stood: the session it makes takes the list's place meanwhile, and a tool that has told it
+    /// isn't told the same again by another.
+    pub(super) fn standing_region(&self) -> Region {
+        if self.standing() == Standing::Sending.to_string() {
+            Region::Sending
+        } else {
+            Region::Standing
+        }
+    }
+
     /// Declares the conversation, and how it stands.
     fn talk<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
         self.here.transcript.declare(page, Command::Conversation);
@@ -692,7 +708,7 @@ impl<F: Feed> Screen<F> {
         let is_empty = is_read && self.here.transcript.conversation().messages().is_empty();
         for (said, there) in [
             (Region::Empty, is_empty),
-            (Region::Standing, !self.standing().is_empty()),
+            (self.standing_region(), !self.standing().is_empty()),
             (Region::Failure, self.failure().is_some()),
         ] {
             if there {

@@ -66,6 +66,8 @@ pub(crate) enum Open {
     Filters(Went),
     /// A first message that is being written in a context, which another client has deleted since.
     CutOff,
+    /// The dialog that makes a context a filter fills, whose place another client has deleted as it was sent.
+    Kept,
 }
 
 impl Default for Options {
@@ -177,7 +179,7 @@ impl Client {
                 Asked::Begin(Task::CreateContext),
                 Asked::ChooseKind(mikoshi_state::command::Kind::Query),
             ],
-            Open::Refused => &[
+            Open::Refused | Open::Kept => &[
                 Asked::Begin(Task::CreateContext),
                 Asked::ChooseKind(mikoshi_state::command::Kind::Query),
                 Asked::EditFilter(FilterEdit::Add),
@@ -193,12 +195,20 @@ impl Client {
             client.ask(command.clone());
         }
         match options.open {
-            Open::Refused => {
+            Open::Refused | Open::Kept => {
+                let is_kept = options.open == Open::Kept;
+                let last = if is_kept { "invoice" } else { REFUSED };
                 let fields = [Field::Name, Field::Condition(0), Field::Condition(1)];
-                for (field, text) in fields.into_iter().zip(["Records", "record", REFUSED]) {
+                for (field, text) in fields.into_iter().zip(["Records", "record", last]) {
                     client.ask(Asked::Write(field, text.to_owned()));
                 }
+                if is_kept {
+                    client.screen.feed_mut().service.lose();
+                }
                 client.confirm();
+                if is_kept {
+                    client.screen.feed_mut().settle();
+                }
             }
             Open::Move => {
                 let into = match client.state().dialog() {
