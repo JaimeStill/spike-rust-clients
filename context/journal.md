@@ -56,6 +56,9 @@ a merge keeps both sides' lines (`.gitattributes`).
   - **egui can't turn a font's ligatures off,** and Inter draws an arrow for `->` and a sign for the x of `10x20`, in names and
     snippets as well. Each character that could join the next has a section of its own there, which egui shapes alone; the
     backend of our own says it to the shaper (`calt`).
+  - **The review found one context's name over another's Rename, Move and Delete.** The last known name was a bare name, kept in
+    step by the order of calls, and a step in no context, such as Signals, brought back the name of the context it was left
+    from. A name is one value with the id it is of now (`Called`), and is said only of that one.
 
 - **Main's run at 0d6255a failed on macOS, in one test: what is paused was already whole** (m3-paused-test).
   - `what_was_paused_stays_so_and_two_clients_never_send_the_same` ran Go on and then Pause, and took it that the pause

@@ -16,6 +16,11 @@ use mikoshi_state::location::{Location, Terms};
 
 use crate::shutdown::{composed, folders};
 
+/// The zones of New York and Tokyo by their rules, as POSIX writes them. Names would be looked up in the machine's own
+/// database, which not each machine has.
+const NEW_YORK: &str = "EST5EDT,M3.2.0,M11.1.0";
+const TOKYO: &str = "JST-9";
+
 /// The name of what runs in a process of its own, whose `TZ` is what is tried.
 const INNER: &str = "zone::one_process_opens_in_its_zone";
 
@@ -39,12 +44,8 @@ fn opened_with(zone: &str) -> [String; 3] {
 #[test]
 fn a_time_is_shown_and_sent_in_the_zone_the_machine_is_set_to() {
     for (zone, shown, sent) in [
-        (
-            "America/New_York",
-            "2026-07-01 08:00",
-            "2026-07-01T16:30:00Z",
-        ),
-        ("Asia/Tokyo", "2026-07-01 21:00", "2026-07-01T03:30:00Z"),
+        (NEW_YORK, "2026-07-01 08:00", "2026-07-01T16:30:00Z"),
+        (TOKYO, "2026-07-01 21:00", "2026-07-01T03:30:00Z"),
     ] {
         let [has_shown, has_sent, notice] = opened_with(zone);
         assert_eq!(has_shown, shown, "{zone}");
@@ -68,7 +69,8 @@ fn without_a_zone_to_read_it_is_utc_and_a_notice_says_so() {
 fn one_process_opens_in_its_zone() {
     let zone = std::env::var("TZ").unwrap();
     let server = Server::routed(|_| (404, String::new()));
-    let folders = folders(&format!("zone-{}", zone.replace('/', "-")));
+    let short: String = zone.chars().take_while(char::is_ascii_alphabetic).collect();
+    let folders = folders(&format!("zone-{short}"));
     let (lifecycle, state) = composed(&folders, &server, Arc::new(|| {}));
     let (lent, home) = (state.for_("window"), state.clone());
     let window = || {

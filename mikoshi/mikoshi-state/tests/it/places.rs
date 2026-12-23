@@ -257,6 +257,56 @@ fn a_first_message_stays_with_its_view_when_another_client_deletes_the_context()
     }
 }
 
+/// A place in no context leaves the one selected that was, and coming back to it shows no other's name: not while the path
+/// of the one selected since is read, nor once that fails, whether it was ever read or not.
+#[test]
+fn back_to_a_place_in_no_context_the_name_is_of_the_context_selected_since() {
+    let of_share = |request: &Request| {
+        let is_it = matches!(request, Request::Path(it) if *it == context(SHARE));
+        is_it.then(|| request.failed(silence()))
+    };
+    for nowhere in ["/signals", "/no/such/place"] {
+        for (was_read, is_answered) in [(false, false), (false, true), (true, true)] {
+            let told = format!("{nowhere} {was_read} {is_answered}");
+            let world = World::new();
+            let mut state = world.open(&at(PSYOPS));
+            go(&world, &mut state, nowhere);
+            assert_eq!(state.selected(), context(PSYOPS), "{told}");
+            let settle = |state: &mut State| {
+                state.settle_with(|request| {
+                    let failed = of_share(request);
+                    failed.or_else(|| world.answer(request))
+                });
+            };
+            state
+                .run(Command::Open(Location::read(&at(SHARE))))
+                .unwrap();
+            if was_read {
+                world.settle(&mut state);
+                state.run(Command::Reload).unwrap();
+            }
+            if is_answered {
+                settle(&mut state);
+            }
+            state.run(Command::Back).unwrap();
+            assert_eq!(state.selected(), context(SHARE), "{told}");
+            if is_answered {
+                settle(&mut state);
+            }
+            let said = match (was_read, is_answered) {
+                (_, false) => None,
+                (false, true) => Some(context(SHARE).to_string()),
+                (true, true) => Some("share".to_owned()),
+            };
+            assert_eq!(state.path_said(), said, "{told}");
+            // It fails only now.
+            settle(&mut state);
+            let id = context(SHARE).to_string();
+            assert_eq!(state.path_said(), Some(said.unwrap_or(id)), "{told}");
+        }
+    }
+}
+
 /// The dialog of a search's filters is about the search and not the view: what is written in it stays too.
 #[test]
 fn a_filter_being_written_stays_when_another_client_deletes_the_context() {

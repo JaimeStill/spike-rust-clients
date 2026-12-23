@@ -54,7 +54,7 @@ use changes::{Sending, Undo};
 use drafts::{Draft, Returned, Said};
 use fresh::Pin;
 use overlay::{Overlay, Pane};
-use places::{Kept, Step};
+use places::{Called, Kept, Step};
 use posts::Post;
 use uploads::Notes;
 
@@ -156,8 +156,8 @@ pub struct State {
     step: u64,
     selected: ContextId,
     path: Load<Path, Error>,
-    /// What the selected context was called when its path was last read, for where that can't be read any more.
-    was_called: Option<String>,
+    /// What a context was called when its path was last read, for where that can't be read any more.
+    was_called: Option<Called>,
     view: View,
     tree: Tree,
     pane: Pane,
