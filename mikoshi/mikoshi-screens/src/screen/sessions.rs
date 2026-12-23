@@ -1,13 +1,15 @@
 //! The sessions of a context as they show: the message that starts one, and those there are, newest first, in the web
 //! client's order.
 
+use super::body::LISTED;
 use super::page::is_row;
 use super::session::{Placed, failed, fit};
-use super::{Id, Region, Screen};
+use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_state::focus::InView;
+use mikoshi_state::command::Address;
+use mikoshi_state::focus::{Focus, InView};
 use native_components::{Theme, flow, link_size};
-use native_toolkit::{Job, List, Point, Rect, Ui};
+use native_toolkit::{Job, List, Page, Point, Rect, Ui};
 use std::rc::Rc;
 
 /// How many sessions show at the least. Where the window is too low for them under what stands over them, all of it
@@ -17,6 +19,35 @@ const LEAST: f32 = 3.0;
 const MORE: f32 = 1.0 / 16.0;
 
 impl<F: Feed> Screen<F> {
+    /// Declares the message that starts a session, why the last wasn't sent, and the sessions under their heading, whose
+    /// rows scroll.
+    pub(super) fn declare_sessions(&self, page: &mut Page<'_, Id, Command>, controls: &[Focus]) {
+        let state = self.feed.state();
+        let is_again = |id: &Id| *id == Id::View(InView::Reload);
+        let (tools, rest) = self.before(controls, |id| is_again(id) || is_row(id));
+        let (again, rows) = self.before(rest, is_row);
+        self.declare_controls(page, tools);
+        let address = Address::New(state.selected());
+        self.declare_said(
+            page,
+            [
+                (Region::Sending, state.sent_to(address).is_some()),
+                (Region::Failure, self.failure().is_some()),
+                (Region::Sessions, true),
+                (Region::Standing, !self.standing().is_empty()),
+                (Region::Unlisted, self.unlisted().is_some()),
+            ],
+        );
+        self.declare_controls(page, again);
+        if !rows.is_empty() {
+            let listed = Region::Listed;
+            page.open(Id::Region(listed), self.region(listed), Vec::new());
+            page.scrolls(LISTED);
+            self.declare_controls(page, rows);
+            page.close();
+        }
+    }
+
     /// Finds the place of everything, from the top left of `inside` down.
     pub(super) fn arrange_sessions(
         &mut self,

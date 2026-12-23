@@ -1,8 +1,8 @@
-//! The page the toolkit asks for before each frame and key: every control in order, by region, with what covers it.
+//! The page the toolkit asks for before each frame and key: each part of it a region, in the state's order, with what
+//! covers it. What is in a part is declared by the module that draws it: `pane`, `view` and what that shows, `dialog`.
 
-use super::body::{BODY, LISTED, TEXT, VIEW};
 use super::dialog::{KEYBOARD, THEME};
-use super::names::{asked, field_of, is_below, name, offered, rows};
+use super::names::{asked, field_of, name, offered};
 use super::picker::PARENT;
 use super::search::MATCHES;
 use super::{Command, Id, Region, Screen, TITLE};
@@ -11,10 +11,9 @@ use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::occurrence::Occurrence;
 use mikoshi_state::chat::Standing;
-use mikoshi_state::command::{Address, Command as Asked, Field, Refusal, Task};
-use mikoshi_state::dialog::Dialog;
+use mikoshi_state::command::{Command as Asked, Field, Refusal, Task};
 use mikoshi_state::focus::{
-    BINDINGS, Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView, Offer,
+    BINDINGS, Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView, Offer, Part,
 };
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::request::Covered;
@@ -86,31 +85,12 @@ fn is_missing(at: &Focus) -> bool {
     )
 }
 
-/// Whether a control stands in the list of the view: a context's items, its sessions, or a search's matches.
-fn is_listed(id: &Id) -> bool {
-    matches!(
-        id,
-        Id::View(
-            InView::Reload
-                | InView::Session(_)
-                | InView::Older
-                | InView::Item(_)
-                | InView::Match(..)
-        )
-    )
-}
-
 /// Whether a control is one of the items, the sessions or the matches, or reads more of those.
 pub(super) fn is_row(id: &Id) -> bool {
     matches!(
         id,
         Id::View(InView::Session(_) | InView::Older | InView::Item(_) | InView::Match(..))
     )
-}
-
-/// Whether a control is of an item itself, and scrolls beneath the tabs.
-fn is_of_item(id: &Id) -> bool {
-    matches!(id, Id::View(at) if !matches!(at, InView::Top | InView::Context | InView::Chat))
 }
 
 /// Where in an item an occurrence is, as the web client says it.
@@ -154,244 +134,13 @@ impl<F: Feed> Screen<F> {
         Some(Command::Mikoshi(Box::new(offer)))
     }
 
-    /// Declares the page: what there is, in the order Tab goes, each in its region, and what covers it.
+    /// Declares the page: each part of it in the state's order, and what is heard and told wherever the focus is.
     pub(super) fn declare(&self) -> Page<'_, Id, Command> {
         let state = self.feed.state();
         let mut page = Page::default();
-        let cover = |page: &mut Page<'_, Id, Command>, at: &Focus| {
-            page.cover(state.covers(at).then(|| Refusal::Covered.to_string()));
-        };
-        let region = |id: &Id| match id {
-            Id::Header(_) => Region::Header,
-            Id::Notice(..) => Region::Notices,
-            Id::Pane(_) => Region::Pane,
-            Id::View(_) => Region::View,
-            _ => Region::Dialog,
-        };
-        // What Escape does wherever a control doesn't say otherwise.
-        let left = state.place(&Focus::Elsewhere).leave;
-        let mut open = None;
-        let mut has_talk = self.has_conversation();
-        // Whether what stands above the list is still to be declared.
-        let mut has_list = self.has_list();
-        // Whether a context's items or a search's matches are still to be declared, all at once, as the rows of their list.
-        let mut has_items = self.has_items() || self.has_search();
-        // Whether what there is to say of the item, what there is of its content, and a text in it are still to be declared.
-        let (mut has_facts, mut has_content) = (self.item().is_some(), self.item().is_some());
-        let mut has_text = self.has_text();
-        // Whether the rows themselves are being declared.
-        let mut has_rows = false;
-        // Whether the open dialog's body is being declared.
-        let mut has_body = false;
-        for at in state.order() {
-            let Some(id) = name(state, &at) else {
-                continue;
-            };
-            let around = region(&id);
-            if open != Some(around) {
-                if open == Some(Region::View) && std::mem::take(&mut has_talk) {
-                    self.talk(&mut page);
-                }
-                if open == Some(Region::View) && std::mem::take(&mut has_list) {
-                    self.sessions_head(&mut page);
-                }
-                if open == Some(Region::View) && std::mem::take(&mut has_items) {
-                    self.declare_entries(&mut page);
-                }
-                if open == Some(Region::View) {
-                    if std::mem::take(&mut has_facts) {
-                        self.facts_said(&mut page);
-                    }
-                    if std::mem::take(&mut has_content) {
-                        self.content_said(&mut page);
-                    }
-                    if std::mem::take(&mut has_text) {
-                        self.text_said(&mut page);
-                    }
-                }
-                if std::mem::take(&mut has_body) {
-                    page.close();
-                }
-                if std::mem::take(&mut has_rows) {
-                    page.close();
-                }
-                if open.is_some() {
-                    page.close();
-                }
-                cover(&mut page, &at);
-                if open == Some(Region::Header)
-                    && state.shows_notices()
-                    && state.notices().is_empty()
-                {
-                    page.add(Id::Region(Region::Notices), self.region(Region::Notices));
-                }
-                open = Some(around);
-                page.open(Id::Region(around), self.region(around), Vec::new());
-                if around == Region::View {
-                    page.scrolls(VIEW);
-                }
-                if around == Region::View {
-                    for (banner, holds) in [
-                        (Region::Unreachable, state.unreachable().is_some()),
-                        (Region::ReadOnly, state.is_read_only()),
-                    ] {
-                        if holds {
-                            page.add(Id::Region(banner), self.region(banner));
-                        }
-                    }
-                }
-            }
-            match &id {
-                Id::Pane(InPane::Row(_)) => {
-                    if let Some(rows) = rows(state) {
-                        let tree = Id::Region(Region::Contexts);
-                        self.tree.declare(&mut page, (tree, "Context tree"), rows);
-                    }
-                    continue;
-                }
-                Id::Dialog(InDialog::Row(_)) => {
-                    self.declare_picker(&mut page);
-                    continue;
-                }
-                id if is_below(id) && std::mem::take(&mut has_talk) => self.talk(&mut page),
-                id if is_listed(id) && std::mem::take(&mut has_list) => {
-                    self.sessions_head(&mut page);
-                }
-                _ => {}
-            }
-            // One that can't be read is no stop, so there may be none in the order.
-            let is_entry = matches!(id, Id::View(InView::Item(_) | InView::Match(..)));
-            if (is_entry || id == Id::View(InView::PageSize)) && std::mem::take(&mut has_items) {
-                self.declare_entries(&mut page);
-            }
-            if is_entry {
-                continue;
-            }
-            let scrolls = is_row(&id) || self.item().is_some() && is_of_item(&id);
-            if !scrolls && std::mem::take(&mut has_rows) {
-                // What follows them stays while they scroll.
-                page.close();
-            }
-            if scrolls && !std::mem::replace(&mut has_rows, true) {
-                let listed = Region::Listed;
-                page.open(Id::Region(listed), self.region(listed), Vec::new());
-                page.scrolls(if self.has_text() { TEXT } else { LISTED });
-            }
-            if scrolls && !matches!(id, Id::View(InView::Delete)) {
-                if std::mem::take(&mut has_facts) {
-                    self.facts_said(&mut page);
-                }
-                let is_after = match id {
-                    Id::View(
-                        InView::Reload
-                        | InView::Fetch
-                        | InView::FetchBelow
-                        | InView::SaveBelow
-                        | InView::Origin(_),
-                    ) => true,
-                    Id::View(InView::Save) => self.says_all(),
-                    _ => false,
-                };
-                if is_after && std::mem::take(&mut has_content) {
-                    self.content_said(&mut page);
-                }
-                // The button for the rest of a text stands over it.
-                let is_over = matches!(id, Id::View(InView::Fetch));
-                if is_after && !is_over && std::mem::take(&mut has_text) {
-                    self.text_said(&mut page);
-                }
-            }
-            if id == Id::Dialog(InDialog::Confirm) && std::mem::take(&mut has_body) {
-                page.close();
-                if self.chosen_parent().is_some() {
-                    // It stands by the button, and is read before it.
-                    page.add(Id::Region(Region::Chosen), self.region(Region::Chosen));
-                }
-            }
-            if let Some(control) = self.control(&at) {
-                let heading = match &id {
-                    Id::Dialog(InDialog::Palette) => Some(Region::Theme),
-                    Id::Dialog(InDialog::Shortcuts) => Some(Region::Keyboard),
-                    _ => None,
-                };
-                if let Some(heading) = heading {
-                    page.add(Id::Region(heading), self.region(heading));
-                }
-                let leave = state
-                    .place(&at)
-                    .leave
-                    .filter(|leave| Some(leave) != left.as_ref());
-                if let Some(leave) = leave {
-                    // Escape leaves this control otherwise than the page, as the search field does.
-                    page.open(id, control, vec![(Key::Escape.into(), offered(leave))]);
-                    page.close();
-                    continue;
-                }
-                let is_head = id == Id::Dialog(InDialog::Close);
-                let is_top = id == Id::View(InView::Top);
-                let is_first = id == Id::Pane(InPane::Begin(Task::CreateContext));
-                if is_first && state.path_said().is_some() {
-                    page.add(Id::Region(Region::Selected), self.region(Region::Selected));
-                }
-                page.add(id, control);
-                if is_top && self.is_nowhere() {
-                    page.add(Id::Region(Region::Empty), self.region(Region::Empty));
-                }
-                if is_top
-                    && (self.has_conversation() || self.has_list() || self.item().is_some())
-                    && state.path_said().is_some()
-                {
-                    page.add(Id::Region(Region::Path), self.region(Region::Path));
-                }
-                if is_head {
-                    // What follows, up to the button that goes ahead, scrolls between them.
-                    has_body = true;
-                    page.open(
-                        Id::Region(Region::Body),
-                        self.region(Region::Body),
-                        Vec::new(),
-                    );
-                    page.scrolls(BODY);
-                    if state.dialog() == Some(&Dialog::Help) {
-                        self.declare_help(&mut page);
-                    }
-                    for (said, there) in [
-                        (Region::Subject, self.subject().is_some()),
-                        (Region::Costs, self.costs().is_some()),
-                        (Region::Trouble, state.trouble().is_some()),
-                    ] {
-                        if there {
-                            page.add(Id::Region(said), self.region(said));
-                        }
-                    }
-                }
-            }
+        for part in Part::ALL {
+            self.declare_part(&mut page, part);
         }
-        if open == Some(Region::View) && has_talk {
-            self.talk(&mut page);
-        }
-        if open == Some(Region::View) && has_list {
-            self.sessions_head(&mut page);
-        }
-        if open == Some(Region::View) && has_items {
-            self.declare_entries(&mut page);
-        }
-        if open == Some(Region::View) && has_facts {
-            self.facts_said(&mut page);
-        }
-        if open == Some(Region::View) && has_content {
-            self.content_said(&mut page);
-        }
-        if open == Some(Region::View) && has_text {
-            self.text_said(&mut page);
-        }
-        if has_body {
-            page.close();
-        }
-        if has_rows {
-            page.close();
-        }
-        page.close();
         let control = Modifiers {
             control: true,
             ..Modifiers::NONE
@@ -431,6 +180,87 @@ impl<F: Feed> Screen<F> {
             page.shortcuts = shortcuts.collect();
         }
         page
+    }
+
+    /// Declares one part of the page as a region, with what covers it, where the part has a control now. What is in it,
+    /// and in which order, the part says itself.
+    fn declare_part<'a>(&'a self, page: &mut Page<'a, Id, Command>, part: Part) {
+        let state = self.feed.state();
+        let controls = state.order_in(part);
+        let is_covered = controls.first().is_some_and(|at| state.covers(at));
+        page.cover(is_covered.then(|| Refusal::Covered.to_string()));
+        if controls.is_empty() {
+            if part == Part::Notices && state.shows_notices() {
+                // It is open, and says that there are none.
+                page.add(Id::Region(Region::Notices), self.region(Region::Notices));
+            }
+            return;
+        }
+        let region = match part {
+            Part::Header => Region::Header,
+            Part::Notices => Region::Notices,
+            Part::Pane => Region::Pane,
+            Part::View => Region::View,
+            Part::Dialog => Region::Dialog,
+        };
+        page.open(Id::Region(region), self.region(region), Vec::new());
+        match part {
+            Part::Header | Part::Notices => self.declare_controls(page, &controls),
+            Part::Pane => self.declare_pane(page, &controls),
+            Part::View => self.declare_view(page, &controls),
+            Part::Dialog => self.declare_dialog(page, &controls),
+        }
+        page.close();
+    }
+
+    /// Declares these controls of the state's, in the order they are given.
+    pub(super) fn declare_controls(&self, page: &mut Page<'_, Id, Command>, controls: &[Focus]) {
+        for at in controls {
+            self.declare_control(page, at);
+        }
+    }
+
+    /// Declares one control of the state's.
+    pub(super) fn declare_control(&self, page: &mut Page<'_, Id, Command>, at: &Focus) {
+        let state = self.feed.state();
+        let Some((id, control)) = name(state, at).zip(self.control(at)) else {
+            return;
+        };
+        let leave = state.place(at).leave;
+        match leave.filter(|leave| Some(leave) != state.place(&Focus::Elsewhere).leave.as_ref()) {
+            Some(leave) => {
+                // Escape leaves this control otherwise than the page, as the search field does.
+                page.open(id, control, vec![(Key::Escape.into(), offered(leave))]);
+                page.close();
+            }
+            None => page.add(id, control),
+        }
+    }
+
+    /// Declares of what may be said each that holds now, in this order.
+    pub(super) fn declare_said(
+        &self,
+        page: &mut Page<'_, Id, Command>,
+        said: impl IntoIterator<Item = (Region, bool)>,
+    ) {
+        for (region, holds) in said {
+            if holds {
+                page.add(Id::Region(region), self.region(region));
+            }
+        }
+    }
+
+    /// These controls in two: those before the first that `is_it`, and that one with all after it.
+    pub(super) fn before<'c>(
+        &self,
+        controls: &'c [Focus],
+        is_it: impl Fn(&Id) -> bool,
+    ) -> (&'c [Focus], &'c [Focus]) {
+        let state = self.feed.state();
+        let first = controls
+            .iter()
+            .position(|at| name(state, at).is_some_and(|id| is_it(&id)));
+        controls.split_at(first.unwrap_or(controls.len()))
     }
 
     /// What a session's row says beside its link, drawn and told alike: when it was last used, and that it is saved.
@@ -633,7 +463,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// What is said where the conversation or the sessions would be, or beside them.
-    fn standing(&self) -> String {
+    pub(super) fn standing(&self) -> String {
         match self.feed.state().view() {
             View::Session(view) => match self.feed.state().shown_chat().map(|chat| chat.thread()) {
                 Some(thread) if thread.shown().is_some() => {
@@ -661,7 +491,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Why the items, or the sessions, or more of these, can't be read.
-    fn unlisted(&self) -> Option<String> {
+    pub(super) fn unlisted(&self) -> Option<String> {
         match self.feed.state().view() {
             View::Context(view) => {
                 let error = view.covered().error()?;
@@ -700,68 +530,9 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Declares the conversation, and how it stands.
-    fn talk<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
-        self.here.transcript.declare(page, Command::Conversation);
-        let chat = self.feed.state().shown_chat();
-        let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
-        let is_empty = is_read && self.here.transcript.conversation().messages().is_empty();
-        for (said, there) in [
-            (Region::Empty, is_empty),
-            (self.standing_region(), !self.standing().is_empty()),
-            (Region::Failure, self.failure().is_some()),
-        ] {
-            if there {
-                page.add(Id::Region(said), self.region(said));
-            }
-        }
-    }
-
-    /// Declares the entries of the view, as the rows of their list.
-    fn declare_entries<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
-        if self.has_search() {
-            self.declare_matches(page);
-        } else {
-            self.declare_items(page);
-        }
-    }
-
-    /// Declares what stands above the list: what there is to say of it, and over the sessions also why the last message
-    /// wasn't sent, and their heading.
-    fn sessions_head(&self, page: &mut Page<'_, Id, Command>) {
-        let address = Address::New(self.feed.state().selected());
-        if self.has_items() || self.has_search() {
-            for (said, there) in [
-                (Region::Summary, self.filters_applied() > 0),
-                (Region::Lexical, self.lexical_only().is_some()),
-                (Region::Standing, !self.standing().is_empty()),
-                (Region::Unlisted, self.unlisted().is_some()),
-            ] {
-                if there {
-                    page.add(Id::Region(said), self.region(said));
-                }
-            }
-            return;
-        }
-        for (said, there) in [
-            (
-                Region::Sending,
-                self.feed.state().sent_to(address).is_some(),
-            ),
-            (Region::Failure, self.failure().is_some()),
-            (Region::Sessions, true),
-            (Region::Standing, !self.standing().is_empty()),
-            (Region::Unlisted, self.unlisted().is_some()),
-        ] {
-            if there {
-                page.add(Id::Region(said), self.region(said));
-            }
-        }
-    }
-
     /// Why the session can't be read, the last message wasn't sent, or the last answer ended before its time, in the
     /// service's words.
-    fn failure(&self) -> Option<String> {
+    pub(super) fn failure(&self) -> Option<String> {
         if self.item().is_some() {
             return self.content_told(true);
         }

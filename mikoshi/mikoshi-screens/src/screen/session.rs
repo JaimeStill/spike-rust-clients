@@ -8,10 +8,10 @@ use super::controls::count;
 use super::names::is_below;
 use super::page::is_row;
 use super::view::Banner;
-use super::{Id, Region, Screen};
+use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::chat::Standing;
-use mikoshi_state::focus::InView;
+use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::{
@@ -19,7 +19,7 @@ use native_components::{
     link, mark_button, ring,
 };
 use native_toolkit::controls::Kind as Does;
-use native_toolkit::{Job, Laid, List, Picture, Point, Rect, Segment, Ui};
+use native_toolkit::{Job, Laid, List, Page, Picture, Point, Rect, Segment, Ui};
 use std::rc::Rc;
 
 /// How many lines of a message show at the most. The rest scrolls.
@@ -136,6 +136,29 @@ impl Placed {
 }
 
 impl<F: Feed> Screen<F> {
+    /// Declares a session: its controls, the conversation with how it stands under it, and the message to send.
+    pub(super) fn declare_session<'a>(
+        &'a self,
+        page: &mut Page<'a, Id, Command>,
+        controls: &[Focus],
+    ) {
+        let (tools, composer) = self.before(controls, is_below);
+        self.declare_controls(page, tools);
+        self.here.transcript.declare(page, Command::Conversation);
+        let chat = self.feed.state().shown_chat();
+        let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
+        let is_empty = is_read && self.here.transcript.conversation().messages().is_empty();
+        self.declare_said(
+            page,
+            [
+                (Region::Empty, is_empty),
+                (self.standing_region(), !self.standing().is_empty()),
+                (Region::Failure, self.failure().is_some()),
+            ],
+        );
+        self.declare_controls(page, composer);
+    }
+
     /// Shows a session in `view`, its parts within `inside`, under the `banners` where they scroll with it and are `over`
     /// it this high.
     pub(super) fn session(

@@ -1,13 +1,15 @@
 //! The main view: what holds atop it, and its controls. One with a conversation is in
 //! `session`, and a context's lists are in `sessions` and `items`.
 
+use super::body::VIEW;
 use super::names::is_below;
 use super::session::Placed;
-use super::{Id, Region, Screen};
+use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_state::focus::InView;
+use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::view::View;
 use native_components::{Theme, flow, link_size};
-use native_toolkit::{Color, Job, Laid, Point, Rect, Ui};
+use native_toolkit::{Color, Job, Laid, Page, Point, Rect, Ui};
 use std::rc::Rc;
 
 /// What holds atop the main view, laid out.
@@ -22,6 +24,71 @@ pub(super) struct Banner {
 }
 
 impl<F: Feed> Screen<F> {
+    /// Declares what is in the main view: what holds atop it, its heading, whose it is, and what each view says is in it.
+    pub(super) fn declare_view<'a>(&'a self, page: &mut Page<'a, Id, Command>, controls: &[Focus]) {
+        let state = self.feed.state();
+        page.scrolls(VIEW);
+        self.declare_said(
+            page,
+            [
+                (Region::Unreachable, state.unreachable().is_some()),
+                (Region::ReadOnly, state.is_read_only()),
+            ],
+        );
+        let (top, rest) = self.before(controls, |id| *id != Id::View(InView::Top));
+        self.declare_controls(page, top);
+        let is_in_a_context = !matches!(state.view(), View::Signals | View::Unknown(_));
+        self.declare_said(
+            page,
+            [
+                (Region::Empty, self.is_nowhere()),
+                (Region::Path, is_in_a_context && state.path_said().is_some()),
+            ],
+        );
+        match state.view() {
+            View::Session(_) => self.declare_session(page, rest),
+            View::Sessions(_) => self.declare_sessions(page, rest),
+            View::Context(_) | View::Search(_) => self.declare_entries(page, rest),
+            View::Item(_) => self.declare_item(page, rest),
+            View::Signals | View::Unknown(_) => self.declare_controls(page, rest),
+        }
+    }
+
+    /// Declares a context's items or a search's matches, with what is said of them over them, and what turns the pages
+    /// under them.
+    fn declare_entries<'a>(&'a self, page: &mut Page<'a, Id, Command>, controls: &[Focus]) {
+        let is_entry = |id: &Id| matches!(id, Id::View(InView::Item(_) | InView::Match(..)));
+        let is_paging = |id: &Id| *id == Id::View(InView::PageSize);
+        let is_again = |id: &Id| *id == Id::View(InView::Reload);
+        let (tools, rest) =
+            self.before(controls, |id| is_again(id) || is_entry(id) || is_paging(id));
+        let (again, rest) = self.before(rest, |id| !is_again(id));
+        // The rows declare the entries themselves, those too that can't be read, which are no controls of the state's.
+        let (entries, paging) = self.before(rest, |id| !is_entry(id));
+        let said = [
+            (Region::Summary, self.filters_applied() > 0),
+            (Region::Lexical, self.lexical_only().is_some()),
+            (Region::Standing, !self.standing().is_empty()),
+            (Region::Unlisted, self.unlisted().is_some()),
+        ];
+        // A page with nothing on it that can be opened says so last, under what turns the pages.
+        let is_said_last = again.is_empty() && entries.is_empty() && !paging.is_empty();
+        self.declare_controls(page, tools);
+        if !is_said_last {
+            self.declare_said(page, said);
+        }
+        self.declare_controls(page, again);
+        if self.has_search() {
+            self.declare_matches(page);
+        } else {
+            self.declare_items(page);
+        }
+        self.declare_controls(page, paging);
+        if is_said_last {
+            self.declare_said(page, said);
+        }
+    }
+
     pub(super) fn view(&mut self, ui: &mut Ui<'_, Id>, view: Rect) {
         let is_wide = self.feed.state().is_wide();
         let space = self.theme.space;

@@ -47,6 +47,33 @@ pub enum Focus {
     Dialog(InDialog),
 }
 
+/// A part of the page, one for each kind of [`Focus`] that names a control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// The header.
+    Header,
+    /// The list of notices, while it is open.
+    Notices,
+    /// The side pane, while it shows.
+    Pane,
+    /// The main pane.
+    View,
+    /// The open dialog.
+    Dialog,
+}
+
+impl Part {
+    /// Every part, in reading order: the one list that says which parts there are and which comes first. What
+    /// declares the page and what Tab follows both go through it.
+    pub const ALL: [Self; 5] = [
+        Self::Header,
+        Self::Notices,
+        Self::Pane,
+        Self::View,
+        Self::Dialog,
+    ];
+}
+
 /// A control of the header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InHeader {
@@ -373,7 +400,9 @@ impl State {
     /// Every control there is now, the ones under a dialog included, in reading order. Tab follows this order,
     /// with one stop for each tree.
     pub fn controls(&self) -> Vec<Focus> {
-        self.in_order(|tree| self.row_focuses(tree))
+        let parts = Part::ALL.into_iter();
+        let controls = parts.flat_map(|part| self.controls_in(part, |tree| self.row_focuses(tree)));
+        controls.collect()
     }
 
     /// Where Tab stops, in order: every control, but no heading, and of each tree only the row a person was last on.
@@ -394,32 +423,44 @@ impl State {
     /// Every [control](Self::controls), but of each tree only the row a person was last on. It costs the same
     /// however many rows there are.
     pub fn order(&self) -> Vec<Focus> {
-        self.in_order(|tree| {
+        let parts = Part::ALL.into_iter();
+        parts.flat_map(|part| self.order_in(part)).collect()
+    }
+
+    /// Those of [`order`](Self::order) that are in one part of the page.
+    pub fn order_in(&self, part: Part) -> Vec<Focus> {
+        self.controls_in(part, |tree| {
             let current = self.tree(tree).map(Tree::current);
             let current = current.map(|key| Focus::row(tree, key));
             current.into_iter().collect()
         })
     }
 
-    fn in_order(&self, rows: impl Fn(TreeId) -> Vec<Focus>) -> Vec<Focus> {
-        let header = BINDINGS.map(|binding| Focus::Header(binding.control));
-        let tasks = PANE_TASKS;
-        let notices = self.notices().iter().flat_map(|(key, _)| {
-            [
-                InNotices::Follow(key.clone()),
-                InNotices::Dismiss(key.clone()),
-            ]
-        });
-        let pane = std::iter::once(InPane::Close).chain(tasks.map(InPane::Begin));
-        header
-            .into_iter()
-            .chain(notices.map(Focus::Notices))
-            .chain(pane.map(Focus::Pane))
-            .chain(rows(TreeId::Side))
-            .chain(self.view_controls().into_iter().map(Focus::View))
-            .chain(self.dialog_controls(rows(TreeId::Target)))
-            .filter(|focus| self.control(focus).is_some())
-            .collect()
+    /// The controls there are now in one part of the page, with these rows of the tree in it.
+    fn controls_in(&self, part: Part, rows: impl Fn(TreeId) -> Vec<Focus>) -> Vec<Focus> {
+        let mut controls: Vec<Focus> = match part {
+            Part::Header => {
+                let header = BINDINGS.iter().map(|binding| binding.control);
+                header.map(Focus::Header).collect()
+            }
+            Part::Notices => {
+                let notices = self.notices().iter().flat_map(|(key, _)| {
+                    [
+                        InNotices::Follow(key.clone()),
+                        InNotices::Dismiss(key.clone()),
+                    ]
+                });
+                notices.map(Focus::Notices).collect()
+            }
+            Part::Pane => {
+                let pane = std::iter::once(InPane::Close).chain(PANE_TASKS.map(InPane::Begin));
+                pane.map(Focus::Pane).chain(rows(TreeId::Side)).collect()
+            }
+            Part::View => self.view_controls().into_iter().map(Focus::View).collect(),
+            Part::Dialog => self.dialog_controls(rows(TreeId::Target)),
+        };
+        controls.retain(|focus| self.control(focus).is_some());
+        controls
     }
 
     /// What keys and clicks do at `focus`: what its [`control`](Self::control) does, and what leaves it. Under
