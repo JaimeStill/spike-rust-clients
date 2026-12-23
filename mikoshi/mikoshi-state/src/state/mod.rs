@@ -256,7 +256,7 @@ impl State {
             live: Live::default(),
             pins: Vec::new(),
         };
-        found.into_iter().for_each(|it| state.take_upload_event(it));
+        state.take_upload_events(found);
         state.show(start.location);
         state.take_zone(start.zone);
         state.settled();
@@ -573,11 +573,11 @@ impl State {
             Command::Pause(id) => self.uploads.pause(id, &mut self.turns),
             Command::GoOn(id) => {
                 let event = self.uploads.go_on(id, &mut self.turns);
-                self.take_upload_event(event);
+                self.take_upload_events([event]);
             }
             Command::Cancel(id) => {
                 let event = self.uploads.cancel(id, &mut self.turns);
-                self.take_upload_event(event);
+                self.take_upload_events([event]);
             }
             Command::Clear(id) => self.uploads.clear(id),
             Command::Fetch => self.fetch(),
@@ -627,7 +627,7 @@ impl State {
             _ if !self.listens().contains(listen) => return,
             (Source::Upload(id, _) | Source::Cancel(id, _), heard) => {
                 let event = self.uploads.hear(*id, heard);
-                event.into_iter().for_each(|it| self.take_upload_event(it));
+                self.take_upload_events(event);
             }
             (Source::Content(..), heard) => self.hear_content(heard),
             (Source::Save(..), heard) => self.hear_save(listen, heard),
@@ -675,7 +675,7 @@ impl State {
             (Request::Cited(items), Answer::Names(names)) => self.take_cited(items, names),
             (Request::Note(id, _), Answer::Note(written)) => {
                 let event = self.uploads.note_written(*id, written);
-                event.into_iter().for_each(|it| self.take_upload_event(it));
+                self.take_upload_events(event);
             }
             (Request::Place(_), Answer::Place(_)) => self.place_written(),
             (Request::Settings(request), Answer::Settings(written)) => {

@@ -187,7 +187,7 @@ impl State {
                 let go_on = self
                     .uploads
                     .connection_is_back(self.is_read_only, &mut self.turns);
-                go_on.into_iter().for_each(|it| self.take_upload_event(it));
+                self.take_upload_events(go_on);
                 // After an outage what shows is read again, as after a missed event: the reads that failed meanwhile
                 // are among it, and the rest cost one read each, once. What a view has of it that isn't worth reading
                 // again, the view itself keeps (`View::read_again`).

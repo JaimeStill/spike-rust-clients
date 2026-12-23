@@ -85,21 +85,23 @@ impl State {
 
 /// What becomes of them.
 impl State {
-    /// What an event of the uploads means here: what a person is told, a notice, and what is read again.
-    pub(super) fn take_upload_event(&mut self, event: Event) {
-        match event {
-            Event::Told(text) => self.tell(text),
-            Event::Resumed(id) => self.notices.clear(&NoticeKey::Upload(id)),
-            Event::Failed { id, text, to } => {
-                self.tell(text.clone());
-                if !matches!(self.dialog(), Some(Dialog::Upload { .. })) {
-                    self.notices.set(NoticeKey::Upload(id), Notice { text, to });
+    /// What the uploads' events mean here: what a person is told, a notice, and what is read again.
+    pub(super) fn take_upload_events(&mut self, events: impl IntoIterator<Item = Event>) {
+        for event in events {
+            match event {
+                Event::Told(text) => self.tell(text),
+                Event::Resumed(id) => self.notices.clear(&NoticeKey::Upload(id)),
+                Event::Failed { id, text, to } => {
+                    self.tell(text.clone());
+                    if !matches!(self.dialog(), Some(Dialog::Upload { .. })) {
+                        self.notices.set(NoticeKey::Upload(id), Notice { text, to });
+                    }
                 }
-            }
-            Event::Placed { context, text } => {
-                self.tell(text);
-                if matches!(self.view, View::Context(_)) && self.selected == context {
-                    self.touch(&[Topic::View]);
+                Event::Placed { context, text } => {
+                    self.tell(text);
+                    if matches!(self.view, View::Context(_)) && self.selected == context {
+                        self.touch(&[Topic::View]);
+                    }
                 }
             }
         }

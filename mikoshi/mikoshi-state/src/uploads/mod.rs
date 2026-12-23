@@ -89,16 +89,12 @@ impl Model {
 
     /// One of them.
     pub(crate) fn get(&self, id: UploadId) -> Option<&Upload> {
-        self.uploads.get(self.place_of(id)?)
-    }
-
-    fn place_of(&self, id: UploadId) -> Option<usize> {
-        self.uploads.binary_search_by_key(&id, Upload::id).ok()
+        self.uploads.get(place(&self.uploads, id)?)
     }
 
     /// One of them, to change it, after which its note may be behind.
     fn get_mut(&mut self, id: UploadId) -> Option<&mut Upload> {
-        let place = self.place_of(id)?;
+        let place = place(&self.uploads, id)?;
         self.notes.mark(id);
         self.uploads.get_mut(place)
     }
@@ -232,11 +228,7 @@ impl Model {
             self.begin(next, Stage::Going, turns);
         }
         let (uploads, notes) = (&self.uploads, &mut self.notes);
-        let wanted = |id: UploadId| {
-            let place = uploads.binary_search_by_key(&id, Upload::id).ok()?;
-            uploads[place].to_note()
-        };
-        notes.follow(wanted, turns);
+        notes.follow(|id| uploads[place(uploads, id)?].to_note(), turns);
     }
 
     /// The first that waits its turn, if there is room for it.
@@ -320,6 +312,11 @@ impl Model {
         let goes_on = passed.into_iter().map(|id| self.go_on(id, turns));
         goes_on.collect()
     }
+}
+
+/// Where an upload is among them, which are in the order of their ids.
+fn place(uploads: &[Upload], id: UploadId) -> Option<usize> {
+    uploads.binary_search_by_key(&id, Upload::id).ok()
 }
 
 fn left(upload: &mut Upload, item: ItemId) -> Event {
