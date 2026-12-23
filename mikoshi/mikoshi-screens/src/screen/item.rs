@@ -269,13 +269,13 @@ impl<F: Feed> Screen<F> {
                 Remainder::Reading => {
                     let quarters = content.read() * 4 / size.max(1);
                     let read = match (far, quarters) {
-                        (Far::Exact, _) => size_in_words(content.read()) + " of",
-                        (Far::Quarters, 0) => "The file has".to_owned(),
-                        (Far::Quarters, 1) => "A quarter is here of".to_owned(),
-                        (Far::Quarters, 2) => "Half is here of".to_owned(),
-                        (Far::Quarters, _) => "Three quarters are here of".to_owned(),
+                        (Far::Exact, _) => format!("{} of {all}.", size_in_words(content.read())),
+                        (Far::Quarters, 0) => format!("The file has {all}."),
+                        (Far::Quarters, 1) => format!("A quarter of {all} is here."),
+                        (Far::Quarters, 2) => format!("Half of {all} is here."),
+                        (Far::Quarters, _) => format!("Three quarters of {all} are here."),
                     };
-                    ("Reading all of it.", format!("{read} {all}."))
+                    ("Reading all of it.", read)
                 }
             },
             Part::TooLong => {

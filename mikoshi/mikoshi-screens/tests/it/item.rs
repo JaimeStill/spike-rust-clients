@@ -421,12 +421,12 @@ fn all_of_a_text_is_asked_for_stopped_and_asked_for_again_over_its_beginning() {
             heard.push(standing(&window));
         }
         heard.dedup();
-        let of = |what| format!("Reading all of it. {what} 745.8\u{a0}kB.");
+        let of = |what| format!("Reading all of it. {what}");
         let quarters = [
-            "The file has",
-            "A quarter is here of",
-            "Half is here of",
-            "Three quarters are here of",
+            "The file has 745.8\u{a0}kB.",
+            "A quarter of 745.8\u{a0}kB is here.",
+            "Half of 745.8\u{a0}kB is here.",
+            "Three quarters of 745.8\u{a0}kB are here.",
         ];
         assert_eq!(heard, quarters.map(of));
         let exact = "700\u{a0}kB of 745.8\u{a0}kB.";
