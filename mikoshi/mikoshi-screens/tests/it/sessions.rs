@@ -206,7 +206,8 @@ fn a_first_message_that_is_refused_comes_back_with_the_reason() {
 
 /// The session that a first message makes takes the place of the list while a person types on. The message field that they
 /// are in is there too, and has the focus: their letters stay text, and none is a shortcut. With the focus elsewhere it
-/// goes to the heading. A tool tells once that the message is being sent.
+/// goes to the heading. A tool tells once that the message is being sent, and that the session is open where the heading
+/// doesn't.
 #[test]
 fn a_person_types_on_in_the_message_as_the_session_they_began_opens() {
     let message = Id::View(InView::Message);
@@ -239,6 +240,8 @@ fn a_person_types_on_in_the_message_as_the_session_they_began_opens() {
         }
         let said = &heard.said;
         assert_eq!(heard.times("Sending\u{2026}"), 1, "{is_typing}: {said:?}");
+        let opened = usize::from(is_typing);
+        assert_eq!(heard.times("The new session is open."), opened, "{said:?}");
         let location = window.app().app.state().location();
         if is_typing {
             assert!(matches!(location, Location::Session { .. }), "{location}");
