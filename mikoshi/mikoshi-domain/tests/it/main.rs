@@ -8,6 +8,7 @@ mod filter;
 mod items;
 mod live;
 mod operation;
+mod phrase;
 mod rules;
 mod search;
 mod stages;

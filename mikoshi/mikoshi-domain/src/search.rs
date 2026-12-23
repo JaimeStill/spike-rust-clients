@@ -9,14 +9,18 @@ use serde::Deserialize;
 
 use crate::digest::Sha256;
 use crate::entry::{Entry, Listed, Unreadable, rows};
-use crate::error::Error;
+use crate::error::{Error, numbered_in};
 use crate::filter::{Condition, Field, FieldKind, Op};
 use crate::id::{ContextId, ItemId};
 use crate::occurrence::Occurrence;
+use crate::phrase::{Phrase, collapsed};
 use crate::word::words;
 
 const SNIPPET_WIDTH: usize = 200;
 const WORD_SLACK: usize = 30;
+/// How many matches a list has at the most, for each of which its item's name is read: the service says no limit to how
+/// many items one text is in.
+const MOST: usize = 200;
 
 /// The fields a search's conditions may name. `source` narrows by the kind of source a text comes
 /// from, and the others by the item.
@@ -113,6 +117,21 @@ impl Conditions {
     /// The conditions, in the order they were given.
     pub fn as_slice(&self) -> &[Condition] {
         &self.0
+    }
+
+    /// The places of those that a refusal names, by its own order of them or as the parameters they were sent as.
+    fn named_in(&self, detail: &str) -> Vec<usize> {
+        let numbered = numbered_in(detail).flat_map(|index| self.at_service_index(index));
+        let is_named = |condition: &Condition| {
+            let param = format!("{}[{}]=", condition.field(), condition.op().as_str());
+            detail.match_indices(&param).any(|(at, _)| {
+                let before = detail[..at].chars().next_back();
+                before.is_none_or(|it| !it.is_alphanumeric() && it != '_')
+            })
+        };
+        let given = self.0.iter().enumerate();
+        let named = given.filter(|(_, it)| is_named(it)).map(|(at, _)| at);
+        numbered.chain(named).collect()
     }
 
     fn at_service_index(&self, index: usize) -> Vec<usize> {
@@ -294,8 +313,10 @@ pub struct Match {
 /// An [`Answer`] as a list of results.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Matches {
-    /// One for each hit and each item it occurs in, in the hits' order.
+    /// One for each hit and each item it occurs in, in the hits' order: the first of them, where there are very many.
     pub found: Vec<Match>,
+    /// How many there are in all.
+    pub total: usize,
     /// The hits that can't be read, which a view says are missing from the list.
     pub unreadable: Vec<Unreadable<Sha256>>,
 }
@@ -308,7 +329,8 @@ impl Answer {
             .iter()
             .filter_map(|(id, name)| Some((*id, name.as_ref().ok()?)))
             .collect();
-        let (mut found, mut unreadable) = (Vec::new(), Vec::new());
+        let phrase = Phrase::new(query);
+        let (mut found, mut unreadable, mut total) = (Vec::new(), Vec::new(), 0);
         for hit in &self.hits {
             let hit = match hit {
                 Ok(hit) => hit,
@@ -317,8 +339,11 @@ impl Answer {
                     continue;
                 }
             };
-            let snippet = snippet(&hit.text, query.as_str());
-            for item in distinct(hit.occurrences.iter()) {
+            let items = distinct(hit.occurrences.iter());
+            total += items.len();
+            let room = MOST - found.len();
+            let snippet = snippet(&hit.text, &phrase);
+            for item in items.into_iter().take(room) {
                 found.push(Match {
                     item,
                     name: names.get(&item).map(|&name| name.clone()),
@@ -327,12 +352,22 @@ impl Answer {
                 });
             }
         }
-        Matches { found, unreadable }
+        Matches {
+            found,
+            total,
+            unreadable,
+        }
     }
 
-    /// The items found, each once, in the hits' order, such as to read their names.
+    /// The items of the [matches](Self::matches) there are, each once, in the hits' order, such as to read their names.
     pub fn items(&self) -> Vec<ItemId> {
-        distinct(self.hits.iter().flatten().flat_map(|hit| &hit.occurrences))
+        let hits = self.hits.iter().flatten();
+        let matches = hits.flat_map(|hit| distinct(hit.occurrences.iter()));
+        let mut seen = HashSet::new();
+        matches
+            .take(MOST)
+            .filter(|item| seen.insert(*item))
+            .collect()
     }
 }
 
@@ -344,16 +379,13 @@ fn distinct<'a>(occurrences: impl Iterator<Item = &'a Occurrence>) -> Vec<ItemId
         .collect()
 }
 
-fn snippet(text: &str, query: &str) -> String {
+fn snippet(text: &str, phrase: &Phrase) -> String {
     let letters = collapsed(text);
     if letters.len() <= SNIPPET_WIDTH {
         return letters.into_iter().collect();
     }
-    let needle = collapsed(query);
-    let found = letters
-        .windows(needle.len().max(1))
-        .position(|window| window.iter().zip(&needle).all(|(a, b)| same_letter(*a, *b)));
-    let (at, length) = found.map_or((0, 0), |at| (at, needle.len().min(SNIPPET_WIDTH)));
+    let found = phrase.first_in(&letters, |letter| *letter);
+    let (at, length) = found.map_or((0, 0), |at| (at, phrase.len().min(SNIPPET_WIDTH)));
     let last = letters.len() - SNIPPET_WIDTH;
     let mut start = at.saturating_sub((SNIPPET_WIDTH - length) / 2).min(last);
     let mut end = start + SNIPPET_WIDTH;
@@ -375,15 +407,6 @@ fn snippet(text: &str, query: &str) -> String {
     let before = if start > 0 { "…" } else { "" };
     let after = if end < letters.len() { "…" } else { "" };
     format!("{before}{}{after}", shown.trim())
-}
-
-fn collapsed(text: &str) -> Vec<char> {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    words.join(" ").chars().collect()
-}
-
-fn same_letter(a: char, b: char) -> bool {
-    a == b || a.to_lowercase().eq(b.to_lowercase())
 }
 
 /// The search operation.
@@ -411,7 +434,7 @@ impl Searches {
         let path = ["contexts", &search.context.to_string(), "search"];
         let found = self.client.get(&path, &params).await;
         found.map_err(|error| {
-            Error::from(error).or_conditions(|index| search.conditions.at_service_index(index))
+            Error::from(error).or_conditions(|detail| search.conditions.named_in(detail))
         })
     }
 }
