@@ -51,9 +51,14 @@ pub enum Effect<I> {
     /// Moves the focus back to what had it when a person left a view that now comes back, which stands as they left it:
     /// as [`Focus`](Self::Focus), but the view doesn't scroll to it, as the DOM's `focus({ preventScroll: true })`.
     Restore(I),
-    /// Gives the focus back to what had it before it came to where it is, by a person or by [`Focus`](Self::Focus), and
-    /// the view doesn't scroll to it either. Where that is gone it goes to this control, as from any that is gone.
-    Return(I),
+    /// Gives the focus back to what had it before it came to a control, by a person or by [`Focus`](Self::Focus), and the
+    /// view doesn't scroll to it either. Where the focus is on another control by now, nothing is to be given back.
+    Return {
+        /// The control that is left.
+        from: I,
+        /// Where it goes if what had it is gone, as from any that is gone. Where this isn't there either, it stays.
+        to: I,
+    },
 }
 
 /// What had the focus as it went elsewhere, for giving it back.
@@ -587,6 +592,19 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         }
     }
 
+    /// Gives the focus back from the control that has it to what had it before, or else has it go `to` another.
+    fn go_back<C: Clone>(&mut self, page: &Page<'_, I, C>, from: &I, to: I) {
+        let came = self.came.take().filter(|(own, _)| own == from);
+        let mut left = came.map_or_else(|| self.left(), |(_, left)| left);
+        // Not to where it is, which it was asked to leave.
+        left.id = left.id.filter(|own| own != from);
+        let has_former = left.id.as_ref().is_some_and(|id| page.place(id).is_some());
+        if has_former || page.place(&to).is_some() {
+            left.fallbacks = vec![to];
+            self.give_back(page, left);
+        }
+    }
+
     /// Moves the focus where the program or a layer sends it, which may be out of view. One that `is_back` is given back,
     /// and nobody moved it: it leaves everything where it was scrolled, as a browser does when it closes a dialog.
     fn send(&mut self, id: I, is_back: bool) {
@@ -608,15 +626,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 let (id, is_back) = match effect {
                     Effect::Focus(id) => (id, false),
                     Effect::Restore(id) => (id, true),
-                    Effect::Return(id) => {
-                        let came = self.came.take();
-                        let came = came.filter(|(to, _)| self.focus.as_ref() == Some(to));
-                        if page.place(&id).is_some() {
-                            let mut left = came.map_or_else(|| self.left(), |(_, left)| left);
-                            // Not to where it is, which it was asked to leave.
-                            left.id = left.id.filter(|own| self.focus.as_ref() != Some(own));
-                            left.fallbacks = vec![id];
-                            self.give_back(&page, left);
+                    Effect::Return { from, to } => {
+                        if self.focus.as_ref() == Some(&from) {
+                            self.go_back(&page, &from, to);
                         }
                         continue;
                     }

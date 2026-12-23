@@ -2,8 +2,10 @@
 
 pub mod reader;
 
+use mikoshi_screens::screen::Id;
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
+use mikoshi_state::focus::InView;
 use mikoshi_state::request::{Answer, Request};
 use mikoshi_state::settings;
 use mikoshi_state::state::{Event, Start, State};
@@ -11,6 +13,8 @@ use native_catalog::Themes;
 use native_components::tokens::Scheme;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Watched};
+use native_toolkit::controls::aria::Action;
+use native_toolkit::node_id;
 
 /// The state, answered by `answer` at once.
 pub struct Bare {
@@ -128,4 +132,12 @@ pub fn folder(test: &str) -> std::path::PathBuf {
 pub fn themes_in(folder: std::path::PathBuf) -> Themes {
     use native_catalog::Source;
     Themes::read(vec![(Source::Person, folder)]).unwrap_or_else(|it| panic!("the sets: {it}"))
+}
+
+/// Has the focus on the way to what shows, where a person arrives.
+pub fn to_the_path(window: &mut Window<Screen<Bare>>) {
+    let path = Id::View(InView::Top);
+    window.ask(Action::Focus, node_id(&path));
+    window.frame();
+    assert_eq!(window.app().focus(), Some(&path));
 }

@@ -469,7 +469,9 @@ impl Service {
                     } else {
                         None
                     };
-                    let is_as_shown = read.as_ref().is_some_and(|it| are_named_the_same(names, it));
+                    let is_as_shown = read
+                        .as_ref()
+                        .is_some_and(|it| are_named_the_same(names, it));
                     let read = read.unwrap_or_default();
                     if !is_as_shown {
                         return Err(Trouble::PlacedAnew { now, names: read });

@@ -14,6 +14,7 @@ on_each_backend!(
     a_region_of_a_new_generation_has_new_controls,
     a_view_that_comes_back_gives_the_focus_back_and_is_not_scrolled_to_it,
     a_focus_that_is_given_back_scrolls_nothing,
+    a_focus_is_given_back_from_the_control_that_is_left_alone,
     a_focus_whose_control_is_gone_comes_into_view_after_a_key_alone,
     a_control_sends_its_command_as_the_focus_lands_on_it_once,
     a_cycle_of_controls_that_ask_for_the_next_moves_the_focus_a_few_times_and_stops,
@@ -295,9 +296,12 @@ fn a_focus_that_is_given_back_scrolls_nothing<D: Driver<Focusing>>() {
     assert_eq!(window.app().focus(), Some(&Id::In('b')));
     assert!(!window.app().app.is_revealed, "from the layer");
 
-    let back = Effect::Return(Id::Row(2));
+    let back = |from| Effect::Return {
+        from,
+        to: Id::Row(2),
+    };
     ask(&mut window, Id::Other);
-    window.app_mut().app.asked.push(back.clone());
+    window.app_mut().app.asked.push(back(Id::Other));
     window.frame();
     assert_eq!(window.app().focus(), Some(&Id::In('b')));
     assert!(!window.app().app.is_revealed, "from the program");
@@ -306,17 +310,50 @@ fn a_focus_that_is_given_back_scrolls_nothing<D: Driver<Focusing>>() {
     window.frame();
     assert_eq!(window.app().focus(), Some(&Id::In('a')));
     assert!(window.app().app.is_revealed, "a person moves it");
-    window.app_mut().app.asked.push(back);
+    window.app_mut().app.asked.push(back(Id::In('a')));
     window.frame();
     assert_eq!(window.app().focus(), Some(&Id::In('b')));
     assert!(!window.app().app.is_revealed, "where they came from");
+}
+
+/// What a program gives the focus back to needs no other control to be there, and what has gone elsewhere since stays there.
+fn a_focus_is_given_back_from_the_control_that_is_left_alone<D: Driver<Focusing>>() {
+    for (at, goes, to, lands) in [
+        // The control to go to otherwise isn't there, and what had the focus is.
+        (Id::Other, false, Id::Missing, Id::In('b')),
+        // Neither is there.
+        (Id::Other, true, Id::Missing, Id::Other),
+        // The focus is on another than the one that is left.
+        (Id::In('a'), false, Id::Row(2), Id::In('a')),
+    ] {
+        let mut window: D = open();
+        ask(&mut window, Id::In('b'));
+        ask(&mut window, at);
+        if goes {
+            window.app_mut().app.shown = vec!['a'];
+        }
+        let back = Effect::Return {
+            from: Id::Other,
+            to,
+        };
+        window.app_mut().app.asked.push(back);
+        window.frame();
+        assert_eq!(
+            window.app().focus(),
+            Some(&lands),
+            "to {to:?}, gone: {goes}"
+        );
+    }
 }
 
 /// Where the control that had it is gone, the focus lands on another, where the person never was: after a key it comes into
 /// view, marked, and after a tap the view stays. So it does from a layer that closes as its opener goes, from a program that
 /// gives it back, and from a control that goes alone.
 fn a_focus_whose_control_is_gone_comes_into_view_after_a_key_alone<D: Driver<Focusing>>() {
-    let to_row = Effect::Return(Id::Row(2));
+    let to_row = Effect::Return {
+        from: Id::Other,
+        to: Id::Row(2),
+    };
     for by_key in [true, false] {
         for (how, lands) in [
             ("a layer", Id::Other),

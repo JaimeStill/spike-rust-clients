@@ -112,9 +112,14 @@ pub enum Event {
     /// The UI is to move the focus here, at once where the control is there and can have it, and otherwise not at
     /// all, as the DOM's `focus()` does. The UI owns the focus; the state keeps none.
     FocusRequested(Focus),
-    /// The UI is to give the focus back to what had it before the state last asked for it, or else to this, and to leave
+    /// The UI is to give the focus back to what had it before it came to a control, where it is there still, and to leave
     /// everything where it is scrolled.
-    FocusReturned(Focus),
+    FocusReturned {
+        /// The control that is left.
+        from: Focus,
+        /// Where it goes if what had it is gone.
+        to: Focus,
+    },
 }
 
 impl std::fmt::Display for Event {
@@ -123,7 +128,7 @@ impl std::fmt::Display for Event {
         match self {
             Self::Reported(report) => report.fmt(f),
             Self::Told(text) => f.write_str(text),
-            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned(_) => Ok(()),
+            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned { .. } => Ok(()),
         }
     }
 }
@@ -133,7 +138,7 @@ impl Event {
     pub fn told(&self) -> Option<String> {
         match self {
             Self::Reported(_) | Self::Told(_) => Some(self.to_string()),
-            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned(_) => None,
+            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned { .. } => None,
         }
     }
 }
@@ -507,8 +512,10 @@ impl State {
                 self.request_focus(Focus::Header(InHeader::Search));
             }
             Command::LeaveSearch => {
-                self.outbox
-                    .push(Event::FocusReturned(Focus::View(InView::Top)));
+                self.outbox.push(Event::FocusReturned {
+                    from: Focus::Header(InHeader::Search),
+                    to: Focus::View(InView::Top),
+                });
             }
             Command::Expand(tree, id) => self.with_tree(tree, |tree| tree.open(id)),
             Command::Collapse(tree, id) => self.with_tree(tree, |tree| tree.close(id)),

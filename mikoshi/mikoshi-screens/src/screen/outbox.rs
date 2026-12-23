@@ -64,8 +64,10 @@ impl<F: Feed> Screen<F> {
                 Happened::FocusRequested(at) => {
                     asked.extend(name(self.feed.state(), &at).map(Effect::Focus));
                 }
-                Happened::FocusReturned(at) => {
-                    asked.extend(name(self.feed.state(), &at).map(Effect::Return));
+                Happened::FocusReturned { from, to } => {
+                    let state = self.feed.state();
+                    let ends = name(state, &from).zip(name(state, &to));
+                    asked.extend(ends.map(|(from, to)| Effect::Return { from, to }));
                 }
                 Happened::Reported(_) | Happened::Told(_) => told.extend(event.told()),
                 // Not yet wired: the screen asks no system dialog for files yet.
