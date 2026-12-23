@@ -216,7 +216,7 @@ without what the test itself takes. The first frame may take 100, and each after
 | Many paragraphs | 137 | 45 | 12.6 | 7.0 | 4.2 | 15.1 | 1.4 | 3.5 |
 
 - **At 32 MiB,** one line, one word, a paragraph either way and deep JSON take 77 to 122 MB: first frame at most 7.0, the next
-  at most 4.2, a copy of all at most 31.5, which misses a frame once. The other five would take over 512 MiB as they show,
+  at most 4.2, a copy of all at most 33, which misses a frame once. The other five would take over 512 MiB as they show,
   the limit (`MEMORY_LIMIT`), and offer the download.
 - **Memory near the limit:** a table of 3 MiB weighs 468 MB, and the process holds 776 with a tool listening, whose own tree
   comes on top. While a text is read, it may take as much beside what shows.
