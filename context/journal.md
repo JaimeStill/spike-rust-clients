@@ -28,6 +28,8 @@ a merge keeps both sides' lines (`.gitattributes`).
     had one list in another before. A test that was written because a plant went unseen found it.
   - The same test found that a low window with large text opened Move with the focused row out of sight: the tree's frame was
     higher than the dialog's view. It never is now.
+  - A capture at 390 by 500 with the largest text showed a field's letters over the dialog's foot: the egui backend's field
+    didn't keep to what is around it. The backends' contract holds it now.
   - The contract's own rule for a glyph took an arrow that was scrolled away beneath a dialog's foot for the button's own.
   - A test answered every read of an item with the first of twelve, so a delete of the twelfth named another; it had passed.
   - The service takes any text where the client expects one of a list, or a number, so no refusal of a condition could be

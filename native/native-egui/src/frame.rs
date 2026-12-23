@@ -320,7 +320,9 @@ impl Backend for Frame<'_> {
             }
             is_changed
         };
+        let clip = self.painter.clip_rect();
         let shown = self.ui.scope_builder(inside, |ui| {
+            ui.shrink_clip_rect(clip);
             if field.lines {
                 let mut scrolled = ScrollArea::vertical().min_scrolled_height(0.0);
                 if doing.is_under {

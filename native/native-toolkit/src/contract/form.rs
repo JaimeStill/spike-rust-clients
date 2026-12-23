@@ -21,6 +21,8 @@ pub struct Form {
     hides: bool,
     /// Why what is in the field was refused.
     fault: Option<&'static str>,
+    /// What of the window the field shows in, where that isn't all of it, and whether it has one line.
+    cut: Option<(Rect, bool)>,
     /// What is said to the backend in each frame.
     say: Option<fn(&mut dyn Backend)>,
     picture: Option<Picture>,
@@ -91,11 +93,12 @@ impl App for Form {
             rect: FIELD,
             style: INK,
             marks: (Color::new(200, 200, 255), INK.color),
-            lines: true,
+            lines: self.cut.is_none_or(|(_, is_line)| !is_line),
             is_centered: false,
         };
         if !self.hides {
-            ui.edit(&DRAFT, field);
+            let all = self.cut.map_or(window, |(rect, _)| rect);
+            ui.within(all, |ui| ui.edit(&DRAFT, field));
         }
         if let Some(say) = self.say {
             say(ui.backend);
@@ -133,6 +136,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     a_text_the_program_changes_leaves_a_person_where_they_type::<D>();
     a_field_shows_its_text::<D>();
     a_field_s_fault_is_told_with_it::<D>();
+    a_field_shows_only_where_what_is_around_it_does::<D>();
     a_field_s_lines_break_between_words::<D>();
     a_caret_goes_by_whole_letters::<D>();
     a_key_takes_what_a_person_means_of_a_letter::<D>();
@@ -152,6 +156,29 @@ fn form<D: Driver<Form>>(long: Option<Job>) -> D {
     let mut window = D::open((400.0, 300.0), Watched::new(form));
     settle(&mut window);
     window
+}
+
+/// A field that is scrolled part out of view is cut there like all else, its text, caret and marks too.
+fn a_field_shows_only_where_what_is_around_it_does<D: Driver<Form>>() {
+    for is_line in [false, true] {
+        let shown = Rect::new(0.0, 50.0, 400.0, 108.0);
+        let mut window = form::<D>(None);
+        let app = &mut window.app_mut().app;
+        app.draft = "Words that are cut".to_owned();
+        app.cut = Some((shown, is_line));
+        settle(&mut window);
+        // The button has no words here, so all letters are the field's.
+        let screen = window.screen().into_iter();
+        let letters = screen.filter(|it| matches!(it.what, Ink::Letters(_)));
+        let clips: Vec<Rect> = letters.map(|it| it.clip).collect();
+        assert!(!clips.is_empty(), "field: its text isn't drawn");
+        for clip in clips {
+            assert!(
+                clip.top >= shown.top && clip.bottom <= shown.bottom,
+                "field: its text shows in {clip:?}, and what is around it in {shown:?}"
+            );
+        }
+    }
 }
 
 /// Everything that was typed before a key is in the field when it's heard, and nothing after it, however much
