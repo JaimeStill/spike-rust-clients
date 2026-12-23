@@ -72,6 +72,20 @@ a merge keeps both sides' lines (`.gitattributes`).
   - The session that a first message makes opened with the focus on its heading, so that the next letters were shortcuts. The
     message field keeps it where a person was in it.
   - Where the zone can't be read, each time in a filter says UTC beside it, and the notice is in our own words.
+  - **With an accessibility tool attached, the app crashed about half the times that an answer closed a dialog as a person typed
+    on.** A frame drew the page, then ran what was typed, and only then told the tool, of the page as it had become. An
+    answer that came between the two closed the dialog, so the update held the field that was drawn, with its text, and no
+    dialog for it to be in (`.state/shots/crash/before-updates.log`, update 70). AccessKit takes such an update for a node
+    it knows, and panics over it. A frame's tree is now of the page that it drew, from before what was typed is run, as
+    in a browser, where a frame's tree and picture are of one state. What comes of the letter is drawn and told a frame later.
+  - The contract's own model of a tool let it pass: it asked whether a node was known before the update, and not whether it
+    is in the tree after it. The drivers apply every update to AccessKit's own tree now, so every test that shows a frame
+    holds it.
+  - What is told as a letter is taken over comes after the frame's tree. The next frame took it for told, and dropped it where
+    something else was told then; it is noted as told once the frame is drawn.
+  - **A test pressed Control with A and C, which a Mac's fields don't take,** the second in two checkpoints. The driver
+    selects and copies by the system's own key, our own backend takes the system as a value as egui does, the tests of it
+    run with both, and the check refuses a text key pressed by hand (`scripts/check/keys.sh`).
 
 - **Main's run at 0d6255a failed on macOS, in one test: what is paused was already whole** (m3-paused-test).
   - `what_was_paused_stays_so_and_two_clients_never_send_the_same` ran Go on and then Pause, and took it that the pause

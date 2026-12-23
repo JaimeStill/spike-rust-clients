@@ -52,7 +52,8 @@ that the state could declare a page without the toolkit. In the toolkit the `ada
 turns the toolkit's nodes into the accessibility tree update every backend hands to the system, and its contract reads
 one back as AccessKit's own adapters do. A backend hands that update on in AccessKit's names. It also
 names AccessKit for a text field, whose node it builds itself or takes from its framework, for the letters in it. All else
-of that node is what `Control::node` says, by the adapter's `describe`, as for every other control.
+of that node is what `Control::node` says, by the adapter's `describe`, as for every other control. A frame's update is of the
+page that it drew, so that such a node is always in the tree that it is sent with; what was typed is run after it.
 
 1. **egui:** lays out text, paints, opens the window.
 2. **Our own:** `shell`, `draw`, and `text` from [`bakeoff/own`](https://github.com/JaimeStill/spike-rust-clients/tree/bakeoff-samples/bakeoff/own/README.md), 1,417 lines, none of
