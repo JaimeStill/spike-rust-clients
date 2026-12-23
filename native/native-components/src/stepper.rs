@@ -104,11 +104,12 @@ fn lay<I: Clone + PartialEq + Hash>(
 }
 
 /// The same on one line among other controls: a small name, then a value that is as wide as the widest option, so that the
-/// arrows keep still, in a frame as high as a field's.
+/// arrows keep still, in a frame as high as a field's. It is at most `most` wide, where a value may take several lines.
 fn lay_inline<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,
+    (most, is_named): (f32, bool),
 ) -> Option<(Row, f32)> {
     let control = ui.control(id)?;
     let Kind::Choice {
@@ -123,14 +124,26 @@ fn lay_inline<I: Clone + PartialEq + Hash>(
     for (text, ()) in &options {
         widest = widest.max(ui.words(text, ink.clone()).width.ceil());
     }
-    let value = ui.words(options.get(chosen).map_or("", |it| &it.0), ink);
-    let name = ui.words(&control.name, theme.small(theme.muted));
-    let height = crate::field_height(theme, 1, false);
+    let name = if is_named { &*control.name } else { "" };
+    let name = ui.words(name, theme.small(theme.muted));
     let arrow = theme.size.m * ARROW + 2.0 * theme.space.xs3;
-    let first = name.width.ceil() + theme.space.xs2;
+    let first = if is_named {
+        name.width.ceil() + theme.space.xs2
+    } else {
+        0.0
+    };
+    let gap = theme.space.xs2;
+    let wide = (widest + gap)
+        .min(most - first - 2.0 * arrow)
+        .max(gap + 1.0);
+    let mut value = Job::new(options.get(chosen).map_or("", |it| &it.0), ink);
+    // A little over, so that a value laid out at its own width isn't broken by rounding.
+    value.width = wide - gap + 0.5;
+    let value = ui.backend.lay(value);
+    let height = crate::field_height(theme, 1, false).max(value.height.ceil());
     let box_of = |left: f32, wide: f32| Rect::new(left, 0.0, left + wide, height);
     let back = box_of(first, arrow);
-    let middle = box_of(back.right, widest + theme.space.xs2);
+    let middle = box_of(back.right, wide);
     let on = box_of(middle.right, arrow);
     let row = Row {
         at: Point::new(0.0, ((height - name.height) / 2.0).round()),
@@ -144,24 +157,26 @@ fn lay_inline<I: Clone + PartialEq + Hash>(
     Some((row, on.right))
 }
 
-/// How wide and high a choice is as [`stepper_inline`] shows it.
+/// How wide and high a choice is as [`stepper_inline`] shows it, with its name where `is_named`, at most `most` wide.
 pub fn stepper_inline_size<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,
+    (most, is_named): (f32, bool),
 ) -> (f32, f32) {
-    lay_inline(ui, theme, id).map_or((0.0, 0.0), |(row, wide)| (wide, row.height))
+    lay_inline(ui, theme, id, (most, is_named)).map_or((0.0, 0.0), |(row, wide)| (wide, row.height))
 }
 
 /// Shows a choice as [`stepper`] does, on one line among other controls, with its value and the arrows in a frame as a
-/// field has, in a place of [`stepper_inline_size`].
+/// field has, in a place of [`stepper_inline_size`]. With no name before it, only a tool is told that, so what stands
+/// around it has to say what it is.
 pub fn stepper_inline<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
     id: &I,
-    rect: Rect,
+    (rect, is_named): (Rect, bool),
 ) {
-    let Some((row, _)) = lay_inline(ui, theme, id) else {
+    let Some((row, _)) = lay_inline(ui, theme, id, (rect.width(), is_named)) else {
         return;
     };
     let [back, on] = row.arrows;

@@ -204,15 +204,10 @@ fn aria_role(role: ak::Role) -> Role {
 
 /// What AccessKit is told of a node.
 fn accesskit_node(node: Node) -> ak::Node {
-    let mut it = ak::Node::new(accesskit_role(node.role, node.multiline));
-    if let Some(label) = node.label {
-        it.set_label(label);
-    }
+    let mut it = ak::Node::default();
+    describe(&mut it, &node);
     if let Some(value) = node.value {
         it.set_value(value);
-    }
-    if let Some(description) = node.description {
-        it.set_description(description);
     }
     if let Some(level) = node.level {
         it.set_level(level);
@@ -231,12 +226,6 @@ fn accesskit_node(node: Node) -> ak::Node {
     }
     if let Some(checked) = node.checked {
         it.set_toggled(checked.into());
-    }
-    if node.current {
-        it.set_aria_current(ak::AriaCurrent::Page);
-    }
-    if node.disabled {
-        it.set_disabled();
     }
     if node.modal {
         it.set_modal();
@@ -266,9 +255,6 @@ fn accesskit_node(node: Node) -> ak::Node {
     if let Some(url) = node.url {
         it.set_url(url);
     }
-    for action in node.actions {
-        it.add_action(accesskit_action(action));
-    }
     if !node.children.is_empty() {
         it.set_children(
             node.children
@@ -290,6 +276,32 @@ fn accesskit_node(node: Node) -> ak::Node {
         it.set_transform(ak::Affine::translate(offset));
     }
     it
+}
+
+/// Says of a node what its control does: what it is, its name, how it stands, and what can be asked of it. A field's
+/// backend builds its node with the letters in it, and says all else by this.
+pub fn describe(it: &mut ak::Node, node: &Node) {
+    it.set_role(accesskit_role(node.role, node.multiline));
+    if let Some(label) = &node.label {
+        it.set_label(label.as_str());
+    }
+    if let Some(description) = &node.description {
+        it.set_description(description.as_str());
+    }
+    if node.current {
+        it.set_aria_current(ak::AriaCurrent::Page);
+    }
+    if node.disabled {
+        it.set_disabled();
+    } else {
+        it.clear_disabled();
+    }
+    if node.invalid {
+        it.set_invalid(ak::Invalid::True);
+    }
+    for action in &node.actions {
+        it.add_action(accesskit_action(*action));
+    }
 }
 
 /// A node read back from AccessKit's, as far as ARIA's terms reach.
@@ -315,6 +327,7 @@ fn aria_node(node: &ak::Node) -> Node {
         checked: node.toggled().map(|it| it == ak::Toggled::True),
         current: node.aria_current() == Some(ak::AriaCurrent::Page),
         disabled: node.is_disabled(),
+        invalid: node.invalid().is_some(),
         modal: node.is_modal(),
         hidden: node.is_hidden(),
         multiline: node.role() == ak::Role::MultilineTextInput,
@@ -639,6 +652,7 @@ mod tests {
             checked: Some(true),
             current: true,
             disabled: true,
+            invalid: true,
             modal: true,
             hidden: true,
             multiline: false,

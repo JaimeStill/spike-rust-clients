@@ -50,13 +50,18 @@ pub const FILTER_FIELDS: &[Field] = &[
 pub struct Name(String);
 
 impl Name {
-    /// Takes `name` as it is, unless it is empty.
+    /// Takes the name that a person gives as it is, unless it is empty or has nothing but spaces, which nobody could see.
+    /// The service takes that, so one that another client gave can be [read](Self::try_from).
     pub fn new(name: impl Into<String>) -> Result<Self, Error> {
         let name = name.into();
-        if name.is_empty() {
-            return Err(Error::Invalid("a context needs a name".to_owned()));
+        if name.trim().is_empty() {
+            return Err(Self::missing());
         }
         Ok(Self(name))
+    }
+
+    fn missing() -> Error {
+        Error::Invalid("a context needs a name".to_owned())
     }
 
     /// The name as text.
@@ -69,7 +74,10 @@ impl TryFrom<String> for Name {
     type Error = Error;
 
     fn try_from(name: String) -> Result<Self, Error> {
-        Self::new(name)
+        if name.is_empty() {
+            return Err(Self::missing());
+        }
+        Ok(Self(name))
     }
 }
 
@@ -314,7 +322,7 @@ impl Contexts {
 
     /// Renames a context.
     ///
-    /// It is safe to send twice. Undoing it needs the name the context had, which the answer doesn't
+    /// A second one undoes what another client named it in between. Undoing it needs the name the context had, which the answer doesn't
     /// give, so a caller keeps it from before.
     pub async fn rename(
         &self,
@@ -335,7 +343,7 @@ impl Contexts {
 
     /// Moves a context, and everything below it, into another.
     ///
-    /// It is safe to send twice. Undoing it needs the parent the context had, and its name if it took
+    /// A second one undoes where another client moved it in between. Undoing it needs the parent the context had, and its name if it took
     /// another, which the answer doesn't give, so a caller keeps them from before.
     pub async fn relocate(
         &self,
@@ -364,8 +372,8 @@ impl Contexts {
     /// With 0 it deletes a context that has none below it at once, so whoever needs a person's word for
     /// that asks before it.
     ///
-    /// It can't be undone. It is safe to send twice: the second is refused, and
-    /// [`Operation::was_done`](crate::operation::Operation::was_done) says that it was done.
+    /// It can't be undone. One sent again after a lost answer is refused where the first was done, which
+    /// [`Operation::was_done`](crate::operation::Operation::was_done) reads from that.
     pub async fn delete(
         &self,
         id: ContextId,

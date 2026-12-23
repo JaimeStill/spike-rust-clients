@@ -181,7 +181,7 @@ impl Backend for Frame<'_> {
         let mut kept = kept.unwrap_or_else(|| Kept::new(&mut kit.fonts, &field));
         let copy = &mut |text| kit.copied = Some(text);
         let edited = kept.follow(&mut kit.fonts, &mut field, (typed, drags, is_whole), copy);
-        kept.tell(node, field.name, field.lines, &mut kit.nodes);
+        kept.tell(node, doing.node, &mut kit.nodes);
 
         let (inner, origin, editor) = (kept.inner(), kept.origin(), kept.editor());
         let around = self.clip;

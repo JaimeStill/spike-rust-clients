@@ -4,10 +4,12 @@
 //! holds is laid out once a frame, from its top at zero ([`Inside`]), and shown where it has scrolled to.
 
 use super::body::{BODY, Body};
+use super::filter::is_in_filter;
 use super::help::{NOTE, table};
 use super::page::place_of;
 use super::{DIALOG, Id, Region, Screen};
 use crate::Feed;
+use mikoshi_state::command::Field;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{BINDINGS, CitedPlace, InDialog};
 use native_components::{
@@ -24,17 +26,23 @@ const BESIDE: f32 = 34.0;
 const ROWS: f32 = 0.382;
 /// How wide the ring before a citation's place is, in em.
 const RING: f32 = 0.35;
+/// How much room what is chosen needs beside the button that goes ahead, in em. Where there is less it stands over it.
+const CHOSEN: f32 = 16.0;
 /// What Escape is called on a keyboard, beside Close.
 const ESCAPE: &str = "Esc";
 
 /// Something in a dialog's body that isn't a control.
-enum Part {
+pub(super) enum Part {
     /// Words, which an accessibility tool is told as this region.
     Words(Region, Rc<Laid>),
     /// Words that a control says already.
     Said(Rc<Laid>),
     /// The ring before an entry of a list within another.
     Ring,
+    /// The bar before a condition that was refused.
+    Bar,
+    /// The tree to choose a context from.
+    Picker,
     /// The settings' picture of what is chosen.
     Preview,
     /// The help's list of keys.
@@ -43,16 +51,38 @@ enum Part {
 
 /// A dialog's body, laid out from its top left corner at zero.
 #[derive(Default)]
-struct Inside {
+pub(super) struct Inside {
     controls: Vec<(Id, Rect)>,
     parts: Vec<(Rect, Part)>,
     height: f32,
 }
 
 impl Inside {
+    /// Where what comes under what is there begins, this far below it.
+    pub(super) fn next(&self, gap: f32) -> f32 {
+        self.height + if self.height > 0.0 { gap } else { 0.0 }
+    }
+
+    /// Has it reach this far down at least.
+    pub(super) fn grow(&mut self, bottom: f32) {
+        self.height = self.height.max(bottom);
+    }
+
+    /// Adds something that isn't a control.
+    pub(super) fn add(&mut self, place: Rect, part: Part) {
+        self.grow(place.bottom);
+        self.parts.push((place, part));
+    }
+
+    /// Adds a control.
+    pub(super) fn put(&mut self, id: Id, place: Rect) {
+        self.grow(place.bottom);
+        self.controls.push((id, place));
+    }
+
     /// Adds words under what is there, this far below it.
     fn say(&mut self, region: Region, words: Rc<Laid>, gap: f32) {
-        let top = self.height + if self.height > 0.0 { gap } else { 0.0 };
+        let top = self.next(gap);
         let place = Rect::sized(Point::new(0.0, top), words.width.ceil(), words.height);
         self.height = place.bottom;
         self.parts.push((place, Part::Words(region, words)));
@@ -107,16 +137,27 @@ impl<F: Feed> Screen<F> {
         let head = row.max(down + title.height);
 
         let confirm = of(InDialog::Confirm);
-        let foot = if ui.control(&confirm).is_some() {
-            self.size(ui, &confirm, 0.0).1 + theme.space.m
+        let has_confirm = ui.control(&confirm).is_some();
+        let button = if has_confirm {
+            self.size(ui, &confirm, inner)
         } else {
-            0.0
+            (0.0, 0.0)
         };
-        let inside = self.inside(ui, inner);
-        let height = inside.height + 2.0 * reach;
+        // What is chosen stands by the button that goes ahead with it, where it can't scroll away: beside it, or over it.
+        let beside = inner - button.0 - theme.space.s;
+        let has_beside = beside >= theme.em(CHOSEN);
+        let chosen = self.chosen_beside(ui, if has_beside { beside } else { inner });
+        let words = chosen.as_ref().map_or(0.0, |it| it.height);
+        let foot = match (has_confirm, has_beside || words == 0.0) {
+            (false, _) => 0.0,
+            (true, true) => button.1.max(words) + theme.space.m,
+            (true, false) => button.1 + theme.space.xs2 + words + theme.space.m,
+        };
         let around = 2.0 * (edge - reach) + head + theme.space.m + foot;
         // As a browser caps a modal dialog: by the window less 2em and 6 pixels.
         let room = (window.height() - theme.em(2.0) - 6.0 - around - 2.0 * reach).max(40.0);
+        let inside = self.inside(ui, (inner, room - 2.0 * reach));
+        let height = inside.height + 2.0 * reach;
         let shown = height.min(room);
         let high = 2.0 * edge + head + theme.space.m + foot + shown - 2.0 * reach;
         let corner = window.center().moved(-width / 2.0, -high / 2.0);
@@ -139,9 +180,23 @@ impl<F: Feed> Screen<F> {
         let face = (glyph::octicons::X, Some(ESCAPE));
         glyph_button(ui, &theme, &id, face, place);
         if foot > 0.0 {
-            let (wide, high) = self.size(ui, &confirm, 0.0);
+            let (wide, high) = button;
             let corner = Point::new(within.right - wide, within.bottom - high);
             self.put(ui, &confirm, Rect::sized(corner, wide, high));
+            if let Some(words) = chosen {
+                let top = within.bottom - foot + theme.space.m;
+                let down = if has_beside {
+                    ((foot - theme.space.m - words.height) / 2.0).round()
+                } else {
+                    0.0
+                };
+                let at = Point::new(within.left, top + down);
+                ui.place(
+                    &Id::Region(Region::Chosen),
+                    Rect::sized(at, words.width.ceil(), words.height),
+                );
+                ui.backend.text(at, &words, None);
+            }
         }
 
         let top = within.top + head + theme.space.m - reach;
@@ -184,6 +239,11 @@ impl<F: Feed> Screen<F> {
             let bottom = (part.bottom + 2.0 * reach).min(part.top + view.height() / 2.0);
             (part.top, bottom)
         });
+        // A row of the tree has the tree's whole frame in view, in which the tree brings it itself.
+        let is_in_tree = matches!(ui.focus(), Some(Id::Dialog(InDialog::Row(_))));
+        let mut parts = inside.parts.iter();
+        let tree = parts.find(|(_, part)| is_in_tree && matches!(part, Part::Picker));
+        let focus = focus.or(tree.map(|(place, _)| (place.top, place.bottom + 2.0 * reach)));
         let is_warnings = |id: &Id| *id == Id::Dialog(InDialog::Warnings);
         let warnings = inside.controls.iter().find(|(id, _)| is_warnings(id));
         let Some(body) = self.body() else {
@@ -203,6 +263,8 @@ impl<F: Feed> Screen<F> {
                         ui.backend
                             .edge(place, place.width() / 2.0, theme.width.thin, theme.muted);
                     }
+                    Part::Bar => ui.backend.fill(place, 0.0, theme.danger.stroke),
+                    Part::Picker => self.show_picker(ui, theme, place),
                     Part::Preview => preview(ui, theme, place),
                     Part::Keys(table, laid) => {
                         ui.place(&Id::Region(Region::Keys), place);
@@ -240,46 +302,77 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Lays out what the open dialog holds, in a body this wide.
-    fn inside(&self, ui: &mut Ui<'_, Id>, width: f32) -> Inside {
+    fn inside(&self, ui: &mut Ui<'_, Id>, (width, room): (f32, f32)) -> Inside {
         match self.feed.state().dialog() {
             Some(Dialog::Settings) => self.settings(ui, width),
             Some(Dialog::Help) => self.help(ui, width),
             Some(Dialog::Citations { .. }) => self.citations(ui, width),
-            _ => self.form(ui, width),
+            _ => self.form(ui, (width, room)),
         }
     }
 
     /// Words that break to fit a body this wide.
-    fn lines(&self, ui: &mut Ui<'_, Id>, text: &str, style: Style, width: f32) -> Rc<Laid> {
+    pub(super) fn lines(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        text: &str,
+        style: Style,
+        width: f32,
+    ) -> Rc<Laid> {
         let mut job = Job::new(text, style);
         job.width = width;
         ui.backend.lay(job)
     }
 
     /// What the dialog of an action is about, its fields, and why it didn't go ahead.
-    fn form(&self, ui: &mut Ui<'_, Id>, width: f32) -> Inside {
+    fn form(&self, ui: &mut Ui<'_, Id>, (width, room): (f32, f32)) -> Inside {
         let theme = &self.theme;
         let gap = theme.space.xs;
         let mut inside = Inside::default();
-        let subject = ui.control(&Id::Region(Region::Subject));
-        if let Some(subject) = subject {
-            let words = self.lines(ui, &subject.name, theme.words(theme.ink), width);
-            inside.say(Region::Subject, words, gap);
+        if let Some(subject) = self.subject_drawn(width) {
+            inside.say(Region::Subject, ui.backend.lay(subject), gap);
         }
-        let ids = self.body_ids();
-        let start = inside.height + if inside.height > 0.0 { gap } else { 0.0 };
-        let sizes: Vec<_> = ids.iter().map(|id| self.size(ui, id, width)).collect();
-        let body = Rect::new(0.0, start, width, start);
-        let (places, end) = flow(body, (gap, gap), sizes);
-        if !ids.is_empty() {
-            inside.height = end;
+        if let Some(costs) = self.costs() {
+            let words = self.lines(ui, &costs, theme.reading(theme.ink), width);
+            inside.say(Region::Costs, words, gap);
         }
-        inside.controls = ids.into_iter().zip(places).collect();
+        let (filter, ids): (Vec<Id>, Vec<Id>) = self.body_ids().into_iter().partition(is_in_filter);
+        let name = Id::Dialog(InDialog::Name);
+        let after = ids.iter().position(|id| *id == name).map_or(0, |at| at + 1);
+        let (first, rest) = ids.split_at(after);
+        self.flown(ui, &mut inside, first, width);
+        if let Some(problem) = self.feed.state().problem(Field::Name) {
+            let words = self.lines(ui, &problem, theme.small(theme.danger.ink), width);
+            let at = Point::new(0.0, inside.next(theme.space.xs3));
+            let place = Rect::sized(at, words.width.ceil(), words.height);
+            inside.add(place, Part::Said(words));
+        }
+        self.flown(ui, &mut inside, rest, width);
+        if !filter.is_empty() {
+            self.conditions(ui, &mut inside, filter, width);
+        }
+        if self.chosen_parent().is_some() {
+            let high = self.picker_height(ui, room);
+            let place = Rect::sized(Point::new(0.0, inside.next(gap)), width, high);
+            inside.add(place, Part::Picker);
+        }
         if let Some(trouble) = ui.control(&Id::Region(Region::Trouble)) {
-            let words = self.lines(ui, &trouble.name, theme.words(theme.danger.ink), width);
+            let words = self.lines(ui, &trouble.name, theme.reading(theme.danger.ink), width);
             inside.say(Region::Trouble, words, gap);
         }
         inside
+    }
+
+    /// Lays controls out under what is there, as many in a row as have room.
+    fn flown(&self, ui: &mut Ui<'_, Id>, inside: &mut Inside, ids: &[Id], width: f32) {
+        let gap = self.theme.space.xs;
+        let start = inside.next(gap);
+        let sizes: Vec<_> = ids.iter().map(|id| self.size(ui, id, width)).collect();
+        let body = Rect::new(0.0, start, width, start);
+        let (places, _) = flow(body, (gap, gap), sizes);
+        for (id, place) in ids.iter().zip(places) {
+            inside.put(id.clone(), place);
+        }
     }
 
     /// The settings: the rows of the theme with a picture of it beside them, or below where there is no room, and

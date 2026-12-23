@@ -3,7 +3,7 @@
 use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
 use crate::{
     App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Laid, Level, Page, Paint,
-    Path, Picture, Point, Rect, Segment, Shape, Stroke, Style, Ui, WebAddress, Weight,
+    Path, Picture, Point, Rect, Segment, Shape, Stroke, Style, Ui, WebAddress, Weight, node_id,
 };
 use native_controls::{Key, Kind, Modifiers};
 use std::collections::BTreeMap;
@@ -19,6 +19,12 @@ pub struct Form {
     pub sent: Vec<String>,
     /// Whether the field isn't there now.
     hides: bool,
+    /// Why what is in the field was refused.
+    fault: Option<&'static str>,
+    /// Why the field can't be used.
+    refused: Option<&'static str>,
+    /// What of the window the field shows in, where that isn't all of it, and whether it has one line.
+    cut: Option<(Rect, bool)>,
     /// What is said to the backend in each frame.
     say: Option<fn(&mut dyn Backend)>,
     picture: Option<Picture>,
@@ -58,7 +64,15 @@ impl App for Form {
         let mut page = Page::default();
         let (submit, urgent) = (Act::Send, Act::Send);
         if !self.hides {
-            page.add(DRAFT, Control::new("Draft", Kind::Area { submit, urgent }));
+            page.add(
+                DRAFT,
+                Control {
+                    about: self.fault.map(str::to_owned),
+                    is_invalid: self.fault.is_some(),
+                    refused: self.refused.map(str::to_owned),
+                    ..Control::new("Draft", Kind::Area { submit, urgent })
+                },
+            );
         }
         page.add(SEND, Control::button("Send", Act::Send));
         page.write = Some(|_, text| Some(Act::Write(text)));
@@ -77,16 +91,16 @@ impl App for Form {
         ui.backend.fill(window, 0.0, Color::new(255, 255, 255));
         ui.place(&SEND, Rect::new(10.0, 10.0, 90.0, 40.0));
         let field = Field {
-            name: "Draft",
             text: &mut self.draft.clone(),
             rect: FIELD,
             style: INK,
             marks: (Color::new(200, 200, 255), INK.color),
-            lines: true,
+            lines: self.cut.is_none_or(|(_, is_line)| !is_line),
             is_centered: false,
         };
         if !self.hides {
-            ui.edit(&DRAFT, field);
+            let all = self.cut.map_or(window, |(rect, _)| rect);
+            ui.within(all, |ui| ui.edit(&DRAFT, field));
         }
         if let Some(say) = self.say {
             say(ui.backend);
@@ -123,6 +137,8 @@ pub fn keep_backend<D: Driver<Form>>() {
     a_field_that_opens_anew_starts_at_its_end::<D>();
     a_text_the_program_changes_leaves_a_person_where_they_type::<D>();
     a_field_shows_its_text::<D>();
+    a_field_is_told_as_its_control_says::<D>();
+    a_field_shows_only_where_what_is_around_it_does::<D>();
     a_field_s_lines_break_between_words::<D>();
     a_caret_goes_by_whole_letters::<D>();
     a_key_takes_what_a_person_means_of_a_letter::<D>();
@@ -142,6 +158,29 @@ fn form<D: Driver<Form>>(long: Option<Job>) -> D {
     let mut window = D::open((400.0, 300.0), Watched::new(form));
     settle(&mut window);
     window
+}
+
+/// A field that is scrolled part out of view is cut there like all else, its text, caret and marks too.
+fn a_field_shows_only_where_what_is_around_it_does<D: Driver<Form>>() {
+    for is_line in [false, true] {
+        let shown = Rect::new(0.0, 50.0, 400.0, 108.0);
+        let mut window = form::<D>(None);
+        let app = &mut window.app_mut().app;
+        app.draft = "Words that are cut".to_owned();
+        app.cut = Some((shown, is_line));
+        settle(&mut window);
+        // The button has no words here, so all letters are the field's.
+        let screen = window.screen().into_iter();
+        let letters = screen.filter(|it| matches!(it.what, Ink::Letters(_)));
+        let clips: Vec<Rect> = letters.map(|it| it.clip).collect();
+        assert!(!clips.is_empty(), "field: its text isn't drawn");
+        for clip in clips {
+            assert!(
+                clip.top >= shown.top && clip.bottom <= shown.bottom,
+                "field: its text shows in {clip:?}, and what is around it in {shown:?}"
+            );
+        }
+    }
 }
 
 /// Everything that was typed before a key is in the field when it's heard, and nothing after it, however much
@@ -392,6 +431,35 @@ fn a_field_shows_its_text<D: Driver<Form>>() {
         is_before,
         "screen: the caret before {letters:?} is at {before:?}"
     );
+}
+
+/// A tool hears of a field all that its control says, as of any other control: its name and what it is, why what is in it
+/// was refused, and why it can't be used. The letters in it are the backend's to add.
+fn a_field_is_told_as_its_control_says<D: Driver<Form>>() {
+    let mut window = form::<D>(None);
+    for (fault, refused) in [
+        (None, None),
+        (Some("Too long"), None),
+        (None, Some("Nothing is read yet")),
+        (Some("Too long"), Some("Nothing is read yet")),
+        (None, None),
+    ] {
+        let app = &mut window.app_mut().app;
+        (app.fault, app.refused) = (fault, refused);
+        window.text("a");
+        settle(&mut window);
+        let page = window.app().app.page();
+        let control = page.find(&DRAFT).unwrap_or_else(|| panic!("no field"));
+        let said = control.node();
+        window.told(|heard| {
+            let node = heard.nodes.get(&node_id(&DRAFT));
+            let node = node.unwrap_or_else(|| panic!("a tool isn't told of the field"));
+            assert_eq!(node.description, said.description, "its description");
+            assert_eq!((node.role, &node.label), (said.role, &said.label));
+            let how = (node.disabled, node.invalid);
+            assert_eq!(how, (said.disabled, said.invalid), "{fault:?} {refused:?}");
+        });
+    }
 }
 
 /// A field of several lines breaks them as any text's: none starts with the spaces between two words, whatever

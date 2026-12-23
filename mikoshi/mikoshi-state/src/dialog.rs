@@ -14,6 +14,8 @@ use crate::command::{Change, Command, Field, Kind, Pick, Refusal};
 use crate::filter::FilterDraft;
 use crate::kit::load::Load;
 use crate::location::{Location, Terms};
+use crate::picker::Picker;
+use crate::removal::{Removal, Target};
 use crate::request::{Names, Request, Ruled};
 use crate::tree::Tree;
 
@@ -64,27 +66,11 @@ pub enum Dialog {
     MoveContext {
         /// The context.
         context: Subject,
-        /// The tree to choose from.
-        tree: Tree,
-        /// The context to move it into, once one is chosen.
-        parent: Option<ContextId>,
+        /// The context to move it into, as it is chosen.
+        to: Picker,
     },
-    /// Deleting a context.
-    DeleteContext {
-        /// The context.
-        context: Subject,
-        /// How many contexts below it go with it, as the service last said. It is 0 until it was asked.
-        descendants: u64,
-    },
-    /// Deleting an item.
-    DeleteItem {
-        /// The item.
-        item: ItemId,
-        /// Its name.
-        name: String,
-        /// How many contexts lose it.
-        placements: usize,
-    },
+    /// Deleting a context or an item.
+    Delete(Removal),
     /// The tool rules of a context. It stays open while rules are added and removed.
     Rules {
         /// The context.
@@ -165,8 +151,10 @@ impl Dialog {
             Self::CreateContext { .. } => "New context",
             Self::RenameContext { .. } => "Rename context",
             Self::MoveContext { .. } => "Move context",
-            Self::DeleteContext { .. } => "Delete context",
-            Self::DeleteItem { .. } => "Delete item",
+            Self::Delete(removal) => match removal.target() {
+                Target::Context(_) => "Delete context",
+                Target::Item(_) => "Delete item",
+            },
             Self::Rules { .. } => "Tool rules",
             Self::SaveAnswer { .. } => "Save answer",
             Self::FilterSearch { .. } => "Filters",
@@ -181,12 +169,7 @@ impl Dialog {
             Self::CreateContext { .. } => "Create".to_owned(),
             Self::RenameContext { .. } => "Rename".to_owned(),
             Self::MoveContext { .. } => "Move".to_owned(),
-            Self::DeleteContext { descendants, .. } => match descendants {
-                0 => "Delete".to_owned(),
-                1 => "Delete it and its 1 descendant".to_owned(),
-                count => format!("Delete it and its {count} descendants"),
-            },
-            Self::DeleteItem { .. } => "Delete".to_owned(),
+            Self::Delete(removal) => removal.action(),
             Self::Rules { .. } => "Add rule".to_owned(),
             Self::SaveAnswer { .. } => "Save".to_owned(),
             Self::FilterSearch { .. } => "Apply".to_owned(),
@@ -212,6 +195,10 @@ impl Dialog {
                 filter: match kind {
                     Kind::Explicit => None,
                     Kind::Query => {
+                        if let Some((index, problem)) = filter.problems(zone).into_iter().next() {
+                            let said = format!("Condition {}: {problem}", index + 1);
+                            return Err(Refusal::Unfinished(said));
+                        }
                         let filter = filter.read(zone).and_then(Filter::new);
                         Some(filter.map_err(unfinished)?)
                     }
@@ -221,23 +208,14 @@ impl Dialog {
                 let name = Name::new(name.as_str()).map_err(unfinished)?;
                 Command::Change(Change::RenameContext(context.id, name))
             }
-            Self::MoveContext {
-                context, parent, ..
-            } => {
+            Self::MoveContext { context, to } => {
                 let missing =
                     || Refusal::Unfinished("Choose a context to move it into.".to_owned());
-                let parent = parent.ok_or_else(missing)?;
+                let parent = to.chosen().ok_or_else(missing)?.id;
                 let to = Move { parent, name: None };
                 Command::Change(Change::MoveContext(context.id, to))
             }
-            Self::DeleteContext {
-                context,
-                descendants,
-            } => Command::Change(Change::DeleteContext {
-                context: context.id,
-                descendants: *descendants,
-            }),
-            Self::DeleteItem { item, .. } => Command::Change(Change::DeleteItem(*item)),
+            Self::Delete(removal) => Command::Change(removal.ready()?),
             Self::Rules { context, draft, .. } => {
                 let missing = |what: &str| Refusal::Unfinished(what.to_owned());
                 let tool = self.tool().ok_or_else(|| missing("Choose a tool."))?;
@@ -330,6 +308,38 @@ impl Dialog {
         tools.find(|tool| tool.name == *name)
     }
 
+    /// The context it is about, where it shows its name.
+    pub fn subject(&self) -> Option<&Subject> {
+        match self {
+            Self::CreateContext { parent: it, .. }
+            | Self::RenameContext { context: it, .. }
+            | Self::MoveContext { context: it, .. }
+            | Self::Rules { context: it, .. } => Some(it),
+            Self::Delete(removal) => removal.subject(),
+            _ => None,
+        }
+    }
+
+    /// Whether it is about `what`, so that it is of no use once that is gone.
+    pub(crate) fn is_about(&self, what: Target) -> bool {
+        match (self, what) {
+            (Self::Delete(removal), what) => removal.target() == what,
+            (_, Target::Context(id)) => self.subject().is_some_and(|it| it.id == id),
+            (_, Target::Item(_)) => false,
+        }
+    }
+
+    /// The same, to follow it. A removal takes that [itself](Removal::see_context), as it has to ask again.
+    pub(crate) fn subject_mut(&mut self) -> Option<&mut Subject> {
+        match self {
+            Self::CreateContext { parent: it, .. }
+            | Self::RenameContext { context: it, .. }
+            | Self::MoveContext { context: it, .. }
+            | Self::Rules { context: it, .. } => Some(it),
+            _ => None,
+        }
+    }
+
     /// Whether `change` removes one of the rules it lists.
     pub(crate) fn removes(&self, change: &Change) -> bool {
         let (Self::Rules { context, read, .. }, Change::RemoveRule(from, rule)) = (self, change)
@@ -347,6 +357,7 @@ impl Dialog {
             Self::Rules { context, read, .. } => {
                 read.is_reading().then_some(Request::Rules(context.id))
             }
+            Self::Delete(removal) => removal.waits_for(),
             _ => None,
         }
     }
@@ -354,7 +365,8 @@ impl Dialog {
     pub(crate) fn tree(&self) -> Option<&Tree> {
         match self {
             Self::Rules { draft, .. } if self.tool()?.key.is_some() => Some(&draft.tree),
-            Self::MoveContext { tree, .. } | Self::Upload { tree, .. } => Some(tree),
+            Self::MoveContext { to, .. } => Some(to.tree()),
+            Self::Upload { tree, .. } => Some(tree),
             _ => None,
         }
     }
@@ -362,7 +374,8 @@ impl Dialog {
     pub(crate) fn tree_mut(&mut self) -> Option<&mut Tree> {
         match self {
             Self::Rules { draft, .. } => Some(&mut draft.tree),
-            Self::MoveContext { tree, .. } | Self::Upload { tree, .. } => Some(tree),
+            Self::MoveContext { to, .. } => Some(to.tree_mut()),
+            Self::Upload { tree, .. } => Some(tree),
             _ => None,
         }
     }

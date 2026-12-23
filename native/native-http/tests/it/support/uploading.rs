@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use native_core::error::Error;
 use native_core::events::Reconnect;
+use native_fixture::server::Connection;
 use native_fixture::uploads::Uploads;
 use native_http::file::Source;
 use native_http::upload::{Options, Progress, Upload};
@@ -34,7 +35,10 @@ pub fn serve(uploads: &Uploads) -> Service {
     let (tears, answers) = (uploads.clone(), uploads.clone());
     Service::tearing(
         move |request| tears.tear(request),
-        move |request, stream| answers.answer(request, stream),
+        move |request, stream| {
+            answers.answer(request, stream);
+            Connection::Closes
+        },
     )
 }
 

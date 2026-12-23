@@ -173,8 +173,8 @@ impl Rules {
 
     /// Removes a rule from its context.
     ///
-    /// It is safe to send twice: the second is refused, and
-    /// [`Operation::was_done`](crate::operation::Operation::was_done) says that it was done.
+    /// One sent again after a lost answer is refused where the first was done, which
+    /// [`Operation::was_done`](crate::operation::Operation::was_done) reads from that.
     pub async fn remove(
         &self,
         context: ContextId,

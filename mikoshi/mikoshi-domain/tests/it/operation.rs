@@ -1,4 +1,4 @@
-//! Which commands a runner may send again, and what the answer to that says.
+//! What the refusal of an operation that was sent again says of the first.
 
 use crate::support::{SHARE, Service, problem};
 use mikoshi_domain::contexts::Contexts;
@@ -6,34 +6,6 @@ use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::operation::Operation;
 use native_fixture::server::once;
-
-#[test]
-fn what_would_make_or_start_two_is_not_sent_again() {
-    use Operation::*;
-    for operation in [
-        RenameContext,
-        MoveContext,
-        DeleteContext,
-        PlaceItem,
-        WithdrawItem,
-        DeleteItem,
-        SaveSession,
-        RemoveRule,
-    ] {
-        assert!(operation.is_repeatable(), "{operation:?}");
-    }
-    for operation in [
-        CreateContext,
-        RetryIngest,
-        CreateSession,
-        SendMessage,
-        Decide,
-        SaveAnswer,
-        AddRule,
-    ] {
-        assert!(!operation.is_repeatable(), "{operation:?}");
-    }
-}
 
 #[test]
 fn only_a_delete_of_what_is_gone_was_done() {

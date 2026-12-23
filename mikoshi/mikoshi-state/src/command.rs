@@ -9,7 +9,6 @@ use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, SubagentId};
 use mikoshi_domain::items::Item;
-use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule};
 
 use crate::focus::InDialog;
@@ -69,6 +68,8 @@ pub enum Command {
     Close,
     /// Write this text in a field, in place of what is there.
     Write(Field, String),
+    /// The person has been at this field of the open dialog, and goes on: from now it says what is wrong with it.
+    Leave(Field),
     /// Make the new context of this kind.
     ChooseKind(Kind),
     /// Move the context into this one.
@@ -171,6 +172,7 @@ impl Command {
             | Self::ShowPageSize(_)
             | Self::Begin(Task::FilterSearch | Task::EditRules | Task::Upload | Task::Citations)
             | Self::Close
+            | Self::Leave(_)
             | Self::Write(Field::Search | Field::Page | Field::Condition(_), _)
             | Self::EditFilter(_)
             | Self::ReadOlder
@@ -227,6 +229,7 @@ impl Command {
             | Self::ShowTypedPage
             | Self::ShowPageSize(_)
             | Self::Close
+            | Self::Leave(_)
             | Self::EditFilter(_)
             | Self::ReadOlder
             | Self::Cancel(_)
@@ -255,6 +258,15 @@ pub enum Address {
     New(ContextId),
     /// A session of a context.
     Session(ContextId, SessionId),
+}
+
+impl Address {
+    /// The context it is in.
+    pub fn context(self) -> ContextId {
+        match self {
+            Self::New(context) | Self::Session(context, _) => context,
+        }
+    }
 }
 
 /// What a person chooses on a call, one part at a time.
@@ -344,24 +356,6 @@ pub enum Change {
     AddRule(ContextId, NewRule),
     /// Remove a tool rule from its context.
     RemoveRule(ContextId, RuleId),
-}
-
-impl Change {
-    /// The operation that makes it, which says whether it is safe to send twice.
-    pub fn operation(&self) -> Operation {
-        match self {
-            Self::CreateContext(_) => Operation::CreateContext,
-            Self::RenameContext(..) => Operation::RenameContext,
-            Self::MoveContext(..) => Operation::MoveContext,
-            Self::DeleteContext { .. } => Operation::DeleteContext,
-            Self::DeleteItem(_) => Operation::DeleteItem,
-            Self::RetryIngest(_) => Operation::RetryIngest,
-            Self::SaveSession(..) => Operation::SaveSession,
-            Self::SaveAnswer { .. } => Operation::SaveAnswer,
-            Self::AddRule(..) => Operation::AddRule,
-            Self::RemoveRule(..) => Operation::RemoveRule,
-        }
-    }
 }
 
 /// A field of text.
@@ -454,6 +448,8 @@ pub enum Refusal {
     Sending,
     /// The message has only just come back, so whoever sends it again can't have seen that yet.
     CameBack,
+    /// What a delete is of has only just shown or changed, so whoever goes ahead with it can't have seen that yet.
+    JustChanged,
     /// The sub-agent has ended, and takes no more messages.
     Ended,
     /// No file can be uploaded into a query context.
@@ -481,6 +477,7 @@ impl fmt::Display for Refusal {
             Self::NothingToUndo => "There is nothing to undo.",
             Self::Sending => "The message before is still being sent.",
             Self::CameBack => "The message has just come back. Why is told beside it.",
+            Self::JustChanged => "What this deletes has only just shown. Read it first.",
             Self::HoldsNoFiles => {
                 "A query context's items are what its filter selects, so no file is uploaded into it."
             }

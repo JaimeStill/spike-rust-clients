@@ -53,6 +53,22 @@ pub trait Lines: Default {
     }
 }
 
+/// Where a list was, and how much there is above and below what it showed.
+#[derive(Debug)]
+pub(crate) struct Room {
+    pub(crate) list: &'static str,
+    pub(crate) rect: Rect,
+    above: f64,
+    below: f64,
+}
+
+impl Room {
+    pub(crate) fn has(&self, is_down: bool) -> bool {
+        let left = if is_down { self.below } else { self.above };
+        left >= 1.0
+    }
+}
+
 /// A letter in a row: which of its texts it is in, and its offset there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spot {
@@ -724,7 +740,9 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
                     self.drag_bar(track, at);
                     if let Some(finger) = &mut self.finger {
                         let from = std::mem::replace(finger, at);
-                        self.scroll_by(f64::from(from.y - at.y));
+                        if ui.moves(self.name, at.y < from.y) {
+                            self.scroll_by(f64::from(from.y - at.y));
+                        }
                     }
                 }
                 Event::Up(_) | Event::Left | Event::Lost => (self.held, self.finger) = (None, None),
@@ -734,14 +752,26 @@ impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
         if !ui.input.held {
             (self.held, self.finger) = (None, None);
         }
+        let offset = self.anchored();
+        ui.toolkit.room.1.push(Room {
+            list: self.name,
+            rect,
+            above: offset,
+            below: self.length() - offset,
+        });
     }
 
     /// Follows the wheel: fingers at once, and notches over a few frames.
     fn turn<I: Clone + PartialEq + Hash>(&mut self, ui: &mut Ui<'_, I>, rect: Rect) {
         let mut by = 0.0;
         if ui.pointer_in(rect).is_some() && ui.reaches(self.name) {
-            by = -f64::from(ui.input.wheel.points);
-            self.glide -= f64::from(ui.input.wheel.lines) * LINE;
+            let wheel = ui.input.wheel;
+            if ui.moves(self.name, wheel.points < 0.0) {
+                by = -f64::from(wheel.points);
+            }
+            if ui.moves(self.name, wheel.lines < 0.0) {
+                self.glide -= f64::from(wheel.lines) * LINE;
+            }
         }
         let left = GLIDE.0.powf(f64::from(ui.input.step) / GLIDE.1);
         let part = if self.glide.abs() < 1.0 {

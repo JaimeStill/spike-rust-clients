@@ -2,9 +2,9 @@
 
 use crate::editor::{Editor, Step};
 use crate::text::Fonts;
-use accesskit::{Action, Node, NodeId, Role, TextPosition, TextSelection as Selected};
-use native_toolkit::adapter::accesskit_id;
-use native_toolkit::controls::{Key, Press};
+use accesskit::{Node, NodeId, Role, TextPosition, TextSelection as Selected};
+use native_toolkit::adapter::{accesskit_id, describe};
+use native_toolkit::controls::{Key, Press, aria};
 use native_toolkit::{Drag, Edited, Event, Field, Line, Point, Rect, Style, node_id, text_place};
 
 /// AccessKit's box for a rectangle.
@@ -220,17 +220,12 @@ impl Kept {
     }
 
     /// Tells of the field, and of each line in it.
-    pub fn tell(&self, node: NodeId, name: &str, has_lines: bool, nodes: &mut Vec<(NodeId, Node)>) {
-        let mut own = Node::new(if has_lines {
-            Role::MultilineTextInput
-        } else {
-            Role::TextInput
-        });
+    pub fn tell(&self, node: NodeId, told: &aria::Node, nodes: &mut Vec<(NodeId, Node)>) {
+        let mut own = Node::default();
+        describe(&mut own, told);
         let (text, lines) = (self.editor.shown(), self.editor.lines());
-        own.set_label(name);
         own.set_value(text);
         own.set_bounds(bounds(self.rect));
-        own.add_action(Action::Focus);
         let line_id = |line: usize| accesskit_id(node_id(&(node.0, "line", line)));
         own.set_children((0..lines.len()).map(line_id).collect::<Vec<_>>());
         let position = |offset: usize| {

@@ -1,9 +1,9 @@
-//! What a runner of commands asks of an operation before it sends it again.
+//! What the service's refusal of an operation says of an earlier try whose answer was lost.
 
 use crate::error::Error;
 
-/// The operations that change what the service holds. Every other one only reads, and can always be
-/// sent again.
+/// The operations that change what the service holds. Every other one only reads, and can always be sent again. Whether one
+/// of these is, is for whoever sends it: nothing here does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operation {
     /// [`Contexts::create`](crate::contexts::Contexts::create).
@@ -39,29 +39,6 @@ pub enum Operation {
 }
 
 impl Operation {
-    /// Whether sending it twice with the same input leaves what sending it once does, so that a runner
-    /// may send it again when no answer came. The second of two deletes is refused, and
-    /// [`was_done`](Self::was_done) tells that refusal from a failure.
-    pub fn is_repeatable(self) -> bool {
-        match self {
-            Self::RenameContext
-            | Self::MoveContext
-            | Self::DeleteContext
-            | Self::PlaceItem
-            | Self::WithdrawItem
-            | Self::DeleteItem
-            | Self::SaveSession
-            | Self::RemoveRule => true,
-            Self::CreateContext
-            | Self::RetryIngest
-            | Self::CreateSession
-            | Self::SendMessage
-            | Self::Decide
-            | Self::SaveAnswer
-            | Self::AddRule => false,
-        }
-    }
-
     /// Whether `again`, the error of sending it again after no answer came, says that it is done: a
     /// delete of what is [gone](Error::is_gone).
     ///

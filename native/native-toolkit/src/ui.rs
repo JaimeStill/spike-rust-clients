@@ -5,7 +5,7 @@ use crate::{
     Backend, Budget, Control, Doing, Field, Input, Job, Laid, Point, Rect, Style, node_id,
 };
 use native_controls::Key;
-use native_controls::aria::{Action, Node, NodeId};
+use native_controls::aria::{Action, Node, NodeId, Role};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -83,6 +83,17 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
     pub(crate) fn reaches(&self, list: &str) -> bool {
         let reached = self.toolkit.reached.as_ref();
         reached.is_none_or(|lists| lists.contains(&list))
+    }
+
+    /// Whether what scrolls down or up at the pointer moves this list. Where one list is in another, it's the innermost
+    /// that has room that way, as in a browser, so that one turn of the wheel never moves two.
+    pub(crate) fn moves(&self, list: &str, is_down: bool) -> bool {
+        let Some(lists) = &self.toolkit.reached else {
+            return true;
+        };
+        let rooms = &self.toolkit.room.0;
+        let has_room = |name: &&&str| rooms.iter().any(|it| it.list == **name && it.has(is_down));
+        lists.iter().find(has_room).or(lists.first()) == Some(&list)
     }
 
     /// The same for the pointer that only hovers.
@@ -188,7 +199,11 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         let at = self.pointer_in(field.rect);
         let mut controls = self.toolkit.controls.iter();
         let is_covered = controls.any(|(own, _, is_covered)| own == id && *is_covered);
+        let own = self
+            .control(id)
+            .map_or_else(|| Node::new(Role::Textbox), |it| it.node());
         let doing = Doing {
+            node: &own,
             typed,
             drags: &drags,
             is_under: is_covered || at.is_some() && self.pointer_on(id).is_none(),

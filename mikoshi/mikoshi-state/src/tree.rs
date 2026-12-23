@@ -318,6 +318,12 @@ impl Tree {
         self.branches.get(&id).map(|branch| &branch.contents)
     }
 
+    /// Whether a context by this name is in the tree, right below `parent`.
+    pub(crate) fn has_named(&self, parent: ContextId, name: &str) -> bool {
+        let mut branches = self.branches.values();
+        branches.any(|it| it.parent == Some(parent) && it.name == name)
+    }
+
     /// The context a context is in, if both are in the tree.
     pub fn parent(&self, id: ContextId) -> Option<ContextId> {
         self.branches.get(&id)?.parent

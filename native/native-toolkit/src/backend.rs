@@ -3,7 +3,7 @@
 use crate::adapter::Update;
 use crate::{Color, Drag, Job, Laid, Paint, Path, Picture, Point, Rect, Style, WebAddress};
 use native_controls::Press;
-use native_controls::aria::{Action, NodeId};
+use native_controls::aria::{Action, Node, NodeId};
 use std::any::Any;
 use std::fmt;
 use std::rc::Rc;
@@ -71,8 +71,6 @@ pub enum Shape {
 /// A field of text to edit.
 #[derive(Debug)]
 pub struct Field<'a> {
-    /// Its name in the accessibility tree.
-    pub name: &'a str,
     /// The text.
     pub text: &'a mut String,
     /// Where it is.
@@ -113,6 +111,9 @@ pub struct Doing<'a> {
     pub is_new: bool,
     /// Whether all of its text is to be selected before what was typed.
     pub is_whole: bool,
+    /// What a tool is told of the field, as [its control](crate::Control::node) says it. The backend adds the text in it
+    /// alone, over a node that [`adapter::describe`](crate::adapter::describe) began.
+    pub node: &'a Node,
 }
 
 /// What happened since the last frame, and how things stand.

@@ -52,7 +52,12 @@ xcrun simctl io "$udid" screenshot "$out/1-opened.png"
 
 osascript -e 'tell application "Simulator" to activate' -e 'delay 2' \
   -e "tell application \"System Events\" to keystroke \"$typed\""
-sleep 5
+# A slow runner's keys arrive late: on 2026-12-23 the last word hadn't after 10 s. So it waits for them, a minute at most.
+want="field: \"$typed\""
+for _ in $(seq 60); do
+  grep -qxF "$want" "$log" && break
+  sleep 1
+done
 xcrun simctl io "$udid" screenshot "$out/2-typed.png"
 # The on-screen keyboard, which a hardware keyboard keeps hidden. Only to look at.
 osascript -e 'tell application "System Events" to keystroke "k" using command down' || true
@@ -61,7 +66,6 @@ xcrun simctl io "$udid" screenshot "$out/3-keyboard.png"
 
 xcrun simctl spawn "$udid" launchctl list | grep "$bundle" || echo "the app isn't running"
 cat "$log"
-want="field: \"$typed\""
 if grep -qxF "$want" "$log"; then
   echo "pass: the app read back $want"
 else

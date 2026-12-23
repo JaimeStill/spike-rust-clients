@@ -2,7 +2,7 @@
 //! measurement does to it. Only the fixture and the bench are the demonstration's; the screen is the client's.
 
 use crate::bench::{Bench, Measure};
-use crate::contexts::{Service, Stock};
+use crate::contexts::{REFUSED, Service, Stock};
 use crate::item::{Held, Shows};
 use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
@@ -12,12 +12,14 @@ use mikoshi_fixture::chat::called;
 use mikoshi_screens::Feed;
 use mikoshi_screens::screen::rows;
 pub use mikoshi_screens::screen::{Command, Id, Region};
-use mikoshi_state::command::{Command as Asked, Field, Refusal, Task};
-use mikoshi_state::focus::{Focus, InView};
+use mikoshi_state::command::{Command as Asked, Field, FilterEdit, Refusal, Task};
+use mikoshi_state::dialog::Dialog;
+use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Listen, Source};
 use mikoshi_state::settings::{self, Scheme, Setting, Settings, TextSize};
 use mikoshi_state::state::{Event as Happened, Start, State};
+use mikoshi_state::tree::RowKey;
 use mikoshi_state::view::View;
 use native_catalog::Source as Whose;
 use native_catalog::Themes;
@@ -40,6 +42,14 @@ pub(crate) enum Open {
     Dialog,
     /// The dialog, for a context that a filter fills.
     Query,
+    /// The same, after the service refused the second of its conditions.
+    Refused,
+    /// The dialog that renames a context.
+    Rename,
+    /// The dialog that moves a context, with one chosen to move it into.
+    Move,
+    /// The dialog that deletes a context, which the service has counted what is below.
+    Delete,
     /// The list of notices.
     Notices,
     /// What a person can choose about the client.
@@ -148,12 +158,41 @@ impl Client {
                 Asked::Begin(Task::CreateContext),
                 Asked::ChooseKind(mikoshi_state::command::Kind::Query),
             ],
+            Open::Refused => &[
+                Asked::Begin(Task::CreateContext),
+                Asked::ChooseKind(mikoshi_state::command::Kind::Query),
+                Asked::EditFilter(FilterEdit::Add),
+            ],
+            Open::Rename => &[Asked::Begin(Task::RenameContext)],
+            Open::Move => &[Asked::Begin(Task::MoveContext)],
+            Open::Delete => &[Asked::Begin(Task::DeleteContext)],
             Open::Notices => &[Asked::ToggleNotices],
             Open::Settings => &[Asked::ShowSettings],
             Open::Help => &[Asked::ShowHelp],
         };
         for command in opening {
             client.ask(command.clone());
+        }
+        match options.open {
+            Open::Refused => {
+                let fields = [Field::Name, Field::Condition(0), Field::Condition(1)];
+                for (field, text) in fields.into_iter().zip(["Records", "record", REFUSED]) {
+                    client.ask(Asked::Write(field, text.to_owned()));
+                }
+                client.confirm();
+            }
+            Open::Move => {
+                let into = match client.state().dialog() {
+                    Some(Dialog::MoveContext { to, .. }) => Some(to.tree()),
+                    _ => None,
+                };
+                let into = into.and_then(|tree| tree.rows().last().map(|row| row.key));
+                if let Some(RowKey::Context(into)) = into {
+                    client.ask(Asked::ChooseParent(into));
+                }
+            }
+            Open::Delete => client.confirm(),
+            _ => {}
         }
         if let Some(content) = held.and_then(Held::preview) {
             client.give(content);
@@ -172,6 +211,14 @@ impl Client {
             client.work(options.talk == Talk::Failing);
         }
         client
+    }
+
+    /// Goes ahead with the open dialog, as its button does.
+    fn confirm(&mut self) {
+        let button = self.state().control(&Focus::Dialog(InDialog::Confirm));
+        if let Some(Ok(command)) = button.and_then(|it| it.kind.click().cloned()) {
+            self.ask(command);
+        }
     }
 
     /// Has this be what is in the item that shows.

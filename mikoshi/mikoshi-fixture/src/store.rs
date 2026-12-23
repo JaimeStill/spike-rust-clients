@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::answers::{self, DIGEST, PDF, ROOT, SHARE, TOUR, hit, item, occurrence, page, problem};
 use crate::contexts::{Context, Contexts, Refusal};
 use crate::pages::{List, Part, USUAL, param, params};
-use crate::server::{Received, Service, reply, respond};
+use crate::server::{Connection, Received, Service, reply, respond_and_stay};
 use crate::sessions::Sessions;
 use crate::uploads::Uploads;
 
@@ -172,6 +172,11 @@ impl Store {
         items.held.push(item);
     }
 
+    /// Takes away the item `id`.
+    pub fn remove(&self, id: &str) {
+        self.items.lock().unwrap().held.retain(|held| held.id != id);
+    }
+
     /// The items, in the order they were made.
     pub fn items(&self) -> Vec<Held> {
         self.items.lock().unwrap().held.clone()
@@ -189,10 +194,13 @@ impl Store {
                 is_upload.then(|| tears.uploads.tear(request)).flatten()
             },
             move |request, stream| {
-                if !special(request, stream) && !answers.answer(request, stream) {
-                    let (status, body) = problem(404, "no such thing", "");
-                    respond(stream, status, &body);
+                if special(request, stream) {
+                    return Connection::Closes;
                 }
+                answers.answer(request, stream).unwrap_or_else(|| {
+                    let (status, body) = problem(404, "no such thing", "");
+                    respond_and_stay(stream, status, &body)
+                })
             },
         )
     }
@@ -250,11 +258,11 @@ impl Store {
         Ok((200, answers::answer(&hits, r#"{"ran":true}"#)))
     }
 
-    /// Answers a request that is about contexts, sessions, uploads, items, or their places, and says whether it was.
-    pub fn answer(&self, request: &Received, stream: &mut TcpStream) -> bool {
+    /// Answers a request that is about contexts, sessions, uploads, items, or their places. It says what
+    /// becomes of the connection, or nothing where the request was about something else.
+    pub fn answer(&self, request: &Received, stream: &mut TcpStream) -> Option<Connection> {
         if let Some((status, body)) = self.contexts.answer(request, self.usual) {
-            respond(stream, status, &body);
-            return true;
+            return Some(respond_and_stay(stream, status, &body));
         }
         let (method, target) = request.line.split_once(' ').unwrap();
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
@@ -271,24 +279,22 @@ impl Store {
         };
         if let Some(answer) = of_sessions.or(of_items) {
             let (status, body) = answer.unwrap_or_else(|refusal| refusal);
-            respond(stream, status, &body);
-            return true;
+            return Some(respond_and_stay(stream, status, &body));
         }
         let mut all = match parts[..] {
             ["uploads", ..] => {
                 self.uploads.answer(request, stream);
-                return true;
+                return Some(Connection::Closes);
             }
             ["items", ..] | ["contexts", _, "items", _] => self.items.lock().unwrap(),
-            _ => return false,
+            _ => return None,
         };
         let items = &mut all.held;
         let id = parts.last().copied().unwrap_or_default();
         if let ("PUT", ["contexts", context, "items", _]) = (method, &parts[..])
             && let Err((status, body)) = self.contexts.check_explicit(context)
         {
-            respond(stream, status, &body);
-            return true;
+            return Some(respond_and_stay(stream, status, &body));
         }
         let (status, body) = match (method, &parts[..]) {
             ("GET", ["items"]) => {
@@ -305,7 +311,7 @@ impl Store {
                     let length = held.bytes.len().to_string();
                     let headers = [headers[0], ("Content-Length", &length)];
                     reply(stream, 200, &headers, &held.bytes);
-                    return true;
+                    return Some(Connection::Closes);
                 }
                 missing()
             }
@@ -338,10 +344,9 @@ impl Store {
                     _ => missing(),
                 }
             }
-            _ => return false,
+            _ => return None,
         };
-        respond(stream, status, &body);
-        true
+        Some(respond_and_stay(stream, status, &body))
     }
 }
 

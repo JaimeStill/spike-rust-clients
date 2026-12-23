@@ -161,12 +161,14 @@ fn a_context_is_made_renamed_moved_taken_back_and_deleted() {
     run(&mut app, Command::Begin(Task::DeleteContext));
     assert_eq!(app.click(&confirm), Some(Ok(())));
     finish(&mut app);
-    let Some(Dialog::DeleteContext { descendants, .. }) = app.state().dialog() else {
-        panic!("{:?}", app.state().dialog());
-    };
-    assert_eq!(*descendants, 2);
+    let asked = app.state().removal().map(ToString::to_string);
+    let asked = asked.unwrap();
+    assert!(asked.contains("2 descendants"), "{asked}");
     assert_eq!(app.click(&confirm), Some(Ok(())));
-    assert_eq!(finish(&mut app), ["Deleted the context."]);
+    assert_eq!(
+        finish(&mut app),
+        [format!("Deleted {made} and its 2 descendants.")]
+    );
     assert_eq!(app.state().location(), Location::HOME);
 }
 

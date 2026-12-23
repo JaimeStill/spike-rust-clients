@@ -48,6 +48,8 @@ pub struct Draft {
     op: Op,
     text: String,
     is_refused: bool,
+    /// Whether the person has been at its value and gone on, so that what is wrong with it is said.
+    was_left: bool,
 }
 
 impl Draft {
@@ -72,6 +74,13 @@ impl Draft {
         self.is_refused
     }
 
+    /// How its value is typed, where that can't be guessed.
+    pub fn hint(&self) -> Option<&'static str> {
+        let is_typed = !matches!(self.field.kind, FieldKind::Word(_));
+        (is_typed && self.op.arity() == Arity::List)
+            .then_some("One value or more, with commas between them.")
+    }
+
     /// Whether `word` is in its list.
     pub fn has(&self, word: &str) -> bool {
         self.words().any(|chosen| chosen == word)
@@ -87,6 +96,7 @@ impl Draft {
             op,
             text: text.to_owned(),
             is_refused: false,
+            was_left: false,
         };
         draft.fit();
         draft
@@ -208,6 +218,20 @@ impl FilterDraft {
                 refused.map(|index| (index, detail.clone())).collect()
             }
             _ => problems,
+        }
+    }
+
+    /// What is wrong with the condition at `index`, once the person has been at its value.
+    pub fn problem(&self, index: usize, zone: &Zone) -> Option<String> {
+        self.drafts.get(index).filter(|it| it.was_left)?;
+        let mut problems = self.problems(zone).into_iter();
+        problems.find(|(at, _)| *at == index).map(|(_, it)| it)
+    }
+
+    /// Notes that the person has been at a condition's value.
+    pub(crate) fn leave(&mut self, index: usize) {
+        if let Some(draft) = self.drafts.get_mut(index) {
+            draft.was_left = true;
         }
     }
 

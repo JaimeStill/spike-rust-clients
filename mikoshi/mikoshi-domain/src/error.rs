@@ -35,10 +35,8 @@ pub enum Error {
 
 impl Error {
     /// Whether the same operation may succeed later as it is. It doesn't say that this one did nothing: a
-    /// command whose answer never came may have happened. [`Operation::is_repeatable`] says whether it
-    /// can be sent again.
-    ///
-    /// [`Operation::is_repeatable`]: crate::operation::Operation::is_repeatable
+    /// command whose answer never came may have happened, and whether to send it again is a person's to
+    /// decide.
     pub fn is_transient(&self) -> bool {
         matches!(self, Self::Service(error) if error.is_transient())
     }
@@ -56,6 +54,11 @@ impl Error {
     pub fn is_gone(&self) -> bool {
         matches!(self, Self::Service(ServiceError::Refused(problem))
             if problem.status == 404 && problem.member::<String>("instance").is_some())
+    }
+
+    /// Whether the service refused it for how things are there now, such as a name that another context has.
+    pub fn is_conflict(&self) -> bool {
+        matches!(self, Self::Service(ServiceError::Refused(problem)) if problem.status == 409)
     }
 
     pub(crate) fn or_conditions(self, given: impl Fn(usize) -> Vec<usize>) -> Self {

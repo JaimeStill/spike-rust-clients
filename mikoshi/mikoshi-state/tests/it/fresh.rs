@@ -16,6 +16,7 @@ use mikoshi_domain::id::ContextId;
 use mikoshi_fixture::answers::DIGEST;
 use mikoshi_fixture::chat::{answered, asked, turn};
 use mikoshi_state::command::{Change, Command, Field, Task};
+use mikoshi_state::dialog::Dialog;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Pace, Request};
 use mikoshi_state::state::{Live, State};
@@ -320,4 +321,32 @@ fn a_command_after_an_event_asks_for_everything_anew() {
     world.settle(&mut state);
     let side = Location::read(&format!("{}?agent={}", chat_path(waiting()), paused()));
     world.run(&mut state, Command::Open(side));
+}
+
+/// What is chosen to move a context into is named as the tree has it by now, and is chosen no more once it is gone, so that
+/// a move goes nowhere that the person can't see.
+#[test]
+fn what_is_chosen_to_move_into_is_called_as_it_is_now_until_it_is_gone() {
+    let world = World::new();
+    let mut state = world.open(&at(PSYOPS).to_string());
+    world.run(&mut state, Command::Begin(Task::MoveContext));
+    world.run(&mut state, Command::ChooseParent(context(TOUR)));
+    let chosen = |state: &State| match state.dialog() {
+        Some(Dialog::MoveContext { to, .. }) => to.chosen().map(|it| it.to_string()),
+        other => panic!("{other:?}"),
+    };
+    let ready = |state: &State| state.dialog().unwrap().command(state.zone()).is_ok();
+    assert_eq!(chosen(&state).as_deref(), Some("tour"));
+    let id = context(TOUR).to_string();
+    world.store.contexts.rename(&id, "toured").unwrap();
+    hear(&mut state, happened(renamed(TOUR, ROOT)));
+    world.settle(&mut state);
+    assert_eq!(chosen(&state).as_deref(), Some("toured"));
+    assert!(ready(&state));
+    world.store.contexts.delete(&id, 0).unwrap();
+    let gone = Happening::ContextDeleted(context(TOUR));
+    hear(&mut state, happened(gone));
+    world.settle(&mut state);
+    assert_eq!(chosen(&state), None);
+    assert!(!ready(&state));
 }

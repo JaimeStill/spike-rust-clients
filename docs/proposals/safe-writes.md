@@ -28,8 +28,8 @@ Read from the clone: the only request headers any route reads are `Content-Dispo
 
 ## What the client does until then
 
-It never sends a write again by itself once any of it may have reached the service, but where the table says a
-second one changes nothing or is refused in a way it can read (`mikoshi-state`'s `Service::change`). A message with no
+It never sends a write again by itself once any of it may have reached the service, whatever the table says of a
+second one (`mikoshi-state`'s `Service::change`): what became of it is read, or said not to be known. A message with no
 answer goes back to where it was written, with a notice that it may have arrived, and the session is read again until
 it shows the message or a few reads have not (`a_message_with_no_answer_that_arrived_after_all_leaves_the_draft_again`).
 A rename or a move reads the context first and compares, which leaves the moment between the read and the write open.

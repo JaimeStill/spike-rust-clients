@@ -205,7 +205,10 @@ fn the_conditions_the_service_refused_are_marked_until_they_change() {
     state.settle_with(refuse);
     assert_eq!(state.told().len(), 1);
     assert_eq!(marks(&state), [false, true]);
-    assert_eq!(state.trouble().as_deref(), Some("no such kind"));
+    assert_eq!(
+        state.trouble().as_deref(),
+        Some("The server refused condition 2 (filter[1]). no such kind")
+    );
     edit(&mut state, FilterEdit::Remove(0));
     assert_eq!(marks(&state), [true]);
     let last = Command::EditFilter(FilterEdit::Remove(0));

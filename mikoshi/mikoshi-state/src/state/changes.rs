@@ -2,24 +2,34 @@
 
 use mikoshi_domain::contexts::{Context, Move};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::id::ContextId;
 
 use super::State;
+use super::fresh::Topic;
 use super::overlay::Overlay;
 use crate::command::{Change, Command, NoticeKey, Refusal};
 use crate::dialog::Dialog;
-use crate::focus::{Focus, InDialog};
+use crate::doubt::Aim;
 use crate::kit::notices::Notice;
-use crate::location::Location;
-use crate::request::{Outcome, Pace, Report, Request, Trouble, Wait};
+use crate::removal::{Removal, Target, became_of};
+use crate::request::{Expected, Outcome, Pace, Report, Request, Trouble, Wait};
 
 const UNDO_LIMIT: usize = 50;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Sending {
     change: Change,
-    expected: Option<Context>,
+    expected: Option<Expected>,
     from: Origin,
     turn: u64,
+    /// Whether it follows one of the same aim whose answer was lost.
+    follows_doubt: bool,
+    /// Whether what it deletes became known to be gone while it was on its way, and what is left shows since.
+    is_gone: bool,
+    /// What it is about, by name, as it was when it was sent.
+    name: Option<String>,
+    /// The context it alters, as it was then, where that shows.
+    before: Option<Context>,
 }
 
 /// A change that can be taken back.
@@ -43,6 +53,52 @@ pub(super) enum Origin {
     Command,
     /// [`Command::Undo`].
     Undo,
+}
+
+impl Sending {
+    pub(super) fn change(&self) -> &Change {
+        &self.change
+    }
+
+    /// The context that the one to delete has to be in for it to go.
+    fn was_in(&self) -> Option<ContextId> {
+        match &self.expected {
+            Some(Expected::Shown { parent, .. }) => Some(*parent),
+            _ => None,
+        }
+    }
+
+    pub(super) fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    pub(super) fn before(&self) -> Option<&Context> {
+        self.before.as_ref()
+    }
+}
+
+/// Reads what became of any change but a delete. The context to rename or move is read first, so that one that isn't there
+/// is gone. A create that is refused for its name, after one whose answer was lost, may meet what that made.
+fn alter_became(
+    change: &Change,
+    follows_doubt: bool,
+    result: Result<Outcome, Trouble>,
+) -> Result<Outcome, Trouble> {
+    match (change, result) {
+        (Change::RenameContext(..) | Change::MoveContext(..), Err(Trouble::NotSent(error)))
+            if error.is_gone() =>
+        {
+            Err(Trouble::Gone)
+        }
+        (Change::CreateContext(new), Err(Trouble::Failed(error)))
+            if follows_doubt && error.is_conflict() =>
+        {
+            Err(Trouble::MaybeMade {
+                name: new.name.clone(),
+            })
+        }
+        (_, result) => result,
+    }
 }
 
 impl State {
@@ -79,6 +135,9 @@ impl State {
         if self.sending.is_some() {
             return Err(Refusal::Busy);
         }
+        if let Some(removal) = self.removal() {
+            removal.check_seen()?;
+        }
         match change {
             Change::CreateContext(new) => self.check_create(new),
             Change::RenameContext(context, _)
@@ -107,33 +166,63 @@ impl State {
         } else {
             Origin::Command
         };
-        self.send(change, None, from);
+        let expected = self.removal().and_then(Removal::expected);
+        self.send(change, expected, from);
     }
 
     pub(super) fn take_back(&mut self) {
         if let Some(Undo { change, left }) = self.undo.last().cloned() {
-            self.send(change, Some(left), Origin::Undo);
+            self.send(change, Some(Expected::Left(left)), Origin::Undo);
         }
     }
 
-    fn send(&mut self, change: Change, expected: Option<Context>, from: Origin) {
+    fn send(&mut self, change: Change, expected: Option<Expected>, from: Origin) {
         if let Some(Overlay::Dialog(_, trouble)) = &mut self.overlay
             && from == Origin::Dialog
         {
             *trouble = None;
         }
         let turn = self.next_turn();
+        let follows_doubt = Aim::of(&change).is_some_and(|it| self.doubts.of(&it).is_some());
+        let name = self.name_of(&change);
+        let before = match &change {
+            Change::RenameContext(id, _) | Change::MoveContext(id, _) => self.on_path(*id).cloned(),
+            _ => None,
+        };
+        if let Some(removal) = self.removal_mut() {
+            removal.drop_news();
+        }
         self.sending = Some(Sending {
             change,
             expected,
             from,
             turn,
+            follows_doubt,
+            is_gone: false,
+            name,
+            before,
         });
+    }
+
+    /// Notes that what is being deleted is known to be gone, before the answer says so. Where that is news, returns the
+    /// context that it [was in](Sending::was_in).
+    pub(super) fn sent_is_gone(&mut self) -> Option<Option<ContextId>> {
+        let sending = self.sending.as_mut().filter(|it| !it.is_gone)?;
+        sending.is_gone = true;
+        Some(sending.was_in())
     }
 
     pub(super) fn take_result(&mut self, result: Result<Outcome, Trouble>) -> Option<Report> {
         let sending = self.sending.take()?;
         self.ask_anew();
+        let target = Target::of(&sending.change);
+        let result = match (target, &sending.change) {
+            (Some(target), _) => {
+                became_of(target, (sending.follows_doubt, sending.is_gone), result)
+            }
+            (None, change) => alter_became(change, sending.follows_doubt, result),
+        };
+        self.learn_of(&sending, &result);
         match &result {
             Ok(outcome) => self.done(&sending, outcome),
             Err(trouble) => self.failed(&sending, trouble),
@@ -141,6 +230,7 @@ impl State {
         Some(Report {
             change: sending.change,
             result,
+            name: sending.name,
         })
     }
 
@@ -160,7 +250,11 @@ impl State {
                 }
                 self.context_altered(after);
             }
-            (Change::DeleteContext { context, .. }, _) => self.context_deleted(*context),
+            // What is left shows since the news of it came.
+            (Change::DeleteContext { .. } | Change::DeleteItem(_), _) if sending.is_gone => {}
+            (Change::DeleteContext { context, .. }, _) => {
+                self.context_deleted(*context, sending.was_in())
+            }
             (Change::DeleteItem(item), _) => self.item_deleted(*item),
             (Change::RetryIngest(item), Outcome::Retried(state)) => {
                 self.ingest_retried(*item, state);
@@ -177,7 +271,7 @@ impl State {
         }
     }
 
-    fn keep_undo(&mut self, before: &Context, after: &Context) {
+    pub(super) fn keep_undo(&mut self, before: &Context, after: &Context) {
         let id = before.id();
         let renamed = before.name() != after.name();
         let change = match before.parent() {
@@ -208,7 +302,16 @@ impl State {
         if let Change::AddRule(context, _) | Change::RemoveRule(context, _) = change {
             self.rules_changed(*context, false);
         }
-        if self.asks_for_count(change, *from, trouble) {
+        if trouble.may_be_done() {
+            self.read_what_changed(change);
+        }
+        if self.asks_anew(change, *from, trouble) {
+            return;
+        }
+        if let Some(target) = Target::of(change).filter(|_| *trouble == Trouble::Gone) {
+            if !sending.is_gone {
+                self.show_deleted(target, None);
+            }
             return;
         }
         if let (Origin::Dialog, Some(Overlay::Dialog(dialog, shown))) = (from, &mut self.overlay) {
@@ -218,65 +321,43 @@ impl State {
                 filter.refuse(refused);
             }
             *shown = Some(trouble.clone());
+            if trouble.may_be_done() {
+                self.ask_again(false);
+            }
             return;
         }
-        let to = match change {
-            Change::CreateContext(new) => Location::Context(new.parent),
-            Change::RenameContext(id, _)
-            | Change::MoveContext(id, _)
-            | Change::DeleteContext { context: id, .. } => Location::Context(*id),
-            Change::DeleteItem(item) | Change::RetryIngest(item) => Location::Item {
-                context: self.selected,
-                item: *item,
-            },
-            Change::SaveSession(context, session, _)
-            | Change::SaveAnswer {
-                context, session, ..
-            } => Location::Session {
-                context: *context,
-                session: *session,
-                agent: None,
-            },
-            Change::AddRule(context, _) | Change::RemoveRule(context, _) => {
-                Location::Context(*context)
-            }
-        };
+        if Aim::of(change).is_some_and(|it| self.doubts.of(&it).is_some()) {
+            // Its notice is made of that.
+            return;
+        }
+        let to = self.where_it_is(change);
         let text = trouble.to_string();
         let key = NoticeKey::Failed(change.clone());
         self.notices.set(key, Notice { text, to });
     }
 
-    /// Asks for the count a delete has to be confirmed with, with the focus off the button, so that an Enter
-    /// already on its way confirms nothing. Nobody is asked after closing the dialog, and while another is
-    /// open it has to be a notice.
-    fn asks_for_count(&mut self, change: &Change, from: Origin, trouble: &Trouble) -> bool {
-        let (
-            Trouble::Failed(Error::Unconfirmed { descendants }),
-            Change::DeleteContext { context, .. },
-        ) = (trouble, change)
-        else {
-            return false;
+    /// Reads what a change is about again when nobody knows whether it was done, so that what shows says it.
+    fn read_what_changed(&mut self, change: &Change) {
+        let around: Vec<ContextId> = match change {
+            Change::CreateContext(new) => {
+                // What is in it says whether it was made, and it is opened for a new one as well.
+                self.tree.open(new.parent);
+                vec![new.parent]
+            }
+            Change::RenameContext(id, _) | Change::DeleteContext { context: id, .. } => {
+                self.tree.parent(*id).into_iter().collect()
+            }
+            Change::MoveContext(id, to) => self
+                .tree
+                .parent(*id)
+                .into_iter()
+                .chain([to.parent])
+                .collect(),
+            Change::DeleteItem(_) => Vec::new(),
+            _ => return,
         };
-        match (from, self.dialog_mut()) {
-            (
-                Origin::Dialog,
-                Some(Dialog::DeleteContext {
-                    descendants: asked, ..
-                }),
-            ) => {
-                *asked = *descendants;
-                self.request_focus(Focus::Dialog(InDialog::Top));
-            }
-            (Origin::ClosedDialog, _) => {}
-            (_, Some(_)) => return false,
-            (_, None) => {
-                let dialog = Dialog::DeleteContext {
-                    context: self.subject(*context),
-                    descendants: *descendants,
-                };
-                self.ask(dialog);
-            }
-        }
-        true
+        let mut topics = self.branches(around);
+        topics.extend([Topic::Path, Topic::View]);
+        self.touch(&topics);
     }
 }

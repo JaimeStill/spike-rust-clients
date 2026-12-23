@@ -95,7 +95,6 @@ impl App for Form {
         let at = |_, _| Point::new(20.0, 20.0);
         button(ui, &theme, Kind::Plain, &Id::Send, at);
         let field = Field {
-            name: "Draft",
             text: &mut self.draft.clone(),
             rect: Rect::new(20.0, 80.0, ui.window().width() - 100.0, 140.0),
             style: theme.words(theme.ink),

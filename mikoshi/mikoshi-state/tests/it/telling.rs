@@ -107,6 +107,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Begin(Task::Citations), false),
         (Command::Begin(Task::Answers), true),
         (Command::Close, false),
+        (Command::Leave(Field::Name), false),
         (Command::Write(Field::Search, "x".to_owned()), false),
         (Command::Write(Field::Condition(0), "x".to_owned()), false),
         (Command::Write(Field::Message, "x".to_owned()), true),
@@ -173,6 +174,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::ShowPageSize(_)
             | Command::Begin(_)
             | Command::Close
+            | Command::Leave(_)
             | Command::Write(..)
             | Command::ChooseKind(_)
             | Command::ChooseParent(_)

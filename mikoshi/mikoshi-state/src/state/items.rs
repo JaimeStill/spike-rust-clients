@@ -6,28 +6,41 @@ use mikoshi_domain::items::{IngestState, ItemDetail};
 
 use super::State;
 use crate::command::Refusal;
-use crate::dialog::Dialog;
 use crate::kit::load::Load;
 use crate::location::Location;
-use crate::request::Names;
+use crate::removal::Target;
+use crate::request::{Names, Request};
 use crate::view::View;
 
 impl State {
     pub(super) fn take_item(&mut self, detail: Result<ItemDetail, Error>) {
-        if let View::Item(view) = &mut self.view {
-            // Also one that showed before: a person who comes back finds the same whether it was kept until then or not.
-            if detail.as_ref().is_err_and(Error::is_gone) {
+        let shown = match &self.view {
+            View::Item(view) => Some(Target::Item(view.id)),
+            _ => None,
+        };
+        // Also one that showed before: a person who comes back finds the same whether it was kept until then or not.
+        if let Some(gone) = shown.filter(|_| detail.as_ref().is_err_and(Error::is_gone)) {
+            if !self.is_gone_now(gone) {
                 self.find_nowhere(false);
-                return;
             }
+            return;
+        }
+        if let View::Item(view) = &mut self.view {
             view.names = None;
             view.detail.settle(detail);
+            let item = view.detail.shown().map(|detail| &detail.item);
+            if let Some((id, places)) = item.map(|item| (item.id, item.placements.clone())) {
+                self.follow_places(id, &places);
+            }
         }
         self.show_content();
     }
 
-    pub(super) fn take_names(&mut self, names: Names) {
-        if let View::Item(view) = &mut self.view {
+    pub(super) fn take_names(&mut self, request: &Request, names: Names) {
+        let is_own = self.view.waits_for(self.selected).as_ref() == Some(request);
+        if let View::Item(view) = &mut self.view
+            && is_own
+        {
             view.names = Some(names);
         }
     }
@@ -37,19 +50,6 @@ impl State {
             View::Item(view) if view.detail.shown().is_some() => Ok(()),
             _ => Err(Refusal::NotThere),
         }
-    }
-
-    pub(super) fn begin_delete_item(&mut self) -> Result<(), Refusal> {
-        let View::Item(view) = &self.view else {
-            return Err(Refusal::NotThere);
-        };
-        let detail = view.detail.shown().ok_or(Refusal::NotThere)?;
-        self.ask(Dialog::DeleteItem {
-            item: view.id,
-            name: detail.item.name.clone(),
-            placements: detail.item.placements.len(),
-        });
-        Ok(())
     }
 
     pub(super) fn check_retry(&self, item: ItemId) -> Result<(), Refusal> {

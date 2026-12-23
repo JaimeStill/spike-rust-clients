@@ -1,14 +1,32 @@
 //! What is open on top of the page, and what that covers.
 
+use mikoshi_domain::contexts::Name;
+use mikoshi_domain::error::Error;
+
 use super::State;
 use super::changes::Origin;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, RuleEdit, Task};
 use crate::dialog::Dialog;
 use crate::focus::{Focus, InDialog, InFilter, InNotices};
 use crate::location::Location;
+use crate::removal::Removal;
 use crate::request::Trouble;
 use crate::settings::{self, Setting};
 use crate::tree::TreeId;
+
+/// Why a dialog's last attempt failed, as it says it. The dialog counts conditions from 1, and the service, which names
+/// them in its own words, from 0.
+fn told_in_dialog(trouble: &Trouble) -> String {
+    match trouble {
+        Trouble::Failed(Error::Conditions { refused, detail }) => {
+            let refused = refused.iter();
+            let refused = refused.map(|at| format!("condition {} (filter[{at}])", at + 1));
+            let refused: Vec<String> = refused.collect();
+            format!("The server refused {}. {detail}", refused.join(", "))
+        }
+        trouble => trouble.to_string(),
+    }
+}
 
 /// How the side pane stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +122,7 @@ impl State {
             Layer::Dialog => match command {
                 Command::Close
                 | Command::Write(Field::Name | Field::Condition(_), _)
+                | Command::Leave(_)
                 | Command::ChooseKind(_)
                 | Command::ChooseParent(_)
                 | Command::ChooseTarget(_)
@@ -133,6 +152,9 @@ impl State {
 
     /// Whether `command` is the one the open dialog goes ahead with, or removes what it lists.
     pub(super) fn is_dialogs(&self, command: &Command) -> bool {
+        if self.dialog_is_over() {
+            return false;
+        }
         if let (Some(dialog), Command::Change(change)) = (self.dialog(), command)
             && dialog.removes(change)
         {
@@ -171,12 +193,55 @@ impl State {
         }
     }
 
-    /// Why what the open dialog last sent wasn't done, to show in it.
+    /// Why what the open dialog last sent wasn't done, and what has changed since of what it asks, to show in it.
     pub fn trouble(&self) -> Option<String> {
-        match &self.overlay {
-            Some(Overlay::Dialog(_, trouble)) => trouble.as_ref().map(ToString::to_string),
+        let Some(Overlay::Dialog(dialog, trouble)) = &self.overlay else {
+            return None;
+        };
+        if *trouble == Some(Trouble::Gone) {
+            let name = match &**dialog {
+                Dialog::Delete(removal) => Some(removal.name()),
+                dialog => dialog.subject().map(ToString::to_string),
+            };
+            let name = name.unwrap_or_else(|| "It".to_owned());
+            return Some(format!("{name} is gone: someone else has deleted it."));
+        }
+        let news = self.removal().and_then(Removal::news).map(str::to_owned);
+        let said: Vec<String> = trouble.iter().map(told_in_dialog).chain(news).collect();
+        (!said.is_empty()).then(|| said.join(" "))
+    }
+
+    /// What is wrong with a field of the open dialog, once the person has been at it. Before that they are still to fill it
+    /// in, and are told of nothing.
+    pub fn problem(&self, field: Field) -> Option<String> {
+        let dialog = self.dialog().filter(|_| !self.dialog_is_over())?;
+        match field {
+            // An answer is saved without one.
+            Field::Name if self.name_was_left && !matches!(dialog, Dialog::SaveAnswer { .. }) => {
+                let error = Name::new(dialog.text(field)?).err()?;
+                Some(error.to_string())
+            }
+            Field::Condition(index) => dialog.filter()?.problem(index, &self.zone),
             _ => None,
         }
+    }
+
+    /// Notes that the person has been at a field of the open dialog.
+    pub(super) fn leave_field(&mut self, field: Field) {
+        match field {
+            Field::Name => self.name_was_left = true,
+            Field::Condition(index) => {
+                if let Some(filter) = self.dialog_mut().and_then(Dialog::filter_mut) {
+                    filter.leave(index);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether what the open dialog is about is gone, so that all there is to do is to close it.
+    pub fn dialog_is_over(&self) -> bool {
+        matches!(self.overlay, Some(Overlay::Dialog(_, Some(Trouble::Gone))))
     }
 
     /// Whether the list of notices is open.
@@ -232,16 +297,15 @@ impl State {
 
     /// An edit of the open dialog, which holds still while it sends what is in it.
     pub(super) fn check_edit(&self, command: &Command) -> Result<(), Refusal> {
-        let dialog = self.dialog().ok_or(Refusal::NotThere)?;
+        let dialog = self.dialog().filter(|_| !self.dialog_is_over());
+        let dialog = dialog.ok_or(Refusal::NotThere)?;
         let has = match command {
-            Command::Write(field, _) => dialog.text(*field).is_some(),
+            Command::Write(field, _) | Command::Leave(field) => dialog.text(*field).is_some(),
             Command::ChooseKind(_) => matches!(dialog, Dialog::CreateContext { .. }),
-            Command::ChooseParent(parent) => {
-                let tree = dialog
-                    .tree()
-                    .filter(|_| matches!(dialog, Dialog::MoveContext { .. }));
-                tree.is_some_and(|tree| tree.contents(*parent).is_some())
-            }
+            Command::ChooseParent(parent) => match dialog {
+                Dialog::MoveContext { to, .. } => to.has(*parent),
+                _ => false,
+            },
             Command::ChooseTarget(target) => match dialog {
                 Dialog::Upload { tree, .. } => tree.contents(*target).is_some(),
                 _ => false,
@@ -275,6 +339,7 @@ impl State {
     /// Opens `dialog`.
     pub(super) fn ask(&mut self, dialog: Dialog) {
         self.dialogs += 1;
+        self.name_was_left = false;
         self.overlay = Some(Overlay::Dialog(Box::new(dialog), None));
     }
 
@@ -297,9 +362,8 @@ impl State {
             Dialog::CreateContext { .. }
             | Dialog::RenameContext { .. }
             | Dialog::SaveAnswer { .. } => InDialog::Name,
-            Dialog::MoveContext { tree, .. } | Dialog::Upload { tree, .. } => {
-                InDialog::Row(tree.current())
-            }
+            Dialog::MoveContext { to, .. } => InDialog::Row(to.tree().current()),
+            Dialog::Upload { tree, .. } => InDialog::Row(tree.current()),
             Dialog::Settings => InDialog::Palette,
             Dialog::FilterSearch { filter, .. } if filter.drafts().is_empty() => {
                 InDialog::Filter(InFilter::Add)
@@ -307,8 +371,7 @@ impl State {
             Dialog::FilterSearch { .. } => InDialog::Filter(InFilter::Field(0)),
             // The tools aren't read yet, so there is nothing to choose.
             Dialog::Help
-            | Dialog::DeleteContext { .. }
-            | Dialog::DeleteItem { .. }
+            | Dialog::Delete(_)
             | Dialog::Citations { .. }
             | Dialog::Answers
             | Dialog::Rules { .. } => InDialog::Top,

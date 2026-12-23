@@ -3,6 +3,73 @@
 Newest first. Failures and dead ends stay in. An entry once on `main` is never reworded: a new entry corrects it, since
 a merge keeps both sides' lines (`.gitattributes`).
 
+## 2026-12-23
+
+- **A person makes, renames, moves and deletes contexts, and deletes items** (m3-organize, checkpoint 4, A1 to A8 and I10,
+  issue 95).
+  - The state and the frames were there; what they drew, and what a delete may do, were not. A delete is a type of its own
+    now (`Removal`), with what it is of, what was shown, and whether its answer was lost; so is the choice of a context to
+    move into (`Picker`). The filter was one already.
+  - **Every change is sent once.** Before, a rename, a move and a delete whose answer was lost were sent again by the
+    client, which the settled design allowed since a second one changes nothing or is refused. But a second delete can meet
+    what another client made meanwhile. What became of it is read, or said not to be known.
+  - A delete looks right before it is sent, whether the context has the name and the parent that were shown, and whether
+    the item is where it was shown to be. The service checks a number alone, so a change in the moment between is still
+    open (`docs/proposals/safe-writes.md`, 3).
+  - The model that walks the orders found two faults: the button came alive in the instant that the names of the contexts
+    came, so a press could confirm what nobody had read; and while a second delete was on its way, a read that said "not
+    found" took the page away, and the doubt with it. What has only just shown can't be confirmed for a second now.
+  - **The review found "Deleted P." said while P was there,** and that a press at the instant an answer was lost sent the
+    delete again. The model had passed over both: it never went to a context below the one to delete, and didn't count the
+    doubt among what a dialog shows. Both failed in it before they were mended. The doubt had two homes, the dialog and,
+    once that closed, a notice, told apart from any refusal by nothing. `Doubts` is its one owner now, and the dialog and the
+    notice are made of it. That what is in a context can't be found says nothing of the context, so each one above it
+    that is in doubt is read before it is called gone.
+  - A delete of what was gone already says so, and shows what is left; it said "Nothing was changed". A rename or a move
+    that changes nothing says that it is so already.
+  - **A field never said why it was refused.** Both backends build the node of a field themselves, for the letters in it, and
+    kept only its name. A first mend handed them the reason of a fault alone, so the page's number still said nothing of why
+    it can't be used. `Control::node` is the one owner now, of a field as of every other control: a backend is handed what it
+    says and adds the letters, and the contract holds the two to each other. A control says that it is refused, as
+    `aria-invalid` does.
+  - **One turn of the wheel moved two lists.** The dialog's tree scrolls in the dialog's body, which scrolls too, and each took
+    the whole turn, or a finger's. The toolkit names the innermost that has room that way now, as a browser does. No screen
+    had one list in another before. A test that was written because a plant went unseen found it.
+  - The same test found that a low window with large text opened Move with the focused row out of sight: the tree's frame was
+    higher than the dialog's view. It never is now.
+  - A capture at 390 by 500 with the largest text showed a field's letters over the dialog's foot: the egui backend's field
+    didn't keep to what is around it. The backends' contract holds it now.
+  - The contract's own rule for a glyph took an arrow that was scrolled away beneath a dialog's foot for the button's own.
+  - A test answered every read of an item with the first of twelve, so a delete of the twelfth named another; it had passed.
+  - The service takes any text where the client expects one of a list, or a number, so no refusal of a condition could be
+    brought about on it: the client doesn't offer Create until each condition is one it can send. The mark on a refused one is
+    held by a test and the preview's `refused` alone.
+  - The stress run, all 56 green, needed its client half built with one job (`CARGO_BUILD_JOBS=1`): three linkers at once went
+    over 4 GB and were stopped.
+  - A dialog says that a message written in the context's chat and not sent goes with it. Where the place of that chat
+    isn't known here it says that the message may go. Where such a message is kept when the service deletes the
+    session is still issue 111.
+  - **Using it found what the tests had not** (`parity.md`, checkpoint 4). A name was renamed elsewhere and the open dialog kept
+    the old one: the names of the contexts that lose an item were read once, and the look before a delete compared the
+    contexts and not their names. They follow the news now, what changed is said in the dialog, and the look compares names.
+  - Where a person goes after a delete had an owner for each way it becomes known, and they disagreed: the root when the
+    news came before the answer, the parent when the answer did. `State::is_gone_now` is the one owner, whichever comes
+    first. The model tells both orders, and found one more: a context moved while its delete was on its way opened the
+    parent it had before.
+  - A rename, a move or a create whose answer was lost is read, and what became of it is said: done, or as it was and
+    ready to be tried again. A create says that the one of that name may be the one just made, since the service keeps
+    nothing to tell it by.
+  - Create was off, and only a tool was told why. What is wrong with a field shows under it once a person has been there and
+    gone on, as forms on the web do (validation on blur), and as they type after that.
+  - The place in a long text was lost on coming back to it from another item. A click in the tree leaves the place with no
+    focus of its own, so the focus fell back to the heading and was scrolled to. It is older than this work.
+  - Those words take room, so a press on what is beneath the field moved it from under the pointer, and did nothing. They
+    wait for the press to end now.
+  - **CI on Windows failed some 60 tests by one cause, of the tests' own.** The model's walks opened 221,523 connections to the
+    stand-in, one for each request, and Windows has about 16,000 ports to give, each held for minutes after. The stand-in
+    keeps a connection now, and the walks open 38. A fault showed through it: a context that was moved unheard, and whose way
+    down couldn't be read, was asked about by its bare name, and could be deleted so. It can't be until the way was read.
+
 ## 2026-12-22
 
 - **What review and use found in a text shown whole** (m3-whole, issue 120;

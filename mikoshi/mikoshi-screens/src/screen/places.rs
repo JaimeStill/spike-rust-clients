@@ -7,6 +7,7 @@ use super::body::{Body, ITEMS, LISTED, TEXT, VIEW};
 use super::{Id, Region, Screen};
 use crate::Feed;
 use crate::follow::Shown;
+use mikoshi_state::focus::InView;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::{EntryList, Inside, Names, Transcript};
@@ -107,7 +108,11 @@ impl<F: Feed> Screen<F> {
             Some(at) => self.places.swap_remove(at),
             None => Place::new(step, content_name(state)),
         };
-        self.returned.clone_from(&next.focus);
+        // One left while the focus was elsewhere, as a click in the tree does, kept none. Where the focus is in the view
+        // that goes, it can't stay where it is either: it goes to the heading, and leaves the place where it was scrolled.
+        let is_leaving = kept.is_some() && self.here.focus.is_some();
+        let heading = is_leaving.then_some(Id::View(InView::Top));
+        self.returned = next.focus.clone().or(heading);
         let left = std::mem::replace(&mut self.here, next);
         self.places.push(left);
         // Those of a history that has gone another way, or that are further than the state keeps whole.

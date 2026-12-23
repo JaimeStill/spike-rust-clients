@@ -3,15 +3,18 @@
 use super::body::{BODY, LISTED, TEXT, VIEW};
 use super::dialog::{KEYBOARD, THEME};
 use super::names::{asked, field_of, is_below, name, offered, rows};
+use super::picker::PARENT;
 use super::{Command, Id, Region, Screen, TITLE};
 use crate::Feed;
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::id::SessionId;
 use mikoshi_domain::occurrence::Occurrence;
 use mikoshi_state::chat::Standing;
-use mikoshi_state::command::{Address, Command as Asked, Refusal, Task};
+use mikoshi_state::command::{Address, Command as Asked, Field, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
-use mikoshi_state::focus::{BINDINGS, Focus, InDialog, InHeader, InNotices, InPane, InView, Offer};
+use mikoshi_state::focus::{
+    BINDINGS, Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView, Offer,
+};
 use mikoshi_state::kit::list::Rest;
 use mikoshi_state::request::Covered;
 use mikoshi_state::view::{ContextView, View};
@@ -70,13 +73,13 @@ pub(super) fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
     offer.as_ref().err()
 }
 
-/// Whether a control opens something that has a tree of its own, which isn't drawn here.
+/// Whether a control opens something that isn't drawn here yet.
 fn is_missing(at: &Focus) -> bool {
     matches!(
         at,
         Focus::Header(InHeader::Upload)
             | Focus::View(InView::Stages)
-            | Focus::Pane(InPane::Begin(Task::MoveContext | Task::EditRules))
+            | Focus::Pane(InPane::Begin(Task::EditRules))
     )
 }
 
@@ -237,6 +240,10 @@ impl<F: Feed> Screen<F> {
                     }
                     continue;
                 }
+                Id::Dialog(InDialog::Row(_)) => {
+                    self.declare_picker(&mut page);
+                    continue;
+                }
                 id if is_below(id) && std::mem::take(&mut has_talk) => self.talk(&mut page),
                 id if is_listed(id) && std::mem::take(&mut has_list) => {
                     self.sessions_head(&mut page);
@@ -288,6 +295,10 @@ impl<F: Feed> Screen<F> {
             }
             if id == Id::Dialog(InDialog::Confirm) && std::mem::take(&mut has_body) {
                 page.close();
+                if self.chosen_parent().is_some() {
+                    // It stands by the button, and is read before it.
+                    page.add(Id::Region(Region::Chosen), self.region(Region::Chosen));
+                }
             }
             if let Some(control) = self.control(&at) {
                 let heading = match &id {
@@ -338,6 +349,7 @@ impl<F: Feed> Screen<F> {
                     }
                     for (said, there) in [
                         (Region::Subject, self.subject().is_some()),
+                        (Region::Costs, self.costs().is_some()),
                         (Region::Trouble, state.trouble().is_some()),
                     ] {
                         if there {
@@ -420,6 +432,17 @@ impl<F: Feed> Screen<F> {
     /// One of the state's controls as the toolkit has it.
     fn control(&self, at: &Focus) -> Option<Control<Command>> {
         let own = self.feed.state().control(at)?;
+        let problem = match at {
+            Focus::Dialog(InDialog::Filter(
+                InFilter::Field(index)
+                | InFilter::Op(index)
+                | InFilter::Value(index)
+                | InFilter::Word(index, _),
+            )) => self.condition_problem(*index),
+            Focus::Dialog(InDialog::Name) => self.feed.state().problem(Field::Name),
+            _ => None,
+        };
+        let is_invalid = problem.is_some();
         // Each Dismiss says which notice it takes away.
         let about = match at {
             Focus::Notices(InNotices::Dismiss(key)) => self
@@ -443,6 +466,9 @@ impl<F: Feed> Screen<F> {
                 let said: Vec<_> = [Some(used), kept].into_iter().flatten().collect();
                 Some(said.join(", "))
             }
+            // The heading has the focus as a delete asks again, and what it asks is told with it.
+            Focus::Dialog(InDialog::Top) => self.feed.state().removal().map(ToString::to_string),
+            Focus::Dialog(InDialog::Filter(_) | InDialog::Name) => problem,
             _ => None,
         };
         // A button's label is one line: a reason given with Try again is said beside it, and is its description.
@@ -457,6 +483,9 @@ impl<F: Feed> Screen<F> {
         } else {
             refusal(&own.kind).map(ToString::to_string)
         };
+        // What is wrong with a field may be why it can't be sent as well, which is told once.
+        let is_told = |it: &String| refused.as_ref().is_some_and(|why| why.ends_with(it));
+        let about = about.filter(|it| !is_told(it));
         let is_stop = matches!(own.kind.click(), Some(Ok(command)) if command.stops());
         let is_heading = self.feed.state().is_heading(at);
         let stop = if is_heading { Stop::Program } else { Stop::Tab };
@@ -465,6 +494,7 @@ impl<F: Feed> Screen<F> {
             stop,
             role: is_heading.then_some(Role::Heading),
             about,
+            is_invalid,
             is_current: name(self.feed.state(), at) == self.current_tab()
                 && self.current_tab().is_some(),
             is_stop,
@@ -539,6 +569,12 @@ impl<F: Feed> Screen<F> {
                 (title.to_owned(), Role::Dialog)
             }
             Region::Body => (CONTENT.to_owned(), Role::Group),
+            Region::Costs => (self.costs().unwrap_or_default(), Role::Text),
+            Region::Targets => (PARENT.to_owned(), Role::Tree),
+            Region::Chosen => {
+                let chosen = self.chosen_parent().unwrap_or_default();
+                (format!("{PARENT}: {chosen}"), Role::Text)
+            }
             Region::Subject => (self.subject().unwrap_or_default(), Role::Text),
             Region::Trouble => (self.feed.state().trouble().unwrap_or_default(), Role::Alert),
             Region::Unreachable => {
@@ -681,13 +717,6 @@ impl<F: Feed> Screen<F> {
             Ending::Failed { message, .. } => Some(message.clone()),
             Ending::Cut(Some(error)) => Some(error.to_string()),
             Ending::Cut(None) | Ending::Done | Ending::Asks(_) => None,
-        }
-    }
-
-    fn subject(&self) -> Option<String> {
-        match self.feed.state().dialog()? {
-            Dialog::CreateContext { parent, .. } => Some(format!("Under {parent}")),
-            _ => None,
         }
     }
 

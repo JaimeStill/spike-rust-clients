@@ -38,10 +38,13 @@
 use std::time::Duration;
 
 use mikoshi_domain::chat::NewMessage;
+use mikoshi_domain::contexts::Path;
+use mikoshi_domain::id::ContextId;
 use mikoshi_domain::id::{SessionId, SubagentId};
 
 use super::State;
 use crate::command::{Address, NoticeKey, Refusal};
+use crate::removal::Unsent;
 use crate::request::{Pace, Request, Trouble, Wait};
 use crate::view::{SessionView, View};
 
@@ -242,6 +245,27 @@ impl State {
             }
             _ => None,
         }
+    }
+
+    /// What deleting a context does to the messages that were written in a chat and not sent.
+    pub(super) fn unsent_in(&self, gone: ContextId) -> Unsent {
+        let path = self.path.shown().map_or(&[][..], Path::contexts);
+        let on_path = |id| path.iter().position(|it| it.id() == id);
+        let of = |at: ContextId| {
+            let is_under = on_path(gone).is_some_and(|gone| on_path(at) > Some(gone));
+            if at == gone || is_under || self.tree.is_below(at, gone) {
+                Unsent::Goes
+            } else if at == ContextId::ROOT
+                || on_path(at).is_some()
+                || self.tree.names(at).is_some()
+            {
+                Unsent::Stays
+            } else {
+                Unsent::MayGo
+            }
+        };
+        let all = self.drafts.iter().map(|((to, _), _)| of(to.context()));
+        all.max().unwrap_or_default()
     }
 
     pub(super) fn draft_for(&self, to: Draft) -> Option<&str> {

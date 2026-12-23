@@ -217,10 +217,8 @@ impl Backend for Frame<'_> {
             }
         });
         bridge::with(self.ui.ctx(), |bridge| {
-            bridge.shows(
-                (accesskit_id(node), id, field.name.to_owned()),
-                typed.is_some(),
-            );
+            let told = doing.node.clone();
+            bridge.shows((accesskit_id(node), id, told), typed.is_some());
         });
         if doing.is_new {
             // egui keeps what it knew of a field by its name, which another may have had.
@@ -319,7 +317,9 @@ impl Backend for Frame<'_> {
             }
             is_changed
         };
+        let clip = self.painter.clip_rect();
         let shown = self.ui.scope_builder(inside, |ui| {
+            ui.shrink_clip_rect(clip);
             if field.lines {
                 let mut scrolled = ScrollArea::vertical().min_scrolled_height(0.0);
                 if doing.is_under {

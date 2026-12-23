@@ -22,6 +22,8 @@ pub struct Control<C> {
     /// What more a tool reads of it, after its name and after why it can't be used: a live region's detail,
     /// which may change without its being told again.
     pub about: Option<String>,
+    /// Whether what is in it was refused, which `about` says why: `aria-invalid`.
+    pub is_invalid: bool,
     /// Whether it leads to the page that shows, among those that lead to others: `aria-current="page"`.
     pub is_current: bool,
     /// Whether it stops what the same control started, under another name. The second press of a double click that started it
@@ -67,6 +69,7 @@ impl<C> Control<C> {
             role: None,
             branch: None,
             about: None,
+            is_invalid: false,
             is_current: false,
             is_stop: false,
         }
@@ -122,6 +125,7 @@ impl<C> Control<C> {
         }
         node.modal = role == Role::Dialog;
         node.current = self.is_current;
+        node.invalid = self.is_invalid;
         if self.stop != Stop::Never {
             node.actions.push(Action::Focus);
         }
@@ -164,6 +168,7 @@ impl<C: Clone> Control<C> {
             role: self.role,
             branch: self.branch,
             about: self.about.clone(),
+            is_invalid: self.is_invalid,
             is_current: self.is_current,
             is_stop: self.is_stop,
         }
