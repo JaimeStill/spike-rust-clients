@@ -2,8 +2,9 @@
 
 use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
 use crate::{
-    App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Laid, Level, Page, Paint,
-    Path, Picture, Point, Rect, Segment, Shape, Stroke, Style, Ui, WebAddress, Weight, node_id,
+    App, Backend, Color, Control, Family, Field, FileList, Files, FillRule, Generic, Job, Laid,
+    Level, NoFiles, Page, Paint, Path, Picture, Point, Rect, Segment, Shape, Stroke, Style, Ui,
+    WebAddress, Weight, node_id,
 };
 use native_controls::{Key, Kind, Modifiers};
 use std::collections::BTreeMap;
@@ -30,6 +31,12 @@ pub struct Form {
     /// What is said to the backend in each frame.
     say: Option<fn(&mut dyn Backend)>,
     picture: Option<Picture>,
+    /// What came of files from outside, each time, with the controls they were on.
+    came: Vec<(Files, Option<Vec<u8>>)>,
+    /// Whether an ask for files waited, as the last frame saw it.
+    is_picking: bool,
+    /// Whether a dialog covers the button.
+    is_covered: bool,
     /// What is laid out twice in each frame, and what came of it each time.
     long: Option<Job>,
     laid: Vec<Rc<Laid>>,
@@ -56,6 +63,8 @@ pub enum Act {
     Write(String),
     /// Send it.
     Send,
+    /// Files came from outside, over these controls.
+    Take(Files, Option<Vec<u8>>),
 }
 
 impl App for Form {
@@ -76,8 +85,12 @@ impl App for Form {
                 },
             );
         }
+        if self.is_covered {
+            page.cover(Some("Something is asked first".to_owned()));
+        }
         page.add(SEND, Control::button("Send", Act::Send));
         page.write = Some(|_, text| Some(Act::Write(text)));
+        page.files = Some(|files, on| Some(Act::Take(files.clone(), on.map(<[u8]>::to_vec))));
         page
     }
 
@@ -88,6 +101,7 @@ impl App for Form {
                 self.draft = text;
             }
             Act::Send => self.sent.push(std::mem::take(&mut self.draft)),
+            Act::Take(files, on) => self.came.push((files, on)),
         }
     }
 
@@ -110,6 +124,7 @@ impl App for Form {
         if let Some(say) = self.say {
             say(ui.backend);
         }
+        self.is_picking = ui.backend.is_picking();
         if let Some(picture) = &self.picture {
             ui.backend
                 .picture(Rect::new(110.0, 180.0, 210.0, 230.0), picture);
@@ -150,6 +165,8 @@ pub fn keep_backend<D: Driver<Form>>() {
     a_caret_goes_by_whole_letters::<D>();
     a_key_takes_what_a_person_means_of_a_letter::<D>();
     what_is_asked_for_comes_out::<D>();
+    files_come_in::<D>();
+    files_are_asked_for_once::<D>();
     lines_break_between_words::<D>();
     styles_come_out::<D>();
     paths_come_out::<D>();
@@ -775,6 +792,169 @@ fn what_is_asked_for_comes_out<D: Driver<Form>>() {
         said(|backend| backend.close()).is_closed(),
         "close: it goes on"
     );
+}
+
+/// A list of one file, by the name of a path that every system has.
+fn list() -> FileList {
+    let path = std::env::temp_dir().join("one file");
+    FileList::new([Ok(path)]).unwrap_or_else(|why| panic!("files: {why}"))
+}
+
+/// What files from outside do is told as it was, in order, each once, with what they are on where the system tells a place.
+fn files_come_in<D: Driver<Form>>() {
+    let button = Some(Point::new(50.0, 25.0));
+    let beside = Some(Point::new(200.0, 25.0));
+    let came = |at| Files::Dropped {
+        files: Ok(list()),
+        at,
+    };
+    let too_many = |at| Files::Dropped {
+        files: Err(NoFiles::TooMany),
+        at,
+    };
+    let (on, off) = (Some(vec![SEND]), Some(Vec::new()));
+    let told = |cover: bool, does: &[Files]| {
+        let mut window = form::<D>(None);
+        window.app_mut().app.is_covered = cover;
+        settle(&mut window);
+        for files in does {
+            window.files(files.clone());
+            window.frame();
+        }
+        settle(&mut window);
+        std::mem::take(&mut window.app_mut().app.came)
+    };
+    for (cover, does, due) in [
+        (
+            false,
+            vec![
+                (Files::Over(button), &on),
+                (Files::Over(beside), &off),
+                (Files::Left, &None),
+            ],
+            "a drag that leaves",
+        ),
+        (
+            false,
+            vec![(Files::Over(button), &on), (came(button), &on)],
+            "a drop on a button",
+        ),
+        (
+            true,
+            vec![(Files::Over(button), &off), (came(button), &off)],
+            "a drop on what is covered",
+        ),
+        (
+            false,
+            vec![(Files::Over(None), &None), (came(None), &None)],
+            "a drop with no place",
+        ),
+        (
+            false,
+            vec![(too_many(None), &None), (too_many(button), &on)],
+            "drops of too many",
+        ),
+    ] {
+        let files: Vec<Files> = does.iter().map(|(files, _)| files.clone()).collect();
+        let does: Vec<_> = does
+            .into_iter()
+            .map(|(files, on)| (files, on.clone()))
+            .collect();
+        assert_eq!(told(cover, &files), does, "files: {due}");
+    }
+    // What is typed before them is in the field by the time they come.
+    let mut window = form::<D>(None);
+    window.text("a word");
+    window.files(came(None));
+    settle(&mut window);
+    let form = &window.app().app;
+    assert_eq!(
+        (form.draft.as_str(), form.came.len()),
+        ("a word", 1),
+        "files: beside letters"
+    );
+}
+
+/// One dialog is open at a time. Each ask that opens one has one answer, and the next opens another.
+fn files_are_asked_for_once<D: Driver<Form>>() {
+    let ask = |window: &mut D, say: fn(&mut dyn Backend)| {
+        window.app_mut().app.say = Some(say);
+        window.frame();
+        window.app_mut().app.say = None;
+        settle(window);
+        window.picks()
+    };
+    let came = |window: &mut D| {
+        settle(window);
+        let came = std::mem::take(&mut window.app_mut().app.came);
+        came.into_iter().map(|(files, _)| files).collect::<Vec<_>>()
+    };
+    let picks = |titles: &[Option<&str>]| -> Vec<Option<String>> {
+        titles.iter().map(|it| it.map(str::to_owned)).collect()
+    };
+    let is_picking = |window: &D| window.app().app.is_picking;
+    let mut window = form::<D>(None);
+    let none = ask(&mut window, |it| it.pick(None));
+    assert_eq!(none, [], "files: none is open");
+    assert!(!is_picking(&window), "files: nothing was asked");
+    let opened = ask(&mut window, |it| it.pick(Some("Add files")));
+    assert_eq!(opened, picks(&[Some("Add files")]), "files: the first ask");
+    let opened = ask(&mut window, |it| it.pick(Some("Again")));
+    assert_eq!(opened, [], "files: a second ask while one is open");
+    assert_eq!(came(&mut window), [], "files: nothing answered yet");
+    // A drop meanwhile is no answer, and says so.
+    let drop = Files::Dropped {
+        files: Err(NoFiles::Empty),
+        at: None,
+    };
+    window.files(drop.clone());
+    assert_eq!(
+        came(&mut window),
+        [drop],
+        "files: a drop while a dialog is open"
+    );
+    assert!(is_picking(&window), "files: the ask waits after a drop");
+    let opened = ask(&mut window, |it| it.pick(Some("Again")));
+    assert_eq!(opened, [], "files: it is still open");
+    window.answer(0, Ok(list()));
+    assert_eq!(
+        came(&mut window),
+        [Files::Picked(Ok(list()))],
+        "files: the answer"
+    );
+    assert!(!is_picking(&window), "files: the ask has its answer");
+    let opened = ask(&mut window, |it| it.pick(Some("Again")));
+    assert_eq!(
+        opened,
+        picks(&[Some("Again")]),
+        "files: an ask after the answer"
+    );
+    let closed = ask(&mut window, |it| it.pick(None));
+    assert_eq!(closed, [None], "files: taken back");
+    let cancelled = Files::Picked(Err(NoFiles::Cancelled));
+    assert_eq!(
+        came(&mut window),
+        [cancelled],
+        "files: the answer to what is taken back"
+    );
+    assert!(
+        !is_picking(&window),
+        "files: what is taken back waits no more"
+    );
+    let opened = ask(&mut window, |it| it.pick(Some("Third")));
+    assert_eq!(
+        opened,
+        picks(&[Some("Third")]),
+        "files: an ask after one was taken back"
+    );
+    // The system may not have closed the second's dialog.
+    window.answer(1, Ok(list()));
+    assert_eq!(
+        came(&mut window),
+        [],
+        "files: a late answer to what was taken back"
+    );
+    assert!(is_picking(&window), "files: the third waits after it");
 }
 
 /// Letters of several code points, each one letter to a person: a mark that a font composes with its letter, one that

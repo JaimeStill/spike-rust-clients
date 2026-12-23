@@ -27,6 +27,7 @@ and at which commit. What this client does differently on purpose is in
 | S5 | A list has no version | A client can't be told "nothing changed", so one event brings a whole page again for one changed row | A digest or `ETag` for lists, as an item's content has. Measure first | Read |
 | S6 | A search hit's score says its place, not its strength | `score` is a fusion of ranks (`domain/search/fusion.go`), so the best hit of a nonsense query scores as high as that of a good one, and 20 matches come back for either ([assessment](../docs/interface.md)) | Give what lies behind the ranks, or a floor below which nothing is returned; the web client, which shows no score today, can then say how strong a match is | Seen; read |
 | S7 | A session's record doesn't say when it expires | An unsaved session is deleted once idle for `age`, 720 h unless configured otherwise. The web client says "30 days" in the Save button's hint, a copy (`web/src/views/chat.ts:177`) that is wrong wherever `age` is set differently | Give the date in the record, and let clients show that | Read |
+| S8 | A search lists a file once for each passage that matches | A long file fills the list: one stood four times among 23 matches | Group the hits by item, with its passages beneath | Jaime's use, 2026-12-23; `docs/search.md`: a hit is one distinct chunk text |
 
 ## The web client
 

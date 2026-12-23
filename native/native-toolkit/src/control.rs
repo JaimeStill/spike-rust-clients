@@ -1,6 +1,7 @@
 //! The controls there are, declared once: the order of Tab, what a key or a click sends, and what an
 //! accessibility tool reads all come from here, and none of it from what is drawn.
 
+use crate::Files;
 use native_controls::aria::NodeId;
 use native_controls::{Control, Kind, Press, Shortcut, Stop};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -72,6 +73,8 @@ pub struct Page<'a, I, C> {
     pub forward: Option<C>,
     /// The command that says what is now in a field, whenever a person has changed that.
     pub write: Option<Write<I, C>>,
+    /// The command that takes files from outside, dropped or picked. Without it nothing in the window takes them.
+    pub files: Option<Take<I, C>>,
     /// What the window is called, which a tool reads as the name of its frame.
     pub title: String,
     /// The command a control sends as the focus lands on it, however it got there, such as a tree's row that
@@ -92,6 +95,11 @@ pub struct Page<'a, I, C> {
 /// Makes the command for the text that is in a field now, or none where the field isn't one.
 pub type Write<I, C> = fn(&I, String) -> Option<C>;
 
+/// Makes the command for files from outside, or none where they mean nothing now. Beside them is what they are on, as the
+/// pointer would be: the regions around the place, with the control there, none where something covers it, or `None`
+/// where the system tells no place, or there is none, as for what was picked.
+pub type Take<I, C> = fn(&Files, Option<&[I]>) -> Option<C>;
+
 /// Where the focus goes from a control once it is gone or covered: see [`Page::fallback`].
 pub type Fallback<I> = fn(&I) -> Vec<I>;
 
@@ -108,6 +116,7 @@ impl<I, C> Default for Page<'_, I, C> {
             back: None,
             forward: None,
             write: None,
+            files: None,
             title: String::new(),
             on_focus: None,
             fallback: None,

@@ -598,7 +598,11 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
 
     /// What the pointer reaches of what was drawn last.
     fn reach<C: Clone>(&self, page: &Page<'_, I, C>) -> Option<Reach<I>> {
-        let hit = self.hit(self.pointer?)?;
+        self.reach_at(self.pointer?, page)
+    }
+
+    fn reach_at<C: Clone>(&self, at: Point, page: &Page<'_, I, C>) -> Option<Reach<I>> {
+        let hit = self.hit(at)?;
         if page.covers(&hit.id) {
             return Some(Reach::default());
         }
@@ -856,6 +860,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                     .map(Outcome::Command)
             }
             Event::Asked(action, node) => self.ask(action, node, page),
+            Event::Files(ref files) => {
+                let on = files.at().map(|at| self.reach_at(at, page));
+                let on = on.map(|on| on.unwrap_or_default().0);
+                let take = page.files;
+                take.and_then(|take| take(files, on.as_deref()))
+                    .map(Outcome::Command)
+            }
             // The field takes them when it's shown.
             Event::Text(_) | Event::Own(_) => None,
         };
@@ -1274,7 +1285,11 @@ fn ends_typing(event: &Event) -> bool {
             let is_held = modifiers.control || modifiers.alt || modifiers.meta;
             is_held || matches!(key, Key::Enter | Key::Escape)
         }
-        Event::Tab { .. } | Event::Travel { .. } | Event::Down { .. } | Event::Asked(..) => true,
+        Event::Tab { .. }
+        | Event::Travel { .. }
+        | Event::Down { .. }
+        | Event::Files(_)
+        | Event::Asked(..) => true,
         _ => false,
     }
 }

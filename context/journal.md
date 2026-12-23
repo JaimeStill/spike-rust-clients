@@ -32,6 +32,49 @@ a merge keeps both sides' lines (`.gitattributes`).
     shortcut. The tests press the letters' keys. Another counted what a composed text asks, which the two backends
     handed over differently; the backend says now itself what it held back.
   - `plant.sh` can't put a fault in `native/` and run a test of `mikoshi/`: that one was done by hand.
+- **The review of how files come in found six faults, and they are mended** (m3-files, issue 82;
+  [0013](../docs/decisions/0013-files-in.md) as built).
+  - **Windows' checks failed on an address that Windows never meets.** The reader of a `text/uri-list` stood in the toolkit
+    and ran everywhere, where only Linux's desktops write one. Jaime asked whether each file system should have a provider:
+    each technology has one now, in `native-egui`'s `files/providers/`, and `FileList` keeps what is true on every system.
+    The limits stayed in one owner, since the list takes its entries as they are read.
+  - **Any program on the session bus could have picked files for the person,** or ended the ask: the portal's answer was
+    taken from whoever sent it, at a path that could be guessed. The tests' stand-in for the bus gave no senders, so none
+    could tell. It gives them now, a second program forges both, and `look:files` does the same on a real bus.
+  - The rule of one dialog at a time was written in both backends, and they differed already. It is `Picking`, in the
+    toolkit. Moving it showed one more, that no test had: an ask taken back, asked anew and taken back before the
+    window's loop came by left the first dialog open.
+  - The event didn't say whether files were dropped or picked, so a drop that failed would have ended a client's wait for a
+    dialog.
+  - The reader said that it refuses what the URL standard mends, and let `..`, and a `/` escaped in a name, lead elsewhere. It
+    reads the path itself now, and a test makes 20,000 addresses of known names and holds what comes to them.
+
+- **Jaime gave the lead the review and refactoring of the code's structure** (issue 123), after reading `native-core`
+  with it. Agreed: `request.rs` gets the `Request` that it lacks, and `content.rs` moves to the domain. Restructuring
+  comes before checkpoint 6's screens, since the rows that remain would be built on the parts that most need it. It
+  changes no behavior, and is done where a type has several jobs or code is in the wrong place, not for looks.
+
+- **Files reach the platform, dropped and picked** (m3-files, checkpoint 6's platform part, issue 82;
+  [0013](../docs/decisions/0013-files-in.md) as built). The client's dialog and rows come next.
+  - One event, `Files`, one ask, `Backend::pick`, and one reader of what came, `FileList`, held by the contract on both
+    backends. Drops on Wayland are heard on the clipboard's own data device, by a patched smithay-clipboard that is ours
+    until eframe is on winit 0.31.
+  - `mise run look:files` drops, pastes, copies and picks for real in sway and in Hyprland, each its own; Thunar was a source
+    too. All was kept on both. It is run by hand after a change to files or the clipboard, and is no gate.
+  - **Several files picked at once are proven,** which the probe had left open. Three came by their exact names.
+  - The harness cost more than what it tests. GTK's dialog took none of `wtype`'s arrows or Ctrl+A, so it is driven by the
+    pointer. Hyprland's gaps and scale moved what a click hit, and it put a new window on the side where the pointer was.
+    Each looked like a fault of the app's.
+  - A first check of Thunar passed with one file of three, since it asked only that a list came. It asks for the three names.
+
+- **The memory measure failed under stress at 5164ced, and its first mend failed lint on macOS and Windows** (m3-search).
+  - The tests' windows keep AccessKit's own tree since the crash's mend, and the measure of a long text counted it as the
+    app's. 41d9f34 took off a second tree's weight, which was more than the first took, so real growth could have gone
+    unseen. 106bf1c has that one window keep none: 59 MB against a limit of 78.
+  - 41d9f34 imported a name that only a Linux test uses, so two platforms refused it. The lead had pushed it before the
+    engineer had reported, while its replacement was being written. A commit is pushed once its author has handed it over.
+- **A clean-up on the stack went by a name's beginning, and took a tester's contexts with it.** Test data alone, told at
+  once, and made again. The rule is in CLAUDE.md: by the ids that the script wrote down.
 - **A request is a type of its own, and what a file is shown as is the domain's** (m3-request, issue 123, C18). Neither
   changes what the client does.
   - `native-core` had a request's parts and no request: `native-http` put one together by hand in seven places. `Request`

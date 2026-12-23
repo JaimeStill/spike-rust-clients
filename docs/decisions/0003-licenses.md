@@ -10,7 +10,8 @@ Settled with Jaime on 2026-12-19. Replaces the license line of
 | OFL-1.1 | Allowed for bundled fonts only | It covers the font, not the code beside it |
 | LGPL, kept apart from the app | Allowed | The system's own library, or a file of its own beside the app that a person can replace. Its license stays with it (Jaime, 2026-12-22) |
 | LGPL, built into the app | Refused | Static linking, Rust's default, means letting people relink the app: every LGPL crate, then |
-| GPL, AGPL | Refused | They would reach the whole app |
+| GPL, a Linux system's own, which we don't ship | Allowed in a helper program apart from the app | Video's FFmpeg ([0010](0010-system-libraries.md)); the app itself never loads it (Jaime, 2026-12-23) |
+| GPL, AGPL, shipped or in the app | Refused | They would reach the whole app |
 | Royalty-bearing or commercial-only | Refused | Slint stays out |
 
 A crate that offers a choice passes on its allowed option.
