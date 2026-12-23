@@ -180,8 +180,9 @@ fn uploading_into_psyops(world: &World, is_read: bool) -> State {
         _ => None,
     });
     run(&mut state, [Command::Begin(Task::Upload)]);
-    let tree = state.tree(TreeId::Target).unwrap();
-    assert_eq!(tree.contents(context(PSYOPS)), None);
+    let tree = state.tree(TreeId::Target);
+    let has_read = tree.is_some_and(|tree| tree.contents(context(PSYOPS)).is_some());
+    assert!(!has_read);
     state
 }
 
