@@ -80,6 +80,12 @@ impl State {
         Subject { id, names }
     }
 
+    /// A context on the way down to the selected one, as it was read last.
+    pub(super) fn on_path(&self, id: ContextId) -> Option<&Context> {
+        let path = self.path.shown().map_or(&[][..], Path::contexts);
+        path.iter().find(|it| it.id() == id)
+    }
+
     fn selected_context(&self) -> Result<&Context, Refusal> {
         let path = self.path.shown().ok_or(Refusal::NotRead)?;
         path.contexts().last().ok_or(Refusal::NotRead)
@@ -184,19 +190,16 @@ impl State {
     }
 
     /// Opens the deleted context's parent in its place, when what shows was in it.
-    pub(super) fn context_deleted(&mut self, context: ContextId) {
-        let path = self.path.shown().map_or(&[][..], Path::contexts);
-        let on_path = path
-            .iter()
-            .find(|it| it.id() == context)
-            .map(Context::parent);
+    pub(super) fn context_deleted(&mut self, context: ContextId, was_in: Option<ContextId>) {
+        let on_path = self.on_path(context).map(Context::parent);
         let parent = on_path.unwrap_or_else(|| self.tree.parent(context));
         let is_inside = on_path.is_some()
             || context == self.selected
             || self.tree.is_below(self.selected, context);
         self.tree.remove(context);
         if is_inside {
-            self.show(Location::Context(parent.unwrap_or(ContextId::ROOT)));
+            let left = was_in.or(parent).unwrap_or(ContextId::ROOT);
+            self.show(Location::Context(left));
         } else {
             self.view.read_again();
         }

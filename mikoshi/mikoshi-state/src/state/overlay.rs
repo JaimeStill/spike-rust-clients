@@ -8,6 +8,7 @@ use crate::command::{Command, Field, NoticeKey, Pick, Refusal, RuleEdit, Task};
 use crate::dialog::Dialog;
 use crate::focus::{Focus, InDialog, InFilter, InNotices};
 use crate::location::Location;
+use crate::removal::Removal;
 use crate::request::Trouble;
 use crate::settings::{self, Setting};
 use crate::tree::TreeId;
@@ -149,6 +150,9 @@ impl State {
 
     /// Whether `command` is the one the open dialog goes ahead with, or removes what it lists.
     pub(super) fn is_dialogs(&self, command: &Command) -> bool {
+        if self.dialog_is_over() {
+            return false;
+        }
         if let (Some(dialog), Command::Change(change)) = (self.dialog(), command)
             && dialog.removes(change)
         {
@@ -187,12 +191,27 @@ impl State {
         }
     }
 
-    /// Why what the open dialog last sent wasn't done, to show in it.
+    /// Why what the open dialog last sent wasn't done, and what has changed since of what it asks, to show in it.
     pub fn trouble(&self) -> Option<String> {
-        match &self.overlay {
-            Some(Overlay::Dialog(_, trouble)) => trouble.as_ref().map(told_in_dialog),
-            _ => None,
+        let Some(Overlay::Dialog(dialog, trouble)) = &self.overlay else {
+            return None;
+        };
+        if *trouble == Some(Trouble::Gone) {
+            let name = match &**dialog {
+                Dialog::Delete(removal) => Some(removal.name()),
+                dialog => dialog.subject().map(ToString::to_string),
+            };
+            let name = name.unwrap_or_else(|| "It".to_owned());
+            return Some(format!("{name} is gone: someone else has deleted it."));
         }
+        let news = self.removal().and_then(Removal::news).map(str::to_owned);
+        let said: Vec<String> = trouble.iter().map(told_in_dialog).chain(news).collect();
+        (!said.is_empty()).then(|| said.join(" "))
+    }
+
+    /// Whether what the open dialog is about is gone, so that all there is to do is to close it.
+    pub fn dialog_is_over(&self) -> bool {
+        matches!(self.overlay, Some(Overlay::Dialog(_, Some(Trouble::Gone))))
     }
 
     /// Whether the list of notices is open.
@@ -248,7 +267,8 @@ impl State {
 
     /// An edit of the open dialog, which holds still while it sends what is in it.
     pub(super) fn check_edit(&self, command: &Command) -> Result<(), Refusal> {
-        let dialog = self.dialog().ok_or(Refusal::NotThere)?;
+        let dialog = self.dialog().filter(|_| !self.dialog_is_over());
+        let dialog = dialog.ok_or(Refusal::NotThere)?;
         let has = match command {
             Command::Write(field, _) => dialog.text(*field).is_some(),
             Command::ChooseKind(_) => matches!(dialog, Dialog::CreateContext { .. }),

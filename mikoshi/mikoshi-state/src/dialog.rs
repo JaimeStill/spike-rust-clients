@@ -320,6 +320,15 @@ impl Dialog {
         }
     }
 
+    /// Whether it is about `what`, so that it is of no use once that is gone.
+    pub(crate) fn is_about(&self, what: Target) -> bool {
+        match (self, what) {
+            (Self::Delete(removal), what) => removal.target() == what,
+            (_, Target::Context(id)) => self.subject().is_some_and(|it| it.id == id),
+            (_, Target::Item(_)) => false,
+        }
+    }
+
     /// The same, to follow it. A removal takes that [itself](Removal::see_context), as it has to ask again.
     pub(crate) fn subject_mut(&mut self) -> Option<&mut Subject> {
         match self {

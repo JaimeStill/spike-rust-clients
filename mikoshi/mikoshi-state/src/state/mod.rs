@@ -14,6 +14,7 @@ mod changes;
 mod chat;
 mod content;
 mod contexts;
+mod doubts;
 mod drafts;
 mod ended;
 mod focus;
@@ -598,6 +599,7 @@ impl State {
     fn settled(&mut self) {
         self.follow_subject();
         self.follow_unsent();
+        self.follow_made();
         self.drop_pins();
         self.start_uploads();
         self.keep_notes();

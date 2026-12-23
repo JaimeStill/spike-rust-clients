@@ -26,7 +26,7 @@ use crate::disk::Disk;
 use crate::kit::known::Known;
 use crate::kit::resend::resend;
 use crate::kit::streams::Sink;
-use crate::removal::{is_as_shown, is_in_the_same};
+use crate::removal::{are_named_the_same, is_as_shown, is_in_the_same};
 use crate::request::{
     Answer, Covered, Expected, Found, Heard, Names, Outcome, Request, Ruled, Source, Trouble,
     is_unanswered,
@@ -358,6 +358,17 @@ impl Service {
             .collect()
     }
 
+    /// The way down to each context that was shown by its names, or why one can't be read.
+    async fn named_paths(&self, shown: &[(ContextId, Vec<String>)]) -> Result<Names, Error> {
+        let read = |id| async move { self.path(id).await.map(|path| (id, path)) };
+        let reads = shown.iter().map(|(id, _)| read(*id)).collect();
+        let paths = gather(READS_AT_ONCE, reads).await.into_iter();
+        Ok(Names {
+            contexts: paths.collect::<Result<_, _>>()?,
+            items: Vec::new(),
+        })
+    }
+
     /// The rules with the tools and the way to each context they name, for which each path is read once.
     async fn ruled(&self, context: ContextId) -> Result<Ruled, Error> {
         let rules = self.read(|| self.rules.of(context)).await?;
@@ -444,12 +455,18 @@ impl Service {
                 Ok(Outcome::Deleted)
             }
             Change::DeleteItem(item) => {
-                if let Some(Expected::Placed(places)) = expected {
+                if let Some(Expected::Placed { places, names }) = expected {
                     let now = self.read(|| self.items.find(*item)).await;
                     let now = now.map_err(Trouble::NotSent)?.item;
-                    if !is_in_the_same(&now, places) {
-                        let now = now.placements;
-                        return Err(Trouble::PlacedAnew { now });
+                    let is_the_same = is_in_the_same(&now, places);
+                    let now = now.placements;
+                    let read = if is_the_same {
+                        self.named_paths(names).await.map_err(Trouble::NotSent)?
+                    } else {
+                        Names::default()
+                    };
+                    if !is_the_same || !are_named_the_same(names, &read) {
+                        return Err(Trouble::PlacedAnew { now, names: read });
                     }
                 }
                 self.items.delete(*item, &write).await?;

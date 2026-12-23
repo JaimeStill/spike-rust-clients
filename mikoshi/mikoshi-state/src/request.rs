@@ -189,8 +189,13 @@ pub enum Expected {
         /// Its name.
         name: String,
     },
-    /// The contexts that lose the item to delete, as the person was shown them, in order.
-    Placed(Vec<ContextId>),
+    /// The contexts that lose the item to delete, as the person was shown them.
+    Placed {
+        /// All of them, in order.
+        places: Vec<ContextId>,
+        /// The names down to each that was shown by them.
+        names: Vec<(ContextId, Vec<String>)>,
+    },
 }
 
 /// What became of the [`Request`] of the same name.
@@ -400,7 +405,7 @@ pub struct Report {
     pub change: Change,
     /// What it did, or why it did nothing.
     pub result: Result<Outcome, Trouble>,
-    /// What it deletes, by name, where that is known.
+    /// What it is about, by name, where that is known.
     pub name: Option<String>,
 }
 
@@ -435,8 +440,8 @@ impl fmt::Display for Report {
             Ok(Outcome::RuleAdded(rule)) => write!(f, "Added a rule for {}.", rule.tool),
             Ok(Outcome::RuleRemoved) => f.write_str("Removed the rule."),
             Err(Trouble::Gone) => {
-                let told = Target::of(&self.change).map(|it| was_gone(it, self.name.as_deref()));
-                f.write_str(&told.unwrap_or_default())
+                let what = Target::of(&self.change);
+                f.write_str(&was_gone(what, self.name.as_deref()))
             }
             Err(trouble) => trouble.fmt(f),
         }
@@ -462,13 +467,27 @@ pub enum Trouble {
         /// The context as it is.
         now: Context,
     },
-    /// Someone else has placed the item in other contexts since, so it was left as it is.
+    /// Someone else has placed the item in other contexts since, or named one of them otherwise, so it was left as it is.
     PlacedAnew {
         /// The contexts it is in.
         now: Vec<ContextId>,
+        /// The way down to each of those that were compared, where they are the same contexts.
+        names: Names,
     },
-    /// What it was to delete is gone, and not by an earlier try of this client's.
+    /// What it was about is gone, and not by an earlier try of this client's.
     Gone,
+    /// No answer came to a rename, and the context has another name than it was to have.
+    NotRenamed {
+        /// What it is called.
+        now: Name,
+    },
+    /// No answer came to a move, and the context isn't where it was to be.
+    NotMoved,
+    /// No answer came to a create, and there is a context by that name where it was to be.
+    MaybeMade {
+        /// The name.
+        name: Name,
+    },
     /// The work ended before its answer, so it may have been done.
     Died,
     /// A message that nobody knew of did arrive. What came back to its draft was changed since, so that is still there.
@@ -509,12 +528,14 @@ impl Trouble {
                     if problem.status >= 500 && !says_why(problem));
                 is_unread || has_failed || is_unanswered(error)
             }
-            Self::Unsure(_) | Self::Died => true,
+            Self::Unsure(_) | Self::Died | Self::MaybeMade { .. } => true,
             Self::NotSent(_)
             | Self::NotMade(_)
             | Self::Changed { .. }
             | Self::PlacedAnew { .. }
             | Self::Gone
+            | Self::NotRenamed { .. }
+            | Self::NotMoved
             | Self::Arrived => false,
         }
     }
@@ -580,9 +601,20 @@ impl Trouble {
                 )
             }
             Self::PlacedAnew { .. } => f.write_str(
-                "Someone else has changed which contexts it is in since, so it was left as it is.",
+                "Someone else has changed the contexts it is in since, so it was left as it is.",
             ),
             Self::Gone => f.write_str("It was gone already."),
+            Self::NotRenamed { now } => write!(
+                f,
+                "No answer came, but it is called {now}, so it wasn't renamed. You can try again."
+            ),
+            Self::NotMoved => f.write_str(
+                "No answer came, but it isn't in the context you chose, so it wasn't moved. You can try again.",
+            ),
+            Self::MaybeMade { name } => write!(
+                f,
+                "No answer came, but there is a context called {name} there now. It may be the one just made."
+            ),
             Self::Arrived => {
                 f.write_str("Your message did arrive. What is written here now wasn't sent.")
             }

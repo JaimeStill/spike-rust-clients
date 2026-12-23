@@ -32,6 +32,8 @@ pub(super) enum Topic {
     Chat(SessionId),
     /// The open dialog's rules.
     Rules,
+    /// The names of the contexts that lose the item the open dialog deletes.
+    Losers,
 }
 
 /// A read that doesn't go by the turn of all the others.
@@ -120,6 +122,11 @@ impl State {
                     read.again();
                 }
             }
+            Topic::Losers => {
+                if let Some(removal) = self.removal_mut() {
+                    removal.read_names_again();
+                }
+            }
         }
         if let Some(request) = self.awaited(topic) {
             let wait = Wait {
@@ -144,7 +151,13 @@ impl State {
             }
             Topic::View => self.view.waits_for(self.selected),
             Topic::Chat(session) => self.awaited_chat(session),
-            Topic::Rules => self.dialog()?.waits_for(),
+            Topic::Rules => {
+                let rules = self
+                    .dialog()
+                    .filter(|it| matches!(it, Dialog::Rules { .. }));
+                rules?.waits_for()
+            }
+            Topic::Losers => self.removal()?.waits_for(),
         }
     }
 
@@ -175,6 +188,7 @@ impl State {
                 // After an outage what shows is read again, as after a missed event: the reads that failed meanwhile
                 // are among it, and the rest cost one read each, once.
                 if missed || was_lost {
+                    self.doubts.look_again(|_| true);
                     self.all()
                 } else {
                     Vec::new()
@@ -187,14 +201,20 @@ impl State {
             Heard::Event(Ok(Event { what, .. })) => {
                 let topics = self.concerns(&what);
                 match what {
-                    Happening::ContextDeleted(id) => _ = self.settle_removal(Target::Context(id)),
-                    Happening::ItemDeleted(id) => _ = self.settle_removal(Target::Item(id)),
+                    Happening::ContextDeleted(id) => _ = self.is_gone_now(Target::Context(id)),
+                    Happening::ContextPut { context, .. } => {
+                        self.doubts.look_again(|id| id == context);
+                    }
+                    Happening::ItemDeleted(id) => _ = self.is_gone_now(Target::Item(id)),
                     _ => {}
                 }
                 topics
             }
             // It can't say what changed, so anything may have.
-            Heard::Event(Err(_)) => self.all(),
+            Heard::Event(Err(_)) => {
+                self.doubts.look_again(|_| true);
+                self.all()
+            }
         };
         if !topics.is_empty() {
             self.touch(&topics);
@@ -204,7 +224,7 @@ impl State {
     /// Everything that shows. A search isn't among it, for what it found is the answer to a question a person
     /// asked then.
     fn all(&self) -> Vec<Topic> {
-        let mut topics = vec![Topic::Path, Topic::Rules];
+        let mut topics = vec![Topic::Path, Topic::Rules, Topic::Losers];
         for id in [TreeId::Side, TreeId::Target] {
             let open = self.tree(id).map(|tree| tree.open_branches());
             let open = open.into_iter().flatten();
@@ -234,6 +254,8 @@ impl State {
                 let mut topics = self.branches(branches);
                 topics.extend(self.is_on_path(*context).then_some(Topic::Path));
                 topics.extend(view(is_list && *how != Put::Made));
+                let loses = self.removal().is_some_and(|it| it.names(*context));
+                topics.extend(loses.then_some(Topic::Losers));
                 topics
             }
             Happening::ContextDeleted(context) => {

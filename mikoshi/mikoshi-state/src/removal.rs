@@ -79,6 +79,8 @@ pub(crate) enum Unsent {
 pub struct Removal {
     what: What,
     unsent: Unsent,
+    /// What has changed of it since it was asked, for who sees it.
+    news: Option<String>,
     /// The turn of the wait for the time in which a person can see what has just changed here.
     held: Option<u64>,
 }
@@ -98,6 +100,8 @@ enum What {
         places: Vec<ContextId>,
         /// The way down to each of the first [`NAMED`], once it was read.
         paths: Option<Names>,
+        /// Whether they are read again, since one of them may be another now.
+        is_old: bool,
     },
 }
 
@@ -119,6 +123,7 @@ impl Removal {
             name,
             places: sorted(&item.placements),
             paths: None,
+            is_old: false,
         })
     }
 
@@ -126,6 +131,7 @@ impl Removal {
         Self {
             what,
             unsent: Unsent::Stays,
+            news: None,
             held: None,
         }
     }
@@ -206,6 +212,11 @@ impl Removal {
         }
     }
 
+    /// What changed last of all this, until it is gone ahead with.
+    pub fn news(&self) -> Option<&str> {
+        self.news.as_deref()
+    }
+
     /// What the button that goes ahead says.
     pub fn action(&self) -> String {
         match &self.what {
@@ -257,11 +268,11 @@ impl Removal {
 
     /// The same, once all that a person is to be shown is there.
     pub(crate) fn ready(&self) -> Result<Change, Refusal> {
-        match self.waits_for() {
-            None => Ok(self.change()),
-            Some(_) => Err(Refusal::Unfinished(
+        match &self.what {
+            What::Item { paths: None, .. } => Err(Refusal::Unfinished(
                 "The contexts that lose it are still being read.".to_owned(),
             )),
+            _ => Ok(self.change()),
         }
     }
 
@@ -275,7 +286,15 @@ impl Removal {
                 let parent = *parent;
                 Some(Expected::Shown { parent, name })
             }
-            What::Item { places, .. } => Some(Expected::Placed(places.clone())),
+            What::Item { places, paths, .. } => {
+                let read = paths.iter().flat_map(|it| &it.contexts);
+                let names =
+                    read.map(|(id, path)| (*id, path.names().map(ToString::to_string).collect()));
+                Some(Expected::Placed {
+                    places: places.clone(),
+                    names: names.collect(),
+                })
+            }
         }
     }
 
@@ -284,21 +303,35 @@ impl Removal {
         let What::Item {
             id,
             places,
-            paths: None,
+            paths,
+            is_old,
             ..
         } = &self.what
         else {
             return None;
         };
+        if paths.is_some() && !is_old {
+            return None;
+        }
         let first = places.iter().copied().take(NAMED).collect();
         Some(Request::Names(*id, first, Vec::new()))
     }
 
-    /// Takes the names it waits for.
-    pub(crate) fn take_names(&mut self, names: Names) {
-        if let What::Item { paths, .. } = &mut self.what {
-            *paths = Some(names);
+    /// Has the names of the contexts that lose it read again, once they were read.
+    pub(crate) fn read_names_again(&mut self) {
+        if let What::Item { paths, is_old, .. } = &mut self.what {
+            *is_old = paths.is_some();
         }
+    }
+
+    /// Whether the context `id` is one that it names, or is above one.
+    pub(crate) fn names(&self, id: ContextId) -> bool {
+        let What::Item { places, paths, .. } = &self.what else {
+            return false;
+        };
+        let paths = paths.iter().flat_map(|it| &it.contexts);
+        let mut paths = paths.flat_map(|(_, path)| path.contexts());
+        places.contains(&id) || paths.any(|it| it.id() == id)
     }
 
     /// Why a press does nothing now: what it would delete has only just changed.
@@ -332,6 +365,7 @@ impl Removal {
         };
         let is_news = now.id == subject.id && (now != subject || is_in != *parent);
         if is_news {
+            self.news = Some(format!("It was {subject} until just now."));
             (*subject, *parent) = (now.clone(), is_in);
         }
         is_news
@@ -342,6 +376,7 @@ impl Removal {
         let is_news = now != self.unsent && (now, self.unsent) != (Unsent::MayGo, Unsent::Goes);
         if is_news {
             self.unsent = now;
+            self.news = Some("What happens to a message you haven't sent has changed.".to_owned());
         }
         is_news
     }
@@ -349,14 +384,20 @@ impl Removal {
     /// Takes the count that the service says a delete has to be confirmed with.
     pub(crate) fn see_count(&mut self, now: u64) {
         if let What::Context { descendants, .. } = &mut self.what {
-            *descendants = now;
+            let before = std::mem::replace(descendants, now);
+            // The first is asked for by trying, and is no change.
+            self.news = (before > 0).then(|| format!("It had {} until just now.", counted(before)));
         }
     }
 
     /// Takes the contexts that the item is in now.
     pub(crate) fn see_places(&mut self, of: ItemId, now: &[ContextId]) -> bool {
         let What::Item {
-            id, places, paths, ..
+            id,
+            places,
+            paths,
+            is_old,
+            ..
         } = &mut self.what
         else {
             return false;
@@ -364,9 +405,37 @@ impl Removal {
         let now = sorted(now);
         let is_news = *id == of && *places != now;
         if is_news {
-            (*places, *paths) = (now, None);
+            (*places, *paths, *is_old) = (now, None, false);
+            self.news = Some("The contexts that it is in have changed.".to_owned());
         }
         is_news
+    }
+
+    /// Takes the names of the contexts that lose the item. One that can't be read now keeps the name it had.
+    pub(crate) fn see_names(&mut self, now: &Names) -> bool {
+        let was = self.losers();
+        let What::Item { paths, is_old, .. } = &mut self.what else {
+            return false;
+        };
+        *is_old = false;
+        let old = paths.take().unwrap_or_default().contexts;
+        let mut contexts = now.contexts.clone();
+        let is_missing = |(id, _): &(ContextId, _)| !now.contexts.iter().any(|(own, _)| own == id);
+        contexts.extend(old.into_iter().filter(is_missing));
+        *paths = Some(Names {
+            contexts,
+            items: Vec::new(),
+        });
+        let is_news = was.is_some_and(|was| Some(was) != self.losers());
+        if is_news {
+            self.news = Some("A context that loses it has another name now.".to_owned());
+        }
+        is_news
+    }
+
+    /// Notes that it is gone ahead with, or that what changed is said otherwise.
+    pub(crate) fn drop_news(&mut self) {
+        self.news = None;
     }
 }
 
@@ -375,12 +444,22 @@ impl Removal {
 /// the first was done.
 ///
 /// [`Operation::was_done`]: mikoshi_domain::operation::Operation::was_done
+///
+/// Where `is_gone`, the news that it is gone came before this answer. Then no answer means that it was done, for it was
+/// asked for, and a refusal that somebody else did it.
 pub(crate) fn became_of(
     target: Target,
-    follows_doubt: bool,
+    (follows_doubt, is_gone): (bool, bool),
     result: Result<Outcome, Trouble>,
 ) -> Result<Outcome, Trouble> {
     match result {
+        Err(trouble) if is_gone => {
+            if follows_doubt || trouble.may_be_done() {
+                Ok(target.outcome())
+            } else {
+                Err(Trouble::Gone)
+            }
+        }
         Err(Trouble::Failed(error) | Trouble::NotSent(error))
             if target.operation().was_done(&error) =>
         {
@@ -407,6 +486,18 @@ fn leaves_open(error: &Error) -> bool {
 /// Whether a context is where and as it was shown.
 pub(crate) fn is_as_shown(context: &Context, parent: ContextId, name: &str) -> bool {
     context.parent() == Some(parent) && context.name().as_str() == name
+}
+
+/// Whether each context whose names were shown has them still, as far as `now` has it.
+pub(crate) fn are_named_the_same(shown: &[(ContextId, Vec<String>)], now: &Names) -> bool {
+    shown.iter().all(|(id, names)| {
+        let path = now.contexts.iter().find(|(own, _)| own == id);
+        path.is_none_or(|(_, path)| {
+            path.names()
+                .map(ToString::to_string)
+                .eq(names.iter().cloned())
+        })
+    })
 }
 
 /// Whether an item is in the contexts it was shown to be in.
@@ -443,11 +534,11 @@ pub(crate) fn deleted(what: Target, name: Option<&str>, descendants: u64) -> Str
     }
 }
 
-/// What a person is told where `what` was gone before their delete came.
-pub(crate) fn was_gone(what: Target, name: Option<&str>) -> String {
+/// What a person is told where `what` was gone before their change came. All but an item is a context.
+pub(crate) fn was_gone(what: Option<Target>, name: Option<&str>) -> String {
     let unnamed = match what {
-        Target::Context(_) => "The context",
-        Target::Item(_) => "The item",
+        Some(Target::Item(_)) => "The item",
+        _ => "The context",
     };
     format!("{} was gone already.", name.unwrap_or(unnamed))
 }

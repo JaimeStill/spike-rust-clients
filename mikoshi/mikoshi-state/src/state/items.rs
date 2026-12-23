@@ -18,12 +18,9 @@ impl State {
             View::Item(view) => Some(Target::Item(view.id)),
             _ => None,
         };
-        // Also one that showed before: a person who comes back finds the same whether it was kept until then or not. While
-        // this client deletes it, the answer to that says whose it was, and leads on from here.
-        if let Some(gone) = shown.filter(|_| detail.as_ref().is_err_and(Error::is_gone))
-            && !self.is_deleting(gone)
-        {
-            if !self.settle_removal(gone) {
+        // Also one that showed before: a person who comes back finds the same whether it was kept until then or not.
+        if let Some(gone) = shown.filter(|_| detail.as_ref().is_err_and(Error::is_gone)) {
+            if !self.is_gone_now(gone) {
                 self.find_nowhere(false);
             }
             return;

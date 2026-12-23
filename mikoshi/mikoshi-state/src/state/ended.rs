@@ -90,7 +90,7 @@ impl Ended {
     }
 }
 
-/// Every notice there is: those that are kept as such, and after them those of the deletes in doubt and of the downloads
+/// Every notice there is: those that are kept as such, and after them those of the changes in doubt and of the downloads
 /// that failed.
 #[derive(Debug, Clone, Copy)]
 pub struct AllNotices<'a> {

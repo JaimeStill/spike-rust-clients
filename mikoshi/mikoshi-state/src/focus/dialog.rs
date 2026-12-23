@@ -50,6 +50,9 @@ impl State {
     }
 
     pub(super) fn dialog_control(&self, dialog: &Dialog, control: InDialog) -> Option<Control> {
+        if self.dialog_is_over() && !matches!(control, InDialog::Top | InDialog::Close) {
+            return None;
+        }
         Some(match control {
             InDialog::Top => Control {
                 label: dialog.title().to_owned(),

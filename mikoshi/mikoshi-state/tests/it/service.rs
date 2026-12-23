@@ -149,14 +149,23 @@ fn a_delete_of_what_is_not_as_it_was_shown_is_not_sent() {
     let mut more = places.clone();
     more.push(id(ROOT));
     more.sort_unstable();
-    for stale in [Vec::new(), more] {
-        let stale = Expected::Placed(stale);
+    let placed = |places: &[mikoshi_domain::id::ContextId], names: &[&str]| Expected::Placed {
+        places: places.to_vec(),
+        names: vec![(places[0], names.iter().map(ToString::to_string).collect())],
+    };
+    let called: Vec<String> = match runtime.block_on(service.answer(Request::Path(places[0]))) {
+        Answer::Path(path) => path.unwrap().names().map(ToString::to_string).collect(),
+        other => panic!("{other:?}"),
+    };
+    let called: Vec<&str> = called.iter().map(String::as_str).collect();
+    // One context too many, and the same by a name that one of them no longer has.
+    for stale in [placed(&more, &called), placed(&places, &["other"])] {
         let left = runtime.block_on(service.change(&item, Some(&stale)));
-        let now = places.clone();
-        assert_eq!(left, Err(Trouble::PlacedAnew { now }));
+        let is_told = matches!(&left, Err(Trouble::PlacedAnew { now, .. }) if *now == places);
+        assert!(is_told, "{left:?}");
     }
     assert_eq!(lines(&server), [""; 0], "nothing was sent");
-    let gone = runtime.block_on(service.change(&item, Some(&Expected::Placed(places))));
+    let gone = runtime.block_on(service.change(&item, Some(&placed(&places, &called))));
     assert_eq!(gone, Ok(Outcome::ItemDeleted));
     let gone = runtime.block_on(service.change(&delete, Some(&shown(SHARE, "tour"))));
     assert_eq!(gone, Ok(Outcome::Deleted));

@@ -745,7 +745,9 @@ fn a_change_whose_work_died_may_have_been_done_and_can_still_be_taken_back() {
     let told = "The work for it ended early, so it may have been done.";
     assert_eq!(reports[0].to_string(), told);
     let notices: Vec<&str> = state.notices().iter().map(|(_, it)| &*it.text).collect();
-    assert_eq!(notices, [told]);
+    // It is read by then.
+    let read = "Renaming new: No answer came, but it is called new, so it wasn't renamed. You can try again.";
+    assert_eq!(notices, [read]);
     assert_eq!(state.check(&Command::Undo), Ok(()));
     let read = Request::Path(ROOT).died();
     let Answer::Path(Err(error)) = read else {

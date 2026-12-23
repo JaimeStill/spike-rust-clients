@@ -56,6 +56,11 @@ impl Error {
             if problem.status == 404 && problem.member::<String>("instance").is_some())
     }
 
+    /// Whether the service refused it for how things are there now, such as a name that another context has.
+    pub fn is_conflict(&self) -> bool {
+        matches!(self, Self::Service(ServiceError::Refused(problem)) if problem.status == 409)
+    }
+
     pub(crate) fn or_conditions(self, given: impl Fn(usize) -> Vec<usize>) -> Self {
         let Self::Service(ServiceError::Refused(Problem {
             status: 400,
