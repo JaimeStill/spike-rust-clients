@@ -1,6 +1,7 @@
 //! What passes between egui and the toolkit outside a frame: what a person did, on the way in, and what an
 //! accessibility tool is told, on the way out.
 
+use crate::files::Door;
 use crate::lines::Broken;
 use crate::pictures::Textures;
 use eframe::egui::accesskit::{Action, Affine, Node, NodeId, TreeInfo};
@@ -53,6 +54,8 @@ pub struct Bridge {
     pub broken: Broken,
     /// The pictures on the graphics card, as long as each frame paints them.
     pub pictures: Textures,
+    /// The files that come from outside, and what is asked of the system's dialog.
+    pub door: Door,
     /// A text that egui lays out anew only when every other has to be too, and the scale.
     sample: Option<(Arc<Galley>, f32)>,
     /// Counts those times.
@@ -81,10 +84,9 @@ impl Bridge {
             self.sample = Some((sample, scale));
             self.fonts += 1;
         }
-        (
-            std::mem::take(&mut self.events),
-            std::mem::take(&mut self.wheel),
-        )
+        let mut events = std::mem::take(&mut self.events);
+        events.extend(self.door.events());
+        (events, std::mem::take(&mut self.wheel))
     }
 
     /// Notes that a field shows, and whether it has the focus.
@@ -354,6 +356,7 @@ impl Plugin for Bridge {
     }
 
     fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
+        self.door.hear(ctx, input);
         let mut events = std::mem::take(&mut self.later);
         events.extend(self.with_meta(std::mem::take(&mut input.events)));
         let mut events = events.into_iter();

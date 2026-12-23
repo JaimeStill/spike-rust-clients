@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 # shellcheck disable=SC2016 # Perl expands them.
 found=$(git ls-files -z --cached --others --exclude-standard -- 'native/*/tests/*.rs' 'mikoshi/*/tests/*.rs' |
   xargs -0 perl -0777 -ne '
-    while (/\b(?:press|key)\(\s*(?:&mut\s+)?(?:\w+,\s*)?Key::Char\(.[acvx].\),\s*(?!Modifiers::NONE|\w+::COMMAND)/g) {
+    while (/\b(?:press|key)\(\s*(?:&mut\s+)?(?:\w+,\s*)?Key::Char\(.[acvx].\),\s*+(?!Modifiers::NONE|\w+::COMMAND)/g) {
       my $line = 1 + (substr($_, 0, $-[0]) =~ tr/\n//);
       print "$ARGV:$line\n";
     }')

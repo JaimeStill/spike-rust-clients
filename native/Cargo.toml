@@ -48,6 +48,13 @@ icu_properties = { version = "2.4.0", default-features = false, features = ["com
 image = { version = "0.25.10", default-features = false, features = ["gif", "png", "webp"] }
 parley = "0.12.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
+# A name on the desktop's bus that no other program can guess; in the tree through zbus and AccessKit.
+getrandom = "0.4.4"
+# The system's own file dialog, on Windows and macOS alone: on Linux it would bring pollster and wait without a limit.
+# See docs/decisions/0013-files-in.md
+rfd = { version = "0.18.0", default-features = false }
+# The clipboard that egui-winit uses on Wayland, patched below to hear of dropped files.
+smithay-clipboard = "0.7.3"
 # The window's own handles, kept for activating it from the event loop; in the tree through eframe.
 raw-window-handle = "0.6.2"
 # The same as parley's, to say which letter a shape in a font stands for.
@@ -62,7 +69,7 @@ url = { version = "2.5.9", default-features = false, features = ["std"] }
 # winit already.
 wayland-backend = { version = "0.3.17", features = ["client_system"] }
 wayland-client = "0.31.15"
-wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
+wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
 # Not called here: eframe opens a page with it, and `hardened` makes it refuse all but http and https, where it would
 # open what it can't read as a file. scripts/check/deps.sh sees that the one eframe uses has it.
 webbrowser = { version = "1.2.8", default-features = false, features = ["hardened"] }
@@ -81,6 +88,11 @@ rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tokio = { version = "1.54.2", default-features = false, features = ["net", "rt-multi-thread", "sync", "time"] }
+
+# Files dropped on a window reach it on Wayland by the clipboard's own data device. Until eframe is on winit 0.31.
+# See patched/smithay-clipboard/PATCHED.md
+[patch.crates-io]
+smithay-clipboard = { path = "patched/smithay-clipboard" }
 
 [workspace.lints.rust]
 missing_docs = "deny"
