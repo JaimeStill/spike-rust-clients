@@ -204,15 +204,10 @@ fn aria_role(role: ak::Role) -> Role {
 
 /// What AccessKit is told of a node.
 fn accesskit_node(node: Node) -> ak::Node {
-    let mut it = ak::Node::new(accesskit_role(node.role, node.multiline));
-    if let Some(label) = node.label {
-        it.set_label(label);
-    }
+    let mut it = ak::Node::default();
+    describe(&mut it, &node);
     if let Some(value) = node.value {
         it.set_value(value);
-    }
-    if let Some(description) = node.description {
-        it.set_description(description);
     }
     if let Some(level) = node.level {
         it.set_level(level);
@@ -231,15 +226,6 @@ fn accesskit_node(node: Node) -> ak::Node {
     }
     if let Some(checked) = node.checked {
         it.set_toggled(checked.into());
-    }
-    if node.current {
-        it.set_aria_current(ak::AriaCurrent::Page);
-    }
-    if node.disabled {
-        it.set_disabled();
-    }
-    if node.invalid {
-        it.set_invalid(ak::Invalid::True);
     }
     if node.modal {
         it.set_modal();
@@ -269,9 +255,6 @@ fn accesskit_node(node: Node) -> ak::Node {
     if let Some(url) = node.url {
         it.set_url(url);
     }
-    for action in node.actions {
-        it.add_action(accesskit_action(action));
-    }
     if !node.children.is_empty() {
         it.set_children(
             node.children
@@ -295,13 +278,29 @@ fn accesskit_node(node: Node) -> ak::Node {
     it
 }
 
-/// Says of a field's node, which its backend builds with the letters in it, what the toolkit tells of the field.
-pub fn describe(node: &mut ak::Node, doing: &crate::Doing<'_>) {
-    if let Some(about) = doing.about {
-        node.set_description(about);
+/// Says of a node what its control does: what it is, its name, how it stands, and what can be asked of it. A field's
+/// backend builds its node with the letters in it, and says all else by this.
+pub fn describe(it: &mut ak::Node, node: &Node) {
+    it.set_role(accesskit_role(node.role, node.multiline));
+    if let Some(label) = &node.label {
+        it.set_label(label.as_str());
     }
-    if doing.is_invalid {
-        node.set_invalid(ak::Invalid::True);
+    if let Some(description) = &node.description {
+        it.set_description(description.as_str());
+    }
+    if node.current {
+        it.set_aria_current(ak::AriaCurrent::Page);
+    }
+    if node.disabled {
+        it.set_disabled();
+    } else {
+        it.clear_disabled();
+    }
+    if node.invalid {
+        it.set_invalid(ak::Invalid::True);
+    }
+    for action in &node.actions {
+        it.add_action(accesskit_action(*action));
     }
 }
 

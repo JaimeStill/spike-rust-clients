@@ -20,8 +20,9 @@ a merge keeps both sides' lines (`.gitattributes`).
     came, so a press could confirm what nobody had read; and while a second delete was on its way, a read that said "not
     found" took the page away, and the doubt with it. What has only just shown can't be confirmed for a second now.
   - **A field never said why it was refused.** Both backends build the node of a field themselves, for the letters in it, and
-    kept only its name; the toolkit's description was told and then written over. The toolkit hands them what it tells of
-    the field now, by one function, and the backends' contract holds it. A control says that it is refused, as
+    kept only its name. A first mend handed them the reason of a fault alone, so the page's number still said nothing of why
+    it can't be used. `Control::node` is the one owner now, of a field as of every other control: a backend is handed what it
+    says and adds the letters, and the contract holds the two to each other. A control says that it is refused, as
     `aria-invalid` does.
   - **One turn of the wheel moved two lists.** The dialog's tree scrolls in the dialog's body, which scrolls too, and each took
     the whole turn, or a finger's. The toolkit names the innermost that has room that way now, as a browser does. No screen

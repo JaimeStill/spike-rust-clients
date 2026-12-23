@@ -21,6 +21,8 @@ pub struct Form {
     hides: bool,
     /// Why what is in the field was refused.
     fault: Option<&'static str>,
+    /// Why the field can't be used.
+    refused: Option<&'static str>,
     /// What of the window the field shows in, where that isn't all of it, and whether it has one line.
     cut: Option<(Rect, bool)>,
     /// What is said to the backend in each frame.
@@ -67,6 +69,7 @@ impl App for Form {
                 Control {
                     about: self.fault.map(str::to_owned),
                     is_invalid: self.fault.is_some(),
+                    refused: self.refused.map(str::to_owned),
                     ..Control::new("Draft", Kind::Area { submit, urgent })
                 },
             );
@@ -88,7 +91,6 @@ impl App for Form {
         ui.backend.fill(window, 0.0, Color::new(255, 255, 255));
         ui.place(&SEND, Rect::new(10.0, 10.0, 90.0, 40.0));
         let field = Field {
-            name: "Draft",
             text: &mut self.draft.clone(),
             rect: FIELD,
             style: INK,
@@ -135,7 +137,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     a_field_that_opens_anew_starts_at_its_end::<D>();
     a_text_the_program_changes_leaves_a_person_where_they_type::<D>();
     a_field_shows_its_text::<D>();
-    a_field_s_fault_is_told_with_it::<D>();
+    a_field_is_told_as_its_control_says::<D>();
     a_field_shows_only_where_what_is_around_it_does::<D>();
     a_field_s_lines_break_between_words::<D>();
     a_caret_goes_by_whole_letters::<D>();
@@ -431,26 +433,33 @@ fn a_field_shows_its_text<D: Driver<Form>>() {
     );
 }
 
-/// What the toolkit tells of a field reaches a tool in the node that the backend builds of it, and goes with the fault.
-fn a_field_s_fault_is_told_with_it<D: Driver<Form>>() {
+/// A tool hears of a field all that its control says, as of any other control: its name and what it is, why what is in it
+/// was refused, and why it can't be used. The letters in it are the backend's to add.
+fn a_field_is_told_as_its_control_says<D: Driver<Form>>() {
     let mut window = form::<D>(None);
-    let told = |window: &D| {
+    for (fault, refused) in [
+        (None, None),
+        (Some("Too long"), None),
+        (None, Some("Nothing is read yet")),
+        (Some("Too long"), Some("Nothing is read yet")),
+        (None, None),
+    ] {
+        let app = &mut window.app_mut().app;
+        (app.fault, app.refused) = (fault, refused);
+        window.text("a");
+        settle(&mut window);
+        let page = window.app().app.page();
+        let control = page.find(&DRAFT).unwrap_or_else(|| panic!("no field"));
+        let said = control.node();
         window.told(|heard| {
-            let field = heard.nodes.get(&node_id(&DRAFT));
-            field.map(|it| (it.description.clone(), it.invalid))
-        })
-    };
-    assert_eq!(told(&window), Some((None, false)));
-    window.app_mut().app.fault = Some("Too long");
-    settle(&mut window);
-    window.text("a");
-    settle(&mut window);
-    let expected = Some((Some("Too long".to_owned()), true));
-    assert_eq!(told(&window), expected, "a field that was refused");
-    window.app_mut().app.fault = None;
-    window.text("b");
-    settle(&mut window);
-    assert_eq!(told(&window), Some((None, false)), "and is no more");
+            let node = heard.nodes.get(&node_id(&DRAFT));
+            let node = node.unwrap_or_else(|| panic!("a tool isn't told of the field"));
+            assert_eq!(node.description, said.description, "its description");
+            assert_eq!((node.role, &node.label), (said.role, &said.label));
+            let how = (node.disabled, node.invalid);
+            assert_eq!(how, (said.disabled, said.invalid), "{fault:?} {refused:?}");
+        });
+    }
 }
 
 /// A field of several lines breaks them as any text's: none starts with the spaces between two words, whatever

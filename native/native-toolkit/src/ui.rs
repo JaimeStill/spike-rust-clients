@@ -5,7 +5,7 @@ use crate::{
     Backend, Budget, Control, Doing, Field, Input, Job, Laid, Point, Rect, Style, node_id,
 };
 use native_controls::Key;
-use native_controls::aria::{Action, Node, NodeId};
+use native_controls::aria::{Action, Node, NodeId, Role};
 use std::hash::Hash;
 use std::rc::Rc;
 
@@ -199,10 +199,11 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         let at = self.pointer_in(field.rect);
         let mut controls = self.toolkit.controls.iter();
         let is_covered = controls.any(|(own, _, is_covered)| own == id && *is_covered);
-        let control = self.control(id);
+        let own = self
+            .control(id)
+            .map_or_else(|| Node::new(Role::Textbox), |it| it.node());
         let doing = Doing {
-            about: control.as_ref().and_then(|it| it.about.as_deref()),
-            is_invalid: control.as_ref().is_some_and(|it| it.is_invalid),
+            node: &own,
             typed,
             drags: &drags,
             is_under: is_covered || at.is_some() && self.pointer_on(id).is_none(),

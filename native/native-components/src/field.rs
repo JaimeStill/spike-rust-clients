@@ -130,7 +130,6 @@ pub fn field<I: Clone + PartialEq + Hash>(
         ui.within(inside, |ui| ui.backend.text(at, &words, None));
     }
     let field = Field {
-        name: &control.name,
         text: &mut text.to_owned(),
         rect: place,
         style,
