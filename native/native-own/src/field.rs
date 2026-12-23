@@ -84,7 +84,10 @@ impl Kept {
         let mut is_refused = false;
         for event in typed.unwrap_or_default() {
             match event {
-                _ if is_held && Self::writes(event, field.lines) => is_refused = true,
+                _ if is_held && Self::writes(event, field.lines) => {
+                    // An input method also says that its state is another, by no text, and nobody typed that.
+                    is_refused |= !Self::is_empty(event);
+                }
                 Event::Text(text) => {
                     let text = fit(text, field.lines);
                     self.editor.insert(fonts, &text);
@@ -130,6 +133,15 @@ impl Kept {
             Event::Text(_) => true,
             Event::Key(press) => has_lines && press.key == Key::Enter && press.modifiers.shift,
             Event::Own(own) => matches!(own.get(), Some(Edit::Compose(_) | Edit::Erase { .. })),
+            _ => false,
+        }
+    }
+
+    /// Whether an event types no text at all.
+    fn is_empty(event: &Event) -> bool {
+        match event {
+            Event::Text(text) => text.is_empty(),
+            Event::Own(own) => matches!(own.get(), Some(Edit::Compose(text)) if text.is_empty()),
             _ => false,
         }
     }

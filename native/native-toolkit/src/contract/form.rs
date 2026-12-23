@@ -521,6 +521,11 @@ fn a_field_that_is_refused_keeps_its_text<D: Driver<Form>>() {
         let copied = (what == "a cut").then_some("kept");
         assert_eq!(window.copied().as_deref(), copied, "field: {what}");
     }
+    // An input method that only says its state is another has typed nothing.
+    let asked = window.app().app.written;
+    window.compose("");
+    settle(&mut window);
+    assert_eq!(window.app().app.written, asked, "field: asked of no text");
     assert_eq!(window.copy().as_deref(), Some("kept"), "field: to copy");
     window.app_mut().app.refused = None;
     settle(&mut window);

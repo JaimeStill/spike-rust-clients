@@ -11,9 +11,9 @@ use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
-    Align2, Color32, Context, CursorIcon, Event, Frame as Around, Id, Key, KeyboardShortcut,
-    Margin, Modifiers, OpenUrl, Painter, Pos2, Rect as Box2, ScrollArea, Sense, Stroke, StrokeKind,
-    TextBuffer, TextEdit, Theme, Ui, UiBuilder, ViewportCommand, pos2,
+    Align2, Color32, Context, CursorIcon, Event, Frame as Around, Id, ImeEvent, Key,
+    KeyboardShortcut, Margin, Modifiers, OpenUrl, Painter, Pos2, Rect as Box2, ScrollArea, Sense,
+    Stroke, StrokeKind, TextBuffer, TextEdit, Theme, Ui, UiBuilder, ViewportCommand, pos2,
 };
 use native_toolkit::adapter::{Update, accesskit_id};
 use native_toolkit::controls::aria::NodeId;
@@ -65,6 +65,22 @@ fn is_writing(event: &Event) -> bool {
             _ => false,
         },
         _ => false,
+    }
+}
+
+/// Whether an event that would change a field's text has anything to change it by. An input method also says that its
+/// state is another, by an event with no text, and nobody typed that.
+fn has_effect(event: &Event) -> bool {
+    match event {
+        Event::Text(text) | Event::Ime(ImeEvent::Preedit { text, .. } | ImeEvent::Commit(text)) => {
+            !text.is_empty()
+        }
+        Event::Ime(ImeEvent::DeleteSurrounding {
+            before_chars,
+            after_chars,
+        }) => *before_chars > 0 || *after_chars > 0,
+        Event::Ime(_) => false,
+        _ => true,
     }
 }
 
@@ -265,7 +281,7 @@ impl Backend for Frame<'_> {
             let mut typed: Vec<_> = typed.iter().filter_map(theirs).collect();
             if doing.is_held {
                 // egui itself would leave the text, and lose the selection.
-                is_refused = typed.iter().any(is_writing);
+                is_refused = typed.iter().any(|it| is_writing(it) && has_effect(it));
                 for event in typed.iter_mut().filter(|it| **it == Event::Cut) {
                     *event = Event::Copy;
                 }
