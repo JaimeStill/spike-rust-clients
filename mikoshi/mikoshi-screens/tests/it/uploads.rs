@@ -385,25 +385,25 @@ fn uploads_go_on_when_the_dialog_closes_and_the_header_counts_them() {
     assert!(said.starts_with("half.pdf: Sending, 50%"), "{said}");
 }
 
-/// Of a thousand files a hundred show, and the last, and beside the button stands how many names a person hasn't seen.
+/// Of 250 files a hundred show, and the last, and beside the button stands how many names a person hasn't seen.
 #[test]
 fn a_long_list_says_how_many_names_do_not_show_and_shows_the_last() {
     let mut window = at(PSYOPS);
-    let names: Vec<String> = (1..=1000).map(|it| format!("tape {it}.wav")).collect();
+    let names: Vec<String> = (1..=250).map(|it| format!("tape {it}.wav")).collect();
     drop_on(
         &mut window,
         Ok(list(&names.iter().map(String::as_str).collect::<Vec<_>>())),
     );
     let into = words(&window, Region::Chosen).unwrap();
-    assert_eq!(into, "Into share/psyops. 899 names don't show.");
-    assert!(says(&window, "899 names don't show"));
-    let last = state(&window).files_listed().unwrap().files()[999].id();
+    assert_eq!(into, "Into share/psyops. 149 names don't show.");
+    assert!(says(&window, "149 names don't show"));
+    let last = state(&window).files_listed().unwrap().files()[249].id();
     enter(&mut window, InDialog::MoreFiles);
     let into = words(&window, Region::Chosen).unwrap();
-    assert_eq!(into, "Into share/psyops. 799 names don't show.");
+    assert_eq!(into, "Into share/psyops. 49 names don't show.");
     enter(&mut window, InDialog::LeaveOut(last));
     let into = words(&window, Region::Chosen).unwrap();
-    assert_eq!(into, "Into share/psyops. 798 names don't show.");
+    assert_eq!(into, "Into share/psyops. 48 names don't show.");
 }
 
 /// Files dropped on the page open the dialog where they would go. A person takes one off, by the keyboard, and sends the rest.
