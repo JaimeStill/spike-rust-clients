@@ -4,6 +4,7 @@ use crate::access::content_id;
 use crate::adapter::Update;
 use crate::control::{Entry, focus_node, option_id};
 use crate::hint::Rested;
+use crate::list::Room;
 use crate::{
     Backend, Budget, Control, Event, Hint, Input, Page, Point, Rect, Stop, Ui, Wheel, node_id,
 };
@@ -190,8 +191,11 @@ pub struct Toolkit<I> {
     named: Option<(I, String)>,
     /// The letter of the key that is down, where that was a command.
     spent: Option<char>,
-    /// The lists that a press or a turn of the wheel at the pointer is for, or `None` where nothing is drawn.
+    /// The lists that a press or a turn of the wheel at the pointer is for, from the innermost out, or `None` where
+    /// nothing is drawn.
     pub(crate) reached: Option<Vec<&'static str>>,
+    /// How far each list could still be scrolled in the last frame, and in this one.
+    pub(crate) room: (Vec<Room>, Vec<Room>),
     pub(crate) pointer: Option<Point>,
     /// What is under the pointer, with the regions around it, and the lists that it's in, or `None` where nothing
     /// is drawn. Something that is covered is nothing that a person can reach, so then both are empty.
@@ -263,6 +267,7 @@ impl<I> Default for Toolkit<I> {
             named: None,
             spent: None,
             reached: None,
+            room: (Vec::new(), Vec::new()),
             pointer: None,
             under: None,
             covered: Vec::new(),
@@ -435,11 +440,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         self.controls = page.plain();
         self.under = self.reach(&page);
         if input.wheel != Wheel::default() {
-            self.reached = self.under.as_ref().map(|(_, lists)| lists.clone());
+            let lists = self.under.as_ref().map(|(_, lists)| lists.clone());
+            self.reached = lists.map(|lists| self.at_pointer(lists));
         }
         drop(page);
         self.drawn.clear();
         self.cramped.clear();
+        self.room.0 = std::mem::take(&mut self.room.1);
         let mut ui = Ui::new(self, &input, backend);
         app.show(&mut ui);
         ui.show_hint();
@@ -526,6 +533,15 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             around.push(hit.id.clone());
         }
         Some((around, lists))
+    }
+
+    /// Those of `lists` that the pointer is over, as each was drawn last. One that wasn't yet is kept.
+    fn at_pointer(&self, mut lists: Vec<&'static str>) -> Vec<&'static str> {
+        lists.retain(|list| {
+            let room = self.room.1.iter().find(|it| it.list == *list);
+            room.is_none_or(|it| self.pointer.is_some_and(|at| it.rect.contains(at)))
+        });
+        lists
     }
 
     fn is_in_field<C: Clone>(&self, page: &Page<'_, I, C>) -> bool {
@@ -784,7 +800,7 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         let count = last.map_or(1, |(.., count)| count % 3 + 1);
         self.last = Some((now, at, count));
         let (around, lists) = self.reach(page).unzip();
-        self.reached = lists;
+        self.reached = lists.map(|lists| self.at_pointer(lists));
         let hit = self.hit(at).filter(|hit| !page.covers(&hit.id));
         let hit = hit.map(|hit| (hit.id.clone(), hit.part));
         let (id, part) = hit?;

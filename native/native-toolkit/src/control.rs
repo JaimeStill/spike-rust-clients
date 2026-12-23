@@ -564,9 +564,10 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     }
 
     /// The regions around a control, itself included, and the lists that it's in or that are in it.
+    /// The lists are told from the innermost out.
     pub(crate) fn reach(&self, id: &I) -> (Vec<I>, Vec<&'static str>) {
         let (around, mut lists) = self.shown_around(id);
-        lists.extend(around.iter().filter_map(|(_, list)| *list));
+        lists.extend(around.iter().rev().filter_map(|(_, list)| *list));
         (
             around.into_iter().map(|(id, _)| id.clone()).collect(),
             lists,

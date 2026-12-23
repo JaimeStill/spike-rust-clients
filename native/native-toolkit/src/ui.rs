@@ -85,6 +85,17 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         reached.is_none_or(|lists| lists.contains(&list))
     }
 
+    /// Whether what scrolls down or up at the pointer moves this list. Where one list is in another, it's the innermost
+    /// that has room that way, as in a browser, so that one turn of the wheel never moves two.
+    pub(crate) fn moves(&self, list: &str, is_down: bool) -> bool {
+        let Some(lists) = &self.toolkit.reached else {
+            return true;
+        };
+        let rooms = &self.toolkit.room.0;
+        let has_room = |name: &&&str| rooms.iter().any(|it| it.list == **name && it.has(is_down));
+        lists.iter().find(has_room).or(lists.first()) == Some(&list)
+    }
+
     /// The same for the pointer that only hovers.
     pub(crate) fn points_at(&self, list: &str) -> bool {
         let under = self.toolkit.under.as_ref();
