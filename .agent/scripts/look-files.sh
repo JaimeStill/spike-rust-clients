@@ -221,12 +221,12 @@ part_fail() {
   p release left
   end_source
   printf 'file:///tmp/files/plain.txt\r\nfile:///tmp/fil' >/tmp/part
-  one "a list whose source died is refused whole" "None(CutShort)" 10 partial /tmp/part SIGKILL
-  one "a source that hangs is given up" "None(TooSlow)" 9 partial /tmp/part SIGSTOP
+  one "a list whose source died is refused whole" "Err(CutShort)" 10 partial /tmp/part SIGKILL
+  one "a source that hangs is given up" "Err(TooSlow)" 9 partial /tmp/part SIGSTOP
   yes 'file:///tmp/files/plain.txt' | head -c 3000000 >/tmp/big
-  one "a list of 3 MB is refused whole" "None(TooLong)" 10 raw /tmp/big
+  one "a list of 3 MB is refused whole" "Err(TooLong)" 10 raw /tmp/big
   yes 'file:///tmp/files/plain.txt' | head -n 1001 >/tmp/many
-  one "1001 files are refused whole" "None(TooMany)" 10 raw /tmp/many
+  one "1001 files are refused whole" "Err(TooMany)" 10 raw /tmp/many
   printf 'file:///tmp/files/plain.txt\r\nfile:///tmp/a%%00b\r\nfile:///dev/null\r\n' >/tmp/odd
   one "a name with NUL, and a device, are refused by themselves" \
     'paths: ["/tmp/files/plain.txt"], refused: [Refused { name: "file:///tmp/a%00b", why: NoAddress }, Refused { name: "/dev/null", why: NoFile }]' \
@@ -269,7 +269,7 @@ part_pick() {
   for name in "a b.txt" "日本.txt" "100%.txt"; do echo 1 >"/tmp/home/docs/$name"; done
   forget
   click 60 25
-  expect "where there is no portal, it says so" "None(NoPicker("
+  expect "where there is no portal, it says so" "Picked(Err(NoPicker("
   kill "$T"
   wait "$T" 2>/dev/null
   printf '[preferred]\ndefault=gtk\n' >/tmp/config/xdg-desktop-portal/portals.conf
@@ -280,6 +280,8 @@ part_pick() {
   portal=$!
   await gdbus wait --session --timeout 5 org.freedesktop.portal.Desktop
   sleep 1
+  dbus-monitor --session "path_namespace='/org/freedesktop/portal/desktop'" "member='NameOwnerChanged'" >/tmp/monitor.log 2>&1 &
+  sleep 0.5
   target
   dialog
   grim /tmp/shots/dialog.png
@@ -297,6 +299,7 @@ part_pick() {
   click $((left + 400)) 184
   sleep 1
   grim /tmp/shots/several.png
+  forge
   open_picked
   expect "several files come at once, by their exact names" \
     'paths: ["/tmp/home/docs/100%.txt", "/tmp/home/docs/a b.txt", "/tmp/home/docs/日本.txt"]'
@@ -304,12 +307,12 @@ part_pick() {
 
   dialog
   click $((left + 47)) 23
-  expect "the person cancels" "None(Cancelled)"
+  expect "the person cancels" "Picked(Err(Cancelled))"
   windows 1
 
   forget
   click 170 25
-  expect "the program takes its ask back" "None(Cancelled)"
+  expect "the program takes its ask back" "Picked(Err(Cancelled))"
   windows 1
   echo "ok      and the dialog closes"
 
@@ -322,14 +325,34 @@ part_pick() {
 
   dialog
   kill "$drawer"
-  expect "a dialog whose drawer dies ends the ask" "None("
+  expect "a dialog whose drawer dies ends the ask" "Picked(Err("
   windows 1
   /usr/lib/xdg-desktop-portal-gtk >>/tmp/portal-gtk.log 2>&1 &
   sleep 1
 
   dialog
   kill "$portal"
-  expect "a portal that goes ends the ask" 'None(Failed("the desktop'"'"'s portal is gone"))'
+  expect "a portal that goes ends the ask" 'Picked(Err(Failed("the desktop'"'"'s portal is gone")))'
+}
+# Another program on the bus answers for the person, and says that the portal is gone. The bus's own monitor tells it the
+# request's name and the program's, which a real one can't ask for, so this is more than it could know.
+forge() {
+  local request own at='org.freedesktop.portal.Request.Response'
+  request="$(grep -oE '/org/freedesktop/portal/desktop/request/[0-9_]+/pick_[0-9a-f]+' /tmp/monitor.log | tail -n 1)"
+  own="$(cut -d/ -f7 <<<"$request")"
+  own=":${own/_/.}"
+  check "another program knows the request's name and ours, for this: $own" [ -n "$request" ]
+  gdbus emit --session --dest "$own" --object-path "$request" --signal "$at" 'uint32 0' \
+    "{'uris': <['file:///tmp/forged']>}" || failures=$((failures + 1))
+  gdbus emit --session --dest "$own" --object-path /org/freedesktop/DBus --signal org.freedesktop.DBus.NameOwnerChanged \
+    org.freedesktop.portal.Desktop "$(portal_name)" "''" || failures=$((failures + 1))
+  sleep 1
+  check "what it forges reaches the program's connection" [ "$(grep -c "destination=$own .*member=\(Response\|NameOwnerChanged\)" /tmp/monitor.log)" = 2 ]
+  check "and ends nothing" [ "$(grep -c 'Picked(' /tmp/target.out)" = 0 ]
+}
+portal_name() {
+  gdbus call --session --dest org.freedesktop.DBus --object-path / --method org.freedesktop.DBus.GetNameOwner \
+    org.freedesktop.portal.Desktop | grep -oE ':[0-9.]+'
 }
 # How many frames the program says it has shown.
 frames() { grep -oE '^frame [0-9]+' /tmp/target.out | tail -n 1 | cut -d' ' -f2; }
