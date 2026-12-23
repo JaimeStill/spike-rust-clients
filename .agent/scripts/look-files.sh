@@ -3,10 +3,12 @@
 # its own, and says of each promise whether it holds. A person runs it, after a change to how files or the clipboard
 # reach the app; it is no gate, since it needs this machine's compositors, GTK 4 and portal, and its times are real.
 #
-# usage: mise run look:files [sway|hypr] [drop|fail|pick]...     sway, and all three, unless given
+# usage: mise run look:files [sway|hypr] [drop|fail|pick|thunar]...     sway, and the first three, unless given
 #   drop   five entries dropped, then a paste, a copy, and a second drop
 #   fail   lists cut short, too long, too slow and hostile, and a drag that leaves
 #   pick   the desktop's portal: none, one file, several, cancelled, taken back, and killed
+#   thunar a drop of several files from Xfce's file manager, installed or unpacked to a folder that LOOK_FILES_USR
+#          names, which is laid over the sandbox's /usr
 #
 # The sandbox shares nothing with the person's session: its own processes, network, bus, files and display. The captures
 # of the dialog, and the log, are in .state/shots/files/COMPOSITOR/. It exits 1 if a promise is broken.
@@ -19,7 +21,7 @@ if [ "${1:-}" != --in ]; then
   case "${1:-}" in sway | hypr) compositor=$1 && shift ;; esac
   [ $# -gt 0 ] || set -- drop fail pick
   for part in "$@"; do
-    [[ $part =~ ^(drop|fail|pick)$ ]] || { sed -n '/^# usage:/,/^#$/p' "$0" >&2; exit 2; }
+    [[ $part =~ ^(drop|fail|pick|thunar)$ ]] || { sed -n '/^# usage:/,/^#$/p' "$0" >&2; exit 2; }
   done
   (cd "$top/native" && "$S/bounded.sh" --limit 900 cargo build --locked -p native-egui --example files) || exit 1
   mkdir -p "$top/.agent/tmp"
@@ -31,7 +33,9 @@ if [ "${1:-}" != --in ]; then
 <busconfig><type>session</type><listen>unix:path=/tmp/run/bus</listen>
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
 CONF
-  box=(--ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 --dev /dev --proc /proc)
+  usr=(--ro-bind /usr /usr)
+  [ -z "${LOOK_FILES_USR:-}" ] || usr=(--overlay-src /usr --overlay-src "$LOOK_FILES_USR" --ro-overlay /usr)
+  box=("${usr[@]}" --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 --dev /dev --proc /proc)
   for it in ld.so.cache ld.so.conf passwd group nsswitch.conf fonts glvnd vulkan egl machine-id gtk-3.0 gtk-4.0 xdg; do
     box+=(--ro-bind-try "/etc/$it" "/etc/$it")
   done
@@ -144,9 +148,10 @@ end_source() {
   windows 1
   sleep 0.5
 }
-drag() {
+drag() { drag_from 960 360; }
+drag_from() {
   local at
-  p move 960 360
+  p move "$1" "$2"
   p press left
   for at in 940 900 500 320 310; do p move "$at" 300; done
   sleep 0.3
@@ -227,6 +232,32 @@ part_fail() {
     'paths: ["/tmp/files/plain.txt"], refused: [Refused { name: "file:///tmp/a%00b", why: NoAddress }, Refused { name: "/dev/null", why: NoFile }]' \
     10 raw /tmp/odd
   one "and the next drop comes" 'paths: ["/tmp/files/plain.txt"], refused: []' 10 files /tmp/files/plain.txt
+}
+
+part_thunar() {
+  echo "== a drop from a real file manager"
+  mkdir -p /tmp/files/folder
+  local name
+  for name in "a b.txt" "日本.txt" "100%.txt"; do echo 1 >"/tmp/files/folder/$name"; done
+  forget
+  Thunar /tmp/files/folder >/tmp/thunar.log 2>&1 &
+  SRC=$!
+  windows 2
+  sleep 2
+  # A frame drawn around the three, from the empty part beneath them.
+  local at
+  p move 1260 300
+  p press left
+  for at in 1200 1000 900 830; do p move "$at" $((at / 6 - 60)); done
+  p release left
+  sleep 0.5
+  grim /tmp/shots/thunar.png
+  drag_from 880 110
+  grim /tmp/shots/thunar-over.png
+  p release left
+  expect "its three files arrive, by their exact names" \
+    'paths: ["/tmp/files/folder/100%.txt", "/tmp/files/folder/a b.txt", "/tmp/files/folder/日本.txt"], refused: []'
+  end_source
 }
 
 part_pick() {
@@ -368,6 +399,7 @@ for part in "$@"; do
     drop) part_drop ;;
     fail) part_fail ;;
     pick) part_pick ;;
+    thunar) part_thunar ;;
   esac
 done
 [ "$failures" = 0 ] && echo "all kept, on $compositor" || echo "$failures broken, on $compositor"
