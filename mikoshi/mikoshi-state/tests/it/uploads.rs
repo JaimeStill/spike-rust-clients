@@ -287,8 +287,19 @@ fn missed() -> Heard {
 #[test]
 fn what_is_chosen_stays_so_where_the_branch_above_it_is_closed() {
     let world = World::new();
-    for above in [context(SHARE), ROOT] {
+    for (above, opened_on_it) in [
+        (context(SHARE), true),
+        (ROOT, true),
+        (context(SHARE), false),
+    ] {
         let mut state = uploading_into_psyops(&world, true);
+        if !opened_on_it {
+            // It opened on another, and the person chose this one.
+            run(&mut state, [Command::Close]);
+            world.run(&mut state, Command::Open(Location::HOME));
+            world.run(&mut state, Command::Begin(Task::Upload));
+            run(&mut state, [Command::ChooseTarget(context(PSYOPS))]);
+        }
         run(&mut state, [Command::Collapse(TreeId::Target, above)]);
         let events = the_events(&state);
         state.hear(&events, missed());

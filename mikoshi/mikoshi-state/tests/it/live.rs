@@ -37,7 +37,7 @@ use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::view::{ItemView, View};
 use native_core::request::Access;
 use native_fixture::server::once;
-use native_markdown::{Block, Text};
+use native_markdown::Block;
 
 /// The longest a small text's ingest may take, which waits for a model of another machine.
 const INGEST: Duration = Duration::from_secs(120);
@@ -379,13 +379,9 @@ fn a_file_that_was_half_sent_goes_on_after_a_restart_is_placed_and_is_read() {
         panic!("{:?}", view.content().unwrap().shown());
     };
     let read = kept.document.blocks().iter().flat_map(Block::texts);
-    let read: String = read.map(Text::as_str).collect();
-    let is_same = read.trim_end() == text.trim_end();
-    assert!(
-        is_same && kept.part == Part::Whole,
-        "{:?}: {read}",
-        kept.part
-    );
+    let read: Vec<&str> = read.flat_map(|it| it.as_str().lines()).collect();
+    let sent: Vec<&str> = text.lines().collect();
+    assert_eq!((read, kept.part), (sent, Part::Whole));
     let items = mikoshi_domain::items::Items::new(client(Access::ReadOnly));
     let held = runtime().block_on(items.covered(into, &Default::default()));
     let held: Vec<_> = held

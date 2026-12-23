@@ -151,13 +151,13 @@ impl State {
     }
 
     /// Ends the open dialog's ask for files, which has its answer. It returns the context that they were asked for, where
-    /// that is chosen still and takes files.
+    /// that is chosen still: one that takes none is never asked for any.
     fn end_ask(&mut self) -> Option<ContextId> {
         let Some(Dialog::Upload { to, is_asking, .. }) = self.dialog_mut() else {
             return None;
         };
-        let chosen = to.chosen().filter(|_| std::mem::take(is_asking))?.id;
-        self.check_target(chosen).is_ok().then_some(chosen)
+        let was_asking = std::mem::take(is_asking);
+        to.chosen().filter(|_| was_asking).map(|it| it.id)
     }
 
     pub(super) fn take_files(&mut self, handed: Handed) {
