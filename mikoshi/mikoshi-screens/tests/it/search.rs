@@ -462,6 +462,7 @@ mod stress {
     /// The frame that first shows the most and longest matches, and each frame as they scroll, with a tool listening, take
     /// no more than gate 2's 4 ms (docs/foundation-proof.md) on the drawing thread. Each is the least of five runs, since
     /// whatever else the machine does only adds to them. A measure, so it runs alone and in release: `mise run stress`.
+    /// On 2026-12-23, on the development laptop: first 3.5 ms, scrolling median 0.64 ms, worst 0.76 ms at 1280.
     #[test]
     #[ignore = "a measure, in release"]
     fn the_most_matches_open_and_scroll_within_a_frame() {

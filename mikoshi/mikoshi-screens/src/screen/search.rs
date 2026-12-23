@@ -70,34 +70,31 @@ fn counted(found: &Found) -> String {
     }
 }
 
-/// The matches on view as a person reads them, kept as long as the answer is.
+/// What the matches on view are found by, kept as long as the answer is. Where the words stand in each is worked out as it
+/// is laid out, which only those in view are.
 pub(super) struct Results {
     /// Which answer they came in ([`SearchView::edition`]).
     edition: u64,
     /// The place of each.
     at: HashMap<(Sha256, ItemId), usize>,
-    /// The name of each, or its id where that couldn't be read, and the part of its text around the query.
-    entries: Vec<(Marked, Marked)>,
+    /// What was asked, as it is marked.
+    phrase: Phrase,
 }
 
 impl Results {
     fn new(edition: u64, found: &Found) -> Self {
-        let phrase = Phrase::new(&found.query);
-        let marked = |text: &str| Marked::new(text, phrase.places_in(text));
-        let mut at = HashMap::new();
         let matches = found.matches.found.iter().enumerate();
-        let entries = matches.map(|(index, it)| {
-            at.insert((it.text_sha256, it.item), index);
-            let name = it.name.as_deref().map(marked);
-            let name = name.unwrap_or_else(|| it.item.to_string().into());
-            (name, marked(&it.snippet))
-        });
-        let entries = entries.collect();
         Self {
             edition,
-            at,
-            entries,
+            at: matches
+                .map(|(index, it)| ((it.text_sha256, it.item), index))
+                .collect(),
+            phrase: Phrase::new(&found.query),
         }
+    }
+
+    fn marked(&self, text: &str) -> Marked {
+        Marked::new(text, self.phrase.places_in(text))
     }
 }
 
@@ -132,13 +129,12 @@ impl<'a> Rows<'a> {
     }
 
     fn link(&self, index: usize) -> Option<Control<Command>> {
-        let own = self.found.matches.found.get(index)?;
-        let at = Focus::View(InView::Match(own.text_sha256, own.item));
+        let found = self.found.matches.found.get(index)?;
+        let at = Focus::View(InView::Match(found.text_sha256, found.item));
         let own = self.state.control(&at)?;
-        let snippet = self.results.entries.get(index)?.1.text();
         Some(Control {
             refused: refusal(&own.kind).map(ToString::to_string),
-            about: Some(format!("{WHERE}, {snippet}")),
+            about: Some(format!("{WHERE}, {}", found.snippet)),
             ..Control::new(own.label, own.kind.map(offered))
         })
     }
@@ -188,13 +184,15 @@ impl Many<Id, Command> for Rows<'_> {
 
 impl Entries<Id, Command> for Rows<'_> {
     fn entry(&self, index: usize) -> Result<Entry, String> {
-        let Some((name, snippet)) = self.results.entries.get(index) else {
+        let Some(own) = self.found.matches.found.get(index) else {
             return Err(self.unread(index).unwrap_or_default());
         };
+        let name = own.name.as_deref().map(|it| self.results.marked(it));
         Ok(Entry {
-            name: name.clone(),
+            // One whose name could not be read shows its id.
+            name: name.unwrap_or_else(|| own.item.to_string().into()),
             status: (WHERE.to_owned(), self.theme.muted),
-            parts: vec![snippet.clone()],
+            parts: vec![self.results.marked(&own.snippet)],
         })
     }
 
