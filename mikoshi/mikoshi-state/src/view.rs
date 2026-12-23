@@ -368,6 +368,14 @@ impl SearchView {
         &self.conditions
     }
 
+    /// Asks it again if it failed and `may` says so of why.
+    fn ask_again(&mut self, may: impl Fn(&Error) -> bool) {
+        let asked = self.asked.as_mut();
+        if let Some(asked) = asked.filter(|it| it.found.error().is_some_and(may)) {
+            asked.found.again();
+        }
+    }
+
     /// The search, or `None` before anything was asked, when the view prompts for it.
     pub fn asked(&self) -> Option<&Asked> {
         self.asked.as_ref()
@@ -469,18 +477,23 @@ impl View {
         }
     }
 
-    /// Reads what shows again. What a search found is the answer to a question a person asked then, and to ask it costs the
-    /// service an embedding: it is asked again only where it isn't there.
+    /// Reads what shows again since a person asks for it: as [`read_again`](Self::read_again), and a search that failed is
+    /// asked again whyever it did.
+    pub(crate) fn ask_again(&mut self) {
+        match self {
+            Self::Search(view) => view.ask_again(|_| true),
+            _ => self.read_again(),
+        }
+    }
+
+    /// Reads what shows again since something happened. What a search found is the answer to a question a person asked
+    /// then, and to ask it costs the service an embedding: it is asked again only where it failed for what can pass, and not
+    /// where the service refused it.
     pub(crate) fn read_again(&mut self) {
         match self {
             Self::Context(view) => view.covered.again(),
             Self::Item(view) => view.detail.again(),
-            Self::Search(view) => {
-                let asked = view.asked.as_mut();
-                if let Some(asked) = asked.filter(|it| !matches!(it.found, Load::Ready(_))) {
-                    asked.found.again();
-                }
-            }
+            Self::Search(view) => view.ask_again(Error::is_transient),
             Self::Sessions(view) => {
                 let (usual, most) = PAGE_SIZES;
                 let held = view.sessions.entries().len();

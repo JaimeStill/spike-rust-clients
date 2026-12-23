@@ -163,19 +163,19 @@ impl State {
         let is_in_one = view.location(context).context().is_some();
         self.go(is_in_one.then_some(context), view);
         self.step = number;
-        self.view.read_again();
+        self.view.ask_again();
         self.unasked = unasked;
     }
 
     /// Goes to `location` as a new step of the history, since a person asked to. Opening where the client already is reads
-    /// it again. What is typed in the search and wasn't asked is left behind with the place it was typed at, unless the
-    /// same search is asked with other filters.
+    /// it again, and what is typed in the search and wasn't asked stays there. Otherwise that is left behind with the place
+    /// it was typed at, unless the same search is asked with other filters.
     pub(super) fn open(&mut self, location: Location) {
-        let is_same_search = match (&location, &self.view) {
+        let is_same = match (&location, &self.view) {
             (Location::Search { context, terms }, View::Search(view)) => {
                 *context == self.selected && terms.query == view.terms().query
             }
-            _ => false,
+            _ => location == self.location(),
         };
         // What is asked now is unasked no more, at the place that is left either.
         if let Location::Search { terms, .. } = &location {
@@ -186,7 +186,7 @@ impl State {
             });
         }
         self.lead(location);
-        if !is_same_search {
+        if !is_same {
             self.unasked = None;
         }
     }
@@ -284,7 +284,7 @@ impl State {
     pub(super) fn reload(&mut self) {
         self.path.again();
         self.tree.read_again();
-        self.view.read_again();
+        self.view.ask_again();
         self.reload_item();
         if let View::Session(view) = self.view {
             self.read_chat_again(view.session);

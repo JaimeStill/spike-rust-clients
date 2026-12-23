@@ -839,6 +839,22 @@ fn an_undo_that_was_done_after_its_answer_was_lost_is_not_undone_by_the_next() {
 }
 
 /// Nobody asked to go where the answer to a delete leads, once its dialog is closed.
+/// As a click on the tab or the tree row that is current does.
+#[test]
+fn what_is_typed_in_the_search_stays_as_a_person_opens_the_place_that_shows() {
+    let world = World::new();
+    let searched = format!("{}/search?q=a", at(SHARE));
+    for path in [at(SHARE).to_string(), searched, "/signals".to_owned()] {
+        let mut state = world.open(&path);
+        let typed = Command::Write(Field::Search, "half a".to_owned());
+        assert_eq!(state.run(typed), Ok(()));
+        assert_eq!(state.run(Command::Open(Location::read(&path))), Ok(()));
+        assert_eq!(state.query(), "half a", "{path}");
+        assert_eq!(state.run(Command::Open(at(TAPES))), Ok(()));
+        assert_eq!(state.query(), "", "{path}: it was typed there");
+    }
+}
+
 #[test]
 fn what_is_typed_in_the_search_stays_as_the_answer_to_a_delete_shows_another_view() {
     let paths = [

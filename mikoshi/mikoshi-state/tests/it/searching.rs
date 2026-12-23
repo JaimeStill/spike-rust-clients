@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
+use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::search::{Match, Matches, Query, Search, Semantic};
 use mikoshi_state::command::{Command, Field};
@@ -376,5 +377,27 @@ fn a_search_that_failed_in_an_outage_is_asked_again_and_one_that_was_answered_is
                 assert_eq!(life.waits(), None);
             }
         }
+    }
+}
+
+/// What the service refused, or doesn't have, it would refuse again: only a person asks for it once more.
+#[test]
+fn a_search_that_was_refused_is_asked_again_by_a_person_and_not_by_a_connection_that_returns() {
+    let refused = || Error::Conditions {
+        refused: vec![0],
+        detail: "it is no kind".to_owned(),
+    };
+    for error in [refused, crate::support::gone] {
+        let mut life = Life::new();
+        let events = the_events(&life.state);
+        assert!(life.does(Step::Type("one")) && life.does(Step::Enter));
+        let wait = life.waits().unwrap();
+        life.state.answer(&wait, wait.request.failed(error()));
+        let lost = Heard::Events(Told::Lost(silence()));
+        let back = Heard::Events(Told::Connected { missed: true });
+        hear(&mut life.state, &events, [lost, back]);
+        assert_eq!(life.waits(), None, "{:?}", error());
+        assert_eq!(life.state.run(Command::Reload), Ok(()));
+        assert!(life.waits().is_some(), "{:?}", error());
     }
 }
