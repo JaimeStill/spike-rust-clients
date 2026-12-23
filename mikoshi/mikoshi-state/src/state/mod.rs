@@ -1,11 +1,11 @@
 //! Everything the client shows, and what each command does to it.
 //!
 //! This module is the shell of one store (the Elm Architecture): it holds the state and says which part each
-//! command, change, and answer belongs to. Settings are a closed module, [`crate::settings`], whose data only its
-//! own commands and answers change; `settings_held` delegates to it and turns its events into notices and the
-//! outbox. Each other feature is still a file of `State`, sharing its privacy, with whether its commands can be run,
+//! command, change, and answer belongs to. Two are closed modules, whose data only their own commands and answers
+//! change: [`crate::settings`] and [`crate::uploads`]. `settings_held` and `uploads_held` turn their events into notices
+//! and the outbox. Each other feature is still a file of `State`, sharing its privacy, with whether its commands can be run,
 //! what they do, and what its answers change: `places`, `contexts`, `items`, `content`, `search`, `rules`,
-//! `uploads`, and for chat `chat`, `posts`, `drafts`, and `answers`. The rest is what they share: `overlay` is
+//! and for chat `chat`, `posts`, `drafts`, and `answers`. The rest is what they share: `overlay` is
 //! what is open on top and what that covers, `changes` sends a change and takes it back, `fresh` reads again
 //! what an event made old, and `focus` keeps the focus on something a person can use.
 
@@ -27,7 +27,7 @@ mod removals;
 mod rules;
 mod search;
 mod settings_held;
-mod uploads;
+mod uploads_held;
 
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
@@ -44,12 +44,13 @@ use crate::focus::{Focus, InHeader, InView};
 use crate::kit::history::History;
 use crate::kit::load::Load;
 use crate::kit::notices::{Notice, Notices};
+use crate::kit::turns::Turns;
 use crate::location::Location;
 use crate::picker::Picker;
 use crate::request::{Answer, Heard, Listen, Report, Request, Source, Wait};
 use crate::settings;
 use crate::tree::{Tree, TreeId};
-use crate::uploads::Upload;
+use crate::uploads;
 use crate::view::View;
 use changes::{Sending, Undo};
 use drafts::{Draft, Returned, Said};
@@ -57,7 +58,6 @@ use fresh::Pin;
 use overlay::{Overlay, Pane};
 use places::{Called, Kept, Step};
 use posts::Post;
-use uploads::Notes;
 
 pub(crate) use answers::beginning;
 pub(crate) use chat::is_savable;
@@ -169,10 +169,7 @@ pub struct State {
     tree: Tree,
     pane: Pane,
     settings: settings::Model,
-    uploads: Vec<Upload>,
-    next_upload: u64,
-    notes: Notes,
-    told_of_notes: bool,
+    uploads: uploads::Model,
     saves: Vec<Save>,
     /// How the last download of each item ended.
     saved: Ended,
@@ -183,7 +180,7 @@ pub struct State {
     sending: Option<Sending>,
     doubts: Doubts,
     undo: Vec<Undo>,
-    turns: u64,
+    turns: Turns,
     asked_in: u64,
     /// How many views have opened: a view's controls are new ones in each.
     visits: u64,
@@ -215,6 +212,7 @@ impl State {
             uploads,
             news,
         } = start.left;
+        let (uploads, found) = uploads::Model::take_up(uploads, start.is_read_only);
         let mut state = Self {
             zone: Zone::UTC,
             has_own_zone: false,
@@ -232,10 +230,7 @@ impl State {
                 Pane::Drawer { is_open: false }
             },
             settings: settings::Model::new(settings),
-            uploads: Vec::new(),
-            next_upload: 0,
-            notes: Notes::default(),
-            told_of_notes: false,
+            uploads,
             saves: Vec::new(),
             saved: Ended::default(),
             unasked: None,
@@ -244,7 +239,7 @@ impl State {
             sending: None,
             doubts: Doubts::default(),
             undo: Vec::new(),
-            turns: 0,
+            turns: Turns::default(),
             asked_in: 0,
             visits: 0,
             dialogs: 0,
@@ -261,7 +256,7 @@ impl State {
             live: Live::default(),
             pins: Vec::new(),
         };
-        state.take_up(uploads);
+        found.into_iter().for_each(|it| state.take_upload_event(it));
         state.show(start.location);
         state.take_zone(start.zone);
         state.settled();
@@ -359,7 +354,7 @@ impl State {
             .effects()
             .map(|wait| wait.map(Request::Settings));
         let writes = settings.into_iter().chain(self.place_write());
-        let writes = writes.chain(self.note_writes());
+        let writes = writes.chain(self.uploads.writes());
         let sends = self.sends().into_iter().chain(writes);
         let unseen = self.unseen().chain(self.unseen_removal());
         sends.chain(reads).chain(unseen).collect()
@@ -394,7 +389,7 @@ impl State {
             source: Source::Events,
         });
         let posts = events.into_iter().chain(self.post_listens());
-        let files = self.upload_listens().chain(self.content_listens());
+        let files = self.uploads.listens().chain(self.content_listens());
         posts.chain(files).collect()
     }
 
@@ -409,8 +404,7 @@ impl State {
     }
 
     fn next_turn(&mut self) -> u64 {
-        self.turns += 1;
-        self.turns
+        self.turns.next()
     }
 }
 
@@ -491,10 +485,10 @@ impl State {
             Command::Pick(Pick::Files(context)) => self.check_target(*context),
             Command::Pick(Pick::Place(item)) => self.check_save(item),
             Command::Upload(context, files) => self.check_upload(*context, files),
-            Command::Pause(id) => self.check_pause(*id),
-            Command::GoOn(id) => self.check_go_on(*id),
-            Command::Cancel(id) => self.check_cancel(*id),
-            Command::Clear(id) => self.check_clear(*id),
+            Command::Pause(id) => self.uploads.check_pause(*id),
+            Command::GoOn(id) => self.uploads.check_go_on(*id),
+            Command::Cancel(id) => self.uploads.check_cancel(*id),
+            Command::Clear(id) => self.uploads.check_clear(*id),
             Command::Fetch => self.check_fetch(),
             Command::StopFetching => self.check_stop_fetching(),
             Command::ToggleStages => self.check_stages(),
@@ -575,11 +569,17 @@ impl State {
             Command::Choose(session, call, choice) => self.choose(session, call, choice),
             Command::Decide(session, decisions) => self.decide(session, decisions),
             Command::Pick(pick) => self.outbox.push(Event::PickWanted(pick)),
-            Command::Upload(context, files) => self.upload_files(context, files),
-            Command::Pause(id) => self.pause_upload(id),
-            Command::GoOn(id) => self.go_on(id),
-            Command::Cancel(id) => self.cancel_upload(id),
-            Command::Clear(id) => self.clear_upload(id),
+            Command::Upload(context, files) => self.uploads.add(context, files),
+            Command::Pause(id) => self.uploads.pause(id, &mut self.turns),
+            Command::GoOn(id) => {
+                let event = self.uploads.go_on(id, &mut self.turns);
+                self.take_upload_event(event);
+            }
+            Command::Cancel(id) => {
+                let event = self.uploads.cancel(id, &mut self.turns);
+                self.take_upload_event(event);
+            }
+            Command::Clear(id) => self.uploads.clear(id),
             Command::Fetch => self.fetch(),
             Command::StopFetching => self.stop_fetching(),
             Command::ToggleStages => self.toggle_stages(),
@@ -625,7 +625,10 @@ impl State {
             (Source::Events, _) => return,
             (Source::Message(..) | Source::Decisions(..), heard) => self.hear_post(listen, heard),
             _ if !self.listens().contains(listen) => return,
-            (Source::Upload(id, _) | Source::Cancel(id, _), heard) => self.hear_upload(*id, heard),
+            (Source::Upload(id, _) | Source::Cancel(id, _), heard) => {
+                let event = self.uploads.hear(*id, heard);
+                event.into_iter().for_each(|it| self.take_upload_event(it));
+            }
             (Source::Content(..), heard) => self.hear_content(heard),
             (Source::Save(..), heard) => self.hear_save(listen, heard),
             (Source::Stages(_), heard) => self.hear_stage(heard),
@@ -638,8 +641,7 @@ impl State {
         self.follow_unsent();
         self.follow_made();
         self.drop_pins();
-        self.start_uploads();
-        self.keep_notes();
+        self.uploads.settle(self.is_read_only, &mut self.turns);
         self.keep_place();
     }
 
@@ -671,7 +673,10 @@ impl State {
                 self.take_subagent(*session, *agent, *read);
             }
             (Request::Cited(items), Answer::Names(names)) => self.take_cited(items, names),
-            (Request::Note(id, _), Answer::Note(written)) => self.note_written(*id, written),
+            (Request::Note(id, _), Answer::Note(written)) => {
+                let event = self.uploads.note_written(*id, written);
+                event.into_iter().for_each(|it| self.take_upload_event(it));
+            }
             (Request::Place(_), Answer::Place(_)) => self.place_written(),
             (Request::Settings(request), Answer::Settings(written)) => {
                 self.settings
