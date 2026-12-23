@@ -139,11 +139,11 @@ impl<F: Feed> Screen<F> {
         } else {
             0.0
         };
-        let inside = self.inside(ui, inner);
-        let height = inside.height + 2.0 * reach;
         let around = 2.0 * (edge - reach) + head + theme.space.m + foot;
         // As a browser caps a modal dialog: by the window less 2em and 6 pixels.
         let room = (window.height() - theme.em(2.0) - 6.0 - around - 2.0 * reach).max(40.0);
+        let inside = self.inside(ui, (inner, room - 2.0 * reach));
+        let height = inside.height + 2.0 * reach;
         let shown = height.min(room);
         let high = 2.0 * edge + head + theme.space.m + foot + shown - 2.0 * reach;
         let corner = window.center().moved(-width / 2.0, -high / 2.0);
@@ -274,12 +274,12 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Lays out what the open dialog holds, in a body this wide.
-    fn inside(&self, ui: &mut Ui<'_, Id>, width: f32) -> Inside {
+    fn inside(&self, ui: &mut Ui<'_, Id>, (width, room): (f32, f32)) -> Inside {
         match self.feed.state().dialog() {
             Some(Dialog::Settings) => self.settings(ui, width),
             Some(Dialog::Help) => self.help(ui, width),
             Some(Dialog::Citations { .. }) => self.citations(ui, width),
-            _ => self.form(ui, width),
+            _ => self.form(ui, (width, room)),
         }
     }
 
@@ -291,7 +291,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// What the dialog of an action is about, its fields, and why it didn't go ahead.
-    fn form(&self, ui: &mut Ui<'_, Id>, width: f32) -> Inside {
+    fn form(&self, ui: &mut Ui<'_, Id>, (width, room): (f32, f32)) -> Inside {
         let theme = &self.theme;
         let gap = theme.space.xs;
         let mut inside = Inside::default();
@@ -314,7 +314,7 @@ impl<F: Feed> Screen<F> {
             self.conditions(ui, &mut inside, filter, width);
         }
         if let Some(chosen) = self.chosen_drawn(width) {
-            let high = self.picker_height(ui);
+            let high = self.picker_height(ui, room);
             let place = Rect::sized(Point::new(0.0, inside.next(gap)), width, high);
             inside.add(place, Part::Picker);
             inside.say(Region::Chosen, ui.backend.lay(chosen), gap);

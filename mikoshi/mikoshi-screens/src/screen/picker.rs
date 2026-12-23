@@ -55,11 +55,12 @@ impl<F: Feed> Screen<F> {
         Some(chosen.unwrap_or_else(|| "none chosen".to_owned()))
     }
 
-    /// How high the tree's frame is.
-    pub(super) fn picker_height(&self, ui: &Ui<'_, Id>) -> f32 {
+    /// How high the tree's frame is, in a dialog that has this much room for it: never more, so that all of it can be in
+    /// view, and with it the row that has the focus.
+    pub(super) fn picker_height(&self, ui: &Ui<'_, Id>, room: f32) -> f32 {
         let theme = &self.theme;
         let most = (ui.window().height() * OF_WINDOW).min(theme.em(MOST));
-        most.max(theme.em(LEAST)).round()
+        most.max(theme.em(LEAST)).min(room).floor()
     }
 
     /// Shows the tree in its frame.

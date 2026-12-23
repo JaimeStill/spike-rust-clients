@@ -23,12 +23,12 @@ use native_components::tokens::Scheme;
 use native_core::error::Error as ServiceError;
 use native_core::page::Page;
 use native_own::Window;
-use native_toolkit::Rect;
 use native_toolkit::adapter::HeardNode;
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::{Action, Role};
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::node_id;
+use native_toolkit::{Rect, Wheel};
 use serde::de::DeserializeOwned;
 
 fn numbered(number: usize) -> String {
@@ -509,6 +509,48 @@ fn a_context_is_chosen_by_a_click_and_another_after_a_refusal() {
     assert_eq!(words(&window, Region::Chosen), "New parent: none chosen");
 }
 
+/// In a low window with large text, the row that has the focus shows, both as the dialog opens and as the arrows move it;
+/// the wheel moves the dialog's tree alone, and another dialog's tree begins at its top.
+#[test]
+fn a_low_dialog_shows_the_row_with_the_focus_and_its_tree_scrolls_alone() {
+    let path = format!("/contexts/{}", numbered(TAPES));
+    let mut window = opened(&path, (1280.0, 400.0), TextSize::Largest);
+    let root = Id::Dialog(InDialog::Row(RowKey::Context(ContextId::ROOT)));
+    let shows = |window: &Shown, id: &Id| {
+        let (view, row) = (place(window, &Id::Region(Region::Body)), place(window, id));
+        // Cut by an edge it would be less high than a row is.
+        row.height() > 48.0 && row.top >= view.top && row.bottom <= view.bottom
+    };
+    let open = |window: &mut Shown| {
+        let begin = Command::Begin(Task::MoveContext);
+        assert_eq!(window.app_mut().app.feed_mut().run(begin), Ok(()));
+        rest(window);
+        assert_eq!(window.app().focus(), Some(&root));
+        assert!(shows(window, &root), "{:?}", place(window, &root));
+        window.ask(Action::Expand, node_id(&row(SHARE)));
+        rest(window);
+        place(window, &root)
+    };
+    let top = open(&mut window);
+    window.point(top.center());
+    window.frame();
+    window.wheel(Wheel {
+        lines: 0.0,
+        points: -10.0,
+    });
+    rest(&mut window);
+    let scrolled = place(&window, &root);
+    let by = top.bottom - scrolled.bottom;
+    assert!((by - 10.0).abs() < 1.0, "it moved by {by}");
+    for to in [SHARE, PSYOPS, RECORDS] {
+        press(&mut window, Key::Down);
+        assert_eq!(window.app().focus(), Some(&row(to)));
+        assert!(shows(&window, &row(to)), "{:?}", place(&window, &row(to)));
+    }
+    press(&mut window, Key::Escape);
+    assert_eq!(open(&mut window), top);
+}
+
 /// The filter's conditions are filled in by the keyboard, each with its number, and those that are refused say so, to a
 /// tool too. What is typed in one after says nothing of it any more.
 #[test]
@@ -552,6 +594,9 @@ fn a_refused_condition_is_marked_until_it_is_changed() {
             value.invalid
         };
         assert_eq!([0, 1].map(|it| marked(&window, it)), [false, true]);
+        let mut marks = window.app().marks().iter();
+        let is_drawn = |mark: &Mark| matches!(mark, Mark::Text(text) if text.text == "Refused");
+        assert!(marks.any(is_drawn), "it is said on its row");
         let why = words(&window, Region::Trouble);
         assert!(why.contains("condition 2"), "{why}");
         assert_eq!(
