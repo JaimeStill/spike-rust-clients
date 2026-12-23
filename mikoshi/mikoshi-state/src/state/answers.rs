@@ -53,7 +53,7 @@ impl State {
     pub(super) fn dialog_links(&self) -> Vec<Location> {
         match self.dialog() {
             Some(Dialog::Upload { .. }) => {
-                let there = self.uploads.iter().filter(|it| it.is_over());
+                let there = self.uploads().iter().filter(|it| it.is_over());
                 there.map(|it| it.place()).collect()
             }
             Some(Dialog::Citations { .. }) => {

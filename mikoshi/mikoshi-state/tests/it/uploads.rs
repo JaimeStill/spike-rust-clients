@@ -496,6 +496,20 @@ fn a_few_notes_are_written_at_once_and_those_of_what_is_sent_come_first() {
 }
 
 #[test]
+fn a_disk_that_takes_no_note_is_told_of_once() {
+    let world = World::new();
+    let mut state = world.open(&at(SHARE));
+    send(&mut state, &["a", "b"]);
+    assert_eq!(state.told(), [""; 0]);
+    let told = [1, 0].map(|_| {
+        let (_, wait) = noted(&state).remove(0);
+        state.answer(&wait, Answer::Note(Err(silence())));
+        state.told().len()
+    });
+    assert_eq!(told, [1, 0]);
+}
+
+#[test]
 fn files_go_up_into_the_context_and_nothing_is_left_noted() {
     let place = Place::new("up", Store::new(4, |it| it));
     let (a, b) = (

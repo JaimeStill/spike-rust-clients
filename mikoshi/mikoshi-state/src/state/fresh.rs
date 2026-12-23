@@ -184,7 +184,10 @@ impl State {
             Heard::Connected { missed } => {
                 let was_lost = matches!(self.live, Live::Lost(_));
                 self.live = Live::Connected;
-                self.connection_is_back();
+                let go_on = self
+                    .uploads
+                    .connection_is_back(self.is_read_only, &mut self.turns);
+                self.take_upload_events(go_on);
                 // After an outage what shows is read again, as after a missed event: the reads that failed meanwhile
                 // are among it, and the rest cost one read each, once. What a view has of it that isn't worth reading
                 // again, the view itself keeps (`View::read_again`).
