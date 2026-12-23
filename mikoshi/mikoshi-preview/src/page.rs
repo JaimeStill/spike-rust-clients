@@ -77,7 +77,8 @@ fn hold(client: &Client, told: &str) -> Vec<Part> {
     parts
 }
 
-/// What opens over a state, each closed by [`close`].
+/// What opens over a state. The dialogs of uploads and of tool rules are the state's alone so far: nothing on the screen
+/// opens them, and their rows are on no page.
 fn overlays() -> Vec<Asked> {
     let tasks = [
         Task::CreateContext,
@@ -86,8 +87,6 @@ fn overlays() -> Vec<Asked> {
         Task::DeleteContext,
         Task::DeleteItem,
         Task::FilterSearch,
-        Task::EditRules,
-        Task::Upload,
         Task::Citations,
         Task::Answers,
         Task::SaveAnswer(1),
@@ -181,6 +180,8 @@ fn wherever_it_is_and_however_the_service_answers_so_it_has() {
         Some(deep),
         sessions,
         session::location(),
+        // The service never says what it is.
+        Held::location(),
         Some(Location::Signals),
         Some(Location::read("/nowhere/at/all")),
     ];
