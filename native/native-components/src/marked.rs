@@ -2,6 +2,7 @@
 
 use native_toolkit::{Color, Job, Laid, Rect, Style};
 use std::ops::Range;
+use unicode_segmentation::GraphemeCursor;
 
 /// A text, and which parts of it are marked, in bytes. A tool is told the text alone.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -11,10 +12,14 @@ pub struct Marked {
 }
 
 impl Marked {
-    /// This text with these parts marked. They are kept in order and none over another: of two that meet, the one that
-    /// starts first is.
+    /// This text with these parts marked, each of whole letters as a person sees them: one that ends between a letter and
+    /// the accent that follows it has the accent too. They are kept in order and none over another: of two that meet, the
+    /// one that starts first is.
     pub fn new(text: impl Into<String>, mut marks: Vec<Range<usize>>) -> Self {
         let text = text.into();
+        for mark in &mut marks {
+            *mark = whole(&text, mark);
+        }
         marks.sort_by_key(|mark| mark.start);
         let mut end = 0;
         marks.retain(|mark| {
@@ -62,6 +67,34 @@ impl Marked {
         });
         on_each.collect()
     }
+}
+
+/// The same part of a text, from the start of its first letter to the end of its last: a letter is an extended grapheme
+/// cluster (UAX #29), which is drawn as one.
+fn whole(text: &str, part: &Range<usize>) -> Range<usize> {
+    if part.is_empty() {
+        return part.clone();
+    }
+    let (start, end) = (
+        text.floor_char_boundary(part.start),
+        text.ceil_char_boundary(part.end),
+    );
+    // A cursor that has the whole text always answers.
+    let cursor = |at| GraphemeCursor::new(at, text.len(), true);
+    let is_between = |at| cursor(at).is_boundary(text, 0).unwrap_or(true);
+    let before = |at| cursor(at).prev_boundary(text, 0).ok().flatten();
+    let after = |at| cursor(at).next_boundary(text, 0).ok().flatten();
+    let start = if is_between(start) {
+        start
+    } else {
+        before(start).unwrap_or(0)
+    };
+    let end = if is_between(end) {
+        end
+    } else {
+        after(end).unwrap_or(text.len())
+    };
+    start..end
 }
 
 impl From<String> for Marked {

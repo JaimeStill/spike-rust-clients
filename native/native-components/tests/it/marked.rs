@@ -166,6 +166,31 @@ fn a_roomy_list_has_more_space_in_and_between_its_entries<D: Driver<Found>>() {
     assert!((roomy.1 - close.1 - more).abs() <= 1.0);
 }
 
+/// A letter as a person sees it may be of several characters, of which a search can find the first alone.
+#[test]
+fn a_mark_is_of_whole_letters() {
+    for (text, part, whole) in [
+        // An accent that follows its letter, at the end and at the start.
+        ("a cafe\u{301} here", 2..6, 2..8),
+        ("e\u{301}t", 1..4, 0..4),
+        // A family of three, joined, and a flag of two.
+        ("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}!", 0..4, 0..18),
+        ("\u{1F1EF}\u{1F1F5}", 0..4, 0..8),
+        // Within a character, and past the end.
+        ("東京", 1..4, 0..6),
+        ("ab", 1..9, 1..2),
+        ("cafe", 0..3, 0..3),
+        ("e\u{301}", 1..1, 1..1),
+    ] {
+        let marks = |part: &Range<usize>| Marked::new(text, vec![part.clone()]);
+        assert_eq!(marks(&part), marks(&whole), "{text:?} {part:?}");
+        let halves = vec![whole.clone(), part.clone()];
+        assert_eq!(Marked::new(text, halves), marks(&whole), "{text:?} twice");
+    }
+    let accent = Marked::new("cafe\u{301}", vec![0..4]);
+    assert_ne!(accent, Marked::new("cafe\u{301}", Vec::new()));
+}
+
 #[test]
 fn marks_are_in_order_and_none_is_over_another() {
     let marks = vec![30..35, 4..9, 6..12, 5..8, 9..10, 20..20];

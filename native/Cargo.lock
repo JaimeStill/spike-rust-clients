@@ -2391,6 +2391,7 @@ dependencies = [
  "native-own",
  "native-tokens",
  "native-toolkit",
+ "unicode-segmentation",
 ]
 
 [[package]]
