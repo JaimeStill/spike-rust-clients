@@ -1,7 +1,7 @@
 //! The space around the blocks of a conversation, and how high they may be.
 
 use crate::Theme;
-use native_markdown::{Block, Conversation, Kind, Speaker};
+use native_markdown::{Block, Conversation, Joint, Kind, Speaker};
 
 /// Between what the person wrote, with its title, and the top and bottom of its box: `space.2xs`, at a list's scale of 1.
 const PADDING: f32 = 0.5 * Theme::SPACE;
@@ -22,7 +22,11 @@ pub fn estimate(block: &Block, width: f32, text: f32) -> f32 {
     let height = match &block.kind {
         Kind::Title(title) => line * lines(&title.words()),
         Kind::Heading(_, text) | Kind::Paragraph(text) => line * lines(text.as_str()),
-        Kind::Code { lines: code, .. } => line * code.len() as f32 + 24.0,
+        Kind::Code { lines: code, .. } => {
+            let ends = usize::from(block.piece.starts()) + usize::from(block.piece.ends());
+            let own = code.iter().map(|it| line * lines(it.as_str()));
+            own.sum::<f32>() + 12.0 * ends as f32
+        }
         Kind::Lines(own) => own.iter().map(|it| line * lines(it.as_str())).sum(),
         Kind::Table { rows, .. } => (line + 14.0) * rows.len() as f32,
         Kind::Image { .. } => line + 24.0,
@@ -55,6 +59,15 @@ pub fn beside(theme: &Theme, speaker: Speaker, width: f32) -> (f32, f32) {
         (width - room(theme, speaker, width) - pad, pad)
     } else {
         (0.0, 0.0)
+    }
+}
+
+/// Whether a tool reads a block as one with the block before it, of which it is the next piece. The lines of a file are
+/// read a piece at a time, since there may be very many, but each line whole.
+pub fn joins(block: &Block) -> bool {
+    match (&block.kind, block.piece.before) {
+        (_, Joint::Apart) | (Kind::Lines(_), Joint::Line) => false,
+        (_, Joint::Line | Joint::Within) => true,
     }
 }
 
@@ -98,6 +111,7 @@ pub fn around(conversation: &Conversation, message: usize, block: usize) -> (f32
 /// The space between a block and the one above it.
 fn space_above(block: &Block) -> f32 {
     match &block.kind {
+        _ if block.piece.number > 0 => 0.0,
         Kind::Heading(1..=2, _) => 22.0,
         Kind::Heading(..) => 16.0,
         Kind::Lines(_) => 0.0,

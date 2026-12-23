@@ -6,6 +6,7 @@
 use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use native_core::content::{Kind, decode, format_json, sniff};
 use native_core::error::Error as ServiceError;
@@ -21,9 +22,9 @@ use crate::items::{Item, Items};
 
 /// The most of JSON that is read, since it has to be whole to be laid out.
 pub const JSON_LIMIT: usize = 4 << 20;
-/// The most of a text that is shown. A screen lays a paragraph or a page of code out as one, so this is what bounds the
-/// time that a file can take of a frame: the worst of eight shapes, a table, took 68 ms of the 100 that a person doesn't
-/// notice (`docs/foundation-proof.md`).
+/// The most of a text that is shown. A text is laid out where it shows, however long it is, but all of it is read as
+/// Markdown and told to a tool in the frame that opens it, so this is what bounds that frame: the worst of ten shapes, a
+/// table, takes 43 ms of the 100 that a person doesn't notice (`docs/foundation-proof.md`).
 pub const TEXT_LIMIT: usize = 128 << 10;
 /// How much of content of an unknown type is looked at.
 const SNIFF_LIMIT: usize = 1 << 20;
@@ -53,8 +54,9 @@ pub enum Preview {
 pub struct Text {
     /// How: as it is, as Markdown, or as JSON.
     pub kind: Kind,
-    /// The text. JSON is laid out already.
-    pub text: String,
+    /// The text. JSON is laid out already. It is one and the same for as long as it is this text, so whoever shows it
+    /// knows by that whether it is another, and needn't compare the letters.
+    pub text: Arc<str>,
     /// Whether that is all of it.
     pub is_whole: bool,
     /// Why JSON shows as it was sent.
@@ -173,7 +175,7 @@ impl Items {
             let is_whole = is_whole && !is_cut;
             Preview::Text(Text {
                 kind,
-                text,
+                text: text.into(),
                 is_whole,
                 note,
             })

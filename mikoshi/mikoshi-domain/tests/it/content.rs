@@ -47,7 +47,7 @@ impl Shelf {
 fn text(kind: Kind, text: &str) -> Preview {
     Preview::Text(Text {
         kind,
-        text: text.to_owned(),
+        text: text.into(),
         is_whole: true,
         note: None,
     })

@@ -3,7 +3,7 @@
 //! the painter's to say.
 
 use native_toolkit::contract::{Area, Ink};
-use native_toolkit::{Color, FillRule, Outline, Paint, Path, Point};
+use native_toolkit::{Color, FillRule, Outline, Paint, Path, Point, Rect};
 use std::f32::consts::TAU;
 
 /// How far a curve's lines may be from it.
@@ -13,8 +13,8 @@ const BAND: f32 = 0.25;
 /// How many corners stand for a join's circle.
 const ROUND: usize = 16;
 
-/// The triangles of a path's fill, then of its stroke.
-pub fn paint(path: &Path, paint: Paint) -> Vec<Ink> {
+/// The triangles of a path's fill, as far down as `clip` shows it, then of its stroke.
+pub fn paint(path: &Path, paint: Paint, clip: &Rect) -> Vec<Ink> {
     let outlines = path.outlines(TOLERANCE);
     let area = |triangles: Vec<[Point; 3]>, color: Color| {
         let triangles = triangles.into_iter().map(|it| (it, color)).collect();
@@ -22,7 +22,7 @@ pub fn paint(path: &Path, paint: Paint) -> Vec<Ink> {
     };
     let fill = paint
         .fill
-        .map(|color| area(fill(&outlines, paint.rule), color));
+        .map(|color| area(fill(&outlines, paint.rule, clip), color));
     let stroke = paint
         .stroke
         .map(|it| area(stroke_of(&outlines, it.width), it.color));
@@ -30,12 +30,15 @@ pub fn paint(path: &Path, paint: Paint) -> Vec<Ink> {
 }
 
 /// Each band's spans that the rule says are inside, at the band's middle, as two triangles each.
-fn fill(outlines: &[Outline], rule: FillRule) -> Vec<[Point; 3]> {
+fn fill(outlines: &[Outline], rule: FillRule, clip: &Rect) -> Vec<[Point; 3]> {
     let ys = outlines.iter().flat_map(|it| &it.points).map(|it| it.y);
     let (top, bottom) = ys.fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
+    let (top, bottom) = (top.max(clip.top - BAND), bottom.min(clip.bottom));
+    // Counted, and not added up: far from the window a band is less than `f32` can add.
+    let bands = ((bottom - top) / BAND).ceil() as usize;
     let mut triangles = Vec::new();
-    let mut y = top;
-    while y < bottom {
+    for band in 0..bands {
+        let y = top + band as f32 * BAND;
         let middle = y + BAND / 2.0;
         // Where each edge crosses the middle, and which way it winds.
         let mut crossings: Vec<(f32, i32)> = Vec::new();
@@ -68,7 +71,6 @@ fn fill(outlines: &[Outline], rule: FillRule) -> Vec<[Point; 3]> {
                 triangles.push([corners[0], corners[2], corners[3]]);
             }
         }
-        y += BAND;
     }
     triangles
 }

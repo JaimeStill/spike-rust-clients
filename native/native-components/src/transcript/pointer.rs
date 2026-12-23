@@ -208,7 +208,8 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             return 0..0;
         };
         let block = |it: &Held| (it.at().message, it.at().block);
-        let from = self.held.partition_point(|it| block(it) < first.key);
+        let end = |it: &Held| (it.end().message, it.end().block);
+        let from = self.held.partition_point(|it| end(it) < first.key);
         let to = self.held.partition_point(|it| block(it) <= last.key);
         from..to
     }

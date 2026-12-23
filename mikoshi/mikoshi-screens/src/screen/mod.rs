@@ -40,12 +40,14 @@ use self::outbox::Told;
 use self::places::{Place, content_name};
 use crate::Feed;
 use crate::follow;
+use mikoshi_domain::content::Preview;
 use mikoshi_domain::id::ContextId;
 use mikoshi_state::command::Command as Asked;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
+use mikoshi_state::view::View;
 use native_catalog::{Event, Themes};
 use native_components::tokens::Scheme;
 use native_components::{Command as Reading, Destination, Grip, Lead, LinkKey, Theme, Tree};
@@ -311,7 +313,15 @@ impl<F: Feed> Screen<F> {
     fn follow(&mut self) {
         self.follow_step();
         let here = &mut self.here;
-        follow::follow(self.feed.state(), &mut here.shown, &mut here.transcript);
+        let state = self.feed.state();
+        if let View::Item(view) = state.view() {
+            let content = view.content().and_then(|it| it.shown().shown());
+            if let Some(Preview::Text(text)) = content {
+                follow::read(text, &mut here.read, &mut here.transcript);
+            }
+        } else {
+            follow::follow(state, &mut here.shown, &mut here.transcript);
+        }
     }
 
     fn settle(&mut self) {

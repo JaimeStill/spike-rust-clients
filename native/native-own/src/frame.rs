@@ -48,13 +48,34 @@ pub struct Frame<'a> {
 }
 
 impl Frame<'_> {
-    fn paint(&mut self, what: Ink) {
-        let clip = self.clip;
-        self.kit.painted.push(Out { clip, what });
+    /// Paints what stands in `place`, where some of that shows.
+    fn paint(&mut self, place: Rect, what: Ink) {
+        if self.shows(&place) {
+            let clip = self.clip;
+            self.kit.painted.push(Out { clip, what });
+        }
+    }
+
+    /// Whether anything in a place shows.
+    fn shows(&self, place: &Rect) -> bool {
+        let clip = &self.clip;
+        place.left < clip.right
+            && place.right > clip.left
+            && place.top < clip.bottom
+            && place.bottom > clip.top
     }
 
     fn letters(&mut self, layout: &Layout<Color>, at: Point, color: Option<Color>) {
         for line in layout.lines() {
+            let (own, size) = (line.metrics(), line.runs().map(|run| run.font_size()));
+            // Ink may reach out of its line, and no farther than its letters are large.
+            let reach = size.fold(0.0, f32::max);
+            let (top, bottom) = (at.y + own.block_min_coord, at.y + own.block_max_coord);
+            let (left, right) = (self.clip.left, self.clip.right);
+            let place = Rect::new(left, top - reach, right, bottom + reach);
+            if !self.shows(&place) {
+                continue;
+            }
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(run) = item else {
                     continue;
@@ -64,17 +85,15 @@ impl Frame<'_> {
                 let (left, across) = (at.x + run.offset(), run.advance());
                 let rule = |offset: f32, size: f32| {
                     let top = at.y + (run.baseline() - offset).round();
-                    let rect = Rect::sized(Point::new(left, top), across, size.round().max(1.0));
-                    Ink::Fill(rect, color)
+                    Rect::sized(Point::new(left, top), across, size.round().max(1.0))
                 };
                 if run.style().underline.is_some() {
-                    self.paint(rule(metrics.underline_offset, metrics.underline_size));
+                    let rect = rule(metrics.underline_offset, metrics.underline_size);
+                    self.paint(rect, Ink::Fill(rect, color));
                 }
                 if run.style().strikethrough.is_some() {
-                    self.paint(rule(
-                        metrics.strikethrough_offset,
-                        metrics.strikethrough_size,
-                    ));
+                    let rect = rule(metrics.strikethrough_offset, metrics.strikethrough_size);
+                    self.paint(rect, Ink::Fill(rect, color));
                 }
                 let letters = self.kit.fonts.letters(run.run().font());
                 let glyphs = run.positioned_glyphs().map(|glyph| {
@@ -90,14 +109,16 @@ impl Frame<'_> {
                 } else {
                     weight
                 };
-                self.paint(Ink::Letters(Letters {
+                let letters = Letters {
                     all,
                     size: run.run().font_size(),
                     color,
                     family,
                     weight,
                     italic: run.run().synthesis().skew().is_some() || is_italic(run.run().font()),
-                }));
+                };
+                let place = Rect::new(left - reach, place.top, left + across + reach, place.bottom);
+                self.paint(place, Ink::Letters(letters));
             }
         }
     }
@@ -118,21 +139,27 @@ impl Backend for Frame<'_> {
     }
 
     fn fill(&mut self, rect: Rect, _round: f32, color: Color) {
-        self.paint(Ink::Fill(rect, color));
+        self.paint(rect, Ink::Fill(rect, color));
     }
 
     fn edge(&mut self, rect: Rect, _round: f32, width: f32, color: Color) {
-        self.paint(Ink::Edge(rect, width, color));
+        self.paint(rect.inset(-width, -width), Ink::Edge(rect, width, color));
     }
 
     fn path(&mut self, path: &Path, paint: Paint) {
-        for ink in crate::path::paint(path, paint) {
-            self.paint(ink);
+        let reach = paint.stroke.map_or(0.0, |it| it.width / 2.0);
+        let Some(place) = path.bounds().map(|it| it.inset(-reach, -reach)) else {
+            return;
+        };
+        if self.shows(&place) {
+            for ink in crate::path::paint(path, paint, &self.clip) {
+                self.paint(place, ink);
+            }
         }
     }
 
     fn picture(&mut self, rect: Rect, _picture: &Picture) {
-        self.paint(Ink::Picture(rect));
+        self.paint(rect, Ink::Picture(rect));
     }
 
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {
@@ -160,7 +187,8 @@ impl Backend for Frame<'_> {
         let around = self.clip;
         self.clip = inner.cut(&around);
         let mut fill = |rect: Rect, color| {
-            self.paint(Ink::Fill(rect.moved(origin.x, origin.y), color));
+            let rect = rect.moved(origin.x, origin.y);
+            self.paint(rect, Ink::Fill(rect, color));
         };
         if typed.is_some() {
             for rect in editor.highlight() {

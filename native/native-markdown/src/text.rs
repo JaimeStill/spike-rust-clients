@@ -28,6 +28,24 @@ pub struct Link {
     pub about: Option<Arc<str>>,
     /// Where it starts in the source.
     pub source: usize,
+    /// Where a cut falls in it.
+    pub cut: Option<Cut>,
+}
+
+/// Part of a link that goes on in another piece of its block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cut {
+    /// All of the link's words: what it is judged by, and called.
+    pub words: Arc<str>,
+    /// Whether it starts in a piece before this one.
+    pub is_rest: bool,
+}
+
+impl Link {
+    /// All of its words, of which these are in one text.
+    pub fn words<'a>(&'a self, own: &'a str) -> &'a str {
+        self.cut.as_ref().map_or(own, |cut| &cut.words)
+    }
 }
 
 /// A place in a document between two letters, which stays the same as the document grows. Places
@@ -138,6 +156,7 @@ impl Text {
                 target,
                 about,
                 source,
+                cut: None,
             };
             self.lead(range, &link);
         }
@@ -198,34 +217,101 @@ impl Text {
 
     /// Splits it at its line breaks, which are left out.
     pub(crate) fn into_lines(self) -> Vec<Self> {
-        let mut lines = Vec::new();
         let mut start = 0;
         let body = self.text.strip_suffix('\n').unwrap_or(&self.text);
-        for line in body.split('\n') {
-            let end = start + line.len();
-            let first = self.run_at(start);
-            let mut runs = vec![Run {
-                text: 0,
-                source: first.source + if first.exact { start - first.text } else { 0 },
-                exact: first.exact,
-            }];
-            runs.extend(
-                self.runs
-                    .iter()
-                    .filter(|run| run.text > start && run.text < end)
-                    .map(|run| Run {
-                        text: run.text - start,
-                        ..*run
-                    }),
-            );
-            lines.push(Self {
-                text: line.to_owned(),
-                spans: Vec::new(),
-                runs,
-            });
-            start = end + 1;
+        let lines = body.split('\n').map(|line| {
+            let from = start;
+            start += line.len() + 1;
+            self.slice(from..from + line.len())
+        });
+        lines.collect()
+    }
+
+    /// Some of its letters, each still in its place in the source. What the source writes otherwise is one letter, or a
+    /// marker, so no slice starts within it.
+    pub(crate) fn slice(&self, range: Range<usize>) -> Self {
+        let Range { start, end } = range;
+        let first = self.run_at(start);
+        let into = start - first.text;
+        let mut runs = vec![Run {
+            text: 0,
+            source: first.source + if first.exact { into } else { 0 },
+            exact: first.exact,
+        }];
+        let from = self.runs.partition_point(|run| run.text <= start);
+        let to = self.runs.partition_point(|run| run.text < end).max(from);
+        runs.extend(self.runs[from..to].iter().map(|run| Run {
+            text: run.text - start,
+            ..*run
+        }));
+        let from = self.spans.partition_point(|(own, _)| own.end <= start);
+        let to = self.spans.partition_point(|(own, _)| own.start < end);
+        let spans = self.spans[from..to.max(from)].iter().map(|(own, look)| {
+            let own = own.start.max(start) - start..own.end.min(end) - start;
+            (own, look.clone())
+        });
+        Self {
+            text: self.text[start..end].to_owned(),
+            spans: spans.collect(),
+            runs,
         }
-        lines
+    }
+
+    /// Cuts it before each of these offsets, in order: a link that goes on past one is one link in both pieces, and in
+    /// the later one a span of its own.
+    pub(crate) fn cut_links(&mut self, at: &[usize]) {
+        let mut spans: Vec<(Range<usize>, Look)> = Vec::with_capacity(self.spans.len());
+        let mut old = std::mem::take(&mut self.spans).into_iter().peekable();
+        while let Some((range, look)) = old.next() {
+            let Some(link) = look.link.clone() else {
+                spans.push((range, look));
+                continue;
+            };
+            let start = range.start;
+            let mut own = vec![(range, look)];
+            let is_same = |(_, look): &(Range<usize>, Look)| {
+                look.link
+                    .as_ref()
+                    .is_some_and(|it| it.source == link.source)
+            };
+            while let Some(more) = old.next_if(is_same) {
+                own.push(more);
+            }
+            let end = own.last().map_or(start, |(range, _)| range.end);
+            let within = |from: usize, end: usize| {
+                let first = at.partition_point(|at| *at <= from);
+                &at[first..at.partition_point(|at| *at < end).max(first)]
+            };
+            let Some(first) = within(start, end).first().copied() else {
+                spans.extend(own);
+                continue;
+            };
+            let words: Arc<str> = self.text[start..end].into();
+            for (range, look) in own {
+                let mut from = range.start;
+                let cuts = within(range.start, range.end).iter().copied();
+                for to in cuts.chain([range.end]) {
+                    let cut = Cut {
+                        words: words.clone(),
+                        is_rest: from >= first,
+                    };
+                    let link = Link {
+                        cut: Some(cut),
+                        ..link.clone()
+                    };
+                    let link = Some(link);
+                    spans.push((
+                        from..to,
+                        Look {
+                            link,
+                            ..look.clone()
+                        },
+                    ));
+                    from = to;
+                }
+            }
+        }
+        self.spans = spans;
     }
 
     /// The run that holds the letter after an offset.

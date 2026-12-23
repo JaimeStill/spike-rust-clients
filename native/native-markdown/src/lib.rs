@@ -6,6 +6,7 @@
 mod builder;
 mod citation;
 mod conversation;
+mod cut;
 mod document;
 mod parser;
 mod selection;
@@ -17,7 +18,7 @@ pub use conversation::{At, Content, Conversation, Message, Reference, Speaker, S
 pub use document::{Change, Document, Form};
 pub use selection::{Grain, Selection, Stood};
 use std::sync::Arc;
-pub use text::{Link, Look, Place, Text};
+pub use text::{Cut, Link, Look, Place, Text};
 pub use title::{Title, Tone};
 
 /// A heading, a paragraph, or another piece of a document that stands on lines of its own. Lists and
@@ -34,8 +35,55 @@ pub struct Block {
     pub quotes: usize,
     /// Whether it belongs close under the block before it.
     pub close: bool,
+    /// Which piece of a block that is cut for its length it is.
+    pub piece: Piece,
     /// Where it starts in the source.
     pub(crate) source: usize,
+}
+
+/// How one of the pieces that a long block is cut into goes on from another: see [`Block::piece`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Joint {
+    /// It doesn't: what stands beside it is another block.
+    #[default]
+    Apart,
+    /// On the next line or row.
+    Line,
+    /// Within the line, with no letter between them.
+    Within,
+}
+
+impl Joint {
+    fn between(self) -> Option<&'static str> {
+        match self {
+            Self::Apart => None,
+            Self::Line => Some("\n"),
+            Self::Within => Some(""),
+        }
+    }
+}
+
+/// Where a piece stands in the block that it is cut from. A block that isn't cut is its own only piece.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Piece {
+    /// How many come before it.
+    pub number: usize,
+    /// How it goes on from the one before it.
+    pub before: Joint,
+    /// How the one after it goes on from it.
+    pub after: Joint,
+}
+
+impl Piece {
+    /// Whether the block starts in it.
+    pub fn starts(&self) -> bool {
+        self.before == Joint::Apart
+    }
+
+    /// Whether the block ends in it.
+    pub fn ends(&self) -> bool {
+        self.after == Joint::Apart
+    }
 }
 
 /// What a block is, and its text.
@@ -56,12 +104,17 @@ pub enum Kind {
     },
     /// Some of the lines of a file, a text to each: see [`Form::File`].
     Lines(Vec<Text>),
-    /// A table. The first row is its head.
+    /// A table, or a piece of one.
     Table {
         /// How each column is aligned.
         columns: Vec<Align>,
         /// The cells of each row.
         rows: Vec<Vec<Text>>,
+        /// How many rows of the table are in the pieces before it. Its first row, where there are none, is the head.
+        above: usize,
+        /// Of a table that is cut, the cells of each column that its width follows from, the head's first, so that it is
+        /// the same in every piece.
+        longest: Option<Longest>,
     },
     /// An image that stands alone. One among words shows as its words.
     Image {
@@ -73,6 +126,9 @@ pub enum Kind {
     /// A line across.
     Rule,
 }
+
+/// Some cells of each column.
+pub type Longest = Arc<[Vec<Text>]>;
 
 /// Where a table's column puts its text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -101,11 +157,50 @@ impl Block {
         self.marker.iter().chain(texts)
     }
 
+    /// How many texts are in it.
+    pub fn count(&self) -> usize {
+        let own = match &self.kind {
+            Kind::Heading(..) | Kind::Paragraph(_) | Kind::Image { .. } => 1,
+            Kind::Code { lines, .. } | Kind::Lines(lines) => lines.len(),
+            Kind::Table { rows, .. } => rows.len() * rows.first().map_or(0, Vec::len),
+            Kind::Title(_) | Kind::Rule => 0,
+        };
+        usize::from(self.marker.is_some()) + own
+    }
+
+    /// The text of this number, as [`Self::texts`] counts, without looking at those before it.
+    pub fn text(&self, number: usize) -> Option<&Text> {
+        let Some(number) = number.checked_sub(usize::from(self.marker.is_some())) else {
+            return self.marker.as_ref();
+        };
+        match &self.kind {
+            Kind::Heading(_, text) | Kind::Paragraph(text) | Kind::Image { words: text, .. } => {
+                (number == 0).then_some(text)
+            }
+            Kind::Code { lines, .. } | Kind::Lines(lines) => lines.get(number),
+            // A row has as many cells as the head: the parser fills it up, or leaves out the rest.
+            Kind::Table { rows, .. } => {
+                let columns = rows.first()?.len().max(1);
+                rows.get(number / columns)?.get(number % columns)
+            }
+            Kind::Title(_) | Kind::Rule => None,
+        }
+    }
+
+    /// What stands between a text and the one that goes on from it in the next piece: nothing or a line break, or `None`
+    /// where the text doesn't go on there.
+    pub fn goes_on(&self, number: usize) -> Option<&'static str> {
+        if number + 1 != self.count() {
+            return None;
+        }
+        self.piece.after.between()
+    }
+
     /// Whether it shows the same letters as another, in the same way.
     pub(crate) fn reads_as(&self, other: &Self) -> bool {
         let is_same_kind =
             std::mem::discriminant(&self.kind) == std::mem::discriminant(&other.kind);
-        let place = |it: &Self| (it.depth, it.quotes, it.marker.is_some());
+        let place = |it: &Self| (it.depth, it.quotes, it.marker.is_some(), it.piece);
         let letters = |it: &Self| {
             it.texts()
                 .map(|text| text.as_str().to_owned())
@@ -136,6 +231,9 @@ impl Block {
 /// [`Block::texts`] does, and for the first text the one before is in the block above.
 pub(crate) fn separator(block: &Block, index: usize) -> String {
     let marked = usize::from(block.marker.is_some());
+    if let (0, Some(between)) = (index, block.piece.before.between()) {
+        return between.to_owned();
+    }
     if index == 0 {
         let lines = if block.close { "\n" } else { "\n\n" };
         return lines.to_owned() + &"  ".repeat(block.depth.saturating_sub(marked));

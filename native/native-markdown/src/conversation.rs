@@ -1,6 +1,6 @@
 //! Messages one after another, and the places in them.
 
-use crate::{Change, Citations, Document, Form, Place, Text, Title, separator};
+use crate::{Change, Citations, Document, Form, Kind, Place, Text, Title, separator};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -145,7 +145,9 @@ pub struct Reference {
     pub at: At,
     /// Where they end, in the same text.
     pub end: usize,
-    /// Its words.
+    /// Where the rest of them is, where its block is cut within it: the start of each part, and its end.
+    pub rest: Vec<(At, usize)>,
+    /// Its words, all of them.
     pub words: String,
     /// What it leads to.
     pub target: Arc<str>,
@@ -255,7 +257,7 @@ impl Conversation {
         &self.messages
     }
 
-    /// The links in a message, from a block on.
+    /// The links in a message that start in a block or after it.
     pub fn links(&self, message: usize, from: usize) -> Vec<Reference> {
         let mut links: Vec<Reference> = Vec::new();
         let blocks = self.messages[message].blocks().iter().enumerate();
@@ -265,21 +267,35 @@ impl Conversation {
                     let Some(link) = &look.link else {
                         continue;
                     };
-                    let words = &text.as_str()[range.clone()];
+                    let at = At {
+                        message,
+                        block,
+                        text: index,
+                        offset: range.start,
+                    };
+                    let is_rest = link.cut.as_ref().is_some_and(|it| it.is_rest);
                     match links.last_mut() {
                         Some(last) if last.source == link.source => {
-                            last.words.push_str(words);
-                            last.end = range.end;
+                            let (own, end) = match last.rest.last_mut() {
+                                Some((at, end)) => (*at, end),
+                                None => (last.at, &mut last.end),
+                            };
+                            if own.start() == at.start() {
+                                *end = range.end;
+                            } else {
+                                last.rest.push((at, range.end));
+                            }
+                            if link.cut.is_none() {
+                                last.words.push_str(&text.as_str()[range.clone()]);
+                            }
                         }
+                        // It is the last link of a block before.
+                        _ if is_rest => {}
                         _ => links.push(Reference {
-                            at: At {
-                                message,
-                                block,
-                                text: index,
-                                offset: range.start,
-                            },
+                            at,
                             end: range.end,
-                            words: words.to_owned(),
+                            rest: Vec::new(),
+                            words: link.words(&text.as_str()[range.clone()]).to_owned(),
                             target: link.target.clone(),
                             about: link.about.clone(),
                             source: link.source,
@@ -291,10 +307,25 @@ impl Conversation {
         links
     }
 
+    /// The pieces of the block that a place is in, among the blocks of its message.
+    pub fn pieces(&self, at: At) -> Option<Range<usize>> {
+        let message = self.messages.get(at.message)?;
+        (at.block < message.blocks().len()).then(|| message.document.pieces(at.block))
+    }
+
+    /// How many rows the table has that a place is in, in all of its pieces.
+    pub fn rows(&self, at: At) -> Option<usize> {
+        let last = self.pieces(at)?.end - 1;
+        match &self.messages[at.message].blocks()[last].kind {
+            Kind::Table { rows, above, .. } => Some(above + rows.len()),
+            _ => None,
+        }
+    }
+
     /// The text a place is in.
     pub fn text(&self, at: At) -> Option<&Text> {
         let blocks = self.messages.get(at.message)?.blocks();
-        blocks.get(at.block)?.texts().nth(at.text)
+        blocks.get(at.block)?.text(at.text)
     }
 
     /// The spot at a place.
@@ -332,7 +363,7 @@ impl Conversation {
         for (message, said) in self.messages.iter().enumerate().skip(at.message) {
             let blocks = said.blocks().iter().enumerate();
             for (block, content) in blocks.skip(first) {
-                if content.texts().nth(text).is_some() {
+                if text < content.count() {
                     return Some(At {
                         message,
                         block,
@@ -364,7 +395,7 @@ impl Conversation {
                 blocks.len()
             };
             for block in (0..before).rev() {
-                if let Some(last) = blocks[block].texts().count().checked_sub(1) {
+                if let Some(last) = blocks[block].count().checked_sub(1) {
                     return self.end_of(At {
                         message,
                         block,

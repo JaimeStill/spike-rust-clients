@@ -8,20 +8,21 @@ use crate::entry::{Entry, Stands};
 use mikoshi_domain::chat::NewMessage;
 use mikoshi_domain::chat::thread::{Lane, Thread, Waiting};
 use mikoshi_domain::chat::turn::{Author, Call, Part};
-use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::Text;
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::id::{ItemId, MessageId, SubagentId};
 use mikoshi_state::chat::{Chat, Standing};
 use mikoshi_state::command::Address;
 use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
-use mikoshi_state::view::{ItemView, View};
+use mikoshi_state::view::View;
 use native_components::Transcript;
 use native_core::content::Kind;
 use native_markdown::{Citations, Cited, Content, Form, Speaker};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 
 /// How far the transcript shows the side of a session that its place has. Another session, or side, is another place's.
 pub(crate) struct Shown {
@@ -108,10 +109,8 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
     shown: &mut Option<Shown>,
     transcript: &mut Transcript<I>,
 ) {
-    let view = match state.view() {
-        View::Session(view) => view,
-        View::Item(view) => return show_text(view, transcript),
-        _ => return,
+    let View::Session(view) = state.view() else {
+        return;
     };
     let Some((chat, thread, edition)) = state
         .shown_chat()
@@ -181,13 +180,16 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
     shown.is_sending = is_sending;
 }
 
-/// Shows the text in an item as the one message there is, read as what it is. What it cites leads nowhere, and what can be
-/// followed of its links is the transcript's to say.
-fn show_text<I: Clone + PartialEq + Hash>(view: &ItemView, transcript: &mut Transcript<I>) {
-    let content = view.content().and_then(|it| it.shown().shown());
-    let Some(Preview::Text(text)) = content else {
+/// Shows the text in an item as the one message there is, read as what it is, unless it is the one that was `read` last.
+/// What it cites leads nowhere, and what can be followed of its links is the transcript's to say.
+pub(crate) fn read<I: Clone + PartialEq + Hash>(
+    text: &Text,
+    read: &mut Option<Arc<str>>,
+    transcript: &mut Transcript<I>,
+) {
+    if read.as_ref().is_some_and(|it| Arc::ptr_eq(it, &text.text)) {
         return;
-    };
+    }
     let form = match text.kind {
         Kind::Markdown => Form::Markdown,
         _ => Form::File,
@@ -202,6 +204,7 @@ fn show_text<I: Clone + PartialEq + Hash>(view: &ItemView, transcript: &mut Tran
         citations: &Citations::default(),
     };
     transcript.set(0, &content);
+    *read = Some(text.text.clone());
 }
 
 /// What comes after the turns: what arrives, then what waits, then what is on its way. A message that waits again, since the
@@ -428,5 +431,46 @@ impl Shown {
             }
         }
         self.tail.truncate(later.len());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kind, Text, read};
+    use crate::screen::Id;
+    use native_components::{Names, Transcript};
+
+    fn text(letters: &str) -> Text {
+        Text {
+            kind: Kind::Text,
+            text: letters.into(),
+            is_whole: true,
+            note: None,
+        }
+    }
+
+    /// Each frame asks for the text that shows, and 30 MB take 4 ms to compare.
+    #[test]
+    fn a_text_is_taken_over_once_and_another_in_its_place() {
+        let names = Names {
+            whole: Id::Said(0),
+            link: Id::Link,
+            fold: Id::Fold,
+            touch: Id::Grip,
+            read: |_| None,
+        };
+        let mut transcript = Transcript::document("test", names, "Content".to_owned());
+        let (mut last, one) = (None, text("one"));
+        read(&one, &mut last, &mut transcript);
+        let shown = |it: &Transcript<Id>| {
+            let ends = it.conversation().ends();
+            ends.map(|ends| it.conversation().copy(ends))
+        };
+        assert_eq!(shown(&transcript).as_deref(), Some("one"));
+        transcript.push(0, " more");
+        read(&one, &mut last, &mut transcript);
+        assert_eq!(shown(&transcript).as_deref(), Some("one more"), "not anew");
+        read(&text("two"), &mut last, &mut transcript);
+        assert_eq!(shown(&transcript).as_deref(), Some("two"));
     }
 }

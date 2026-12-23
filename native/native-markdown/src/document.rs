@@ -3,7 +3,8 @@
 use crate::builder::Rooted;
 use crate::parser::{self, Definition};
 use crate::text::{Look, Text};
-use crate::{Block, Citations, Kind, Title};
+use crate::{Block, Citations, Kind, Piece, Title, cut};
+use std::ops::Range;
 
 /// How a document's text is read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -17,13 +18,9 @@ pub enum Form {
     Plain,
     /// As code.
     Code,
-    /// As the lines of a file that is a document by itself, in parts of a few, so that no more of a long one has to be
-    /// laid out than shows.
+    /// As the lines of a file that is a document by itself.
     File,
 }
-
-/// How many lines of a file are together in one block.
-const TOGETHER: usize = 32;
 
 /// Which blocks a change touched: those from `from` on, but for the last `kept`, which show the same letters as as many
 /// did at the end before. Where they stand in the source may be another place now.
@@ -42,6 +39,8 @@ pub struct Document {
     source: String,
     /// Its title, where it has one, and then what the source makes.
     blocks: Vec<Block>,
+    /// The blocks that are pieces of one, for each that is cut, in order.
+    cut: Vec<Range<usize>>,
     /// Where the last outermost block with a whole line starts, in the source and among the blocks.
     /// Nothing that arrives later changes what comes before it, other than a definition.
     open: (usize, usize),
@@ -108,6 +107,7 @@ impl Document {
             depth: 0,
             quotes: 0,
             close: false,
+            piece: Piece::default(),
             source: 0,
         });
         if self.blocks[..had].iter().eq(&now) {
@@ -115,6 +115,9 @@ impl Document {
         }
         let has = usize::from(now.is_some());
         self.blocks.splice(..had, now);
+        for cut in &mut self.cut {
+            *cut = cut.start - had + has..cut.end - had + has;
+        }
         self.open.1 = self.open.1 - had + has;
         true
     }
@@ -134,7 +137,7 @@ impl Document {
                 language: String::new(),
                 lines: text.into_lines(),
             }),
-            Form::File => self.parts(),
+            Form::File => self.whole(|text| Kind::Lines(text.into_lines())),
             Form::Markdown | Form::Lines => {
                 let has_lines = self.form == Form::Lines;
                 let known = self.defined_before(start);
@@ -155,9 +158,11 @@ impl Document {
         for (_, block) in &mut found {
             block.cite(&self.citations);
         }
+        let found = cut::cut(found);
         if matches!(self.form, Form::Markdown | Form::Lines) {
             self.settle(&found, kept);
         }
+        let start_at = kept;
         let same = self.blocks[kept..]
             .iter()
             .zip(&found)
@@ -168,6 +173,14 @@ impl Document {
         let ends = ends.zip(found[same..].iter().rev());
         let kept = ends.take_while(|(old, (_, new))| old.reads_as(new)).count();
         self.blocks.truncate(from);
+        self.cut
+            .truncate(self.cut.partition_point(|cut| cut.start < start_at));
+        let ends = found.iter().enumerate();
+        let ends = ends.filter(|(_, (_, block))| block.piece.ends() && !block.piece.starts());
+        self.cut.extend(ends.map(|(last, (_, block))| {
+            let last = start_at + last;
+            last - block.piece.number..last + 1
+        }));
         let new = found.into_iter().skip(same).map(|(_, block)| block);
         self.blocks.extend(new);
         Change { from, kept }
@@ -186,36 +199,10 @@ impl Document {
             depth: 0,
             quotes: 0,
             close: false,
+            piece: Piece::default(),
             source: 0,
         };
         vec![(0, block)]
-    }
-
-    /// The whole source as blocks of a few lines, close under each other.
-    fn parts(&self) -> Vec<Rooted> {
-        let mut parts = Vec::new();
-        let mut lines = Vec::new();
-        for (_, whole) in self.whole(Kind::Paragraph) {
-            if let Kind::Paragraph(text) = whole.kind {
-                lines = text.into_lines();
-            }
-        }
-        let mut lines = lines.into_iter();
-        loop {
-            let some: Vec<Text> = lines.by_ref().take(TOGETHER).collect();
-            let Some(source) = some.first().map(|line| line.place(0).source()) else {
-                return parts;
-            };
-            let block = Block {
-                kind: Kind::Lines(some),
-                marker: None,
-                depth: 0,
-                quotes: 0,
-                close: source > 0,
-                source,
-            };
-            parts.push((source, block));
-        }
     }
 
     /// The definitions that stand before a place in the source.
@@ -244,6 +231,13 @@ impl Document {
     /// The blocks so far, its title first.
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
+    }
+
+    /// The pieces of the block that one is a piece of: itself alone, where it isn't cut.
+    pub(crate) fn pieces(&self, block: usize) -> Range<usize> {
+        let after = self.cut.partition_point(|cut| cut.end <= block);
+        let cut = self.cut.get(after).filter(|cut| cut.contains(&block));
+        cut.cloned().unwrap_or(block..block + 1)
     }
 
     /// What has arrived.

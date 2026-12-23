@@ -42,11 +42,22 @@ fn letters_the_caret_and_the_selection_are_painted_inside_it() {
     };
     let at_end = inside(&window);
     assert!(caret(&at_end).top > FIELD.top && caret(&at_end).bottom < FIELD.bottom);
-    assert!(first(&at_end) < FIELD.top, "it has scrolled to the caret");
+    let low = FIELD.bottom - caret(&at_end).bottom;
+    assert!(
+        low < 20.0,
+        "it has scrolled to the caret, {low} from its end"
+    );
+    let is_letters = |it: &&Out| matches!(it.what, Ink::Letters(_));
+    let lines = at_end.iter().filter(is_letters).count();
+    assert!((3..12).contains(&lines), "{lines} of 20 lines come out");
     let (key, modifiers) = Keys::of(Window::<Form>::MAC).start;
     window.press(key, modifiers);
     let at_start = inside(&window);
-    assert!(first(&at_start) > FIELD.top, "and back");
+    let high = caret(&at_start).top - FIELD.top;
+    assert!(
+        first(&at_start) > FIELD.top && high < 20.0,
+        "and back, {high}"
+    );
     window.drag(Point::new(20.0, 75.0), Point::new(200.0, 120.0));
     let selected = inside(&window);
     let fills = selected

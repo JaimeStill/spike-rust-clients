@@ -88,7 +88,7 @@ fn hear(window: &mut Shown, it: Heard) {
 fn text(kind: Kind, text: &str, is_whole: bool, note: Option<&str>) -> Heard {
     Heard::Preview(Preview::Text(Text {
         kind,
-        text: text.to_owned(),
+        text: text.into(),
         is_whole,
         note: note.map(str::to_owned),
     }))
