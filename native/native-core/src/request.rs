@@ -30,8 +30,8 @@ pub const IF_MATCH: &str = "if-match";
 /// One request, whole: a method, a target that [`Base::target`] made, headers, and a body.
 ///
 /// Its fields are private, so that no caller writes a header or leaves one out. The operations that write a
-/// resource take its [`Write`]; an upload's take none, and say why. They take any target, so that one is only ever
-/// given an upload's is for their caller to hold.
+/// resource take its [`Write`]; an upload's take none, and say why. They take any target: their
+/// caller alone keeps them to an upload's.
 pub struct Request {
     verb: Verb,
     target: String,
