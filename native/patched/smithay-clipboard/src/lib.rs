@@ -12,9 +12,12 @@ use sctk::reexports::calloop::channel::{self, Sender};
 use sctk::reexports::client::Connection;
 use sctk::reexports::client::backend::Backend;
 
+mod drops;
 mod mime;
 mod state;
 mod worker;
+
+pub use drops::{Drag, Limits, UriDrops};
 
 /// Access to a Wayland clipboard.
 pub struct Clipboard {

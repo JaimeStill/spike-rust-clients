@@ -82,6 +82,11 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tokio = { version = "1.54.2", default-features = false, features = ["net", "rt-multi-thread", "sync", "time"] }
 
+# Files dropped on a window reach it on Wayland by the clipboard's own data device. Until eframe is on winit 0.31.
+# See patched/smithay-clipboard/PATCHED.md
+[patch.crates-io]
+smithay-clipboard = { path = "patched/smithay-clipboard" }
+
 [workspace.lints.rust]
 missing_docs = "deny"
 unsafe_code = "deny"
