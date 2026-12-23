@@ -257,7 +257,7 @@ impl State {
                 Unsent::Goes
             } else if at == ContextId::ROOT
                 || on_path(at).is_some()
-                || self.tree.contents(at).is_some()
+                || self.tree.names(at).is_some()
             {
                 Unsent::Stays
             } else {

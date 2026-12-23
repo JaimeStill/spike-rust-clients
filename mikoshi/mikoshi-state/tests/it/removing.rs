@@ -697,6 +697,21 @@ fn a_message_in_a_context_whose_place_is_not_known_may_go_too() {
     }
 }
 
+/// The dialog that asks about a delete again, once the one that sent it is closed, says at once that it may have been done.
+#[test]
+fn a_dialog_opened_again_says_that_the_delete_may_have_been_done() {
+    let mut world = World::new();
+    let mut life = Life::new(&mut world, Of::Leaf);
+    for step in [Step::Begin, Step::Press, Step::Lose { done: false }] {
+        life.does(step);
+    }
+    let said = life.state.trouble().unwrap();
+    assert!(says_so(&said), "{said}");
+    life.does(Step::Close);
+    life.does(Step::Begin);
+    assert_eq!(life.state.trouble(), Some(said));
+}
+
 /// Of a rename and a move that change nothing, as one that is sent again after its answer was lost and it was done, a person
 /// hears that it is so already, and not that it was moved.
 #[test]
