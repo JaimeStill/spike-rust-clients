@@ -25,9 +25,9 @@ use crate::adapter::{HeardNode, Listener, Update};
 use crate::control::Entry;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
-    App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, Input, Job, Laid, Line,
-    Many, Page, Paint, Path, Picture, Point, ROOT, Rect, Shape, Stop, Style, Ui, WebAddress, Wheel,
-    focus_node, node_id,
+    App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, Files, Input, Job, Laid,
+    Line, Many, Page, Paint, Path, Picture, Point, ROOT, Rect, Shape, Stop, Style, Ui, WebAddress,
+    Wheel, focus_node, node_id,
 };
 use native_controls::aria::{Action, NodeId};
 use native_controls::{Key, Kind, Modifiers, Place, Press, route};
@@ -95,6 +95,14 @@ pub trait Driver<A: App>: Sized {
     fn copied(&mut self) -> Option<String>;
     /// The page last opened in the person's browser, which is then forgotten. Nothing opens.
     fn visited(&mut self) -> Option<String>;
+    /// Files pass over the window, or are dropped there, as the system says it, on the path that they have come to the
+    /// window by once the disk has said what they are.
+    fn files(&mut self, files: Files);
+    /// The system's dialog answers the last ask that opened one.
+    fn answer(&mut self, files: Files);
+    /// The titles by which dialogs were opened to pick files since this was asked last, and `None` for each that was
+    /// closed by the program. No dialog opens.
+    fn picks(&mut self) -> Vec<Option<String>>;
     /// Whether the window was told to close.
     fn is_closed(&self) -> bool;
     /// Counts what each frame has for work that can wait by `budget`, from the next frame on. A driver opens with
@@ -1615,6 +1623,9 @@ impl Backend for Eyes<'_> {
     }
     fn visit(&mut self, page: &WebAddress) {
         self.backend.visit(page);
+    }
+    fn pick(&mut self, title: Option<&str>) {
+        self.backend.pick(title);
     }
     fn wake_after(&mut self, time: Duration) {
         self.backend.wake_after(time);

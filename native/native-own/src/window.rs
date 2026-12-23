@@ -8,7 +8,7 @@ use native_toolkit::contract::{self, Driver, Heard, Out, Watched};
 use native_toolkit::controls::aria::{Action, NodeId};
 use native_toolkit::controls::{Key, Modifiers, Press};
 use native_toolkit::{
-    App, Budget, Event, Input, Laid, Own, Point, ROOT, Rect, Shape, Toolkit, Wheel,
+    App, Budget, Event, Files, Input, Laid, NoFiles, Own, Point, ROOT, Rect, Shape, Toolkit, Wheel,
 };
 use std::collections::HashMap;
 use std::time::Duration;
@@ -56,6 +56,9 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
                 nodes: Vec::new(),
                 focus: accesskit_id(ROOT),
                 copied: None,
+                picks: Vec::new(),
+                is_picking: false,
+                is_taken_back: false,
                 visited: None,
                 wake: None,
                 shape: None,
@@ -86,6 +89,9 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
             kit: &mut self.kit,
         };
         self.toolkit.frame(&mut self.app, input, &mut frame);
+        if std::mem::take(&mut self.kit.is_taken_back) {
+            self.happens(Event::Files(Files::None(NoFiles::Cancelled)));
+        }
         let nodes = std::mem::take(&mut self.kit.nodes);
         self.heard.hear(&Update::from_accesskit(
             nodes,
@@ -231,6 +237,19 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
 
     fn copied(&mut self) -> Option<String> {
         self.kit.copied.take()
+    }
+
+    fn files(&mut self, files: Files) {
+        self.happens(Event::Files(files));
+    }
+
+    fn answer(&mut self, files: Files) {
+        self.kit.is_picking = false;
+        self.happens(Event::Files(files));
+    }
+
+    fn picks(&mut self) -> Vec<Option<String>> {
+        std::mem::take(&mut self.kit.picks)
     }
 
     fn visited(&mut self) -> Option<String> {

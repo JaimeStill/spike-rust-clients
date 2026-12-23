@@ -25,6 +25,12 @@ pub struct Kit {
     pub nodes: Vec<(NodeId, Node)>,
     pub focus: NodeId,
     pub copied: Option<String>,
+    /// The titles of the dialogs that were opened to pick files, with `None` for each that was closed, and whether one is
+    /// open.
+    pub picks: Vec<Option<String>>,
+    pub is_picking: bool,
+    /// Whether an ask was taken back, which the next frame hears.
+    pub is_taken_back: bool,
     /// The page last opened in the browser, which a window without a screen has none of.
     pub visited: Option<String>,
     /// When the next frame is wanted, the pointer's shape, and whether the window is to close.
@@ -221,6 +227,15 @@ impl Backend for Frame<'_> {
 
     fn copy(&mut self, text: String) {
         self.kit.copied = Some(text);
+    }
+
+    fn pick(&mut self, title: Option<&str>) {
+        if title.is_some() != self.kit.is_picking {
+            self.kit.is_picking = title.is_some();
+            self.kit.picks.push(title.map(str::to_owned));
+            self.kit.is_taken_back = title.is_none();
+            self.wake();
+        }
     }
 
     fn visit(&mut self, page: &WebAddress) {

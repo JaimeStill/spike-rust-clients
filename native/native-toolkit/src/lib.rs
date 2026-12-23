@@ -13,6 +13,7 @@
 //!   sees of it, such as how far it is scrolled.
 //! - A [`List`] shows rows of any height, however many there are, and lays out those in view.
 //! - A [`Budget`] is what is left of a frame for work that can wait, shared by everything in it.
+//! - [`Files`] that a person drops or picks are a command too, which [`Page::files`] makes of them.
 //! - A [`Backend`] lays text out in the families and weights a [`Style`] names, fills and strokes boxes and vector
 //!   [`Path`]s, and reaches the system. It is the only thing beneath, and no type
 //!   of a backend comes through.
@@ -29,6 +30,7 @@ mod budget;
 #[cfg(feature = "contract")]
 pub mod contract;
 mod control;
+mod files;
 mod geometry;
 mod hint;
 mod list;
@@ -45,7 +47,8 @@ pub use access::Groups;
 pub use address::WebAddress;
 pub use backend::{Backend, Doing, Edited, Event, Field, Input, Own, Shape, Wheel};
 pub use budget::Budget;
-pub use control::{Fallback, Many, Page, Write, focus_node, node_id};
+pub use control::{Fallback, Many, Page, Take, Write, focus_node, node_id};
+pub use files::{FileList, Files, NoFiles, Refused, Unfit};
 pub use geometry::{Color, Point, Rect};
 pub use hint::Hint;
 pub use list::{Lines, List, Look, Painter, Row, Spot};

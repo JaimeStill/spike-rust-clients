@@ -40,6 +40,10 @@ wayland-protocols.workspace = true
 egui.workspace = true
 
 [[test]]
+name = "files"
+required-features = ["testing"]
+
+[[test]]
 name = "frame"
 required-features = ["testing"]
 
