@@ -144,6 +144,7 @@ fn a_cut_adds_nothing_to_what_is_copied_and_takes_nothing_away() {
 fn a_cut_falls_at_the_end_of_a_word_or_else_between_two_letters() {
     for text in [
         "one two, three ".repeat(1000),
+        "one two\u{20}\u{301}three ".repeat(900),
         "e\u{301}".repeat(9000),
         "👩‍👩‍👧‍👦".repeat(1000),
     ] {
@@ -162,6 +163,9 @@ fn a_cut_falls_at_the_end_of_a_word_or_else_between_two_letters() {
             starts.chain([text.len()]).collect()
         };
         assert!(ends.iter().all(|end| whole.contains(end)), "{ends:?}");
+        let letters: Vec<usize> = text.grapheme_indices(true).map(|(at, _)| at).collect();
+        let is_letter = |end: &usize| *end == text.len() || letters.contains(end);
+        assert!(ends.iter().all(is_letter), "{ends:?}");
     }
     // One letter alone may be longer than a piece.
     let marked = format!("a{} b", "\u{301}".repeat(9000));

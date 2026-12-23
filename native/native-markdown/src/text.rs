@@ -67,8 +67,6 @@ impl Place {
 struct Run {
     text: usize,
     source: usize,
-    /// How much of it stands in the pieces before, where it isn't exact.
-    inside: usize,
     /// Whether each byte of the text is the source's own, as it isn't for a bullet or an entity.
     exact: bool,
 }
@@ -90,7 +88,6 @@ impl Text {
             runs: vec![Run {
                 text: 0,
                 source,
-                inside: 0,
                 exact: true,
             }],
         }
@@ -108,7 +105,6 @@ impl Text {
         let run = Run {
             text: start,
             source,
-            inside: 0,
             exact,
         };
         match self.runs.last_mut() {
@@ -231,7 +227,8 @@ impl Text {
         lines.collect()
     }
 
-    /// Some of its letters, each still in its place in the source.
+    /// Some of its letters, each still in its place in the source. What the source writes otherwise is one letter, or a
+    /// marker, so no slice starts within it.
     pub(crate) fn slice(&self, range: Range<usize>) -> Self {
         let Range { start, end } = range;
         let first = self.run_at(start);
@@ -239,7 +236,6 @@ impl Text {
         let mut runs = vec![Run {
             text: 0,
             source: first.source + if first.exact { into } else { 0 },
-            inside: if first.exact { 0 } else { first.inside + into },
             exact: first.exact,
         }];
         let from = self.runs.partition_point(|run| run.text <= start);
@@ -347,7 +343,7 @@ impl Text {
         } else {
             Place {
                 source: run.source,
-                inside: run.inside + delta,
+                inside: delta,
             }
         }
     }
@@ -366,7 +362,7 @@ impl Text {
         let delta = if run.exact {
             place.source - run.source
         } else {
-            place.inside.saturating_sub(run.inside)
+            place.inside
         };
         let mut offset = (run.text + delta).min(end);
         while !self.text.is_char_boundary(offset) {

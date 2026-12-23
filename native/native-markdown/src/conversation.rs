@@ -344,14 +344,7 @@ impl Conversation {
         let blocks = self.messages.get(spot.message)?.blocks();
         let after = blocks.partition_point(|block| block.source <= spot.place.source());
         let has_text = |block: &usize| blocks[*block].texts().next().is_some();
-        // Two pieces may start within one run of letters that the source writes otherwise, such as an entity.
-        let is_after = |block: &usize| {
-            let first = blocks[*block].text(0);
-            first.is_some_and(|text| text.place(0) > spot.place)
-        };
-        let mut before = (0..after).rev().filter(has_text);
-        let last = before.clone().next();
-        let before = before.find(|block| !is_after(block)).or(last);
+        let before = (0..after).rev().find(has_text);
         let block = before.or_else(|| (after..blocks.len()).find(has_text))?;
         let (text, found) = blocks[block]
             .texts()

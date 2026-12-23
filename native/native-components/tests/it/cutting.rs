@@ -20,6 +20,7 @@ on_each_backend!(
     a_tool_is_told_of_one_paragraph_one_code_block_and_one_table,
     a_line_of_a_file_that_is_cut_is_told_whole,
     a_tool_hears_of_a_block_as_it_grows_past_a_cut,
+    a_tool_hears_of_a_block_that_grows_while_much_has_moved,
     an_answer_that_arrives_stays_where_it_is_as_it_passes_a_cut,
 );
 
@@ -389,6 +390,29 @@ fn a_tool_hears_of_a_block_as_it_grows_past_a_cut<D: Driver<Window>>() {
         frames(&mut reading, 30);
     }
     assert_eq!(blocks(&reading), blocks(&whole));
+}
+
+/// Where there is more to tell than a frame tells, what comes to a block out of view is still told with it.
+fn a_tool_hears_of_a_block_that_grows_while_much_has_moved<D: Driver<Window>>() {
+    let before = "A paragraph that wraps in a narrow window, of a few words.\n\n".repeat(200);
+    let mut text = format!("{before}```\n");
+    let mut reading = said::<D>(SIZE, &text);
+    change(&mut reading)
+        .asked
+        .push(Command::Scroll(Scroll::Start));
+    reading.frame();
+    for step in 0..40 {
+        if step % 4 == 0 {
+            reading.resize((if step % 8 == 0 { 400.0 } else { 820.0 }, 500.0));
+        }
+        text += &"let a = 1;\n".repeat(17);
+        say(&mut reading, &text);
+        reading.frame();
+    }
+    frames(&mut reading, 400);
+    let blocks = blocks(&reading);
+    let (role, _, _, code) = blocks.last().unwrap();
+    assert_eq!((*role, code.lines().count()), (Role::Code, 680));
 }
 
 fn an_answer_that_arrives_stays_where_it_is_as_it_passes_a_cut<D: Driver<Window>>() {
