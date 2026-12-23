@@ -103,7 +103,7 @@ from this table (`READ` and `APART` in the script) and tests every pair in it.
 
 | step | use | read against | needs |
 |---|---|---|--:|
-| `H.tint` | a faint fill behind text: selection, search marks, tags, a tinted row | seen apart from bg and raised | 0.04 OKLab (0.07 from bg first) |
+| `H.tint` | a faint fill behind text: selection, tags, a tinted row | seen apart from bg and raised | 0.04 OKLab (0.07 from bg first) |
 | `H.stroke` | the hue's lines and small marks: a border, status dots, icons, a progress bar | bg, raised | 3.0 |
 | `H.solid` | a large fill that carries text: a filled button, a badge | – (its `on` is read on it) | – |
 | `H.ink` | the hue as running text: links, errors, anything read at body size | bg, raised, control, hover, its own tint | 4.5 |
@@ -118,7 +118,7 @@ where the color is the content (a tag's color, a stage, a chart series).
 **Roles**, set by the palette and defaulting as web-foundation's hooks do: `primary` blue, `accent` magenta,
 `success` green, `warning` orange, `danger` red. Each is a hue's whole scale. The focus ring and caret read
 `primary.ink`, selection `primary.tint`, links `primary.ink`, the filled button `primary.solid` and `primary.on`, a
-refusal `danger.ink`, search marks `yellow.tint`. success and warning have no web reader through their hooks, but the
+refusal `danger.ink`, search marks `yellow.solid`, as much of it over a control as leaves `ink` readable (`Theme::mark`). success and warning have no web reader through their hooks, but the
 stage timeline and status badge read green and orange for exactly those meanings, so they stay.
 
 Today's twelve native colors map: `background` bg, `text` ink, `muted` muted, `accent` primary.solid, `on_accent`

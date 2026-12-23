@@ -128,6 +128,17 @@ fn starting(window: &Shown, words: &str) -> Option<String> {
     })
 }
 
+/// The boxes behind what is marked.
+fn marked(window: &Shown) -> Vec<Rect> {
+    let behind = window.app().app.theme().mark;
+    let marks = window.app().marks().iter();
+    let boxes = marks.filter_map(|it| match it {
+        Mark::Fill(rect, color) if *color == behind => Some(*rect),
+        _ => None,
+    });
+    boxes.collect()
+}
+
 fn told(window: &Shown, region: Region) -> Option<String> {
     let page = window.app().page();
     page.find(&Id::Region(region)).map(|it| it.name)
@@ -178,12 +189,7 @@ fn each_match_says_its_name_and_where_with_the_words_marked() {
         assert!(unread.contains("no text"), "{unread}");
         assert!(painted(&window, &unread).is_some());
 
-        let theme = window.app().app.theme().clone();
-        let boxes = window.app().marks().iter().filter_map(|it| match it {
-            Mark::Fill(rect, color) if *color == theme.mark => Some(*rect),
-            _ => None,
-        });
-        let boxes: Vec<Rect> = boxes.collect();
+        let boxes = marked(&window);
         assert_eq!(boxes.len(), 2, "the name's and the snippet's: {boxes:?}");
         let texts = ["The Ghost Fleet.pdf", "of a GHOST FLEET at sea"];
         for (behind, text) in boxes.iter().zip(texts) {
@@ -408,6 +414,7 @@ fn another_search_shows_the_matches_before_it_until_its_own_come_and_starts_at_t
     // What shows still is marked for what it was found by.
     let first = window.app().page().find(&row(1)).unwrap();
     assert_eq!(first.name, "ghost-1.pdf");
+    assert!(marked(&window).len() > 6);
     let list = place(&window, &Id::Region(Region::Listed));
     window.point(Point::new(list.center().x, list.center().y));
     window.frame();
@@ -420,6 +427,7 @@ fn another_search_shows_the_matches_before_it_until_its_own_come_and_starts_at_t
         "fleet-1.pdf"
     );
     assert!(shows(&window, &row(1)), "it starts at the top");
+    assert!(marked(&window).len() > 6, "for its own words");
 }
 
 #[test]

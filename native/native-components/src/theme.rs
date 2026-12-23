@@ -18,7 +18,7 @@ use native_toolkit::{Color, Family, Look, Style, Weight};
 /// One hue's scale, or a role's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Scale {
-    /// `H.tint`: a faint fill behind text, such as a selection or a search mark.
+    /// `H.tint`: a faint fill behind text, such as a selection.
     pub tint: Color,
     /// `H.stroke`: the hue's lines and small marks.
     pub stroke: Color,

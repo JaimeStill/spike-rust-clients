@@ -5,6 +5,32 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **A person searches a context, reads what was found, filters it, and goes back and forth** (m3-search, checkpoint 5, Q1 to
+  Q8, and S4 for the search view).
+  - The wire, the state and the filter editor were there; the view drew none of what was found.
+  - **A search isn't asked again by going back.** What was found answers a question asked then, and each asking costs an
+    embedding. It is asked again where it failed or never came, and by Try again. The web asks again each time.
+  - What the search before found shows until the next answer, as on the web, so an answer says which query it is of
+    (`Found::query`): the marks and the count follow that. A walk over the orders of what a person does and what answers
+    holds that none stands for another.
+  - Typed words were lost as the answer to a delete led to another view, and as other filters were applied. `unasked` is the
+    one place that says what is typed and not asked.
+  - Where a query's words stand is one type, `Phrase`, which the snippet and the marks both ask. A mark follows the web: any
+    case, one phrase, an accent as part of its letter.
+  - **The hue's tint can't be a search's mark,** which `docs/tokens.md` has it as: it is made for the window's ground and is
+    hardly seen on a control's, in the dark not at all. The mark is as much of the yellow as leaves the ink readable there,
+    up to the web's 30% (`Theme::mark`), and marked letters are in the ink. Under the pointer the contrast falls below 4.5
+    in some sets, to no less than 3.8.
+  - Two hundred matches show at the most, with the number of all: a page of a hundred hits can be in many more items. The
+    frame that opens them takes 3.5 ms of gate 2's 4, with 28 marks in each
+    (`search::stress::the_most_matches_open_and_scroll_within_a_frame`).
+  - The first four: a delete whose context went is not called done, an undo that was done isn't undone by the next, a context
+    that another client deletes shows as not found (issues 132 and 133), and the two cases of a focus that is given back
+    (issue 121).
+  - A plant of the focus's guard went unseen until its test looked at what a second return does.
+  - A made-up match in Hebrew failed the contract on egui, which has no right-to-left text by decision (A2 in questions). It
+    was taken out.
+
 - **Main's run at 0d6255a failed on macOS, in one test: what is paused was already whole** (m3-paused-test).
   - `what_was_paused_stays_so_and_two_clients_never_send_the_same` ran Go on and then Pause, and took it that the pause
     came before the last piece. On a slow runner the file was whole first. The cancel then said so, "Cancelled too late:
