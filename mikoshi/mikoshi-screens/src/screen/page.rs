@@ -160,6 +160,7 @@ impl<F: Feed> Screen<F> {
         if let Some((count, said)) = self.said.paged() {
             page.add(Id::Said(count), Control::inert(said, Role::Status));
         }
+        self.declare_said(&mut page, [(Region::Over, self.is_over)]);
         let place = state.place(&Focus::Elsewhere);
         page.leave = place.leave.map(offered);
         self.declare_focus(&mut page);
@@ -437,6 +438,7 @@ impl<F: Feed> Screen<F> {
             Region::Drop => (DROP.to_owned(), Role::Text),
             Region::NotTaken => (self.not_taken().unwrap_or_default(), Role::Text),
             Region::Waiting(id) => (self.waiting_said(id), Role::Text),
+            Region::Over => (self.said_of_over().unwrap_or_default(), Role::Status),
             Region::Tally => (self.tally().unwrap_or_default(), Role::Text),
             Region::Upload(id) => (self.upload_said(id), Role::Text),
             Region::Subject => (self.subject().unwrap_or_default(), Role::Text),

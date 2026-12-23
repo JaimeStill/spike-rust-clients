@@ -154,8 +154,12 @@ impl<F: Feed> Screen<F> {
     ) {
         let id = Id::Header(*control);
         glyph_button(ui, theme, &id, (icon, key.as_deref()), place);
-        if *control == InHeader::Notices {
-            count(ui, theme, self.feed.state().notices().len(), place);
-        }
+        let state = self.feed.state();
+        let counted = match control {
+            InHeader::Notices => state.notices().len(),
+            InHeader::Upload => state.uploads_going(),
+            _ => 0,
+        };
+        count(ui, theme, counted, place);
     }
 }

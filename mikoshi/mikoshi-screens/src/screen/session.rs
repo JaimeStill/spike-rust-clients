@@ -196,7 +196,11 @@ impl<F: Feed> Screen<F> {
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
         let height = over + placed.bottom + 2.0 * reach;
-        let top = self.here.scrolled.settle(ui, &theme, shown, height, focus) + reach;
+        let top = self
+            .here
+            .scrolled
+            .settle(ui, &theme, shown, height, focus, None)
+            + reach;
         ui.within(shown, |ui| {
             if over > 0.0 {
                 self.show_banners(ui, banners, inside, top);
@@ -574,7 +578,7 @@ impl<F: Feed> Screen<F> {
         let top = self
             .here
             .listed
-            .settle(ui, theme, view, listed.bottom, focus);
+            .settle(ui, theme, view, listed.bottom, focus, None);
         ui.within(view, |ui| {
             self.show_session(ui, theme, listed, (view, top));
         });

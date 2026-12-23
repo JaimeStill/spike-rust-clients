@@ -159,7 +159,11 @@ impl<F: Feed> Screen<F> {
         });
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
-        let top = self.here.scrolled.settle(ui, &theme, shown, height, focus) + reach;
+        let top = self
+            .here
+            .scrolled
+            .settle(ui, &theme, shown, height, focus, None)
+            + reach;
         let left = inside.left;
         ui.within(shown, |ui| {
             if over > 0.0 {

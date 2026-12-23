@@ -250,10 +250,13 @@ impl<F: Feed> Screen<F> {
         let focus = focus.or(tree.map(|(place, _)| (place.top, place.bottom + 2.0 * reach)));
         let is_warnings = |id: &Id| *id == Id::Dialog(InDialog::Warnings);
         let warnings = inside.controls.iter().find(|(id, _)| is_warnings(id));
+        let came = self.just_came(inside);
+        // As much of it as there is room for, from its top.
+        let came = came.map(|(top, bottom)| (top, (bottom + 2.0 * reach).min(top + view.height())));
         let Some(body) = self.body() else {
             return;
         };
-        let top = body.settle(ui, theme, view, height, focus) + reach;
+        let top = body.settle(ui, theme, view, height, focus, came) + reach;
         ui.within(view, |ui| {
             for (place, part) in &inside.parts {
                 let place = place.moved(left, top);

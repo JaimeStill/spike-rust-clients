@@ -182,6 +182,8 @@ pub enum Region {
     Chosen,
     /// The place to drop files.
     Drop,
+    /// That files are over the window, and what a drop does with them.
+    Over,
     /// What wasn't taken of what was dropped or picked, and why.
     NotTaken,
     /// The name of a file that waits for the person's word.
@@ -246,6 +248,10 @@ pub struct Screen<F> {
     bodies: HashMap<Discriminant<Dialog>, Body>,
     /// What the system's dialog for files is to be asked, in order: to open, or to close.
     asks: Vec<Ask>,
+    /// Whether files are over the window, which a drop may bring.
+    is_over: bool,
+    /// Which files came last to which dialog, of those that were brought into view.
+    came: Option<(u64, u64)>,
     /// The field of the open dialog that the person is at.
     filling: Filling,
     /// Why the last thing that was asked for couldn't be done, until something else is asked for, a person types on, or
@@ -291,6 +297,8 @@ impl<F: Feed> Screen<F> {
             returned: None,
             bodies: HashMap::new(),
             asks: Vec::new(),
+            is_over: false,
+            came: None,
             filling: Filling::default(),
             refusal: Told::default(),
             refused: None,
@@ -397,6 +405,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             let _ = self.feed.run(Asked::SetWide(is_wide));
         }
         self.filling.press(input.held);
+        self.end_over(&input.events);
         self.say_of_left();
         self.settle();
     }
@@ -474,6 +483,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             self.dialog(ui, window);
         }
         self.refusal(ui, window);
+        self.over(ui, window);
         // The tree is told of what was drawn; what comes from here on, as of a letter that was typed, is the next frame's.
         self.said.was_told();
     }

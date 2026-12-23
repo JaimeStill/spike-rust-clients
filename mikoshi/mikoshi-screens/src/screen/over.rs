@@ -87,6 +87,26 @@ impl<F: Feed> Screen<F> {
             .text(sheet.corner().moved(edge, edge), &words, None);
     }
 
+    /// Says over everything, while files are over the window, what a drop does with them.
+    pub(super) fn over(&self, ui: &mut Ui<'_, Id>, window: Rect) {
+        let Some(said) = self.said_of_over() else {
+            return;
+        };
+        let theme = self.theme.clone();
+        ui.backend.fill(window, 0.0, theme.bg.scrim);
+        let edge = theme.space.m;
+        let most = theme.em(PANE).min(window.width() - 2.0 * theme.space.s);
+        let mut job = Job::new(said, theme.reading(theme.ink));
+        job.width = most - 2.0 * edge;
+        let words = ui.backend.lay(job);
+        let (wide, high) = (words.width.ceil() + 2.0 * edge, words.height + 2.0 * edge);
+        let corner = window.center().moved(-wide / 2.0, -high / 2.0);
+        let sheet = Rect::sized(Point::new(corner.x.round(), corner.y.round()), wide, high);
+        self.sheet(ui, &Id::Region(Region::Over), sheet);
+        ui.backend
+            .text(sheet.corner().moved(edge, edge), &words, None);
+    }
+
     /// The ground of something that lies over the rest. A press on it is a press on nothing.
     pub(super) fn sheet(&self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
         ui.place(id, rect);

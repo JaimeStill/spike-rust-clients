@@ -27,7 +27,7 @@ use native_own::Window;
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::node_id;
-use native_toolkit::{FileList, Files, NoFiles, Rect, Refused, Unfit};
+use native_toolkit::{FileList, Files, NoFiles, Point, Rect, Refused, Unfit, Wheel};
 use std::path::PathBuf;
 
 type Shown = Window<Screen<Bare>>;
@@ -251,6 +251,138 @@ fn an_ask_goes_with_its_dialog_though_another_opens_within_the_frame() {
     window.answer(1, Ok(list(&["two.pdf"])));
     rest(&mut window);
     assert_eq!(names(&window), [("two.pdf".to_owned(), id(PSYOPS))]);
+}
+
+/// A drop waits so that a person sees the names, so it brings them into view wherever the dialog was scrolled, in a window
+/// that is small and low too: what isn't taken, and the first file that is new. The focus stays where it is, and a tool is
+/// told how many came and where they'd go.
+#[test]
+fn a_drop_brings_what_came_into_view_and_leaves_the_focus() {
+    let largest = *TextSize::ALL.last().unwrap();
+    let shows = |window: &Shown, region: Region| {
+        let own = place(window, &Id::Region(region));
+        own.is_some_and(|it| it.height() > 8.0)
+    };
+    let listed = |window: &Shown, at: usize| state(window).files_listed().unwrap().files()[at].id();
+    for size in [(390.0, 844.0), (390.0, 500.0)] {
+        let mut window = opened(PSYOPS, size, largest, false);
+        press(&mut window, Key::Char('u'));
+        let focus = window.app().focus().cloned();
+        press(&mut window, Key::Escape);
+
+        let first = ["1", "2", "3", "4", "5", "6"].map(|it| format!("recording {it}.wav"));
+        drop_on(&mut window, Ok(list(&first.each_ref().map(String::as_str))));
+        assert_eq!(window.app().focus().cloned(), focus, "{size:?}");
+        let waiting = Region::Waiting(listed(&window, 0));
+        assert!(shows(&window, waiting), "{size:?}: the first name");
+        let said = window.app().app.said().unwrap_or_default().to_owned();
+        let expected = "6 files listed for share/psyops, and not uploaded yet.";
+        assert_eq!(said, expected);
+        for _ in 0..4 {
+            rest(&mut window);
+        }
+        assert!(shows(&window, waiting), "{size:?}: it stays");
+
+        let folder = Refused {
+            name: path("a folder").to_string_lossy().into_owned(),
+            why: Unfit::Folder,
+        };
+        let more = FileList::new([Ok(path("seven.pdf")), Err(folder)]).unwrap();
+        drop_on(&mut window, Ok(more));
+        assert_eq!(window.app().focus().cloned(), focus, "{size:?}");
+        assert!(
+            shows(&window, Region::NotTaken),
+            "{size:?}: what isn't taken"
+        );
+        drop_on(&mut window, Ok(list(&["eight.pdf"])));
+        let eight = Region::Waiting(listed(&window, 7));
+        assert!(shows(&window, eight), "{size:?}: the new one, far down");
+
+        // It is brought once: a person who scrolls away stays there.
+        let body = place(&window, &Id::Region(Region::Body)).unwrap();
+        window.point(body.center());
+        window.wheel(Wheel {
+            points: 4000.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        assert!(!shows(&window, eight), "{size:?}: scrolled away");
+    }
+}
+
+/// While files are over the window it says what a drop does with them, and why where nothing takes them. A system can end a
+/// drag without a word, so the person's next key or move of the pointer ends that too.
+#[test]
+fn files_over_the_window_are_told_what_a_drop_does() {
+    const HERE: &str = "Drop here.";
+    const NOT: &str = "Files can't be dropped here now.";
+    let over = |window: &mut Shown| {
+        window.files(Files::Over(None));
+        rest(window);
+    };
+    let mut window = at(PSYOPS);
+    assert!(!says(&window, HERE));
+    over(&mut window);
+    assert!(says(&window, HERE));
+    let told = words(&window, Region::Over).unwrap();
+    assert!(told.starts_with(HERE), "{told}");
+    assert!(state(&window).dialog().is_none(), "nothing is taken yet");
+    window.files(Files::Left);
+    rest(&mut window);
+    assert!(!says(&window, HERE));
+    over(&mut window);
+    press(&mut window, Key::Down);
+    assert!(!says(&window, HERE), "a key");
+    over(&mut window);
+    window.point(Point::new(40.0, 40.0));
+    rest(&mut window);
+    assert!(!says(&window, HERE), "the pointer");
+    over(&mut window);
+    drop_on(&mut window, Ok(list(&["one.pdf"])));
+    assert!(!says(&window, HERE) && says(&window, "one.pdf"));
+
+    press(&mut window, Key::Escape);
+    window.app_mut().app.ask(Command::ShowHelp);
+    over(&mut window);
+    assert!(!says(&window, HERE) && says(&window, NOT));
+    let told = words(&window, Region::Over).unwrap();
+    assert!(told.ends_with(&Refusal::Covered.to_string()), "{told}");
+    let mut window = opened(PSYOPS, (1280.0, 720.0), TextSize::default(), true);
+    over(&mut window);
+    assert!(says(&window, NOT));
+}
+
+/// Uploads go on once the dialog is closed, and the button in the header says how many, to the eye and to a tool.
+#[test]
+fn uploads_go_on_when_the_dialog_closes_and_the_header_counts_them() {
+    let mut window = at(PSYOPS);
+    let button = Id::Header(InHeader::Upload);
+    let counted = |window: &Shown| {
+        let own = place(window, &button).unwrap();
+        let mut marks = window.app().marks().iter();
+        marks.find_map(|mark| match mark {
+            Mark::Text(it) if own.inset(-8.0, -8.0).contains(it.rect.center()) => {
+                it.text.parse::<usize>().ok()
+            }
+            _ => None,
+        })
+    };
+    assert_eq!(counted(&window), None);
+    let [half, ..] = sending(&mut window, &["half.pdf", "failed.pdf", "there.pdf"]);
+    press(&mut window, Key::Escape);
+    assert!(state(&window).dialog().is_none());
+    assert_eq!(counted(&window), Some(1), "one failed and one is there");
+    assert_eq!(told(&window, &button).unwrap().0, "Upload, 1 under way");
+    let now = Now {
+        length: 4_000_000,
+        reached: Reached::Nothing,
+        doing: Doing::Sending(2_000_000),
+    };
+    hear(&mut window, 0, Heard::Upload(now));
+    rest(&mut window);
+    press(&mut window, Key::Char('u'));
+    let said = words(&window, Region::Upload(half)).unwrap();
+    assert!(said.starts_with("half.pdf: Sending, 50%"), "{said}");
 }
 
 /// Of a thousand files a hundred show, and the last, and beside the button stands how many names a person hasn't seen.
