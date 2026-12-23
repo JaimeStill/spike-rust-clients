@@ -3,7 +3,7 @@
 use super::lead::leads;
 use super::title;
 use crate::Theme;
-use native_markdown::{Align, Block, Joint, Kind, Longest, Look, Piece, Speaker, Text};
+use native_markdown::{Align, Block, Kind, Longest, Look, Piece, Speaker, Text};
 use native_toolkit::{Backend, Job, Laid, Line, Point, Rect, Style};
 use std::ops::Range;
 use std::rc::Rc;
@@ -125,15 +125,15 @@ impl Shaped {
             Kind::Code { lines, .. } => {
                 let style = style(index);
                 // The box around code that is cut is one, so it has room only where it starts and ends.
-                let pad = |joint| if joint == Joint::Apart { code } else { 0.0 };
-                let mut y = pad(block.piece.before);
+                let pad = |is_end| if is_end { code } else { 0.0 };
+                let mut y = pad(block.piece.starts());
                 for line in lines {
                     let room = (room - 2.0 * code).max(1.0);
                     let laid = setter.lay(&style, line, Point::new(left + code, y), room);
                     y = laid.area.bottom;
                     shaped.texts.push(laid);
                 }
-                y + pad(block.piece.after)
+                y + pad(block.piece.ends())
             }
             Kind::Lines(lines) => {
                 let style = style(index);
@@ -313,7 +313,7 @@ impl Shaped {
                 backend.edge(boxed, theme.radius.m, theme.width.thin, theme.rule);
             }
             Kind::Table { .. } => {
-                let last = usize::from(block.piece.after == Joint::Apart);
+                let last = usize::from(block.piece.ends());
                 for down in self.rules.iter().rev().skip(last) {
                     backend.fill(across(*down), 0.0, theme.rule);
                 }

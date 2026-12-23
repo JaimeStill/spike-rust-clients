@@ -23,8 +23,7 @@ pub fn estimate(block: &Block, width: f32, text: f32) -> f32 {
         Kind::Title(title) => line * lines(&title.words()),
         Kind::Heading(_, text) | Kind::Paragraph(text) => line * lines(text.as_str()),
         Kind::Code { lines: code, .. } => {
-            let ends = [block.piece.before, block.piece.after];
-            let ends = ends.iter().filter(|it| **it == Joint::Apart).count();
+            let ends = usize::from(block.piece.starts()) + usize::from(block.piece.ends());
             let own = code.iter().map(|it| line * lines(it.as_str()));
             own.sum::<f32>() + 12.0 * ends as f32
         }

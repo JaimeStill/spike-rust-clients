@@ -1,6 +1,6 @@
 //! Messages one after another, and the places in them.
 
-use crate::{Change, Citations, Document, Form, Joint, Kind, Place, Text, Title, separator};
+use crate::{Change, Citations, Document, Form, Kind, Place, Text, Title, separator};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -309,11 +309,8 @@ impl Conversation {
 
     /// The pieces of the block that a place is in, among the blocks of its message.
     pub fn pieces(&self, at: At) -> Option<Range<usize>> {
-        let blocks = self.messages.get(at.message)?.blocks();
-        let start = at.block.checked_sub(blocks.get(at.block)?.piece.number)?;
-        let goes_on = |block: &&crate::Block| block.piece.after != Joint::Apart;
-        let after = blocks[at.block..].iter().take_while(goes_on).count();
-        Some(start..at.block + after + 1)
+        let message = self.messages.get(at.message)?;
+        (at.block < message.blocks().len()).then(|| message.document.pieces(at.block))
     }
 
     /// How many rows the table has that a place is in, in all of its pieces.

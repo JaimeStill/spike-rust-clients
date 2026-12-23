@@ -4,6 +4,7 @@ use crate::builder::Rooted;
 use crate::parser::{self, Definition};
 use crate::text::{Look, Text};
 use crate::{Block, Citations, Kind, Piece, Title, cut};
+use std::ops::Range;
 
 /// How a document's text is read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -38,6 +39,8 @@ pub struct Document {
     source: String,
     /// Its title, where it has one, and then what the source makes.
     blocks: Vec<Block>,
+    /// The blocks that are pieces of one, for each that is cut, in order.
+    cut: Vec<Range<usize>>,
     /// Where the last outermost block with a whole line starts, in the source and among the blocks.
     /// Nothing that arrives later changes what comes before it, other than a definition.
     open: (usize, usize),
@@ -112,6 +115,9 @@ impl Document {
         }
         let has = usize::from(now.is_some());
         self.blocks.splice(..had, now);
+        for cut in &mut self.cut {
+            *cut = cut.start - had + has..cut.end - had + has;
+        }
         self.open.1 = self.open.1 - had + has;
         true
     }
@@ -156,6 +162,7 @@ impl Document {
         if matches!(self.form, Form::Markdown | Form::Lines) {
             self.settle(&found, kept);
         }
+        let start_at = kept;
         let same = self.blocks[kept..]
             .iter()
             .zip(&found)
@@ -166,6 +173,14 @@ impl Document {
         let ends = ends.zip(found[same..].iter().rev());
         let kept = ends.take_while(|(old, (_, new))| old.reads_as(new)).count();
         self.blocks.truncate(from);
+        self.cut
+            .truncate(self.cut.partition_point(|cut| cut.start < start_at));
+        let ends = found.iter().enumerate();
+        let ends = ends.filter(|(_, (_, block))| block.piece.ends() && !block.piece.starts());
+        self.cut.extend(ends.map(|(last, (_, block))| {
+            let last = start_at + last;
+            last - block.piece.number..last + 1
+        }));
         let new = found.into_iter().skip(same).map(|(_, block)| block);
         self.blocks.extend(new);
         Change { from, kept }
@@ -216,6 +231,13 @@ impl Document {
     /// The blocks so far, its title first.
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
+    }
+
+    /// The pieces of the block that one is a piece of: itself alone, where it isn't cut.
+    pub(crate) fn pieces(&self, block: usize) -> Range<usize> {
+        let after = self.cut.partition_point(|cut| cut.end <= block);
+        let cut = self.cut.get(after).filter(|cut| cut.contains(&block));
+        cut.cloned().unwrap_or(block..block + 1)
     }
 
     /// What has arrived.

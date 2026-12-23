@@ -53,6 +53,16 @@ pub enum Joint {
     Within,
 }
 
+impl Joint {
+    fn between(self) -> Option<&'static str> {
+        match self {
+            Self::Apart => None,
+            Self::Line => Some("\n"),
+            Self::Within => Some(""),
+        }
+    }
+}
+
 /// Where a piece stands in the block that it is cut from. A block that isn't cut is its own only piece.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Piece {
@@ -62,6 +72,18 @@ pub struct Piece {
     pub before: Joint,
     /// How the one after it goes on from it.
     pub after: Joint,
+}
+
+impl Piece {
+    /// Whether the block starts in it.
+    pub fn starts(&self) -> bool {
+        self.before == Joint::Apart
+    }
+
+    /// Whether the block ends in it.
+    pub fn ends(&self) -> bool {
+        self.after == Joint::Apart
+    }
 }
 
 /// What a block is, and its text.
@@ -165,6 +187,15 @@ impl Block {
         }
     }
 
+    /// What stands between a text and the one that goes on from it in the next piece: nothing or a line break, or `None`
+    /// where the text doesn't go on there.
+    pub fn goes_on(&self, number: usize) -> Option<&'static str> {
+        if number + 1 != self.count() {
+            return None;
+        }
+        self.piece.after.between()
+    }
+
     /// Whether it shows the same letters as another, in the same way.
     pub(crate) fn reads_as(&self, other: &Self) -> bool {
         let is_same_kind =
@@ -200,9 +231,8 @@ impl Block {
 /// [`Block::texts`] does, and for the first text the one before is in the block above.
 pub(crate) fn separator(block: &Block, index: usize) -> String {
     let marked = usize::from(block.marker.is_some());
-    if index == 0 && block.piece.before != Joint::Apart {
-        let is_line = block.piece.before == Joint::Line;
-        return if is_line { "\n" } else { "" }.to_owned();
+    if let (0, Some(between)) = (index, block.piece.before.between()) {
+        return between.to_owned();
     }
     if index == 0 {
         let lines = if block.close { "\n" } else { "\n\n" };

@@ -345,7 +345,14 @@ fn a_tool_is_told_of_one_paragraph_one_code_block_and_one_table<D: Driver<Window
                 .filter(|it| [Role::Code, Role::Table].contains(&it.role));
             for node in long {
                 let bounds = node.bounds.unwrap();
-                assert!(bounds.bottom - bounds.top > 1500.0, "{bounds:?}");
+                let high = bounds.bottom - bounds.top;
+                assert!(high > 1500.0, "{bounds:?}");
+                // The pieces that stand in it do so one under another, from its own top.
+                let pieces = node.children.iter().map(|id| &heard.nodes[id]);
+                let pieces = pieces.filter(|it| it.role == Role::Generic);
+                let tops: Vec<f64> = pieces.map(|it| it.offset.unwrap().1).collect();
+                assert_eq!(tops.len(), 3, "{tops:?}");
+                assert!(tops.is_sorted_by(|one, next| next - one > 300.0) && tops[2] < high);
             }
         });
     }

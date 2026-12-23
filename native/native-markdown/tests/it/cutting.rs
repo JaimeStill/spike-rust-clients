@@ -3,6 +3,7 @@
 
 use native_markdown::{
     At, Block, Citations, Content, Conversation, Form, Grain, Joint, Kind, Selection, Speaker,
+    Title, Tone,
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -78,7 +79,12 @@ fn check(conversation: &Conversation) -> usize {
         assert_eq!(block.piece.before, before.unwrap_or_default());
         let is_last = number + 1 == blocks.len();
         assert_eq!(block.piece.after == Joint::Apart, is_last, "{number}");
-        assert!(letters(block) > 0 || block.count() > 0);
+        // A line may have no letter, but no piece is without a line, and none of a paragraph without a letter.
+        let is_text = matches!(block.kind, Kind::Paragraph(_));
+        assert!(
+            block.count() > 0 && (letters(block) > 0 || !is_text),
+            "{number}"
+        );
     }
     blocks.len()
 }
@@ -106,6 +112,8 @@ fn what_is_no_longer_than_the_longest_is_one() {
 fn a_cut_adds_nothing_to_what_is_copied_and_takes_nothing_away() {
     let spaces = format!("{}{}b", "a ".repeat(2040), " ".repeat(5000));
     let breaks = format!("{}{}b", "a ".repeat(2040), "\n".repeat(5000));
+    // A rest that starts with a break, and goes on with more white space than is looked through for a word.
+    let wide = format!("{}\n{}y", "x".repeat(MOST + OVER), "\u{3000}".repeat(1366));
     let mixed = "one two\n\n  three\tfour \u{a0}five\r\n".repeat(700);
     for text in [
         words(20_000),
@@ -117,6 +125,7 @@ fn a_cut_adds_nothing_to_what_is_copied_and_takes_nothing_away() {
         "🇳🇱🇧🇪".repeat(1300),
         spaces,
         breaks,
+        wide,
         mixed,
         "a line of a file\n".repeat(900),
         "\n".repeat(9000),
@@ -356,6 +365,191 @@ fn a_spot_is_found_at_its_letter_in_every_piece() {
             let there = at(number, offset);
             let found = conversation.find(conversation.spot(there).unwrap());
             assert_eq!(found, Some(there));
+        }
+    }
+}
+
+/// Checks that each block's pieces are those from the one it starts in to the one it ends in.
+fn ranges(conversation: &Conversation) {
+    let blocks = blocks(conversation);
+    let mut first = 0;
+    for (number, block) in blocks.iter().enumerate() {
+        if block.piece.starts() {
+            first = number;
+        }
+        if block.piece.ends() {
+            for piece in first..=number {
+                assert_eq!(conversation.pieces(at(piece, 0)), Some(first..number + 1));
+            }
+        }
+    }
+    assert_eq!(conversation.pieces(at(blocks.len(), 0)), None);
+}
+
+#[test]
+fn a_block_s_pieces_are_known_as_the_title_above_them_comes_and_goes() {
+    let text = format!("first\n\n{}\n\nlast\n\n{}", words(9000), words(9000));
+    let mut conversation = said(Form::Markdown, &text);
+    ranges(&conversation);
+    for words in [Some("A title"), Some("Another"), None] {
+        let title = words.map(|words| Title {
+            pieces: vec![(Tone::Name, words.to_owned())],
+            folds: false,
+        });
+        let content = Content {
+            speaker: Speaker::Answer,
+            title: title.as_ref(),
+            text: (Form::Markdown, &text),
+            citations: &Citations::default(),
+        };
+        conversation.set(0, &content);
+        ranges(&conversation);
+    }
+}
+
+/// Numbers that look random, and are the same in each run.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % limit as u64) as usize
+    }
+}
+
+/// What a text is made of at random: each is as often short as very long.
+const PARTS: [&str; 24] = [
+    "word ",
+    "a",
+    "e\u{301}",
+    "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}",
+    "\u{1f1f3}\u{1f1f1}",
+    "\u{5e9}\u{5dc}\u{5d5}\u{5dd} ",
+    "\r\n",
+    "\n",
+    "\n\n",
+    "\u{3000}",
+    " ",
+    "\t",
+    "\u{a0}",
+    "\u{6771}\u{4eac}",
+    " \u{301}",
+    "[words of a link](/to) ",
+    "[h1] ",
+    "`code here` ",
+    "**bold *and* more** ",
+    "&amp;",
+    "- ",
+    "> ",
+    "```\n",
+    "| a | b |\n",
+];
+
+fn random_text(random: &mut Random) -> String {
+    let mut text = String::new();
+    let long = 4000 + random.below(9000);
+    while text.len() < long {
+        let part = PARTS[random.below(PARTS.len())];
+        let times = [1, 1, 3, 40, 1500][random.below(5)];
+        text += &part.repeat(times.min(6000 / part.len()));
+    }
+    text
+}
+
+/// Checks what holds of every text, however it is made: see each message.
+fn holds(random: &mut Random) {
+    let text = random_text(random);
+    for form in [
+        Form::Plain,
+        Form::Code,
+        Form::File,
+        Form::Lines,
+        Form::Markdown,
+    ] {
+        let whole = said(form, &text);
+        let named = || format!("{form:?} {:?}", text.chars().take(60).collect::<String>());
+        let is_as_is = matches!(form, Form::Plain | Form::Code | Form::File);
+        if is_as_is {
+            let source = match form {
+                Form::Plain => &*text,
+                _ => text.strip_suffix('\n').unwrap_or(&text),
+            };
+            assert!(
+                copied(&whole) == source,
+                "the copy is the source: {}",
+                named()
+            );
+        }
+        for block in blocks(&whole) {
+            if let Kind::Paragraph(own) = &block.kind
+                && (!block.piece.starts() || !block.piece.ends())
+            {
+                assert!(!own.as_str().is_empty(), "no piece is empty: {}", named());
+            }
+        }
+        if is_as_is {
+            check(&whole);
+        }
+        ranges(&whole);
+        // Each cut within a line is between two letters.
+        for pair in blocks(&whole).windows(2) {
+            if pair[0].piece.after == Joint::Within {
+                let last = pair[0].texts().last().unwrap().as_str();
+                let next = pair[1].texts().next().unwrap().as_str();
+                let both = last.to_owned() + next;
+                let mut letters = both.grapheme_indices(true);
+                assert!(
+                    letters.any(|(at, _)| at == last.len()),
+                    "a cut letter: {}",
+                    named()
+                );
+            }
+        }
+        // As it arrives, what has a piece after it stays as it is, and in the end it is what it is set whole.
+        let mut grows = said(form, "");
+        let mut settled: Vec<Block> = Vec::new();
+        let mut at = 0;
+        while at < text.len() {
+            at = text.ceil_char_boundary((at + 1 + random.below(900)).min(text.len()));
+            set(&mut grows, form, &text[..at]);
+            ranges(&grows);
+            let now = blocks(&grows);
+            if is_as_is {
+                let done = &now[..now.len() - 1];
+                assert!(
+                    done.starts_with(&settled),
+                    "a piece moved at {at}: {}",
+                    named()
+                );
+                settled = done.to_vec();
+            }
+        }
+        assert!(
+            blocks(&grows) == blocks(&whole),
+            "whole or grown: {}",
+            named()
+        );
+        assert!(grows.links(0, 0) == whole.links(0, 0), "links: {}", named());
+    }
+}
+
+#[test]
+fn random_texts_of_every_form_are_cut_as_they_are_whole() {
+    let mut random = Random(0x5eed);
+    for _ in 0..12 {
+        holds(&mut random);
+    }
+}
+
+mod stress {
+    #[test]
+    #[ignore = "long, in release"]
+    fn many_random_texts_of_every_form_are_cut_as_they_are_whole() {
+        let mut random = super::Random(0xb1ade);
+        for _ in 0..1500 {
+            super::holds(&mut random);
         }
     }
 }

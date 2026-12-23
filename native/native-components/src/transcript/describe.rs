@@ -3,7 +3,7 @@
 use super::lead::{Led, leads};
 use super::rows::joins;
 use super::shaped::Shaped;
-use native_markdown::{Block, Joint, Kind, Text};
+use native_markdown::{Block, Kind, Text};
 use native_toolkit::controls::aria::{Action, Bounds, Node, NodeId, Role};
 use native_toolkit::{Rect, node_id};
 
@@ -90,14 +90,11 @@ impl Describing<'_> {
         }
     }
 
-    /// What stands between its last text and the piece of the same block that is told after it.
+    /// What stands between its last text and the piece of the same block that is told after it, in the same node.
     fn break_after(&self) -> &'static str {
         let is_apart = matches!(self.block.kind, Kind::Lines(_));
-        if self.block.piece.after == Joint::Line && !is_apart {
-            "\n"
-        } else {
-            ""
-        }
+        let last = self.block.count().checked_sub(1).filter(|_| !is_apart);
+        last.and_then(|last| self.block.goes_on(last)).unwrap_or("")
     }
 
     fn text(&mut self, number: usize, text: &str) -> NodeId {

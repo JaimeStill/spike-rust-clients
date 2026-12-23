@@ -140,31 +140,18 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         let rest = (0..self.rows.len()).filter(|index| !shown.contains(index));
         // While heights are still measured, the end of a long run moves each frame: it is told once that is done.
         let is_at_rest = !self.unmeasured;
-        let joined =
-            |rows: &[Row<K, T>], index: usize| rows.get(index).is_some_and(|row| row.joins);
-        // The first row of the run that the row before was in.
-        let mut last = (usize::MAX, 0);
         for index in shown.clone().chain(rest) {
             let is_seen = shown.contains(&index);
             let rows = &self.rows;
-            let is_joined = joined(rows, index);
-            let head = if !is_joined {
-                index
-            } else if last.0.wrapping_add(1) == index {
-                last.1
+            let own = &rows[index];
+            let (is_joined, head) = (own.back > 0, index - own.back as usize);
+            let count = own.more as usize;
+            let run_end = if count == 0 {
+                own.height
             } else {
-                let mut above = (0..index).rev();
-                above.find(|row| !joined(rows, *row)).unwrap_or(index)
-            };
-            last = (index, head);
-            let (count, run_end) = if is_joined || !joined(rows, index + 1) {
-                (0, rows[index].height)
-            } else {
-                let count = (index + 1..).take_while(|row| joined(rows, *row)).count();
                 let end = &rows[index + count];
-                (count, (end.top - rows[index].top) as f32 + end.height)
+                (end.top - own.top) as f32 + end.height
             };
-            let told_count = u32::try_from(count).unwrap_or(u32::MAX);
             // A joined row stands in the first one's node, and is told from there.
             let top = rows[index].top - if is_joined { rows[head].top } else { 0.0 };
             let row = &mut self.rows[index];
@@ -176,9 +163,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                     && (placed.has_parts || !is_seen)
             });
             let has_ended = |placed: Placed| placed.run.1.to_bits() == run_end.to_bits();
-            let is_there = |placed: Placed| {
-                placed.top.to_bits() == top.to_bits() && placed.run.0 == told_count
-            };
+            let is_there =
+                |placed: Placed| placed.top.to_bits() == top.to_bits() && placed.run.0 == row.more;
             if is_same && row.placed.is_some_and(is_there) {
                 if row.placed.is_some_and(has_ended) {
                     continue;
@@ -191,7 +177,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             if let Some(placed) = row.placed {
                 // What it says can't wait while it's in view, and what came to its run is told with it.
                 let can_wait = !is_seen || is_waiting && !placed.is_stale;
-                let can_wait = can_wait && placed.run.0 == told_count;
+                let can_wait = can_wait && placed.run.0 == row.more;
                 if others == 0 && can_wait {
                     are_left = true;
                     continue;
@@ -222,7 +208,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 top,
                 height: row.height,
                 width,
-                run: (told_count, run_end),
+                run: (row.more, run_end),
                 has_parts: is_seen || is_same && row.placed.is_some_and(|placed| placed.has_parts),
                 is_stale: false,
             });
@@ -254,7 +240,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             };
             let own_rows = |part: usize| {
                 let rows = self.rows[part_of(part)].iter();
-                rows.filter(|row| !row.joins)
+                rows.filter(|row| row.back == 0)
             };
             let has_rows = |part: &usize| own_rows(*part).next().is_some();
             // Its name may be another now where a row of it is, or where another group came before it.

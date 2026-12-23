@@ -16,7 +16,7 @@ use describe::Describing;
 use lead::lead;
 pub use lead::{Destination, Lead};
 use native_markdown::{
-    At, Block, Change, Content, Conversation, Joint, Piece, Reference, Selection, Speaker, Title,
+    At, Block, Change, Content, Conversation, Piece, Reference, Selection, Speaker, Title,
 };
 use native_toolkit::controls::aria::{Node, NodeId, Role};
 use native_toolkit::controls::{Key, Kind, Modifiers, Press};
@@ -391,10 +391,13 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         let rows: Vec<_> = rows.collect();
         let new = old.start + from + rows.len();
         self.list.replace(old.start + from..old.end, rows, kept);
-        for (index, block) in blocks.iter().enumerate().skip(from) {
-            if joins(block) {
-                self.list.join(old.start + index);
-            }
+        let mut next = from;
+        while next < blocks.len() {
+            let above = blocks[..=next].iter().rev().take_while(|it| joins(it));
+            let first = next - above.count();
+            let after = blocks[next + 1..].iter().take_while(|it| joins(it));
+            next += after.count() + 1;
+            self.list.join(old.start + first..old.start + next);
         }
         for start in &mut self.starts[message + 1..] {
             *start = *start + new - old.end;
@@ -767,7 +770,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 };
                 let part = self.conversation.part(range, at)?;
                 // Nothing is between the letters on either side of a cut within a line.
-                let is_cut = block.piece.after == Joint::Within && text + 1 == block.count();
+                let is_cut = block.goes_on(text) == Some("");
                 Some((part, at < range.1.start() && !is_cut))
             };
             let origin = self.origin(view, index);
@@ -868,15 +871,15 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 next += 1;
                 continue;
             }
-            let from = next - block.piece.number;
-            let goes_on = |row: &usize| {
-                let (message, block) = rows[*row].key;
-                self.conversation.messages()[message].blocks()[block]
-                    .piece
-                    .after
-                    != Joint::Apart
+            let own = At {
+                message,
+                block: number,
+                text: 0,
+                offset: 0,
             };
-            let to = (next..).find(|row| !goes_on(row)).unwrap_or(next);
+            let pieces = self.conversation.pieces(own).unwrap_or(number..number + 1);
+            let from = self.starts[message] + pieces.start;
+            let to = self.starts[message] + pieces.end - 1;
             let (left, right) = rows[next].laid.sides();
             let left_at = self.origin(view, next).x;
             let bottom = self.list.top(to) + rows[to].height;

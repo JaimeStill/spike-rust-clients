@@ -84,8 +84,9 @@ fn pieces(block: Block) -> Vec<Block> {
                 .collect()
         }
         Kind::Table { columns, rows, .. } => {
-            let longest = longest(&rows);
             let rows = rows.into_iter().map(|row| (Joint::Line, row));
+            let packed = pack(rows, |row| size(row));
+            let longest = longest(&packed);
             let mut above = 0;
             let mut piece = |(joint, rows): (Joint, Vec<Vec<Text>>)| {
                 let first = above;
@@ -98,8 +99,7 @@ fn pieces(block: Block) -> Vec<Block> {
                 };
                 (joint, kind)
             };
-            let packed = pack(rows, |row| size(row)).into_iter();
-            packed.map(&mut piece).collect()
+            packed.into_iter().map(&mut piece).collect()
         }
         kind => vec![(Joint::Apart, kind)],
     };
@@ -227,9 +227,10 @@ fn end_of(letters: &str) -> Option<(usize, usize)> {
         }
         if before.is_some_and(is_space) && !is_space(letter) && is_between_letters(letters, at) {
             let spaces = letters[..at].trim_end_matches(is_space).len();
-            let line = letters[spaces..at].rfind('\n');
-            let line = line.map(|line| (spaces + line, spaces + line + 1));
-            return Some(line.unwrap_or((at, at)));
+            let line = letters[spaces..at].rfind('\n').map(|line| spaces + line);
+            // A break that all of this starts with has nothing before it to be the piece that it ends.
+            let line = line.filter(|line| *line > 0);
+            return Some(line.map_or((at, at), |line| (line, line + 1)));
         }
         before = Some(letter);
     }
@@ -258,20 +259,16 @@ fn end_of(letters: &str) -> Option<(usize, usize)> {
 /// Of each column, the cells that say how wide it is: those of the first piece, which show together before there is a
 /// second, and of all others the longest, and those with the longest words. How long is a guess, since no font is known
 /// here, so a cell may prove a little wider than all of these.
-fn longest(rows: &[Vec<Text>]) -> Longest {
-    let columns = rows.first().map_or(0, Vec::len);
-    let mut bytes = 0;
-    let first = rows.iter().take(TOGETHER).take_while(|row| {
-        bytes += size(*row);
-        bytes <= MOST
-    });
-    let (first, others) = rows.split_at(first.count().max(1));
+fn longest(pieces: &[(Joint, Vec<Vec<Text>>)]) -> Longest {
+    let mut rows = pieces.iter().map(|(_, rows)| rows);
+    let first = rows.next().map_or(&[][..], Vec::as_slice);
+    let columns = first.first().map_or(0, Vec::len);
     let column = |column: usize| {
         let cell = |row: &Vec<Text>| row.get(column).cloned();
         let mut cells: Vec<Text> = first.iter().filter_map(cell).collect();
         for length in [breadth as fn(&str) -> usize, longest_word] {
             let mut most: Vec<(usize, &Text)> = Vec::new();
-            for text in others.iter().filter_map(|row| row.get(column)) {
+            for text in rows.clone().flatten().filter_map(|row| row.get(column)) {
                 let long = length(text.as_str());
                 let is_full = most.len() == LONGEST;
                 if is_full && most.last().is_some_and(|(least, _)| long <= *least)
