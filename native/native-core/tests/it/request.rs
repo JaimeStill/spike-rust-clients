@@ -1,10 +1,134 @@
-//! A request as data: what a write carries so that sending it again is safe, and who may send what.
+//! A request as data: what each one says, what a write carries so that sending it again is safe, and who may send what.
 
 use native_core::error::Error;
 use native_core::problem::Problem;
 use native_core::request::{
-    Access, Base, EntityTag, IDEMPOTENCY_KEY, IF_MATCH, IdempotencyKey, Verb, Write,
+    Access, Base, EntityTag, IDEMPOTENCY_KEY, IF_MATCH, IdempotencyKey, Piece, Request, Uploaded,
+    Verb, Write,
 };
+
+const JSON: (&str, &str) = ("accept", "application/json, application/problem+json");
+
+/// Holds that `request` is this and nothing more: its headers are all it has, in the order they are sent.
+#[track_caller]
+fn is(request: Request, verb: Verb, headers: &[(&str, &str)], body: &[u8]) {
+    assert_eq!(request.verb(), verb);
+    assert_eq!(request.target(), "/there");
+    assert_eq!(request.headers().collect::<Vec<_>>(), headers);
+    assert_eq!(request.into_body(), body);
+}
+
+fn there() -> String {
+    "/there".to_owned()
+}
+
+#[test]
+fn a_request_that_reads_says_what_it_takes_for_an_answer() {
+    is(Request::get(there()), Verb::Get, &[JSON], b"");
+    let any = ("accept", "*/*");
+    is(Request::download(there()), Verb::Get, &[any], b"");
+    let events = ("accept", "text/event-stream");
+    is(Request::events(there(), None), Verb::Get, &[events], b"");
+    is(
+        Request::events(there(), Some("12")),
+        Verb::Get,
+        &[events, ("last-event-id", "12")],
+        b"",
+    );
+}
+
+#[test]
+fn a_request_that_writes_carries_its_write_and_says_what_its_body_is() {
+    let tag = EntityTag::parse("\"v3\"");
+    let write = &Write::new(IdempotencyKey::new(0, 1)).expecting(tag);
+    let key = (IDEMPOTENCY_KEY, "\"00000000000000000000000000000000-1\"");
+    let version = (IF_MATCH, "\"v3\"");
+    let typed = ("content-type", "application/json");
+    let or_events = (
+        "accept",
+        "text/event-stream, application/json, application/problem+json",
+    );
+    let post = |body: Option<&str>| Request::post(there(), &body, write).unwrap();
+    let put = |body: Option<&str>| Request::put(there(), &body, write).unwrap();
+    let ask = |body: Option<&str>| Request::post_for_events(there(), &body, write).unwrap();
+    for (request, verb, accept) in [
+        (&post as &dyn Fn(_) -> _, Verb::Post, JSON),
+        (&put, Verb::Put, JSON),
+        (&ask, Verb::Post, or_events),
+    ] {
+        let whole = [accept, typed, key, version];
+        is(request(Some("a")), verb, &whole, b"\"a\"");
+        is(request(None), verb, &[accept, key, version], b"");
+    }
+    let whole = [JSON, key, version];
+    is(Request::delete(there(), write), Verb::Delete, &whole, b"");
+}
+
+#[test]
+fn a_body_that_is_no_json_makes_no_request() {
+    let body = std::collections::HashMap::from([((1, 2), 3)]);
+    let write = Write::new(IdempotencyKey::new(0, 1));
+    let made = Request::post(there(), &body, &write);
+    assert!(matches!(made, Err(Error::Request(_))), "{made:?}");
+}
+
+#[test]
+fn an_upload_says_what_the_file_is_and_where_each_piece_goes() {
+    let file = Uploaded {
+        name: "tape é.bin",
+        media_type: "audio/flac",
+        length: 9,
+        digest: "sha-256=:whole:",
+    };
+    is(
+        Request::create_upload(there(), &file),
+        Verb::Post,
+        &[
+            JSON,
+            ("upload-complete", "?0"),
+            ("upload-length", "9"),
+            ("repr-digest", "sha-256=:whole:"),
+            ("content-type", "audio/flac"),
+            (
+                "content-disposition",
+                "attachment; filename*=UTF-8''tape%20%C3%A9.bin",
+            ),
+        ],
+        b"",
+    );
+    for (is_last, complete) in [(false, "?0"), (true, "?1")] {
+        let piece = Piece {
+            offset: 4,
+            is_last,
+            digest: "sha-256=:piece:",
+            bytes: b"piece".to_vec(),
+        };
+        is(
+            Request::append_upload(there(), piece),
+            Verb::Patch,
+            &[
+                JSON,
+                ("content-type", "application/partial-upload"),
+                ("upload-offset", "4"),
+                ("upload-complete", complete),
+                ("content-digest", "sha-256=:piece:"),
+            ],
+            b"piece",
+        );
+    }
+    is(Request::upload_offset(there()), Verb::Head, &[JSON], b"");
+    is(Request::cancel_upload(there()), Verb::Delete, &[JSON], b"");
+}
+
+/// What is logged of a request isn't its body. Its target is shown, and a search's words may be in that.
+#[test]
+fn a_request_shows_how_long_its_body_is_and_not_what_is_in_it() {
+    let write = Write::new(IdempotencyKey::new(0, 1));
+    let request = Request::post(there(), "secret", &write).unwrap();
+    let shown = format!("{request:?}");
+    assert!(shown.contains("8 bytes"), "{shown}");
+    assert!(!shown.contains("secret"), "{shown}");
+}
 
 #[test]
 fn a_key_names_its_run_and_its_write_and_no_other() {

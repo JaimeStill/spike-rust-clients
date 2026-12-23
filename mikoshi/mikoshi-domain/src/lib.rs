@@ -8,6 +8,8 @@
 //! its commands are separate `impl` blocks, and a read-only client refuses every command before it
 //! reaches the network.
 //!
+//! [`content`] says what an item's file is shown as, and makes its text ready to show.
+//!
 //! # What the service sends
 //!
 //! An answer is read once, here, into types that can't hold what the service could never mean.

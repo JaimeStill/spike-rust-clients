@@ -10,9 +10,9 @@ use crate::file::{Partial, beside, failed};
 use crate::leftovers::Leftovers;
 use crate::runtime::{blocking, within};
 use native_core::error::Error;
-use native_core::request::Verb;
+use native_core::request::Request;
 
-use crate::transport::{Answer, Content, Outgoing};
+use crate::transport::Answer;
 
 /// How much is collected before it is written.
 const WRITE: usize = 256 << 10;
@@ -38,14 +38,8 @@ impl Client {
     /// Opens the content at `path`. It may take as long as it needs, and fails with [`Error::Timeout`] once
     /// nothing arrives for [`Options::idle_timeout`](crate::client::Options::idle_timeout).
     pub async fn download(&self, path: &[&str]) -> Result<Download, Error> {
-        let outgoing = Outgoing {
-            verb: Verb::Get,
-            target: self.target(path, &[])?,
-            accept: "*/*",
-            headers: Vec::new(),
-            body: Content::default(),
-        };
-        let answer = within(self.options().request_timeout, self.open(outgoing)).await?;
+        let request = Request::download(self.target(path, &[])?);
+        let answer = within(self.options().request_timeout, self.open(request)).await?;
         Ok(Download {
             answer,
             idle: self.options().idle_timeout,

@@ -17,7 +17,6 @@ mikoshi-domain.workspace = true
 mikoshi-state.workspace = true
 native-catalog.workspace = true
 native-components.workspace = true
-native-core.workspace = true
 native-markdown.workspace = true
 native-toolkit.workspace = true
 serde.workspace = true
@@ -27,6 +26,7 @@ serde_json.workspace = true
 mikoshi-fixture.workspace = true
 # Its own reads of what a frame was drawn with.
 mikoshi-screens = { workspace = true, features = ["testing"] }
+native-core.workspace = true
 native-own.workspace = true
 native-picture.workspace = true
 native-http.workspace = true

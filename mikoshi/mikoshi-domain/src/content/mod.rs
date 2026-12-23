@@ -2,13 +2,18 @@
 //!
 //! The service sends content whole and reads no ranges of it, so what is played is fetched into a file first.
 //! Whatever is written is checked against the length and the digest that the item promises.
+//!
+//! [`kind`] says what content is shown as, and [`json`] lays it out where it is JSON. Both take what they are given and
+//! know nothing of items.
+
+pub mod json;
+pub mod kind;
 
 use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use native_core::content::{Kind, Unlaid, decode, format_json, format_json_start, sniff};
 use native_core::error::Error as ServiceError;
 use native_http::cache::Cache;
 use native_http::digest::Digest;
@@ -20,6 +25,8 @@ use native_picture::Picture;
 
 use crate::error::Error;
 use crate::items::{Item, Items, size_in_words};
+use json::{Unlaid, format_json, format_json_start};
+use kind::{Kind, decode, sniff};
 
 /// The longest text that is shown whole by itself, by the size of its file: what opens in every shape before a person
 /// notices (`docs/foundation-proof.md`).

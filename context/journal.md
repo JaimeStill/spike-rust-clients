@@ -29,6 +29,20 @@ a merge keeps both sides' lines (`.gitattributes`).
     shortcut. The tests press the letters' keys. Another counted what a composed text asks, which the two backends
     handed over differently; the backend says now itself what it held back.
   - `plant.sh` can't put a fault in `native/` and run a test of `mikoshi/`: that one was done by hand.
+- **A request is a type of its own, and what a file is shown as is the domain's** (m3-request, issue 123, C18). Neither
+  changes what the client does.
+  - `native-core` had a request's parts and no request: `native-http` put one together by hand in seven places. `Request`
+    has one operation for each thing that is asked, and private fields, so no caller writes a header. Those that write a
+    resource take its `Write`; an upload's four take none, for the reasons they give, and nothing but their one caller
+    keeps them to an upload's target (issue 144). The type grew no option for any caller.
+  - What tells how far a body has gone stays with the transport, since it is the connection that takes the bytes.
+  - 35 requests, of every kind a client makes, were written down as they arrived, before and after: the same methods,
+    targets, headers in the same order, and bodies by their length and beginning. Uploads of nothing, 5 bytes and 3 MiB
+    are among them.
+  - An upload's protocol is in two crates now: what is asked in `native-core`, what the answer says in `native-http`,
+    whose `Answer` still holds the connection.
+  - `native-core`'s `content.rs` is `content/kind.rs` and `content/json.rs` in `mikoshi-domain`. No lint keeps input and
+    output out of them there, as `native-core`'s did.
 
 - **A person searches a context, reads what was found, filters it, and goes back and forth** (m3-search, checkpoint 5, Q1 to
   Q8, and S4 for the search view).

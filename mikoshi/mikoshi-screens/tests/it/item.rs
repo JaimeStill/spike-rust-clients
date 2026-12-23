@@ -3,6 +3,8 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::{Bare, open, to_the_path};
+use mikoshi_domain::content::json::Unlaid;
+use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
@@ -17,7 +19,6 @@ use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use mikoshi_state::tree::RowKey;
-use native_core::content::{Kind, Unlaid};
 use native_core::error::Error as ServiceError;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};

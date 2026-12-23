@@ -9,9 +9,8 @@ use native_core::error::Error;
 use native_core::events::EVENT_STREAM;
 use native_core::page::{Page, PageRequest};
 use native_core::problem::Problem;
-use native_core::request::Access;
 use native_core::request::{
-    Base, EntityTag, IdempotencyKey, JSON, Verb, Write, decode, encode, unread,
+    Access, Base, EntityTag, IdempotencyKey, Request, Write, decode, unread,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -22,7 +21,7 @@ use native_core::events::Reconnect;
 use crate::events::{EventStream, Follow};
 use crate::page::Pages;
 use crate::runtime::within;
-use crate::transport::{Answer, Content, Outgoing, Transport};
+use crate::transport::{Answer, Taken, Transport};
 
 /// How long a client waits, how much it reads, and whether it goes without TLS.
 #[derive(Debug, Clone, Copy)]
@@ -161,9 +160,7 @@ impl Client {
         path: &[&str],
         query: &[(&str, &str)],
     ) -> Result<T, Error> {
-        let target = self.target(path, query)?;
-        let tagged = self.call(Verb::Get, target, Content::default(), None);
-        Ok(tagged.await?.value)
+        Ok(self.get_tagged(path, query).await?.value)
     }
 
     /// Reads the resource at `path`, with the version the service gave it.
@@ -172,8 +169,8 @@ impl Client {
         path: &[&str],
         query: &[(&str, &str)],
     ) -> Result<Tagged<T>, Error> {
-        let target = self.target(path, query)?;
-        self.call(Verb::Get, target, Content::default(), None).await
+        let request = Request::get(self.target(path, query)?);
+        self.call(request).await
     }
 
     /// Posts `body` as JSON, as an attempt at `write`. `&()` sends no body.
@@ -183,12 +180,8 @@ impl Client {
         body: &(impl Serialize + ?Sized),
         write: &Write,
     ) -> Result<T, Error> {
-        let target = self.target(path, &[])?;
-        let body = Content::new(encode(body)?);
-        Ok(self
-            .call(Verb::Post, target, body, Some(write))
-            .await?
-            .value)
+        let request = Request::post(self.target(path, &[])?, body, write)?;
+        Ok(self.call(request).await?.value)
     }
 
     /// Puts `body` as JSON, as an attempt at `write`. `&()` sends no body.
@@ -198,9 +191,8 @@ impl Client {
         body: &(impl Serialize + ?Sized),
         write: &Write,
     ) -> Result<T, Error> {
-        let target = self.target(path, &[])?;
-        let body = Content::new(encode(body)?);
-        Ok(self.call(Verb::Put, target, body, Some(write)).await?.value)
+        let request = Request::put(self.target(path, &[])?, body, write)?;
+        Ok(self.call(request).await?.value)
     }
 
     /// Deletes the resource at `path`, as an attempt at `write`.
@@ -210,12 +202,8 @@ impl Client {
         query: &[(&str, &str)],
         write: &Write,
     ) -> Result<T, Error> {
-        let target = self.target(path, query)?;
-        let body = Content::default();
-        Ok(self
-            .call(Verb::Delete, target, body, Some(write))
-            .await?
-            .value)
+        let request = Request::delete(self.target(path, query)?, write);
+        Ok(self.call(request).await?.value)
     }
 
     /// Reads one page of the list at `path`.
@@ -245,18 +233,9 @@ impl Client {
         body: &(impl Serialize + ?Sized),
         write: &Write,
     ) -> Result<Reply<T>, Error> {
-        let body = Content::new(encode(body)?);
-        let mut headers = content_type(&body);
-        headers.extend(write.headers());
-        let outgoing = Outgoing {
-            verb: Verb::Post,
-            target: self.target(path, &[])?,
-            accept: "text/event-stream, application/json, application/problem+json",
-            headers,
-            body,
-        };
+        let request = Request::post_for_events(self.target(path, &[])?, body, write)?;
         within(self.shared.options.request_timeout, async {
-            let answer = self.open(outgoing).await?;
+            let answer = self.open(request).await?;
             if answer.media_type == EVENT_STREAM {
                 return Ok(Reply::Events(self.events(answer)));
             }
@@ -284,14 +263,8 @@ impl Client {
         target: &str,
         after: Option<&str>,
     ) -> Result<EventStream, Error> {
-        let outgoing = Outgoing {
-            verb: Verb::Get,
-            target: target.to_owned(),
-            accept: EVENT_STREAM,
-            headers: after.map(|id| ("last-event-id", id)).into_iter().collect(),
-            body: Content::default(),
-        };
-        let answer = within(self.shared.options.request_timeout, self.open(outgoing)).await?;
+        let request = Request::events(target.to_owned(), after);
+        let answer = within(self.shared.options.request_timeout, self.open(request)).await?;
         if answer.media_type != EVENT_STREAM {
             return Err(Error::Decode {
                 status: answer.status,
@@ -310,38 +283,27 @@ impl Client {
         EventStream::new(answer, idle_timeout, event_limit)
     }
 
-    async fn call<T: DeserializeOwned>(
-        &self,
-        verb: Verb,
-        target: String,
-        body: Content,
-        write: Option<&Write>,
-    ) -> Result<Tagged<T>, Error> {
-        let mut headers = content_type(&body);
-        headers.extend(write.map(Write::headers).unwrap_or_default());
-        let outgoing = Outgoing {
-            verb,
-            target,
-            accept: JSON,
-            headers,
-            body,
-        };
+    async fn call<T: DeserializeOwned>(&self, request: Request) -> Result<Tagged<T>, Error> {
         within(self.shared.options.request_timeout, async {
-            self.decode(self.open(outgoing).await?).await
+            self.decode(self.open(request).await?).await
         })
         .await
     }
 
     /// Every request goes through here, so this is where a read-only client stops the ones that could
     /// write. It names what may pass, so a new verb is refused until someone decides it reads.
-    pub(crate) async fn exchange(&self, outgoing: Outgoing<'_>) -> Result<Answer, Error> {
-        self.shared.access.allows(outgoing.verb)?;
-        self.shared.transport.send(outgoing).await
+    pub(crate) async fn exchange(
+        &self,
+        request: Request,
+        taken: Option<Taken>,
+    ) -> Result<Answer, Error> {
+        self.shared.access.allows(request.verb())?;
+        self.shared.transport.send(request, taken).await
     }
 
     /// Sends a request, and takes any answer but a success as an error.
-    pub(crate) async fn open(&self, outgoing: Outgoing<'_>) -> Result<Answer, Error> {
-        let mut answer = self.exchange(outgoing).await?;
+    pub(crate) async fn open(&self, request: Request) -> Result<Answer, Error> {
+        let mut answer = self.exchange(request, None).await?;
         if answer.is_success() {
             return Ok(answer);
         }
@@ -379,9 +341,4 @@ impl Client {
     pub(crate) fn target(&self, path: &[&str], query: &[(&str, &str)]) -> Result<String, Error> {
         self.shared.base.target(path, query)
     }
-}
-
-fn content_type<'a>(body: &Content) -> Vec<(&'static str, &'a str)> {
-    let json = ("content-type", "application/json");
-    (!body.is_empty()).then_some(json).into_iter().collect()
 }

@@ -1,5 +1,8 @@
 //! A request as plain data: where it goes, what it may do, what makes a write safe to send again, and what its
 //! answer is read as. Sending it is a transport's.
+//!
+//! A [`Request`] is made by one operation for each thing that is asked, and by nothing else, so every header is
+//! written here. Those that write take their [`Write`]; an upload's say why they need none.
 
 use std::fmt;
 use std::net::IpAddr;
@@ -9,9 +12,13 @@ use serde::{Deserializer, Serialize};
 
 use crate::error::Error;
 use crate::escape::escape;
+use crate::events::EVENT_STREAM;
 
 /// What an answer that is JSON may be, a refusal's problem document among them.
-pub const JSON: &str = "application/json, application/problem+json";
+const JSON: &str = "application/json, application/problem+json";
+
+/// The same, where the answer may be events instead.
+const EVENTS_OR_JSON: &str = "text/event-stream, application/json, application/problem+json";
 
 /// The header that names one intended write across its attempts, after the IETF HTTPAPI working group's
 /// draft, "The Idempotency-Key HTTP Header Field".
@@ -19,6 +26,209 @@ pub const IDEMPOTENCY_KEY: &str = "idempotency-key";
 
 /// The header that sends a write only while the resource still has the entity tag it names, RFC 9110 §13.1.1.
 pub const IF_MATCH: &str = "if-match";
+
+/// One request, whole: a method, a target that [`Base::target`] made, headers, and a body.
+///
+/// Its fields are private, so that no caller writes a header or leaves one out. The operations that write a
+/// resource take its [`Write`]; an upload's take none, and say why. They take any target: their
+/// caller alone keeps them to an upload's.
+pub struct Request {
+    verb: Verb,
+    target: String,
+    headers: Vec<(&'static str, String)>,
+    body: Vec<u8>,
+}
+
+/// Requests that read.
+impl Request {
+    /// Reads the resource at `target`.
+    pub fn get(target: String) -> Self {
+        Self::new(Verb::Get, target, JSON)
+    }
+
+    /// Reads the content at `target`, whatever its type.
+    pub fn download(target: String) -> Self {
+        Self::new(Verb::Get, target, "*/*")
+    }
+
+    /// Follows the events at `target`, after the one whose cursor is `after` when there is one.
+    pub fn events(target: String, after: Option<&str>) -> Self {
+        let request = Self::new(Verb::Get, target, EVENT_STREAM);
+        match after {
+            Some(id) => request.with("last-event-id", id),
+            None => request,
+        }
+    }
+}
+
+/// Requests that write, each an attempt at a [`Write`]. A body is sent as JSON, and `&()` sends none.
+impl Request {
+    /// Posts `body` to `target`.
+    pub fn post(
+        target: String,
+        body: &(impl Serialize + ?Sized),
+        write: &Write,
+    ) -> Result<Self, Error> {
+        let request = Self::new(Verb::Post, target, JSON);
+        Ok(request.json(body)?.attempt(write))
+    }
+
+    /// Posts `body` to `target`, to be answered with events or with JSON.
+    pub fn post_for_events(
+        target: String,
+        body: &(impl Serialize + ?Sized),
+        write: &Write,
+    ) -> Result<Self, Error> {
+        let request = Self::new(Verb::Post, target, EVENTS_OR_JSON);
+        Ok(request.json(body)?.attempt(write))
+    }
+
+    /// Puts `body` at `target`.
+    pub fn put(
+        target: String,
+        body: &(impl Serialize + ?Sized),
+        write: &Write,
+    ) -> Result<Self, Error> {
+        let request = Self::new(Verb::Put, target, JSON);
+        Ok(request.json(body)?.attempt(write))
+    }
+
+    /// Deletes the resource at `target`.
+    pub fn delete(target: String, write: &Write) -> Self {
+        Self::new(Verb::Delete, target, JSON).attempt(write)
+    }
+}
+
+/// An upload's requests, by draft-ietf-httpbis-resumable-upload-16. None carries a [`Write`]: the service takes a
+/// piece only at the offset it names, a second creation leaves an empty upload that expires, and an upload that is
+/// cancelled twice is gone.
+impl Request {
+    /// Has the service make room for `file`, and sends nothing of it.
+    pub fn create_upload(target: String, file: &Uploaded<'_>) -> Self {
+        let name = format!("attachment; filename*=UTF-8''{}", escape(file.name));
+        Self::new(Verb::Post, target, JSON)
+            .with("upload-complete", "?0")
+            .with("upload-length", file.length.to_string())
+            .with("repr-digest", file.digest)
+            .with("content-type", file.media_type)
+            .with("content-disposition", name)
+    }
+
+    /// Sends a piece of the file to the upload at `target`.
+    pub fn append_upload(target: String, piece: Piece<'_>) -> Self {
+        let request = Self::new(Verb::Patch, target, JSON)
+            .with("content-type", "application/partial-upload")
+            .with("upload-offset", piece.offset.to_string())
+            .with("upload-complete", if piece.is_last { "?1" } else { "?0" })
+            .with("content-digest", piece.digest);
+        Self {
+            body: piece.bytes,
+            ..request
+        }
+    }
+
+    /// Asks how much of the upload at `target` the service holds.
+    pub fn upload_offset(target: String) -> Self {
+        Self::new(Verb::Head, target, JSON)
+    }
+
+    /// Has the service drop the upload at `target`.
+    pub fn cancel_upload(target: String) -> Self {
+        Self::new(Verb::Delete, target, JSON)
+    }
+}
+
+/// What a transport reads of it to send it.
+impl Request {
+    /// Its method, by which [`Access::allows`] lets it pass.
+    pub fn verb(&self) -> Verb {
+        self.verb
+    }
+
+    /// Its URL.
+    pub fn target(&self) -> &str {
+        &self.target
+    }
+
+    /// Its headers, in the order they are sent, but for those that a connection adds.
+    pub fn headers(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        self.headers
+            .iter()
+            .map(|(name, value)| (*name, value.as_str()))
+    }
+
+    /// What it carries.
+    pub fn into_body(self) -> Vec<u8> {
+        self.body
+    }
+}
+
+impl Request {
+    fn new(verb: Verb, target: String, accept: &str) -> Self {
+        Self {
+            verb,
+            target,
+            headers: vec![("accept", accept.to_owned())],
+            body: Vec::new(),
+        }
+    }
+
+    fn with(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.headers.push((name, value.into()));
+        self
+    }
+
+    fn json(self, body: &(impl Serialize + ?Sized)) -> Result<Self, Error> {
+        let body = serde_json::to_vec(body).map_err(|error| Error::Request(error.to_string()))?;
+        if body == b"null" {
+            return Ok(self);
+        }
+        let request = self.with("content-type", "application/json");
+        Ok(Self { body, ..request })
+    }
+
+    fn attempt(self, write: &Write) -> Self {
+        let headers = write.headers().into_iter();
+        headers.fold(self, |request, (name, value)| request.with(name, value))
+    }
+}
+
+/// It shows how long the body is, and not what a person wrote in it.
+impl fmt::Debug for Request {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Request")
+            .field("verb", &self.verb)
+            .field("target", &self.target)
+            .field("headers", &self.headers)
+            .field("body", &format_args!("{} bytes", self.body.len()))
+            .finish()
+    }
+}
+
+/// The file that an upload is of.
+#[derive(Debug, Clone, Copy)]
+pub struct Uploaded<'a> {
+    /// Its name.
+    pub name: &'a str,
+    /// Its media type.
+    pub media_type: &'a str,
+    /// Its length in bytes.
+    pub length: u64,
+    /// Its digest, as RFC 9530 writes one in a field.
+    pub digest: &'a str,
+}
+
+/// A piece of an upload.
+pub struct Piece<'a> {
+    /// Where in the file it starts.
+    pub offset: u64,
+    /// Whether the file ends with it.
+    pub is_last: bool,
+    /// Its own digest, as RFC 9530 writes one in a field.
+    pub digest: &'a str,
+    /// What is in it.
+    pub bytes: Vec<u8>,
+}
 
 /// The method of a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -224,12 +434,6 @@ fn is_loopback(host: &str) -> bool {
         || address
             .parse()
             .is_ok_and(|address: IpAddr| address.is_loopback())
-}
-
-/// `body` as JSON, or nothing for `()`.
-pub fn encode(body: &(impl Serialize + ?Sized)) -> Result<Vec<u8>, Error> {
-    let json = serde_json::to_vec(body).map_err(|error| Error::Request(error.to_string()))?;
-    Ok(if json == b"null" { Vec::new() } else { json })
 }
 
 /// The `T` that takes any success as its answer, without reading it: `()`, and nothing else.

@@ -107,6 +107,15 @@ Jaime, 2026-12-21. Found after the fact: the runner sent a create that isn't ide
 and no memory limit, and took all 30 GB. Run again within 8 GB, it ended alone after 13 s. The first mend bounded one
 process group and not the whole run, which a review found.
 
+## C18
+
+**First worded:** A data structure owns its core operations, and its operations against each technology sit in a standard, predictable place.
+
+Jaime, 2026-12-22, confirmed on issue 123, from how the Go standard's files are cut by role. First used on `Request` (m3-request):
+it was put together by hand in seven places of `native-http`, by three files that each wrote their own headers. As one type
+with an operation for each request it grew no option for a caller, and each operation that writes a resource takes its key. Split into four on
+2026-12-23, since a reviewer couldn't mark the whole: C18c counts files where the first wording spoke of fields shared by nature.
+
 ## N1
 
 **First worded:** Only the backends name the UI framework: components and apps reach it through the toolkit contract ([layers](layers.md), rows 6 and 7).
