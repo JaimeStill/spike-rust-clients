@@ -22,6 +22,7 @@ on_each_backend!(
     a_tool_hears_of_a_block_as_it_grows_past_a_cut,
     a_tool_hears_of_a_block_that_grows_while_much_has_moved,
     an_answer_that_arrives_stays_where_it_is_as_it_passes_a_cut,
+    other_letters_set_what_shows_anew,
 );
 
 const SIZE: (f32, f32) = (820.0, 600.0);
@@ -468,4 +469,33 @@ fn an_answer_that_arrives_stays_where_it_is_as_it_passes_a_cut<D: Driver<Window>
             assert_eq!(leads, ["/one", "/one"]);
         }
     }
+}
+
+/// A person can choose other letters, whose fonts are there from the start: what shows is as it is in a window that had
+/// them all along, a table's columns too.
+fn other_letters_set_what_shows_anew<D: Driver<Window>>() {
+    let row = |row: usize| format!("| {row} | a few narrow illicit words | last |\n");
+    let rows: String = (0..100).map(row).collect();
+    let text = format!("| n | note | end |\n|---|---|---|\n{rows}\n{}", words(3000));
+    let theme = reading::usual(false);
+    let mut other = theme.clone();
+    other.font.body = other.font.code.clone();
+    assert!(other.font != theme.font);
+    let opened = |theme: &native_components::Theme| {
+        let mut reading = said::<D>(TALL, "");
+        change(&mut reading).theme = theme.clone();
+        say(&mut reading, &text);
+        frames(&mut reading, 30);
+        reading
+    };
+    let places = |reading: &D| -> Vec<(String, Rect)> {
+        let lines = painted(reading).lines;
+        lines.iter().map(|it| (it.words(), it.rect)).collect()
+    };
+    let expected = places(&opened(&other));
+    let mut reading = opened(&theme);
+    assert!(places(&reading) != expected);
+    change(&mut reading).theme = other.clone();
+    frames(&mut reading, 30);
+    assert!(places(&reading) == expected);
 }

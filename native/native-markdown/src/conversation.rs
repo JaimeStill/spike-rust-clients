@@ -49,7 +49,7 @@ pub struct Message {
     pub key: u64,
     /// Who said it.
     pub speaker: Speaker,
-    document: Document,
+    document: Arc<Document>,
     /// Whether a person opened it, where its title folds it.
     is_open: bool,
 }
@@ -175,7 +175,7 @@ impl Conversation {
         let message = Message {
             key,
             speaker,
-            document: Document::default(),
+            document: Arc::default(),
             is_open: false,
         };
         self.messages.insert(at, message);
@@ -188,12 +188,11 @@ impl Conversation {
     /// If there is no such message.
     pub fn push(&mut self, message: usize, text: &str) -> Change {
         let message = &mut self.messages[message];
-        if message.document.source().is_empty() {
-            message
-                .document
-                .set(message.speaker.form(), "", &Citations::default());
+        let document = Arc::make_mut(&mut message.document);
+        if document.source().is_empty() {
+            document.set(message.speaker.form(), "", &Citations::default());
         }
-        let change = message.document.push(text);
+        let change = document.push(text);
         message.shown(change)
     }
 
@@ -214,11 +213,10 @@ impl Conversation {
         let message = &mut self.messages[message];
         let before = message.document.blocks().len();
         let had_title = message.title().is_some();
-        let mut change = message
-            .document
-            .set(content.text.0, content.text.1, content.citations);
+        let document = Arc::make_mut(&mut message.document);
+        let mut change = document.set(content.text.0, content.text.1, content.citations);
         let is_other = std::mem::replace(&mut message.speaker, content.speaker) != content.speaker;
-        if message.document.entitle(content.title) || is_other {
+        if Arc::make_mut(&mut message.document).entitle(content.title) || is_other {
             if change.from >= before {
                 // Its text is what it was, beneath another title.
                 change.kept = before - usize::from(had_title);
@@ -226,6 +224,20 @@ impl Conversation {
             change.from = 0;
         }
         message.shown(change)
+    }
+
+    /// Makes a message say what was read elsewhere, as it is. Returns which of its blocks changed: those from the first that
+    /// differs on.
+    ///
+    /// # Panics
+    ///
+    /// If there is no such message.
+    pub fn show(&mut self, message: usize, document: Arc<Document>) -> Change {
+        let message = &mut self.messages[message];
+        let both = message.document.blocks().iter().zip(document.blocks());
+        let from = both.take_while(|(old, new)| old == new).count();
+        message.document = document;
+        message.shown(Change { from, kept: 0 })
     }
 
     /// Opens a message that its title folds, or folds it. Returns whether it is one.

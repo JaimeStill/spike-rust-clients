@@ -408,10 +408,10 @@ fn a_block_s_pieces_are_known_as_the_title_above_them_comes_and_goes() {
 }
 
 /// Numbers that look random, and are the same in each run.
-struct Random(u64);
+pub struct Random(pub u64);
 
 impl Random {
-    fn below(&mut self, limit: usize) -> usize {
+    pub fn below(&mut self, limit: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -420,7 +420,7 @@ impl Random {
 }
 
 /// What a text is made of at random: each is as often short as very long.
-const PARTS: [&str; 24] = [
+const PARTS: [&str; 25] = [
     "word ",
     "a",
     "e\u{301}",
@@ -445,9 +445,10 @@ const PARTS: [&str; 24] = [
     "> ",
     "```\n",
     "| a | b |\n",
+    "\n\n| a | [h1] |\n|---|---|\n",
 ];
 
-fn random_text(random: &mut Random) -> String {
+pub fn random_text(random: &mut Random) -> String {
     let mut text = String::new();
     let long = 4000 + random.below(9000);
     while text.len() < long {
@@ -506,6 +507,16 @@ fn holds(random: &mut Random) {
                     named()
                 );
             }
+        }
+        // A link's words are the letters where it says that it stands.
+        for link in whole.links(0, 0) {
+            let first = (link.at, link.end);
+            let parts = std::iter::once(&first).chain(&link.rest);
+            let letters = parts.map(|(at, end)| {
+                let text = blocks(&whole)[at.block].text(at.text).unwrap();
+                &text.as_str()[at.offset..*end]
+            });
+            assert_eq!(letters.collect::<String>(), link.words, "{}", named());
         }
         // As it arrives, what has a piece after it stays as it is, and in the end it is what it is set whole.
         let mut grows = said(form, "");

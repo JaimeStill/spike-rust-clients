@@ -425,9 +425,20 @@ impl Theme {
         Look {
             width,
             scale: self.space.s / Self::SPACE,
+            letters: self.letters(),
             paint: self.paint(),
             bar: (self.outline, self.ink),
         }
+    }
+
+    /// A hash of what letters are drawn in, beside their size, which the scale follows: a person can choose other
+    /// families, whose fonts were there already.
+    fn letters(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::hash::DefaultHasher::new();
+        let leading = [self.leading.body, self.leading.ui, self.leading.heading];
+        (&self.font, self.strong, leading.map(f32::to_bits)).hash(&mut hasher);
+        hasher.finish()
     }
 
     /// A hash of every color the theme paints with, so that a cache of what was painted changes

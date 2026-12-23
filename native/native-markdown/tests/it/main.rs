@@ -2,5 +2,6 @@
 
 mod cutting;
 mod markdown;
+mod reading;
 mod replacing;
 mod selection;

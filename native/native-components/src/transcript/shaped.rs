@@ -463,9 +463,10 @@ pub struct Widths(Vec<(WidthsOf, Vec<f32>)>);
 #[derive(PartialEq)]
 struct WidthsOf {
     longest: Longest,
-    /// The room there is, and the size of the text, each by its bits, and the fonts.
+    /// The room there is, by its bits.
     room: u32,
-    size: u32,
+    /// How a cell's letters are set, in the head and beneath it, and the fonts.
+    styles: [Style; 2],
     fonts: u64,
 }
 
@@ -480,7 +481,7 @@ impl Widths {
         let of = WidthsOf {
             longest: longest.clone(),
             room: room.to_bits(),
-            size: theme.text.to_bits(),
+            styles: [true, false].map(|is_head| Base::cell(theme, speaker, is_head).style),
             fonts: backend.fonts(),
         };
         if let Some((_, widths)) = self.0.iter().find(|(own, _)| *own == of) {

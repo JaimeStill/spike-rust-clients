@@ -31,6 +31,8 @@ pub struct Look {
     pub width: f32,
     /// What lengths and letters are multiplied by.
     pub scale: f32,
+    /// Changes with what letters are drawn in, such as their family.
+    pub letters: u64,
     /// Changes with what only painting depends on, such as the theme.
     pub paint: u64,
     /// The scroll bar, and it while it's under the pointer.
@@ -213,6 +215,10 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
 
     /// Has a tool read these rows as one, as the pieces of a paragraph: the others are told inside the first of them, after
     /// what is in that, so the node of each is a plain one.
+    ///
+    /// Each row holds where its run starts, and the first how many follow. [`Self::replace`] makes rows that are in no run,
+    /// and leaves the others as they are: whoever replaces rows joins every run again that they were in, or are, before the
+    /// list is described, or a run would reach past its end.
     pub fn join(&mut self, rows: Range<usize>) {
         let count = |rows: usize| u32::try_from(rows).unwrap_or(u32::MAX);
         let more = count(rows.len().saturating_sub(1));
@@ -320,7 +326,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             return;
         }
         let is_measured = self.look.is_some_and(|(before, fonts)| {
-            (before.width, before.scale, fonts) == (look.width, look.scale, now.1)
+            (before.width, before.scale, before.letters, fonts)
+                == (look.width, look.scale, look.letters, now.1)
         });
         if self.look.is_none_or(|(_, fonts)| fonts != now.1) {
             // Their letters may be gone.
