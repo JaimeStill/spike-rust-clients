@@ -7,8 +7,8 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Next action:** checkpoints 1 to 5 of M3's nine ([milestones](milestones.md)), Make it yours, Ask a question, Find
 and read, Organize, and Search, are done: 54 of 94 rows pass. Of checkpoint 3's rows S4 alone waits, for the Signals
-view. Next is checkpoint 6, Add files (U1 to U6), which opens with the probe of dropping and picking a file (issue 82),
-and takes issue 113. The media probe is done ([0012](../docs/decisions/0012-media.md), a draft; its questions are A14
+view. Next is checkpoint 6, Add files (U1 to U6), and issue 113. How files reach the app, dropped and picked, is built
+in the platform ([0013](../docs/decisions/0013-files-in.md), issue 82); the client's dialog and rows are next. The media probe is done ([0012](../docs/decisions/0012-media.md), a draft; its questions are A14
 and A16 to A19), and playing is built in checkpoint 9, after Jaime has worked through how a file that can only be saved
 looks.
 How the code is arranged around its data structures (issue 123) waits for Jaime's own reading;

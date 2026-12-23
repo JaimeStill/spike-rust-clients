@@ -1,12 +1,14 @@
 # 0013: How files reach the app
 
-State: Proposed, 2026-12-23, from the probe before checkpoint 6 (parity rows U1 to U6, issue 82). Nothing here is built.
+State: Built for the platform, 2026-12-23 (issue 82), and proposed until Jaime has read it. The client's own dialog and
+rows (parity rows U1 to U6) aren't. What was built, and where it departs from the probe, is in
+[As built](#as-built); the rest is the probe's own findings, as they were.
 
 The probe ran on Linux with eframe 0.38.1, egui-winit 0.38.1, winit 0.30.13 and smithay-clipboard 0.7.3. A GTK 4 program
 of its own was the source, a virtual pointer dragged, and sway 1.12 and Hyprland 0.57.2 were the compositors, each
 headless in a sandbox. GNOME and KDE were read in their source, and so were X11, Windows and macOS.
 
-## What is recommended
+## What was recommended
 
 1. **Take drops on Wayland now, on the clipboard's own data device.** Keep a patched copy of `smithay-clipboard` (MIT,
    856 lines) in this repository, named by `[patch.crates-io]` in both workspaces, until eframe is on winit 0.31.
@@ -125,45 +127,85 @@ isn't used as one.
 
 ## The port
 
-One event and one ask, in `native-toolkit` (layer 5), beside `Event::Text` and `Backend::copy`, as plain data:
+One event and one ask, in `native-toolkit` (layer 5), as plain data (`files.rs`, `backend.rs`):
 
 ```rust
-/// Files from outside the app.
 enum Files {
     /// Files are over the window, at a place where the system tells one.
     Over(Option<Point>),
     /// They went, and nothing was dropped.
     Left,
-    /// Dropped, or picked. What was refused is told, not hidden.
-    Came { paths: Vec<PathBuf>, refused: Vec<Refused>, at: Option<Point> },
-    /// None came: cancelled, no picker here, too many, cut short, or too slow.
-    None(Why),
+    /// Dropped, or picked, with what was refused of them.
+    Came { list: FileList, at: Option<Point> },
+    /// None came, and why.
+    None(NoFiles),
 }
 
-/// Asks the person to pick files. The answer is a [`Files`]. A second ask while one is open does nothing.
-fn pick(&mut self, title: &str);
+/// Asks the person to pick files, by this title; with none, takes the ask back.
+fn pick(&mut self, title: Option<&str>);
 ```
 
-- **`native-egui` (layer 6) makes them,** in one module: the patched clipboard's drops on Wayland, winit's `DroppedFile`
-  elsewhere, the portal, and `rfd`. One function reads a list, whatever brought it. The toolkit finds what is under the
-  place, as for the pointer. Where there is no place, the files go to the one part of the screen that takes them.
-- **The app decides what becomes of them.** `mikoshi-state` holds the rows. Nothing opens a file on the window's thread.
+- **`FileList` is the one reader,** whatever brought the list. Its fields are private, so no path passes it by. It takes
+  the bytes of a list, addresses, or paths, touches no disk and no system, and runs on every platform.
+- **A program says in `Page::files` what files do,** as `Page::write` says of text: a function from what came, and the
+  controls beneath its place, to a command. Under a dialog that covers it, no control is told. With no place, it is told
+  none.
+- **`native-egui` (layer 6) makes the events:** `drops.rs` on Wayland, winit's own elsewhere, `portal.rs` and `pick.rs` for
+  the dialog. `files.rs` is the one door they come in by. It asks the disk what each path is, on a thread, and opens no
+  file.
+- **One dialog at a time.** A second ask does nothing while one is open. Each ask that opened one has one answer, a late
+  answer to an ask that was taken back is dropped, and a window with no dialog says so.
 - When a second program needs the picker, it moves to layer 2, since of the window it needs only a name.
 
-**Limits, all proposed:** 1 MiB of list, 1000 files, and 5 s for a source to write it. Over any of them the whole drop is
-refused, and said. No byte of a file is read when it arrives: each path is looked at for its kind and size, off the
-window's thread. Its bytes are read in chunks as they are sent, so memory holds one chunk for each upload that runs. So
-there is no limit on the bytes of a drop; what one upload may weigh is for the slice that builds U3 to find in the service.
+**Limits:** 1 MiB of list, 1000 entries, 5 s for a source to write it, and 5 s for the disk to say what the files are. Past
+any of them the whole drop is refused, and told. What one upload may weigh is for the slice that builds U3.
 
-## The cost
+**Refused one by one,** by name and reason, while those beside them arrive: what is on the web or another machine, a
+folder (A20 in [questions](../../context/questions.md)), a pipe or a device, what isn't there, a NUL in a name, a path that
+starts nowhere, and an address that the URL standard would mend in silence into another file's: one with a bare `?`, `#`,
+`\` or control character, or a space at its end.
 
-About a slice, estimated from the probe's sizes: the patch, some 300 lines with our changes, on top of 856 that aren't
-ours; the portal, about 120 with its limits; the port, the list and `rfd`, about 150; and tests beside them.
+## As built
+
+| Part | Where | Lines |
+|---|---|---|
+| The patch | `native/patched/smithay-clipboard`: `drops.rs`, with 3 lines more in `lib.rs`, and 8 more and 27 fewer in `state.rs` | 245, on 856 that aren't ours |
+| The port and the list | `native-toolkit`'s `files.rs` | 264 |
+| Drops, the door, the dialog | `native-egui`'s `drops.rs`, `files.rs`, `pick.rs`, `portal.rs` | 839, tests with them |
+
+- **The portal's key isn't taken.** A source that offers only the key hands over nothing. None was found that does, it can't
+  be tried without the document portal, and it would be a second way in for a stranger's list.
+- **The patch leaves the data device as it was.** Pull request 68 also makes one for a seat with a pointer and no keyboard,
+  which would change when the clipboard hears; such a seat gets no drops.
+- **`finish` is sent only where the action `copy` was told.** Without one it is an error of the protocol, which ends the
+  program. Hyprland tells none, and its source heard that it was finished all the same.
+- **The program closes the dialog by leaving the bus:** the portal closes the dialogs of a peer that goes, which also holds
+  where the program dies. Each ask has a connection of its own.
+- **The dialog stands over the window,** by `xdg-foreign` on Wayland, tried, and by the window's number on X11, not tried.
+  Where the name can't be had it stands by itself.
+- **`rfd` can't close its dialog** on Windows and macOS. Taking the ask back answers at once, and what is picked there
+  still is dropped.
+- **A window tells its source that it takes files anywhere,** also where nothing beneath the pointer does: the compositor
+  is answered before the program has seen the place.
+- **A list cut exactly at a line's end can't be told** from a whole one.
+- **A bus that never authenticates, or a disk that never answers, keeps a thread** until the program ends. The person can
+  cancel the first, and the second is given up after 5 s.
+
+**What was run,** by `mise run look:files`, in sway and in Hyprland, each headless with a bus of its own:
+
+| | sway | Hyprland |
+|---|---|---|
+| A drop, a paste, a copy out, and a drop again | Kept | Kept |
+| Three files from Thunar 4.20.10, a real file manager | Kept | Kept |
+| Lists cut short, hung, of 3 MB, of 1001 files, with a NUL and a device; a drag that leaves; then a good drop | Kept | Kept |
+| No portal: it says so. Three files picked at once. Cancelled by the person | Kept | Kept |
+| The program takes its ask back, or ends: the dialog closes | Kept | Kept |
+| The portal is killed, or what draws its dialog is: the ask ends | Kept | Kept |
 
 ## What remains unknown
 
-- GNOME and KDE were never run, nor a real file manager, touch, or Hyprland on a real screen.
-- The failures above were tried with the probe's own reader, not with the patch's.
-- A folder: refuse it with a note, or add what is in it? The default is to refuse it.
-- A real sandboxed source, with the document portal; and X11, Windows and macOS on a machine.
-- Whether the phone samples, members of `native/`, still build with the patch.
+- GNOME and KDE were never run, nor touch, a real screen, or a source in a real sandbox.
+- X11, Windows and macOS were never run with a real drop or dialog. `native-egui` passes clippy for the last two, and a test
+  gives it files as winit does.
+- A folder: refuse it with a note, or add what is in it? It is refused.
+- Whether every file manager ends the last line of its list. GTK, Qt and Thunar do.

@@ -5,6 +5,19 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **Files reach the platform, dropped and picked** (m3-files, checkpoint 6's platform part, issue 82;
+  [0013](../docs/decisions/0013-files-in.md) as built). The client's dialog and rows come next.
+  - One event, `Files`, one ask, `Backend::pick`, and one reader of what came, `FileList`, held by the contract on both
+    backends. Drops on Wayland are heard on the clipboard's own data device, by a patched smithay-clipboard that is ours
+    until eframe is on winit 0.31.
+  - `mise run look:files` drops, pastes, copies and picks for real in sway and in Hyprland, each its own; Thunar was a source
+    too. All was kept on both. It is run by hand after a change to files or the clipboard, and is no gate.
+  - **Several files picked at once are proven,** which the probe had left open. Three came by their exact names.
+  - The harness cost more than what it tests. GTK's dialog took none of `wtype`'s arrows or Ctrl+A, so it is driven by the
+    pointer. Hyprland's gaps and scale moved what a click hit, and it put a new window on the side where the pointer was.
+    Each looked like a fault of the app's.
+  - A first check of Thunar passed with one file of three, since it asked only that a list came. It asks for the three names.
+
 - **The memory measure failed under stress at 5164ced, and its first mend failed lint on macOS and Windows** (m3-search).
   - The tests' windows keep AccessKit's own tree since the crash's mend, and the measure of a long text counted it as the
     app's. 41d9f34 took off a second tree's weight, which was more than the first took, so real growth could have gone
