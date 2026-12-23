@@ -58,6 +58,17 @@ impl Received {
     }
 }
 
+/// What becomes of a connection once its request was answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Connection {
+    /// It ends.
+    Closes,
+    /// It waits for another request, as [`respond_and_stay`] lets the client know. A system has only so many ports to
+    /// give, Windows about 16,000, and holds one for minutes after its connection has closed, so a test that asks tens
+    /// of thousands of times uses them up for itself and for those that run after it.
+    Stays,
+}
+
 /// What the service does with a connection once it has read its request.
 pub type Script = fn(&mut TcpStream);
 
@@ -99,28 +110,29 @@ impl Service {
     }
 
     /// As [`handled`](Self::handled), but a request `tears` names is cut within its body, after as many bytes
-    /// as it says, and the connection with it.
+    /// as it says, and the connection with it. `answer` says what becomes of the connection.
     pub fn tearing(
         tears: impl Fn(&Received) -> Option<usize> + Send + Sync + 'static,
-        answer: impl Fn(&Received, &mut TcpStream) + Send + Sync + 'static,
+        answer: impl Fn(&Received, &mut TcpStream) -> Connection + Send + Sync + 'static,
     ) -> Self {
         Self::serve(move |_, stream, requests| {
-            let Some(mut request) = read_head(stream) else {
-                return false;
-            };
-            let length = request.header("content-length").unwrap_or("0");
-            let length: usize = length.parse().unwrap();
-            let torn = tears(&request);
-            request.bytes = vec![0; torn.unwrap_or(length).min(length)];
-            if stream.read_exact(&mut request.bytes).is_err() {
-                return false;
+            let mut is_answered = false;
+            while let Some(mut request) = read_head(stream) {
+                let length = request.header("content-length").unwrap_or("0");
+                let length: usize = length.parse().unwrap();
+                let torn = tears(&request);
+                request.bytes = vec![0; torn.unwrap_or(length).min(length)];
+                if stream.read_exact(&mut request.bytes).is_err() {
+                    break;
+                }
+                request.body = String::from_utf8_lossy(&request.bytes).into_owned();
+                _ = requests.send(request.clone());
+                is_answered = true;
+                if torn.is_some() || answer(&request, stream) == Connection::Closes {
+                    break;
+                }
             }
-            request.body = String::from_utf8_lossy(&request.bytes).into_owned();
-            _ = requests.send(request.clone());
-            if torn.is_none() {
-                answer(&request, stream);
-            }
-            true
+            is_answered
         })
     }
 
@@ -289,12 +301,26 @@ pub fn write(stream: &mut TcpStream, bytes: impl AsRef<[u8]>) {
 
 /// Answers with `body` as JSON, or as a problem document from status 400 on, and ends the connection.
 pub fn respond(stream: &mut TcpStream, status: u16, body: &str) {
-    let media_type = if status < 400 {
+    answer(stream, &format!("{status} T"), media_type(status), body);
+}
+
+/// The same, on a connection that [stays](Connection::Stays).
+pub fn respond_and_stay(stream: &mut TcpStream, status: u16, body: &str) -> Connection {
+    let (media_type, length) = (media_type(status), body.len());
+    let head = format!("HTTP/1.1 {status} T\r\ncontent-type: {media_type}");
+    write(
+        stream,
+        format!("{head}\r\ncontent-length: {length}\r\n\r\n{body}"),
+    );
+    Connection::Stays
+}
+
+fn media_type(status: u16) -> &'static str {
+    if status < 400 {
         "application/json"
     } else {
         "application/problem+json"
-    };
-    answer(stream, &format!("{status} T"), media_type, body);
+    }
 }
 
 /// Answers with a status line's end, such as `200 OK`, a media type, and a body, and ends the connection.
