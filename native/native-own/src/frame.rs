@@ -7,8 +7,8 @@ use native_toolkit::adapter::{Update, accesskit_id};
 use native_toolkit::contract::{Ink, Letters, Out};
 use native_toolkit::controls::aria;
 use native_toolkit::{
-    Backend, Color, Doing, Edited, Field, Job, Laid, Paint, Path, Picture, Point, Rect, Shape,
-    WebAddress,
+    Backend, Color, Doing, Edited, Field, Job, Laid, Paint, Path, Picking, Picture, Point, Rect,
+    Shape, WebAddress,
 };
 use parley::{Layout, PositionedLayoutItem};
 use std::collections::HashMap;
@@ -25,6 +25,7 @@ pub struct Kit {
     pub nodes: Vec<(NodeId, Node)>,
     pub focus: NodeId,
     pub copied: Option<String>,
+    pub picking: Picking,
     /// The page last opened in the browser, which a window without a screen has none of.
     pub visited: Option<String>,
     /// When the next frame is wanted, the pointer's shape, and whether the window is to close.
@@ -221,6 +222,15 @@ impl Backend for Frame<'_> {
 
     fn copy(&mut self, text: String) {
         self.kit.copied = Some(text);
+    }
+
+    fn pick(&mut self, title: Option<&str>) {
+        self.kit.picking.ask(title);
+        self.wake();
+    }
+
+    fn is_picking(&self) -> bool {
+        self.kit.picking.is_open()
     }
 
     fn visit(&mut self, page: &WebAddress) {

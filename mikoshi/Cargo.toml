@@ -37,6 +37,11 @@ serde_json = "1.0.157"
 signal-hook = { version = "0.4.6", default-features = false, features = ["iterator"] }
 uuid = { version = "1.29.3", default-features = false, features = ["serde", "std"] }
 
+# Files dropped on a window reach it on Wayland by the clipboard's own data device. Until eframe is on winit 0.31.
+# See ../native/patched/smithay-clipboard/PATCHED.md
+[patch.crates-io]
+smithay-clipboard = { path = "../native/patched/smithay-clipboard" }
+
 [workspace.lints.rust]
 missing_docs = "deny"
 unsafe_code = "deny"

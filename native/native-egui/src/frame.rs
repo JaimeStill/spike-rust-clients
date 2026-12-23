@@ -386,6 +386,16 @@ impl Backend for Frame<'_> {
         self.ui.ctx().copy_text(text);
     }
 
+    fn pick(&mut self, title: Option<&str>) {
+        bridge::with(self.ui.ctx(), |bridge| bridge.door.pick(title));
+        // It wakes the window's loop, which opens the dialog, and brings the frame that hears an answer given at once.
+        self.ui.ctx().request_repaint();
+    }
+
+    fn is_picking(&self) -> bool {
+        bridge::with(self.ui.ctx(), |bridge| bridge.door.picking.is_open())
+    }
+
     fn wake_after(&mut self, time: Duration) {
         self.ui.ctx().request_repaint_after(time);
     }

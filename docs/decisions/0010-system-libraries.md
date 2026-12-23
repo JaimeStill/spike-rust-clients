@@ -30,7 +30,7 @@ helper, so ALSA has left this table; video and AAC alone depend on a library tha
 
 | Library | For | Standing |
 |---|---|---|
-| GStreamer, LGPL, with plugins under several licenses | Video, and AAC, on Linux | A proposal; its GPL plugins are [A14](../../context/questions.md) |
+| GStreamer, LGPL, with plugins under several licenses | Video, and AAC, on Linux | Yes, with a GPL plugin where the system has one: we ship none, and only the helper loads it (Jaime, 2026-12-23) |
 
 PDFs need none that we know of, and pictures none: crates in the app draw them ([0011](0011-pictures.md)).
 

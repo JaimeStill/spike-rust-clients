@@ -3,7 +3,8 @@
 //! eframe doesn't tell its app when an accessibility tool asks for the tree anew, and an app that isn't told
 //! sends only what changed since, on which AccessKit panics. So this notes it.
 
-use crate::{Program, bridge};
+use crate::files::providers::{self, Picker};
+use crate::{Program, bridge, files};
 use eframe::egui::{Context, Id, ViewportBuilder};
 use eframe::{CreationContext, EframeWinitApplication, NativeOptions, UserEvent};
 use native_catalog::Resolving;
@@ -114,8 +115,13 @@ pub fn open<A: App + 'static>(
             let waker = Waker(creation.egui_ctx.clone(), pending);
             let app = build(&adapter(creation), waker);
             let program = Program::new(&creation.egui_ctx, app, is_still, &fonts.feed());
+            bridge::with(&creation.egui_ctx, |bridge| bridge.door.has_picker = true);
+            let drops = noted
+                .get()
+                .and_then(|it| providers::hear(&creation.egui_ctx, it));
             Ok(Box::new(Handing {
                 program: Some(program),
+                _drops: drops,
                 to: left,
             }))
         }),
@@ -127,6 +133,7 @@ pub fn open<A: App + 'static>(
         context,
         token,
         handles,
+        picker: Picker::default(),
     });
     let app = shown.borrow_mut().take();
     ran?;
@@ -136,6 +143,8 @@ pub fn open<A: App + 'static>(
 /// A program that hands its app on when eframe drops it, for [`open`] to return.
 struct Handing<A: App> {
     program: Option<Program<A>>,
+    /// Heard for as long as the window is open.
+    _drops: Option<providers::Drops>,
     to: Rc<RefCell<Option<A>>>,
 }
 
@@ -156,7 +165,7 @@ impl<A: App> Drop for Handing<A> {
 }
 
 /// The window's own handles, as the system has them, kept from its creation for as long as it is open.
-type Handles = (RawDisplayHandle, RawWindowHandle);
+pub(crate) type Handles = (RawDisplayHandle, RawWindowHandle);
 
 fn raw_handles(creation: &CreationContext<'_>) -> Option<Handles> {
     let display = creation.display_handle().ok()?.as_raw();
@@ -214,6 +223,7 @@ struct Loop<'a> {
     token: Arc<Mutex<Option<String>>>,
     /// The window's handles, from its creation until it is asked to close.
     handles: Rc<Cell<Option<Handles>>>,
+    picker: Picker,
 }
 
 /// Notes it where a tool asks for the tree anew, for a loop that isn't [`open`]'s, such as a phone's.
@@ -241,6 +251,9 @@ impl ApplicationHandler<UserEvent> for Loop<'_> {
             let token = self.token.lock().ok().and_then(|mut it| it.take());
             if let (Some(token), Some(handles)) = (token, self.handles.get()) {
                 activate(context, handles, &token);
+            }
+            if let Some(ask) = bridge::with(context, |bridge| bridge.door.picking.due()) {
+                files::answer(&mut self.picker, context, ask, self.handles.get());
             }
         }
         self.inner.user_event(events, event);

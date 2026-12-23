@@ -9,6 +9,7 @@
 ))]
 mod activation;
 mod bridge;
+mod files;
 mod fonts;
 mod frame;
 mod letters;

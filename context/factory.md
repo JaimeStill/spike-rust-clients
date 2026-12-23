@@ -6,6 +6,22 @@ evolution in effectiveness, velocity, and enjoyment, and as a way that could be 
 agentic modernization of technological strategy, applied to real problems. The final report gives it a part of its own; this page gathers what that part needs, as it
 happens, so that nothing depends on memory.
 
+## Where it stands in marathon's line
+
+Jaime sees this experiment as the next stage of [marathon](https://github.com/standards-lab/claude-plugins)
+(2026-12-23). The report says what each stage asks of the person and what it needs of the repository, and what of this
+one could go back into marathon:
+
+| Stage | What it is | The person |
+|---|---|---|
+| 1 | A workflow around the developer | Develops, with an agent |
+| 2 | A task-driven software factory, marathon today | Approves each task's brief, and accepts what was built |
+| 3 | A persistent agent that owns a layer of an architecture, here | Sets principles and direction, and is asked only what is theirs to decide |
+
+The third rests on principles written where agents read them, on checks and reviewers that aren't the builder, and on
+records that outlive a session. A first test of it came the same day: Jaime read one crate with the lead, agreed to two
+changes, and gave the lead the rest of the review by the same principles (issue 123).
+
 ## What the report must show
 
 Each with its source, so that each claim in the report is evidence and not recollection:

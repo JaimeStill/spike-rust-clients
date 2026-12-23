@@ -1,7 +1,7 @@
 //! What lies beneath the toolkit: the one interface that a backend has to fill.
 
 use crate::adapter::Update;
-use crate::{Color, Drag, Job, Laid, Paint, Path, Picture, Point, Rect, Style, WebAddress};
+use crate::{Color, Drag, Files, Job, Laid, Paint, Path, Picture, Point, Rect, Style, WebAddress};
 use native_controls::Press;
 use native_controls::aria::{Action, Node, NodeId};
 use std::any::Any;
@@ -47,6 +47,13 @@ pub trait Backend {
     /// Opens a page of the web in the person's own browser: [`WebAddress::as_str`] and nothing else, since that is what
     /// they were shown. The system does it, and says nothing of how it went.
     fn visit(&mut self, page: &WebAddress);
+    /// Asks the person to pick files, several at once, in the system's own dialog, which this title names. The answer
+    /// comes as an [`Event::Files`] that says that they were [picked](Files::Picked), or why none were. Frames go on
+    /// meanwhile. With no title, the ask is taken back, and the dialog closes where the system can close it. A second ask
+    /// while one is open does nothing, and so does taking back none.
+    fn pick(&mut self, title: Option<&str>);
+    /// Whether such an ask waits: until the frame that hears its answer, so that a program needs no note of its own.
+    fn is_picking(&self) -> bool;
     /// Asks for another frame after a time, or earlier.
     fn wake_after(&mut self, time: Duration);
     /// Asks for another frame.
@@ -186,6 +193,8 @@ pub enum Event {
     /// Whether the button is still down can't be known any more, such as since another window is in front. What
     /// it did ends without a click.
     Lost,
+    /// Files come from outside, by a drop or as the answer to [`Backend::pick`].
+    Files(Files),
     /// An accessibility tool acts on a node.
     Asked(Action, NodeId),
 }
