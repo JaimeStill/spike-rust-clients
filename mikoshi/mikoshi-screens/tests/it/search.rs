@@ -11,7 +11,7 @@ use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{DIGEST, ROOT, SHARE, context, root};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
-use mikoshi_state::command::{Command, Field};
+use mikoshi_state::command::{Command, Field, NoticeKey, Task};
 use mikoshi_state::focus::{InDialog, InFilter, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Found, Request};
@@ -308,6 +308,40 @@ fn the_filters_are_counted_and_summed_up_on_a_line_that_moves_nothing() {
         let (count, button) = (painted(&window, "4").unwrap(), place(&window, &filters));
         assert!(count.right > button.right - 20.0 && count.top < button.center().y);
         assert_eq!(painted(&plain, "0"), None);
+    }
+}
+
+/// Where the machine's zone can't be read, each time in a filter says that it is in UTC: as it is summed up, and as it is
+/// typed, by eye and to a tool. With a zone, UTC or another, nothing is said.
+#[test]
+fn a_time_in_a_filter_says_utc_where_the_zone_cannot_be_read() {
+    let filters = "?q=ghost&created_at%5Bge%5D=2026-01-01T05:00:00Z&duration%5Bgt%5D=1000";
+    for lacks_zone in [true, false] {
+        let mut start = starting_at(filters, WIDE);
+        if lacks_zone {
+            start.zone = Err(Error::Invalid("a parser's words".to_owned()));
+        }
+        let mut window = open(start, many, WIDE.0);
+        window.resize(WIDE);
+        rest(&mut window);
+        let after = if lacks_zone { " UTC" } else { "" };
+        let summary = format!("created_at ge 2026-01-01 05:00{after} \u{b7} duration gt 1000");
+        assert_eq!(told(&window, Region::Summary), Some(summary.clone()));
+        assert!(painted(&window, &summary).is_some(), "{summary}");
+        window.app_mut().app.ask(Command::Begin(Task::FilterSearch));
+        rest(&mut window);
+        let about = |at| {
+            let id = Id::Dialog(InDialog::Filter(InFilter::Value(at)));
+            window.app().page().find(&id).unwrap().about
+        };
+        let said = lacks_zone.then(|| "In UTC.".to_owned());
+        assert_eq!((about(0), about(1)), (said, None));
+        assert_eq!(painted(&window, "In UTC.").is_some(), lacks_zone);
+        let notices = window.app().app.state().notices();
+        let notice = notices.get(&NoticeKey::Zone).map(|it| it.text.as_str());
+        let says =
+            "Times are shown and typed in UTC, since this machine's time zone can't be read.";
+        assert_eq!(notice, lacks_zone.then_some(says));
     }
 }
 

@@ -59,8 +59,8 @@ fn without_a_zone_to_read_it_is_utc_and_a_notice_says_so() {
     let [shown, sent, notice] = opened_with("Nowhere/At_All");
     assert_eq!(shown, "2026-07-01 12:00");
     assert!(sent.contains("2026-07-01T12:30:00Z"), "{sent}");
-    let told = "Times are shown and typed in UTC, since this machine's time zone can't be read: ";
-    assert!(notice.contains(told), "{notice}");
+    let told = "Times are shown and typed in UTC, since this machine's time zone can't be read.";
+    assert_eq!(notice, format!("Some({told:?})"));
 }
 
 /// Prints what [`opened_with`] reads, in the zone that this process was given.

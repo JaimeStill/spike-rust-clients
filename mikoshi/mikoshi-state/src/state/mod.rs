@@ -65,6 +65,10 @@ pub use ended::AllNotices;
 use ended::Ended;
 pub use fresh::Live;
 
+/// What a person is told where the machine's time zone can't be read.
+const NO_ZONE: &str =
+    "Times are shown and typed in UTC, since this machine's time zone can't be read.";
+
 /// How a client opens.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Start {
@@ -149,6 +153,8 @@ impl Event {
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
     zone: Zone,
+    /// Whether that is the machine's own, and not UTC for want of one.
+    has_own_zone: bool,
     history: History<Step>,
     /// What the disk has of where the client is.
     kept: Kept,
@@ -210,6 +216,7 @@ impl State {
         } = start.left;
         let mut state = Self {
             zone: Zone::UTC,
+            has_own_zone: false,
             history: History::default(),
             kept: Kept::new(place),
             step: 0,
@@ -264,9 +271,9 @@ impl State {
     /// time says that it is hours off.
     fn take_zone(&mut self, zone: Result<Zone, Error>) {
         match zone {
-            Ok(zone) => self.zone = zone,
-            Err(error) => {
-                let text = format!("Times are shown and typed in UTC, since {error}");
+            Ok(zone) => (self.zone, self.has_own_zone) = (zone, true),
+            Err(_) => {
+                let text = NO_ZONE.to_owned();
                 let to = self.location();
                 let notice = Notice {
                     text: text.clone(),
@@ -336,6 +343,12 @@ impl State {
     /// The zone times are shown and typed in.
     pub fn zone(&self) -> &Zone {
         &self.zone
+    }
+
+    /// Whether times are in UTC since the machine's zone couldn't be read, which each time in a filter says beside it: one
+    /// that is hours off finds what wasn't asked for.
+    pub fn lacks_zone(&self) -> bool {
+        !self.has_own_zone
     }
 
     /// Everything the state waits for. Whoever runs it starts these, cancels what isn't among them any more,

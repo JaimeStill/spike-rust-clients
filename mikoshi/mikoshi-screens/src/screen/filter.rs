@@ -5,7 +5,7 @@ use super::dialog::{Inside, Part};
 use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
-use mikoshi_state::filter::{Draft, Purpose};
+use mikoshi_state::filter::Purpose;
 use mikoshi_state::focus::{InDialog, InFilter};
 use native_components::{glyph_button_size, stepper_inline_size};
 use native_toolkit::controls::Kind as Does;
@@ -21,6 +21,8 @@ fn legend(purpose: Purpose) -> &'static str {
 
 /// What is said on a condition that the service refused, which a tool is told of its value.
 const REFUSED: &str = "Refused";
+/// What is said beside a time that is typed, where the machine's zone can't be read.
+const IN_UTC: &str = "In UTC.";
 /// How wide a value's field is at least, in em. Where there is less beside the rest, it has a row of its own.
 const VALUE: f32 = 9.0;
 
@@ -75,8 +77,10 @@ impl<F: Feed> Screen<F> {
 
     /// How the value of the condition at this place is typed, where that can't be guessed.
     pub(super) fn condition_hint(&self, index: usize) -> Option<String> {
-        let filter = self.feed.state().dialog().and_then(|it| it.filter());
-        filter?.drafts().get(index).and_then(Draft::hint)
+        let state = self.feed.state();
+        let draft = state.dialog()?.filter()?.drafts().get(index)?;
+        let zone = (state.lacks_zone() && draft.is_time()).then(|| IN_UTC.to_owned());
+        draft.hint().or(zone)
     }
 
     /// Lays the conditions out under what is there.

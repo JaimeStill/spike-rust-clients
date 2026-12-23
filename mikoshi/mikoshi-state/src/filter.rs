@@ -86,6 +86,11 @@ impl Draft {
         (!said.is_empty()).then(|| said.join(" "))
     }
 
+    /// Whether its value is a time, typed in the person's zone.
+    pub fn is_time(&self) -> bool {
+        matches!(self.field.kind, FieldKind::Time) && self.op.arity() != Arity::None
+    }
+
     /// Whether `word` is in its list.
     pub fn has(&self, word: &str) -> bool {
         self.words().any(|chosen| chosen == word)

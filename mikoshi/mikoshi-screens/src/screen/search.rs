@@ -35,18 +35,22 @@ pub(super) const MATCHES: &str = "Matches";
 const WHERE: &str = "in content";
 
 /// The conditions on one line, times as the person's own clock shows them.
-fn summary(conditions: &Conditions, zone: &Zone) -> String {
+fn summary(conditions: &Conditions, zone: (&Zone, &str)) -> String {
     let said = conditions.as_slice().iter().map(|it| said(it, zone));
     said.collect::<Vec<_>>().join(" \u{b7} ")
 }
 
-fn said(condition: &Condition, zone: &Zone) -> String {
+/// A condition as it is typed, with what follows a time in this zone.
+fn said(condition: &Condition, (zone, after): (&Zone, &str)) -> String {
     let (field, op) = (condition.field(), condition.op());
     if op.arity() == Arity::None {
         return format!("{field} {}", op.as_str());
     }
     let values = condition.values().iter().map(|value| match value {
-        Value::Time(moment) => moment.local(zone).to_string().replace('T', " "),
+        Value::Time(moment) => {
+            let local = moment.local(zone).to_string().replace('T', " ");
+            format!("{local}{after}")
+        }
         value => value.to_string(),
     });
     let values: Vec<String> = values.collect();
@@ -226,7 +230,8 @@ impl<F: Feed> Screen<F> {
 
     /// Those filters on one line.
     pub(super) fn filters_said(&self) -> String {
-        let zone = self.feed.state().zone();
+        let state = self.feed.state();
+        let zone = (state.zone(), if state.lacks_zone() { " UTC" } else { "" });
         let view = self.searched();
         view.map_or_else(String::new, |it| summary(it.conditions(), zone))
     }
