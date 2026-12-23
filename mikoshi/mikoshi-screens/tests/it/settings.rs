@@ -488,8 +488,7 @@ fn a_shipped_palette_lists_no_warnings() {
 
 /// The warnings' lines as drawn, in order, from their first: each line's letters, without spaces, and whether it is
 /// inside what shows of the dialog.
-fn warning_lines(window: &Window<Screen<Bare>>, palette: &str) -> Vec<(String, bool)> {
-    let start = format!("{palette}adds");
+fn shown_lines(window: &Window<Screen<Bare>>) -> Vec<(String, bool)> {
     let lines = window.screen().into_iter().filter_map(|out| {
         let Ink::Letters(letters) = out.what else {
             return None;
@@ -503,9 +502,7 @@ fn warning_lines(window: &Window<Screen<Bare>>, palette: &str) -> Vec<(String, b
         let is_shown = letters.all.iter().all(|(_, at)| out.clip.contains(*at));
         Some((text, is_shown))
     });
-    lines
-        .skip_while(|(text, _)| !text.starts_with(&start))
-        .collect()
+    lines.collect()
 }
 
 #[test]
@@ -534,7 +531,7 @@ fn the_keyboard_alone_scrolls_the_warnings_to_their_last_line_at_the_largest_tex
     }
     // The last added warning is the line before the count of those kept, the list's last.
     let is_at_end = |window: &Window<Screen<Bare>>| {
-        let lines = warning_lines(window, "pale");
+        let lines = shown_lines(window);
         let last = lines
             .iter()
             .rposition(|(text, _)| text.starts_with("Itkeeps"));
