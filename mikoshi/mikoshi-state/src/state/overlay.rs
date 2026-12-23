@@ -10,7 +10,7 @@ use crate::dialog::Dialog;
 use crate::focus::{Focus, InDialog, InFilter, InNotices};
 use crate::location::Location;
 use crate::removal::Removal;
-use crate::request::Trouble;
+use crate::request::{Trouble, is_gone};
 use crate::settings::{self, Setting};
 use crate::tree::TreeId;
 
@@ -204,7 +204,7 @@ impl State {
                 dialog => dialog.subject().map(ToString::to_string),
             };
             let name = name.unwrap_or_else(|| "It".to_owned());
-            return Some(format!("{name} is gone: someone else has deleted it."));
+            return Some(is_gone(&name));
         }
         let news = self.removal().and_then(Removal::news).map(str::to_owned);
         let said: Vec<String> = trouble.iter().map(told_in_dialog).chain(news).collect();

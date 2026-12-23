@@ -127,7 +127,11 @@ impl<F: Feed> Screen<F> {
                     let ends = name(state, &from).zip(name(state, &to));
                     asked.extend(ends.map(|(from, to)| Effect::Return { from, to }));
                 }
-                Happened::Reported(_) | Happened::Told(_) => told.extend(event.told()),
+                Happened::Reported(_) | Happened::Told(_) => {
+                    let in_dialog = self.feed.state().trouble();
+                    // The open dialog says it already, as an alert.
+                    told.extend(event.told().filter(|_| event.told() != in_dialog));
+                }
                 // Not yet wired: the screen asks no system dialog for files yet.
                 Happened::PickWanted(_) => {}
             }

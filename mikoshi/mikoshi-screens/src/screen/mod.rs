@@ -145,7 +145,7 @@ pub enum Region {
     Sessions,
     /// The items, the sessions or the matches themselves, which scroll beneath all that stands over them.
     Listed,
-    /// That the first message of a session is on its way.
+    /// That a message is on its way.
     Sending,
     /// Why the items or the sessions, or more of these, can't be read, or a search failed.
     Unlisted,

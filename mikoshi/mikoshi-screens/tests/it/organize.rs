@@ -1083,3 +1083,38 @@ fn a_dialog_tells_what_another_client_did_and_can_only_be_closed_once_that_is_go
         assert!(state(&window).dialog().is_none());
     }
 }
+
+/// Another client deletes the context that one is being moved into. A person is told so once, by its name, and chooses
+/// another.
+#[test]
+fn a_move_into_a_context_that_is_gone_says_which_one_once_and_chooses_it_no_more() {
+    let mut window = at(TAPES);
+    begin(&mut window, Task::MoveContext);
+    let choose = Command::ChooseParent(id(TOUR));
+    assert_eq!(window.app_mut().app.feed_mut().run(choose), Ok(()));
+    rest(&mut window);
+    assert_eq!(words(&window, Region::Chosen), "New parent: tour");
+    let held = &window.app_mut().app.feed_mut().held;
+    held.delete(&numbered(TOUR), 0).unwrap();
+    go(&mut window, &CONFIRM);
+    let mut heard = Announced::default();
+    heard.hear(&window);
+    window.press(Key::Enter, Modifiers::NONE);
+    heard.said.clear();
+    for _ in 0..5 {
+        window.frame();
+        heard.hear(&window);
+    }
+    let gone = "tour is gone: someone else has deleted it.";
+    assert_eq!(heard.said, [gone]);
+    assert_eq!(words(&window, Region::Trouble), gone);
+    assert_eq!(words(&window, Region::Chosen), "New parent: none chosen");
+    assert!(told(&window, &CONFIRM).disabled);
+    let choose = Command::ChooseParent(id(SHARE));
+    assert_eq!(window.app_mut().app.feed_mut().run(choose), Ok(()));
+    rest(&mut window);
+    go(&mut window, &CONFIRM);
+    press(&mut window, Key::Enter);
+    assert!(state(&window).dialog().is_none());
+    assert_eq!(parent(&mut window, TAPES), Some(numbered(SHARE)));
+}

@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
-use crate::support::{Bare, open};
+use crate::support::{Announced, Bare, open};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{PDF, SHARE, occurrence, problem};
@@ -206,7 +206,7 @@ fn a_first_message_that_is_refused_comes_back_with_the_reason() {
 
 /// The session that a first message makes takes the place of the list while a person types on. The message field that they
 /// are in is there too, and has the focus: their letters stay text, and none is a shortcut. With the focus elsewhere it
-/// goes to the heading.
+/// goes to the heading. A tool tells once that the message is being sent.
 #[test]
 fn a_person_types_on_in_the_message_as_the_session_they_began_opens() {
     let message = Id::View(InView::Message);
@@ -217,8 +217,11 @@ fn a_person_types_on_in_the_message_as_the_session_they_began_opens() {
         window.frame();
         window.press(Key::Enter, Modifiers::NONE);
         window.frame();
+        let mut heard = Announced::default();
+        heard.hear(&window);
         window.text("half a ");
         window.frame();
+        heard.hear(&window);
         if !is_typing {
             go_to(&mut window, &row(1));
         }
@@ -230,8 +233,12 @@ fn a_person_types_on_in_the_message_as_the_session_they_began_opens() {
         feed.state.hear(&post, Heard::Made(made));
         // A letter that comes in the very frame that shows the session.
         window.text("f");
-        window.frame();
-        window.frame();
+        for _ in 0..3 {
+            window.frame();
+            heard.hear(&window);
+        }
+        let said = &heard.said;
+        assert_eq!(heard.times("Sending\u{2026}"), 1, "{is_typing}: {said:?}");
         let location = window.app().app.state().location();
         if is_typing {
             assert!(matches!(location, Location::Session { .. }), "{location}");
