@@ -484,7 +484,8 @@ impl<F: Feed> Screen<F> {
             refusal(&own.kind).map(ToString::to_string)
         };
         // What is wrong with a field may be why it can't be sent as well, which is told once.
-        let about = about.filter(|it| refused.as_ref() != Some(it));
+        let is_told = |it: &String| refused.as_ref().is_some_and(|why| why.ends_with(it));
+        let about = about.filter(|it| !is_told(it));
         let is_stop = matches!(own.kind.click(), Some(Ok(command)) if command.stops());
         let is_heading = self.feed.state().is_heading(at);
         let stop = if is_heading { Stop::Program } else { Stop::Tab };

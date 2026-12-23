@@ -63,6 +63,12 @@ a merge keeps both sides' lines (`.gitattributes`).
     gone on, as forms on the web do (validation on blur), and as they type after that.
   - The place in a long text was lost on coming back to it from another item. A click in the tree leaves the place with no
     focus of its own, so the focus fell back to the heading and was scrolled to. It is older than this work.
+  - Those words take room, so a press on what is beneath the field moved it from under the pointer, and did nothing. They
+    wait for the press to end now.
+  - **CI on Windows failed some 60 tests by one cause, of the tests' own.** The model's walks opened 221,523 connections to the
+    stand-in, one for each request, and Windows has about 16,000 ports to give, each held for minutes after. The stand-in
+    keeps a connection now, and the walks open 38. A fault showed through it: a context that was moved unheard, and whose way
+    down couldn't be read, was asked about by its bare name, and could be deleted so. It can't be until the way was read.
 
 ## 2026-12-22
 

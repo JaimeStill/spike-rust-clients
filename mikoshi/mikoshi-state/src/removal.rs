@@ -2,13 +2,13 @@
 //!
 //! The service takes a delete with one condition alone, how many contexts go with one. All else that a person was shown
 //! can have changed since: another client renames the context, moves it, or places the item elsewhere. So a
-//! [`Removal`] keeps what was shown, and its delete carries that as what is [expected](Removal::expected), which is
+//! [`Removal`] keeps what was shown, and its delete carries that as what is expected, which is
 //! looked up right before anything is sent. Where it is otherwise by then, nothing is sent, and the person is asked anew.
 //!
 //! A change of what is shown can come between a look and a press, so whoever changes a removal holds it
-//! ([`Removal::hold`]) for the time in which a person can see that it did, and a press then does nothing.
+//! (`Removal::hold`) for the time in which a person can see that it did, and a press then does nothing.
 //!
-//! What isn't known of a delete whose answer was lost is kept apart ([`Doubts`](crate::doubt::Doubts)), since it outlives the
+//! What isn't known of a delete whose answer was lost is kept apart (`crate::doubt::Doubts`), since it outlives the
 //! dialog that asked.
 
 use std::fmt;

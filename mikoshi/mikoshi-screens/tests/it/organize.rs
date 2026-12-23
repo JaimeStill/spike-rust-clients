@@ -797,6 +797,14 @@ fn a_field_says_what_is_wrong_with_it_once_a_person_has_been_there() {
         rest(&mut window);
         assert_eq!(about(&window, &NAME), None);
         assert!(!told(&window, &CONFIRM).disabled);
+        // Where it alone is wrong, it is told once.
+        go(&mut window, &dialog(InDialog::Filter(InFilter::Add)));
+        press(&mut window, Key::Enter);
+        let second = dialog(InDialog::Filter(InFilter::Value(1)));
+        go(&mut window, &second);
+        go_back(&mut window, &NAME);
+        let heard = about(&window, &second).unwrap();
+        assert_eq!(heard.matches(why).count(), 1, "{heard}");
     }
 }
 
