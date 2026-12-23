@@ -348,14 +348,15 @@ const SLACK: f32 = 2.0;
 
 /// What is painted at a place in a control's own way: a glyph that lies in its place, as whether a person sees it. It
 /// is cut off by nothing but what cuts off the control, and has the least contrast of a glyph (WCAG 1.4.11) with what
-/// was painted there before it. One of which nothing shows, as in a list scrolled part out of view, is `None`.
+/// was painted there before it. One of which nothing shows, as in a list scrolled part out of view, is `None`,
+/// also where what is scrolled away lies under another control, such as a dialog's body under its foot.
 fn glyph(marks: &[Mark], (index, mark): (usize, &Mark), rect: &Rect, shown: &Rect) -> Option<bool> {
     let Mark::Path(path, paint, clip) = mark else {
         return None;
     };
     let whole = path.bounds().filter(|own| is_in(own, rect))?;
     let own = whole.cut(shown);
-    if !is_there(&own) {
+    if !is_there(&own) || !is_there(&own.cut(clip)) {
         return None;
     }
     let ink = paint.fill.or(paint.stroke.map(|it| it.color));
@@ -377,16 +378,18 @@ fn is_in(inner: &Rect, outer: &Rect) -> bool {
 /// lie in its place, and a field has its edge there. A glyph of a button is seen, whatever words stand beside it.
 pub(super) fn apart<A: App<Id: Debug>>(app: &Watched<A>) -> Option<String> {
     let page = app.page();
+    let is_framed = |it: &Seen<A::Id>| {
+        let mut marks = app.marks.iter();
+        marks.any(|mark| matches!(mark, Mark::Edge(edge, ..) if is_in(edge, &it.rect) && is_in(&it.rect, edge)))
+    };
     let is_away = |it: &&Seen<A::Id>| {
         let Some(control) = page.find(&it.id) else {
             return false;
         };
         let name = match (&it.part, &control.kind) {
-            (Part::Whole, Kind::Field { .. } | Kind::Area { .. }) => {
-                return !app.marks.iter().any(
-                    |mark| matches!(mark, Mark::Edge(edge, ..) if is_in(edge, &it.rect) && is_in(&it.rect, edge)),
-                );
-            }
+            (Part::Whole, Kind::Field { .. } | Kind::Area { .. }) => return !is_framed(it),
+            // As a field does, a choice may show its frame alone, with its value in it.
+            (Part::Whole, Kind::Choice { .. }) if is_framed(it) => return false,
             (Part::Whole, Kind::Inert) | (Part::Key(_), _) => return false,
             (Part::Option(index), Kind::Choice { options, .. }) => &options[*index].0,
             _ => &control.name,

@@ -188,7 +188,10 @@ impl<'a, I: Clone + PartialEq + Hash> Ui<'a, I> {
         let at = self.pointer_in(field.rect);
         let mut controls = self.toolkit.controls.iter();
         let is_covered = controls.any(|(own, _, is_covered)| own == id && *is_covered);
+        let control = self.control(id);
         let doing = Doing {
+            about: control.as_ref().and_then(|it| it.about.as_deref()),
+            is_invalid: control.as_ref().is_some_and(|it| it.is_invalid),
             typed,
             drags: &drags,
             is_under: is_covered || at.is_some() && self.pointer_on(id).is_none(),

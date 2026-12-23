@@ -3,7 +3,7 @@
 use super::{Driver, Ink, Keys, Open, Watched, fields_take_text, settle};
 use crate::{
     App, Backend, Color, Control, Family, Field, FillRule, Generic, Job, Laid, Level, Page, Paint,
-    Path, Picture, Point, Rect, Segment, Shape, Stroke, Style, Ui, WebAddress, Weight,
+    Path, Picture, Point, Rect, Segment, Shape, Stroke, Style, Ui, WebAddress, Weight, node_id,
 };
 use native_controls::{Key, Kind, Modifiers};
 use std::collections::BTreeMap;
@@ -19,6 +19,8 @@ pub struct Form {
     pub sent: Vec<String>,
     /// Whether the field isn't there now.
     hides: bool,
+    /// Why what is in the field was refused.
+    fault: Option<&'static str>,
     /// What is said to the backend in each frame.
     say: Option<fn(&mut dyn Backend)>,
     picture: Option<Picture>,
@@ -58,7 +60,14 @@ impl App for Form {
         let mut page = Page::default();
         let (submit, urgent) = (Act::Send, Act::Send);
         if !self.hides {
-            page.add(DRAFT, Control::new("Draft", Kind::Area { submit, urgent }));
+            page.add(
+                DRAFT,
+                Control {
+                    about: self.fault.map(str::to_owned),
+                    is_invalid: self.fault.is_some(),
+                    ..Control::new("Draft", Kind::Area { submit, urgent })
+                },
+            );
         }
         page.add(SEND, Control::button("Send", Act::Send));
         page.write = Some(|_, text| Some(Act::Write(text)));
@@ -123,6 +132,7 @@ pub fn keep_backend<D: Driver<Form>>() {
     a_field_that_opens_anew_starts_at_its_end::<D>();
     a_text_the_program_changes_leaves_a_person_where_they_type::<D>();
     a_field_shows_its_text::<D>();
+    a_field_s_fault_is_told_with_it::<D>();
     a_field_s_lines_break_between_words::<D>();
     a_caret_goes_by_whole_letters::<D>();
     a_key_takes_what_a_person_means_of_a_letter::<D>();
@@ -392,6 +402,28 @@ fn a_field_shows_its_text<D: Driver<Form>>() {
         is_before,
         "screen: the caret before {letters:?} is at {before:?}"
     );
+}
+
+/// What the toolkit tells of a field reaches a tool in the node that the backend builds of it, and goes with the fault.
+fn a_field_s_fault_is_told_with_it<D: Driver<Form>>() {
+    let mut window = form::<D>(None);
+    let told = |window: &D| {
+        window.told(|heard| {
+            let field = heard.nodes.get(&node_id(&DRAFT));
+            field.map(|it| (it.description.clone(), it.invalid))
+        })
+    };
+    assert_eq!(told(&window), Some((None, false)));
+    window.app_mut().app.fault = Some("Too long");
+    settle(&mut window);
+    window.text("a");
+    settle(&mut window);
+    let expected = Some((Some("Too long".to_owned()), true));
+    assert_eq!(told(&window), expected, "a field that was refused");
+    window.app_mut().app.fault = None;
+    window.text("b");
+    settle(&mut window);
+    assert_eq!(told(&window), Some((None, false)), "and is no more");
 }
 
 /// A field of several lines breaks them as any text's: none starts with the spaces between two words, whatever

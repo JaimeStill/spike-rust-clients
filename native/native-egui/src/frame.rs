@@ -6,6 +6,7 @@ use crate::letters::by_letters;
 use crate::lines;
 use crate::path::Raster;
 use crate::shaped::{self, Text, color};
+use eframe::egui::accesskit::Node;
 use eframe::egui::containers::scroll_area::{ScrollBarVisibility, ScrollSource};
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
@@ -15,7 +16,7 @@ use eframe::egui::{
     Margin, Modifiers, OpenUrl, Painter, Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind,
     TextBuffer, TextEdit, Theme, Ui, UiBuilder, ViewportCommand, pos2,
 };
-use native_toolkit::adapter::{Update, accesskit_id};
+use native_toolkit::adapter::{Update, accesskit_id, describe};
 use native_toolkit::controls::aria::NodeId;
 use native_toolkit::{
     Backend, Color, Doing, Edited, Field, Job, Laid, Paint, Path, Picture, Point, Rect, Shape,
@@ -216,11 +217,11 @@ impl Backend for Frame<'_> {
                 memory.surrender_focus(id);
             }
         });
+        let mut told = Node::default();
+        told.set_label(field.name);
+        describe(&mut told, &doing);
         bridge::with(self.ui.ctx(), |bridge| {
-            bridge.shows(
-                (accesskit_id(node), id, field.name.to_owned()),
-                typed.is_some(),
-            );
+            bridge.shows((accesskit_id(node), id, told), typed.is_some());
         });
         if doing.is_new {
             // egui keeps what it knew of a field by its name, which another may have had.

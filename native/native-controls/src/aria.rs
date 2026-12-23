@@ -166,6 +166,8 @@ pub struct Node {
     pub current: bool,
     /// `aria-disabled`.
     pub disabled: bool,
+    /// `aria-invalid`: what is in it was refused. Why is its description.
+    pub invalid: bool,
     /// `aria-modal`.
     pub modal: bool,
     /// `aria-hidden`: not read, nor anything in it.

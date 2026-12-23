@@ -3,9 +3,11 @@
 use crate::editor::{Editor, Step};
 use crate::text::Fonts;
 use accesskit::{Action, Node, NodeId, Role, TextPosition, TextSelection as Selected};
-use native_toolkit::adapter::accesskit_id;
+use native_toolkit::adapter::{accesskit_id, describe};
 use native_toolkit::controls::{Key, Press};
-use native_toolkit::{Drag, Edited, Event, Field, Line, Point, Rect, Style, node_id, text_place};
+use native_toolkit::{
+    Doing, Drag, Edited, Event, Field, Line, Point, Rect, Style, node_id, text_place,
+};
 
 /// AccessKit's box for a rectangle.
 fn bounds(rect: Rect) -> accesskit::Rect {
@@ -220,7 +222,13 @@ impl Kept {
     }
 
     /// Tells of the field, and of each line in it.
-    pub fn tell(&self, node: NodeId, name: &str, has_lines: bool, nodes: &mut Vec<(NodeId, Node)>) {
+    pub fn tell(
+        &self,
+        node: NodeId,
+        (name, has_lines): (&str, bool),
+        doing: &Doing<'_>,
+        nodes: &mut Vec<(NodeId, Node)>,
+    ) {
         let mut own = Node::new(if has_lines {
             Role::MultilineTextInput
         } else {
@@ -228,6 +236,7 @@ impl Kept {
         });
         let (text, lines) = (self.editor.shown(), self.editor.lines());
         own.set_label(name);
+        describe(&mut own, doing);
         own.set_value(text);
         own.set_bounds(bounds(self.rect));
         own.add_action(Action::Focus);

@@ -238,6 +238,9 @@ fn accesskit_node(node: Node) -> ak::Node {
     if node.disabled {
         it.set_disabled();
     }
+    if node.invalid {
+        it.set_invalid(ak::Invalid::True);
+    }
     if node.modal {
         it.set_modal();
     }
@@ -292,6 +295,16 @@ fn accesskit_node(node: Node) -> ak::Node {
     it
 }
 
+/// Says of a field's node, which its backend builds with the letters in it, what the toolkit tells of the field.
+pub fn describe(node: &mut ak::Node, doing: &crate::Doing<'_>) {
+    if let Some(about) = doing.about {
+        node.set_description(about);
+    }
+    if doing.is_invalid {
+        node.set_invalid(ak::Invalid::True);
+    }
+}
+
 /// A node read back from AccessKit's, as far as ARIA's terms reach.
 fn aria_node(node: &ak::Node) -> Node {
     let actions = [
@@ -315,6 +328,7 @@ fn aria_node(node: &ak::Node) -> Node {
         checked: node.toggled().map(|it| it == ak::Toggled::True),
         current: node.aria_current() == Some(ak::AriaCurrent::Page),
         disabled: node.is_disabled(),
+        invalid: node.invalid().is_some(),
         modal: node.is_modal(),
         hidden: node.is_hidden(),
         multiline: node.role() == ak::Role::MultilineTextInput,
@@ -639,6 +653,7 @@ mod tests {
             checked: Some(true),
             current: true,
             disabled: true,
+            invalid: true,
             modal: true,
             hidden: true,
             multiline: false,

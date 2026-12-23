@@ -113,6 +113,11 @@ pub struct Doing<'a> {
     pub is_new: bool,
     /// Whether all of its text is to be selected before what was typed.
     pub is_whole: bool,
+    /// What a tool is told of the field after its name, which the backend tells with it
+    /// ([`adapter::describe`](crate::adapter::describe)).
+    pub about: Option<&'a str>,
+    /// Whether what is in it was refused.
+    pub is_invalid: bool,
 }
 
 /// What happened since the last frame, and how things stand.

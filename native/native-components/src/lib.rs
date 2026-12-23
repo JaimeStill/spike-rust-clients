@@ -6,6 +6,7 @@
 mod busy;
 mod button;
 mod choice;
+mod danger;
 mod entry;
 mod field;
 mod flow;
@@ -26,6 +27,7 @@ pub use button::{
     label_size, mark_button, mark_button_size, ring,
 };
 pub use choice::{check, check_size, choice, choice_height, chosen_place};
+pub use danger::{danger_button, danger_button_size};
 pub use entry::{Entries, Entry, EntryList};
 pub use field::{Prompt, area_height, field, field_height};
 pub use flow::flow;

@@ -42,8 +42,8 @@ pub struct Bridge {
     metas: Vec<bool>,
     is_composing: bool,
     is_touched: bool,
-    /// The fields of the last frame: each one's node, id, and name.
-    fields: Vec<(NodeId, Id, String)>,
+    /// The fields of the last frame: each one's node, id, and what is told of it.
+    fields: Vec<(NodeId, Id, Node)>,
     is_typing: bool,
     nodes: Vec<(NodeId, Node)>,
     focus: Option<NodeId>,
@@ -87,7 +87,7 @@ impl Bridge {
     }
 
     /// Notes that a field shows, and whether it has the focus.
-    pub fn shows(&mut self, field: (NodeId, Id, String), is_focused: bool) {
+    pub fn shows(&mut self, field: (NodeId, Id, Node), is_focused: bool) {
         self.fields.push(field);
         self.is_typing |= is_focused;
     }
@@ -407,11 +407,19 @@ impl Plugin for Bridge {
         // Of egui's own nodes only the fields are kept, with what is in them.
         let mut theirs: BTreeMap<NodeId, Node> =
             std::mem::take(&mut update.nodes).into_iter().collect();
-        for (node, id, name) in &self.fields {
+        for (node, id, told) in &self.fields {
             let Some(mut field) = theirs.remove(&id.accesskit_id()) else {
                 continue;
             };
-            field.set_label(name.as_str());
+            if let Some(name) = told.label() {
+                field.set_label(name);
+            }
+            if let Some(about) = told.description() {
+                field.set_description(about);
+            }
+            if let Some(invalid) = told.invalid() {
+                field.set_invalid(invalid);
+            }
             field.clear_labelled_by();
             let mut inside = field.children().to_vec();
             while let Some(id) = inside.pop() {
