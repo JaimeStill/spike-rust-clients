@@ -98,7 +98,7 @@ mod stress {
     use super::{Held, Kind, Part, Preview, Text, format_json};
     use crate::client::{Client, Open, Options, shipped};
     use mikoshi_domain::content::WHOLE_BY_ITSELF;
-    use native_toolkit::contract::{Driver, Watched, time_limit};
+    use native_toolkit::contract::{Driver, Heard, Watched, time_limit};
     use native_toolkit::controls::{Key, Modifiers};
     use native_toolkit::{Budget, Point, Wheel};
     use std::time::{Duration, Instant};
@@ -228,7 +228,8 @@ mod stress {
         window.frame();
         window.rest();
         let shown = held() - before;
-        let nodes = window.told(|heard| heard.nodes.clone());
+        let other = window.told(Heard::again);
+        let nodes = &other.nodes;
         let kept = held() - before - shown;
         let own = shown.saturating_sub(kept);
         eprintln!(

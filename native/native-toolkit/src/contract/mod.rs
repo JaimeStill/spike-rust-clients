@@ -21,7 +21,7 @@ mod screen;
 pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out};
 
-use crate::adapter::{HeardNode, Listener, Update};
+use crate::adapter::{HeardNode, Listener, Update, all_told};
 use crate::control::Entry;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
@@ -217,6 +217,14 @@ pub struct Heard {
 }
 
 impl Heard {
+    /// Another tool that knows the same, told at once: what it takes is what a test's own tool takes, for a test to leave out.
+    #[must_use]
+    pub fn again(&self) -> Self {
+        let mut other = Self::default();
+        other.hear(&all_told(self));
+        other
+    }
+
     /// Takes over what it's told, and forgets what is in the tree no more, as the system does.
     ///
     /// # Panics
