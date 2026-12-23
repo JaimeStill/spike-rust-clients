@@ -14,6 +14,7 @@ use crate::command::{Change, Command, Field, Kind, Pick, Refusal};
 use crate::filter::FilterDraft;
 use crate::kit::load::Load;
 use crate::location::{Location, Terms};
+use crate::picker::Picker;
 use crate::removal::{Removal, Target};
 use crate::request::{Names, Request, Ruled};
 use crate::tree::Tree;
@@ -65,10 +66,8 @@ pub enum Dialog {
     MoveContext {
         /// The context.
         context: Subject,
-        /// The tree to choose from.
-        tree: Tree,
-        /// The context to move it into, once one is chosen.
-        parent: Option<ContextId>,
+        /// The context to move it into, as it is chosen.
+        to: Picker,
     },
     /// Deleting a context or an item.
     Delete(Removal),
@@ -196,6 +195,10 @@ impl Dialog {
                 filter: match kind {
                     Kind::Explicit => None,
                     Kind::Query => {
+                        if let Some((index, problem)) = filter.problems(zone).into_iter().next() {
+                            let said = format!("Condition {}: {problem}", index + 1);
+                            return Err(Refusal::Unfinished(said));
+                        }
                         let filter = filter.read(zone).and_then(Filter::new);
                         Some(filter.map_err(unfinished)?)
                     }
@@ -205,12 +208,10 @@ impl Dialog {
                 let name = Name::new(name.as_str()).map_err(unfinished)?;
                 Command::Change(Change::RenameContext(context.id, name))
             }
-            Self::MoveContext {
-                context, parent, ..
-            } => {
+            Self::MoveContext { context, to } => {
                 let missing =
                     || Refusal::Unfinished("Choose a context to move it into.".to_owned());
-                let parent = parent.ok_or_else(missing)?;
+                let parent = to.chosen().ok_or_else(missing)?.id;
                 let to = Move { parent, name: None };
                 Command::Change(Change::MoveContext(context.id, to))
             }
@@ -355,7 +356,8 @@ impl Dialog {
     pub(crate) fn tree(&self) -> Option<&Tree> {
         match self {
             Self::Rules { draft, .. } if self.tool()?.key.is_some() => Some(&draft.tree),
-            Self::MoveContext { tree, .. } | Self::Upload { tree, .. } => Some(tree),
+            Self::MoveContext { to, .. } => Some(to.tree()),
+            Self::Upload { tree, .. } => Some(tree),
             _ => None,
         }
     }
@@ -363,7 +365,8 @@ impl Dialog {
     pub(crate) fn tree_mut(&mut self) -> Option<&mut Tree> {
         match self {
             Self::Rules { draft, .. } => Some(&mut draft.tree),
-            Self::MoveContext { tree, .. } | Self::Upload { tree, .. } => Some(tree),
+            Self::MoveContext { to, .. } => Some(to.tree_mut()),
+            Self::Upload { tree, .. } => Some(tree),
             _ => None,
         }
     }

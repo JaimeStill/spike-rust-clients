@@ -13,6 +13,7 @@ use crate::dialog::{Dialog, Subject};
 use crate::filter::{FilterDraft, Purpose};
 use crate::focus::Focus;
 use crate::location::Location;
+use crate::picker::Picker;
 use crate::tree::{Rest, RowKey, Tree, TreeId};
 
 /// The trees.
@@ -124,8 +125,7 @@ impl State {
     pub(super) fn begin_move(&mut self) {
         self.ask(Dialog::MoveContext {
             context: self.subject(self.selected),
-            tree: Tree::new(),
-            parent: None,
+            to: Picker::new(),
         });
     }
 
@@ -147,9 +147,8 @@ impl State {
     }
 
     pub(super) fn choose_parent(&mut self, chosen: ContextId) {
-        if let Some(Dialog::MoveContext { parent, tree, .. }) = self.dialog_mut() {
-            *parent = Some(chosen);
-            tree.go_to(RowKey::Context(chosen));
+        if let Some(Dialog::MoveContext { to, .. }) = self.dialog_mut() {
+            to.choose(chosen);
         }
     }
 }

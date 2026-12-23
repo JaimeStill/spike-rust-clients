@@ -12,10 +12,11 @@ use native_toolkit::controls::{Key, Kind, Place, route};
 use native_toolkit::{Branch, Control, Many, node_id};
 use std::borrow::Cow;
 
-/// The side pane's tree as controls.
+/// One of the state's trees as controls.
 #[derive(Clone, Copy)]
 pub struct Contexts<'a, I, C> {
     state: &'a State,
+    which: TreeId,
     tree: &'a Tree,
     /// What a row is called on the screen, and which row a name is.
     name: fn(RowKey) -> I,
@@ -23,18 +24,21 @@ pub struct Contexts<'a, I, C> {
     wrap: fn(Offer) -> C,
 }
 
-const SIDE: TreeId = TreeId::Side;
-
 /// What a row is called on the screen, and which row a name is.
 type Names<I> = (fn(RowKey) -> I, fn(&I) -> Option<RowKey>);
 
 impl<'a, I, C> Contexts<'a, I, C> {
-    /// The side pane's tree of `state`, its rows named by `name` and read back by `key`, each offer wrapped by
-    /// `wrap`; `None` while the state has no tree.
-    pub fn new(state: &'a State, (name, key): Names<I>, wrap: fn(Offer) -> C) -> Option<Self> {
-        let tree = state.tree(SIDE)?;
+    /// The tree `which` of `state`, its rows named by `name` and read back by `key`, each offer wrapped by
+    /// `wrap`; `None` while the state has no such tree.
+    pub fn new(
+        (state, which): (&'a State, TreeId),
+        (name, key): Names<I>,
+        wrap: fn(Offer) -> C,
+    ) -> Option<Self> {
+        let tree = state.tree(which)?;
         Some(Self {
             state,
+            which,
             tree,
             name,
             key,
@@ -83,7 +87,7 @@ impl<I, C> Many<I, C> for Contexts<'_, I, C> {
     }
 
     fn control(&self, index: usize) -> Control<C> {
-        let mut rows = self.state.row_controls(SIDE, index..index + 1);
+        let mut rows = self.state.row_controls(self.which, index..index + 1);
         let Some((_, own)) = rows.pop() else {
             return Control::inert("", native_toolkit::controls::aria::Role::Unknown);
         };
@@ -94,7 +98,7 @@ impl<I, C> Many<I, C> for Contexts<'_, I, C> {
     }
 
     fn version(&self) -> u64 {
-        let chosen = self.state.marked(SIDE);
+        let chosen = self.state.marked(self.which);
         node_id(&(self.tree.version(), chosen)).0
     }
 
@@ -158,7 +162,7 @@ impl<I, C> Rows<I, C> for Contexts<'_, I, C> {
     fn branch(&self, index: usize) -> Branch {
         let row = self.tree.row(index);
         row.map_or_else(Branch::default, |row| {
-            let chosen = self.state.marked(SIDE).map(RowKey::Context);
+            let chosen = self.state.marked(self.which).map(RowKey::Context);
             Branch {
                 level: row.level,
                 position: row.position,

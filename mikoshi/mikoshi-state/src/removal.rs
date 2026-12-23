@@ -125,6 +125,11 @@ impl Removal {
         }
     }
 
+    /// Whether it is of an item, which the contexts it is in lose.
+    pub fn is_of_item(&self) -> bool {
+        matches!(self.what, What::Item { .. })
+    }
+
     /// The context that goes, if it is one.
     pub(crate) fn subject(&self) -> Option<&Subject> {
         match &self.what {

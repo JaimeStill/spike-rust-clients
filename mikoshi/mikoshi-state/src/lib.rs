@@ -94,6 +94,7 @@ pub mod filter;
 pub mod focus;
 pub mod kit;
 pub mod location;
+pub mod picker;
 pub mod removal;
 pub mod request;
 pub mod service;

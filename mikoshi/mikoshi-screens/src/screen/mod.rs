@@ -15,6 +15,7 @@
 mod body;
 mod controls;
 mod dialog;
+mod filter;
 mod focus;
 mod header;
 mod help;
@@ -26,7 +27,9 @@ mod outbox;
 mod over;
 mod page;
 mod pane;
+mod picker;
 mod places;
+mod removal;
 mod session;
 mod sessions;
 mod view;
@@ -37,6 +40,7 @@ use self::body::Body;
 use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::Told;
+use self::picker::Choosing;
 use self::places::{Place, content_name};
 use crate::Feed;
 use crate::follow;
@@ -158,6 +162,12 @@ pub enum Region {
     Body,
     /// What the open dialog is about, and why it couldn't go ahead.
     Subject,
+    /// What goes with what the open dialog deletes, or loses it.
+    Costs,
+    /// The tree to choose a context from in the open dialog.
+    Targets,
+    /// Which context is chosen in it.
+    Chosen,
     /// Why the open dialog's last attempt failed.
     Trouble,
     /// The heading over the settings of the look.
@@ -198,6 +208,8 @@ pub struct Screen<F> {
     /// The system's scheme, which the setting `System` follows.
     system: Scheme,
     tree: Tree<Id>,
+    /// The tree to choose a context from, in a dialog that has one.
+    choosing: Option<Choosing>,
     /// The context whose row the tree was last asked to bring into view.
     selected_in_tree: Option<ContextId>,
     /// The place that shows, and those a person may come back to.
@@ -239,6 +251,7 @@ impl<F: Feed> Screen<F> {
             themes,
             system,
             tree: Tree::new("contexts"),
+            choosing: None,
             selected_in_tree: None,
             here,
             places: Vec::new(),
@@ -314,6 +327,7 @@ impl<F: Feed> Screen<F> {
     /// Brings the place and the conversation shown to what the state has, as each frame does.
     fn follow(&mut self) {
         self.follow_step();
+        self.follow_picker();
         let here = &mut self.here;
         let state = self.feed.state();
         if let View::Item(view) = state.view() {

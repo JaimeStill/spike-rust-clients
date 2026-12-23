@@ -280,7 +280,7 @@ impl State {
     pub fn marked(&self, tree: TreeId) -> Option<ContextId> {
         match (tree, self.dialog()) {
             (TreeId::Side, _) => Some(self.selected),
-            (TreeId::Target, Some(Dialog::MoveContext { parent, .. })) => *parent,
+            (TreeId::Target, Some(Dialog::MoveContext { to, .. })) => to.chosen().map(|it| it.id),
             (TreeId::Target, Some(Dialog::Upload { target, .. })) => Some(*target),
             (TreeId::Target, _) => None,
         }

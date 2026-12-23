@@ -4,6 +4,7 @@
 //! holds is laid out once a frame, from its top at zero ([`Inside`]), and shown where it has scrolled to.
 
 use super::body::{BODY, Body};
+use super::filter::is_in_filter;
 use super::help::{NOTE, table};
 use super::page::place_of;
 use super::{DIALOG, Id, Region, Screen};
@@ -28,13 +29,17 @@ const RING: f32 = 0.35;
 const ESCAPE: &str = "Esc";
 
 /// Something in a dialog's body that isn't a control.
-enum Part {
+pub(super) enum Part {
     /// Words, which an accessibility tool is told as this region.
     Words(Region, Rc<Laid>),
     /// Words that a control says already.
     Said(Rc<Laid>),
     /// The ring before an entry of a list within another.
     Ring,
+    /// The bar before a condition that was refused.
+    Bar,
+    /// The tree to choose a context from.
+    Picker,
     /// The settings' picture of what is chosen.
     Preview,
     /// The help's list of keys.
@@ -43,16 +48,38 @@ enum Part {
 
 /// A dialog's body, laid out from its top left corner at zero.
 #[derive(Default)]
-struct Inside {
+pub(super) struct Inside {
     controls: Vec<(Id, Rect)>,
     parts: Vec<(Rect, Part)>,
     height: f32,
 }
 
 impl Inside {
+    /// Where what comes under what is there begins, this far below it.
+    pub(super) fn next(&self, gap: f32) -> f32 {
+        self.height + if self.height > 0.0 { gap } else { 0.0 }
+    }
+
+    /// Has it reach this far down at least.
+    pub(super) fn grow(&mut self, bottom: f32) {
+        self.height = self.height.max(bottom);
+    }
+
+    /// Adds something that isn't a control.
+    pub(super) fn add(&mut self, place: Rect, part: Part) {
+        self.grow(place.bottom);
+        self.parts.push((place, part));
+    }
+
+    /// Adds a control.
+    pub(super) fn put(&mut self, id: Id, place: Rect) {
+        self.grow(place.bottom);
+        self.controls.push((id, place));
+    }
+
     /// Adds words under what is there, this far below it.
     fn say(&mut self, region: Region, words: Rc<Laid>, gap: f32) {
-        let top = self.height + if self.height > 0.0 { gap } else { 0.0 };
+        let top = self.next(gap);
         let place = Rect::sized(Point::new(0.0, top), words.width.ceil(), words.height);
         self.height = place.bottom;
         self.parts.push((place, Part::Words(region, words)));
@@ -184,6 +211,11 @@ impl<F: Feed> Screen<F> {
             let bottom = (part.bottom + 2.0 * reach).min(part.top + view.height() / 2.0);
             (part.top, bottom)
         });
+        // A row of the tree has the tree's whole frame in view, in which the tree brings it itself.
+        let is_in_tree = matches!(ui.focus(), Some(Id::Dialog(InDialog::Row(_))));
+        let mut parts = inside.parts.iter();
+        let tree = parts.find(|(_, part)| is_in_tree && matches!(part, Part::Picker));
+        let focus = focus.or(tree.map(|(place, _)| (place.top, place.bottom + 2.0 * reach)));
         let is_warnings = |id: &Id| *id == Id::Dialog(InDialog::Warnings);
         let warnings = inside.controls.iter().find(|(id, _)| is_warnings(id));
         let Some(body) = self.body() else {
@@ -203,6 +235,8 @@ impl<F: Feed> Screen<F> {
                         ui.backend
                             .edge(place, place.width() / 2.0, theme.width.thin, theme.muted);
                     }
+                    Part::Bar => ui.backend.fill(place, 0.0, theme.danger.stroke),
+                    Part::Picker => self.show_picker(ui, theme, place),
                     Part::Preview => preview(ui, theme, place),
                     Part::Keys(table, laid) => {
                         ui.place(&Id::Region(Region::Keys), place);
@@ -261,20 +295,30 @@ impl<F: Feed> Screen<F> {
         let theme = &self.theme;
         let gap = theme.space.xs;
         let mut inside = Inside::default();
-        let subject = ui.control(&Id::Region(Region::Subject));
-        if let Some(subject) = subject {
-            let words = self.lines(ui, &subject.name, theme.words(theme.ink), width);
-            inside.say(Region::Subject, words, gap);
+        if let Some(subject) = self.subject_drawn(width) {
+            inside.say(Region::Subject, ui.backend.lay(subject), gap);
         }
-        let ids = self.body_ids();
-        let start = inside.height + if inside.height > 0.0 { gap } else { 0.0 };
+        if let Some(costs) = self.costs() {
+            let words = self.lines(ui, &costs, theme.words(theme.ink), width);
+            inside.say(Region::Costs, words, gap);
+        }
+        let (filter, ids): (Vec<Id>, Vec<Id>) = self.body_ids().into_iter().partition(is_in_filter);
+        let start = inside.next(gap);
         let sizes: Vec<_> = ids.iter().map(|id| self.size(ui, id, width)).collect();
         let body = Rect::new(0.0, start, width, start);
-        let (places, end) = flow(body, (gap, gap), sizes);
-        if !ids.is_empty() {
-            inside.height = end;
+        let (places, _) = flow(body, (gap, gap), sizes);
+        for (id, place) in ids.into_iter().zip(places) {
+            inside.put(id, place);
         }
-        inside.controls = ids.into_iter().zip(places).collect();
+        if !filter.is_empty() {
+            self.conditions(ui, &mut inside, filter, width);
+        }
+        if let Some(chosen) = self.chosen_drawn(width) {
+            let high = self.picker_height(ui);
+            let place = Rect::sized(Point::new(0.0, inside.next(gap)), width, high);
+            inside.add(place, Part::Picker);
+            inside.say(Region::Chosen, ui.backend.lay(chosen), gap);
+        }
         if let Some(trouble) = ui.control(&Id::Region(Region::Trouble)) {
             let words = self.lines(ui, &trouble.name, theme.words(theme.danger.ink), width);
             inside.say(Region::Trouble, words, gap);

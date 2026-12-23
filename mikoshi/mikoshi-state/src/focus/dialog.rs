@@ -194,7 +194,11 @@ impl State {
             }
             InFilter::Value(index) => {
                 let draft = draft(index)?;
-                let label = format!("Value, condition {}", number(index));
+                let what = match draft.op().arity() {
+                    Arity::List => "Values, comma-separated",
+                    _ => "Value",
+                };
+                let label = format!("{what}, condition {}", number(index));
                 match (draft.field().kind, draft.op().arity()) {
                     (_, Arity::None) | (FieldKind::Word(_), Arity::List) => return None,
                     (FieldKind::Word(words), Arity::One) => {

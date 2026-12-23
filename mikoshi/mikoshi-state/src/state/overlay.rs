@@ -1,5 +1,7 @@
 //! What is open on top of the page, and what that covers.
 
+use mikoshi_domain::error::Error;
+
 use super::State;
 use super::changes::Origin;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, RuleEdit, Task};
@@ -9,6 +11,20 @@ use crate::location::Location;
 use crate::request::Trouble;
 use crate::settings::{self, Setting};
 use crate::tree::TreeId;
+
+/// Why a dialog's last attempt failed, as it says it. The dialog counts conditions from 1, and the service, which names
+/// them in its own words, from 0.
+fn told_in_dialog(trouble: &Trouble) -> String {
+    match trouble {
+        Trouble::Failed(Error::Conditions { refused, detail }) => {
+            let refused = refused.iter();
+            let refused = refused.map(|at| format!("condition {} (filter[{at}])", at + 1));
+            let refused: Vec<String> = refused.collect();
+            format!("The server refused {}. {detail}", refused.join(", "))
+        }
+        trouble => trouble.to_string(),
+    }
+}
 
 /// How the side pane stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,7 +190,7 @@ impl State {
     /// Why what the open dialog last sent wasn't done, to show in it.
     pub fn trouble(&self) -> Option<String> {
         match &self.overlay {
-            Some(Overlay::Dialog(_, trouble)) => trouble.as_ref().map(ToString::to_string),
+            Some(Overlay::Dialog(_, trouble)) => trouble.as_ref().map(told_in_dialog),
             _ => None,
         }
     }
@@ -236,12 +252,10 @@ impl State {
         let has = match command {
             Command::Write(field, _) => dialog.text(*field).is_some(),
             Command::ChooseKind(_) => matches!(dialog, Dialog::CreateContext { .. }),
-            Command::ChooseParent(parent) => {
-                let tree = dialog
-                    .tree()
-                    .filter(|_| matches!(dialog, Dialog::MoveContext { .. }));
-                tree.is_some_and(|tree| tree.contents(*parent).is_some())
-            }
+            Command::ChooseParent(parent) => match dialog {
+                Dialog::MoveContext { to, .. } => to.has(*parent),
+                _ => false,
+            },
             Command::ChooseTarget(target) => match dialog {
                 Dialog::Upload { tree, .. } => tree.contents(*target).is_some(),
                 _ => false,
@@ -297,9 +311,8 @@ impl State {
             Dialog::CreateContext { .. }
             | Dialog::RenameContext { .. }
             | Dialog::SaveAnswer { .. } => InDialog::Name,
-            Dialog::MoveContext { tree, .. } | Dialog::Upload { tree, .. } => {
-                InDialog::Row(tree.current())
-            }
+            Dialog::MoveContext { to, .. } => InDialog::Row(to.tree().current()),
+            Dialog::Upload { tree, .. } => InDialog::Row(tree.current()),
             Dialog::Settings => InDialog::Palette,
             Dialog::FilterSearch { filter, .. } if filter.drafts().is_empty() => {
                 InDialog::Filter(InFilter::Add)

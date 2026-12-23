@@ -1,14 +1,17 @@
 //! Each control as a person sees it, by its role, and how much room it takes.
 
 use super::dialog::is_row;
+use super::filter::{is_in_filter, removes};
 use super::names::field_of;
 use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
 use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
+use native_components::glyph::octicons;
 use native_components::{
     Kind, Prompt, button_size, button_size_within, button_within, check, check_size, choice,
-    choice_height, field, field_height, stepper, stepper_height, stepper_inline,
+    choice_height, danger_button, danger_button_size, field, field_height, glyph_button, stepper,
+    stepper_height, stepper_inline,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Rect, Style, Ui};
@@ -39,6 +42,10 @@ impl<F: Feed> Screen<F> {
                 let words = ui.words(&control.name, self.heading());
                 (words.width.ceil(), words.height)
             }
+            _ if self.destroys(id) => {
+                let width = if width > 0.0 { width } else { f32::INFINITY };
+                danger_button_size(ui, theme, id, width)
+            }
             _ if width > 0.0 => button_size_within(ui, theme, id, width),
             _ => button_size(ui, theme, id),
         }
@@ -50,6 +57,11 @@ impl<F: Feed> Screen<F> {
             color: self.theme.ink,
             ..self.theme.notes()
         }
+    }
+
+    /// Whether a control deletes something at once.
+    fn destroys(&self, id: &Id) -> bool {
+        *id == Id::Dialog(InDialog::Confirm) && self.feed.state().removal().is_some()
     }
 
     pub(super) fn heading(&self) -> Style {
@@ -64,6 +76,12 @@ impl<F: Feed> Screen<F> {
         };
         let at = |_, _| rect.corner();
         match control.kind {
+            Does::Button(()) if self.destroys(id) => {
+                danger_button(ui, &theme, octicons::TRASH, id, rect);
+            }
+            Does::Button(()) if removes(id) => {
+                glyph_button(ui, &theme, id, (octicons::X, None), rect);
+            }
             Does::Button(()) => {
                 // Send looks as any other button, as the web's does.
                 let goes_on = *id == Id::Dialog(InDialog::Confirm);
@@ -74,7 +92,10 @@ impl<F: Feed> Screen<F> {
             Does::Check { .. } => check(ui, &theme, id, rect),
             Does::Choice { .. } if is_row(id) => stepper(ui, &theme, id, rect),
             Does::Choice { .. } if *id == Id::View(InView::PageSize) => {
-                stepper_inline(ui, &theme, id, rect);
+                stepper_inline(ui, &theme, id, (rect, true));
+            }
+            Does::Choice { .. } if is_in_filter(id) => {
+                stepper_inline(ui, &theme, id, (rect, false));
             }
             Does::Field { .. }
                 if control.refused.is_some() && field_of(id) == Some(Field::Page) =>
@@ -137,6 +158,8 @@ impl<F: Feed> Screen<F> {
             Field::Message => (Some(state.message_prompt().to_owned()), None),
             // Its name stands nowhere: the arrows beside it say what it is.
             Field::Page => (Some(String::new()), None),
+            // Its row says what it is.
+            Field::Condition(_) => (Some(String::new()), None),
             _ => (None, None),
         };
         let prompt = words.as_deref().map(|words| Prompt {

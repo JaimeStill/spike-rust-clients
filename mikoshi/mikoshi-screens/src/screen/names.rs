@@ -6,6 +6,7 @@ use crate::tree::Contexts;
 use mikoshi_state::command::{Command as Asked, Field};
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InNotices, InPane, InView, Offer};
 use mikoshi_state::state::State;
+use mikoshi_state::tree::TreeId;
 
 pub(super) fn name(state: &State, focus: &Focus) -> Option<Id> {
     Some(match focus {
@@ -41,12 +42,35 @@ pub(super) fn field_of(id: &Id) -> Option<Field> {
 
 /// The contexts of `state` as the side pane's tree, named as this screen names its rows.
 pub fn rows(state: &State) -> Option<Contexts<'_, Id, Command>> {
-    let name = |key| Id::Pane(InPane::Row(key));
-    let key = |id: &Id| match id {
-        Id::Pane(InPane::Row(key)) => Some(*key),
-        _ => None,
-    };
-    Contexts::new(state, (name, key), offered)
+    rows_of(state, TreeId::Side)
+}
+
+/// The same of either tree there is.
+pub(super) fn rows_of(state: &State, tree: TreeId) -> Option<Contexts<'_, Id, Command>> {
+    // Each knows its own rows alone, since a context may have a row in both.
+    match tree {
+        TreeId::Side => {
+            let key = |id: &Id| match id {
+                Id::Pane(InPane::Row(key)) => Some(*key),
+                _ => None,
+            };
+            let name = |key| Id::Pane(InPane::Row(key));
+            Contexts::new((state, tree), (name, key), offered)
+        }
+        TreeId::Target => {
+            let key = |id: &Id| match id {
+                Id::Dialog(InDialog::Row(key)) => Some(*key),
+                _ => None,
+            };
+            let name = |key| Id::Dialog(InDialog::Row(key));
+            Contexts::new((state, tree), (name, key), offered)
+        }
+    }
+}
+
+/// Whether a control is a row of a tree, which declares and shows its own.
+fn is_tree_row(id: &Id) -> bool {
+    matches!(id, Id::Pane(InPane::Row(_)) | Id::Dialog(InDialog::Row(_)))
 }
 
 /// Whether a control of the view stands below the conversation.
@@ -67,7 +91,6 @@ impl<F: Feed> Screen<F> {
     pub(super) fn ids(&self, is_it: impl Fn(&Id) -> bool) -> Vec<Id> {
         let order = self.feed.state().order().into_iter();
         let ids = order.filter_map(|focus| name(self.feed.state(), &focus));
-        ids.filter(|id| !matches!(id, Id::Pane(InPane::Row(_))) && is_it(id))
-            .collect()
+        ids.filter(|id| !is_tree_row(id) && is_it(id)).collect()
     }
 }

@@ -26,6 +26,7 @@ use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
 use mikoshi_state::kit::controls::{Key, Kind as Does, Modifiers, Press, route};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::location::Location;
+use mikoshi_state::picker::Picker;
 use mikoshi_state::request::{Answer, Heard, Listen, Request, Source, Trouble, Wait};
 use mikoshi_state::settings::{self, SetName, Setting, Settings};
 use mikoshi_state::state::{Start, State};
@@ -592,12 +593,10 @@ fn in_hand(state: &State) -> (Option<Dialog>, bool, bool, String, String) {
                 ..draft
             },
         },
-        Dialog::MoveContext {
-            context, parent, ..
-        } => Dialog::MoveContext {
+        // Its tree is read again too. What was chosen there is held in `it_stays_chosen`.
+        Dialog::MoveContext { context, .. } => Dialog::MoveContext {
             context,
-            parent,
-            tree: Tree::new(),
+            to: Picker::new(),
         },
         Dialog::Upload { target, .. } => Dialog::Upload {
             target,

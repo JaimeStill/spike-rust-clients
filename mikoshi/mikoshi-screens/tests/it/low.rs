@@ -12,7 +12,7 @@ use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Change;
 use mikoshi_state::focus::{InDialog, InView};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Covered, Heard as Listened, Outcome, Request, Source};
+use mikoshi_state::request::{Answer, Covered, Heard as Listened, Names, Outcome, Request, Source};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_core::page::Page;
@@ -48,8 +48,9 @@ fn service(request: &Request) -> Option<Answer> {
                 page: page(items.collect()),
             }))
         }
-        Request::Item(_) => {
-            let detail: ItemDetail = serde_json::from_str(&own(1)).unwrap();
+        Request::Item(id) => {
+            let own = item(&id.to_string(), "file.pdf");
+            let detail: ItemDetail = serde_json::from_str(&own).unwrap();
             Answer::Item(Box::new(Ok(detail)))
         }
         Request::Sessions(..) => {
@@ -70,6 +71,9 @@ fn service(request: &Request) -> Option<Answer> {
             let read = serde_json::from_str(&transcript(&chat(1), &held)).unwrap();
             Answer::Session(Box::new(Ok(read)))
         }
+        // The delete names the contexts that lose it, and waits until that was there to read.
+        Request::Names(..) => Answer::Names(Names::default()),
+        Request::Pause(_) => Answer::Paused,
         Request::Change(Change::DeleteItem(_), _) => Answer::Change(Ok(Outcome::ItemDeleted)),
         _ => return None,
     })

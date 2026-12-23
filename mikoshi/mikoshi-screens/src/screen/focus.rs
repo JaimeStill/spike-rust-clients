@@ -18,6 +18,7 @@ fn fallbacks(id: &Id) -> Vec<Id> {
             vec![Id::Region(Region::Contexts), Id::Header(InHeader::Contexts)]
         }
         Id::Pane(_) => vec![Id::Header(InHeader::Contexts)],
+        Id::Dialog(InDialog::Row(_)) => vec![Id::Region(Region::Targets)],
         Id::View(
             InView::Send
             | InView::Stop
