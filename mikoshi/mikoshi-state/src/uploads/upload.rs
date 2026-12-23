@@ -11,7 +11,7 @@ use native_core::error::Error as ServiceError;
 use crate::disk::Noted;
 use crate::handed::name_of;
 use crate::location::Location;
-use crate::request::{Listen, Source};
+use crate::request::{Listen, Source, Trouble};
 
 /// Tells one upload of this client from the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -125,6 +125,20 @@ impl Upload {
         self.item().is_some()
     }
 
+    /// Whether nobody knows if the service has made an item of it, or placed that: it stopped after all of it was sent, and
+    /// no answer has come that shows otherwise. Going on with it finds out, and makes no second one.
+    pub fn may_be_there(&self) -> bool {
+        let Stage::Failed(error) = &self.stage else {
+            return false;
+        };
+        match &self.order.reached {
+            Reached::Nothing | Reached::Sending(_) => false,
+            // What was refused since may have been the question, and not the file.
+            Reached::Sent(_) => true,
+            Reached::Arrived(_) => Trouble::Failed(error.clone()).may_be_done(),
+        }
+    }
+
     /// Whether going on with it is for the person to say.
     pub fn is_stopped(&self) -> bool {
         matches!(self.stage, Stage::Paused | Stage::Failed(_))
@@ -202,7 +216,10 @@ impl fmt::Display for Upload {
             Stage::Waiting => f.write_str("Waiting"),
             Stage::Paused => f.write_str("Paused"),
             Stage::Cancelling => f.write_str("Cancelling\u{2026}"),
-            Stage::Failed(error) => error.fmt(f),
+            Stage::Failed(error) if self.may_be_there() => {
+                write!(f, "It may have arrived: {error}")
+            }
+            Stage::Failed(error) => write!(f, "Not uploaded: {error}"),
             Stage::Done {
                 was_there: true, ..
             } => f.write_str("Already in this context"),

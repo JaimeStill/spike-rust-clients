@@ -31,6 +31,7 @@ use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::uploads::Stage;
 use native_core::error::Error as ServiceError;
+use native_http::upload::Ticket;
 
 fn files(names: &[&str]) -> Vec<PathBuf> {
     names.iter().map(PathBuf::from).collect()
@@ -204,7 +205,12 @@ fn an_upload_into_a_context_that_is_gone_says_which_one_and_goes_nowhere_by_itse
         let events = the_events(&state);
         let news = happened(Happening::ContextDeleted(context(gone)));
         state.hear(&events, news.clone());
-        let said = "share/psyops is gone: someone else has deleted it.";
+        let name = if gone == SHARE {
+            "share"
+        } else {
+            "share/psyops"
+        };
+        let said = &format!("{name} is gone: someone else has deleted it.")[..];
         assert_eq!(state.trouble().as_deref(), Some(said), "{told}");
         assert_eq!(state.told(), [said]);
         assert_eq!(state.marked(TreeId::Target), None);
@@ -269,6 +275,155 @@ fn an_upload_keeps_its_context_when_another_is_deleted_or_renamed() {
     state.hear(&events, happened(Happening::ContextDeleted(context(SHARE))));
     assert_eq!(state.marked(TreeId::Target), Some(context(PSYOPS)));
     assert_eq!(state.trouble(), None);
+}
+
+fn missed() -> Heard {
+    Heard::Events(mikoshi_domain::events::Heard::Connected { missed: true })
+}
+
+/// A person who has chosen a context closes the branch it is in, to see less. That takes back no choice, whatever is read
+/// again after.
+#[test]
+fn what_is_chosen_stays_so_where_the_branch_above_it_is_closed() {
+    let world = World::new();
+    for above in [context(SHARE), ROOT] {
+        let mut state = uploading_into_psyops(&world, true);
+        run(&mut state, [Command::Collapse(TreeId::Target, above)]);
+        let events = the_events(&state);
+        state.hear(&events, missed());
+        world.settle(&mut state);
+        let made = Happening::ContextPut {
+            context: context(TAPES),
+            parent: Some(context(SHARE)),
+            how: Put::Made,
+        };
+        state.hear(&events, happened(made));
+        world.settle(&mut state);
+        assert_eq!(state.marked(TreeId::Target), Some(context(PSYOPS)));
+        assert_eq!((state.trouble(), state.told()), (None, Vec::new()));
+        let pick = Command::Pick(Pick::Files(context(PSYOPS)));
+        assert_eq!(click(&state, InDialog::Choose), Ok(pick));
+        // It is as closed as they left it.
+        let tree = state.tree(TreeId::Target).unwrap();
+        assert_eq!(tree.is_open(above), Some(false));
+    }
+}
+
+/// While the service couldn't be heard, another client deleted what was chosen, or renamed it. Its branch is closed. What
+/// is gone is chosen no more, and a person is told why; what has another name is the same.
+#[test]
+fn what_was_chosen_and_is_not_there_any_more_is_said_to_be() {
+    let said = "share/psyops isn't there any more: someone else has moved, renamed or deleted it. Choose again.";
+    for is_deleted in [true, false] {
+        for task in [Task::Upload, Task::MoveContext] {
+            let world = World::new();
+            let choose = |id| match task {
+                Task::Upload => Command::ChooseTarget(id),
+                _ => Command::ChooseParent(id),
+            };
+            let mut state = world.open(&at(TOUR));
+            world.run(&mut state, Command::Begin(task));
+            world.run(&mut state, Command::Expand(TreeId::Target, context(SHARE)));
+            run(&mut state, [choose(context(PSYOPS))]);
+            let close = Command::Collapse(TreeId::Target, context(SHARE));
+            run(&mut state, [close]);
+            state.told();
+            let psyops = context(PSYOPS).to_string();
+            if is_deleted {
+                world.store.contexts.remove(&psyops);
+            } else {
+                world.store.contexts.rename(&psyops, "zeppelins").unwrap();
+            }
+            let events = the_events(&state);
+            state.hear(&events, missed());
+            world.settle(&mut state);
+            let told = format!("{task:?}, deleted: {is_deleted}");
+            if !is_deleted {
+                // It is read under its new name, and is the same.
+                assert_eq!(state.trouble(), None, "{told}");
+                assert_eq!(state.marked(TreeId::Target), Some(context(PSYOPS)));
+                continue;
+            }
+            assert_eq!(state.trouble().as_deref(), Some(said), "{told}");
+            assert!(state.told().contains(&said.to_owned()), "{told}");
+            assert_eq!(state.marked(TreeId::Target), None);
+            run(&mut state, [choose(context(SHARE))]);
+            assert_eq!(state.trouble(), None, "{told}");
+        }
+    }
+}
+
+/// The system's dialog stays open while another client deletes the context that the files are for.
+#[test]
+fn what_is_picked_for_a_context_that_is_gone_by_then_is_listed_and_not_sent() {
+    let world = World::new();
+    let mut state = uploading_into_psyops(&world, true);
+    run(&mut state, [Command::Pick(Pick::Files(context(PSYOPS)))]);
+    let events = the_events(&state);
+    let gone = Happening::ContextDeleted(context(PSYOPS));
+    state.hear(&events, happened(gone));
+    run(&mut state, [picked(&["/a"], PSYOPS)]);
+    assert_eq!(
+        (listed(&state), state.uploads().len()),
+        (vec!["a".to_owned()], 0)
+    );
+    let missing = Refusal::Unfinished("Choose a context to upload into.".to_owned());
+    assert_eq!(click(&state, InDialog::Confirm), Err(missing));
+}
+
+/// All of a file was sent and no answer came. Nobody knows then whether it is there, so nobody is told that it isn't, and
+/// trying again asks the service first.
+#[test]
+fn a_lost_last_answer_is_told_as_a_doubt() {
+    let world = World::new();
+    let ticket = serde_json::json!({ "id": "u1", "length": 100, "digest": vec![0; 32] });
+    let ticket: Ticket = serde_json::from_value(ticket).unwrap();
+    let silent = silence().to_string();
+    let doubted = format!("It may have arrived: {silent}");
+    let told = format!("No answer came to all of a, so it may have arrived: {silent}.");
+    let missing = format!("Not uploaded: {silent}");
+    let not_there = format!("a wasn't uploaded: {silent}.");
+    for (reached, stands, says) in [
+        (Reached::Sent(ticket.clone()), &doubted, &told),
+        (Reached::Arrived(item(7)), &doubted, &told),
+        (Reached::Sending(ticket.clone()), &missing, &not_there),
+        (Reached::Nothing, &missing, &not_there),
+    ] {
+        let mut state = world.open(&at(SHARE));
+        send(&mut state, &["a"]);
+        let listen = upload(&state, "a").unwrap();
+        hear(
+            &mut state,
+            &listen,
+            [sending(100, reached.clone()), Heard::Failed(silence())],
+        );
+        assert_eq!(named(&state, "a").to_string(), *stands);
+        assert_eq!(state.told(), std::slice::from_ref(says));
+        let id = named(&state, "a").id();
+        assert_eq!(
+            &state.notices().get(&NoticeKey::Upload(id)).unwrap().text,
+            says
+        );
+        // It goes on from all that is known, and stays in doubt through another failure before the service was asked.
+        run(&mut state, [Command::GoOn(id)]);
+        let listen = upload(&state, "a").unwrap();
+        let Source::Upload(_, order) = &listen.source else {
+            panic!("{listen:?}");
+        };
+        assert_eq!(order.reached, reached);
+        hear(&mut state, &listen, [Heard::Failed(silence())]);
+        assert_eq!(named(&state, "a").to_string(), *stands);
+    }
+    // The service refused to place it, which is no doubt.
+    let mut state = world.open(&at(SHARE));
+    send(&mut state, &["a"]);
+    let listen = upload(&state, "a").unwrap();
+    let refused = [
+        sending(100, Reached::Arrived(item(7))),
+        Heard::Failed(support::gone()),
+    ];
+    hear(&mut state, &listen, refused);
+    assert!(!named(&state, "a").may_be_there());
 }
 
 /// A person can choose the files at once, before the tree has read as far as the context that it opens on.

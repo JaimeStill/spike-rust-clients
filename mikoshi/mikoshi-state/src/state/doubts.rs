@@ -11,7 +11,7 @@ use super::State;
 use super::changes::{Origin, Sending};
 use super::overlay::Overlay;
 use crate::command::{Change, Command, NoticeKey};
-use crate::dialog::Dialog;
+use crate::dialog::{Dialog, Subject};
 use crate::doubt::{Aim, Doubt, Seen};
 use crate::location::Location;
 use crate::removal::{Target, deleted};
@@ -111,8 +111,11 @@ impl State {
             return;
         }
         let selected = self.selected;
-        let is_above_selected =
-            matches!(gone, Target::Context(gone) if self.on_path(gone).is_some());
+        // The way down to what is gone, where that is the selected one or above it.
+        let on_path = match gone {
+            Target::Context(gone) => self.names_on_path(gone),
+            Target::Item(_) => None,
+        };
         let Some(Overlay::Dialog(dialog, shown)) = &mut self.overlay else {
             return;
         };
@@ -122,13 +125,33 @@ impl State {
             && let Some(chosen) = to.chosen()
             && (to.tree().is_in(chosen.id, gone)
                 // Until the tree has read as far as what it opened on, the way down to that is the path's to say.
-                || is_above_selected && chosen.id == selected && !to.has(selected))
+                || on_path.is_some() && chosen.id == selected && !to.has(selected))
         {
+            // Only that one is known to be gone. What was in it may have been moved out before, which is still to be read.
+            let names = to.tree().names(gone).or(on_path).unwrap_or_default();
+            let name = Subject { id: gone, names }.to_string();
             to.unchoose();
-            let name = chosen.to_string();
             *shown = Some(Trouble::NoPlace { name });
         } else {
             return;
+        }
+        let told = self.trouble().unwrap_or_default();
+        self.tell(told);
+    }
+
+    /// Has the open dialog say that what was chosen in its tree is there no more.
+    pub(super) fn say_of_lost_choice(&mut self, lost: &Subject) {
+        let Some(Overlay::Dialog(_, shown)) = &self.overlay else {
+            return;
+        };
+        // One that is gone was said to be, and what is being sent has its answer to say it.
+        let is_said = matches!(shown, Some(Trouble::Gone | Trouble::NoPlace { .. }));
+        if is_said || self.sends_for() == Some(Origin::Dialog) {
+            return;
+        }
+        let name = lost.to_string();
+        if let Some(Overlay::Dialog(_, shown)) = &mut self.overlay {
+            *shown = Some(Trouble::ChoiceLost { name });
         }
         let told = self.trouble().unwrap_or_default();
         self.tell(told);

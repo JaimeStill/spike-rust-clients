@@ -115,8 +115,8 @@ impl Service {
     /// disk has one writer.
     async fn until_noted(&self, id: UploadId, ticket: Ticket) {
         if self.disk.records.is_some() {
-            let ticket = Reached::Sending(ticket);
-            self.noted.until(&id, |reached| *reached == ticket).await;
+            let is_noted = |reached: &Reached| reached.ticket() == Some(&ticket);
+            self.noted.until(&id, is_noted).await;
         }
     }
 

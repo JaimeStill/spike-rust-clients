@@ -34,7 +34,11 @@ impl State {
 
     pub(super) fn edit_rule(&mut self, edit: RuleEdit) {
         if let Some(Dialog::Rules { draft, .. }) = self.dialog_mut() {
+            let is_target = matches!(edit, RuleEdit::Target(_));
             draft.edit(edit);
+            if is_target {
+                self.end_lost_choice();
+            }
         }
     }
 

@@ -84,7 +84,7 @@ pub enum Progress {
     Reading(u64),
     /// The service has made room for it. The ticket finds it after a restart.
     Begun(Ticket),
-    /// This many bytes are with the service or on their way. It falls back when some were lost.
+    /// This many bytes are with the service or on their way. It falls back when some were lost, or a piece was refused.
     Sending(u64),
     /// Everything was sent, and the service is storing it.
     Finishing,
@@ -378,17 +378,25 @@ impl Upload {
             // and the same field, and is kept for another try.
             _ if is_final && !may_pass(&refused) => {
                 self.ticket = None;
+                tell(Progress::Sending(offset));
                 Err(refused)
             }
             409 => {
                 self.offset = held;
+                tell(Progress::Sending(held.unwrap_or(offset)));
                 Err(refused)
             }
             413 if shorter => {
                 self.offset = Some(offset);
                 Ok(Step::Further)
             }
-            _ => Err(refused),
+            _ => {
+                if (400..500).contains(&status) {
+                    // It takes a piece whole or not at all, so this one isn't with it.
+                    tell(Progress::Sending(offset));
+                }
+                Err(refused)
+            }
         }
     }
 

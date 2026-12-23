@@ -8,7 +8,7 @@ use mikoshi_domain::uploads::{Cancelled, Doing, Now, Reached};
 use mikoshi_fixture::answers::problem;
 use mikoshi_fixture::server::respond;
 use mikoshi_fixture::store::Store;
-use mikoshi_fixture::uploads::Fault;
+use mikoshi_fixture::uploads::{Fault, Uploads as Fakes};
 use native_http::upload::Ticket;
 
 #[test]
@@ -31,7 +31,8 @@ fn a_file_is_sent_and_placed() {
     let order = |now: &Now| match now.reached {
         Reached::Nothing => 0,
         Reached::Sending(_) => 1,
-        Reached::Arrived(_) => 2,
+        Reached::Sent(_) => 2,
+        Reached::Arrived(_) => 3,
     };
     assert!(told.iter().map(order).is_sorted(), "{told:?}");
 }
@@ -57,6 +58,38 @@ fn a_lost_answer_to_the_last_piece_finds_the_item() {
     assert_ne!(placed.item.to_string(), other.id, "its name is another");
     assert_eq!(case.store.items().len(), 2, "it was sent once");
     assert_eq!(case.store.items()[1].contexts, [SHARE]);
+}
+
+/// It stops with what is known by then: that all of it was sent, for as long as the service doesn't say what it holds, and
+/// that the service lacks some of it, once that refused the last piece.
+#[test]
+fn a_failure_after_all_of_it_was_sent_says_so_until_the_service_answers() {
+    let lost = |it: Fakes| {
+        let it = it.fails("PATCH", 1, Fault::Unanswered);
+        (1..=3).fold(it, |it, nth| it.fails("HEAD", nth, Fault::Refused(403)))
+    };
+    let case = Case::new("sent", Store::new(100, lost));
+    let (failed, told) = case.send(&case.order);
+    assert!(failed.is_err());
+    let order = case.reached(&told);
+    assert!(matches!(order.reached, Reached::Sent(_)), "{order:?}");
+    assert_eq!(case.store.items().len(), 1, "it did arrive");
+    let (failed, told) = case.send(&order);
+    assert!(failed.is_err());
+    let order = case.reached(&told);
+    assert!(matches!(order.reached, Reached::Sent(_)), "{order:?}");
+    assert!(case.send(&order).0.is_err());
+    assert!(case.send(&order).0.is_ok());
+    assert_eq!(case.store.items().len(), 1, "once");
+
+    for status in [400, 403, 422] {
+        let refused = Store::new(100, |it| it.fails("PATCH", 1, Fault::Refused(status)));
+        let case = Case::new("refused-whole", refused);
+        let (failed, told) = case.send(&case.order);
+        assert!(failed.is_err());
+        let order = case.reached(&told);
+        assert!(matches!(order.reached, Reached::Sending(_)), "{order:?}");
+    }
 }
 
 #[test]
@@ -87,7 +120,7 @@ fn an_order_goes_on_from_every_step_it_told_of() {
     let (_, told) = case.send(&case.order);
     let mut steps: Vec<Reached> = told.into_iter().map(|now| now.reached).collect();
     steps.dedup();
-    assert_eq!(steps.len(), 3);
+    assert_eq!(steps.len(), 4);
     for reached in steps {
         let mut order = case.order.clone();
         order.reached = reached;

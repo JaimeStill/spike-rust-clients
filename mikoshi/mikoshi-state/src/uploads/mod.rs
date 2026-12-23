@@ -329,8 +329,14 @@ fn left(upload: &mut Upload, item: ItemId) -> Event {
 }
 
 fn failed(upload: &mut Upload, error: Error) -> Event {
-    let text = format!("{} wasn't uploaded: {error}.", upload.name());
+    let why = error.to_string();
     upload.end(Stage::Failed(error));
+    let name = upload.name();
+    let text = if upload.may_be_there() {
+        format!("No answer came to all of {name}, so it may have arrived: {why}.")
+    } else {
+        format!("{name} wasn't uploaded: {why}.")
+    };
     Event::Failed {
         id: upload.id(),
         text,

@@ -4,7 +4,7 @@
 //! and how far it came. Sending it uploads the file, which makes an item of it, and then places that item.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use native_core::error::Error as ServiceError;
 use native_core::page::PageRequest;
@@ -40,8 +40,21 @@ pub enum Reached {
     Nothing,
     /// The service has room for it, and maybe some of it.
     Sending(Ticket),
+    /// All of it was sent, and no answer to that has come yet, so the service may have made an item of it. Sending it
+    /// again asks how much the service has, and makes no second item.
+    Sent(Ticket),
     /// It is this item, which isn't known to be in the context yet.
     Arrived(ItemId),
+}
+
+impl Reached {
+    /// What finds the upload at the service, where it may still hold it.
+    pub fn ticket(&self) -> Option<&Ticket> {
+        match self {
+            Self::Sending(ticket) | Self::Sent(ticket) => Some(ticket),
+            Self::Nothing | Self::Arrived(_) => None,
+        }
+    }
 }
 
 /// How an [`Order`] stands. Each says all there is to say, so only the latest counts.
@@ -136,20 +149,19 @@ impl Uploads {
         let (name, length) = (source.name().to_owned(), source.length());
         let media_type = media_type_of(&name);
         let mut upload = Upload::new(&self.client, &PATH, (source, media_type), self.options)?;
-        if let Reached::Sending(ticket) = &order.reached {
+        if let Some(ticket) = order.reached.ticket() {
             upload = upload.resuming(ticket.clone());
         }
+        // What was told last, so that each step begins from there.
+        let known = Known::new(Mutex::new(order.reached.clone()));
         let mut was_forgotten = false;
         let item = loop {
             let is_new = upload.ticket().is_none();
-            upload.begin(told(&tell, length, upload.ticket())).await?;
+            upload.begin(told(&tell, length, &known)).await?;
             if is_new && let Some(ticket) = upload.ticket() {
                 noted(ticket.clone()).await;
             }
-            match upload
-                .send::<Item>(told(&tell, length, upload.ticket()))
-                .await
-            {
+            match upload.send::<Item>(told(&tell, length, &known)).await {
                 Ok(item) => break item.id,
                 Err(ServiceError::UnknownUpload) if !was_forgotten => {
                     was_forgotten = true;
@@ -158,6 +170,7 @@ impl Uploads {
                     {
                         break item;
                     }
+                    *lock(&known) = Reached::Nothing;
                 }
                 Err(error) => return Err(error.into()),
             }
@@ -171,7 +184,7 @@ impl Uploads {
         let ticket = match &order.reached {
             Reached::Nothing => return Ok(Cancelled::Stopped),
             Reached::Arrived(item) => return Ok(Cancelled::Arrived(*item)),
-            Reached::Sending(ticket) => ticket,
+            Reached::Sending(ticket) | Reached::Sent(ticket) => ticket,
         };
         let held = self.trying(|| async { Ok(self.client.cancel_upload(&PATH, ticket).await?) });
         if held.await? {
@@ -245,31 +258,45 @@ impl Uploads {
     }
 }
 
-/// Makes of each step of an upload how its order stands, which has to remember the ticket for the steps after.
-fn told(
-    tell: &Tell,
-    length: u64,
-    ticket: Option<&Ticket>,
-) -> impl Fn(Progress) + Send + Sync + 'static {
-    let tell = Arc::clone(tell);
-    let known = std::sync::Mutex::new(ticket.cloned());
+/// How far an order came, which each step of it goes on from.
+type Known = Arc<Mutex<Reached>>;
+
+fn lock(known: &Known) -> std::sync::MutexGuard<'_, Reached> {
+    known
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Makes of each step of an upload how its order stands.
+fn told(tell: &Tell, length: u64, known: &Known) -> impl Fn(Progress) + Send + Sync + 'static {
+    let (tell, known) = (Arc::clone(tell), Arc::clone(known));
     move |progress| {
-        let mut known = known
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut known = lock(&known);
+        let ticket = known.ticket().cloned();
         let doing = match progress {
             Progress::Reading(read) => Doing::Reading(read),
             Progress::Begun(ticket) => {
-                *known = Some(ticket);
+                *known = Reached::Sending(ticket);
                 Doing::Sending(0)
             }
-            Progress::Sending(sent) => Doing::Sending(sent),
-            Progress::Finishing => Doing::Finishing,
+            Progress::Sending(count) => {
+                // It is sent still, or the service has just said how much it holds, so it has made nothing of it.
+                if let Some(ticket) = ticket {
+                    *known = Reached::Sending(ticket);
+                }
+                Doing::Sending(count)
+            }
+            Progress::Finishing => {
+                if let Some(ticket) = ticket {
+                    *known = Reached::Sent(ticket);
+                }
+                Doing::Finishing
+            }
             Progress::Waiting(error) => Doing::Waiting(error.into()),
         };
         tell(Now {
             length,
-            reached: known.clone().map_or(Reached::Nothing, Reached::Sending),
+            reached: known.clone(),
             doing,
         });
     }
