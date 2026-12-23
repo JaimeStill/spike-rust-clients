@@ -6,7 +6,7 @@ a merge keeps both sides' lines (`.gitattributes`).
 ## 2026-12-23
 
 - **Every tree that a context is chosen from is a `Picker`** (m3-picker, issue 123, C18a and C18c). It was there three
-  times: for a move, for an upload, and for a tool rule, the last two put together by hand. Nothing a person meets changes.
+  times: for a move, for an upload, and for a tool rule, the last two put together by hand. The move itself changed nothing a person meets; the commit after it did.
   - A rule being written is a type of its own with private fields too (`rule.rs`): it says what is missing, and readies
     itself for the next one.
   - **The three weren't alike,** which a run of the same steps on each showed, before and after. When another client deletes
@@ -15,6 +15,10 @@ a merge keeps both sides' lines (`.gitattributes`).
   - **An upload and a rule let go of a context that is gone now, as a move does, and a rule's tree marks what is chosen.**
     An upload says at once which one is gone, and goes nowhere until a person chooses again: into another context by itself,
     its files would go where nobody chose.
+  - The review found that an upload kept a context whose parent was deleted before the dialog's tree had read as far. The
+    way down to it is the path's to say until then.
+  - Which one is gone is said only of an upload, and only where its delete is heard of. A context that a tree merely stops
+    having, as when a read again no longer finds it, is let go of without a reason told.
   - Left as it is, in all three: a context in a branch that the person has closed is chosen no more once anything in that
     branch changes, since a closed branch forgets what is below it. Nothing says why.
 

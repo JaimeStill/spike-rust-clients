@@ -11,9 +11,9 @@ use crate::support::files::{Place, named, placed, sending, share, upload, upload
 use crate::support::finished;
 use crate::support::service::id;
 use crate::support::states::{at, run};
-use crate::support::{PSYOPS, ROOT, SHARE, TOUR, VIEWS, World, context, item, silence};
+use crate::support::{PSYOPS, ROOT, SHARE, TAPES, TOUR, VIEWS, World, context, item, silence};
 use mikoshi_domain::error::Error;
-use mikoshi_domain::events::Happening;
+use mikoshi_domain::events::{Happening, Put};
 use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Cancelled, Doing, Reached};
 use mikoshi_fixture::answers::SHARE as SHARED;
@@ -164,40 +164,13 @@ fn the_dialog_opens_down_to_the_selected_context_and_leaves_the_side_pane_as_it_
     assert!(!shows(&state, TreeId::Side));
 }
 
-/// Another client deletes the context that files were to go into, or the one it is in. They go nowhere then until a person
-/// chooses again, and which one is gone is told once and shows until they do.
-#[test]
-fn an_upload_into_a_context_that_is_gone_says_which_one_and_goes_nowhere_by_itself() {
-    let world = World::new();
-    for gone in [PSYOPS, SHARE] {
+/// The upload dialog on psyops, whose tree has read everything, or else nothing below the root.
+fn uploading_into_psyops(world: &World, is_read: bool) -> State {
+    if is_read {
         let mut state = world.open(&at(PSYOPS));
         world.run(&mut state, Command::Begin(Task::Upload));
-        assert_eq!(state.told(), [""; 0]);
-        let events = the_events(&state);
-        let news = happened(Happening::ContextDeleted(context(gone)));
-        state.hear(&events, news.clone());
-        let said = "share/psyops is gone: someone else has deleted it.";
-        assert_eq!(state.trouble().as_deref(), Some(said));
-        assert_eq!(state.told(), [said]);
-        assert_eq!(state.marked(TreeId::Target), None);
-        let confirm = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
-        let missing = Refusal::Unfinished("Choose a context to upload into.".to_owned());
-        assert_eq!(confirm.kind.click(), Some(&Err(missing)));
-        let pick = Command::Pick(Pick::Files(context(PSYOPS)));
-        assert_eq!(state.check(&pick), Err(Refusal::Covered));
-        state.hear(&events, news);
-        assert_eq!(state.told(), [""; 0], "it was told");
-        run(&mut state, [Command::ChooseTarget(context(TOUR))]);
-        assert_eq!(state.trouble(), None);
-        run(&mut state, [Command::Pick(Pick::Files(context(TOUR)))]);
-        assert_eq!(state.take().pick, Some(Pick::Files(context(TOUR))));
+        return state;
     }
-}
-
-/// A person can choose the files at once, before the tree has read as far as the context that it opens on.
-#[test]
-fn what_the_dialog_opens_on_is_chosen_before_the_tree_has_read_it() {
-    let world = World::new();
     let mut state = State::new(Start {
         location: Location::read(&at(PSYOPS)),
         ..Start::in_zone(Zone::UTC)
@@ -207,11 +180,100 @@ fn what_the_dialog_opens_on_is_chosen_before_the_tree_has_read_it() {
         _ => None,
     });
     run(&mut state, [Command::Begin(Task::Upload)]);
-    let tree = |state: &State| {
-        let tree = state.tree(TreeId::Target).unwrap();
-        tree.contents(context(PSYOPS)).is_some()
+    let tree = state.tree(TreeId::Target).unwrap();
+    assert_eq!(tree.contents(context(PSYOPS)), None);
+    state
+}
+
+/// Another client deletes the context that files were to go into, or the one it is in. They go nowhere then until a person
+/// chooses again, and which one is gone is told once and shows until they do. So it is before the tree has read as far.
+#[test]
+fn an_upload_into_a_context_that_is_gone_says_which_one_and_goes_nowhere_by_itself() {
+    let world = World::new();
+    for (gone, is_read) in [
+        (PSYOPS, true),
+        (SHARE, true),
+        (PSYOPS, false),
+        (SHARE, false),
+    ] {
+        let told = format!("{gone}, read: {is_read}");
+        let mut state = uploading_into_psyops(&world, is_read);
+        assert_eq!(state.told(), [""; 0]);
+        let events = the_events(&state);
+        let news = happened(Happening::ContextDeleted(context(gone)));
+        state.hear(&events, news.clone());
+        let said = "share/psyops is gone: someone else has deleted it.";
+        assert_eq!(state.trouble().as_deref(), Some(said), "{told}");
+        assert_eq!(state.told(), [said]);
+        assert_eq!(state.marked(TreeId::Target), None);
+        let confirm = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
+        let missing = Refusal::Unfinished("Choose a context to upload into.".to_owned());
+        assert_eq!(confirm.kind.click(), Some(&Err(missing)));
+        let pick = Command::Pick(Pick::Files(context(PSYOPS)));
+        assert_eq!(state.check(&pick), Err(Refusal::Covered));
+        state.hear(&events, news);
+        assert_eq!(state.told(), [""; 0], "it was told");
+        world.settle(&mut state);
+        assert_eq!(state.trouble().as_deref(), Some(said), "{told}");
+        run(&mut state, [Command::ChooseTarget(context(TOUR))]);
+        assert_eq!(state.trouble(), None);
+        run(&mut state, [Command::Pick(Pick::Files(context(TOUR)))]);
+        assert_eq!(state.take().pick, Some(Pick::Files(context(TOUR))));
+    }
+}
+
+/// What others do to a context beside the chosen one, or in it, takes nothing from what was chosen.
+#[test]
+fn an_upload_keeps_its_context_when_another_is_deleted_or_renamed() {
+    let world = World::new();
+    for is_read in [true, false] {
+        let mut state = uploading_into_psyops(&world, is_read);
+        let renamed = Happening::ContextPut {
+            context: context(TAPES),
+            parent: Some(context(PSYOPS)),
+            how: Put::Renamed,
+        };
+        for what in [
+            Happening::ContextDeleted(context(TOUR)),
+            Happening::ContextDeleted(context(TAPES)),
+            renamed,
+        ] {
+            let events = the_events(&state);
+            state.hear(&events, happened(what));
+            assert_eq!(state.marked(TreeId::Target), Some(context(PSYOPS)));
+            assert_eq!((state.trouble(), state.told()), (None, Vec::new()));
+        }
+        world.settle(&mut state);
+        let confirm = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
+        let pick = Command::Pick(Pick::Files(context(PSYOPS)));
+        assert_eq!(confirm.kind.click(), Some(&Ok(pick)));
+    }
+    // It was moved out of the one that is deleted, which its tree knows before the path does.
+    let mut state = uploading_into_psyops(&world, true);
+    let [psyops, tour] = [PSYOPS, TOUR].map(|it| context(it).to_string());
+    world.store.contexts.relocate(&psyops, &tour, None).unwrap();
+    let moved = Happening::ContextPut {
+        context: context(PSYOPS),
+        parent: Some(context(TOUR)),
+        how: Put::Moved,
     };
-    assert!(!tree(&state));
+    run(&mut state, [Command::Expand(TreeId::Target, context(TOUR))]);
+    let events = the_events(&state);
+    state.hear(&events, happened(moved));
+    state.settle_with(|request| match request {
+        Request::Path(_) => None,
+        _ => world.answer(request),
+    });
+    state.hear(&events, happened(Happening::ContextDeleted(context(SHARE))));
+    assert_eq!(state.marked(TreeId::Target), Some(context(PSYOPS)));
+    assert_eq!(state.trouble(), None);
+}
+
+/// A person can choose the files at once, before the tree has read as far as the context that it opens on.
+#[test]
+fn what_the_dialog_opens_on_is_chosen_before_the_tree_has_read_it() {
+    let world = World::new();
+    let mut state = uploading_into_psyops(&world, false);
     let named = |state: &State| match state.dialog() {
         Some(Dialog::Upload { to }) => to.chosen().map(|it| it.to_string()),
         other => panic!("{other:?}"),
@@ -219,7 +281,8 @@ fn what_the_dialog_opens_on_is_chosen_before_the_tree_has_read_it() {
     assert_eq!(named(&state).as_deref(), Some("share/psyops"));
     assert_eq!(state.marked(TreeId::Target), Some(context(PSYOPS)));
     world.settle(&mut state);
-    assert!(tree(&state));
+    let tree = state.tree(TreeId::Target).unwrap();
+    assert!(tree.contents(context(PSYOPS)).is_some());
     assert_eq!(named(&state).as_deref(), Some("share/psyops"));
 }
 
