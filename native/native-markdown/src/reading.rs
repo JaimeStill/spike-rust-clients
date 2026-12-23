@@ -45,7 +45,8 @@ impl std::error::Error for Unread {}
 
 impl Document {
     /// Reads a text that is all there, in which nothing is cited. It asks before each step whether it `is_wanted`, and
-    /// ends once it holds more than `most` bytes, by [`Self::weight`], or a step would.
+    /// within one while what the parser found is taken over: finding a step's blocks is one call of the parser, which can't be
+    /// asked, and the longest wait of a stop, 0.16 s where 31 MiB are one block (2026-12-22, the development laptop). It ends once it holds more than `most` bytes, by [`Self::weight`], or a step would.
     pub fn read_all(
         form: Form,
         source: String,
@@ -127,7 +128,7 @@ impl Reading<'_> {
             if self.form.is_marked() && own.bytes().filter(is_mark).count() * MARK > self.most {
                 return Err(Unread::TooMuch);
             }
-            let (mut found, mut definitions) = self.step(own, start);
+            let (mut found, mut definitions) = self.step(own, start).ok_or(Unread::Stopped)?;
             if end < self.source.len() {
                 let (from, count) = self.settled(&found, end).unwrap_or((start, 0));
                 if from == start {
@@ -146,16 +147,16 @@ impl Reading<'_> {
         Ok(())
     }
 
-    fn step(&self, own: &str, start: usize) -> (Vec<Rooted>, Vec<Definition>) {
+    fn step(&self, own: &str, start: usize) -> Option<(Vec<Rooted>, Vec<Definition>)> {
         let (found, definitions) = if self.form.is_marked() {
             let has_lines = self.form == Form::Lines;
-            parser::parse(own, start, &self.definitions, has_lines)
+            parser::parse(self.is_wanted, own, start, &self.definitions, has_lines)?
         } else {
             let mut text = Text::at(start);
             text.push(own, start, true, &Look::default());
             (whole(self.form, text), Vec::new())
         };
-        (cut::cut(found), definitions)
+        Some((cut::cut(found), definitions))
     }
 
     /// Where the first block starts that what comes after `end` may change, and how many are before it.

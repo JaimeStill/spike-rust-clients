@@ -288,9 +288,23 @@ const FRAME: Duration = Duration::from_millis(4);
 const PATIENCE: usize = 600;
 /// How long a stress test lets a frame, or what a person waits for, take: the `gate` itself where a person runs it, which
 /// alone proves the gate, a promise about their own machine. Where `CI` is set it is twice that: a shared runner is
-/// slower by as much as it likes, and the test guards against growth there. Every test that holds a time asks this.
+/// slower by as much as it likes, and the test guards against growth there. Every test that holds a time asks this, which
+/// prints what it holds.
 pub fn time_limit(gate: Duration) -> Duration {
-    limit_on(std::env::var_os("CI").is_some(), gate)
+    let is_shared = is_shared(std::env::var("CI").ok().as_deref());
+    let limit = limit_on(is_shared, gate);
+    let what = if is_shared {
+        "twice the gate, on a shared runner"
+    } else {
+        "the gate itself"
+    };
+    eprintln!("held to {limit:?}, {what}");
+    limit
+}
+
+/// Whether `CI` says so: runners set it to `true` or `1`, and a person may have it say no.
+fn is_shared(ci: Option<&str>) -> bool {
+    ci.is_some_and(|ci| !matches!(ci.to_ascii_lowercase().as_str(), "" | "false" | "0"))
 }
 
 fn limit_on(is_shared: bool, gate: Duration) -> Duration {
@@ -1559,7 +1573,7 @@ impl Backend for Eyes<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Duration, limit_on};
+    use super::{Duration, is_shared, limit_on};
 
     /// On a person's machine the gate stands as it is.
     #[test]
@@ -1567,5 +1581,15 @@ mod tests {
         let gate = Duration::from_millis(4);
         assert_eq!(limit_on(false, gate), gate);
         assert_eq!(limit_on(true, gate), Duration::from_millis(8));
+        for (ci, is_one) in [
+            (None, false),
+            (Some(""), false),
+            (Some("false"), false),
+            (Some("0"), false),
+            (Some("true"), true),
+            (Some("1"), true),
+        ] {
+            assert_eq!(is_shared(ci), is_one, "{ci:?}");
+        }
     }
 }

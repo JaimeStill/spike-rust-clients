@@ -151,6 +151,27 @@ fn a_document_holds_no_more_than_it_may() {
     assert_eq!(read.err(), Some(Unread::TooMuch));
 }
 
+/// All of a long table is one step, which asks too, so that who waits for the next text isn't kept waiting by this one.
+#[test]
+fn a_stop_is_heard_within_one_block() {
+    let table = "|a|b|\n|-|-|\n".to_owned() + &"|1|2|\n".repeat(30_000);
+    let read = |most: usize| {
+        let asked = Cell::new(0);
+        let ask = || {
+            asked.set(asked.get() + 1);
+            asked.get() <= most
+        };
+        let read = Document::read_all(Form::Markdown, table.clone(), usize::MAX, ask);
+        (read.map(|_| ()), asked.get())
+    };
+    let (whole, asks) = read(usize::MAX);
+    assert_eq!(whole, Ok(()));
+    assert!(asks > 100, "{asks}");
+    for most in [1, 2, asks / 2, asks - 1] {
+        assert_eq!(read(most), (Err(Unread::Stopped), most + 1));
+    }
+}
+
 mod stress {
     #[test]
     #[ignore = "long, in release"]
@@ -161,6 +182,82 @@ mod stress {
             for form in super::FORMS {
                 super::is_the_same(form, &text);
             }
+        }
+    }
+
+    /// The longest that a stop waits, in one block that is as long as is read.
+    #[test]
+    #[ignore = "a measure, in release"]
+    fn a_stop_in_one_long_block_is_heard_soon() {
+        use native_markdown::{Document, Form};
+        use std::cell::Cell;
+        use std::time::{Duration, Instant};
+        const LONG: usize = 31 << 20;
+        let of = |head: &str, row: &str, end: &str, long: usize| {
+            head.to_owned() + &row.repeat(long / row.len()) + end
+        };
+        let table = "| 1017 | copper lantern | harbour | 48211 | the winter signal record |\n";
+        for (what, form, text) in [
+            (
+                "a table",
+                Form::Markdown,
+                of("|a|b|c|d|e|\n|-|-|-|-|-|\n", table, "", 11 << 20),
+            ),
+            (
+                "a dense table",
+                Form::Markdown,
+                of("|a|b|\n|-|-|\n", "|1|2|\n", "", 3 << 20),
+            ),
+            (
+                "a paragraph",
+                Form::Markdown,
+                of("", "a word and more\n", "", LONG),
+            ),
+            (
+                "marks",
+                Form::Markdown,
+                of("", "*a* `b` [c](d) ", "", 2 << 20),
+            ),
+            (
+                "open marks",
+                Form::Markdown,
+                of("", "*a _b [c ", "", 1 << 20),
+            ),
+            (
+                "code",
+                Form::Markdown,
+                of("```\n", "a line of some code\n", "```\n", LONG / 2),
+            ),
+            ("a list", Form::Markdown, of("", "- a\n", "", 1 << 20)),
+            (
+                "a quote",
+                Form::Markdown,
+                of("", "> some words\n", "", 1 << 20),
+            ),
+            (
+                "lines",
+                Form::File,
+                of("", "a line of some code\n", "", LONG),
+            ),
+            ("one line", Form::File, of("", "a word and more ", "", LONG)),
+        ] {
+            let (last, most) = (Cell::new(Instant::now()), Cell::new(Duration::ZERO));
+            let asks = Cell::new(0);
+            let ask = || {
+                most.set(most.get().max(last.get().elapsed()));
+                last.set(Instant::now());
+                asks.set(asks.get() + 1);
+                true
+            };
+            let began = Instant::now();
+            let read = Document::read_all(form, text, 512 << 20, ask);
+            let took = began.elapsed();
+            ask();
+            let (most, asks) = (most.get(), asks.get());
+            eprintln!("{what}: {most:?} at most between {asks} asks, {took:?} in all");
+            // The parser finds a text's blocks in one go, and this is what that takes for the longest there is.
+            assert!(most < Duration::from_millis(500), "{what}: {most:?}");
+            drop(read);
         }
     }
 }

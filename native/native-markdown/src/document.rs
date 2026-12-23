@@ -143,7 +143,7 @@ impl Document {
             Form::Markdown | Form::Lines => {
                 let has_lines = self.form == Form::Lines;
                 let known = self.defined_before(start);
-                let (found, later) = parser::parse(&self.source[start..], start, known, has_lines);
+                let (found, later) = parse(&self.source[start..], start, known, has_lines);
                 let mut definitions = known.to_vec();
                 definitions.extend(later);
                 if definitions == self.definitions {
@@ -151,7 +151,7 @@ impl Document {
                 } else {
                     kept = self.lead();
                     self.open = (0, kept);
-                    let (found, all) = parser::parse(&self.source, 0, &[], has_lines);
+                    let (found, all) = parse(&self.source, 0, &[], has_lines);
                     self.definitions = all;
                     found
                 }
@@ -240,6 +240,16 @@ impl Document {
     pub fn source(&self) -> &str {
         &self.source
     }
+}
+
+/// Reads what arrived, on the thread that waits for it.
+fn parse(
+    source: &str,
+    base: usize,
+    known: &[Definition],
+    has_lines: bool,
+) -> (Vec<Rooted>, Vec<Definition>) {
+    parser::parse(&|| true, source, base, known, has_lines).unwrap_or_default()
 }
 
 /// A text that isn't marked, as the one block it is.
