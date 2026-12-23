@@ -8,12 +8,21 @@
 //! It changes only the contexts it makes, which it removes again. It needs the demo tree. It sends no message, since
 //! the agent behind it may cost money.
 
-use crate::support::live::{Cleanup, app, app_on, breaking, client, finish, run};
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use crate::support::live::{
+    Cleanup, ItemCleanup, app, app_in, app_on, breaking, client, finish, in_pieces, run,
+};
 use mikoshi_domain::chat::Sessions;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::rules::{Effect, NewRule};
+use mikoshi_domain::uploads::Doing;
 use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Change, Command, Field, Task};
@@ -26,6 +35,9 @@ use mikoshi_state::tree::{RowKey, TreeId};
 use mikoshi_state::view::{ItemView, View};
 use native_core::request::Access;
 use native_fixture::server::once;
+
+/// The longest a small text's ingest may take, which waits for a model of another machine.
+const INGEST: Duration = Duration::from_secs(120);
 
 #[test]
 #[ignore = "it needs this experiment's own Mikoshi running"]
@@ -275,4 +287,91 @@ fn a_context_made_over_a_connection_that_breaks_is_sent_once_and_held_once() {
         "{told:?}"
     );
     assert_eq!(held.len(), 1, "the service holds it once");
+}
+
+/// A real file, by the service itself: half of it is sent when the client ends, the next client sends what is missing
+/// and no more, it is placed, and its ingest reads it. It goes in pieces of 1 KB, so that a small file has a middle.
+#[test]
+#[ignore = "it needs this experiment's own Mikoshi running"]
+fn a_file_that_was_half_sent_goes_on_after_a_restart_is_placed_and_is_read() {
+    const PIECE: usize = 1024;
+    let made = format!("mikoshi-state-upload-{}", std::process::id());
+    let contexts = mikoshi_domain::contexts::Contexts::new(client(Access::ReadWrite));
+    let new = NewContext {
+        parent: ContextId::ROOT,
+        name: Name::new(&made).unwrap(),
+        filter: None,
+    };
+    let into = runtime()
+        .block_on(contexts.create(&new, &once()))
+        .unwrap()
+        .id();
+    println!("context {into}");
+    let _cleanup = Cleanup(into);
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("live-upload");
+    _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("a note of the test.txt");
+    let text: String = (0..64)
+        .map(|line| format!("{made}, line {line}: the lighthouse keeper counted the boats.\n"))
+        .collect();
+    fs::write(&path, &text).unwrap();
+    let pieces = text.len().div_ceil(PIECE);
+
+    let room = Arc::new(AtomicUsize::new(pieces / 2));
+    let way = in_pieces(PIECE, Arc::clone(&room));
+    let mut first = app_in(&folder, way.client());
+    assert_eq!(first.run(Command::Upload(into, vec![path])), Ok(()));
+    let is_stuck = |state: &State| {
+        let now = state.uploads()[0].now();
+        now.is_some_and(|now| matches!(now.doing, Doing::Waiting(_)))
+    };
+    first.wait_until(SOON, is_stuck);
+    assert!(is_stuck(first.state()), "{}", first.state().uploads()[0]);
+    drop(first);
+    way.arrived();
+
+    room.store(usize::MAX, Ordering::SeqCst);
+    let mut second = app_in(&folder, way.client());
+    let told = second.wait_until(SOON, |state| state.uploads()[0].is_over());
+    let upload = &second.state().uploads()[0];
+    println!("{told:?}\n{upload}, as {:?}", upload.item());
+    let item = upload.item().unwrap();
+    let _cleanup_item = ItemCleanup(item);
+    let sent = way.arrived().into_iter();
+    let sent: Vec<_> = sent.filter(|it| it.line.starts_with("PATCH")).collect();
+    let bytes: usize = sent.iter().map(|it| it.bytes.len()).sum();
+    assert_eq!(
+        bytes,
+        text.len() - pieces / 2 * PIECE,
+        "what was missing, once"
+    );
+
+    let mut third = app(Access::ReadOnly);
+    run(
+        &mut third,
+        Command::Open(Location::Item {
+            context: into,
+            item,
+        }),
+    );
+    let shown = |state: &State| match state.view() {
+        View::Item(view) => view.stages().is_some_and(|it| it.stages().is_over()),
+        _ => false,
+    };
+    third.wait_until(INGEST, shown);
+    let View::Item(view) = third.state().view() else {
+        panic!("{:?}", third.state().view());
+    };
+    for stage in view.steps().into_iter().flatten() {
+        println!("  {}: {:?}, {:?}", stage.name, stage.standing, stage.note);
+    }
+    let Some(Preview::Text(kept)) = view.content().unwrap().shown().shown() else {
+        panic!("{:?}", view.content().unwrap().shown());
+    };
+    println!("{:?}", kept.part);
+    assert!(shown(third.state()), "the ingest ended");
+    let items = mikoshi_domain::items::Items::new(client(Access::ReadOnly));
+    let read = runtime().block_on(items.find(item)).unwrap();
+    println!("{read:?}");
 }
