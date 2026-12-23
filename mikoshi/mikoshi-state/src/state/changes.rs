@@ -8,11 +8,12 @@ use super::State;
 use super::fresh::Topic;
 use super::overlay::Overlay;
 use crate::command::{Change, Command, NoticeKey, Refusal};
-use crate::dialog::Dialog;
+use crate::dialog::{Dialog, Subject};
 use crate::doubt::Aim;
 use crate::kit::notices::Notice;
 use crate::removal::{Removal, Target, became_of};
 use crate::request::{Expected, Outcome, Pace, Report, Request, Trouble, Wait};
+use crate::tree::Tree;
 
 const UNDO_LIMIT: usize = 50;
 
@@ -82,16 +83,27 @@ impl Sending {
 }
 
 /// Reads what became of any change but a delete. The context to rename or move is read first, so that one that isn't there
-/// is gone. A create that is refused for its name, after one whose answer was lost, may meet what that made.
+/// is gone; where it was there, what isn't found is `place`, the context to put something in. A create that is refused for
+/// its name, after one whose answer was lost, may meet what that made.
 fn alter_became(
     change: &Change,
     follows_doubt: bool,
+    place: Option<String>,
     result: Result<Outcome, Trouble>,
 ) -> Result<Outcome, Trouble> {
+    if let (Some(name), Err(Trouble::Failed(error))) = (place, &result)
+        && error.is_gone()
+    {
+        return Err(Trouble::NoPlace { name });
+    }
     match (change, result) {
         (Change::RenameContext(..) | Change::MoveContext(..), Err(Trouble::NotSent(error)))
             if error.is_gone() =>
         {
+            Err(Trouble::Gone)
+        }
+        // Deleted after it was read.
+        (Change::RenameContext(..), Err(Trouble::Failed(error))) if error.is_gone() => {
             Err(Trouble::Gone)
         }
         (Change::CreateContext(new), Err(Trouble::Failed(error)))
@@ -102,6 +114,15 @@ fn alter_became(
             })
         }
         (_, result) => result,
+    }
+}
+
+/// The context that a change puts another in.
+fn place_of(change: &Change) -> Option<ContextId> {
+    match change {
+        Change::CreateContext(new) => Some(new.parent),
+        Change::MoveContext(_, to) => Some(to.parent),
+        _ => None,
     }
 }
 
@@ -224,7 +245,10 @@ impl State {
             (Some(target), _) => {
                 became_of(target, (sending.follows_doubt, sending.is_gone), result)
             }
-            (None, change) => alter_became(change, sending.follows_doubt, result),
+            (None, change) => {
+                let place = place_of(change).map(|it| self.place_named(it));
+                alter_became(change, sending.follows_doubt, place, result)
+            }
         };
         self.learn_of(&sending, &result);
         match &result {
@@ -316,6 +340,19 @@ impl State {
         if trouble.may_be_done() {
             self.read_what_changed(change);
         }
+        if let (Trouble::NoPlace { .. }, Some(place)) = (trouble, place_of(change)) {
+            // The branch it was in is read again without it, so that it is chosen no more.
+            let around = self.trees().find_map(|tree| tree.parent(place));
+            let topics = self.branches(around);
+            self.touch(&topics);
+            if let (Origin::Dialog, Some(Overlay::Dialog(dialog, shown))) =
+                (from, &mut self.overlay)
+                && dialog.is_about(Target::Context(place))
+            {
+                *shown = Some(Trouble::Gone);
+                return;
+            }
+        }
         if self.asks_anew(change, *from, trouble) {
             return;
         }
@@ -345,6 +382,19 @@ impl State {
         let text = trouble.to_string();
         let key = NoticeKey::Failed(change.clone());
         self.notices.set(key, Notice { text, to });
+    }
+
+    /// The trees a context may be in: the open dialog's, and the side pane's.
+    fn trees(&self) -> impl Iterator<Item = &Tree> {
+        let own = self.dialog().and_then(Dialog::tree);
+        own.into_iter().chain([&self.tree])
+    }
+
+    /// What a context to put something in is called.
+    fn place_named(&self, id: ContextId) -> String {
+        let names = self.trees().find_map(|tree| tree.names(id));
+        let named = names.map(|names| Subject { id, names });
+        named.unwrap_or_else(|| self.subject(id)).to_string()
     }
 
     /// Reads what a change is about again when nobody knows whether it was done, so that what shows says it.

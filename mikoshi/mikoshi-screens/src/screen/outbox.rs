@@ -88,9 +88,17 @@ impl Refused {
 }
 
 impl<F: Feed> Screen<F> {
-    /// Tells why something can't be done: `command`, or without one what a control offers.
+    /// Tells why something can't be done: `command`, or without one what a control offers. What is asked again is told
+    /// again, and what is typed on isn't: each letter asks for the same, and it is told once for as long as it holds.
     pub(super) fn tell_refused(&mut self, why: Refusal, command: Option<Asked>) {
-        self.refusal.tell(why.to_string());
+        let known = self.refused.as_ref().filter(|it| it.why == why);
+        let is_told = match (known.map(|it| &it.command), &command) {
+            (Some(Some(Asked::Write(told, _))), Some(Asked::Write(field, _))) => told == field,
+            _ => false,
+        };
+        if !is_told {
+            self.refusal.tell(why.to_string());
+        }
         let refused = Refused { why, command };
         // What only this attempt could show has no end to wait for.
         self.refused = Some(refused).filter(|it| it.holds(self.feed.state()));
@@ -119,7 +127,11 @@ impl<F: Feed> Screen<F> {
                     let ends = name(state, &from).zip(name(state, &to));
                     asked.extend(ends.map(|(from, to)| Effect::Return { from, to }));
                 }
-                Happened::Reported(_) | Happened::Told(_) => told.extend(event.told()),
+                Happened::Reported(_) | Happened::Told(_) => {
+                    let in_dialog = self.feed.state().trouble();
+                    // The open dialog says it already, as an alert.
+                    told.extend(event.told().filter(|_| event.told() != in_dialog));
+                }
                 // Not yet wired: the screen asks no system dialog for files yet.
                 Happened::PickWanted(_) => {}
             }

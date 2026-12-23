@@ -352,7 +352,7 @@ fn an_answer_shows_as_it_comes_and_each_thing_once() {
     assert_eq!(titles(&window), ["User", "Assistant", "User Sending"]);
     assert_eq!(said(&window)[2].2, "And now?");
     assert_eq!(
-        told(&window, Region::Standing).as_deref(),
+        told(&window, Region::Sending).as_deref(),
         Some("Sending\u{2026}")
     );
     hear(&mut window, &post, [Heard::Started, takes("And now?")]);

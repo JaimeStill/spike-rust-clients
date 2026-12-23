@@ -480,7 +480,7 @@ impl<F: Feed> Screen<F> {
             ),
             _ => false,
         };
-        say(ui, theme, line, (Region::Standing, is_busy));
+        say(ui, theme, line, (self.standing_region(), is_busy));
     }
 
     /// Shows the text of an item in its box, with the rest of the item over it and under it.

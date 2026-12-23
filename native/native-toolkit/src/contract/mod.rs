@@ -846,7 +846,7 @@ fn held_with_another_key_a_letter_is_no_command<D: Driver<A>, A: App<Id: Debug>>
 }
 
 /// A field says what is typed into it by a command, sends nothing else for the Enter that accepts composed
-/// text, and sends once for an Enter that comes with letters before it. See [`keep_backend`] for what it sends.
+/// text, and sends once for an Enter that comes with letters before it. One that is refused keeps what it said. See [`keep_backend`] for what it sends.
 fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     let first = start::<D, A>(open);
     let mut fields = stops(&first);
@@ -856,6 +856,8 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     });
     for id in &fields {
         let mut window = start_at::<D, A>(open, id);
+        let control = window.app().page().find(id);
+        let is_held = control.is_some_and(|it| it.refused.is_some());
         let meta = Modifiers {
             meta: true,
             ..Modifiers::NONE
@@ -888,9 +890,10 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
                     .nodes
                     .get(&node_id(id))
                     .and_then(|node| node.value.as_deref());
+                let is_there = said.is_some_and(|said| said.contains(text));
                 assert!(
-                    said.is_some_and(|said| said.contains(text)),
-                    "accessibility: {text:?} is in {id:?}, and a tool is told {said:?}"
+                    is_there != is_held,
+                    "accessibility: {text:?} is typed in {id:?}, held: {is_held}, and a tool is told {said:?}"
                 );
             });
         }

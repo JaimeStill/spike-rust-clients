@@ -119,6 +119,10 @@ pub struct Doing<'a> {
     pub is_new: bool,
     /// Whether all of its text is to be selected before what was typed.
     pub is_whole: bool,
+    /// Whether its text can't be changed now, as an input's that is `readonly` on the web. It is still selected and copied,
+    /// and a cut copies. What would change it leaves the text, the caret and the selection as they are, and is told as
+    /// [a change](Edited::is_changed) all the same.
+    pub is_held: bool,
     /// What a tool is told of the field, as [its control](crate::Control::node) says it. The backend adds the text in it
     /// alone, over a node that [`adapter::describe`](crate::adapter::describe) began.
     pub node: &'a Node,

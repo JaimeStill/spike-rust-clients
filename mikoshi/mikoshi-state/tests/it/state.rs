@@ -518,13 +518,14 @@ fn a_closed_dialog_still_learns_of_its_change_and_moves_nobody() {
     // The UI gives the focus back to the opener as the dialog closes: the state asks for nothing.
     assert_eq!(state.take().focus, None);
     state.settle_with(|request| Some(request.failed(gone())));
-    assert_eq!(state.told(), ["gone"]);
+    let gone = "share is gone: someone else has deleted it.";
+    assert_eq!(state.told(), [gone]);
     let Command::Change(change) = create(SHARE, "alpha") else {
         unreachable!();
     };
     let key = NoticeKey::Failed(change);
     let notice = state.notices().get(&key).unwrap();
-    assert_eq!((notice.text.as_str(), &notice.to), ("gone", &at(SHARE)));
+    assert_eq!((notice.text.as_str(), &notice.to), (gone, &at(SHARE)));
     send(&mut state);
     world.settle(&mut state);
     assert_eq!(state.told(), ["Created alpha."]);

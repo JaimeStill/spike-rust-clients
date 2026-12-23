@@ -154,6 +154,21 @@ const AGAIN: (f64, f32) = (0.3, 6.0);
 /// How long a finger stays still on what can be dragged for a long press, in seconds.
 const LONG: f64 = 0.5;
 
+/// How long a pause may be, in seconds, in the letters of one run of typing: longer than between the letters of a slow
+/// typist. A person who waits for longer has a shortcut's key back.
+const PAUSE: f64 = 0.75;
+/// How long, in seconds after the last letter that a field took, those typed on without a pause are still meant for it. It
+/// is the longest that a shortcut can be kept from a person who tries it again and again.
+const ADRIFT: f64 = 3.0;
+
+/// The letters that a person types in a run which began in a field, by when they came.
+struct Run {
+    /// The last that the field took.
+    taken: f64,
+    /// The last of all, one that was dropped among them.
+    last: f64,
+}
+
 /// Controls, and lists.
 type Reach<I> = (Vec<I>, Vec<&'static str>);
 
@@ -196,6 +211,8 @@ pub struct Toolkit<I> {
     named: Option<(I, String)>,
     /// The letter of the key that is down, where that was a command.
     spent: Option<char>,
+    /// The run of typing that a person began in a field and hasn't ended.
+    run: Option<Run>,
     /// The lists that a press or a turn of the wheel at the pointer is for, from the innermost out, or `None` where
     /// nothing is drawn.
     pub(crate) reached: Option<Vec<&'static str>>,
@@ -271,6 +288,7 @@ impl<I> Default for Toolkit<I> {
             last: None,
             named: None,
             spent: None,
+            run: None,
             reached: None,
             room: (Vec::new(), Vec::new()),
             pointer: None,
@@ -390,7 +408,9 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 backend.wake();
                 break;
             }
-            if self.is_spent(event) {
+            let page = self.page(app);
+            let is_in_field = self.is_in_field(&page);
+            if self.is_spent(event) || self.is_adrift(event, input.time, is_in_field) {
                 dropped.push(index);
                 continue;
             }
@@ -415,9 +435,8 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             if let Event::Key(press) = event {
                 self.is_marked |= shows_focus(press);
             }
-            let page = self.page(app);
             let is_for_field = matches!(event, Event::Text(_) | Event::Own(_));
-            is_typed |= is_for_field && self.is_in_field(&page);
+            is_typed |= is_for_field && is_in_field;
             let outcome = self.take(event, input.time, &page);
             drop(page);
             match outcome {
@@ -511,6 +530,45 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
                 self.spent = None;
                 false
             }
+        }
+    }
+
+    /// Whether an event is of a run of typing whose field has gone from under the person, as when an answer closes its
+    /// dialog. It was meant for that field, so it is no shortcut, and presses nothing that has the focus now. Where the
+    /// focus has come to another field, the letters are typed there.
+    ///
+    /// The run ends by a [`PAUSE`], by a press, and by any key that types nothing, and is over in any case once it has gone
+    /// on [`ADRIFT`] of its field. It is timed by the frames that its letters come in.
+    ///
+    /// The Enter that sends what was written is its last, as it says that a person is done: where the field goes before
+    /// they type anything more, the next key is what it is anywhere, a shortcut or a press, as in a browser. Only a letter
+    /// that the field still took after that Enter begins another run.
+    fn is_adrift(&mut self, event: &Event, time: f64, is_in_field: bool) -> bool {
+        let is_enter = matches!(event, Event::Key(press) if *press == Press::from(Key::Enter));
+        let is_letter = matches!(event, Event::Text(_)) || letter(event).is_some();
+        match event {
+            Event::Text(_) | Event::Key(_) if is_letter || is_enter => {
+                let run = self.run.take();
+                let run = run.filter(|it| time - it.last <= PAUSE && time - it.taken <= ADRIFT);
+                let taken = if is_in_field {
+                    Some(time)
+                } else {
+                    run.as_ref().map(|it| it.taken)
+                };
+                let next = taken.map(|taken| Run { taken, last: time });
+                self.run = next.filter(|_| is_letter);
+                run.is_some() && !is_in_field
+            }
+            Event::Key(_)
+            | Event::Tab { .. }
+            | Event::Travel { .. }
+            | Event::Down { .. }
+            | Event::Asked(..) => {
+                self.run = None;
+                false
+            }
+            // A backend's own key says nothing of what it types, and where the pointer rests is another matter.
+            _ => false,
         }
     }
 

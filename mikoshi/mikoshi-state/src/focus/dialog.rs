@@ -4,7 +4,7 @@ use mikoshi_domain::filter::{Arity, FieldKind};
 use mikoshi_domain::rules::{Effect, Rule};
 
 use super::{Control, Focus, InDialog, InFilter, Offer, path_label};
-use crate::command::{Change, Command, Field, FilterEdit, Kind, RuleEdit};
+use crate::command::{Change, Command, Field, FilterEdit, Kind, Refusal, RuleEdit};
 use crate::dialog::{Dialog, RuleDraft};
 use crate::filter::FilterDraft;
 use crate::kit::controls::Kind as Does;
@@ -50,8 +50,16 @@ impl State {
     }
 
     pub(super) fn dialog_control(&self, dialog: &Dialog, control: InDialog) -> Option<Control> {
-        if self.dialog_is_over() && !matches!(control, InDialog::Top | InDialog::Close) {
-            return None;
+        if self.dialog_is_over() {
+            let is_kept = self.dialog_is_kept()
+                && match control {
+                    InDialog::Name | InDialog::Kind => true,
+                    InDialog::Filter(it) => !matches!(it, InFilter::Remove(_) | InFilter::Add),
+                    _ => false,
+                };
+            if !is_kept && !matches!(control, InDialog::Top | InDialog::Close) {
+                return None;
+            }
         }
         Some(match control {
             InDialog::Top => Control {
@@ -159,6 +167,9 @@ impl State {
     }
 
     pub(super) fn confirm(&self, dialog: &Dialog) -> Offer {
+        if self.dialog_is_kept() {
+            return Err(Refusal::CutOff);
+        }
         self.offer(dialog.command(self.zone())?)
     }
 

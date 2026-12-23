@@ -10,7 +10,7 @@ use crate::dialog::Dialog;
 use crate::focus::{Focus, InDialog, InFilter, InNotices};
 use crate::location::Location;
 use crate::removal::Removal;
-use crate::request::Trouble;
+use crate::request::{Trouble, is_gone};
 use crate::settings::{self, Setting};
 use crate::tree::TreeId;
 
@@ -204,7 +204,7 @@ impl State {
                 dialog => dialog.subject().map(ToString::to_string),
             };
             let name = name.unwrap_or_else(|| "It".to_owned());
-            return Some(format!("{name} is gone: someone else has deleted it."));
+            return Some(is_gone(&name));
         }
         let news = self.removal().and_then(Removal::news).map(str::to_owned);
         let said: Vec<String> = trouble.iter().map(told_in_dialog).chain(news).collect();
@@ -242,6 +242,12 @@ impl State {
     /// Whether what the open dialog is about is gone, so that all there is to do is to close it.
     pub fn dialog_is_over(&self) -> bool {
         matches!(self.overlay, Some(Overlay::Dialog(_, Some(Trouble::Gone))))
+    }
+
+    /// Whether the open dialog is over and stays as it was filled in, since it holds what a person wrote there: it can go
+    /// nowhere from here, and they can copy it.
+    pub fn dialog_is_kept(&self) -> bool {
+        self.dialog_is_over() && self.dialog().is_some_and(Dialog::holds_words)
     }
 
     /// Whether the list of notices is open.
@@ -297,6 +303,9 @@ impl State {
 
     /// An edit of the open dialog, which holds still while it sends what is in it.
     pub(super) fn check_edit(&self, command: &Command) -> Result<(), Refusal> {
+        if self.dialog_is_kept() {
+            return Err(Refusal::CutOff);
+        }
         let dialog = self.dialog().filter(|_| !self.dialog_is_over());
         let dialog = dialog.ok_or(Refusal::NotThere)?;
         let has = match command {

@@ -478,6 +478,11 @@ pub enum Trouble {
     },
     /// What it was about is gone, and not by an earlier try of this client's.
     Gone,
+    /// The context that it was to put something in is gone.
+    NoPlace {
+        /// What that was called, by the way down to it, or its id.
+        name: String,
+    },
     /// No answer came to a rename, and the context has another name than it was to have.
     NotRenamed {
         /// What it is called.
@@ -536,6 +541,7 @@ impl Trouble {
             | Self::Changed { .. }
             | Self::PlacedAnew { .. }
             | Self::Gone
+            | Self::NoPlace { .. }
             | Self::NotRenamed { .. }
             | Self::NotMoved
             | Self::Arrived => false,
@@ -606,6 +612,7 @@ impl Trouble {
                 "Someone else has changed the contexts it is in since, so it was left as it is.",
             ),
             Self::Gone => f.write_str("It was gone already."),
+            Self::NoPlace { name } => f.write_str(&is_gone(name)),
             Self::NotRenamed { now } => write!(
                 f,
                 "No answer came, but it is called {now}, so it wasn't renamed. You can try again."
@@ -623,6 +630,11 @@ impl Trouble {
             Self::Died => write!(f, "The work for it ended early, so it may have {happened}."),
         }
     }
+}
+
+/// What a person is told of a context that someone else has deleted while they were to use it.
+pub(crate) fn is_gone(name: &str) -> String {
+    format!("{name} is gone: someone else has deleted it.")
 }
 
 /// Whether the service itself says why it won't do anything now. Its own problems name their `instance`.

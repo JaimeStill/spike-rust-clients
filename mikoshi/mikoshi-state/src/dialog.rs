@@ -11,7 +11,7 @@ use mikoshi_domain::search::{Conditions, Query};
 use mikoshi_domain::time::Zone;
 
 use crate::command::{Change, Command, Field, Kind, Pick, Refusal};
-use crate::filter::FilterDraft;
+use crate::filter::{FilterDraft, Purpose};
 use crate::kit::load::Load;
 use crate::location::{Location, Terms};
 use crate::picker::Picker;
@@ -275,6 +275,18 @@ impl Dialog {
             ) => Some(name),
             (_, Field::Condition(index)) => Some(self.filter()?.drafts().get(index)?.text()),
             _ => None,
+        }
+    }
+
+    /// Whether a person wrote something in it that is lost with it: a new context's name or its filter, or another name.
+    pub(crate) fn holds_words(&self) -> bool {
+        match self {
+            Self::CreateContext { name, .. } => {
+                let is_filtered = |it: &FilterDraft| *it != FilterDraft::new(Purpose::Context);
+                !name.is_empty() || self.filter().is_some_and(is_filtered)
+            }
+            Self::RenameContext { context, name } => context.names.last() != Some(name),
+            _ => false,
         }
     }
 

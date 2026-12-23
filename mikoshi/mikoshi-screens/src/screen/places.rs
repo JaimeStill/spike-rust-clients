@@ -15,6 +15,9 @@ use native_markdown::Document;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
+/// What is told of a session that opened while a person types on.
+const OPENED: &str = "The new session is open.";
+
 /// What the entries of a view are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Shows {
@@ -129,6 +132,10 @@ impl<F: Feed> Screen<F> {
             && matches!(state.view(), View::Session(_))
             && self.here.focus.as_ref() == Some(&message);
         let message = is_typing.then_some(message);
+        if is_typing {
+            // The heading would say it, and the focus doesn't go there.
+            self.said.add(OPENED);
+        }
         self.returned = next.focus.clone().or(heading).or(message);
         let left = std::mem::replace(&mut self.here, next);
         self.places.push(left);
