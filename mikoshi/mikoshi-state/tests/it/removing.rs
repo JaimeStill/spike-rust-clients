@@ -1030,7 +1030,7 @@ fn a_dialog_about_a_context_that_is_gone_offers_only_to_close() {
     for task in tasks {
         let world = World::new();
         let mut state = world.open(&at(TOUR));
-        world.run(&mut state, Command::Begin(task.clone()));
+        world.run(&mut state, Command::Begin(task));
         world
             .store
             .contexts
