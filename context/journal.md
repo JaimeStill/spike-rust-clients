@@ -5,6 +5,13 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **Main's run at 0d6255a failed on macOS, in one test: what is paused was already whole** (m3-paused-test).
+  - `what_was_paused_stays_so_and_two_clients_never_send_the_same` ran Go on and then Pause, and took it that the pause
+    came before the last piece. On a slow runner the file was whole first. The cancel then said so, "Cancelled too late:
+    the service has it as an item", which is true; the test wanted it gone.
+  - Shown by a wait of 500 ms between the two: the same failure, on Linux. The stand-in now holds the next piece until the
+    pause is in, and the test passes with that wait too.
+
 - **A person makes, renames, moves and deletes contexts, and deletes items** (m3-organize, checkpoint 4, A1 to A8 and I10,
   issue 95).
   - The state and the frames were there; what they drew, and what a delete may do, were not. A delete is a type of its own

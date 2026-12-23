@@ -533,7 +533,13 @@ fn a_client_opens_beside_one_that_is_stuck() {
 
 #[test]
 fn what_was_paused_stays_so_and_two_clients_never_send_the_same() {
-    let store = Store::new(4, |it| it.fails("PATCH", 2, Fault::Refused(403)));
+    // The piece after the refused one is held, so that the file can't be whole before the pause.
+    let mut hold = None;
+    let store = Store::new(4, |it| {
+        let (uploads, held) = it.fails("PATCH", 2, Fault::Refused(403)).holds("PATCH", 3);
+        hold = Some(held);
+        uploads
+    });
     let place = Place::new("paused", store);
     let path = place.file("a.txt", b"0123456789ab");
     let mut app = place.open(&share());
@@ -543,6 +549,7 @@ fn what_was_paused_stays_so_and_two_clients_never_send_the_same() {
     let id = named(app.state(), "a.txt").id();
     assert_eq!(app.run(Command::GoOn(id)), Ok(()));
     assert_eq!(app.run(Command::Pause(id)), Ok(()));
+    drop(hold);
     finished(&mut app, SOON);
     assert_eq!(
         place.open("/").state().uploads(),
