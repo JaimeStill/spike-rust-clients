@@ -98,7 +98,7 @@ mod stress {
     use super::{Held, Kind, Part, Preview, Text, format_json};
     use crate::client::{Client, Open, Options, shipped};
     use mikoshi_domain::content::WHOLE_BY_ITSELF;
-    use native_toolkit::contract::{Driver, Watched};
+    use native_toolkit::contract::{Driver, Watched, time_limit};
     use native_toolkit::controls::{Key, Modifiers};
     use native_toolkit::{Budget, Point, Wheel};
     use std::time::{Duration, Instant};
@@ -165,7 +165,8 @@ mod stress {
                 five.sort_by_key(|it| it.first);
                 let best = &five[0];
                 best.say(&format!("{what} at {width}"));
-                if best.first > NOTICED || best.after > FRAME || best.copied > NOTICED {
+                let (noticed, frame) = (time_limit(NOTICED), time_limit(FRAME));
+                if best.first > noticed || best.after > frame || best.copied > noticed {
                     slow.push((what, width));
                 }
             }
@@ -183,7 +184,7 @@ mod stress {
                 continue;
             };
             one.say(what);
-            if one.after > FRAME {
+            if one.after > time_limit(FRAME) {
                 slow.push(what);
             }
         }

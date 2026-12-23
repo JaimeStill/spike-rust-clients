@@ -286,6 +286,17 @@ const REFUSED: f32 = 3.0;
 const FRAME: Duration = Duration::from_millis(4);
 /// The most frames in which an accessibility tool is told of everything, and the window comes to rest.
 const PATIENCE: usize = 600;
+/// How long a stress test lets a frame, or what a person waits for, take: the `gate` itself where a person runs it, which
+/// alone proves the gate, a promise about their own machine. Where `CI` is set it is twice that: a shared runner is
+/// slower by as much as it likes, and the test guards against growth there. Every test that holds a time asks this.
+pub fn time_limit(gate: Duration) -> Duration {
+    limit_on(std::env::var_os("CI").is_some(), gate)
+}
+
+fn limit_on(is_shared: bool, gate: Duration) -> Duration {
+    if is_shared { gate * 2 } else { gate }
+}
+
 /// What a test's window does of the work that can wait in each frame, in steps, such as rows measured. Counted in
 /// steps and not in time, so that the frames it takes, and so whether it rests within `PATIENCE`, depend on the work
 /// alone, and not on the machine or the build (issue 65): 5,000 rows rest in about 160 frames. The rule on how long a
@@ -415,7 +426,7 @@ where
 ///
 /// # Panics
 ///
-/// If one frame in twenty takes longer than 4 ms.
+/// If one frame in twenty takes longer than the [`time_limit`] of 4 ms.
 pub fn keep_pace<D, A>(width: f32, open: impl Fn(Look) -> A) -> Pace
 where
     D: Driver<A>,
@@ -1210,9 +1221,10 @@ fn frames_are_quick<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> Pace
     took.sort();
     let at = |part: usize| took[(took.len() - 1) * part / 100];
     let (median, most) = (at(50), at(95));
+    let limit = time_limit(FRAME);
     assert!(
-        most <= FRAME,
-        "time: one frame in twenty takes over {most:?}, not {FRAME:?}"
+        most <= limit,
+        "time: one frame in twenty takes over {most:?}, not {limit:?}"
     );
     Pace { median, most }
 }
@@ -1542,5 +1554,18 @@ impl Backend for Eyes<'_> {
     }
     fn update(&mut self, update: Update) {
         self.backend.update(update);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Duration, limit_on};
+
+    /// On a person's machine the gate stands as it is.
+    #[test]
+    fn a_shared_runner_alone_has_twice_the_time() {
+        let gate = Duration::from_millis(4);
+        assert_eq!(limit_on(false, gate), gate);
+        assert_eq!(limit_on(true, gate), Duration::from_millis(8));
     }
 }

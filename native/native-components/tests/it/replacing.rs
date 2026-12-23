@@ -794,6 +794,7 @@ mod stress {
     use super::{ANSWER, Citations, Speaker, Window, change, open, say, session};
     use native_toolkit::Budget;
     use native_toolkit::contract::Driver;
+    use native_toolkit::contract::time_limit;
     use std::time::{Duration, Instant};
 
     #[test]
@@ -852,7 +853,7 @@ mod stress {
                 at(95),
                 at(100)
             );
-            assert!(at(95) <= FRAME, "{turns} turns: {:?}", at(95));
+            assert!(at(95) <= time_limit(FRAME), "{turns} turns: {:?}", at(95));
         }
     }
 }

@@ -562,7 +562,7 @@ mod stress {
         let five: Vec<_> = (0..5).map(|_| open()).collect();
         let worst = five.iter().map(|it| it.0).min().unwrap();
         let moving = five.iter().map(|it| it.1).min().unwrap();
-        let limit = Duration::from_micros(16_700);
+        let limit = native_toolkit::contract::time_limit(Duration::from_micros(16_700));
         assert!(
             worst <= limit && moving <= limit,
             "{worst:?} opening, {moving:?} scrolling"

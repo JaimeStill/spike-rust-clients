@@ -712,8 +712,8 @@ mod stress {
     }
 
     /// The frame that first shows the largest page of items, and each frame as it scrolls, with a tool listening, take
-    /// no more than gate 2's 4 ms (docs/foundation-proof.md) on the drawing thread. Whatever else the machine does only adds to them, so each is the least of five runs. A measure, so
-    /// it runs alone and in release: `mise run stress`.
+    /// no more than gate 2's 4 ms (docs/foundation-proof.md) on the drawing thread. Whatever else the machine does only
+    /// adds to them, so each is the least of five runs. A measure, so it runs alone and in release: `mise run stress`.
     /// On 2026-12-22, on the development laptop: first 3.4 ms, scrolling median 0.54 ms, worst 0.60 ms at 1280.
     #[test]
     #[ignore = "a measure, in release"]
@@ -748,8 +748,9 @@ mod stress {
             eprintln!(
                 "100 items at {width}: first {first:?}; scrolling median {middle:?}, worst {worst:?}"
             );
-            assert!(first < Duration::from_millis(4), "first: {first:?}");
-            assert!(worst < Duration::from_millis(4), "scrolling: {worst:?}");
+            let limit = native_toolkit::contract::time_limit(Duration::from_millis(4));
+            assert!(first < limit, "first: {first:?}");
+            assert!(worst < limit, "scrolling: {worst:?}");
         }
     }
 }
