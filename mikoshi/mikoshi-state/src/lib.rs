@@ -90,6 +90,7 @@ pub mod chat;
 pub mod command;
 pub mod dialog;
 pub mod disk;
+mod doubt;
 pub mod filter;
 pub mod focus;
 pub mod kit;

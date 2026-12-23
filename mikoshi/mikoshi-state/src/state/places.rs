@@ -333,7 +333,7 @@ impl State {
     }
 
     pub(super) fn take_path(&mut self, path: Result<Path, Error>) {
-        if path.as_ref().is_err_and(Error::is_gone) && self.settle_path() {
+        if path.as_ref().is_err_and(Error::is_gone) && self.selected_is_gone() {
             return;
         }
         let is_gone = path.as_ref().is_err_and(Error::is_gone) && self.path.shown().is_none();

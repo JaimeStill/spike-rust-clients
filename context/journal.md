@@ -19,6 +19,14 @@ a merge keeps both sides' lines (`.gitattributes`).
   - The model that walks the orders found two faults: the button came alive in the instant that the names of the contexts
     came, so a press could confirm what nobody had read; and while a second delete was on its way, a read that said "not
     found" took the page away, and the doubt with it. What has only just shown can't be confirmed for a second now.
+  - **The review found "Deleted P." said while P was there,** and that a press at the instant an answer was lost sent the
+    delete again. The model had passed over both: it never went to a context below the one to delete, and didn't count the
+    doubt among what a dialog shows. Both failed in it before they were mended. The doubt had two homes, the dialog and,
+    once that closed, a notice, told apart from any refusal by nothing. `Doubts` is its one owner now, and the dialog and the
+    notice are made of it. That what is in a context can't be found says nothing of the context, so each one above it
+    that is in doubt is read before it is called gone.
+  - A delete of what was gone already says so, and shows what is left; it said "Nothing was changed". A rename or a move
+    that changes nothing says that it is so already.
   - **A field never said why it was refused.** Both backends build the node of a field themselves, for the letters in it, and
     kept only its name. A first mend handed them the reason of a fault alone, so the page's number still said nothing of why
     it can't be used. `Control::node` is the one owner now, of a field as of every other control: a backend is handed what it
@@ -38,8 +46,9 @@ a merge keeps both sides' lines (`.gitattributes`).
     held by a test and the preview's `refused` alone.
   - The stress run, all 56 green, needed its client half built with one job (`CARGO_BUILD_JOBS=1`): three linkers at once went
     over 4 GB and were stopped.
-  - A dialog says that a message written in the context's chat and not sent goes with it. Where such a message is kept
-    when the service deletes the session is still issue 111.
+  - A dialog says that a message written in the context's chat and not sent goes with it. Where the place of that chat
+    isn't known here it says that the message may go. Where such a message is kept when the service deletes the
+    session is still issue 111.
 
 ## 2026-12-22
 

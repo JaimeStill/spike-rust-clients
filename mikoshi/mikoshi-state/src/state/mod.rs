@@ -38,6 +38,7 @@ use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, Task};
 use crate::dialog::Dialog;
 use crate::disk::Left;
+use crate::doubt::Doubts;
 use crate::focus::{Focus, InHeader, InView};
 use crate::kit::history::History;
 use crate::kit::load::Load;
@@ -163,6 +164,7 @@ pub struct State {
     overlay: Option<Overlay>,
     notices: Notices<NoticeKey, Location>,
     sending: Option<Sending>,
+    doubts: Doubts,
     undo: Vec<Undo>,
     turns: u64,
     asked_in: u64,
@@ -225,6 +227,7 @@ impl State {
             overlay: None,
             notices: Notices::default(),
             sending: None,
+            doubts: Doubts::default(),
             undo: Vec::new(),
             turns: 0,
             asked_in: 0,
@@ -339,7 +342,11 @@ impl State {
                 .map(move |(parent, page)| Request::Children(tree, parent, page.clone()))
         });
         let dialog = self.dialog().and_then(Dialog::waits_for);
-        let reads = path.into_iter().chain(view).chain(pages).chain(dialog);
+        // The way down to the selected one is read already.
+        let looks = self.doubts.looks().map(Request::Path);
+        let looks = looks.filter(|it| Some(it) != path.as_ref());
+        let reads = path.iter().cloned().chain(looks).chain(view);
+        let reads = reads.chain(pages).chain(dialog);
         let chats = self.chat_reads().into_iter().chain(self.cited_read());
         reads.chain(chats).collect()
     }
@@ -590,6 +597,7 @@ impl State {
 
     fn settled(&mut self) {
         self.follow_subject();
+        self.follow_unsent();
         self.drop_pins();
         self.start_uploads();
         self.keep_notes();
@@ -598,7 +606,12 @@ impl State {
 
     fn take(&mut self, wait: &Wait, answer: Answer) -> Option<Report> {
         match (&wait.request, answer) {
-            (Request::Path(_), Answer::Path(path)) => self.take_path(path),
+            (Request::Path(id), Answer::Path(path)) => {
+                self.take_look(*id, &path);
+                if *id == self.selected && self.path.is_reading() {
+                    self.take_path(path);
+                }
+            }
             (Request::Children(tree, parent, page), Answer::Children(children)) => {
                 self.take_children(*tree, *parent, page, children);
             }

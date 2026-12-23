@@ -5,6 +5,7 @@ use mikoshi_domain::id::ItemId;
 
 use super::{Saving, State};
 use crate::command::NoticeKey;
+use crate::doubt::Doubts;
 use crate::kit::notices::{Notice, Notices};
 use crate::location::Location;
 
@@ -89,10 +90,12 @@ impl Ended {
     }
 }
 
-/// Every notice there is: those that are kept as such, and after them those of the downloads that failed.
+/// Every notice there is: those that are kept as such, and after them those of the deletes in doubt and of the downloads
+/// that failed.
 #[derive(Debug, Clone, Copy)]
 pub struct AllNotices<'a> {
     own: &'a Notices<NoticeKey, Location>,
+    doubts: &'a Doubts,
     ended: &'a Ended,
 }
 
@@ -100,7 +103,7 @@ impl<'a> AllNotices<'a> {
     /// Each with its key.
     pub fn iter(self) -> impl Iterator<Item = (&'a NoticeKey, &'a Notice<Location>)> {
         let ended = self.ended.notices().map(|it| (&it.key, &it.said));
-        self.own.iter().chain(ended)
+        self.own.iter().chain(self.doubts.notices()).chain(ended)
     }
 
     /// The one under `key`.
@@ -121,7 +124,7 @@ impl<'a> AllNotices<'a> {
 
     /// How often they have changed, which a list that shows them makes anew each time, as the web does.
     pub fn version(self) -> u64 {
-        self.own.version() + self.ended.version
+        self.own.version() + self.doubts.version() + self.ended.version
     }
 }
 
@@ -130,6 +133,7 @@ impl State {
     pub fn notices(&self) -> AllNotices<'_> {
         AllNotices {
             own: &self.notices,
+            doubts: &self.doubts,
             ended: &self.saved,
         }
     }
@@ -137,6 +141,7 @@ impl State {
     /// Takes a notice away; the list stays open.
     pub(super) fn dismiss(&mut self, key: &NoticeKey) {
         self.notices.clear(key);
+        self.doubts.dismiss(key);
         self.saved.see(key);
     }
 }

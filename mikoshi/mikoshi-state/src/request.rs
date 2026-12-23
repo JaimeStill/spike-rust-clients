@@ -25,7 +25,7 @@ use native_core::problem::Problem;
 use crate::command::{Address, Change};
 use crate::disk::Noted;
 use crate::location::Location;
-use crate::removal::{Target, deleted};
+use crate::removal::{Target, deleted, was_gone};
 use crate::settings::Settings;
 use crate::tree::TreeId;
 use crate::uploads::UploadId;
@@ -411,7 +411,14 @@ impl fmt::Display for Report {
             Ok(Outcome::Altered { before, after }) if before.name() != after.name() => {
                 write!(f, "Renamed {} to {}.", before.name(), after.name())
             }
-            Ok(Outcome::Altered { after, .. }) => write!(f, "Moved {}.", after.name()),
+            Ok(Outcome::Altered { before, after }) if before.parent() != after.parent() => {
+                write!(f, "Moved {}.", after.name())
+            }
+            // As after a change whose answer was lost, and that a person sends again.
+            Ok(Outcome::Altered { after, .. }) => match &self.change {
+                Change::RenameContext(..) => write!(f, "It is called {} already.", after.name()),
+                _ => write!(f, "{} is there already.", after.name()),
+            },
             Ok(Outcome::Deleted | Outcome::ItemDeleted) => {
                 let descendants = match &self.change {
                     Change::DeleteContext { descendants, .. } => *descendants,
@@ -427,6 +434,10 @@ impl fmt::Display for Report {
             Ok(Outcome::AnswerSaved(item)) => write!(f, "Saved {}.", item.name),
             Ok(Outcome::RuleAdded(rule)) => write!(f, "Added a rule for {}.", rule.tool),
             Ok(Outcome::RuleRemoved) => f.write_str("Removed the rule."),
+            Err(Trouble::Gone) => {
+                let told = Target::of(&self.change).map(|it| was_gone(it, self.name.as_deref()));
+                f.write_str(&told.unwrap_or_default())
+            }
             Err(trouble) => trouble.fmt(f),
         }
     }
@@ -456,6 +467,8 @@ pub enum Trouble {
         /// The contexts it is in.
         now: Vec<ContextId>,
     },
+    /// What it was to delete is gone, and not by an earlier try of this client's.
+    Gone,
     /// The work ended before its answer, so it may have been done.
     Died,
     /// A message that nobody knew of did arrive. What came back to its draft was changed since, so that is still there.
@@ -501,6 +514,7 @@ impl Trouble {
             | Self::NotMade(_)
             | Self::Changed { .. }
             | Self::PlacedAnew { .. }
+            | Self::Gone
             | Self::Arrived => false,
         }
     }
@@ -568,6 +582,7 @@ impl Trouble {
             Self::PlacedAnew { .. } => f.write_str(
                 "Someone else has changed which contexts it is in since, so it was left as it is.",
             ),
+            Self::Gone => f.write_str("It was gone already."),
             Self::Arrived => {
                 f.write_str("Your message did arrive. What is written here now wasn't sent.")
             }

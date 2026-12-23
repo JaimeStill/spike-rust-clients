@@ -11,7 +11,7 @@ use crate::command::{Change, Command, NoticeKey, Refusal};
 use crate::dialog::Dialog;
 use crate::kit::notices::Notice;
 use crate::location::Location;
-use crate::removal::{Removal, Target, after_a_doubt};
+use crate::removal::{Removal, Target, became_of};
 use crate::request::{Expected, Outcome, Pace, Report, Request, Trouble, Wait};
 
 const UNDO_LIMIT: usize = 50;
@@ -131,8 +131,8 @@ impl State {
             *trouble = None;
         }
         let turn = self.next_turn();
-        let doubt = self.removal().and_then(Removal::doubt);
-        let follows_doubt = doubt.is_some();
+        let target = Target::of(&change);
+        let follows_doubt = target.is_some_and(|it| self.doubts.of(it).is_some());
         self.sending = Some(Sending {
             change,
             expected,
@@ -146,13 +146,15 @@ impl State {
         let sending = self.sending.take()?;
         self.ask_anew();
         let target = Target::of(&sending.change);
-        let result = match target.filter(|_| sending.follows_doubt) {
-            Some(target) => after_a_doubt(target, result),
+        let result = match target {
+            Some(target) => became_of(target, sending.follows_doubt, result),
             None => result,
         };
         // Before it goes, and its name with it.
         let name = target.and_then(|target| self.name_of(target));
-        self.follow_result(sending.from, &result);
+        if let Some(target) = target {
+            self.learn_of((&sending.change, target), name.as_deref(), &result);
+        }
         match &result {
             Ok(outcome) => self.done(&sending, outcome),
             Err(trouble) => self.failed(&sending, trouble),
@@ -167,9 +169,6 @@ impl State {
     fn done(&mut self, sending: &Sending, outcome: &Outcome) {
         let failed = NoticeKey::Failed(sending.change.clone());
         self.notices.clear(&failed);
-        if let Some(target) = Target::of(&sending.change) {
-            self.forget_removal(target);
-        }
         let stays_open = matches!(self.dialog(), Some(Dialog::Rules { .. }));
         if sending.from == Origin::Dialog && !stays_open {
             self.close();
@@ -237,6 +236,11 @@ impl State {
         if self.asks_anew(change, *from, trouble) {
             return;
         }
+        let target = Target::of(change);
+        if let Some(target) = target.filter(|_| *trouble == Trouble::Gone) {
+            self.show_deleted(target);
+            return;
+        }
         if let (Origin::Dialog, Some(Overlay::Dialog(dialog, shown))) = (from, &mut self.overlay) {
             if let Trouble::Failed(Error::Conditions { refused, .. }) = trouble
                 && let Some(filter) = dialog.filter_mut()
@@ -244,6 +248,13 @@ impl State {
                 filter.refuse(refused);
             }
             *shown = Some(trouble.clone());
+            if trouble.may_be_done() {
+                self.ask_again(false);
+            }
+            return;
+        }
+        if target.is_some_and(|it| self.doubts.of(it).is_some()) {
+            // Its notice is made of that.
             return;
         }
         let to = match change {

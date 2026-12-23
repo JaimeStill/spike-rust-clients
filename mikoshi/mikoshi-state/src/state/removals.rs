@@ -1,6 +1,6 @@
 //! Asking about a delete, keeping what is asked up to date, and settling one whose answer was lost.
 //!
-//! A doubt is in one of two places until it is settled: in the open dialog, or, once that is closed, in a notice.
+//! What isn't known of one is [`Doubts`](crate::doubt::Doubts)' alone; this says when it learns something.
 
 use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::error::Error;
@@ -12,9 +12,9 @@ use super::drafts::SEEN;
 use super::overlay::Overlay;
 use crate::command::{Change, NoticeKey, Refusal};
 use crate::dialog::{Dialog, Subject};
+use crate::doubt::Doubt;
 use crate::focus::{Focus, InDialog};
 use crate::kit::load::Load;
-use crate::kit::notices::Notice;
 use crate::location::Location;
 use crate::removal::{Removal, Target, deleted};
 use crate::request::{Names, Outcome, Pace, Request, Trouble, Wait};
@@ -38,7 +38,7 @@ impl State {
 
     pub(super) fn begin_delete_context(&mut self) {
         if let Some(removal) = self.removal_of(self.selected, 0) {
-            self.ask(Dialog::Delete(removal));
+            self.ask_removal(removal);
         }
     }
 
@@ -47,8 +47,21 @@ impl State {
             return Err(Refusal::NotThere);
         };
         let detail = view.detail.shown().ok_or(Refusal::NotThere)?;
-        self.ask(Dialog::Delete(Removal::of_item(&detail.item)));
+        self.ask_removal(Removal::of_item(&detail.item));
         Ok(())
+    }
+
+    /// Asks about a delete, and says at once where an earlier one of the same may have been done.
+    fn ask_removal(&mut self, mut removal: Removal) {
+        if let Some(id) = removal.subject().map(|it| it.id) {
+            removal.see_unsent(self.unsent_in(id));
+        }
+        let doubt = self.doubts.of(removal.target());
+        let doubt = doubt.map(|it| it.trouble().clone());
+        self.ask(Dialog::Delete(removal));
+        if let Some(Overlay::Dialog(_, shown)) = &mut self.overlay {
+            *shown = doubt;
+        }
     }
 
     /// The delete of a context that can be shown by name.
@@ -100,6 +113,20 @@ impl State {
         }
     }
 
+    /// Has the open dialog say whether a message that wasn't sent goes too, as others move contexts and as they are read.
+    pub(super) fn follow_unsent(&mut self) {
+        let gone = self.removal().and_then(Removal::subject);
+        let Some(now) = gone.map(|gone| self.unsent_in(gone.id)) else {
+            return;
+        };
+        if self
+            .removal_mut()
+            .is_some_and(|removal| removal.see_unsent(now))
+        {
+            self.ask_again(true);
+        }
+    }
+
     /// Has the open dialog name the contexts that the item is in now.
     pub(super) fn follow_places(&mut self, item: ItemId, places: &[ContextId]) {
         let removal = self.removal_mut();
@@ -111,7 +138,7 @@ impl State {
     /// Asks once more, since what is asked has changed: a press that is already on its way was for what it was before.
     /// The focus goes off the button, so that an Enter that is confirms nothing. A person is told, where nothing else
     /// does.
-    fn ask_again(&mut self, tells: bool) {
+    pub(super) fn ask_again(&mut self, tells: bool) {
         let turn = self.next_turn();
         let Some(removal) = self.removal_mut() else {
             return;
@@ -162,7 +189,7 @@ impl State {
                 let Some(removal) = removal else {
                     return false;
                 };
-                self.ask(Dialog::Delete(removal));
+                self.ask_removal(removal);
                 self.ask_again(false);
                 return true;
             }
@@ -203,27 +230,22 @@ impl State {
 
 /// A delete whose answer was lost.
 impl State {
-    /// Has the dialog that sent a delete know what became of it.
-    pub(super) fn follow_result(&mut self, from: Origin, result: &Result<Outcome, Trouble>) {
-        if let Some(removal) = self.removal_mut().filter(|_| from == Origin::Dialog) {
-            removal.see_result(result);
+    /// Keeps what became of a delete: that nobody knows, or else that somebody does by now.
+    pub(super) fn learn_of(
+        &mut self,
+        (change, target): (&Change, Target),
+        name: Option<&str>,
+        result: &Result<Outcome, Trouble>,
+    ) {
+        self.forget_removal(target);
+        if let Err(trouble) = result
+            && trouble.may_be_done()
+        {
+            let to = self.where_it_is(change);
+            let name = name.map(str::to_owned);
+            let doubt = Doubt::of((change, target), name, trouble, to);
+            self.doubts.put(doubt);
         }
-    }
-
-    /// Leaves a notice of the doubt in the dialog that closes, where the client has it no more.
-    pub(super) fn leave_removal(&mut self) {
-        let Some(removal) = self.removal() else {
-            return;
-        };
-        let Some(doubt) = removal.doubt() else {
-            return;
-        };
-        let change = removal.change();
-        let text = format!("Deleting {}: {doubt}", removal.name());
-        let to = self.where_it_is(&change);
-        self.forget_removal(removal.target());
-        self.notices
-            .set(NoticeKey::Failed(change), Notice { text, to });
     }
 
     /// Where what a delete is of is seen.
@@ -238,17 +260,12 @@ impl State {
         }
     }
 
-    fn is_of(key: &NoticeKey, target: Target) -> bool {
-        matches!(key, NoticeKey::Failed(change) if Target::of(change) == Some(target))
-    }
-
-    /// Takes away what is told of a delete that is over.
-    pub(super) fn forget_removal(&mut self, target: Target) {
+    /// Takes away all that is told of an earlier delete of `target`, whatever became of that.
+    fn forget_removal(&mut self, target: Target) {
+        self.doubts.end(target);
+        let is_its = |key: &NoticeKey| matches!(key, NoticeKey::Failed(change) if Target::of(change) == Some(target));
         let keys = self.notices.iter().map(|(key, _)| key);
-        let keys: Vec<NoticeKey> = keys
-            .filter(|key| Self::is_of(key, target))
-            .cloned()
-            .collect();
+        let keys: Vec<NoticeKey> = keys.filter(|key| is_its(key)).cloned().collect();
         for key in &keys {
             self.notices.clear(key);
         }
@@ -259,36 +276,44 @@ impl State {
         self.sending().and_then(Target::of) == Some(target)
     }
 
-    /// Ends the doubt about a delete, since what was to go is gone, and shows what a delete shows. It says whether
-    /// there was one. While a delete of it is on its way its own answer says that.
+    /// Ends the doubt about a delete, since what was to go is known to be gone, and shows what a delete shows. It says
+    /// whether there was one. While a delete of it is on its way its own answer says that.
     pub(super) fn settle_removal(&mut self, target: Target) -> bool {
-        let own = self
-            .removal()
-            .filter(|it| it.target() == target && it.doubt().is_some());
-        let (is_own, name) = (own.is_some(), own.map(Removal::name));
-        let is_told = self.notices.iter().any(|(key, _)| Self::is_of(key, target));
-        if self.is_deleting(target) || !(is_own || is_told) {
+        if self.is_deleting(target) {
             return false;
         }
-        if is_own {
-            self.overlay = None;
-        }
-        self.forget_removal(target);
-        let name = name.or_else(|| self.name_of(target));
-        self.tell(deleted(target, name.as_deref(), 0));
-        self.deleted(target);
+        let Some(doubt) = self.doubts.end(target) else {
+            return false;
+        };
+        let name = self.name_of(target);
+        let name = name.as_deref().or(doubt.name());
+        self.tell(deleted(target, name, 0));
+        self.show_deleted(target);
         true
     }
 
-    /// Settles the doubt about the selected context, or one above it, as neither can be read any more.
-    pub(super) fn settle_path(&mut self) -> bool {
+    /// Learns that the selected context can't be found. One above it that is in doubt may be gone too, and may be there,
+    /// so each is looked for; and every one in doubt, where the way down to the selected one was never read. It says
+    /// whether that settled what shows.
+    pub(super) fn selected_is_gone(&mut self) -> bool {
+        if self.settle_removal(Target::Context(self.selected)) {
+            return true;
+        }
         let way = self.path.shown().map_or(&[][..], Path::contexts);
-        let mut way: Vec<ContextId> = way.iter().map(Context::id).collect();
-        way.push(self.selected);
-        way.dedup();
-        // The lowest first, since one above it may still be there.
-        let mut way = way.into_iter().rev();
-        way.any(|id| self.settle_removal(Target::Context(id)))
+        let (tree, selected) = (&self.tree, self.selected);
+        let is_known = !way.is_empty() || tree.parent(selected).is_some();
+        self.doubts.look_for(|id| {
+            id != selected
+                && (!is_known || way.iter().any(|it| it.id() == id) || tree.is_below(selected, id))
+        });
+        false
+    }
+
+    /// Takes the answer to a look for a context in doubt.
+    pub(super) fn take_look(&mut self, id: ContextId, path: &Result<Path, Error>) {
+        if self.doubts.looked(id) && path.as_ref().is_err_and(Error::is_gone) {
+            self.settle_removal(Target::Context(id));
+        }
     }
 
     /// What a delete is of, by name, where that is known.
@@ -308,8 +333,12 @@ impl State {
         }
     }
 
-    /// Shows what is left once something was deleted.
-    pub(super) fn deleted(&mut self, target: Target) {
+    /// Shows what is left once something is gone, and asks of it no more.
+    pub(super) fn show_deleted(&mut self, target: Target) {
+        if self.removal().is_some_and(|it| it.target() == target) {
+            self.close();
+        }
+        self.forget_removal(target);
         match target {
             Target::Context(context) => self.context_deleted(context),
             Target::Item(item) => self.item_deleted(item),

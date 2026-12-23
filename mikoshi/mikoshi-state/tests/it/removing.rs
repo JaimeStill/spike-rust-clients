@@ -3,7 +3,7 @@
 //!
 //! A made-up service, which the client's own [`Service`](mikoshi_state::service::Service) asks, holds a context with
 //! another below it and an item that two contexts hold. Every order of what a person does, what becomes of a delete, and
-//! what another client does meanwhile is walked to a depth of three steps from each of eight beginnings, and 400 walks
+//! what another client does meanwhile is walked to a depth of three steps from each of eleven beginnings, and 400 walks
 //! of 40 steps go on from those at random.
 //!
 //! After each step the button is pressed at once, in a copy: where what the dialog asks has changed in that step, the
@@ -15,29 +15,37 @@
 //! - that a context whose name can't be read is shown by its id;
 //! - a change that comes between the client's look and the delete after it, which the service alone could guard;
 //! - which contexts go with one, of which the service, and so the dialog, tells the number alone;
-//! - a context above the one to delete that is renamed or moved, and a delete sent with no dialog.
+//! - a context above the one to delete that is renamed or moved, and a delete sent with no dialog;
+//! - another service: a client is opened with the address of one and keeps it to its end, so a delete and what isn't known
+//!   of it never meet a second.
 
+use mikoshi_domain::contexts::Move;
 use mikoshi_domain::events::{Happening, Put};
 use mikoshi_domain::id::ContextId;
-use mikoshi_state::command::{Command, NoticeKey, Refusal, Task};
+use mikoshi_state::command::{Change, Command, Field, NoticeKey, Refusal, Task};
 use mikoshi_state::focus::{Focus, InDialog};
 use mikoshi_state::location::Location;
 use mikoshi_state::removal::Target;
 use mikoshi_state::request::{Request, Wait};
-use mikoshi_state::state::State;
+use mikoshi_state::state::{Start, State};
 
 use crate::support::chat::{happened, hear, the_events};
 use crate::support::states::{Dice, at};
 use crate::support::{
-    Frame, PLAIN, PSYOPS, SHARE, TAPES, TOUR, World, ZULU, context, held, item, refusal, silence,
+    Frame, PLAIN, PSYOPS, SHARE, TAPES, TOUR, World, ZULU, context, held, item, name, refusal,
+    silence,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
+    /// The person writes a message in a chat of the context below, and comes back without sending it.
+    Write,
     /// The person asks to delete what shows, goes ahead, or closes the dialog.
     Begin,
     Press,
     Close,
+    /// They go to a context below what is to be deleted.
+    Below,
     /// They go elsewhere, or back.
     Go,
     Back,
@@ -67,6 +75,8 @@ enum Theirs {
     Move,
     /// It makes a context below it, or takes the item out of one.
     Grow,
+    /// It deletes the context below it that was there from the start, and leaves it.
+    Prune,
     /// It deletes it.
     Delete,
 }
@@ -177,8 +187,12 @@ impl<'a> Life<'a> {
         })
     }
 
+    /// What the dialog asks, but for what it says of a message that wasn't sent.
     fn asked(&self) -> Option<String> {
-        self.state.removal().map(ToString::to_string)
+        let removal = self.state.removal()?;
+        let asked = removal.to_string();
+        let unsent = removal.unsent().map(|it| format!(" {it}"));
+        Some(unsent.map_or(asked.clone(), |it| asked.replace(&it, "")))
     }
 
     /// What was asked, with a context whose name couldn't be read, and so was shown by its id, by its name.
@@ -220,6 +234,8 @@ impl<'a> Life<'a> {
             steps.extend(Self::press(&mut copy).is_ok().then_some(Press));
         } else {
             steps.push(Go);
+            let is_there = self.of == Of::Branch && self.state.selected() != context(TAPES);
+            steps.extend(is_there.then_some(Below));
             steps.extend(self.state.check(&Command::Back).is_ok().then_some(Back));
         }
         let waits = self.state.waits_for();
@@ -235,9 +251,19 @@ impl<'a> Life<'a> {
             let theirs = match self.of {
                 // An item keeps its name.
                 Of::Item => &[Theirs::Move, Theirs::Grow, Theirs::Delete][..],
-                _ => &[Theirs::Rename, Theirs::Move, Theirs::Grow, Theirs::Delete],
+                _ => &[
+                    Theirs::Rename,
+                    Theirs::Move,
+                    Theirs::Grow,
+                    Theirs::Prune,
+                    Theirs::Delete,
+                ],
             };
-            let theirs = theirs.iter();
+            let tapes = context(TAPES).to_string();
+            let can_prune = self.of == Of::Branch && self.world.store.contexts.find(&tapes).is_ok();
+            let theirs = theirs
+                .iter()
+                .filter(|it| **it != Theirs::Prune || can_prune);
             steps.extend(theirs.flat_map(|it| [Other(*it, true), Other(*it, false)]));
         }
         steps
@@ -245,9 +271,22 @@ impl<'a> Life<'a> {
 
     fn does(&mut self, step: Step) {
         self.trail.push(step);
-        let before = self.asked();
+        let before = self.shown();
+        let was_there = self.truth().is_some();
         let was_sending = self.state.sending().is_some();
         match step {
+            Step::Write => {
+                let here = self.state.location();
+                let chat = format!("{}/chat", at(TAPES));
+                let write = Command::Write(Field::Message, "What is in them?".to_owned());
+                for command in [
+                    Command::Open(Location::read(&chat)),
+                    write,
+                    Command::Open(here),
+                ] {
+                    self.world.run(&mut self.state, command);
+                }
+            }
             Step::Begin => {
                 let task = match self.of {
                     Of::Item => Task::DeleteItem,
@@ -261,6 +300,10 @@ impl<'a> Life<'a> {
                 self.is_unknown = false;
             }
             Step::Close => self.state.run(Command::Close).unwrap(),
+            Step::Below => self
+                .state
+                .run(Command::Open(Location::Context(context(TAPES))))
+                .unwrap(),
             Step::Go => self
                 .state
                 .run(Command::Open(Location::Context(context(TOUR))))
@@ -310,7 +353,7 @@ impl<'a> Life<'a> {
             "sent with no press: {:?}",
             self.trail
         );
-        self.check(step, before);
+        self.check(step, was_there, before);
     }
 
     fn give(&mut self, is_one: impl Fn(&Wait) -> bool) {
@@ -387,6 +430,10 @@ impl<'a> Life<'a> {
                     how: Put::Made,
                 }
             }
+            Theirs::Prune => {
+                contexts.delete(&context(TAPES).to_string(), 0).unwrap();
+                Happening::ContextDeleted(context(TAPES))
+            }
             Theirs::Delete => {
                 let below = contexts.subtree(&text).len() - 1;
                 contexts.delete(&text, below as u64).unwrap();
@@ -395,16 +442,43 @@ impl<'a> Life<'a> {
         }
     }
 
-    fn check(&mut self, step: Step, before: Option<String>) {
+    /// All that the dialog shows of the delete: what it asks, and that the last one may have been done.
+    fn shown(&self) -> Option<(String, Option<String>)> {
+        let doubt = self.state.trouble().filter(|it| says_so(it));
+        let asked = self.state.removal().map(ToString::to_string);
+        asked.map(|asked| (asked, doubt))
+    }
+
+    fn check(&mut self, step: Step, was_there: bool, before: Option<(String, Option<String>)>) {
         let trail = &self.trail;
-        let asked = self.asked();
-        // A press at once, by somebody who read what was asked before this step.
-        if before.is_some() && asked.is_some() && before != asked {
+        let now = self.shown();
+        // A press at once, by somebody who read what was shown before this step.
+        if before.is_some() && now.is_some() && before != now {
             let mut copy = self.state.clone();
             let press = Self::press(&mut copy);
-            assert!(press.is_err(), "{before:?} became {asked:?}: {trail:?}");
+            assert!(press.is_err(), "{before:?} became {now:?}: {trail:?}");
+        }
+        // A message below it that wasn't sent is never passed over, whether or not its place is known just now.
+        if let Some(removal) = self.state.removal()
+            && trail.contains(&Step::Write)
+        {
+            let all = &self.world.store.contexts;
+            let mut below = all.subtree(&self.id().to_string()).into_iter();
+            let goes = below.any(|it| it.id == context(TAPES).to_string());
+            assert!(!goes || removal.unsent().is_some(), "{trail:?}");
         }
         let told = self.state.take().told;
+        // One that was gone before is said to be, and nothing that nobody knows is.
+        let says_gone = told.iter().any(|it| it.ends_with(" was gone already."));
+        if says_gone {
+            assert_eq!((self.truth(), self.asked()), (None, None), "{trail:?}");
+            assert!(!self.is_ours && step == Step::Answer, "{trail:?}");
+        }
+        // After an answer that was lost nobody can say whose delete it was.
+        let was_lost = trail.iter().any(|it| matches!(it, Step::Lose { .. }));
+        if step == Step::Answer && !was_there && !was_lost {
+            assert!(says_gone, "{told:?}: {trail:?}");
+        }
         let says_deleted = told.iter().any(|it| it.starts_with("Deleted "));
         if says_deleted {
             assert_eq!(self.truth(), None, "{told:?}: {trail:?}");
@@ -412,7 +486,6 @@ impl<'a> Life<'a> {
             self.is_unknown = false;
         }
         // What is asked last is a new question, which says nothing of the one before.
-        let says_so = |text: &str| text.contains("may have been done");
         let trouble = self.state.trouble().is_some_and(|it| says_so(&it));
         let noticed = self.state.notices().iter().any(|(key, notice)| {
             let is_its =
@@ -478,6 +551,11 @@ impl<'a> Life<'a> {
     }
 }
 
+/// Whether a text says that nobody knows what became of a delete.
+fn says_so(text: &str) -> bool {
+    text.contains("may have been done")
+}
+
 /// Has the item in these contexts.
 fn place(world: &World, places: &[u32]) {
     let id = item(PLAIN).to_string();
@@ -496,6 +574,23 @@ fn beginnings() -> Vec<(Of, Vec<Step>)> {
         (Of::Branch, vec![Begin, Press, Answer, Passes]),
         (Of::Branch, vec![Begin, Press, Answer, Passes, Press]),
         (Of::Branch, vec![Begin, Press, Answer, Passes, Press, lost]),
+        (
+            Of::Branch,
+            vec![
+                Begin,
+                Press,
+                Answer,
+                Passes,
+                Press,
+                Lose { done: false },
+                Close,
+            ],
+        ),
+        (Of::Branch, vec![Write, Begin]),
+        (
+            Of::Branch,
+            vec![Write, Begin, Press, Answer, Passes, Press, lost],
+        ),
         (Of::Leaf, vec![Begin, Press]),
         (Of::Leaf, vec![Begin, Press, Lose { done: false }]),
         (Of::Item, vec![Begin, Read, Passes, Press]),
@@ -566,5 +661,63 @@ fn nothing_is_deleted_unseen_or_unasked_in_a_long_walk() {
             life.does(steps[dice.roll(steps.len())]);
         }
         life.end();
+    }
+}
+
+/// Where the way down to a chat was let go of, nobody here can say whether what was written in it and not sent goes with
+/// a context, and the dialog says that, rather than nothing.
+#[test]
+fn a_message_in_a_context_whose_place_is_not_known_may_go_too() {
+    let world = World::new();
+    let mut state = State::new(Start {
+        location: Location::read(&format!("{}/chat", at(TAPES))),
+        ..Start::default()
+    });
+    // The tree's rows can't be read, so the way down is known only while the chat shows.
+    let no_rows = |request: &Request| match request {
+        Request::Children(..) => Some(request.failed(silence())),
+        _ => world.answer(request),
+    };
+    state.settle_with(no_rows);
+    let write = Command::Write(Field::Message, "What is in them?".to_owned());
+    for (deleted, says) in [(TAPES, "goes with it"), (PSYOPS, "It goes too if")] {
+        for command in [
+            write.clone(),
+            Command::Open(Location::Context(context(deleted))),
+            Command::Begin(Task::DeleteContext),
+        ] {
+            if !matches!(command, Command::Write(..)) || deleted == TAPES {
+                assert_eq!(state.run(command), Ok(()));
+                state.settle_with(no_rows);
+            }
+        }
+        let asked = state.removal().unwrap().to_string();
+        assert!(asked.contains(says), "{asked}");
+        assert_eq!(state.run(Command::Close), Ok(()));
+    }
+}
+
+/// Of a rename and a move that change nothing, as one that is sent again after its answer was lost and it was done, a person
+/// hears that it is so already, and not that it was moved.
+#[test]
+fn a_change_that_changes_nothing_says_that_it_is_so_already() {
+    let world = World::new();
+    let mut state = world.open(&at(TOUR));
+    let there = Move {
+        parent: ContextId::ROOT,
+        name: None,
+    };
+    for (change, told) in [
+        (
+            Change::RenameContext(context(TOUR), name("tour")),
+            "It is called tour already.",
+        ),
+        (
+            Change::MoveContext(context(TOUR), there),
+            "tour is there already.",
+        ),
+    ] {
+        world.run(&mut state, Command::Change(change));
+        assert_eq!(state.told(), [told]);
     }
 }

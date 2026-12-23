@@ -8,8 +8,8 @@
 //! A change of what is shown can come between a look and a press, so whoever changes a removal holds it
 //! ([`Removal::hold`]) for the time in which a person can see that it did, and a press then does nothing.
 //!
-//! A delete whose answer was lost is in [doubt](Removal::doubt). It isn't sent again unless the person does. That it is
-//! done shows when what was to go is gone.
+//! What isn't known of a delete whose answer was lost is kept apart ([`Doubts`](crate::doubt::Doubts)), since it outlives the
+//! dialog that asked.
 
 use std::fmt;
 
@@ -17,6 +17,7 @@ use mikoshi_domain::contexts::Context;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::Item;
+use mikoshi_domain::operation::Operation;
 
 use crate::command::{Change, Refusal};
 use crate::dialog::Subject;
@@ -44,6 +45,14 @@ impl Target {
         }
     }
 
+    /// The operation that deletes it.
+    fn operation(self) -> Operation {
+        match self {
+            Self::Context(_) => Operation::DeleteContext,
+            Self::Item(_) => Operation::DeleteItem,
+        }
+    }
+
     /// What deleting it does.
     pub(crate) fn outcome(self) -> Outcome {
         match self {
@@ -53,11 +62,23 @@ impl Target {
     }
 }
 
+/// What a delete does to the messages that were written in a chat and not sent, the least of it first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Unsent {
+    /// None goes with it.
+    #[default]
+    Stays,
+    /// There is one in a context whose place isn't known here, as where its row in the tree was let go of.
+    MayGo,
+    /// One goes with it.
+    Goes,
+}
+
 /// A delete that a person is asked about.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Removal {
     what: What,
-    doubt: Option<Trouble>,
+    unsent: Unsent,
     /// The turn of the wait for the time in which a person can see what has just changed here.
     held: Option<u64>,
 }
@@ -102,8 +123,11 @@ impl Removal {
     }
 
     fn of(what: What) -> Self {
-        let (doubt, held) = (None, None);
-        Self { what, doubt, held }
+        Self {
+            what,
+            unsent: Unsent::Stays,
+            held: None,
+        }
     }
 }
 
@@ -171,6 +195,17 @@ impl Removal {
         Some((named, places.len().saturating_sub(NAMED)))
     }
 
+    /// What becomes of a message that was written in a chat and not sent, where it goes too, or may.
+    pub fn unsent(&self) -> Option<&'static str> {
+        match self.unsent {
+            Unsent::Stays => None,
+            Unsent::MayGo => Some(
+                "You wrote a message in another chat and haven't sent it. It goes too if that chat is in here.",
+            ),
+            Unsent::Goes => Some("A message you wrote in its chat and haven't sent goes with it."),
+        }
+    }
+
     /// What the button that goes ahead says.
     pub fn action(&self) -> String {
         match &self.what {
@@ -179,11 +214,6 @@ impl Removal {
             }
             _ => "Delete".to_owned(),
         }
-    }
-
-    /// Why the last delete isn't known to have been done, or not.
-    pub fn doubt(&self) -> Option<&Trouble> {
-        self.doubt.as_ref()
     }
 }
 
@@ -200,6 +230,9 @@ impl fmt::Display for Removal {
                 write!(f, ", and {more} more")?;
             }
             f.write_str(".")?;
+        }
+        if let Some(unsent) = self.unsent() {
+            write!(f, " {unsent}")?;
         }
         Ok(())
     }
@@ -304,6 +337,15 @@ impl Removal {
         is_news
     }
 
+    /// Takes what it does to a message that wasn't sent. One that goes is still said to while its place is read again.
+    pub(crate) fn see_unsent(&mut self, now: Unsent) -> bool {
+        let is_news = now != self.unsent && (now, self.unsent) != (Unsent::MayGo, Unsent::Goes);
+        if is_news {
+            self.unsent = now;
+        }
+        is_news
+    }
+
     /// Takes the count that the service says a delete has to be confirmed with.
     pub(crate) fn see_count(&mut self, now: u64) {
         if let What::Context { descendants, .. } = &mut self.what {
@@ -326,26 +368,32 @@ impl Removal {
         }
         is_news
     }
-
-    /// Takes what became of its delete, which is in doubt where nobody knows.
-    pub(crate) fn see_result(&mut self, result: &Result<Outcome, Trouble>) {
-        let trouble = result.as_ref().err();
-        self.doubt = trouble.filter(|trouble| trouble.may_be_done()).cloned();
-    }
 }
 
-/// Reads what became of a delete that a person sent after one whose answer was lost: what is gone was deleted by either,
-/// and any failure that doesn't say how things are leaves open whether the first was done.
-pub(crate) fn after_a_doubt(
+/// Reads what became of a delete. Something that is gone wasn't deleted by this one; after one whose answer was lost
+/// ([`Operation::was_done`]) it was deleted all the same, and any failure that doesn't say how things are leaves open whether
+/// the first was done.
+///
+/// [`Operation::was_done`]: mikoshi_domain::operation::Operation::was_done
+pub(crate) fn became_of(
     target: Target,
+    follows_doubt: bool,
     result: Result<Outcome, Trouble>,
 ) -> Result<Outcome, Trouble> {
     match result {
-        Err(Trouble::Failed(error) | Trouble::NotSent(error)) if error.is_gone() => {
-            Ok(target.outcome())
+        Err(Trouble::Failed(error) | Trouble::NotSent(error))
+            if target.operation().was_done(&error) =>
+        {
+            if follows_doubt {
+                Ok(target.outcome())
+            } else {
+                Err(Trouble::Gone)
+            }
         }
-        Err(Trouble::Failed(error)) if leaves_open(&error) => Err(Trouble::Unsure(error)),
-        Err(Trouble::NotSent(error)) => Err(Trouble::Unsure(error)),
+        Err(Trouble::Failed(error)) if follows_doubt && leaves_open(&error) => {
+            Err(Trouble::Unsure(error))
+        }
+        Err(Trouble::NotSent(error)) if follows_doubt => Err(Trouble::Unsure(error)),
         result => result,
     }
 }
@@ -393,4 +441,13 @@ pub(crate) fn deleted(what: Target, name: Option<&str>, descendants: u64) -> Str
         0 => format!("Deleted {name}."),
         count => format!("Deleted {name} and its {}.", counted(count)),
     }
+}
+
+/// What a person is told where `what` was gone before their delete came.
+pub(crate) fn was_gone(what: Target, name: Option<&str>) -> String {
+    let unnamed = match what {
+        Target::Context(_) => "The context",
+        Target::Item(_) => "The item",
+    };
+    format!("{} was gone already.", name.unwrap_or(unnamed))
 }

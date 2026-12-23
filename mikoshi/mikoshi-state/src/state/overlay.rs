@@ -337,7 +337,6 @@ impl State {
     }
 
     pub(super) fn drop_overlay(&mut self) {
-        self.leave_removal();
         self.overlay = None;
         self.dialog_closed();
     }
