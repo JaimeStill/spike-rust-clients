@@ -2,7 +2,9 @@
 
 use native_own::Window;
 use native_toolkit::contract::{Driver as _, Ink, Watched};
-use native_toolkit::{App, Backend, Color, FillRule, Input, Page, Paint, Path, Point, Rect, Ui};
+use native_toolkit::{
+    App, Backend, Color, FillRule, Input, Job, Page, Paint, Path, Point, Rect, Style, Ui,
+};
 
 const SIZE: (f32, f32) = (300.0, 200.0);
 
@@ -89,5 +91,74 @@ fn a_path_without_an_end_ends() {
         let painted = painted(Rect::new(20.0, top, 36.0, bottom));
         let triangles: usize = painted.iter().map(count).sum();
         assert!(triangles < 10_000, "{triangles} from {top} to {bottom}");
+    }
+}
+
+/// A line along the window's edge shows by half its width, also where the path itself is out of the window.
+#[test]
+fn a_line_whose_path_is_out_of_the_window_shows_as_far_as_it_is_wide() {
+    let count = |y: f32| {
+        let mut window = Window::open(SIZE, Watched::new(Line(y)));
+        window.frame();
+        window.screen().len()
+    };
+    assert_eq!([-6.0, -4.0, 0.0, 204.0, 206.0].map(count), [0, 1, 1, 1, 0]);
+}
+
+/// A line across the window, 10 wide.
+struct Line(f32);
+
+impl App for Line {
+    type Id = u8;
+    type Command = ();
+
+    fn begin(&mut self, _input: &Input, _backend: &mut dyn Backend) {}
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        Page::default()
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let path = Path::default()
+            .move_to(Point::new(20.0, self.0))
+            .line_to(Point::new(200.0, self.0));
+        ui.backend
+            .path(&path, Paint::stroke(10.0, Color::new(1, 2, 3)));
+    }
+}
+
+/// Letters that are beside the window aren't painted, and those of which some show are.
+#[test]
+fn letters_beside_the_window_are_not_painted() {
+    let count = |x: f32| {
+        let mut window = Window::open(SIZE, Watched::new(Word(x)));
+        window.frame();
+        window.screen().len()
+    };
+    assert_eq!([-2000.0, -10.0, 290.0, 2000.0].map(count), [0, 1, 1, 0]);
+}
+
+/// A word that starts at a place across the window.
+struct Word(f32);
+
+impl App for Word {
+    type Id = u8;
+    type Command = ();
+
+    fn begin(&mut self, _input: &Input, _backend: &mut dyn Backend) {}
+
+    fn page(&self) -> Page<'_, u8, ()> {
+        Page::default()
+    }
+
+    fn run(&mut self, (): (), _backend: &mut dyn Backend) {}
+
+    fn show(&mut self, ui: &mut Ui<'_, u8>) {
+        let laid = ui
+            .backend
+            .lay(Job::new("words", Style::new(16.0, Color::new(1, 2, 3))));
+        ui.backend.text(Point::new(self.0, 50.0), &laid, None);
     }
 }

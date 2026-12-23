@@ -117,6 +117,7 @@ impl Frame<'_> {
                     weight,
                     italic: run.run().synthesis().skew().is_some() || is_italic(run.run().font()),
                 };
+                let place = Rect::new(left - reach, place.top, left + across + reach, place.bottom);
                 self.paint(place, Ink::Letters(letters));
             }
         }
