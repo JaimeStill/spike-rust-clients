@@ -6,6 +6,7 @@ use crate::contexts::{DEEP, Stock, name_of};
 use crate::item::{Held, Shows};
 use crate::search::{Texts, Went};
 use crate::session::{self, Talk};
+use crate::upload::Adding;
 use mikoshi_screens::screen::InNotice;
 use mikoshi_state::command::{Command as Asked, Task};
 use mikoshi_state::focus::{Focus, InNotices, Part};
@@ -77,8 +78,8 @@ fn hold(client: &Client, told: &str) -> Vec<Part> {
     parts
 }
 
-/// What opens over a state. The dialogs of uploads and of tool rules are the state's alone so far: nothing on the screen
-/// opens them, and their rows are on no page.
+/// What opens over a state. The dialog of tool rules is the state's alone so far: nothing on the screen
+/// opens it, and its rows are on no page.
 fn overlays() -> Vec<Asked> {
     let tasks = [
         Task::CreateContext,
@@ -87,6 +88,7 @@ fn overlays() -> Vec<Asked> {
         Task::DeleteContext,
         Task::DeleteItem,
         Task::FilterSearch,
+        Task::Upload,
         Task::Citations,
         Task::Answers,
         Task::SaveAnswer(1),
@@ -160,6 +162,8 @@ fn whatever_is_open_the_page_has_each_part_and_each_control_once_in_the_states_o
         Open::Delete,
         Open::CutOff,
         Open::Kept,
+        Open::Upload(Adding::Listed),
+        Open::Upload(Adding::Going),
     ];
     opens.extend(held.into_iter().chain(long.map(Held::Long)).map(Open::Item));
     opens.extend(went.map(Open::Search));

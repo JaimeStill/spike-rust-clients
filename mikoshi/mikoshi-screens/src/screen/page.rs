@@ -3,8 +3,8 @@
 
 use super::dialog::{KEYBOARD, THEME};
 use super::names::{asked, field_of, name, offered};
-use super::picker::PARENT;
 use super::search::MATCHES;
+use super::uploads::{DROP, take};
 use super::{Command, Id, Region, Screen, TITLE};
 use crate::Feed;
 use mikoshi_domain::chat::answer::Ending;
@@ -57,7 +57,7 @@ const SESSIONS: &str = "Sessions";
 /// What the part of a dialog that scrolls is called, where a person stops there to scroll it.
 const CONTENT: &str = "Content";
 /// What is said of something that the client will have, and this screen hasn't.
-pub(super) const MISSING: &str = "This screen doesn't have that yet.";
+const MISSING: &str = "This screen doesn't have that yet.";
 
 /// Why none of what a control offers can be done. What Enter does in a field isn't why that can't be used:
 /// [`State::check_typing`](mikoshi_state::state::State::check_typing) says it.
@@ -79,9 +79,7 @@ pub(super) fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
 fn is_missing(at: &Focus) -> bool {
     matches!(
         at,
-        Focus::Header(InHeader::Upload)
-            | Focus::View(InView::Stages)
-            | Focus::Pane(InPane::Begin(Task::EditRules))
+        Focus::View(InView::Stages) | Focus::Pane(InPane::Begin(Task::EditRules))
     )
 }
 
@@ -154,6 +152,7 @@ impl<F: Feed> Screen<F> {
         page.hear(quit, Command::Quit);
         page.back = self.travel(Asked::Back);
         page.forward = self.travel(Asked::Forward);
+        page.files = Some(take);
         page.write = Some(|id, text| Some(asked(Asked::Write(field_of(id)?, text))));
         if let Some((count, why)) = self.refusal.paged() {
             page.add(Id::Refused(count), Control::inert(why, Role::Alert));
@@ -166,16 +165,9 @@ impl<F: Feed> Screen<F> {
         self.declare_focus(&mut page);
         if place.hears_shortcuts {
             let shortcuts = state.shortcuts().into_iter();
-            let shortcuts = shortcuts.map(|it| {
-                let opens = matches!(it.command, Ok(Asked::Begin(Task::Upload)));
-                Shortcut {
-                    character: it.character,
-                    command: if opens {
-                        Command::Missing
-                    } else {
-                        offered(it.command)
-                    },
-                }
+            let shortcuts = shortcuts.map(|it| Shortcut {
+                character: it.character,
+                command: offered(it.command),
             });
             page.shortcuts = shortcuts.collect();
         }
@@ -434,11 +426,16 @@ impl<F: Feed> Screen<F> {
             }
             Region::Body => (CONTENT.to_owned(), Role::Group),
             Region::Costs => (self.costs().unwrap_or_default(), Role::Text),
-            Region::Targets => (PARENT.to_owned(), Role::Tree),
+            Region::Targets => (self.tree_said().0.to_owned(), Role::Tree),
             Region::Chosen => {
-                let chosen = self.chosen_parent().unwrap_or_default();
-                (format!("{PARENT}: {chosen}"), Role::Text)
+                let chosen = self.chosen_in_tree().unwrap_or_default();
+                (format!("{}: {chosen}", self.tree_said().1), Role::Text)
             }
+            Region::Drop => (DROP.to_owned(), Role::Text),
+            Region::NotTaken => (self.not_taken().unwrap_or_default(), Role::Text),
+            Region::Waiting(id) => (self.waiting_said(id), Role::Text),
+            Region::Tally => (self.tally().unwrap_or_default(), Role::Text),
+            Region::Upload(id) => (self.upload_said(id), Role::Text),
             Region::Subject => (self.subject().unwrap_or_default(), Role::Text),
             Region::Trouble => {
                 let state = self.feed.state();

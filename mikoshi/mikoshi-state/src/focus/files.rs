@@ -12,7 +12,7 @@ use crate::kit::load::Load;
 use crate::location::Location;
 use crate::settings::{self, CodeLines, Scheme, SetName, Setting, TextSize};
 use crate::state::{State, beginning};
-use crate::uploads::{Stage, UploadId};
+use crate::uploads::{Stage, Upload, UploadId};
 use crate::view::{ItemView, Remainder};
 
 /// The rows of the settings, each one value of a few, in the web client's order. The size of text is this client's
@@ -47,17 +47,6 @@ impl State {
                 let last = [InDialog::Warnings, InDialog::Shortcuts];
                 ROWS.into_iter().chain(last).collect()
             }
-            Dialog::Upload { .. } => {
-                let ids = self.uploads().iter().map(|upload| upload.id());
-                let row = |id| {
-                    [
-                        InDialog::Uploaded(id),
-                        InDialog::Pause(id),
-                        InDialog::Cancel(id),
-                    ]
-                };
-                ids.flat_map(row).collect()
-            }
             Dialog::Citations { .. } => {
                 let places = self.occurrences().into_iter();
                 let row = |(handle, at): (&str, &Occurrence)| CitedPlace {
@@ -73,6 +62,27 @@ impl State {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// The rows of the upload dialog, which stand beneath its tree: the way to choose files, those that wait for the
+    /// person's word, and the uploads.
+    pub(super) fn upload_controls(&self, dialog: &Dialog) -> Vec<InDialog> {
+        if !matches!(dialog, Dialog::Upload { .. }) {
+            return Vec::new();
+        }
+        let (files, uploads, _) = self.rows_of_files();
+        let listed = files.iter().map(|file| InDialog::LeaveOut(file.id()));
+        let row = |upload: &Upload| {
+            let id = upload.id();
+            [
+                InDialog::Uploaded(id),
+                InDialog::Pause(id),
+                InDialog::Cancel(id),
+            ]
+        };
+        let rows = listed.chain(uploads.iter().flat_map(row));
+        let choose = std::iter::once(InDialog::Choose);
+        choose.chain(rows).chain([InDialog::MoreFiles]).collect()
     }
 
     pub(super) fn setting_control(&self, dialog: &Dialog, control: InDialog) -> Option<Control> {
@@ -245,13 +255,42 @@ impl State {
                     self.button(format!("Pause {name}"), Command::Pause(id))
                 }
                 Stage::Paused => self.button(format!("Go on with {name}"), Command::GoOn(id)),
-                Stage::Failed(_) => self.button(format!("Try {name} again"), Command::GoOn(id)),
+                Stage::Failed(_) => {
+                    self.button(format!("Try again with {name}"), Command::GoOn(id))
+                }
                 _ => return None,
             },
             InDialog::Cancel(_) if upload.is_over() => {
                 self.button(format!("Clear {name}"), Command::Clear(id))
             }
             InDialog::Cancel(_) => self.button(format!("Cancel {name}"), Command::Cancel(id)),
+            _ => return None,
+        })
+    }
+
+    pub(super) fn hand_control(&self, dialog: &Dialog, control: InDialog) -> Option<Control> {
+        let Dialog::Upload { listed, .. } = dialog else {
+            return None;
+        };
+        Some(match control {
+            InDialog::Choose => Control {
+                label: "Choose files".to_owned(),
+                kind: Kind::Button(dialog.pick().and_then(|pick| self.offer(pick))),
+            },
+            InDialog::LeaveOut(id) => {
+                let file = listed.files().iter().find(|it| it.id() == id)?;
+                self.button(format!("Leave out {}", file.name()), Command::LeaveOut(id))
+            }
+            InDialog::MoreFiles => match self.rows_of_files().2 {
+                0 => return None,
+                left => {
+                    let more = left.min(crate::handed::ROWS);
+                    self.button(
+                        format!("Show {more} more of {left}"),
+                        Command::ShowMoreFiles,
+                    )
+                }
+            },
             _ => return None,
         })
     }

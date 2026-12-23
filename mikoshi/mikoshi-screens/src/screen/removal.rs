@@ -2,7 +2,6 @@
 //! chosen.
 
 use super::Screen;
-use super::picker::PARENT;
 use crate::Feed;
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::removal::Removal;
@@ -28,6 +27,7 @@ impl<F: Feed> Screen<F> {
                 (context.to_string(), true),
                 plain(" under the context chosen below."),
             ],
+            Dialog::Upload { .. } => vec![plain("Into "), (self.chosen_in_tree()?, true)],
             Dialog::Delete(removal) => {
                 vec![plain("Delete "), (removal.name(), true), plain("?")]
             }
@@ -48,7 +48,10 @@ impl<F: Feed> Screen<F> {
 
     /// Which context is chosen in the dialog's tree, as it is drawn by this name, in a place this wide.
     pub(super) fn chosen_drawn(&self, name: &str, width: f32) -> Job {
-        let said = vec![(format!("{PARENT}: "), false), (name.to_owned(), true)];
+        let said = vec![
+            (format!("{}: ", self.tree_said().1), false),
+            (name.to_owned(), true),
+        ];
         self.drawn(said, width)
     }
 

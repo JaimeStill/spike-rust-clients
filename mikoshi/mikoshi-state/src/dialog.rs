@@ -12,6 +12,7 @@ use mikoshi_domain::time::Zone;
 
 use crate::command::{Change, Command, Field, Kind, Pick, Refusal};
 use crate::filter::{FilterDraft, Purpose};
+use crate::handed::Listed;
 use crate::kit::load::Load;
 use crate::location::{Location, Terms};
 use crate::picker::Picker;
@@ -30,6 +31,10 @@ pub enum Dialog {
     Upload {
         /// The context to upload into, as it is chosen. One is from the start, until it is gone.
         to: Picker,
+        /// The files that were handed over and wait for the person's word.
+        listed: Listed,
+        /// How many rows show at the most, of those files and of the uploads each.
+        rows: usize,
     },
     /// Every place that one side of the session that shows cites.
     Citations {
@@ -149,7 +154,11 @@ impl Dialog {
     pub fn action(&self) -> Option<String> {
         Some(match self {
             Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers => return None,
-            Self::Upload { .. } => "Choose files".to_owned(),
+            Self::Upload { listed, .. } => match listed.files().len() {
+                0 => return None,
+                1 => "Upload 1 file".to_owned(),
+                count => format!("Upload {count} files"),
+            },
             Self::CreateContext { .. } => "Create".to_owned(),
             Self::RenameContext { .. } => "Rename".to_owned(),
             Self::MoveContext { .. } => "Move".to_owned(),
@@ -167,10 +176,10 @@ impl Dialog {
             Self::Help | Self::Settings | Self::Citations { .. } | Self::Answers => {
                 return Err(Refusal::NotThere);
             }
-            Self::Upload { to } => {
-                let missing = || Refusal::Unfinished("Choose a context to upload into.".to_owned());
-                Command::Pick(Pick::Files(to.chosen().ok_or_else(missing)?.id))
+            Self::Upload { listed, .. } if listed.files().is_empty() => {
+                return Err(Refusal::NotThere);
             }
+            Self::Upload { listed, .. } => Command::Upload(self.target()?, listed.paths()),
             Self::CreateContext {
                 parent,
                 name,
@@ -235,6 +244,20 @@ impl Dialog {
                 })
             }
         })
+    }
+
+    /// The command that asks the person for files to upload, or what is missing.
+    pub(crate) fn pick(&self) -> Result<Command, Refusal> {
+        Ok(Command::Pick(Pick::Files(self.target()?)))
+    }
+
+    /// The context that files are uploaded into.
+    fn target(&self) -> Result<ContextId, Refusal> {
+        let Self::Upload { to, .. } = self else {
+            return Err(Refusal::NotThere);
+        };
+        let missing = || Refusal::Unfinished("Choose a context to upload into.".to_owned());
+        Ok(to.chosen().ok_or_else(missing)?.id)
     }
 
     /// The text in one of its fields, if it has that field.
@@ -351,7 +374,7 @@ impl Dialog {
     pub(crate) fn picker(&self) -> Option<&Picker> {
         match self {
             Self::Rules { draft, .. } if self.tool()?.key.is_some() => Some(draft.target()),
-            Self::MoveContext { to, .. } | Self::Upload { to } => Some(to),
+            Self::MoveContext { to, .. } | Self::Upload { to, .. } => Some(to),
             _ => None,
         }
     }
@@ -360,7 +383,7 @@ impl Dialog {
     pub(crate) fn picker_mut(&mut self) -> Option<&mut Picker> {
         match self {
             Self::Rules { draft, .. } => Some(draft.target_mut()),
-            Self::MoveContext { to, .. } | Self::Upload { to } => Some(to),
+            Self::MoveContext { to, .. } | Self::Upload { to, .. } => Some(to),
             _ => None,
         }
     }

@@ -1,0 +1,445 @@
+//! The upload dialog: what goes where, the place to drop files, those that wait for the person's word, and how each
+//! upload stands. And the asks for files, from the state's wish to the system's dialog and back.
+
+use super::dialog::{Inside, Part};
+use super::{Command, Id, Region, Screen};
+use crate::Feed;
+use mikoshi_domain::id::ContextId;
+use mikoshi_domain::items::size_in_words;
+use mikoshi_state::command::{Command as Asked, Pick};
+use mikoshi_state::dialog::Dialog;
+use mikoshi_state::focus::{Focus, InDialog};
+use mikoshi_state::handed::{Handed, Listed, ListedFile, ListedId, NotTaken};
+use mikoshi_state::uploads::{Stage, Upload, UploadId};
+use native_components::{flow, glyph_button_size, label_size, link_size, progress_height};
+use native_toolkit::{Backend, FileList, Files, NoFiles, Page, Point, Rect, Style, Ui};
+
+/// What the place to drop files says, before the button that asks for some.
+pub(super) const DROP: &str = "Drop files here, or";
+/// What the system's dialog for them is titled.
+const PICK: &str = "Choose files to upload";
+/// What is said where that dialog is open already.
+const IS_OPEN: &str = "The system's dialog for files is open already.";
+/// What stands over what isn't taken.
+const NOT_TAKEN: &str = "Not taken:";
+/// How many of those are named.
+const NAMED: usize = 10;
+/// How much room a file's name needs beside its buttons, in em. Where there is less they stand under it.
+const NAME: f32 = 14.0;
+
+/// Whether an upload is of a kind.
+type Is = fn(&Upload) -> bool;
+
+/// An ask for files to upload, from when the state wants them to when they come.
+pub(super) struct Asking {
+    /// The context they are for.
+    context: ContextId,
+    /// Whether the system was asked, or is to be in the next frame.
+    is_asked: bool,
+}
+
+/// What came from outside as the state takes it.
+fn handed(files: &FileList, picked_for: Option<ContextId>) -> Handed {
+    let refused = files.refused().iter();
+    let refused = refused.map(|it| NotTaken::new(&it.name, it.why.to_string()));
+    Handed {
+        files: files.paths().to_vec(),
+        refused: refused.collect(),
+        picked_for,
+    }
+}
+
+/// The command that takes files from outside. Those that are only over the window change nothing yet, and a person who
+/// closed the system's dialog wants nothing.
+pub(super) fn take(files: &Files, _on: Option<&[Id]>) -> Option<Command> {
+    match files {
+        Files::Over(_) | Files::Left | Files::Picked(Err(NoFiles::Cancelled)) => None,
+        Files::Dropped { .. } | Files::Picked(_) => Some(Command::Files(files.clone())),
+    }
+}
+
+impl<F: Feed> Screen<F> {
+    /// Notes that the state wants files picked.
+    pub(super) fn want_files(&mut self, pick: &Pick) {
+        let Pick::Files(context) = pick else {
+            // Not yet wired: a place to save to.
+            return;
+        };
+        if self.asking.as_ref().is_some_and(|it| it.is_asked) {
+            self.tell_once(IS_OPEN);
+            return;
+        }
+        self.asking = Some(Asking {
+            context: *context,
+            is_asked: false,
+        });
+    }
+
+    /// Asks the system for the files that are wanted, and takes the ask back once the dialog that wants them has closed: what
+    /// is picked then would come where nobody waits for it.
+    pub(super) fn follow_asking(&mut self, backend: &mut dyn Backend) {
+        let is_open = self.feed.state().files_listed().is_some();
+        match &mut self.asking {
+            // The backend knows whether one is open still, which the person may have closed.
+            Some(it) if it.is_asked && !backend.is_picking() => self.asking = None,
+            Some(it) if is_open && !it.is_asked => {
+                it.is_asked = true;
+                backend.pick(Some(PICK));
+            }
+            Some(it) if !is_open => {
+                if it.is_asked {
+                    backend.pick(None);
+                }
+                self.asking = None;
+            }
+            _ => {}
+        }
+    }
+
+    /// Takes files from outside, or tells why none came.
+    pub(super) fn take_files(&mut self, files: Files) {
+        let (files, picked_for) = match files {
+            Files::Over(_) | Files::Left => return,
+            Files::Dropped { files, .. } => (files, None),
+            Files::Picked(files) => (files, self.asking.take().map(|it| it.context)),
+        };
+        match files {
+            Ok(files) => self.ask(Asked::Take(handed(&files, picked_for))),
+            Err(why) => self.tell_once(&format!("{why}.")),
+        }
+    }
+
+    /// Tells why something came to nothing, which only this attempt can show.
+    fn tell_once(&mut self, why: &str) {
+        self.refused = None;
+        self.refusal.tell(why.to_owned());
+    }
+
+    /// How an upload stands, with where it goes where that is another context than the one chosen now.
+    fn standing_of(&self, upload: &Upload) -> String {
+        let mut said = vec![upload.to_string()];
+        if !upload.is_over()
+            && let Some((sent, all)) = upload.sent()
+        {
+            said.push(format!("{} of {}", size_in_words(sent), size_in_words(all)));
+        }
+        if let Some(Dialog::Upload { to, .. }) = self.feed.state().dialog()
+            && to.chosen().is_none_or(|it| it.id != upload.context())
+        {
+            let names = to.tree().names(upload.context());
+            let names = names.filter(|names| !names.is_empty());
+            said.push(match names {
+                Some(names) => format!("into {}", names.join("/")),
+                None if upload.context() == ContextId::ROOT => "into root".to_owned(),
+                None => "into another context".to_owned(),
+            });
+        }
+        said.join(" \u{b7} ")
+    }
+
+    /// What a tool is told of an upload: its file, all of its name, and how it stands.
+    pub(super) fn upload_said(&self, id: UploadId) -> String {
+        let upload = self.feed.state().upload(id);
+        upload.map_or(String::new(), |it| {
+            format!("{}: {}", it.name(), self.standing_of(it))
+        })
+    }
+
+    /// The name of a file that waits for the person's word, all of it.
+    pub(super) fn waiting_said(&self, id: ListedId) -> String {
+        let files = self
+            .feed
+            .state()
+            .files_listed()
+            .map_or(&[][..], Listed::files);
+        let file = files.iter().find(|it| it.id() == id);
+        file.map_or(String::new(), |it| it.name().to_owned())
+    }
+
+    /// How many uploads there are of each kind, where there are several.
+    pub(super) fn tally(&self) -> Option<String> {
+        let uploads = self.feed.state().uploads();
+        if uploads.len() < 2 || self.feed.state().files_listed().is_none() {
+            return None;
+        }
+        let kinds: [(&str, Is); 4] = [
+            ("under way", |it| !it.is_over() && !it.is_stopped()),
+            ("paused", |it| *it.stage() == Stage::Paused),
+            ("failed", |it| matches!(it.stage(), Stage::Failed(_))),
+            ("done", Upload::is_over),
+        ];
+        let said = kinds.into_iter().filter_map(|(kind, is_it)| {
+            let count = uploads.iter().filter(|it| is_it(it)).count();
+            (count > 0).then(|| format!("{count} {kind}"))
+        });
+        Some(said.collect::<Vec<_>>().join(", "))
+    }
+
+    /// What wasn't taken of what came last, and why, a line each.
+    pub(super) fn not_taken(&self) -> Option<String> {
+        let refused = self.feed.state().files_listed()?.refused();
+        if refused.is_empty() {
+            return None;
+        }
+        let named = refused.iter().take(NAMED);
+        let named = named.map(|it| format!("{}: {}.", it.name(), it.why()));
+        let mut lines = vec![NOT_TAKEN.to_owned()];
+        lines.extend(named);
+        if refused.len() > NAMED {
+            lines.push(format!("and {} more", refused.len() - NAMED));
+        }
+        Some(lines.join("\n"))
+    }
+
+    /// What a button says whose name has the file's in it, which stands beside it.
+    pub(super) fn short(&self, id: &Id) -> Option<&'static str> {
+        let state = self.feed.state();
+        let Id::Dialog(control) = id else {
+            return None;
+        };
+        Some(match control {
+            InDialog::Pause(id) => match state.upload(*id)?.stage() {
+                Stage::Paused => "Go on",
+                Stage::Failed(_) => "Try again",
+                _ => "Pause",
+            },
+            InDialog::Cancel(id) if state.upload(*id)?.is_over() => "Clear",
+            InDialog::Cancel(_) => "Cancel",
+            _ => return None,
+        })
+    }
+
+    /// Declares what is beneath the tree of contexts, in the state's order: each row says of its file what a person sees of
+    /// it, before what can be done with it.
+    pub(super) fn declare_uploads(&self, page: &mut Page<'_, Id, Command>, controls: &[Focus]) {
+        let mut last = None;
+        for at in controls {
+            let row = match at {
+                Focus::Dialog(InDialog::Choose) => Some(Region::Drop),
+                Focus::Dialog(InDialog::LeaveOut(file)) => Some(Region::Waiting(*file)),
+                Focus::Dialog(
+                    InDialog::Uploaded(id) | InDialog::Pause(id) | InDialog::Cancel(id),
+                ) => Some(Region::Upload(*id)),
+                _ => None,
+            };
+            if let Some(row) = row.filter(|row| last != Some(*row)) {
+                let is_first =
+                    matches!(row, Region::Upload(_)) && !matches!(last, Some(Region::Upload(_)));
+                self.declare_said(page, [(Region::Tally, is_first && self.tally().is_some())]);
+                self.declare_said(page, [(row, true)]);
+                last = Some(row);
+            }
+            self.declare_control(page, at);
+            if *at == Focus::Dialog(InDialog::Choose) {
+                self.declare_said(page, [(Region::NotTaken, self.not_taken().is_some())]);
+            }
+        }
+    }
+
+    /// Lays out the dialog.
+    pub(super) fn upload(&self, ui: &mut Ui<'_, Id>, (width, room): (f32, f32)) -> Inside {
+        let theme = &self.theme;
+        let gap = theme.space.xs;
+        let mut inside = Inside::default();
+        if let Some(subject) = self.subject_drawn(width) {
+            inside.say(Region::Subject, ui.backend.lay(subject), gap);
+        }
+        let place = Rect::sized(
+            Point::new(0.0, inside.next(gap)),
+            width,
+            self.picker_height(ui, room),
+        );
+        inside.add(place, Part::Picker);
+        if let Some(trouble) = ui.control(&Id::Region(Region::Trouble)) {
+            let words = self.lines(ui, &trouble.name, theme.reading(theme.danger.ink), width);
+            inside.say(Region::Trouble, words, gap);
+        }
+        self.drop_place(ui, &mut inside, width);
+        if let Some(said) = self.not_taken() {
+            let words = self.lines(ui, &said, theme.small(theme.danger.ink), width);
+            inside.say(Region::NotTaken, words, gap);
+        }
+        let (files, uploads, _) = self.feed.state().rows_of_files();
+        if !files.is_empty() {
+            // Else the first would read as one more that isn't taken.
+            inside.grow(inside.next(theme.space.xs));
+        }
+        for file in files {
+            self.waiting(ui, &mut inside, file, width);
+        }
+        if let Some(tally) = self.tally() {
+            let words = self.lines(ui, &tally, theme.reading(theme.ink), width);
+            inside.say(Region::Tally, words, theme.space.s);
+        }
+        for upload in uploads {
+            self.upload_row(ui, &mut inside, upload, width);
+        }
+        let more = Id::Dialog(InDialog::MoreFiles);
+        if ui.control(&more).is_some() {
+            self.flown(ui, &mut inside, &[more], width);
+        }
+        inside
+    }
+
+    /// The place to drop files, which has the button that asks for some, and why that can't.
+    fn drop_place(&self, ui: &mut Ui<'_, Id>, inside: &mut Inside, width: f32) {
+        let theme = &self.theme;
+        let (pad, gap) = (theme.space.s, theme.space.xs2);
+        let across = width - 2.0 * pad;
+        let choose = Id::Dialog(InDialog::Choose);
+        let words = self.lines(ui, DROP, theme.reading(theme.ink), across);
+        let sizes = [
+            (words.width.ceil(), words.height),
+            self.size(ui, &choose, across),
+        ];
+        let top = inside.next(theme.space.xs);
+        let body = Rect::new(pad, top + pad, width - pad, top + pad);
+        let (places, mut bottom) = flow(body, (gap, gap), sizes);
+        let why = ui.control(&choose).and_then(|it| it.refused);
+        let why = why.map(|why| self.lines(ui, &why, theme.small(theme.muted), across));
+        let at = Point::new(pad, bottom + gap);
+        if let Some(why) = &why {
+            bottom = at.y + why.height;
+        }
+        let around = Rect::new(0.0, top, width, bottom + pad);
+        inside.add(around, Part::Edge);
+        if let [said, button] = places[..] {
+            // In the middle, as the web client's are, together or each on its own line.
+            let spare = |right: f32| ((body.right - right) / 2.0).max(0.0).round();
+            let is_beside = button.left > said.left;
+            let of_button = spare(button.right);
+            let of_said = if is_beside {
+                of_button
+            } else {
+                spare(said.right)
+            };
+            let (said, button) = (said.moved(of_said, 0.0), button.moved(of_button, 0.0));
+            inside.add(said, Part::Words(Region::Drop, words));
+            inside.put(choose, button);
+        }
+        if let Some(why) = why {
+            // The button is told with it.
+            inside.add(
+                Rect::sized(at, why.width.ceil(), why.height),
+                Part::Said(why),
+            );
+        }
+    }
+
+    /// A file that waits for the person's word, and the button that takes it off the list. Its name shows whole, on as many
+    /// lines as it needs: a name that is cut hides its end, and with it what kind of file it is.
+    fn waiting(&self, ui: &mut Ui<'_, Id>, inside: &mut Inside, file: &ListedFile, width: f32) {
+        let theme = &self.theme;
+        let style = theme.reading(theme.ink);
+        let line = style.line;
+        let (wide, high) = glyph_button_size(ui, theme, None);
+        let top = inside.next(theme.space.xs3);
+        let first = high.max(line);
+        let across = (width - wide - theme.space.xs).max(1.0);
+        let words = self.lines(ui, file.name(), style, across);
+        let at = Point::new(0.0, top + ((first - line) / 2.0).round());
+        let place = Rect::sized(at, words.width.ceil(), words.height);
+        inside.add(place, Part::Words(Region::Waiting(file.id()), words));
+        let at = Point::new(width - wide, top + ((first - high) / 2.0).round());
+        let id = Id::Dialog(InDialog::LeaveOut(file.id()));
+        inside.put(id, Rect::sized(at, wide, high));
+    }
+
+    /// An upload: its file's name, whole too, what can be done with it beside that or beneath, how far it is, and how it stands.
+    fn upload_row(&self, ui: &mut Ui<'_, Id>, inside: &mut Inside, upload: &Upload, width: f32) {
+        let theme = &self.theme;
+        let gap = theme.space.xs2;
+        let of = |control| Id::Dialog(control);
+        let id = upload.id();
+        let region = Region::Upload(id);
+        let mut buttons = Vec::new();
+        for button in [of(InDialog::Pause(id)), of(InDialog::Cancel(id))] {
+            if let Some(said) = self
+                .short(&button)
+                .filter(|_| ui.control(&button).is_some())
+            {
+                buttons.push((button, label_size(ui, theme, said)));
+            }
+        }
+        let wide: f32 = buttons.iter().map(|(_, size)| size.0 + gap).sum();
+        let high = buttons.iter().map(|(_, size)| size.1).fold(0.0, f32::max);
+        let is_beside = width - wide >= theme.em(NAME);
+        let across = if is_beside { width - wide } else { width }.max(1.0);
+
+        let top = inside.next(theme.space.s);
+        let link = of(InDialog::Uploaded(id));
+        let is_link = ui.control(&link).is_some();
+        let line = theme.reading(theme.ink).line;
+        let name = self.lines(ui, upload.name(), theme.reading(theme.ink), across);
+        let named = if is_link {
+            link_size(ui, theme, &link, across)
+        } else {
+            (name.width.ceil(), name.height)
+        };
+        let row = if is_beside {
+            named.1.max(high)
+        } else {
+            named.1
+        };
+        // Beside a name of several lines the buttons stand at its first.
+        let down = if is_beside {
+            ((high.max(line) - line) / 2.0).round()
+        } else {
+            0.0
+        };
+        let place = Rect::sized(Point::new(0.0, top + down), named.0, named.1);
+        if is_link {
+            inside.put(link, place);
+        } else {
+            inside.add(place, Part::Words(region, name));
+        }
+        inside.grow(top + row);
+        if is_beside {
+            let mut left = width - wide + gap;
+            for (button, (wide, high)) in &buttons {
+                inside.put(
+                    button.clone(),
+                    Rect::sized(Point::new(left, top), *wide, *high),
+                );
+                left += wide + gap;
+            }
+        }
+        if let Some((sent, all)) = upload.sent().filter(|_| !upload.is_over()) {
+            let at = Point::new(0.0, inside.next(theme.space.xs3));
+            let bar = Rect::sized(at, width, progress_height(theme));
+            inside.add(bar, Part::Progress(sent, all));
+        }
+        let words = self.lines(
+            ui,
+            &self.standing_of(upload),
+            self.standing_style(upload),
+            width,
+        );
+        let at = Point::new(0.0, inside.next(theme.space.xs3));
+        let place = Rect::sized(at, words.width.ceil(), words.height);
+        let part = if is_link {
+            Part::Words(region, words)
+        } else {
+            // The row's line has the region, which a tool is told with this in it.
+            Part::Said(words)
+        };
+        inside.add(place, part);
+        if !is_beside {
+            let start = inside.next(theme.space.xs3);
+            let body = Rect::new(0.0, start, width, start);
+            let (places, _) = flow(body, (gap, gap), buttons.iter().map(|it| it.1));
+            for ((button, _), place) in buttons.into_iter().zip(places) {
+                inside.put(button, place);
+            }
+        }
+    }
+
+    fn standing_style(&self, upload: &Upload) -> Style {
+        let theme = &self.theme;
+        theme.small(match upload.stage() {
+            Stage::Failed(_) => theme.danger.ink,
+            Stage::Done { .. } => theme.success.ink,
+            _ => theme.muted,
+        })
+    }
+}

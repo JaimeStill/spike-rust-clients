@@ -17,6 +17,7 @@ use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, Su
 use mikoshi_domain::occurrence::Occurrence;
 
 use crate::command::{Command, Field, NoticeKey, Refusal, Task};
+use crate::handed::ListedId;
 use crate::kit::controls::{Kind, Place, Shortcut};
 use crate::location::{Location, Terms};
 use crate::state::State;
@@ -330,6 +331,12 @@ pub enum InDialog {
     Shortcuts,
     /// Where the chosen palette fails the check, which the client words; a stop, so that the keyboard reaches it.
     Warnings,
+    /// The button that asks for files to upload.
+    Choose,
+    /// The button that takes a listed file off the list.
+    LeaveOut(ListedId),
+    /// The button that shows more rows of a list of files.
+    MoreFiles,
     /// The button that stops an upload for now, or goes on with it.
     Pause(UploadId),
     /// The button that gives an upload up, or takes a finished one off the list.

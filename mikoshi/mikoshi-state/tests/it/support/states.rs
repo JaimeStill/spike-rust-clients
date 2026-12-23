@@ -7,6 +7,7 @@ use mikoshi_domain::content::kind::Kind as Shown;
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::time::Zone;
 use mikoshi_state::command::{Change, Choice, Command, Field, FilterEdit, Kind, RuleEdit, Task};
+use mikoshi_state::handed::{Handed, NotTaken};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Trouble};
 use mikoshi_state::settings::{self, Setting};
@@ -147,6 +148,16 @@ fn files(world: &World) -> Vec<(&'static str, State)> {
             let mut state = begin(&at(PSYOPS), upload);
             world.run(&mut state, Command::ReadMore(TreeId::Target, ROOT));
             run(&mut state, [Command::ChooseTarget(context(VIEWS))]);
+            state
+        }),
+        ("upload, with files listed", {
+            let mut state = begin(&at(SHARE), Command::Begin(Task::Upload));
+            let handed = Handed {
+                files: ["one", "two"].map(Into::into).into(),
+                refused: vec![NotTaken::new("three", "It is a folder")],
+                picked_for: None,
+            };
+            run(&mut state, [Command::Take(handed)]);
             state
         }),
         ("uploads", busy),

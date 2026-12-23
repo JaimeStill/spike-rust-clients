@@ -132,8 +132,7 @@ impl<F: Feed> Screen<F> {
                     // The open dialog says it already, as an alert.
                     told.extend(event.told().filter(|_| event.told() != in_dialog));
                 }
-                // Not yet wired: the screen asks no system dialog for files yet.
-                Happened::PickWanted(_) => {}
+                Happened::PickWanted(pick) => self.want_files(&pick),
             }
         }
         if !told.is_empty() {

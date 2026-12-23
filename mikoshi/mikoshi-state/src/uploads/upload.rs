@@ -9,6 +9,7 @@ use mikoshi_domain::uploads::{Doing, Now, Order, Reached};
 use native_core::error::Error as ServiceError;
 
 use crate::disk::Noted;
+use crate::handed::name_of;
 use crate::location::Location;
 use crate::request::{Listen, Source};
 
@@ -57,10 +58,9 @@ pub enum Stage {
 
 impl Upload {
     pub(super) fn new(id: UploadId, order: Order, stage: Stage) -> Self {
-        let name = order.path.file_name().unwrap_or(order.path.as_os_str());
         Self {
             id,
-            name: name.to_string_lossy().into_owned(),
+            name: name_of(&order.path),
             from: order.clone(),
             order,
             turn: 0,
@@ -74,7 +74,7 @@ impl Upload {
         self.id
     }
 
-    /// The file's name.
+    /// The file's name, [safe to show](crate::handed::shown).
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -97,6 +97,19 @@ impl Upload {
     /// What is done for it, as was told last.
     pub fn now(&self) -> Option<&Now> {
         self.now.as_ref()
+    }
+
+    /// How many bytes of how many the service has, or has on their way, once that is known.
+    pub fn sent(&self) -> Option<(u64, u64)> {
+        let now = self.now.as_ref()?;
+        let sent = match now.doing {
+            Doing::Reading(_) => 0,
+            Doing::Sending(sent) => sent,
+            Doing::Finishing | Doing::Placing => now.length,
+            Doing::Waiting(_) => return None,
+        };
+        // One that had arrived before says no length.
+        (now.length > 0).then_some((sent, now.length))
     }
 
     /// The item it became.

@@ -3,13 +3,14 @@
 # its own, and says of each promise whether it holds. A person runs it, after a change to how files or the clipboard
 # reach the app; it is no gate, since it needs this machine's compositors, GTK 4 and portal, and its times are real.
 #
-# usage: mise run look:files [sway|hypr] [drop|unended|fail|pick|thunar|chrome]...     sway, and the first four, unless given
+# usage: mise run look:files [sway|hypr] [drop|unended|fail|pick|thunar|chrome|client]...     sway, and the first four, unless given
 #   drop   five entries dropped, then a paste, a copy, and a second drop
 #   unended  lists whose last line has no end, as Chromium's
 #   fail   lists cut short, too long, too slow and hostile, and a drag that leaves
 #   pick   the desktop's portal: none, one file, several, cancelled, taken back, and killed
 #   thunar a drop of several files from Xfce's file manager, installed or unpacked to a folder that LOOK_FILES_USR
 #          names, which is laid over the sandbox's /usr
+#   client the client's own screen on a made-up service: a drop and a pick, to be looked at in the captures client-*.png
 #   chrome a drop of a download from Chrome, where it is installed, with a profile of the sandbox's own
 #
 # The sandbox shares nothing with the person's session: its own processes, network, bus, files and display. The captures
@@ -23,14 +24,18 @@ if [ "${1:-}" != --in ]; then
   case "${1:-}" in sway | hypr) compositor=$1 && shift ;; esac
   [ $# -gt 0 ] || set -- drop unended fail pick
   for part in "$@"; do
-    [[ $part =~ ^(drop|unended|fail|pick|thunar|chrome)$ ]] || { sed -n '/^# usage:/,/^#$/p' "$0" >&2; exit 2; }
+    [[ $part =~ ^(drop|unended|fail|pick|thunar|chrome|client)$ ]] || { sed -n '/^# usage:/,/^#$/p' "$0" >&2; exit 2; }
   done
   (cd "$top/native" && "$S/bounded.sh" --limit 900 cargo build --locked -p native-egui --example files) || exit 1
+  if [[ " $* " == *" client "* ]]; then
+    (cd "$top/mikoshi" && "$S/bounded.sh" --limit 1500 cargo build --locked -p mikoshi-preview) || exit 1
+  fi
   mkdir -p "$top/.agent/tmp"
   W="$(mktemp -d "$top/.agent/tmp/look-files.XXXX")"
   trap 'chmod -R u+rwX "$W"; rm -rf "$W"' EXIT
   mkdir -m 700 "$W"/{run,home,config,cache,data,state,shots}
   cp "$top/target/debug/examples/files" "$W/files-example"
+  [[ " $* " != *" client "* ]] || cp "$top/target/debug/mikoshi-preview" "$W/client"
   cat >"$W/bus.conf" <<CONF
 <busconfig><type>session</type><listen>unix:path=/tmp/run/bus</listen>
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
@@ -301,6 +306,52 @@ part_thunar() {
   end_source
 }
 
+# The client's upload dialog, which files come to by the hand. What it says of them is drawn, and nowhere on its output.
+part_client() {
+  echo "== the client's own screen"
+  kill "$T"
+  wait "$T" 2>/dev/null
+  windows 0
+  mkdir -p "/tmp/files/a folder" /tmp/home/docs /tmp/config/xdg-desktop-portal
+  local name
+  for name in "a b.txt" "日本.txt" "100%.txt"; do echo 1 >"/tmp/files/$name" && echo 1 >"/tmp/home/docs/$name"; done
+  printf '[preferred]\ndefault=gtk\n' >/tmp/config/xdg-desktop-portal/portals.conf
+  /usr/lib/xdg-desktop-portal-gtk >/tmp/portal-gtk.log 2>&1 &
+  sleep 1
+  /usr/lib/xdg-desktop-portal >/tmp/portal.log 2>&1 &
+  await gdbus wait --session --timeout 5 org.freedesktop.portal.Desktop
+  LOOK_SCREEN=main PREVIEW_AT=home /tmp/client >>/tmp/target.out 2>&1 &
+  T=$!
+  windows 1
+  sleep 3
+  source_of files "/tmp/files/a b.txt" "/tmp/files/日本.txt" "/tmp/files/100%.txt" "/tmp/files/a folder"
+  drag
+  grim /tmp/shots/client-over.png
+  p release left
+  sleep 2
+  grim /tmp/shots/client-dropped.png
+  end_source
+  sleep 1
+  grim /tmp/shots/client-dropped-wide.png
+  # From the tree's row, the next stop is the button that asks for files.
+  wtype -k Tab -s 300 -k Return
+  windows 2
+  sleep 2
+  grim /tmp/shots/client-dialog.png
+  local left=38 right=1241
+  to_docs
+  click $((left + 400)) 132
+  wtype -s 300 -M shift -s 1500 -m shift &
+  sleep 1
+  click $((left + 400)) 184
+  sleep 1
+  open_picked
+  windows 1
+  sleep 2
+  grim /tmp/shots/client-picked.png
+  check "the client goes on" kill -0 "$T"
+}
+
 part_pick() {
   echo "== picking, by the desktop's portal"
   mkdir -p /tmp/home/docs /tmp/config/xdg-desktop-portal
@@ -469,6 +520,7 @@ for part in "$@"; do
     chrome) part_chrome ;;
     fail) part_fail ;;
     pick) part_pick ;;
+    client) part_client ;;
     thunar) part_thunar ;;
   esac
 done

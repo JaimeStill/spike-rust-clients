@@ -17,6 +17,7 @@ use mikoshi_state::command::{
 };
 use mikoshi_state::disk::{Left, Noted};
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
+use mikoshi_state::handed::{Handed, ListedId};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request};
 use mikoshi_state::settings::{self, Offered, SetName, Setting};
@@ -47,6 +48,22 @@ fn read_only(world: &World, left: Left) -> State {
         left,
         ..Start::in_zone(Zone::UTC)
     })
+}
+
+fn dropped() -> Handed {
+    Handed {
+        files: vec![PathBuf::from("/x/b.pdf")],
+        refused: Vec::new(),
+        picked_for: None,
+    }
+}
+
+/// A file that some client lists.
+fn listed() -> ListedId {
+    let mut state = World::new().open("/");
+    assert_eq!(state.run(Command::Take(dropped())), Ok(()));
+    let first = state.files_listed().and_then(|it| it.files().first());
+    first.map_or_else(|| panic!("nothing is listed"), |it| it.id())
 }
 
 /// Every command, each with whether it writes: a new variant has to be added here to compile the match below.
@@ -133,6 +150,9 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             Command::Upload(share, vec![PathBuf::from("/x/b.pdf")]),
             true,
         ),
+        (Command::Take(dropped()), true),
+        (Command::LeaveOut(listed()), false),
+        (Command::ShowMoreFiles, false),
         (Command::Pause(upload), false),
         (Command::GoOn(upload), true),
         (Command::Cancel(upload), false),
@@ -189,6 +209,9 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::Decide(..)
             | Command::Pick(_)
             | Command::Upload(..)
+            | Command::Take(_)
+            | Command::LeaveOut(_)
+            | Command::ShowMoreFiles
             | Command::Pause(_)
             | Command::GoOn(_)
             | Command::Cancel(_)

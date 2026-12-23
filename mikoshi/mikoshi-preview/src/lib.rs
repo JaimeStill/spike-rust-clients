@@ -7,7 +7,7 @@
 //! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`,
 //! `reading`, `unread-rest` and `too-long`) and a search's (`results`, `most`, `prompt`, `none`, `searching`,
 //! `refused-search`, `filters` and `refused-filters`), or `cut-off`, a message whose context is gone, or `kept`, a
-//! new context whose place is, `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
+//! new context whose place is, or the upload dialog (`upload`, `dropped`, `uploads` and `most-files`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette set, `PREVIEW_TEXT` the text
 //! size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many contexts there are, and
 //! `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a context three pages
 //! down its parent's children. `BENCH_COPIES` puts that many answers, which differ from each other, before the
@@ -54,6 +54,7 @@ mod page;
 mod parity;
 mod search;
 mod session;
+mod upload;
 
 use bench::Measure;
 use client::{Open, Options};
@@ -67,6 +68,7 @@ use search::{Texts, Went};
 use session::Talk;
 use std::env;
 use std::process::ExitCode;
+use upload::Adding;
 
 /// Shows what the environment names, and says how that went.
 pub fn main() -> ExitCode {
@@ -150,6 +152,10 @@ fn options() -> Result<Options, String> {
         "refused-search" => options.open = Open::Search(Went::Refused),
         "filters" => options.open = Open::Filters(Went::Found(Texts::Dozen)),
         "refused-filters" => options.open = Open::Filters(Went::Refused),
+        "upload" => options.open = Open::Upload(Adding::Nothing),
+        "dropped" => options.open = Open::Upload(Adding::Listed),
+        "uploads" => options.open = Open::Upload(Adding::Going),
+        "most-files" => options.open = Open::Upload(Adding::Most),
         "cut-off" => options.open = Open::CutOff,
         "kept" => options.open = Open::Kept,
         "long" => options.talk = Talk::Long,

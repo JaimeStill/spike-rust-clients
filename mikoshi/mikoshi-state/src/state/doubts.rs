@@ -118,7 +118,7 @@ impl State {
         };
         if dialog.is_about(gone) {
             *shown = Some(Trouble::Gone);
-        } else if let (Dialog::Upload { to }, Target::Context(gone)) = (&mut **dialog, gone)
+        } else if let (Dialog::Upload { to, .. }, Target::Context(gone)) = (&mut **dialog, gone)
             && let Some(chosen) = to.chosen()
             && (to.tree().is_in(chosen.id, gone)
                 // Until the tree has read as far as what it opened on, the way down to that is the path's to say.

@@ -14,7 +14,7 @@ use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{BINDINGS, CitedPlace, Focus, InDialog};
 use native_components::{
     Table, TableLaid, Theme, chosen_place, flow, glyph, glyph_button, glyph_button_size, link,
-    link_size, preview, preview_height, ring,
+    link_size, preview, preview_height, progress, ring,
 };
 use native_toolkit::{Job, Laid, Page, Point, Rect, Style, Ui};
 use std::mem::discriminant;
@@ -43,6 +43,10 @@ pub(super) enum Part {
     Bar,
     /// The tree to choose a context from.
     Picker,
+    /// The edge around some of the others.
+    Edge,
+    /// How much is done of how much.
+    Progress(u64, u64),
     /// The settings' picture of what is chosen.
     Preview,
     /// The help's list of keys.
@@ -81,7 +85,7 @@ impl Inside {
     }
 
     /// Adds words under what is there, this far below it.
-    fn say(&mut self, region: Region, words: Rc<Laid>, gap: f32) {
+    pub(super) fn say(&mut self, region: Region, words: Rc<Laid>, gap: f32) {
         let top = self.next(gap);
         let place = Rect::sized(Point::new(0.0, top), words.width.ceil(), words.height);
         self.height = place.bottom;
@@ -258,6 +262,13 @@ impl<F: Feed> Screen<F> {
                         ui.place(&Id::Region(*region), place);
                         ui.backend.text(place.corner(), words, None);
                     }
+                    Part::Edge => {
+                        let (round, thin) = (theme.radius.s, theme.width.thin);
+                        ui.backend.edge(place, round, thin, theme.outline);
+                    }
+                    Part::Progress(done, all) => {
+                        progress(ui.backend, theme, place, (*done, *all));
+                    }
                     Part::Said(words) => ui.backend.text(place.corner(), words, None),
                     Part::Ring => {
                         ui.backend
@@ -281,7 +292,10 @@ impl<F: Feed> Screen<F> {
             }
             for (id, place) in &inside.controls {
                 let place = place.moved(left, top);
-                if matches!(id, Id::Dialog(InDialog::Occurrence(_))) {
+                if matches!(
+                    id,
+                    Id::Dialog(InDialog::Occurrence(_) | InDialog::Uploaded(_))
+                ) {
                     link(ui, theme, id, place);
                 } else if is_warnings(id) {
                     // Lines scrolled part out of view end inside the ring, with the text's own margin from it.
@@ -307,6 +321,7 @@ impl<F: Feed> Screen<F> {
             Some(Dialog::Settings) => self.settings(ui, width),
             Some(Dialog::Help) => self.help(ui, width),
             Some(Dialog::Citations { .. }) => self.citations(ui, width),
+            Some(Dialog::Upload { .. }) => self.upload(ui, (width, room)),
             _ => self.form(ui, (width, room)),
         }
     }
@@ -351,7 +366,7 @@ impl<F: Feed> Screen<F> {
         if !filter.is_empty() {
             self.conditions(ui, &mut inside, filter, width);
         }
-        if self.chosen_parent().is_some() {
+        if self.chosen_in_tree().is_some() {
             let high = self.picker_height(ui, room);
             let place = Rect::sized(Point::new(0.0, inside.next(gap)), width, high);
             inside.add(place, Part::Picker);
@@ -364,7 +379,7 @@ impl<F: Feed> Screen<F> {
     }
 
     /// Lays controls out under what is there, as many in a row as have room.
-    fn flown(&self, ui: &mut Ui<'_, Id>, inside: &mut Inside, ids: &[Id], width: f32) {
+    pub(super) fn flown(&self, ui: &mut Ui<'_, Id>, inside: &mut Inside, ids: &[Id], width: f32) {
         let gap = self.theme.space.xs;
         let start = inside.next(gap);
         let sizes: Vec<_> = ids.iter().map(|id| self.size(ui, id, width)).collect();
@@ -529,6 +544,8 @@ impl<F: Feed> Screen<F> {
                 (Region::Trouble, state.trouble().is_some()),
             ],
         );
+        let is_choose = |id: &Id| *id == Id::Dialog(InDialog::Choose);
+        let (body, uploads) = self.before(body, is_choose);
         for at in body {
             match at {
                 Focus::Dialog(InDialog::Row(_)) => {
@@ -545,8 +562,9 @@ impl<F: Feed> Screen<F> {
             }
             self.declare_control(page, at);
         }
+        self.declare_uploads(page, uploads);
         page.close();
-        let is_choosing = !foot.is_empty() && self.chosen_parent().is_some();
+        let is_choosing = !foot.is_empty() && self.chosen_in_tree().is_some();
         self.declare_said(page, [(Region::Chosen, is_choosing)]);
         self.declare_controls(page, foot);
     }

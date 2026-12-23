@@ -12,6 +12,7 @@ use mikoshi_domain::items::Item;
 use mikoshi_domain::rules::{Effect, NewRule};
 
 use crate::focus::InDialog;
+use crate::handed::{Handed, ListedId};
 use crate::location::Location;
 use crate::settings;
 use crate::tree::{RowKey, TreeId};
@@ -96,6 +97,14 @@ pub enum Command {
     /// Upload these files into a context. Like a message it isn't a [`Change`], since it can take hours. It and
     /// [`Save`](Self::Save) are what the system's dialog answers with, so they go through whatever is open.
     Upload(ContextId, Vec<PathBuf>),
+    /// Take files that the system handed over. Those picked for the context that the upload dialog still has chosen are
+    /// uploaded there, since the person has just seen both. All others are listed in that dialog, which opens for them,
+    /// and wait for the person's word.
+    Take(Handed),
+    /// Take a listed file off the list, so that it isn't uploaded.
+    LeaveOut(ListedId),
+    /// Show more rows of the open dialog's list of files.
+    ShowMoreFiles,
     /// Stop an upload for now.
     Pause(UploadId),
     /// Go on with an upload that was paused or failed.
@@ -134,6 +143,7 @@ impl Command {
             | Self::Decide(..)
             | Self::Pick(Pick::Files(_))
             | Self::Upload(..)
+            | Self::Take(_)
             | Self::GoOn(_)
             | Self::ChooseKind(_)
             | Self::ChooseParent(_)
@@ -177,6 +187,8 @@ impl Command {
             | Self::EditFilter(_)
             | Self::ReadOlder
             | Self::Pick(Pick::Place(_))
+            | Self::LeaveOut(_)
+            | Self::ShowMoreFiles
             | Self::Pause(_)
             | Self::Cancel(_)
             | Self::Clear(_)
@@ -200,6 +212,9 @@ impl Command {
             | Self::Decide(..)
             | Self::Pick(_)
             | Self::Upload(..)
+            | Self::Take(_)
+            | Self::LeaveOut(_)
+            | Self::ShowMoreFiles
             | Self::GoOn(_)
             | Self::ChooseKind(_)
             | Self::ChooseParent(_)

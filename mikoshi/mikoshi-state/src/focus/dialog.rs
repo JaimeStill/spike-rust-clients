@@ -28,6 +28,7 @@ impl State {
         controls.extend(rule_controls(dialog).into_iter().map(Focus::Dialog));
         controls.extend(self.file_controls(dialog).into_iter().map(Focus::Dialog));
         controls.extend(rows);
+        controls.extend(self.upload_controls(dialog).into_iter().map(Focus::Dialog));
         let drafts = dialog.filter().map_or(&[][..], FilterDraft::drafts);
         let filter = drafts.iter().enumerate().flat_map(|(index, draft)| {
             let words = match draft.field().kind {
@@ -105,6 +106,9 @@ impl State {
             | InDialog::CodeLines
             | InDialog::Shortcuts
             | InDialog::Warnings => self.setting_control(dialog, control)?,
+            InDialog::Choose | InDialog::LeaveOut(_) | InDialog::MoreFiles => {
+                self.hand_control(dialog, control)?
+            }
             InDialog::Pause(id) | InDialog::Cancel(id) | InDialog::Uploaded(id) => {
                 self.upload_control(dialog, control, id)?
             }

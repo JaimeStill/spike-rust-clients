@@ -25,6 +25,7 @@ use mikoshi_state::command::{
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::disk::Noted;
 use mikoshi_state::focus::{Focus, InDialog, InFilter, InHeader, InPane, InView};
+use mikoshi_state::handed::{Handed, NotTaken};
 use mikoshi_state::kit::controls::{Key, Kind as Does, Modifiers, Press, route};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::location::Location;
@@ -127,12 +128,13 @@ fn may_send(command: &Command, focus: &Focus) -> bool {
     match command {
         Command::Say(..) => matches!(focus, Focus::View(Message | Send)),
         Command::Decide(..) => matches!(focus, Focus::View(Decide | Note(_))),
-        Command::Pick(Pick::Files(_)) => *focus == Focus::Dialog(InDialog::Confirm),
+        Command::Pick(Pick::Files(_)) => *focus == Focus::Dialog(InDialog::Choose),
         Command::Pick(Pick::Place(_)) | Command::StopSaving(_) => {
             *focus == Focus::View(InView::Save)
         }
-        // Only the system's own dialog can name a file.
-        Command::Upload(..) | Command::Save(..) => false,
+        // Only the system can name a file: what it hands over is listed, and goes by this alone.
+        Command::Upload(..) => *focus == Focus::Dialog(InDialog::Confirm),
+        Command::Take(_) | Command::Save(..) => false,
         Command::Pause(id) | Command::GoOn(id) => *focus == Focus::Dialog(InDialog::Pause(*id)),
         Command::Cancel(id) | Command::Clear(id) => *focus == Focus::Dialog(InDialog::Cancel(*id)),
         Command::Settings(settings::Command::Set(_)) => {
@@ -485,6 +487,11 @@ fn offers(state: &State) -> Vec<Command> {
             "catppuccin",
         )))),
         Command::Begin(Task::Upload),
+        Command::Take(Handed {
+            files: ["f", "g"].map(Into::into).into(),
+            refused: vec![NotTaken::new("h", "It is a folder")],
+            picked_for: None,
+        }),
         Command::Open(Location::read(&support::states::of_item(PLAIN))),
     ];
     for focus in state.controls() {
@@ -607,7 +614,11 @@ fn in_hand(state: &State) -> (Option<Dialog>, Written, bool, bool, String, Strin
             context,
             to: Picker::new(),
         },
-        Dialog::Upload { .. } => Dialog::Upload { to: Picker::new() },
+        Dialog::Upload { listed, rows, .. } => Dialog::Upload {
+            to: Picker::new(),
+            listed,
+            rows,
+        },
         other => other,
     });
     (

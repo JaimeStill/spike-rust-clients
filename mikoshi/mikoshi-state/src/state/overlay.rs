@@ -136,7 +136,13 @@ impl State {
                 Command::GoToSetting(_) | Command::Settings(settings::Command::Set(_)) => {
                     matches!(self.dialog(), Some(Dialog::Settings))
                 }
-                Command::Pause(_) | Command::GoOn(_) | Command::Cancel(_) | Command::Clear(_) => {
+                Command::Pause(_)
+                | Command::GoOn(_)
+                | Command::Cancel(_)
+                | Command::Clear(_)
+                | Command::Take(_)
+                | Command::LeaveOut(_)
+                | Command::ShowMoreFiles => {
                     matches!(self.dialog(), Some(Dialog::Upload { .. }))
                 }
                 Command::Begin(Task::SaveAnswer(_)) => {
@@ -165,7 +171,10 @@ impl State {
         {
             return true;
         }
-        let own = self.dialog().map(|dialog| dialog.command(&self.zone));
+        let own = self.dialog().map(|dialog| match command {
+            Command::Pick(_) => dialog.pick(),
+            _ => dialog.command(&self.zone),
+        });
         matches!(own, Some(Ok(own)) if own == *command)
     }
 }
@@ -316,7 +325,7 @@ impl State {
                 _ => false,
             },
             Command::ChooseTarget(target) => match dialog {
-                Dialog::Upload { to } => to.has(*target),
+                Dialog::Upload { to, .. } => to.has(*target),
                 _ => false,
             },
             Command::EditRule(RuleEdit::Tool(tool)) => match dialog {
@@ -371,7 +380,7 @@ impl State {
             Dialog::CreateContext { .. }
             | Dialog::RenameContext { .. }
             | Dialog::SaveAnswer { .. } => InDialog::Name,
-            Dialog::MoveContext { to, .. } | Dialog::Upload { to } => {
+            Dialog::MoveContext { to, .. } | Dialog::Upload { to, .. } => {
                 InDialog::Row(to.tree().current())
             }
             Dialog::Settings => InDialog::Palette,

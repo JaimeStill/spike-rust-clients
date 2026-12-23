@@ -11,6 +11,7 @@ use super::fresh::Topic;
 use super::overlay::Overlay;
 use crate::command::{NoticeKey, Refusal};
 use crate::dialog::Dialog;
+use crate::handed::{Handed, Listed, ListedFile, ListedId, ROWS};
 use crate::kit::notices::Notice;
 use crate::picker::Picker;
 use crate::uploads::{Event, Upload, UploadId};
@@ -58,12 +59,16 @@ impl State {
         // What the side pane has read needn't be read again before a person can choose.
         let path = self.path.shown().filter(|_| is_usable);
         let to = Picker::on(self.subject(target), self.tree.clone(), path);
-        self.ask(Dialog::Upload { to });
+        self.ask(Dialog::Upload {
+            to,
+            listed: Listed::default(),
+            rows: ROWS,
+        });
     }
 
     pub(super) fn choose_target(&mut self, chosen: ContextId) {
         if let Some(Overlay::Dialog(dialog, trouble)) = &mut self.overlay
-            && let Dialog::Upload { to } = &mut **dialog
+            && let Dialog::Upload { to, .. } = &mut **dialog
         {
             to.choose(chosen);
             // It said that what was chosen before is gone.
@@ -80,6 +85,116 @@ impl State {
             return Err(Refusal::NotThere);
         }
         self.check_target(context)
+    }
+
+    /// Uploads files, which are listed no more then.
+    pub(super) fn upload_into(&mut self, context: ContextId, files: Vec<PathBuf>) {
+        if let Some(listed) = self.listed_mut() {
+            listed.sent(&files);
+        }
+        self.uploads.add(context, files);
+    }
+
+    /// The files that wait for the person's word, while the dialog that lists them is open.
+    pub fn files_listed(&self) -> Option<&Listed> {
+        match self.dialog() {
+            Some(Dialog::Upload { listed, .. }) => Some(listed),
+            _ => None,
+        }
+    }
+
+    fn listed_mut(&mut self) -> Option<&mut Listed> {
+        match self.dialog_mut() {
+            Some(Dialog::Upload { listed, .. }) => Some(listed),
+            _ => None,
+        }
+    }
+
+    pub(super) fn check_take(&self, handed: &Handed) -> Result<(), Refusal> {
+        let is_empty = handed.files.is_empty() && handed.refused.is_empty();
+        (!is_empty).then_some(()).ok_or(Refusal::NotThere)
+    }
+
+    /// Whether the open dialog has this context chosen still, and it takes files.
+    fn is_target(&self, context: ContextId) -> bool {
+        let Some(Dialog::Upload { to, .. }) = self.dialog() else {
+            return false;
+        };
+        to.chosen().is_some_and(|it| it.id == context) && self.check_target(context).is_ok()
+    }
+
+    pub(super) fn take_files(&mut self, handed: Handed) {
+        let Handed {
+            files,
+            refused,
+            picked_for,
+        } = handed;
+        // One that opens for them is no dialog that they were picked in, whatever context it opens on.
+        let into = picked_for.filter(|context| self.is_target(*context));
+        if self.files_listed().is_none() {
+            self.begin_upload();
+        }
+        let not_taken = refused.len();
+        if let Some(listed) = self.listed_mut() {
+            listed.refuse(refused);
+        }
+        let count = files.len();
+        match into {
+            Some(context) if count > 0 => self.upload_into(context, files),
+            _ => {
+                if let Some(listed) = self.listed_mut() {
+                    listed.add(files);
+                }
+            }
+        }
+        let files = |count: usize| match count {
+            1 => "1 file".to_owned(),
+            count => format!("{count} files"),
+        };
+        let listed = (into.is_none() && count > 0)
+            .then(|| format!("{} listed, and not uploaded yet.", files(count)));
+        let not_taken = (not_taken > 0).then(|| format!("{} not taken.", files(not_taken)));
+        let said: Vec<String> = listed.into_iter().chain(not_taken).collect();
+        if !said.is_empty() {
+            self.tell(said.join(" "));
+        }
+    }
+
+    pub(super) fn check_leave_out(&self, id: ListedId) -> Result<(), Refusal> {
+        let is_there = self.files_listed().is_some_and(|listed| listed.has(id));
+        is_there.then_some(()).ok_or(Refusal::NotThere)
+    }
+
+    pub(super) fn leave_out(&mut self, id: ListedId) {
+        if let Some(listed) = self.listed_mut() {
+            listed.leave_out(id);
+        }
+    }
+
+    /// The files and the uploads that show in the open dialog, and how many of the longer list are left out.
+    pub fn rows_of_files(&self) -> (&[ListedFile], &[Upload], usize) {
+        let Some(Dialog::Upload { listed, rows, .. }) = self.dialog() else {
+            return (&[], &[], 0);
+        };
+        let (files, uploads) = (listed.files(), self.uploads());
+        let shown = |count: usize| count.min(*rows);
+        let longest = files.len().max(uploads.len());
+        (
+            &files[..shown(files.len())],
+            &uploads[..shown(uploads.len())],
+            longest - shown(longest),
+        )
+    }
+
+    pub(super) fn check_more_files(&self) -> Result<(), Refusal> {
+        let has_more = self.rows_of_files().2 > 0;
+        has_more.then_some(()).ok_or(Refusal::NotThere)
+    }
+
+    pub(super) fn show_more_files(&mut self) {
+        if let Some(Dialog::Upload { rows, .. }) = self.dialog_mut() {
+            *rows += ROWS;
+        }
     }
 }
 

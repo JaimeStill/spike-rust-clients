@@ -78,8 +78,6 @@
 //!
 //! Known, for later (review of m3-telling):
 //!
-//! - L6: `Begin(Task::Upload)` reads, so a client that only reads opens the upload dialog with every control in
-//!   it refused; decide it with the screen's uploads.
 //! - In a client that only reads, `Cancel` of an upload left from before is offered, and would send a delete
 //!   that is refused if the upload reached the service; classify it by what it has there.
 //! - Mid-session, the banner comes only once the listening is lost, after its reconnect attempts, about 15 s;
@@ -96,6 +94,7 @@ pub mod disk;
 mod doubt;
 pub mod filter;
 pub mod focus;
+pub mod handed;
 pub mod kit;
 pub mod location;
 pub mod picker;

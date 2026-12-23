@@ -6,6 +6,7 @@ use crate::contexts::{REFUSED, Service, Stock};
 use crate::item::{Held, Shows};
 use crate::search::Went;
 use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
+use crate::upload::Adding;
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Part;
 use mikoshi_domain::content::Preview;
@@ -64,6 +65,8 @@ pub(crate) enum Open {
     Search(Went),
     /// The filters of that search.
     Filters(Went),
+    /// The upload dialog, with this in it.
+    Upload(Adding),
     /// A first message that is being written in a context, which another client has deleted since.
     CutOff,
     /// The dialog that makes a context a filter fills, whose place another client has deleted as it was sent.
@@ -190,6 +193,7 @@ impl Client {
             Open::Notices => &[Asked::ToggleNotices],
             Open::Settings => &[Asked::ShowSettings],
             Open::Help => &[Asked::ShowHelp],
+            Open::Upload(_) => &[Asked::Begin(Task::Upload)],
         };
         for command in opening {
             client.ask(command.clone());
@@ -221,6 +225,7 @@ impl Client {
                 }
             }
             Open::Delete => client.confirm(),
+            Open::Upload(adding) => client.add_files(adding),
             Open::CutOff => {
                 let words = "What did the harbor master sign, and when?".to_owned();
                 client.ask(Asked::Write(Field::Message, words));
@@ -442,7 +447,7 @@ impl Client {
     }
 
     /// Gives the made-up state what a bench hears.
-    fn hear(&mut self, listen: &Listen, heard: Heard) {
+    pub(crate) fn hear(&mut self, listen: &Listen, heard: Heard) {
         self.screen.feed_mut().state.hear(listen, heard);
     }
 }

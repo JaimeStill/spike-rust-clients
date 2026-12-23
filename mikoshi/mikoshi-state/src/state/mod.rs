@@ -485,6 +485,9 @@ impl State {
             Command::Pick(Pick::Files(context)) => self.check_target(*context),
             Command::Pick(Pick::Place(item)) => self.check_save(item),
             Command::Upload(context, files) => self.check_upload(*context, files),
+            Command::Take(handed) => self.check_take(handed),
+            Command::LeaveOut(id) => self.check_leave_out(*id),
+            Command::ShowMoreFiles => self.check_more_files(),
             Command::Pause(id) => self.uploads.check_pause(*id),
             Command::GoOn(id) => self.uploads.check_go_on(*id),
             Command::Cancel(id) => self.uploads.check_cancel(*id),
@@ -569,7 +572,10 @@ impl State {
             Command::Choose(session, call, choice) => self.choose(session, call, choice),
             Command::Decide(session, decisions) => self.decide(session, decisions),
             Command::Pick(pick) => self.outbox.push(Event::PickWanted(pick)),
-            Command::Upload(context, files) => self.uploads.add(context, files),
+            Command::Upload(context, files) => self.upload_into(context, files),
+            Command::Take(handed) => self.take_files(handed),
+            Command::LeaveOut(id) => self.leave_out(id),
+            Command::ShowMoreFiles => self.show_more_files(),
             Command::Pause(id) => self.uploads.pause(id, &mut self.turns),
             Command::GoOn(id) => {
                 let event = self.uploads.go_on(id, &mut self.turns);
