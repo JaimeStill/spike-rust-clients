@@ -9,6 +9,7 @@
 use crate::client::{self, Client, Open};
 use crate::contexts::Stock;
 use crate::item::{Held, Shows};
+use crate::search::{Texts, Went};
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{Setting, Settings, TextSize};
 use native_components::tokens::Scheme;
@@ -147,6 +148,14 @@ each_state! {
     a_picture: screen(PHONE, Open::Item(Held::Picture)), |it| it.alike > 5, |it| it.controls > 5;
     an_item_that_cant_be_shown: screen(PHONE, Open::Item(Held::Unshown)), |it| it.alike > 5, |it| it.controls > 5;
     an_item_that_is_loading: screen(PHONE, Open::Item(Held::Unread)), |it| it.alike > 5, |it| it.controls > 5;
+    a_search: screen(WIDE, Open::Search(Went::Found(Texts::Dozen))), |it| it.alike > 20, |it| it.controls > 20;
+    a_search_on_a_phone: screen(PHONE, Open::Search(Went::Found(Texts::Dozen))), |it| it.alike > 5, |it| it.controls > 5;
+    a_search_not_asked_yet: screen(PHONE, Open::Search(Went::Unasked)), |it| it.alike > 5, |it| it.controls > 5;
+    a_search_that_found_nothing: screen(PHONE, Open::Search(Went::Nothing)), |it| it.alike > 5, |it| it.controls > 5;
+    a_search_on_its_way: screen(PHONE, Open::Search(Went::Reading)), |it| it.alike > 5, |it| it.controls > 5;
+    a_search_that_was_refused: screen(PHONE, Open::Search(Went::Refused)), |it| it.alike > 5, |it| it.controls > 5;
+    the_filters: screen(WIDE, Open::Filters(Went::Found(Texts::Dozen))), |it| it.alike > 2, |it| it.controls > 2;
+    filters_that_were_refused: screen(PHONE, Open::Filters(Went::Refused)), |it| it.alike > 2, |it| it.controls > 2;
     a_phone: screen(PHONE, Open::Nothing), |it| it.alike > 5, |it| it.controls > 5;
     the_drawer: screen(PHONE, Open::Drawer), |it| it.alike > 10, |it| it.controls > 10;
     a_dialog_on_a_phone: screen(PHONE, Open::Dialog), |it| it.sent > 0, |it| it.controls > 0;

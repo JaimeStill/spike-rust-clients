@@ -94,23 +94,31 @@ impl Query {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Conditions(Vec<Condition>);
 
+/// Why a condition is refused that [repeats](repeated) another.
+pub const REPEATED: &str = "a search takes one condition for each field and operator";
+
+/// The places of those that repeat an earlier one's field and operator, which a search takes one of, unless that is
+/// [`Op::In`].
+pub fn repeated<'a>(conditions: impl IntoIterator<Item = (&'a str, Op)>) -> Vec<usize> {
+    let mut seen = HashSet::new();
+    let places = conditions.into_iter().enumerate();
+    places
+        .filter(|(_, (_, op))| *op != Op::In)
+        .filter(|(_, own)| !seen.insert(*own))
+        .map(|(index, _)| index)
+        .collect()
+}
+
 impl Conditions {
     /// Takes `conditions`, or says which of them repeat an earlier one's field and operator.
     pub fn new(conditions: Vec<Condition>) -> Result<Self, Error> {
-        let mut seen = HashSet::new();
-        let refused: Vec<usize> = conditions
-            .iter()
-            .enumerate()
-            .filter(|(_, condition)| condition.op() != Op::In)
-            .filter(|(_, condition)| !seen.insert((condition.field(), condition.op())))
-            .map(|(index, _)| index)
-            .collect();
+        let refused = repeated(conditions.iter().map(|it| (it.field(), it.op())));
         if refused.is_empty() {
             return Ok(Self(conditions));
         }
         Err(Error::Conditions {
             refused,
-            detail: "a search takes one condition for each field and operator".to_owned(),
+            detail: REPEATED.to_owned(),
         })
     }
 

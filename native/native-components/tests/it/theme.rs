@@ -52,6 +52,40 @@ fn a_theme_carries_each_color_as_its_set_resolves_it() {
 }
 
 #[test]
+fn what_a_search_found_is_seen_and_read_on_a_control_in_each_set() {
+    use native_components::tokens::Color as Token;
+    let sets = Sets::shipped().unwrap();
+    let mut count = 0;
+    for palette in sets.names() {
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            let choice = Choice {
+                palette,
+                ..Choice::default()
+            };
+            let theme = Theme::new(&sets.resolve(&choice, scheme), Theme::TEXT, 1280.0);
+            // Under the pointer two sets' ink has too little to spare for a mark that is seen, which takes a little of it.
+            for (ground, least) in [(theme.bg.control, 4.5), (theme.bg.hover, 3.8)] {
+                let [red, green, blue, alpha] = theme.mark.parts();
+                let share = f32::from(alpha) / 255.0;
+                let under = ground.parts();
+                let over = |at: usize, own: u8| {
+                    let mixed = f32::from(own) * share + f32::from(under[at]) * (1.0 - share);
+                    mixed.round() as u8
+                };
+                let mixed = Token::rgb(over(0, red), over(1, green), over(2, blue));
+                let plain = |it: Color| Token::rgb(it.parts()[0], it.parts()[1], it.parts()[2]);
+                let contrast = mixed.contrast(plain(theme.ink));
+                assert!(contrast >= least, "{palette} {scheme:?}: {contrast:.2}");
+                let apart = mixed.distance(plain(ground));
+                assert!(apart >= 0.03, "{palette} {scheme:?}: {apart:.3} apart");
+            }
+            count += 1;
+        }
+    }
+    assert!(count >= 8);
+}
+
+#[test]
 fn spaces_and_sizes_follow_the_text_the_set_and_the_width() {
     let sets = Sets::shipped().unwrap();
     let regular = sets.resolve(&Choice::default(), Scheme::Light);

@@ -174,6 +174,8 @@ pub struct Theme {
     pub danger: Scale,
     /// Each hue's scale, in the order of [`Hue::ALL`]; read only where the color is the content.
     pub hues: [Scale; 8],
+    /// What lies behind the letters that a search found, on a control: some of the yellow over what is there.
+    pub mark: Color,
     /// The spaces.
     pub space: Spaces,
     /// The type scale.
@@ -255,6 +257,7 @@ impl Theme {
             warning: role(p, Role::Warning),
             danger: role(p, Role::Danger),
             hues: Hue::ALL.map(|hue| scale(p, hue)),
+            mark: mark(p),
             space: zero,
             size: Sizes {
                 xs: 0.0,
@@ -490,4 +493,24 @@ fn scale(p: &Palette, hue: Hue) -> Scale {
 
 fn role(p: &Palette, role: Role) -> Scale {
     scale_of(|step| p.role(role, step))
+}
+
+/// The most of the yellow that leaves what a control says in `ink` readable, up to the 30% that the web client covers a
+/// control with. The hue's tint is made for the window's own ground, and is hardly seen on a control's.
+fn mark(p: &Palette) -> Color {
+    const LEAST: f64 = 4.5;
+    let yellow = p.hue(Hue::Yellow, Step::Solid).channels();
+    let ink = p.neutral(Neutral::Ink);
+    let under = p.neutral(Neutral::Control).channels();
+    let is_readable = |share: &u16| {
+        let over = |at: usize| {
+            let sum = u16::from(yellow[at]) * share + u16::from(under[at]) * (100 - share);
+            u8::try_from(sum / 100).unwrap_or(u8::MAX)
+        };
+        let over = native_tokens::Color::rgb(over(0), over(1), over(2));
+        // A little over, for what a backend rounds.
+        over.contrast(ink) >= LEAST + 0.05
+    };
+    let share = (10..=30).rev().find(is_readable).unwrap_or(10);
+    color(p.hue(Hue::Yellow, Step::Solid)).faded(f32::from(share) / 100.0)
 }

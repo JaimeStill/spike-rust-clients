@@ -5,14 +5,20 @@ use super::dialog::{Inside, Part};
 use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
-use mikoshi_state::filter::Draft;
+use mikoshi_state::filter::{Draft, Purpose};
 use mikoshi_state::focus::{InDialog, InFilter};
 use native_components::{glyph_button_size, stepper_inline_size};
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Point, Rect, Ui};
 
 /// What stands over the conditions, as the web client's legend.
-const FILTER: &str = "Filter";
+fn legend(purpose: Purpose) -> &'static str {
+    match purpose {
+        Purpose::Context => "Filter",
+        Purpose::Search => "Conditions",
+    }
+}
+
 /// What is said on a condition that the service refused, which a tool is told of its value.
 const REFUSED: &str = "Refused";
 /// How wide a value's field is at least, in em. Where there is less beside the rest, it has a row of its own.
@@ -58,6 +64,12 @@ impl<F: Feed> Screen<F> {
         problem.or_else(refused)
     }
 
+    /// How the value of the condition at this place is typed, where that can't be guessed.
+    pub(super) fn condition_hint(&self, index: usize) -> Option<String> {
+        let filter = self.feed.state().dialog().and_then(|it| it.filter());
+        filter?.drafts().get(index).and_then(Draft::hint)
+    }
+
     /// Lays the conditions out under what is there.
     pub(super) fn conditions(
         &self,
@@ -67,7 +79,9 @@ impl<F: Feed> Screen<F> {
         width: f32,
     ) {
         let theme = &self.theme;
-        let legend = ui.words(FILTER, theme.notes());
+        let filter = self.feed.state().dialog().and_then(|it| it.filter());
+        let purpose = filter.map_or(Purpose::Search, |it| it.purpose());
+        let legend = ui.words(legend(purpose), theme.notes());
         let place = Rect::sized(
             Point::new(0.0, inside.next(theme.space.xs)),
             legend.width,
@@ -143,9 +157,7 @@ impl<F: Feed> Screen<F> {
             inside.put(id.clone(), place);
         }
         inside.grow(bottom);
-        let filter = self.feed.state().dialog().and_then(|it| it.filter());
-        let draft = filter.and_then(|filter| filter.drafts().get(index));
-        let hint = draft.and_then(Draft::hint).map(str::to_owned);
+        let hint = self.condition_hint(index);
         let problem = self.condition_problem(index);
         let is_wrong = problem.is_some();
         let hint = hint.map(|it| (it, theme.muted));

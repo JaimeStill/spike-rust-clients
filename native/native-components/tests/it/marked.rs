@@ -1,7 +1,6 @@
 //! A search's words in a list of entries, each with a box behind its letters.
 
 use crate::reading::usual;
-use native_components::tokens::Hue;
 use native_components::{Entries, Entry, EntryList, Marked};
 use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::Role;
@@ -104,7 +103,7 @@ fn open<D: Driver<Found>>(is_roomy: bool) -> D {
 
 fn each_mark_is_behind_its_letters_on_each_line_it_is_on<D: Driver<Found>>() {
     let window: D = open(false);
-    let behind = usual(false).hue(Hue::Yellow).tint;
+    let behind = usual(false).mark;
     let marks = window.app().marks();
     let boxes = marks.iter().filter_map(|it| match it {
         Mark::Fill(rect, color) if *color == behind => Some(*rect),

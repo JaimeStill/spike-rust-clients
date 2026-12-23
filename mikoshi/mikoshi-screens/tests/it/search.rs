@@ -1,0 +1,503 @@
+//! What a search found as a person finds it: how many, for what, each with its words marked, and the way there and back.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use crate::support::{Bare, open};
+use mikoshi_domain::entry::Unreadable;
+use mikoshi_domain::error::Error;
+use mikoshi_domain::search::{Match, Matches, Reason, Search, Semantic};
+use mikoshi_fixture::answers::{DIGEST, SHARE};
+use mikoshi_screens::Screen;
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::command::{Command, Field};
+use mikoshi_state::focus::{InDialog, InView};
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Found, Request};
+use mikoshi_state::settings::{Setting, Settings, TextSize};
+use mikoshi_state::state::Start;
+use mikoshi_state::view::View;
+use native_core::error::Error as ServiceError;
+use native_own::Window;
+use native_toolkit::contract::{Driver, Mark};
+use native_toolkit::controls::aria::Role;
+use native_toolkit::controls::{Key, Modifiers};
+use native_toolkit::{App, Point, Rect, Wheel};
+
+type Shown = Window<Screen<Bare>>;
+type Service = fn(&Request) -> Option<Answer>;
+
+const WIDE: (f32, f32) = (1280.0, 720.0);
+const PHONE: (f32, f32) = (390.0, 844.0);
+
+fn starting_at(terms: &str, size: (f32, f32)) -> Start {
+    Start {
+        location: Location::read(&format!("/contexts/{SHARE}/search{terms}")),
+        is_wide: size.0 > 700.0,
+        ..Start::default()
+    }
+}
+
+fn at(terms: &str, service: Service, size: (f32, f32)) -> Shown {
+    let mut window = open(starting_at(terms, size), service, size.0);
+    window.resize(size);
+    rest(&mut window);
+    window
+}
+
+fn rest(window: &mut Shown) {
+    window.frame();
+    window.rest();
+}
+
+/// The match with this number, of `name`, in this part of a text.
+fn one(number: usize, name: Option<&str>, snippet: &str) -> Match {
+    Match {
+        item: format!("01a28f30-0000-7000-8000-{number:012}")
+            .parse()
+            .unwrap(),
+        name: name.map(str::to_owned),
+        text_sha256: format!("{number:064x}").parse().unwrap(),
+        snippet: snippet.to_owned(),
+    }
+}
+
+fn row(number: usize) -> Id {
+    let own = one(number, None, "");
+    Id::View(InView::Match(own.text_sha256, own.item))
+}
+
+fn found(search: &Search, found: Vec<Match>) -> Found {
+    let total = found.len();
+    Found {
+        query: search.query.clone(),
+        matches: Matches {
+            found,
+            total,
+            unreadable: Vec::new(),
+        },
+        semantic: Semantic::Ran,
+    }
+}
+
+/// Forty, whose names hold what was asked for.
+fn many(request: &Request) -> Option<Answer> {
+    let Request::Search(search) = request else {
+        return None;
+    };
+    let query = search.query.as_str();
+    let matches = (1..=40).map(|it| {
+        let snippet = format!("one {query}, and another {query}, in text {it}");
+        one(it, Some(&format!("{query}-{it}.pdf")), &snippet)
+    });
+    Some(Answer::Search(Ok(found(search, matches.collect()))))
+}
+
+/// Of each kind: one of several words, one with no name, one by its meaning alone; and one that can't be read. By words
+/// alone.
+fn varied(request: &Request) -> Option<Answer> {
+    let Request::Search(search) = request else {
+        return None;
+    };
+    let matches = vec![
+        one(1, Some("The Ghost Fleet.pdf"), "of a GHOST FLEET at sea"),
+        one(2, None, "nothing of it"),
+    ];
+    let mut found = found(search, matches);
+    found.matches.unreadable.push(Unreadable {
+        id: Some(DIGEST.parse().unwrap()),
+        reason: "no text".to_owned(),
+    });
+    found.semantic = Semantic::LexicalOnly(Reason::NoEndpoint);
+    Some(Answer::Search(Ok(found)))
+}
+
+fn painted(window: &Shown, words: &str) -> Option<Rect> {
+    let mut marks = window.app().marks().iter();
+    marks.find_map(|mark| match mark {
+        Mark::Text(text) if text.text == words => Some(text.rect),
+        _ => None,
+    })
+}
+
+/// What is painted that starts like this.
+fn starting(window: &Shown, words: &str) -> Option<String> {
+    let mut marks = window.app().marks().iter();
+    marks.find_map(|mark| match mark {
+        Mark::Text(text) if text.text.starts_with(words) => Some(text.text.clone()),
+        _ => None,
+    })
+}
+
+fn told(window: &Shown, region: Region) -> Option<String> {
+    let page = window.app().page();
+    page.find(&Id::Region(region)).map(|it| it.name)
+}
+
+fn place(window: &Shown, id: &Id) -> Rect {
+    let mut places = window.app().places();
+    places.find(|(own, _, _)| *own == id).unwrap().1
+}
+
+fn shows(window: &Shown, id: &Id) -> bool {
+    let mut places = window.app().places();
+    places.any(|(own, rect, _)| own == id && rect.height() > 1.0)
+}
+
+fn scroll(window: &mut Shown, points: f32) {
+    window.wheel(Wheel {
+        points,
+        ..Wheel::default()
+    });
+    rest(window);
+}
+
+fn go_to(window: &mut Shown, id: &Id) {
+    for _ in 0..80 {
+        if window.app().focus() == Some(id) {
+            return;
+        }
+        window.tab(false);
+        window.frame();
+    }
+    panic!("Tab doesn't come to {id:?}");
+}
+
+#[test]
+fn each_match_says_its_name_and_where_with_the_words_marked() {
+    for size in [WIDE, PHONE] {
+        let window = at("?q=ghost+fleet", varied, size);
+        let page = window.app().page();
+        let first = page.find(&row(1)).unwrap();
+        assert_eq!(first.name, "The Ghost Fleet.pdf");
+        let about = "in content, of a GHOST FLEET at sea";
+        assert_eq!(first.about.as_deref(), Some(about));
+        let id = one(2, None, "").item.to_string();
+        assert_eq!(page.find(&row(2)).unwrap().name, id);
+        assert!(painted(&window, &id).is_some());
+        let unread = told(&window, Region::Damaged(2)).unwrap();
+        assert!(unread.contains("no text"), "{unread}");
+        assert!(painted(&window, &unread).is_some());
+
+        let theme = window.app().app.theme().clone();
+        let boxes = window.app().marks().iter().filter_map(|it| match it {
+            Mark::Fill(rect, color) if *color == theme.mark => Some(*rect),
+            _ => None,
+        });
+        let boxes: Vec<Rect> = boxes.collect();
+        assert_eq!(boxes.len(), 2, "the name's and the snippet's: {boxes:?}");
+        let texts = ["The Ghost Fleet.pdf", "of a GHOST FLEET at sea"];
+        for (behind, text) in boxes.iter().zip(texts) {
+            let text = painted(&window, text).unwrap();
+            assert!(behind.left > text.left && behind.right < text.right);
+            assert!(behind.top >= text.top - 0.5 && behind.bottom <= text.bottom + 0.5);
+        }
+    }
+}
+
+#[test]
+fn what_there_is_to_say_of_a_search_is_said_and_told() {
+    fn some(request: &Request, count: usize, total: usize) -> Option<Answer> {
+        let Answer::Search(Ok(mut found)) = many(request)? else {
+            return None;
+        };
+        found.matches.found.truncate(count);
+        found.matches.total = total;
+        Some(Answer::Search(Ok(found)))
+    }
+    let cases: [(&str, Service, &str); 6] = [
+        ("", many, "Search document names and content."),
+        (
+            "?q=gh",
+            |_| None,
+            "Searching for \u{201c}gh\u{201d}\u{2026}",
+        ),
+        (
+            "?q=gh",
+            |it| some(it, 0, 0),
+            "No matches for \u{201c}gh\u{201d}",
+        ),
+        (
+            "?q=gh",
+            |it| some(it, 1, 1),
+            "1 match for \u{201c}gh\u{201d}",
+        ),
+        ("?q=gh", many, "40 matches for \u{201c}gh\u{201d}"),
+        (
+            "?q=gh",
+            |it| some(it, 40, 312),
+            "40 of 312 matches for \u{201c}gh\u{201d}",
+        ),
+    ];
+    for (path, service, said) in cases {
+        let window = at(path, service, WIDE);
+        assert_eq!(told(&window, Region::Standing).as_deref(), Some(said));
+        assert!(painted(&window, said).is_some(), "{said}");
+        let page = window.app().page();
+        let standing = page.find(&Id::Region(Region::Standing)).unwrap();
+        assert_eq!(standing.role, Some(Role::Status), "it is told as it comes");
+        assert_eq!(told(&window, Region::Unlisted), None);
+    }
+}
+
+#[test]
+fn a_search_that_failed_says_why_and_can_be_asked_again() {
+    let fails: Service = |request| Some(request.failed(Error::Service(ServiceError::Timeout)));
+    let mut window = at("?q=ghost", fails, WIDE);
+    let why = told(&window, Region::Unlisted).unwrap();
+    assert!(
+        why.starts_with("Couldn't search. ") && why.len() > 20,
+        "{why}"
+    );
+    assert!(painted(&window, &why).is_some());
+    assert_eq!(told(&window, Region::Standing), None);
+    window.app_mut().app.feed_mut().answer = many;
+    let again = place(&window, &Id::View(InView::Reload));
+    window.click(again.center());
+    rest(&mut window);
+    assert_eq!(told(&window, Region::Unlisted), None);
+    assert!(shows(&window, &row(1)));
+}
+
+#[test]
+fn the_filters_are_counted_and_summed_up_on_a_line_that_moves_nothing() {
+    let filters =
+        "&route%5Bin%5D=document,audio&duration%5Bgt%5D=1000&kind%5Bnotnull%5D=&type%5Beq%5D=file";
+    let summary =
+        "route in document, audio \u{b7} duration gt 1000 \u{b7} kind notnull \u{b7} type eq file";
+    for size in [WIDE, PHONE] {
+        let plain = at("?q=ghost", many, size);
+        let window = at(&format!("?q=ghost{filters}"), varied, size);
+        assert_eq!(told(&plain, Region::Summary), None);
+        assert_eq!(told(&window, Region::Summary).as_deref(), Some(summary));
+        let lexical = "Lexical only: no embedding endpoint";
+        assert_eq!(told(&window, Region::Lexical).as_deref(), Some(lexical));
+        assert!(painted(&window, lexical).is_some());
+        // Neither line moves what is under it.
+        let list = Id::Region(Region::Listed);
+        assert_eq!(place(&plain, &list).top, place(&window, &list).top);
+        // It ends early on a phone, and a tool is told all of it.
+        let drawn = starting(&window, "route in").unwrap();
+        assert_eq!(drawn == summary, size == WIDE, "{drawn}");
+        assert_eq!(drawn.ends_with('\u{2026}'), size == PHONE);
+        let standing = told(&window, Region::Standing).unwrap();
+        assert!(standing.ends_with(&format!(", filtered by {summary}")));
+
+        let filters = Id::View(InView::Filters);
+        let about = |window: &Shown| window.app().page().find(&filters).unwrap().about;
+        assert_eq!(about(&window).as_deref(), Some("4 applied"));
+        assert_eq!(about(&plain), None);
+        let (count, button) = (painted(&window, "4").unwrap(), place(&window, &filters));
+        assert!(count.right > button.right - 20.0 && count.top < button.center().y);
+        assert_eq!(painted(&plain, "0"), None);
+    }
+}
+
+#[test]
+fn all_of_a_summary_that_is_cut_is_its_hint() {
+    let filters =
+        "?q=a&route%5Bin%5D=document,audio,vision,text&kind%5Bnotnull%5D=&type%5Beq%5D=file";
+    let mut window = at(filters, many, PHONE);
+    let whole = told(&window, Region::Summary).unwrap();
+    assert_eq!(painted(&window, &whole), None);
+    let line = place(&window, &Id::Region(Region::Summary));
+    window.point(line.center());
+    for _ in 0..200 {
+        window.frame();
+        window.rest();
+    }
+    let hint = painted(&window, &whole).expect("the hint");
+    assert!(hint.right <= PHONE.0, "{hint:?}");
+}
+
+#[test]
+fn the_head_stays_while_the_matches_scroll() {
+    for size in [WIDE, PHONE] {
+        let mut window = at("?q=ghost", many, size);
+        let fixed = [InView::Context, InView::Filters].map(Id::View);
+        let before: Vec<Rect> = fixed.iter().map(|id| place(&window, id)).collect();
+        let list = place(&window, &Id::Region(Region::Listed));
+        assert!(list.bottom <= size.1);
+        window.point(list.center());
+        window.frame();
+        scroll(&mut window, -600.0);
+        assert!(!shows(&window, &row(1)));
+        let after: Vec<Rect> = fixed.iter().map(|id| place(&window, id)).collect();
+        assert_eq!(before, after, "{size:?}");
+    }
+}
+
+/// At 390 by 500 in the largest text there is no room beneath the head.
+#[test]
+fn in_a_low_window_at_the_largest_text_each_match_comes_into_view() {
+    let mut start = starting_at("?q=ghost", (390.0, 500.0));
+    start.left.settings = Settings::default().with(Setting::TextSize(TextSize::Largest));
+    let mut window = open(start, many, 390.0);
+    window.resize((390.0, 500.0));
+    rest(&mut window);
+    for number in [1, 2, 3, 20] {
+        go_to(&mut window, &row(number));
+        rest(&mut window);
+        let own = place(&window, &row(number));
+        assert!(own.height() > 60.0 && own.bottom <= 500.0, "{own:?}");
+    }
+    go_to_back(&mut window, &Id::View(InView::Filters));
+    rest(&mut window);
+    let own = place(&window, &Id::View(InView::Filters));
+    assert!(own.height() > 30.0, "{own:?}");
+}
+
+fn go_to_back(window: &mut Shown, id: &Id) {
+    for _ in 0..80 {
+        if window.app().focus() == Some(id) {
+            return;
+        }
+        window.tab(true);
+        window.frame();
+    }
+    panic!("Shift+Tab doesn't come to {id:?}");
+}
+
+/// Opened by the keyboard and by the pointer.
+#[test]
+fn back_from_a_match_it_stands_as_it_was_left_and_nothing_is_asked() {
+    for by_key in [true, false] {
+        let mut window = at("?q=ghost&route%5Beq%5D=audio", many, WIDE);
+        go_to(&mut window, &row(12));
+        rest(&mut window);
+        let opened = window.app().app.state().location();
+        let before = place(&window, &row(12));
+        assert!(!shows(&window, &row(1)), "it has scrolled");
+        let typed = Command::Write(Field::Search, "half a".to_owned());
+        window.app_mut().app.ask(typed);
+        if by_key {
+            window.press(Key::Enter, Modifiers::NONE);
+        } else {
+            window.click(before.center());
+        }
+        rest(&mut window);
+        let View::Item(view) = window.app().app.state().view() else {
+            panic!("no item opened");
+        };
+        assert_eq!(view.id(), one(12, None, "").item);
+
+        window.app_mut().app.feed_mut().answer = |_| None;
+        window.app_mut().app.ask(Command::Back);
+        rest(&mut window);
+        let state = window.app().app.state();
+        assert_eq!(state.location(), opened);
+        assert_eq!(state.query(), "half a");
+        let waits = state.waits_for();
+        let is_search = |it: &Request| matches!(it, Request::Search(_));
+        assert!(!waits.iter().any(|it| is_search(&it.request)), "{waits:?}");
+        assert_eq!(place(&window, &row(12)), before);
+        assert_eq!(window.app().focus(), Some(&row(12)));
+    }
+}
+
+#[test]
+fn another_search_shows_the_matches_before_it_until_its_own_come_and_starts_at_the_top() {
+    let mut window = at("?q=ghost", many, WIDE);
+    go_to(&mut window, &row(12));
+    rest(&mut window);
+    window.app_mut().app.feed_mut().answer = |_| None;
+    let next = Location::read(&format!("/contexts/{SHARE}/search?q=fleet"));
+    window.app_mut().app.ask(Command::Open(next));
+    rest(&mut window);
+    let searching = "Searching for \u{201c}fleet\u{201d}\u{2026}";
+    assert_eq!(told(&window, Region::Standing).as_deref(), Some(searching));
+    // What shows still is marked for what it was found by.
+    let first = window.app().page().find(&row(1)).unwrap();
+    assert_eq!(first.name, "ghost-1.pdf");
+    let list = place(&window, &Id::Region(Region::Listed));
+    window.point(Point::new(list.center().x, list.center().y));
+    window.frame();
+    scroll(&mut window, -900.0);
+    assert!(!shows(&window, &row(1)));
+    window.app_mut().app.feed_mut().answer = many;
+    rest(&mut window);
+    assert_eq!(
+        window.app().page().find(&row(1)).unwrap().name,
+        "fleet-1.pdf"
+    );
+    assert!(shows(&window, &row(1)), "it starts at the top");
+}
+
+#[test]
+fn the_filters_of_a_search_open_under_the_name_the_web_gives_them() {
+    let refuses: Service = |request| {
+        let detail = "query route[in]: no such route".to_owned();
+        let refused = vec![0];
+        let is_search = matches!(request, Request::Search(_));
+        is_search.then(|| Answer::Search(Err(Error::Conditions { refused, detail })))
+    };
+    let mut window = at("?q=ghost&route%5Bin%5D=audio", refuses, WIDE);
+    let filters = place(&window, &Id::View(InView::Filters));
+    window.click(filters.center());
+    rest(&mut window);
+    assert!(painted(&window, "Conditions").is_some());
+    assert!(painted(&window, "Refused").is_some(), "the one it refused");
+    window.press(Key::Escape, Modifiers::NONE);
+    rest(&mut window);
+    assert_eq!(window.app().focus(), Some(&Id::View(InView::Filters)));
+    let page = window.app().page();
+    assert!(page.find(&Id::Dialog(InDialog::Confirm)).is_none());
+}
+
+mod stress {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// As many as show, each with as much of its text as shows, and the words in it as often as they can be.
+    fn most(request: &Request) -> Option<Answer> {
+        let Request::Search(search) = request else {
+            return None;
+        };
+        let matches = (1..=200).map(|it| {
+            let name = format!("a {it}-a-name-that-goes-on-for-longer-than-a-phone-is-wide.pdf");
+            one(it, Some(&name), &"a word ".repeat(28))
+        });
+        Some(Answer::Search(Ok(found(search, matches.collect()))))
+    }
+
+    /// The frame that first shows the most and longest matches, and each frame as they scroll, with a tool listening, take
+    /// no more than gate 2's 4 ms (docs/foundation-proof.md) on the drawing thread. Each is the least of five runs, since
+    /// whatever else the machine does only adds to them. A measure, so it runs alone and in release: `mise run stress`.
+    #[test]
+    #[ignore = "a measure, in release"]
+    fn the_most_matches_open_and_scroll_within_a_frame() {
+        let run = |width: f32| {
+            let mut window = at("?q=a", |_| None, (width, 720.0));
+            window.app_mut().app.feed_mut().answer = most;
+            let began = Instant::now();
+            window.frame();
+            let first = began.elapsed();
+            window.rest();
+            window.point(place(&window, &row(1)).center());
+            window.frame();
+            let mut frames: Vec<Duration> = Vec::new();
+            for _ in 0..60 {
+                window.wheel(Wheel {
+                    points: -120.0,
+                    ..Wheel::default()
+                });
+                let began = Instant::now();
+                window.frame();
+                frames.push(began.elapsed());
+            }
+            frames.sort();
+            (first, frames[30], frames[59])
+        };
+        for width in [1280.0, 390.0] {
+            let five: Vec<_> = (0..5).map(|_| run(width)).collect();
+            let first = five.iter().map(|it| it.0).min().unwrap();
+            let middle = five.iter().map(|it| it.1).min().unwrap();
+            let worst = five.iter().map(|it| it.2).min().unwrap();
+            eprintln!(
+                "200 matches at {width}: first {first:?}; scrolling median {middle:?}, worst {worst:?}"
+            );
+            let limit = native_toolkit::contract::time_limit(Duration::from_millis(4));
+            assert!(first < limit, "first: {first:?}");
+            assert!(worst < limit, "scrolling: {worst:?}");
+        }
+    }
+}

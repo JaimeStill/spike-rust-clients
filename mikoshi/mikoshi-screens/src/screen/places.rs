@@ -15,6 +15,15 @@ use native_markdown::Document;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
+/// What the entries of a view are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Shows {
+    /// A page of a context's items, by its number and size.
+    Page(NonZeroU64, usize),
+    /// What a search found, by the answer it came in.
+    Answer(u64),
+}
+
 /// One step of the history as the screen shows it.
 pub(super) struct Place {
     /// The step, by the state's number for it.
@@ -28,9 +37,10 @@ pub(super) struct Place {
     pub(super) scrolled: Body,
     /// The sessions of a context, or an item, which scroll by themselves.
     pub(super) listed: Body,
+    /// The items of a context, or the matches of a search.
     pub(super) items: EntryList<Id>,
-    /// Which page of the items that is, by its number and size: another starts at its top.
-    page: Option<(NonZeroU64, usize)>,
+    /// What the items are: others start at their top.
+    shows: Option<Shows>,
     /// The control of the view that has the focus, or had it as the place was left; none while the focus is elsewhere,
     /// where Back leaves it.
     pub(super) focus: Option<Id>,
@@ -62,18 +72,18 @@ impl Place {
             scrolled: Body::new(VIEW),
             listed: Body::new(LISTED),
             items: EntryList::new(ITEMS),
-            page: None,
+            shows: None,
             focus: None,
         }
     }
 }
 
 impl Place {
-    /// Notes which page of the items shows.
-    pub(super) fn turn_to(&mut self, page: Option<(NonZeroU64, usize)>) {
-        if self.page != page {
+    /// Notes what the items are that show.
+    pub(super) fn turn_to(&mut self, shows: Option<Shows>) {
+        if self.shows != shows {
             self.items = EntryList::new(ITEMS);
-            self.page = page;
+            self.shows = shows;
         }
     }
 }

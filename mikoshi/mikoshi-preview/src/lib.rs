@@ -5,7 +5,8 @@
 //! [`client::Fixture`] answers at once from made-up contexts and a made-up conversation.
 //!
 //! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`, `reading`,
-//! `unread-rest` and `too-long`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette
+//! `unread-rest` and `too-long`) and a search's (`results`, `most`, `prompt`, `none`, `searching`, `refused-search`,
+//! `filters` and `refused-filters`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette
 //! set, `PREVIEW_TEXT` the text size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many
 //! contexts there are, and `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a
 //! context three pages down its parent's children. `BENCH_COPIES` puts that many answers, which differ from each
@@ -48,6 +49,7 @@ mod looks;
 mod overlay;
 #[cfg(test)]
 mod parity;
+mod search;
 mod session;
 
 use bench::Measure;
@@ -58,6 +60,7 @@ use mikoshi_screens::scheme_named;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{SetName, Setting, TextSize};
 use native_catalog::Themes;
+use search::{Texts, Went};
 use session::Talk;
 use std::env;
 use std::process::ExitCode;
@@ -136,6 +139,14 @@ fn options() -> Result<Options, String> {
         "picture" => options.open = Open::Item(Held::Picture),
         "unshown" => options.open = Open::Item(Held::Unshown),
         "unread" => options.open = Open::Item(Held::Unread),
+        "results" => options.open = Open::Search(Went::Found(Texts::Dozen)),
+        "most" => options.open = Open::Search(Went::Found(Texts::Most)),
+        "prompt" => options.open = Open::Search(Went::Unasked),
+        "none" => options.open = Open::Search(Went::Nothing),
+        "searching" => options.open = Open::Search(Went::Reading),
+        "refused-search" => options.open = Open::Search(Went::Refused),
+        "filters" => options.open = Open::Filters(Went::Found(Texts::Dozen)),
+        "refused-filters" => options.open = Open::Filters(Went::Refused),
         "long" => options.talk = Talk::Long,
         "working" => options.talk = Talk::Working,
         "failing" => options.talk = Talk::Failing,

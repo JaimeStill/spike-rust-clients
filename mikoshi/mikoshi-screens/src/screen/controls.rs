@@ -9,12 +9,34 @@ use mikoshi_state::command::Field;
 use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
 use native_components::glyph::octicons;
 use native_components::{
-    Kind, Prompt, button_size, button_size_within, button_within, check, check_size, choice,
+    Kind, Prompt, Theme, button_size, button_size_within, button_within, check, check_size, choice,
     choice_height, danger_button, danger_button_size, field, field_height, glyph_button, stepper,
     stepper_height, stepper_inline,
 };
 use native_toolkit::controls::Kind as Does;
-use native_toolkit::{Job, Rect, Style, Ui};
+use native_toolkit::{Job, Point, Rect, Style, Ui};
+
+/// Shows how many there are of what a button is about over its corner, as the web client does, where there are any.
+pub(super) fn count(ui: &mut Ui<'_, Id>, theme: &Theme, count: usize, button: Rect) {
+    if count == 0 {
+        return;
+    }
+    let size = theme.size.xs;
+    let line = (size * theme.leading.ui).round();
+    let style = Style {
+        size,
+        line,
+        ..theme.words(theme.accent.on)
+    };
+    let words = ui.words(&count.to_string(), style);
+    let wide = (words.width + 2.0 * theme.space.xs3).max(line).ceil();
+    let corner = Point::new(button.right - wide, button.top);
+    let corner = corner.moved((wide / 4.0).round(), -(line / 4.0).round());
+    let pill = Rect::sized(corner, wide, line);
+    ui.backend.fill(pill, line / 2.0, theme.accent.solid);
+    let at = Point::new(pill.center().x - words.width / 2.0, pill.top);
+    ui.backend.text(at, &words, None);
+}
 
 impl<F: Feed> Screen<F> {
     /// How wide and high a control is, where there is room for one this wide.

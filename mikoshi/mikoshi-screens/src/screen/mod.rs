@@ -30,6 +30,7 @@ mod pane;
 mod picker;
 mod places;
 mod removal;
+mod search;
 mod session;
 mod sessions;
 mod view;
@@ -44,6 +45,7 @@ use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::Told;
 use self::picker::Choosing;
 use self::places::{Place, content_name};
+use self::search::Results;
 use crate::Feed;
 use crate::follow;
 use mikoshi_domain::content::Preview;
@@ -132,15 +134,19 @@ pub enum Region {
     Standing,
     /// What is said of a text of which only the beginning shows, at its end.
     Below,
-    /// An item of the list that can't be read, by its place there.
+    /// By which filters a search was asked.
+    Summary,
+    /// Why a search was by words alone.
+    Lexical,
+    /// An item or a match of the list that can't be read, by its place there.
     Damaged(usize),
     /// The heading over the sessions of a context.
     Sessions,
-    /// The items or the sessions themselves, which scroll beneath all that stands over them.
+    /// The items, the sessions or the matches themselves, which scroll beneath all that stands over them.
     Listed,
     /// That the first message of a session is on its way.
     Sending,
-    /// Why the items or the sessions, or more of these, can't be read.
+    /// Why the items or the sessions, or more of these, can't be read, or a search failed.
     Unlisted,
     /// The path of the selected context, over its actions.
     Selected,
@@ -233,6 +239,8 @@ pub struct Screen<F> {
     warnings: Option<(String, Option<String>)>,
     /// What the items on view say, and where each goes.
     listing: RefCell<Option<Rc<Listing>>>,
+    /// What the matches on view say, and where each goes.
+    results: RefCell<Option<Rc<Results>>>,
 }
 
 impl<F: Feed> Screen<F> {
@@ -266,6 +274,7 @@ impl<F: Feed> Screen<F> {
             said: Told::default(),
             warnings: None,
             listing: RefCell::new(None),
+            results: RefCell::new(None),
         };
         client.settle();
         client

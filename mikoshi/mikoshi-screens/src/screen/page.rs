@@ -4,6 +4,7 @@ use super::body::{BODY, LISTED, TEXT, VIEW};
 use super::dialog::{KEYBOARD, THEME};
 use super::names::{asked, field_of, is_below, name, offered, rows};
 use super::picker::PARENT;
+use super::search::MATCHES;
 use super::{Command, Id, Region, Screen, TITLE};
 use crate::Feed;
 use mikoshi_domain::chat::answer::Ending;
@@ -83,19 +84,25 @@ fn is_missing(at: &Focus) -> bool {
     )
 }
 
-/// Whether a control stands in the list of the view: a context's items or its sessions.
+/// Whether a control stands in the list of the view: a context's items, its sessions, or a search's matches.
 fn is_listed(id: &Id) -> bool {
     matches!(
         id,
-        Id::View(InView::Reload | InView::Session(_) | InView::Older | InView::Item(_))
+        Id::View(
+            InView::Reload
+                | InView::Session(_)
+                | InView::Older
+                | InView::Item(_)
+                | InView::Match(..)
+        )
     )
 }
 
-/// Whether a control is one of the items or the sessions, or reads more of those.
+/// Whether a control is one of the items, the sessions or the matches, or reads more of those.
 pub(super) fn is_row(id: &Id) -> bool {
     matches!(
         id,
-        Id::View(InView::Session(_) | InView::Older | InView::Item(_))
+        Id::View(InView::Session(_) | InView::Older | InView::Item(_) | InView::Match(..))
     )
 }
 
@@ -165,8 +172,8 @@ impl<F: Feed> Screen<F> {
         let mut has_talk = self.has_conversation();
         // Whether what stands above the list is still to be declared.
         let mut has_list = self.has_list();
-        // Whether a context's items are still to be declared, all at once, as the rows of their list.
-        let mut has_items = self.has_items();
+        // Whether a context's items or a search's matches are still to be declared, all at once, as the rows of their list.
+        let mut has_items = self.has_items() || self.has_search();
         // Whether what there is to say of the item, what there is of its content, and a text in it are still to be declared.
         let (mut has_facts, mut has_content) = (self.item().is_some(), self.item().is_some());
         let mut has_text = self.has_text();
@@ -187,7 +194,7 @@ impl<F: Feed> Screen<F> {
                     self.sessions_head(&mut page);
                 }
                 if open == Some(Region::View) && std::mem::take(&mut has_items) {
-                    self.declare_items(&mut page);
+                    self.declare_entries(&mut page);
                 }
                 if open == Some(Region::View) {
                     if std::mem::take(&mut has_facts) {
@@ -251,12 +258,11 @@ impl<F: Feed> Screen<F> {
                 _ => {}
             }
             // One that can't be read is no stop, so there may be none in the order.
-            if matches!(id, Id::View(InView::Item(_) | InView::PageSize))
-                && std::mem::take(&mut has_items)
-            {
-                self.declare_items(&mut page);
+            let is_entry = matches!(id, Id::View(InView::Item(_) | InView::Match(..)));
+            if (is_entry || id == Id::View(InView::PageSize)) && std::mem::take(&mut has_items) {
+                self.declare_entries(&mut page);
             }
-            if matches!(id, Id::View(InView::Item(_))) {
+            if is_entry {
                 continue;
             }
             let scrolls = is_row(&id) || self.item().is_some() && is_of_item(&id);
@@ -366,7 +372,7 @@ impl<F: Feed> Screen<F> {
             self.sessions_head(&mut page);
         }
         if open == Some(Region::View) && has_items {
-            self.declare_items(&mut page);
+            self.declare_entries(&mut page);
         }
         if open == Some(Region::View) && has_facts {
             self.facts_said(&mut page);
@@ -456,6 +462,10 @@ impl<F: Feed> Screen<F> {
                 let binding = BINDINGS.iter().find(|it| it.control == *way);
                 binding.map(|it| it.key())
             }
+            Focus::View(InView::Filters) => match self.filters_applied() {
+                0 => None,
+                count => Some(format!("{count} applied")),
+            },
             // The warnings are read as what the stop is about, and drawn as running text.
             Focus::Dialog(InDialog::Warnings) => Some(self.warned()?.to_owned()),
             Focus::Dialog(InDialog::Occurrence(cited)) => {
@@ -486,6 +496,13 @@ impl<F: Feed> Screen<F> {
         // What is wrong with a field may be why it can't be sent as well, which is told once.
         let is_told = |it: &String| refused.as_ref().is_some_and(|why| why.ends_with(it));
         let about = about.filter(|it| !is_told(it));
+        // How its value is typed is drawn over what is wrong with it, and told before that.
+        let hint = match at {
+            Focus::Dialog(InDialog::Filter(InFilter::Value(index))) => self.condition_hint(*index),
+            _ => None,
+        };
+        let said: Vec<String> = hint.into_iter().chain(about).collect();
+        let about = (!said.is_empty()).then(|| said.join(" "));
         let is_stop = matches!(own.kind.click(), Some(Ok(command)) if command.stops());
         let is_heading = self.feed.state().is_heading(at);
         let stop = if is_heading { Stop::Program } else { Stop::Tab };
@@ -528,9 +545,12 @@ impl<F: Feed> Screen<F> {
             Region::Empty if self.is_nowhere() => (NOWHERE.to_owned(), Role::Text),
             Region::Empty => (EMPTY.to_owned(), Role::Text),
             Region::Sessions => (SESSIONS.to_owned(), Role::Heading),
+            Region::Summary => (self.filters_said(), Role::Text),
+            Region::Lexical => (self.lexical_only().unwrap_or_default(), Role::Status),
             Region::Listed => {
                 let name = match self.feed.state().view() {
                     View::Context(_) => ITEMS,
+                    View::Search(_) => MATCHES,
                     View::Item(_) => ITEM,
                     _ => SESSIONS,
                 };
@@ -550,7 +570,8 @@ impl<F: Feed> Screen<F> {
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
             Region::Standing => {
                 // It is told when it changes, as the web client's status line is.
-                (self.standing(), Role::Status)
+                let said = self.standing();
+                (self.found_told(said), Role::Status)
             }
             Region::Notices => {
                 let name = if self.feed.state().notices().is_empty() {
@@ -614,6 +635,7 @@ impl<F: Feed> Screen<F> {
                 Rest::More(_) | Rest::End => String::new(),
             },
             View::Context(view) => counted(view),
+            View::Search(view) => Self::found_said(view),
             View::Item(_) => self.content_told(false).unwrap_or_default(),
             // Each other view says what it is by what it shows.
             _ => String::new(),
@@ -627,6 +649,7 @@ impl<F: Feed> Screen<F> {
                 let error = view.covered().error()?;
                 Some(format!("{UNREAD} {error}"))
             }
+            View::Search(view) => Self::unfound(view),
             View::Sessions(view) => match view.sessions().rest() {
                 Rest::Failed(_, error) => Some(error.to_string()),
                 _ => None,
@@ -665,12 +688,23 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// Declares the entries of the view, as the rows of their list.
+    fn declare_entries<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
+        if self.has_search() {
+            self.declare_matches(page);
+        } else {
+            self.declare_items(page);
+        }
+    }
+
     /// Declares what stands above the list: what there is to say of it, and over the sessions also why the last message
     /// wasn't sent, and their heading.
     fn sessions_head(&self, page: &mut Page<'_, Id, Command>) {
         let address = Address::New(self.feed.state().selected());
-        if self.has_items() {
+        if self.has_items() || self.has_search() {
             for (said, there) in [
+                (Region::Summary, self.filters_applied() > 0),
+                (Region::Lexical, self.lexical_only().is_some()),
                 (Region::Standing, !self.standing().is_empty()),
                 (Region::Unlisted, self.unlisted().is_some()),
             ] {
@@ -730,9 +764,9 @@ impl<F: Feed> Screen<F> {
         matches!(self.feed.state().view(), View::Context(_))
     }
 
-    /// Whether what shows is a list of the context's, under a head that stays: its items or its sessions.
+    /// Whether what shows is a list, under a head that stays: a context's items or sessions, or what a search found.
     pub(super) fn has_list(&self) -> bool {
-        self.has_items() || self.has_sessions()
+        self.has_items() || self.has_sessions() || self.has_search()
     }
 
     /// Whether the sessions of a context show.

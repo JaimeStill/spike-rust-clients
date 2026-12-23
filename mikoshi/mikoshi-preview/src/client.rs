@@ -4,6 +4,7 @@
 use crate::bench::{Bench, Measure};
 use crate::contexts::{REFUSED, Service, Stock};
 use crate::item::{Held, Shows};
+use crate::search::Went;
 use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Part;
@@ -58,6 +59,10 @@ pub(crate) enum Open {
     Help,
     /// The item with this in it, in place of the conversation.
     Item(Held),
+    /// A search that went like this.
+    Search(Went),
+    /// The filters of that search.
+    Filters(Went),
 }
 
 impl Default for Options {
@@ -133,9 +138,14 @@ impl Client {
             Open::Item(held) => Some(held),
             _ => None,
         };
+        let went = match options.open {
+            Open::Search(went) | Open::Filters(went) => Some(went),
+            _ => None,
+        };
         let mut start = Start {
             location: held
                 .and_then(|_| Held::location())
+                .or_else(|| went?.location())
                 .unwrap_or(options.location),
             is_wide: options.is_wide,
             ..Start::default()
@@ -143,7 +153,7 @@ impl Client {
         start.left.settings = options.settings;
         let feed = Fixture {
             state: State::new(start),
-            service: Service::talking(options.stock, options.talk, held),
+            service: Service::talking(options.stock, options.talk, (held, went)),
         };
         let mut client = Self {
             screen: mikoshi_screens::Screen::new(feed, themes, options.system),
@@ -151,7 +161,8 @@ impl Client {
             answer: Vec::new().into_iter(),
         };
         let opening: &[Asked] = match options.open {
-            Open::Nothing | Open::Item(_) => &[],
+            Open::Nothing | Open::Item(_) | Open::Search(_) => &[],
+            Open::Filters(_) => &[Asked::Begin(Task::FilterSearch)],
             Open::Drawer => &[Asked::ToggleContexts],
             Open::Dialog => &[Asked::Begin(Task::CreateContext)],
             Open::Query => &[

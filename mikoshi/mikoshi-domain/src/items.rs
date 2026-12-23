@@ -24,6 +24,21 @@ use crate::word::words;
 
 const READS_AT_ONCE: NonZeroUsize = NonZeroUsize::new(8).unwrap();
 
+/// The routes that the service knows at `ce3a365`: the way an item goes as it is read. A filter by another finds nothing.
+pub const ROUTES: [&str; 11] = [
+    "document",
+    "office",
+    "vision",
+    "vision-converted",
+    "nested",
+    "onenote",
+    "archive",
+    "audio",
+    "video",
+    "text",
+    "unrouted",
+];
+
 words! {
     /// What made an item.
     pub enum ItemType {

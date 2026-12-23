@@ -1,6 +1,6 @@
 //! A text with parts of it marked, as HTML's `mark` does: where a search's words stand in it.
 
-use native_toolkit::{Laid, Line, Rect};
+use native_toolkit::{Color, Job, Laid, Line, Rect, Style};
 use std::ops::Range;
 
 /// A text, and which parts of it are marked, in bytes. A tool is told the text alone.
@@ -11,7 +11,7 @@ pub struct Marked {
 }
 
 impl Marked {
-    /// This text with these parts marked.
+    /// This text with these parts marked, in order, none within another.
     pub fn new(text: impl Into<String>, marks: Vec<Range<usize>>) -> Self {
         let text = text.into();
         Self { text, marks }
@@ -20,6 +20,24 @@ impl Marked {
     /// The text.
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// The text to lay out, what is marked in the color `ink`, since a quiet one is too faint on what lies behind it.
+    pub(crate) fn job(&self, style: &Style, ink: Color) -> Job {
+        let mut job = Job::new("", style.clone());
+        let mut from = 0;
+        for mark in &self.marks {
+            let before = self.text.get(from..mark.start).unwrap_or_default();
+            job.push(before, style.clone());
+            let color = Style {
+                color: ink,
+                ..style.clone()
+            };
+            job.push(self.text.get(mark.clone()).unwrap_or_default(), color);
+            from = mark.end;
+        }
+        job.push(self.text.get(from..).unwrap_or_default(), style.clone());
+        job
     }
 
     /// The boxes behind the marks, from the corner of the text as it was `laid` out: one for each line that a mark is on.

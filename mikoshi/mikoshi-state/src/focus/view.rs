@@ -172,13 +172,7 @@ impl State {
 
     pub(super) fn search_control(&self, view: &SearchView, control: &InView) -> Option<Control> {
         Some(match control {
-            InView::Filters => {
-                let label = match view.conditions().as_slice().len() {
-                    0 => "Filters".to_owned(),
-                    count => format!("Filters, {count} applied"),
-                };
-                self.button(label, Command::Begin(Task::FilterSearch))
-            }
+            InView::Filters => self.button("Filters", Command::Begin(Task::FilterSearch)),
             InView::Match(text, item) => {
                 let found = view.found()?.matches.found.iter();
                 let mut found = found.filter(|it| (it.text_sha256, it.item) == (*text, *item));

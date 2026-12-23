@@ -1,7 +1,6 @@
 //! One entry of a list of things: its name and how it stands, over a quiet line of what else there is to say of it, as a
 //! button that opens it.
 
-use crate::tokens::Hue;
 use crate::{Marked, Theme, ring};
 use native_toolkit::{
     Backend, Color, Job, Laid, List, Look, Many, Page, Painter, Point, Rect, Style, Ui,
@@ -152,7 +151,7 @@ impl<I: Clone + PartialEq + Hash, C, E: Entries<I, C>> Painter<I> for Drawer<'_,
             ui.backend
                 .edge(place, theme.radius.s, theme.width.thin, edge);
         }
-        let behind = self.theme.hue(Hue::Yellow).tint;
+        let behind = self.theme.mark;
         for mark in &lines.marks {
             ui.backend
                 .fill(mark.moved(place.left, place.top), 0.0, behind);
@@ -248,7 +247,7 @@ fn lay(
         .parts
         .iter()
         .map(|part| {
-            let mut job = Job::new(part.text(), quiet.clone());
+            let mut job = part.job(&quiet, theme.ink);
             job.width = inner + 0.5;
             (part, backend.lay(job))
         })

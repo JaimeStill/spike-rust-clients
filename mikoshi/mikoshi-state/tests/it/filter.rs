@@ -6,6 +6,7 @@ use crate::support::Frame;
 use crate::support::{SHARE, World, conditions, context, terms};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::filter::Op;
+use mikoshi_domain::search::REPEATED;
 use mikoshi_domain::time::Zone;
 use mikoshi_state::command::{Change, Command, Field, FilterEdit, Kind, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
@@ -89,9 +90,13 @@ fn what_is_unfinished_is_marked_and_cannot_be_applied() {
     assert!(
         matches!(confirm(&state), Err(Refusal::Unfinished(text)) if text == "kind needs a value")
     );
-    write(&mut state, 1, "pdf");
     edit(&mut state, FilterEdit::Field(2, "kind".into()));
     edit(&mut state, FilterEdit::Op(2, Op::Eq));
+    // That it repeats another is said at once, though neither has a value; that it has none, once it was left.
+    let said = |state: &State, index| state.problem(Field::Condition(index));
+    assert_eq!(said(&state, 2).as_deref(), Some(REPEATED));
+    assert_eq!((said(&state, 1), problems(&state)), (None, vec![1, 2]));
+    write(&mut state, 1, "pdf");
     write(&mut state, 2, "ogg");
     assert_eq!(problems(&state), [2]);
     edit(&mut state, FilterEdit::Op(2, Op::In));
