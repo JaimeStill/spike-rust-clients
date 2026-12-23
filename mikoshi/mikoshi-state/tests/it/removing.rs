@@ -799,6 +799,51 @@ fn a_message_in_a_context_whose_place_is_not_known_may_go_too() {
     }
 }
 
+/// The open dialog calls a context that loses the item what another client has just called it, and says that it changed.
+#[test]
+fn a_dialog_calls_what_loses_the_item_by_its_name_of_now() {
+    let mut world = World::new();
+    let mut life = Life::new(&mut world, Of::Item);
+    for step in [Step::Begin, Step::Read, Step::Passes] {
+        life.does(step);
+    }
+    let before = life.asked().unwrap();
+    assert!(!before.contains("named-1"), "{before}");
+    life.does(Step::Other(Theirs::Rename, true));
+    life.does(Step::Read);
+    let now = life.asked().unwrap();
+    assert!(now.contains("named-1"), "{now}");
+    assert!(life.state.trouble().is_some());
+}
+
+/// A context that another client moved unheard, and that is deleted from where the dialog then has it, leaves the person at
+/// what it was in last, whichever comes first, the answer or the news. The walks hold where they are, by name.
+#[test]
+fn a_context_that_was_moved_before_its_delete_leaves_the_one_it_was_in_last() {
+    for last in [Step::Answer, Step::Tells] {
+        let mut world = World::new();
+        let mut life = Life::new(&mut world, Of::Leaf);
+        for step in [
+            Step::Begin,
+            Step::Press,
+            Step::Other(Theirs::Move, false),
+            Step::Answer,
+            Step::Passes,
+            // Where it is now isn't read yet, so nothing can be deleted.
+            Step::Press,
+            Step::Answer,
+            Step::Read,
+            Step::Passes,
+            Step::Press,
+            last,
+        ] {
+            life.does(step);
+        }
+        let (parent, _) = life.was.clone().unwrap();
+        assert_eq!(life.state.location(), Location::Context(parent), "{last:?}");
+    }
+}
+
 /// The dialog that asks about a delete again, once the one that sent it is closed, says at once that it may have been done.
 #[test]
 fn a_dialog_opened_again_says_that_the_delete_may_have_been_done() {

@@ -201,11 +201,11 @@ impl State {
             }
         }
         let below = match trouble {
-            Trouble::Changed { now } => now.parent().map(|parent| {
-                let names = self.tree.names(now.id());
-                let names = names.unwrap_or_else(|| vec![now.name().to_string()]);
-                let id = now.id();
-                (Subject { id, names }, parent)
+            // Where the way down to it isn't known yet the question stays as it was, and so does what a delete looks for:
+            // it can't be done until the way was read, and shows.
+            Trouble::Changed { now } => now.parent().and_then(|parent| {
+                let (id, names) = (now.id(), self.tree.names(now.id())?);
+                Some((Subject { id, names }, parent))
             }),
             _ => None,
         };
