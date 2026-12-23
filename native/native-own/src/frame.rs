@@ -31,6 +31,8 @@ pub struct Kit {
     pub wake: Option<Duration>,
     pub shape: Option<Shape>,
     pub is_closed: bool,
+    /// Whether its fields take the keys of a Mac.
+    pub is_mac: bool,
 }
 
 impl Kit {
@@ -180,7 +182,12 @@ impl Backend for Frame<'_> {
         let kept = kit.fields.remove(&node).filter(|_| !doing.is_new);
         let mut kept = kept.unwrap_or_else(|| Kept::new(&mut kit.fonts, &field));
         let copy = &mut |text| kit.copied = Some(text);
-        let edited = kept.follow(&mut kit.fonts, &mut field, (typed, drags, is_whole), copy);
+        let edited = kept.follow(
+            &mut kit.fonts,
+            &mut field,
+            (typed, drags, is_whole),
+            (copy, kit.is_mac),
+        );
         kept.tell(node, doing.node, &mut kit.nodes);
 
         let (inner, origin, editor) = (kept.inner(), kept.origin(), kept.editor());

@@ -462,6 +462,13 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
         app.show(&mut ui);
         ui.show_hint();
         self.has_gone = false;
+        self.find_unreached(app, backend);
+        // A tool is told of the page that was drawn, before what was typed is run, which may bring another: a dialog that an
+        // answer closes there has its field drawn already, and nothing that the field would be in. What comes of it is
+        // drawn and told in the next frame.
+        let page = self.page(app);
+        self.update(&page, &input, backend);
+        drop(page);
         let edits = std::mem::take(&mut self.edits);
         let is_edited = !edits.is_empty();
         for (id, text) in edits {
@@ -482,13 +489,11 @@ impl<I: Clone + PartialEq + Hash> Toolkit<I> {
             self.has_gone = true;
             backend.wake();
         }
-        self.find_unreached(app, backend);
         let page = self.page(app);
         if self.reach(&page) != self.under {
             // Something else has come under the pointer, and shows it in the next frame.
             backend.wake();
         }
-        self.update(&page, &input, backend);
     }
 
     /// Whether an event is what a key types that has just been a command. The command may have moved the focus to a

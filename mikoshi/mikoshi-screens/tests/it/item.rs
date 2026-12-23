@@ -1082,11 +1082,7 @@ fn escape_closes_the_notices_over_a_text_before_it_lets_go_of_what_is_selected()
             window.click(place(&window, &content).center());
             rest(&mut window);
             if selects {
-                let control = Modifiers {
-                    control: true,
-                    ..Modifiers::NONE
-                };
-                window.press(Key::Char('a'), control);
+                window.select_all();
                 rest(&mut window);
             }
             window.press(Key::Char('n'), Modifiers::NONE);

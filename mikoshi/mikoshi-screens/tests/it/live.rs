@@ -71,7 +71,7 @@ fn what_the_service_answers_reaches_the_screen_by_the_frames_alone() {
         _ = rung.send(());
     });
     let themes = Themes::read(Vec::new()).unwrap_or_else(|it| panic!("the shipped sets: {it}"));
-    let mut window = Window::open(
+    let mut window: Window<_> = Window::open(
         (1280.0, 720.0),
         Watched::new(Screen::new(app, themes, Scheme::Light)),
     );

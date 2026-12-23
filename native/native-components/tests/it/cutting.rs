@@ -2,11 +2,10 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::reading;
-use crate::reading::{CONTROL, Window, change, copied, frames, open, painted, shown};
+use crate::reading::{Window, change, copied, frames, open, painted, shown};
 use native_components::{Command, Scroll};
 use native_markdown::{Citations, Content, Form, Speaker};
 use native_toolkit::contract::{Driver, Heard, Ink};
-use native_toolkit::controls::Key;
 use native_toolkit::controls::aria::{Node, NodeId, Role};
 use native_toolkit::{Point, ROOT, Rect};
 
@@ -72,7 +71,7 @@ fn pieces(reading: &impl Driver<Window>) -> usize {
 }
 
 fn all(reading: &mut impl Driver<Window>) {
-    reading.press(Key::Char('a'), CONTROL);
+    reading.select_all();
     reading.frame();
 }
 

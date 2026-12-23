@@ -4,8 +4,8 @@
 
 use crate::reading;
 use crate::reading::{
-    ANSWER, CONTROL, Id, Random, Transcript, Window, change, copied, fingers, frames, open,
-    painted, shown, usual,
+    ANSWER, Id, Random, Transcript, Window, change, copied, fingers, frames, open, painted, shown,
+    usual,
 };
 use native_components::Command;
 use native_markdown::{Citations, Content, Form, Speaker};
@@ -17,7 +17,6 @@ on_each_backend!(
     fifty_drags_in_a_wide_window,
     fifty_drags_in_a_middling_window,
     fifty_drags_in_a_narrow_window,
-    everything_copies_as_it_reads,
     a_selection_starts_and_ends_at_the_letters_pointed_at,
     a_selection_after_letters_of_several_code_points_is_what_is_pointed_at,
     a_click_and_a_copy_take_the_passage_clicked_and_show_it,
@@ -25,6 +24,8 @@ on_each_backend!(
     a_program_sends_the_commands_that_keys_do,
     lines_that_are_not_laid_out_are_copied_too,
 );
+
+on_each_system!(everything_copies_as_it_reads);
 
 /// A window tall enough to show everything at once.
 const TALL: f32 = 14_000.0;
@@ -316,7 +317,7 @@ fn everything_copies_as_it_reads<D: Driver<Window>>() {
         let size = (width, 600.0);
         let mut reading = open::<D>(size, written(1, false));
         reading.click(Point::new(40.0, 30.0));
-        reading.press(Key::Char('a'), CONTROL);
+        reading.select_all();
         assert_eq!(copied(&mut reading), WHOLE);
         assert_eq!(highlighted(&mut reading, size, "all").0, WHOLE);
     }
@@ -418,7 +419,7 @@ fn lines_that_are_not_laid_out_are_copied_too<D: Driver<Window>>() {
     }
     let mut reading = opened();
     reading.click(Point::new(40.0, 30.0));
-    reading.press(Key::Char('a'), CONTROL);
+    reading.select_all();
     assert_eq!(copied(&mut reading), text);
 }
 

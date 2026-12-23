@@ -434,6 +434,26 @@ fn the_same_refusal_twice_is_heard_twice() {
     );
 }
 
+/// What a typed letter's command tells comes once the frame's tree was told, so it is in the next one's, with what is told
+/// as that begins.
+#[test]
+fn told_as_a_letter_is_typed_and_at_the_next_frames_start_are_both_heard() {
+    let mut window = open(quiet(), silent, 1280.0);
+    window.press(Key::Char('/'), Modifiers::NONE);
+    window.rest();
+    let screen = &mut window.app_mut().app;
+    screen.feed_mut().is_chatty = true;
+    window.text("a");
+    window.frame();
+    let screen = &mut window.app_mut().app;
+    screen.feed_mut().is_chatty = false;
+    screen.feed_mut().tell_of_look(None);
+    screen.feed_mut().tell_of_look(Some("third".to_owned()));
+    window.frame();
+    let said = told_of(&window, Role::Status).into_iter();
+    assert_eq!(said.map(|it| it.0).collect::<Vec<_>>(), ["second third"]);
+}
+
 #[test]
 fn told_at_a_frames_start_and_by_a_key_in_it_are_both_heard() {
     let mut window = open(quiet(), silent, 1280.0);

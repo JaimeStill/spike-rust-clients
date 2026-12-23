@@ -793,14 +793,7 @@ const SHIFT_ENTER: (Key, Modifiers) = (
     },
 );
 /// What sends at once: Command on macOS, and Control elsewhere.
-const URGENT: (Key, Modifiers) = (
-    Key::Enter,
-    Modifiers {
-        control: !cfg!(target_os = "macos"),
-        meta: cfg!(target_os = "macos"),
-        ..Modifiers::NONE
-    },
-);
+const URGENT: (Key, Modifiers) = (Key::Enter, Shown::COMMAND);
 const ESCAPE: (Key, Modifiers) = (Key::Escape, Modifiers::NONE);
 
 /// The composer's keys, as the web client has them, with nothing under way and with an answer that streams.

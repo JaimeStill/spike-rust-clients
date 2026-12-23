@@ -254,7 +254,7 @@ fn enter_sends_a_draft_and_shift_with_it_starts_a_line<D: Driver<Form>>() {
     let draft = form(&page).draft.clone();
     assert!(draft.starts_with("one\n"), "{draft:?}");
     assert_eq!(form(&page).sent, 0);
-    for modifiers in [Modifiers::NONE, reading::CONTROL] {
+    for modifiers in [Modifiers::NONE, D::COMMAND] {
         enter(&mut page, modifiers);
     }
     assert_eq!(form(&page).draft, draft, "only Shift starts a line");

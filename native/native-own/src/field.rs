@@ -25,6 +25,8 @@ pub enum Edit {
     Compose(String),
     /// Backspace, or Delete, and with the key that means a whole word.
     Erase { back: bool, word: bool },
+    /// The system's key for selecting everything, copying, or cutting, by its letter.
+    Command(char),
 }
 
 /// What is kept of a field.
@@ -58,7 +60,7 @@ impl Kept {
         fonts: &mut Fonts,
         field: &mut Field<'_>,
         (typed, drags, is_whole): (Option<&[Event]>, &[Drag], bool),
-        copy: &mut dyn FnMut(String),
+        (copy, is_mac): (&mut dyn FnMut(String), bool),
     ) -> Edited {
         if self.style != field.style {
             let text = std::mem::take(&mut self.text);
@@ -86,11 +88,13 @@ impl Kept {
                     self.editor.insert(fonts, &text);
                 }
                 Event::Key(press) if !press.composed && !self.editor.is_composing() => {
-                    self.key(fonts, press, field.lines, copy);
+                    self.key(fonts, press, field.lines, is_mac);
                 }
                 Event::Own(own) => match own.get() {
                     Some(Edit::Compose(text)) => self.editor.compose(fonts, text, None),
                     Some(Edit::Erase { back, word }) => self.editor.erase(fonts, *back, *word),
+                    Some(Edit::Command(_)) if self.editor.is_composing() => {}
+                    Some(Edit::Command(letter)) => self.command(fonts, *letter, copy),
                     None => {}
                 },
                 _ => {}
@@ -170,30 +174,24 @@ impl Kept {
         }
     }
 
-    /// Does what a key asks.
-    fn key(
-        &mut self,
-        fonts: &mut Fonts,
-        press: &Press,
-        has_lines: bool,
-        copy: &mut dyn FnMut(String),
-    ) {
-        let held = press.modifiers;
-        let mac = cfg!(target_os = "macos");
-        let by_word = if mac { held.alt } else { held.control };
-        let to_end = mac && held.meta;
-        let is_command = if mac { held.meta } else { held.control };
-        let step = match press.key {
-            Key::Char('a') if is_command => return self.editor.select_all(fonts),
-            Key::Char(letter @ ('c' | 'x')) if is_command => {
-                if let Some(text) = self.editor.selected() {
-                    copy(text.to_owned());
-                    if letter == 'x' {
-                        self.editor.erase(fonts, true, false);
-                    }
-                }
-                return;
+    /// Selects everything, or puts what is selected on the clipboard, and with a cut takes it out.
+    fn command(&mut self, fonts: &mut Fonts, letter: char, copy: &mut dyn FnMut(String)) {
+        if letter == 'a' {
+            self.editor.select_all(fonts);
+        } else if let Some(text) = self.editor.selected() {
+            copy(text.to_owned());
+            if letter == 'x' {
+                self.editor.erase(fonts, true, false);
             }
+        }
+    }
+
+    /// Does what a key asks.
+    fn key(&mut self, fonts: &mut Fonts, press: &Press, has_lines: bool, is_mac: bool) {
+        let held = press.modifiers;
+        let by_word = if is_mac { held.alt } else { held.control };
+        let to_end = is_mac && held.control;
+        let step = match press.key {
             Key::Enter => {
                 if held.shift && !held.control && !held.alt && !held.meta && has_lines {
                     self.editor.insert(fonts, "\n");
