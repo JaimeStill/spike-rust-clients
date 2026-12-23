@@ -100,7 +100,7 @@ fn the_first_items_show_what_is_in_them_and_how_their_ingest_went() {
         let item = &view.detail().shown().unwrap().item;
         let content = view.content().unwrap().shown();
         let what = match content.shown() {
-            Some(Preview::Text(text)) => format!("{:?}, whole: {}", text.kind, text.is_whole),
+            Some(Preview::Text(text)) => format!("{:?}, {:?}", text.kind, text.part),
             Some(other) => format!("{other:?}").chars().take(9).collect(),
             None => format!("{:?}", content.error()),
         };

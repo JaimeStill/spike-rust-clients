@@ -2,6 +2,7 @@
 //! only choose how to look at it, and nothing here grows past a limit.
 
 use serde::de::IgnoredAny;
+use std::fmt;
 
 /// The most a formatted text may grow to.
 const LONGEST: usize = 32 << 20;
@@ -141,11 +142,35 @@ fn uncut(bytes: &[u8]) -> &[u8] {
         .map_or(bytes, |at| &bytes[..at])
 }
 
+/// Why JSON isn't laid out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unlaid {
+    /// It isn't JSON, for this reason.
+    Invalid(String),
+    /// It would grow past what is laid out.
+    TooLong,
+    /// It is nested deeper than is laid out.
+    TooDeep,
+}
+
+impl fmt::Display for Unlaid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(why) => write!(f, "It isn't JSON: {why}."),
+            Self::TooLong => write!(
+                f,
+                "Laid out, it would be longer than {} MiB.",
+                LONGEST >> 20
+            ),
+            Self::TooDeep => write!(f, "It is nested deeper than {DEEPEST} levels."),
+        }
+    }
+}
+
 /// `json` laid out two spaces a level, with every member in its order and every number as it was written, or
 /// why it isn't.
-pub fn format_json(json: &str) -> Result<String, String> {
-    serde_json::from_str::<IgnoredAny>(json).map_err(|error| format!("It isn't JSON: {error}."))?;
-    let too_long = || "It is too long to lay out.".to_owned();
+pub fn format_json(json: &str) -> Result<String, Unlaid> {
+    serde_json::from_str::<IgnoredAny>(json).map_err(|error| Unlaid::Invalid(error.to_string()))?;
     let mut out = String::with_capacity(json.len());
     let mut depth = 0;
     let mut in_string = false;
@@ -157,7 +182,7 @@ pub fn format_json(json: &str) -> Result<String, String> {
     };
     while let Some((_, character)) = tokens.next() {
         if out.len() > LONGEST {
-            return Err(too_long());
+            return Err(Unlaid::TooLong);
         }
         if in_string {
             out.push(character);
@@ -179,7 +204,7 @@ pub fn format_json(json: &str) -> Result<String, String> {
                 }
                 depth += 1;
                 if depth > DEEPEST {
-                    return Err("It is nested too deeply to lay out.".to_owned());
+                    return Err(Unlaid::TooDeep);
                 }
                 line(&mut out, depth);
             }

@@ -17,8 +17,7 @@ use mikoshi_state::location::Location;
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 use native_components::Transcript;
-use native_core::content::Kind;
-use native_markdown::{Citations, Cited, Content, Form, Speaker};
+use native_markdown::{Citations, Cited, Document, Speaker};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -184,27 +183,18 @@ pub(crate) fn follow<I: Clone + PartialEq + Hash>(
 /// What it cites leads nowhere, and what can be followed of its links is the transcript's to say.
 pub(crate) fn read<I: Clone + PartialEq + Hash>(
     text: &Text,
-    read: &mut Option<Arc<str>>,
+    read: &mut Option<Arc<Document>>,
     transcript: &mut Transcript<I>,
 ) {
-    if read.as_ref().is_some_and(|it| Arc::ptr_eq(it, &text.text)) {
+    let document = &text.document;
+    if read.as_ref().is_some_and(|it| Arc::ptr_eq(it, document)) {
         return;
     }
-    let form = match text.kind {
-        Kind::Markdown => Form::Markdown,
-        _ => Form::File,
-    };
     if transcript.conversation().messages().is_empty() {
         transcript.add(Speaker::Nobody);
     }
-    let content = Content {
-        speaker: Speaker::Nobody,
-        title: None,
-        text: (form, &text.text),
-        citations: &Citations::default(),
-    };
-    transcript.set(0, &content);
-    *read = Some(text.text.clone());
+    transcript.show_document(0, document.clone());
+    *read = Some(document.clone());
 }
 
 /// What comes after the turns: what arrives, then what waits, then what is on its way. A message that waits again, since the
@@ -436,17 +426,14 @@ impl Shown {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Text, read};
+    use super::{Text, read};
     use crate::screen::Id;
+    use mikoshi_domain::content::Part;
     use native_components::{Names, Transcript};
+    use native_core::content::Kind;
 
     fn text(letters: &str) -> Text {
-        Text {
-            kind: Kind::Text,
-            text: letters.into(),
-            is_whole: true,
-            note: None,
-        }
+        Text::read(Kind::Text, letters.to_owned(), Part::Whole, None, || true).unwrap()
     }
 
     /// Each frame asks for the text that shows, and 30 MB take 4 ms to compare.

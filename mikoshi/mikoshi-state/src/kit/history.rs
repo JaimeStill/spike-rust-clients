@@ -59,6 +59,22 @@ impl<L> History<L> {
         behind.chain(&mut self.ahead[..ahead])
     }
 
+    /// The places up to `reach` steps away, each way, the nearest first and of two as near the one behind, to let go of some
+    /// of what they hold.
+    pub fn nearest(&mut self, reach: usize) -> impl Iterator<Item = &mut L> {
+        let mut behind = self.behind.iter_mut().rev().take(reach);
+        let mut ahead = self.ahead.iter_mut().rev().take(reach);
+        let mut is_ahead = true;
+        std::iter::from_fn(move || {
+            is_ahead = !is_ahead;
+            if is_ahead {
+                ahead.next().or_else(|| behind.next())
+            } else {
+                behind.next().or_else(|| ahead.next())
+            }
+        })
+    }
+
     /// Whether there is anything to go back to.
     pub fn has_back(&self) -> bool {
         !self.behind.is_empty()

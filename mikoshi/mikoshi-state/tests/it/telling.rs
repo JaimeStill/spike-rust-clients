@@ -136,6 +136,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
         (Command::Cancel(upload), false),
         (Command::Clear(upload), false),
         (Command::Fetch, false),
+        (Command::StopFetching, false),
         (Command::ToggleStages, false),
         (Command::Save(held, PathBuf::from("/x/c.pdf")), false),
         (Command::StopSaving(item(FAILED)), false),
@@ -190,6 +191,7 @@ fn every_command(state: &State) -> Vec<(Command, bool)> {
             | Command::Cancel(_)
             | Command::Clear(_)
             | Command::Fetch
+            | Command::StopFetching
             | Command::ToggleStages
             | Command::Save(..)
             | Command::StopSaving(_)

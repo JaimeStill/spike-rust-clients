@@ -1,6 +1,6 @@
 //! What untrusted content is shown as, and its text made ready to show.
 
-use native_core::content::{Kind, decode, format_json, media_type_of, sniff};
+use native_core::content::{Kind, Unlaid, decode, format_json, media_type_of, sniff};
 
 #[test]
 fn the_media_type_says_what_it_is_shown_as() {
@@ -92,11 +92,9 @@ fn json_is_laid_out_with_its_order_and_its_numbers_as_they_were() {
     assert_eq!(format_json(json).as_deref(), Ok(laid_out));
     assert_eq!(format_json(laid_out).as_deref(), Ok(laid_out));
     assert_eq!(format_json("3").as_deref(), Ok("3"));
-    assert!(
-        format_json("{\"a\":")
-            .unwrap_err()
-            .starts_with("It isn't JSON")
-    );
+    let why = format_json("{\"a\":").unwrap_err();
+    assert!(matches!(why, Unlaid::Invalid(_)));
+    assert!(why.to_string().starts_with("It isn't JSON: EOF"), "{why}");
 }
 
 /// What is nested makes laying it out cost the square of its length, so a small text could fill the memory.
@@ -105,12 +103,9 @@ fn json_made_to_grow_is_refused() {
     let nested =
         |depth: usize, inner: &str| format!("{}{inner}{}", "[".repeat(depth), "]".repeat(depth));
     assert!(format_json(&nested(128, "1")).is_ok());
-    assert!(format_json(&nested(129, "1")).unwrap_err().contains("deep"));
-    assert!(
-        format_json(&nested(1_000_000, "1"))
-            .unwrap_err()
-            .contains("deep")
-    );
+    assert!(format_json(&nested(129, "1")).unwrap_err() == Unlaid::TooDeep);
+    let deepest = format_json(&nested(1_000_000, "1"));
+    assert!(deepest.unwrap_err() == Unlaid::TooDeep);
     let wide = nested(127, &format!("{}1", "1,".repeat(200_000)));
-    assert!(format_json(&wide).unwrap_err().contains("long"));
+    assert!(format_json(&wide).unwrap_err() == Unlaid::TooLong);
 }

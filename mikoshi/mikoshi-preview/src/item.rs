@@ -1,6 +1,6 @@
 //! An item of the made-up service's, by what is in it.
 
-use mikoshi_domain::content::{Preview, Text};
+use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::items::ItemDetail;
 use mikoshi_fixture::answers::item;
 use mikoshi_state::location::Location;
@@ -50,17 +50,13 @@ impl Held {
 
     /// What is in it, ready to show, once it is read.
     pub fn preview(self) -> Option<Preview> {
-        let text = |kind, text: String| {
-            Preview::Text(Text {
-                kind,
-                text: text.into(),
-                is_whole: true,
-                note: None,
-            })
+        let text = |kind, text| {
+            let text = Text::read(kind, text, Part::Whole, None, || true);
+            text.map(Preview::Text)
         };
         Some(match self {
-            Self::Markdown => text(Kind::Markdown, MARKDOWN.to_owned()),
-            Self::Json => text(Kind::Json, format_json(JSON).ok()?),
+            Self::Markdown => text(Kind::Markdown, MARKDOWN.to_owned()).ok()?,
+            Self::Json => text(Kind::Json, format_json(JSON).ok()?).ok()?,
             Self::Picture => Preview::Picture(native_picture::read(DOT).ok()?),
             Self::Unshown => Preview::Unshown(None),
             Self::Unread => return None,
@@ -71,9 +67,9 @@ impl Held {
 /// Long texts: stress tests (STANDARDS C10), run in release by `mise run stress`.
 #[cfg(test)]
 mod stress {
-    use super::{Held, Kind, Preview, Text, format_json};
+    use super::{Held, Kind, Part, Preview, Text, format_json};
     use crate::client::{Client, Open, Options, shipped};
-    use mikoshi_domain::content::TEXT_LIMIT;
+    use mikoshi_domain::content::WHOLE_BY_ITSELF;
     use native_toolkit::contract::{Driver, Watched};
     use native_toolkit::controls::{Key, Modifiers};
     use native_toolkit::{Budget, Point, Wheel};
@@ -83,7 +79,7 @@ mod stress {
         #[ignore = "a measure, in release"]
         the_longest_text_opens_before_a_person_notices,
         #[ignore = "a measure, in release"]
-        eight_times_the_longest_text_scrolls_and_copies_in_time,
+        all_of_a_long_text_scrolls_in_time,
     );
 
     /// Within this what follows a click is felt to follow at once (Nielsen, "Usability Engineering", 1993).
@@ -128,30 +124,38 @@ mod stress {
         ]
     }
 
-    /// As long as a text may be, it opens within [`NOTICED`], and each frame after that has the 16.7 ms of one, with a tool
-    /// listening. Whatever else the machine does only adds to them, so each is of the best of five runs.
+    /// The longest that is shown by itself opens within [`NOTICED`], and each frame after that has the 16.7 ms of one, with a
+    /// tool listening, and so has the one in which all of it is copied, twice over. Whatever else the machine does only adds
+    /// to them, so each is of the best of five runs. It was read before, off the thread that draws.
     fn the_longest_text_opens_before_a_person_notices<D: Driver<Client>>() {
-        for (what, kind, text) in shapes(TEXT_LIMIT) {
+        let mut slow = Vec::new();
+        for (what, kind, text) in shapes(WHOLE_BY_ITSELF as usize) {
             for width in [1280.0, 390.0] {
-                let mut five: Vec<_> = (0..5).map(|_| opened::<D>(width, kind, &text)).collect();
+                let mut five: Vec<_> = (0..5)
+                    .filter_map(|_| opened::<D>(width, kind, &text))
+                    .collect();
                 five.sort_by_key(|it| it.first);
                 let best = &five[0];
-                eprintln!("{what} at {width}: {best:?}");
-                assert!(best.first < NOTICED, "{what} at {width}: {best:?}");
-                assert!(best.after < FRAME, "{what} at {width}: {best:?}");
+                best.say(&format!("{what} at {width}"));
+                if best.first > NOTICED || best.after > FRAME || best.copied > NOTICED {
+                    slow.push((what, width));
+                }
             }
         }
+        assert!(slow.is_empty(), "too slow: {slow:?}");
     }
 
-    /// A text of 1 MiB, longer than is shown yet: what comes after its first frame costs by what shows, however the text is
-    /// made (N2b), and copying all of it costs by its length and no more. The first frame is only said, since all of the
-    /// text is still read in it.
-    fn eight_times_the_longest_text_scrolls_and_copies_in_time<D: Driver<Client>>() {
+    /// The longest that a person can ask for, in each shape: one that would take too much memory isn't shown, and with any
+    /// other each frame after the first is within that of one.
+    fn all_of_a_long_text_scrolls_in_time<D: Driver<Client>>() {
         let mut slow = Vec::new();
-        for (what, kind, text) in shapes(8 * TEXT_LIMIT) {
-            let one = opened::<D>(1280.0, kind, &text);
-            eprintln!("{what}: {one:?}");
-            if one.after > FRAME || one.copied > NOTICED {
+        for (what, kind, text) in shapes(32 << 20) {
+            let Some(one) = opened::<D>(1280.0, kind, &text) else {
+                eprintln!("{what}: too much memory");
+                continue;
+            };
+            one.say(what);
+            if one.after > FRAME {
                 slow.push(what);
             }
         }
@@ -160,15 +164,35 @@ mod stress {
 
     /// What a text took: its first frame, the worst of the next while it rests and then scrolls, and the frame in which all
     /// of it is copied.
-    #[derive(Debug)]
     struct Took {
+        weight: usize,
+        read: Duration,
         first: Duration,
         after: Duration,
         copied: Duration,
+        left: Duration,
+    }
+
+    impl Took {
+        fn say(&self, what: &str) {
+            let ms = |it: Duration| (it.as_secs_f64() * 1e4).round() / 10.0;
+            eprintln!(
+                "{what}: {} MB; read {}, first {}, after {}, copied {}, left {} ms",
+                self.weight / 1_000_000,
+                ms(self.read),
+                ms(self.first),
+                ms(self.after),
+                ms(self.copied),
+                ms(self.left)
+            );
+        }
     }
 
     /// Opens a text in a window that rests.
-    fn opened<D: Driver<Client>>(width: f32, kind: Kind, text: &str) -> Took {
+    fn opened<D: Driver<Client>>(width: f32, kind: Kind, text: &str) -> Option<Took> {
+        let began = Instant::now();
+        let text = Text::read(kind, text.to_owned(), Part::Whole, None, || true).ok()?;
+        let (read, weight, long) = (began.elapsed(), text.weight, text.letters().len());
         let options = Options {
             open: Open::Item(Held::Unread),
             is_wide: width > 700.0,
@@ -181,13 +205,9 @@ mod stress {
         window.rest();
         window.point(Point::new(width * 0.7, 600.0));
         window.frame();
-        let content = Preview::Text(Text {
-            kind,
-            text: text.into(),
-            is_whole: false,
-            note: None,
-        });
-        window.app_mut().app.give(content);
+        let began = Instant::now();
+        window.app_mut().app.give(Preview::Text(text));
+        let taken = began.elapsed();
         let mut frame = |wheel: f32| {
             if wheel < 0.0 {
                 window.wheel(Wheel {
@@ -199,7 +219,7 @@ mod stress {
             window.frame();
             began.elapsed()
         };
-        let first = frame(0.0);
+        let first = taken + frame(0.0);
         let mut worst = |wheel| (0..60).map(|_| frame(wheel)).max().unwrap_or_default();
         let after = worst(0.0).max(worst(-300.0));
         let at = Point::new(width * 0.7, 600.0);
@@ -219,11 +239,16 @@ mod stress {
         };
         press('a');
         let copied = press('c');
-        assert!(window.copied().is_some_and(|it| it.len() > text.len() / 3));
-        Took {
+        assert!(window.copied().is_some_and(|it| it.len() > long / 3));
+        let began = Instant::now();
+        drop(window);
+        Some(Took {
+            weight,
+            read,
             first,
             after,
             copied,
-        }
+            left: began.elapsed(),
+        })
     }
 }

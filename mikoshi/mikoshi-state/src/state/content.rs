@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::{Asked, Part, Preview};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::ItemId;
@@ -18,7 +18,7 @@ use crate::kit::load::Load;
 use crate::kit::notices::Notice;
 use crate::location::Location;
 use crate::request::{Heard, Listen, Source};
-use crate::view::{AT_FIRST, ContentView, StagesView, View};
+use crate::view::{ContentView, Remainder, StagesView, View};
 
 /// An item's content on its way to the disk.
 #[derive(Debug, Clone, PartialEq)]
@@ -78,9 +78,14 @@ impl State {
             view.content = Some(ContentView {
                 of: Box::new(item.clone()),
                 turn,
-                most: AT_FIRST,
+                asked: Asked::ByNobody,
                 read: 0,
                 shown: Load::Reading(None),
+                rest: if view.lost_whole {
+                    Remainder::LetGo
+                } else {
+                    Remainder::Unasked
+                },
             });
         }
         if item.item_type == ItemType::File && view.stages.is_none() {
@@ -96,26 +101,53 @@ impl State {
         let View::Item(view) = &self.view else {
             return Err(Refusal::NotThere);
         };
-        let shown = view.content.as_ref().map(|content| &content.shown);
-        let is_missing = matches!(
-            shown,
-            Some(Load::Failed(_) | Load::Ready(Preview::Large(_)))
-        );
+        let content = view.content.as_ref().ok_or(Refusal::NotThere)?;
+        let is_missing = match content.rest() {
+            Some(rest) => *rest != Remainder::Reading,
+            None => matches!(
+                content.shown,
+                Load::Failed(_) | Load::Ready(Preview::Large(_))
+            ),
+        };
         is_missing.then_some(()).ok_or(Refusal::NotThere)
     }
 
-    /// Reads the content again, whatever its length now that the person asked for it.
+    /// Reads the content again, or what wasn't read of it unasked. The beginning of a text stays while all of it is read.
     pub(super) fn fetch(&mut self) {
         let turn = self.next_turn();
         if let View::Item(view) = &mut self.view
             && let Some(content) = &mut view.content
         {
-            if matches!(content.shown, Load::Ready(Preview::Large(_))) {
-                content.most = u64::MAX;
-            }
             content.turn = turn;
             content.read = 0;
-            content.shown = Load::Reading(None);
+            if matches!(content.shown, Load::Ready(_)) {
+                content.asked = Asked::ByPerson;
+            }
+            if content.rest().is_some() {
+                content.rest = Remainder::Reading;
+            } else {
+                content.shown = Load::Reading(None);
+            }
+        }
+    }
+
+    pub(super) fn check_stop_fetching(&self) -> Result<(), Refusal> {
+        let View::Item(view) = &self.view else {
+            return Err(Refusal::NotThere);
+        };
+        let rest = view.content.as_ref().and_then(ContentView::rest);
+        let is_reading = rest == Some(&Remainder::Reading);
+        is_reading.then_some(()).ok_or(Refusal::NotThere)
+    }
+
+    /// Nothing listens to it any more then, which ends the reading.
+    pub(super) fn stop_fetching(&mut self) {
+        if let View::Item(view) = &mut self.view
+            && let Some(content) = &mut view.content
+        {
+            content.rest = Remainder::Unasked;
+            let text = format!("Stopped reading {}.", content.of.name);
+            self.tell(text);
         }
     }
 
@@ -234,11 +266,11 @@ impl State {
             return listens;
         };
         if let Some(content) = &view.content
-            && content.shown.is_reading()
+            && (content.shown.is_reading() || content.rest() == Some(&Remainder::Reading))
         {
             listens.push(Listen {
                 turn: content.turn,
-                source: Source::Content(content.of.clone(), content.most),
+                source: Source::Content(content.of.clone(), content.asked),
             });
         }
         if let Some(stages) = &view.stages
@@ -260,18 +292,34 @@ impl State {
         let Some(content) = &mut view.content else {
             return;
         };
-        match heard {
-            Heard::Read(read) => content.read = read,
-            Heard::Preview(preview) => content.shown.settle(Ok(preview)),
-            Heard::Failed(error) => content.shown.settle(Err(error)),
+        let shown = match heard {
+            Heard::Read(read) => {
+                content.read = read;
+                return;
+            }
+            Heard::Preview(preview) => Ok(preview),
+            Heard::Failed(error) => Err(error),
             Heard::Lost => {
                 let detail = "the work for it ended early".to_owned();
-                content
-                    .shown
-                    .settle(Err(ServiceError::Network(detail).into()));
+                Err(ServiceError::Network(detail).into())
             }
-            _ => {}
+            _ => return,
+        };
+        let is_rest = content.rest() == Some(&Remainder::Reading);
+        match shown {
+            Err(error) if is_rest => content.rest = Remainder::Failed(error),
+            Ok(preview) if is_rest => {
+                (content.shown, content.rest) = (Load::Ready(preview), Remainder::Unasked);
+                view.lost_whole = false;
+                let is_whole = matches!(content.shown.shown(), Some(Preview::Text(text)) if text.part == Part::Whole);
+                if is_whole {
+                    let text = format!("All of {} shows.", content.of.name);
+                    self.tell(text);
+                }
+            }
+            shown => content.shown.settle(shown),
         }
+        self.hold_less();
     }
 
     pub(super) fn hear_stage(&mut self, heard: Heard) {

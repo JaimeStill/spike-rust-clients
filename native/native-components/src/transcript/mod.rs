@@ -16,7 +16,7 @@ use describe::Describing;
 use lead::lead;
 pub use lead::{Destination, Lead};
 use native_markdown::{
-    At, Block, Change, Content, Conversation, Piece, Reference, Selection, Speaker, Title,
+    At, Block, Change, Content, Conversation, Document, Piece, Reference, Selection, Speaker, Title,
 };
 use native_toolkit::controls::aria::{Node, NodeId, Role};
 use native_toolkit::controls::{Key, Kind, Modifiers, Press};
@@ -30,6 +30,7 @@ use shaped::{Shaped, Widths};
 use std::cell::RefCell;
 use std::hash::Hash;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// How many blocks of what a person wrote are laid out together, for its box to be as wide as the widest. One of more
 /// has all the room there is.
@@ -337,6 +338,12 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 self.space(row);
             }
         }
+    }
+
+    /// Makes a message say what was read elsewhere. What a person reads stays where it is, as long as it says that still.
+    pub fn show_document(&mut self, message: usize, document: Arc<Document>) {
+        let change = self.conversation.show(message, document);
+        self.shows(message, change);
     }
 
     /// Opens a message that its title folds, or folds it. What a person reads stays where it is.

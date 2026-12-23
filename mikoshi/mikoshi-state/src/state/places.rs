@@ -2,6 +2,7 @@
 
 use std::num::{NonZeroU16, NonZeroU64};
 
+use mikoshi_domain::content::MEMORY_LIMIT;
 use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, SessionId};
@@ -29,6 +30,8 @@ pub(super) struct Step {
     /// The context that was selected.
     context: ContextId,
     pub(super) view: View,
+    /// Whether what it held was let go of for the memory it took, with what the UI keeps of it.
+    is_let_go: bool,
     /// What was typed in the search and not asked.
     unasked: Option<String>,
 }
@@ -63,8 +66,8 @@ impl State {
     /// The steps whose places are kept whole for coming back to, and the one that shows: what the UI keeps of any other
     /// it can let go of.
     pub fn steps(&self) -> impl Iterator<Item = u64> {
-        let near = self.history.near(NEAR).map(|step| step.number);
-        near.chain([self.step])
+        let near = self.history.near(NEAR).filter(|step| !step.is_let_go);
+        near.map(|step| step.number).chain([self.step])
     }
 
     /// Whether a place that is kept whole shows `session`.
@@ -81,6 +84,7 @@ impl State {
             number: self.step,
             context: self.selected,
             view,
+            is_let_go: false,
             unasked: (self.query != asked_in(&self.view)).then(|| self.query.clone()),
         }
     }
@@ -115,6 +119,26 @@ impl State {
         }
     }
 
+    /// Has the texts that are kept, with the one that shows, take no more memory than one may: those furthest away are let
+    /// go of.
+    pub(super) fn hold_less(&mut self) {
+        let mut held = self.view.weight();
+        for step in self.history.nearest(NEAR) {
+            let weight = step.view.weight();
+            if weight == 0 {
+                continue;
+            }
+            held += weight;
+            if held > MEMORY_LIMIT {
+                held -= weight;
+                if let View::Item(view) = &mut step.view {
+                    view.let_go_of_content();
+                }
+                step.is_let_go = true;
+            }
+        }
+    }
+
     /// Shows a place as it was left, at once, and reads it again. A search is asked again too, as in a browser.
     fn come_back(
         &mut self,
@@ -122,12 +146,14 @@ impl State {
             number,
             context,
             view,
+            is_let_go: _,
             unasked,
         }: Step,
     ) {
         let is_in_one = view.location(context).context().is_some();
         self.go(is_in_one.then_some(context), view);
         self.step = number;
+        self.hold_less();
         self.view.read_again();
         if let Some(unasked) = unasked {
             self.query = unasked;

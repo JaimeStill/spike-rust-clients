@@ -1,5 +1,7 @@
 //! What is in an item, how its ingest goes, and saving it.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -9,7 +11,7 @@ use crate::support::files::{Place, content, ingest, save, stages, step};
 use crate::support::states::{at, of_item, run};
 use crate::support::{ANALYSIS, FAILED, PLAIN, PSYOPS, World, detail, item, silence};
 use crate::support::{Frame, finished};
-use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::{Asked, MEMORY_LIMIT, Part, Preview, Text};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
 use mikoshi_domain::stages::{Standing, Step};
@@ -21,7 +23,7 @@ use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::state::{Live, Saving, Start, State};
-use mikoshi_state::view::{ItemView, View};
+use mikoshi_state::view::{ItemView, Remainder, View};
 use native_core::content::Kind;
 
 fn shown(state: &State) -> &ItemView {
@@ -65,16 +67,153 @@ fn content_is_read_once_for_each_item_and_again_when_asked() {
 #[test]
 fn what_is_large_is_read_only_when_it_is_asked_for() {
     let mut state = World::new().open(&of_item(PLAIN));
-    let limit = |state: &State| match content(state).unwrap().source {
-        Source::Content(_, most) => most,
+    let asked = |state: &State| match content(state).unwrap().source {
+        Source::Content(_, asked) => asked,
         other => panic!("{other:?}"),
     };
-    assert!(limit(&state) < 1 << 30);
+    assert_eq!(asked(&state), Asked::ByNobody);
     let listen = content(&state).unwrap();
     let large = Heard::Preview(Preview::Large(Kind::Image));
     hear(&mut state, &listen, [large]);
     run(&mut state, [Command::Fetch]);
-    assert_eq!(limit(&state), u64::MAX);
+    assert_eq!(asked(&state), Asked::ByPerson);
+}
+
+/// A text of this many lines, of a weight that only a far longer one has.
+fn text(part: Part, weight: usize) -> Preview {
+    let text = Text::read(Kind::Text, "a line\n".repeat(9), part, None, || true);
+    Preview::Text(Text {
+        weight,
+        ..text.unwrap()
+    })
+}
+
+/// The part of a text that shows, and how all of it stands.
+fn stands(state: &State) -> (Option<Part>, Option<Remainder>) {
+    let content = shown(state).content().unwrap();
+    let part = match content.shown().shown() {
+        Some(Preview::Text(text)) => Some(text.part),
+        _ => None,
+    };
+    (part, content.rest().cloned())
+}
+
+/// Opens an item whose text shows its beginning alone.
+fn at_a_beginning(world: &World) -> State {
+    let mut state = world.open(&of_item(PLAIN));
+    let listen = content(&state).unwrap();
+    let beginning = Heard::Preview(text(Part::Beginning, 100));
+    hear(&mut state, &listen, [beginning]);
+    state
+}
+
+#[test]
+fn the_beginning_stays_while_all_of_a_text_is_read_and_when_that_stops_or_fails() {
+    let mut state = at_a_beginning(&World::new());
+    let (part, asks) = (Some(Part::Beginning), Focus::View(InView::Fetch));
+    assert_eq!(content(&state), None, "nobody asked for more");
+    let name = |state: &State| state.control(&asks).map(|it| it.label);
+    let offers = name(&state);
+    assert!(offers.as_ref().unwrap().starts_with("Show all of it ("));
+    assert_eq!(state.check(&Command::StopFetching), Err(Refusal::NotThere));
+
+    run(&mut state, [Command::Fetch]);
+    let first = content(&state).unwrap();
+    assert!(matches!(first.source, Source::Content(_, Asked::ByPerson)));
+    hear(&mut state, &first, [Heard::Read(9)]);
+    assert_eq!(stands(&state), (part, Some(Remainder::Reading)));
+    assert_eq!(shown(&state).content().unwrap().read(), 9);
+    assert_eq!(name(&state).as_deref(), Some("Stop reading"));
+    assert_eq!(state.check(&Command::Fetch), Err(Refusal::NotThere));
+
+    run(&mut state, [Command::StopFetching]);
+    assert_eq!(content(&state), None, "nothing listens, which ends it");
+    assert_eq!(stands(&state), (part, Some(Remainder::Unasked)));
+    assert_eq!(name(&state), offers);
+    hear(&mut state, &first, [Heard::Preview(text(Part::Whole, 100))]);
+    assert_eq!(stands(&state).0, part, "it was stopped");
+
+    for lost in [Heard::Failed(silence()), Heard::Lost] {
+        run(&mut state, [Command::Fetch]);
+        let again = content(&state).unwrap();
+        assert_ne!(again, first);
+        hear(&mut state, &again, [lost]);
+        assert!(matches!(
+            stands(&state),
+            (Some(Part::Beginning), Some(Remainder::Failed(_)))
+        ));
+        assert_eq!((content(&state), name(&state)), (None, offers.clone()));
+    }
+
+    run(&mut state, [Command::Fetch]);
+    let again = content(&state).unwrap();
+    hear(&mut state, &again, [Heard::Preview(text(Part::Whole, 100))]);
+    assert_eq!(stands(&state), (Some(Part::Whole), None));
+    assert_eq!((content(&state), name(&state)), (None, None));
+}
+
+#[test]
+fn a_text_that_was_left_is_there_again_without_being_read() {
+    let world = World::new();
+    let mut state = at_a_beginning(&world);
+    run(&mut state, [Command::Fetch]);
+    let first = state.step();
+    // Left while it is read: the beginning is there, and nothing goes on.
+    let other = || Command::Open(Location::read(&of_item(FAILED)));
+    world.run(&mut state, other());
+    world.run(&mut state, Command::Back);
+    let beginning = (Some(Part::Beginning), Some(Remainder::Unasked));
+    assert_eq!((stands(&state), content(&state)), (beginning, None));
+
+    run(&mut state, [Command::Fetch]);
+    let listen = content(&state).unwrap();
+    hear(
+        &mut state,
+        &listen,
+        [Heard::Preview(text(Part::Whole, 100))],
+    );
+    world.run(&mut state, other());
+    assert!(state.steps().any(|step| step == first));
+    world.run(&mut state, Command::Back);
+    assert_eq!(state.step(), first);
+    assert_eq!(
+        (stands(&state).0, content(&state)),
+        (Some(Part::Whole), None)
+    );
+}
+
+/// However many a person goes to, those that are kept take no more than one may.
+#[test]
+fn a_heavy_text_that_was_left_is_let_go_of_for_another_and_says_so() {
+    let world = World::new();
+    let mut state = at_a_beginning(&world);
+    run(&mut state, [Command::Fetch]);
+    let listen = content(&state).unwrap();
+    let heavy = || Heard::Preview(text(Part::Whole, MEMORY_LIMIT / 2 + 1));
+    hear(&mut state, &listen, [heavy()]);
+    let first = state.step();
+    world.run(&mut state, Command::Open(Location::read(&of_item(FAILED))));
+    assert!(state.steps().any(|step| step == first), "it is kept");
+    let listen = content(&state).unwrap();
+    hear(&mut state, &listen, [heavy()]);
+    assert!(state.steps().all(|step| step != first), "it is let go of");
+
+    world.run(&mut state, Command::Back);
+    let listen = content(&state).unwrap();
+    assert!(
+        matches!(listen.source, Source::Content(_, Asked::ByNobody)),
+        "only its beginning is read"
+    );
+    let beginning = Heard::Preview(text(Part::Beginning, 100));
+    hear(&mut state, &listen, [beginning]);
+    let stood = (Some(Part::Beginning), Some(Remainder::LetGo));
+    assert_eq!((stands(&state), content(&state)), (stood, None));
+    // The other is kept meanwhile, and is what there is ahead.
+    world.run(&mut state, Command::Forward);
+    assert_eq!(
+        (stands(&state).0, content(&state)),
+        (Some(Part::Whole), None)
+    );
 }
 
 #[test]
@@ -293,7 +432,7 @@ fn an_item_shows_and_is_saved_whole_or_not_at_all() {
     let Some(Preview::Text(text)) = view.content().unwrap().shown().shown() else {
         panic!("{:?}", view.content());
     };
-    assert_eq!((text.kind, &*text.text), (Kind::Text, "a ghost"));
+    assert_eq!((text.kind, text.letters()), (Kind::Text, "a ghost"));
     let item = Box::new(view.detail().shown().unwrap().item.clone());
     let to = place.folder.join("chosen.txt");
     let folder = place.folder.file_name().unwrap().display();

@@ -40,7 +40,7 @@ pub struct Change {
 }
 
 /// Text that arrives a piece at a time, and the blocks it makes so far.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Document {
     form: Form,
     source: String,

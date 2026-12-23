@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::{Bare, open};
-use mikoshi_domain::content::{Preview, Text};
+use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::{ItemDetail, Making, Origin, Provenance};
 use mikoshi_fixture::answers::{SHARE, item};
@@ -14,7 +14,7 @@ use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::state::Start;
-use native_core::content::Kind;
+use native_core::content::{Kind, Unlaid};
 use native_core::error::Error as ServiceError;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
@@ -85,13 +85,9 @@ fn hear(window: &mut Shown, it: Heard) {
     rest(window);
 }
 
-fn text(kind: Kind, text: &str, is_whole: bool, note: Option<&str>) -> Heard {
-    Heard::Preview(Preview::Text(Text {
-        kind,
-        text: text.into(),
-        is_whole,
-        note: note.map(str::to_owned),
-    }))
+fn text(kind: Kind, text: &str, part: Part, note: Option<Unlaid>) -> Heard {
+    let text = Text::read(kind, text.to_owned(), part, note, || true);
+    Heard::Preview(Preview::Text(text.unwrap()))
 }
 
 fn picture() -> Heard {
@@ -169,7 +165,12 @@ fn an_ingest_that_failed_offers_to_run_again_beside_what_it_says() {
 #[test]
 fn the_text_in_an_item_is_read_as_what_it_is_in_a_region_of_its_own() {
     for size in SIZES {
-        let it = text(Kind::Markdown, "# Plan\n\nA **bold** word.", true, None);
+        let it = text(
+            Kind::Markdown,
+            "# Plan\n\nA **bold** word.",
+            Part::Whole,
+            None,
+        );
         let window = holding(answer::<0>, size, it);
         assert!(painted(&window, "Plan").is_some());
         assert!(painted(&window, "bold").is_some());
@@ -180,7 +181,7 @@ fn the_text_in_an_item_is_read_as_what_it_is_in_a_region_of_its_own() {
             nodes.any(|it| it.role == Role::Article || it.label.as_deref() == Some("Answer"))
         });
         assert!(!is_answer, "nobody said it");
-        let it = text(Kind::Json, "{\n  \"a\": 1\n}", true, None);
+        let it = text(Kind::Json, "{\n  \"a\": 1\n}", Part::Whole, None);
         let window = holding(answer::<4>, size, it);
         assert!(painted(&window, "\"a\": 1").is_some());
     }
@@ -210,7 +211,7 @@ fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
     let lines: Vec<_> = (0..300).map(|line| format!("  \"{line}\": 1")).collect();
     let long = format!("{{\n{}\n}}", lines.join(",\n"));
     for size in SIZES {
-        let it = text(Kind::Json, &long, true, None);
+        let it = text(Kind::Json, &long, Part::Whole, None);
         let mut window = holding(analysis, size, it);
         let first = painted(&window, "\"0\": 1").unwrap();
         let heads = |window: &Shown| {
@@ -269,7 +270,7 @@ fn go_to(window: &mut Shown, id: &Id) {
 
 #[test]
 fn what_shows_of_a_text_that_isn_t_whole_says_so_over_it() {
-    let it = text(Kind::Text, "the start\n", false, None);
+    let it = text(Kind::Text, "the start\n", Part::Beginning, None);
     let window = holding(answer::<0>, SIZES[0], it);
     let said = told(&window, Region::Standing).unwrap();
     assert!(said.starts_with("Only the beginning shows. "), "{said}");
@@ -277,7 +278,12 @@ fn what_shows_of_a_text_that_isn_t_whole_says_so_over_it() {
     let over = painted(&window, "Only the beginning shows.").unwrap();
     assert!(over.bottom <= painted(&window, "the start").unwrap().top);
 
-    let it = text(Kind::Json, "{oops", true, Some("It isn't JSON: line 1."));
+    let it = text(
+        Kind::Json,
+        "{oops",
+        Part::Whole,
+        Some(Unlaid::Invalid("line 1".to_owned())),
+    );
     let window = holding(answer::<4>, SIZES[0], it);
     let said = told(&window, Region::Standing).unwrap();
     assert_eq!(said, "Invalid JSON, shown as text. It isn't JSON: line 1.");
@@ -361,7 +367,7 @@ fn what_went_wrong_with_the_content_is_told_as_a_trouble_and_can_be_tried_again(
 #[test]
 fn the_download_and_a_long_text_are_reached_by_the_keyboard() {
     let long = "a line of it\n\n".repeat(400);
-    let it = text(Kind::Markdown, &long, true, None);
+    let it = text(Kind::Markdown, &long, Part::Whole, None);
     let mut window = holding(answer::<0>, SIZES[1], it);
     let mut met = Vec::new();
     for _ in 0..40 {
@@ -386,7 +392,7 @@ fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
     for size in SIZES {
         for shows_text in [true, false] {
             let it = if shows_text {
-                text(Kind::Markdown, "a line", true, None)
+                text(Kind::Markdown, "a line", Part::Whole, None)
             } else {
                 Heard::Preview(Preview::Unshown(None))
             };
@@ -448,7 +454,7 @@ fn an_item_that_cant_be_read_offers_to_try_again_beneath_why() {
 #[test]
 fn a_text_that_has_the_keyboard_comes_into_view_in_a_low_window() {
     let long = "a line of it\n\n".repeat(400);
-    let it = text(Kind::Markdown, &long, true, None);
+    let it = text(Kind::Markdown, &long, Part::Whole, None);
     let mut window = holding(answer::<0>, (390.0, 400.0), it);
     let content = Id::Region(Region::Conversation);
     let before = window.app().places().find(|(id, ..)| **id == content);
@@ -474,7 +480,7 @@ fn a_text_that_has_the_keyboard_comes_into_view_in_a_low_window() {
 fn a_download_that_ends_leaves_a_person_where_they_have_scrolled() {
     for size in SIZES {
         let long = "a line of it\n\n".repeat(400);
-        let it = text(Kind::Markdown, &long, true, None);
+        let it = text(Kind::Markdown, &long, Part::Whole, None);
         let mut window = holding(answer::<0>, size, it);
         let save = Id::View(InView::Save);
         window.click(place(&window, &save).center());
@@ -601,7 +607,7 @@ fn a_person_who_comes_back_from_what_opens_over_a_text_finds_their_place() {
                     },
                 ],
             ] {
-                let it = text(Kind::Markdown, &long.concat(), true, None);
+                let it = text(Kind::Markdown, &long.concat(), Part::Whole, None);
                 let mut window = holding(answer::<0>, size, it);
                 let content = place(&window, &Id::Region(Region::Conversation));
                 if clicks {
@@ -655,7 +661,7 @@ fn escape_closes_the_notices_over_a_text_before_it_lets_go_of_what_is_selected()
     let content = Id::Region(Region::Conversation);
     for size in SIZES {
         for selects in [false, true] {
-            let it = text(Kind::Markdown, "some words", true, None);
+            let it = text(Kind::Markdown, "some words", Part::Whole, None);
             let mut window = holding(answer::<0>, size, it);
             window.click(place(&window, &content).center());
             rest(&mut window);

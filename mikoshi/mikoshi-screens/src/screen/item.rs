@@ -5,13 +5,13 @@
 use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::{Part, Preview, WHOLE_AT_MOST};
 use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
 use mikoshi_state::focus::InView;
 use mikoshi_state::state::Saving;
-use mikoshi_state::view::{ItemView, View};
+use mikoshi_state::view::{ItemView, Remainder, View};
 use native_components::{Theme, flow, glyph_button_size, link_size};
-use native_core::content::Kind;
+use native_core::content::{Kind, Unlaid};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::{Job, Laid, Level, List, Page, Picture, Point, Rect, Ui};
 use std::rc::Rc;
@@ -169,18 +169,23 @@ impl<F: Feed> Screen<F> {
             Some(Preview::Picture(_)) => return None,
             Some(Preview::Text(text)) => {
                 let note = text.note.as_ref().map(|why| {
-                    let why = format!("{}.", why.trim_end_matches('.'));
-                    ("Invalid JSON, shown as text.", why)
+                    let strong = match why {
+                        Unlaid::Invalid(_) => "Invalid JSON, shown as text.",
+                        Unlaid::TooLong | Unlaid::TooDeep => "JSON, shown as it was sent.",
+                    };
+                    (strong, why.to_string())
                 });
-                let cut = (!text.is_whole).then(|| {
-                    // How much shows isn't said: laid out or decoded, a text has another size than its file.
-                    let all = size_in_words(item.size);
-                    let more = format!("The file has {all}: download it for all of it.");
-                    ("Only the beginning shows.", more)
-                });
-                let (strong, more) = note.or(cut)?;
+                let is_trouble = matches!(view.content()?.rest(), Some(Remainder::Failed(_)));
+                let cut = self.says_of_part(text.part);
+                let (strong, more) = match (cut, note) {
+                    (Some((strong, more)), Some((also, why))) => {
+                        (strong, format!("{more} {also} {why}"))
+                    }
+                    (cut, note) => cut.or(note)?,
+                };
                 Says {
                     is_all: false,
+                    is_trouble,
                     ..says(strong, more)
                 }
             }
@@ -198,6 +203,51 @@ impl<F: Feed> Screen<F> {
                     None => format!("{} isn't text.", item.media_type),
                 };
                 says("This content type can't be shown.", more)
+            }
+        })
+    }
+
+    /// What is said where only the beginning of a text shows: why, and how all of it stands, where a person can ask for
+    /// that. How much shows isn't said: laid out or decoded, a text has another size than its file.
+    fn says_of_part(&self, part: Part) -> Option<(&'static str, String)> {
+        let content = self.item()?.content()?;
+        let size = self.detail()?.item.size;
+        let all = size_in_words(size);
+        let beginning = "Only the beginning shows.";
+        Some(match part {
+            Part::Whole => return None,
+            Part::Beginning => match content.rest()? {
+                Remainder::Unasked => (beginning, format!("The file has {all}.")),
+                Remainder::LetGo => (
+                    beginning,
+                    format!(
+                        "The file has {all}. All of it showed before, and was let go of to free memory."
+                    ),
+                ),
+                Remainder::Failed(error) => {
+                    let why = error.to_string();
+                    let why = format!("{}.", why.trim_end_matches('.'));
+                    ("Couldn't read all of it.", why)
+                }
+                Remainder::Reading if content.read() >= size => (
+                    "Reading all of it.",
+                    format!("All {all} are here, and are made ready to show."),
+                ),
+                Remainder::Reading => {
+                    let read = size_in_words(content.read());
+                    ("Reading all of it.", format!("{read} of {all}."))
+                }
+            },
+            Part::TooLong => {
+                let most = size_in_words(WHOLE_AT_MOST);
+                let more = format!(
+                    "The file has {all}, and at most {most} show here: download it for all of it."
+                );
+                (beginning, more)
+            }
+            Part::TooHeavy => {
+                let more = "All of it would take more memory than a text may here: download it for all of it.";
+                (beginning, more.to_owned())
             }
         })
     }

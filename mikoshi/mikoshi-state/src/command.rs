@@ -103,8 +103,10 @@ pub enum Command {
     Cancel(UploadId),
     /// Take a finished upload off the list.
     Clear(UploadId),
-    /// Read the content that couldn't be read, or that is too large to read unasked.
+    /// Read the content that couldn't be read, or that is too large to read unasked: all of a text, whose beginning shows.
     Fetch,
+    /// Stop reading all of a text. Its beginning stays.
+    StopFetching,
     /// Show or hide the stages of the item's ingest.
     ToggleStages,
     /// Write an item's content to this file.
@@ -177,6 +179,7 @@ impl Command {
             | Self::Cancel(_)
             | Self::Clear(_)
             | Self::Fetch
+            | Self::StopFetching
             | Self::ToggleStages
             | Self::Save(..)
             | Self::StopSaving(_) => false,

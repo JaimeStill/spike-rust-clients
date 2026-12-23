@@ -278,10 +278,10 @@ impl Service {
                 sink.send(given_up).await;
                 return sink;
             }
-            Source::Content(item, most) => {
+            Source::Content(item, asked) => {
                 let (slot, cache) = (sink.slot(), self.disk.cache.as_ref());
                 let read = |read| slot.show(Heard::Read(read));
-                let preview = self.items.preview(&item, cache, most, read).await;
+                let preview = self.items.preview(&item, cache, asked, read).await;
                 let preview = preview.map_or_else(Heard::Failed, Heard::Preview);
                 sink.send(preview).await;
                 return sink;
