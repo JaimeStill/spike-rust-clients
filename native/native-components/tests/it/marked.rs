@@ -187,8 +187,9 @@ fn a_mark_is_of_whole_letters() {
         let halves = vec![whole.clone(), part.clone()];
         assert_eq!(Marked::new(text, halves), marks(&whole), "{text:?} twice");
     }
-    let accent = Marked::new("cafe\u{301}", vec![0..4]);
-    assert_ne!(accent, Marked::new("cafe\u{301}", Vec::new()));
+    let name = "cafe\u{301}";
+    let accent = Marked::new(name, vec![Range { start: 0, end: 4 }]);
+    assert_ne!(accent, Marked::new(name, Vec::new()));
 }
 
 #[test]
