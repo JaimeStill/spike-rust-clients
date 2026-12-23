@@ -17,7 +17,7 @@
 //!   listened to as well, so none of them holds back a change or another of its kind.
 //! - A [`Disk`](disk::Disk) is what the client keeps on this machine: the [`settings`], and, for
 //!   each service, where it was left and the uploads to go on with after a restart.
-//! - [`Service`](service::Service) answers a request from Mikoshi, and sends again what is safe to.
+//! - [`Service`](service::Service) answers a request from Mikoshi, and sends a read again that got no answer.
 //! - [`App`](app::App) owns a state, and has the service answer what the state waits for and listens to.
 //! - [`Focus`](focus::Focus) names every control there is. A state says what each one is and which command it
 //!   sends, so a click, a key, a menu, and a screen reader send the same one.
@@ -94,6 +94,7 @@ pub mod filter;
 pub mod focus;
 pub mod kit;
 pub mod location;
+pub mod removal;
 pub mod request;
 pub mod service;
 pub mod settings;

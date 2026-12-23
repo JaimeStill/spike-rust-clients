@@ -22,6 +22,7 @@ mod items;
 mod overlay;
 mod places;
 mod posts;
+mod removals;
 mod rules;
 mod search;
 mod settings_held;
@@ -323,7 +324,8 @@ impl State {
         let writes = settings.into_iter().chain(self.place_write());
         let writes = writes.chain(self.note_writes());
         let sends = self.sends().into_iter().chain(writes);
-        sends.chain(reads).chain(self.unseen()).collect()
+        let unseen = self.unseen().chain(self.unseen_removal());
+        sends.chain(reads).chain(unseen).collect()
     }
 
     fn reads(&self) -> Vec<Request> {
@@ -587,6 +589,7 @@ impl State {
     }
 
     fn settled(&mut self) {
+        self.follow_subject();
         self.drop_pins();
         self.start_uploads();
         self.keep_notes();
@@ -601,7 +604,10 @@ impl State {
             }
             (Request::Covered(..), Answer::Covered(covered)) => self.take_covered(covered),
             (Request::Item(_), Answer::Item(detail)) => self.take_item(*detail),
-            (Request::Names(..), Answer::Names(names)) => self.take_names(names),
+            (Request::Names(..), Answer::Names(names)) => {
+                self.take_removal_names(&wait.request, &names);
+                self.take_names(&wait.request, names);
+            }
             (Request::Search(_), Answer::Search(found)) => self.take_found(found),
             (Request::Sessions(_, page), Answer::Sessions(sessions)) => {
                 self.take_sessions(page, sessions);
@@ -620,7 +626,10 @@ impl State {
                     .answer(&wait.clone().map(|_| request.clone()), written);
                 self.take_settings_events();
             }
-            (Request::Pause(_), Answer::Paused) => self.end_unseen(wait.turn),
+            (Request::Pause(_), Answer::Paused) => {
+                self.end_unseen(wait.turn);
+                self.end_unseen_removal(wait.turn);
+            }
             (Request::Rules(_), Answer::Rules(ruled)) => self.take_rules(*ruled),
             (Request::Change(..), Answer::Change(result)) => return self.take_result(result),
             _ => {}

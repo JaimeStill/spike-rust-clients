@@ -26,8 +26,10 @@ use crate::disk::Disk;
 use crate::kit::known::Known;
 use crate::kit::resend::resend;
 use crate::kit::streams::Sink;
+use crate::removal::{is_as_shown, is_in_the_same};
 use crate::request::{
-    Answer, Covered, Found, Heard, Names, Outcome, Request, Ruled, Source, Trouble, is_unanswered,
+    Answer, Covered, Expected, Found, Heard, Names, Outcome, Request, Ruled, Source, Trouble,
+    is_unanswered,
 };
 use crate::settings::{self, Setting, Settings};
 use crate::uploads::UploadId;
@@ -37,8 +39,8 @@ const READS_AT_ONCE: NonZeroUsize = NonZeroUsize::new(8).unwrap();
 /// How a client treats the service.
 #[derive(Debug, Clone)]
 pub struct Options {
-    /// How long to wait before each time something is sent again when no answer came: a read, or a change that
-    /// is safe to send twice. There are as many more sends as pauses.
+    /// How long to wait before each time a read is sent again when no answer came. There are as many more
+    /// sends as pauses. A change is sent once.
     pub pauses: Vec<Duration>,
     /// How long a read that an event asks for waits for more events, so that a burst of them is one read.
     pub calm: Duration,
@@ -67,7 +69,7 @@ impl Default for Options {
 }
 
 /// Mikoshi, as a client asks it for things: a [`Request`] goes in and its [`Answer`] comes out, both plain
-/// data. It needs no state and no UI. It sends again what got no answer, where that is safe.
+/// data. It needs no state and no UI. It sends a read again that got no answer, and no change.
 #[derive(Debug, Clone)]
 pub struct Service {
     /// What each write's key comes from.
@@ -327,9 +329,9 @@ impl Service {
 
     async fn read<T, F: Future<Output = Result<T, Error>>>(
         &self,
-        mut read: impl FnMut() -> F,
+        read: impl FnMut() -> F,
     ) -> Result<T, Error> {
-        resend(&self.pauses, is_unanswered, |_| None, |_| read()).await
+        resend(&self.pauses, is_unanswered, read).await
     }
 
     async fn path(&self, context: ContextId) -> Result<Path, Error> {
@@ -394,34 +396,28 @@ impl Service {
         Ok(Covered { page, below })
     }
 
-    /// Makes a change. It is sent again after no answer only when its operation says that is safe.
+    /// Makes a change, sent once. After no answer it may have been done, which [`Trouble::may_be_done`] says, and whether
+    /// to send it again is a person's to decide.
     ///
-    /// A rename and a move read the context just before. With `expected`, nothing is sent unless the context
-    /// is still in the same place with the same name. Before one is sent again, the context is read again:
-    /// when it is as asked, that is the answer, and when it is neither that nor as it was,
-    /// [`Trouble::Changed`] leaves it as it is.
-    ///
-    /// The service takes no precondition, so this closes the gap but for the moment between a read and the
-    /// write after it: a change someone makes right then is overwritten. So is one made before a send that
-    /// was slow on its way, and got no answer, arrives after all.
+    /// A rename and a move read the context just before. With `expected`, nothing is sent unless what the change is about
+    /// is still as that says: [`Trouble::Changed`] or [`Trouble::PlacedAnew`] says how it is. The service takes no
+    /// precondition but a delete's count, so this closes the gap but for the moment between the read and the write after
+    /// it.
     pub async fn change(
         &self,
         change: &Change,
-        expected: Option<&Context>,
+        expected: Option<&Expected>,
     ) -> Result<Outcome, Trouble> {
-        // One write, whose key every attempt below carries.
         let write = self.client.write();
         match change {
             Change::CreateContext(new) => {
-                let created = self.send(change, None, |_| async {
-                    Ok(self.contexts.create(new, &write).await?)
-                });
-                created.await.map(Outcome::Created)
+                let created = self.contexts.create(new, &write).await?;
+                Ok(Outcome::Created(created))
             }
             Change::RenameContext(id, name) => {
                 let wanted = |before: &Context| (before.parent(), name.clone());
                 let rename = || self.contexts.rename(*id, name, &write);
-                self.alter(change, *id, expected, wanted, rename).await
+                self.alter(*id, expected, wanted, rename).await
             }
             Change::MoveContext(id, to) => {
                 let wanted = |before: &Context| {
@@ -429,35 +425,42 @@ impl Service {
                     (Some(to.parent), name.clone())
                 };
                 let relocate = || self.contexts.relocate(*id, to, &write);
-                self.alter(change, *id, expected, wanted, relocate).await
+                self.alter(*id, expected, wanted, relocate).await
             }
             Change::DeleteContext {
                 context,
                 descendants,
             } => {
-                let delete =
-                    |_| async { Ok(self.contexts.delete(*context, *descendants, &write).await?) };
-                self.send(change, Some(()), delete).await?;
+                if let Some(Expected::Shown { parent, name }) = expected {
+                    let now = self.read(|| self.contexts.find(*context)).await;
+                    let now = now.map_err(Trouble::NotSent)?;
+                    if !is_as_shown(&now, *parent, name) {
+                        return Err(Trouble::Changed { now });
+                    }
+                }
+                self.contexts.delete(*context, *descendants, &write).await?;
                 Ok(Outcome::Deleted)
             }
             Change::DeleteItem(item) => {
-                let delete = |_| async { Ok(self.items.delete(*item, &write).await?) };
-                self.send(change, Some(()), delete).await?;
+                if let Some(Expected::Placed(places)) = expected {
+                    let now = self.read(|| self.items.find(*item)).await;
+                    let now = now.map_err(Trouble::NotSent)?.item;
+                    if !is_in_the_same(&now, places) {
+                        let now = now.placements;
+                        return Err(Trouble::PlacedAnew { now });
+                    }
+                }
+                self.items.delete(*item, &write).await?;
                 Ok(Outcome::ItemDeleted)
             }
             Change::RetryIngest(item) => {
-                let retry = |_| async { Ok(self.items.retry(*item, &write).await?) };
-                let retried = self.send(change, None, retry).await?;
+                let retried = self.items.retry(*item, &write).await?;
                 Ok(Outcome::Retried(retried.state))
             }
             Change::SaveSession(context, session, is_saved) => {
-                let save = |_| async {
-                    let saved = self
-                        .sessions
-                        .set_saved(*context, *session, *is_saved, &write);
-                    Ok(saved.await?)
-                };
-                self.send(change, None, save).await?;
+                self.sessions
+                    .set_saved(*context, *session, *is_saved, &write)
+                    .await?;
                 Ok(Outcome::SessionSaved(*is_saved))
             }
             Change::SaveAnswer {
@@ -466,23 +469,18 @@ impl Service {
                 seq,
                 name,
             } => {
-                let save = |_| async {
-                    let sessions = &self.sessions;
-                    let saved =
-                        sessions.save_answer(*context, *session, *seq, name.as_deref(), &write);
-                    Ok(saved.await?)
-                };
-                let item = self.send(change, None, save).await?;
+                let sessions = &self.sessions;
+                let item = sessions
+                    .save_answer(*context, *session, *seq, name.as_deref(), &write)
+                    .await?;
                 Ok(Outcome::AnswerSaved(Box::new(item)))
             }
             Change::AddRule(context, rule) => {
-                let add = |_| async { Ok(self.rules.add(*context, rule, &write).await?) };
-                let added = self.send(change, None, add).await?;
+                let added = self.rules.add(*context, rule, &write).await?;
                 Ok(Outcome::RuleAdded(Box::new(added)))
             }
             Change::RemoveRule(context, rule) => {
-                let remove = |_| async { Ok(self.rules.remove(*context, *rule, &write).await?) };
-                self.send(change, Some(()), remove).await?;
+                self.rules.remove(*context, *rule, &write).await?;
                 Ok(Outcome::RuleRemoved)
             }
         }
@@ -490,20 +488,18 @@ impl Service {
 
     async fn alter<F: Future<Output = Result<Context, Error>>>(
         &self,
-        change: &Change,
         id: ContextId,
-        expected: Option<&Context>,
+        expected: Option<&Expected>,
         wanted: impl Fn(&Context) -> (Option<ContextId>, Name),
-        write: impl Fn() -> F,
+        write: impl FnOnce() -> F,
     ) -> Result<Outcome, Trouble> {
         let place = |context: &Context| (context.parent(), context.name().clone());
-        let find = || self.contexts.find(id);
-        let before = self.read(find).await.map_err(Trouble::NotSent)?;
-        let wanted = wanted(&before);
-        if let Some(expected) = expected
+        let before = self.read(|| self.contexts.find(id)).await;
+        let before = before.map_err(Trouble::NotSent)?;
+        if let Some(Expected::Left(expected)) = expected
             && place(expected) != place(&before)
         {
-            if place(&before) != wanted {
+            if place(&before) != wanted(&before) {
                 return Err(Trouble::Changed { now: before });
             }
             return Ok(Outcome::Altered {
@@ -511,59 +507,7 @@ impl Service {
                 after: before,
             });
         }
-        let (was, wanted, write) = (&before, &wanted, &write);
-        let send = |is_again: bool| async move {
-            if is_again {
-                let now = find().await?;
-                if place(&now) == *wanted {
-                    return Ok(now);
-                }
-                if place(&now) != place(was) {
-                    return Err(Trouble::Changed { now });
-                }
-            }
-            Ok(write().await?)
-        };
-        let after = self.send(change, None, send).await?;
+        let after = write().await?;
         Ok(Outcome::Altered { before, after })
     }
-
-    /// Sends a change, and again after no answer when its operation says that is safe. `done` is the answer to
-    /// give when sending it again shows that the first did it.
-    async fn send<T: Clone, F: Future<Output = Result<T, Trouble>>>(
-        &self,
-        change: &Change,
-        done: Option<T>,
-        mut send: impl FnMut(bool) -> F,
-    ) -> Result<T, Trouble> {
-        let operation = change.operation();
-        let pauses: &[Duration] = if operation.is_repeatable() {
-            &self.pauses
-        } else {
-            &[]
-        };
-        let is_unanswered =
-            |trouble: &Trouble| matches!(trouble, Trouble::Failed(error) if is_unanswered(error));
-        let was_done = |trouble: &Trouble| match trouble {
-            Trouble::Failed(error) if operation.was_done(error) => done.clone(),
-            _ => None,
-        };
-        let mut was_sent_again = false;
-        let sent = resend(pauses, is_unanswered, was_done, |is_again| {
-            was_sent_again = is_again;
-            send(is_again)
-        });
-        match sent.await {
-            Err(Trouble::Failed(error)) if was_sent_again && leaves_open(&error) => {
-                Err(Trouble::Unsure(error))
-            }
-            other => other,
-        }
-    }
-}
-
-/// Whether a refusal of a change sent again leaves open whether the first was done. One that says how things
-/// are now doesn't.
-fn leaves_open(error: &Error) -> bool {
-    !is_unanswered(error) && !error.is_gone() && !matches!(error, Error::Unconfirmed { .. })
 }

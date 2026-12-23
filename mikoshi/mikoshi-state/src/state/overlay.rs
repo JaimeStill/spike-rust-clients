@@ -307,8 +307,7 @@ impl State {
             Dialog::FilterSearch { .. } => InDialog::Filter(InFilter::Field(0)),
             // The tools aren't read yet, so there is nothing to choose.
             Dialog::Help
-            | Dialog::DeleteContext { .. }
-            | Dialog::DeleteItem { .. }
+            | Dialog::Delete(_)
             | Dialog::Citations { .. }
             | Dialog::Answers
             | Dialog::Rules { .. } => InDialog::Top,
@@ -325,6 +324,7 @@ impl State {
     }
 
     pub(super) fn drop_overlay(&mut self) {
+        self.leave_removal();
         self.overlay = None;
         self.dialog_closed();
     }

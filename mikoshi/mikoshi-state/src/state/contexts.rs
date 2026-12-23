@@ -129,13 +129,6 @@ impl State {
         });
     }
 
-    pub(super) fn begin_delete_context(&mut self) {
-        self.ask(Dialog::DeleteContext {
-            context: self.subject(self.selected),
-            descendants: 0,
-        });
-    }
-
     pub(super) fn write_name(&mut self, text: String) {
         if let Some(
             Dialog::CreateContext { name, .. }

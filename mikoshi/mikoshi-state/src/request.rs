@@ -25,6 +25,7 @@ use native_core::problem::Problem;
 use crate::command::{Address, Change};
 use crate::disk::Noted;
 use crate::location::Location;
+use crate::removal::{Target, deleted};
 use crate::settings::Settings;
 use crate::tree::TreeId;
 use crate::uploads::UploadId;
@@ -171,8 +172,25 @@ pub enum Request {
     Settings(crate::settings::Request),
     /// Only that this much time goes by. A state has no clock of its own, so it waits for time as for anything else.
     Pause(Duration),
-    /// A change. An undo says how the context has to be for it, which is how the change it takes back left it.
-    Change(Change, Option<Context>),
+    /// A change, with how what it is about has to be for it, where that was said.
+    Change(Change, Option<Expected>),
+}
+
+/// How what a change is about has to be right before it is sent. Where it is otherwise, nothing is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expected {
+    /// The context as the change that an undo takes back left it. When it is otherwise now, someone else has changed it
+    /// since, and taking ours back would undo theirs.
+    Left(Context),
+    /// The context to delete as the person was shown it.
+    Shown {
+        /// The context it is in.
+        parent: ContextId,
+        /// Its name.
+        name: String,
+    },
+    /// The contexts that lose the item to delete, as the person was shown them, in order.
+    Placed(Vec<ContextId>),
 }
 
 /// What became of the [`Request`] of the same name.
@@ -382,6 +400,8 @@ pub struct Report {
     pub change: Change,
     /// What it did, or why it did nothing.
     pub result: Result<Outcome, Trouble>,
+    /// What it deletes, by name, where that is known.
+    pub name: Option<String>,
 }
 
 impl fmt::Display for Report {
@@ -392,8 +412,15 @@ impl fmt::Display for Report {
                 write!(f, "Renamed {} to {}.", before.name(), after.name())
             }
             Ok(Outcome::Altered { after, .. }) => write!(f, "Moved {}.", after.name()),
-            Ok(Outcome::Deleted) => f.write_str("Deleted the context."),
-            Ok(Outcome::ItemDeleted) => f.write_str("Deleted the item."),
+            Ok(Outcome::Deleted | Outcome::ItemDeleted) => {
+                let descendants = match &self.change {
+                    Change::DeleteContext { descendants, .. } => *descendants,
+                    _ => 0,
+                };
+                let name = self.name.as_deref();
+                let told = Target::of(&self.change).map(|it| deleted(it, name, descendants));
+                f.write_str(&told.unwrap_or_default())
+            }
             Ok(Outcome::Retried(state)) => write!(f, "The ingest is {}.", state.as_str()),
             Ok(Outcome::SessionSaved(true)) => f.write_str("Saved the session."),
             Ok(Outcome::SessionSaved(false)) => f.write_str("The session is no longer saved."),
@@ -411,19 +438,23 @@ pub enum Trouble {
     /// The service refused it, or no answer came that shows that, and then it [may have been
     /// done](Self::may_be_done).
     Failed(Error),
-    /// No answer came, and trying again was refused, either the change itself or the read before it. The first
-    /// may have been done.
+    /// No answer came to a delete, and the person's next try failed too, either the delete itself or the read before it.
+    /// The first may have been done.
     Unsure(Error),
     /// What has to be read first couldn't be, so nothing was sent.
     NotSent(Error),
     /// The session that a message was to start got no answer that can be read. The message wasn't sent, and the
     /// session may have been made all the same, with nothing in it.
     NotMade(Error),
-    /// Someone else has changed the context since, so it was left as it is. A change sent again gets this too
-    /// when the first send was done after all and theirs came after it.
+    /// Someone else has changed the context since, so it was left as it is.
     Changed {
         /// The context as it is.
         now: Context,
+    },
+    /// Someone else has placed the item in other contexts since, so it was left as it is.
+    PlacedAnew {
+        /// The contexts it is in.
+        now: Vec<ContextId>,
     },
     /// The work ended before its answer, so it may have been done.
     Died,
@@ -466,7 +497,11 @@ impl Trouble {
                 is_unread || has_failed || is_unanswered(error)
             }
             Self::Unsure(_) | Self::Died => true,
-            Self::NotSent(_) | Self::NotMade(_) | Self::Changed { .. } | Self::Arrived => false,
+            Self::NotSent(_)
+            | Self::NotMade(_)
+            | Self::Changed { .. }
+            | Self::PlacedAnew { .. }
+            | Self::Arrived => false,
         }
     }
 
@@ -530,6 +565,9 @@ impl Trouble {
                     now.name()
                 )
             }
+            Self::PlacedAnew { .. } => f.write_str(
+                "Someone else has changed which contexts it is in since, so it was left as it is.",
+            ),
             Self::Arrived => {
                 f.write_str("Your message did arrive. What is written here now wasn't sent.")
             }

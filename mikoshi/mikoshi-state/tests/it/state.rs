@@ -18,7 +18,7 @@ use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InPane, InView};
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Request, Trouble, Wait};
+use mikoshi_state::request::{Answer, Expected, Request, Trouble, Wait};
 use mikoshi_state::state::{Event, Start, State};
 use mikoshi_state::tree::TreeId;
 use mikoshi_state::view::View;
@@ -384,7 +384,7 @@ fn a_delete_asks_with_the_count_and_is_sent_again_with_it() {
     let (_, third) = confirm(&state);
     world.run(&mut state, third);
     let taken = state.take();
-    assert_eq!(taken.told, ["Deleted the context."]);
+    assert_eq!(taken.told, ["Deleted share and its 3 descendants."]);
     assert_eq!((state.location(), state.dialog()), (Location::HOME, None));
     // The dialog closed as its change was made, and the UI gives the focus back to its opener, as the web's dialog
     // does; the state asks for nothing.
@@ -415,16 +415,15 @@ fn an_item_is_deleted_and_its_place_taken_by_its_context() {
     };
     world.run(&mut state, Command::Open(place));
     assert_eq!(state.run(Command::Begin(Task::DeleteItem)), Ok(()));
-    let Some(Dialog::DeleteItem {
-        name, placements, ..
-    }) = state.dialog()
-    else {
-        panic!("{:?}", state.dialog());
-    };
-    assert_eq!((name.as_str(), *placements), ("item 3", 1));
+    let early = state.dialog().unwrap().command(state.zone());
+    assert!(matches!(early, Err(Refusal::Unfinished(_))), "{early:?}");
+    world.settle(&mut state);
+    let asked = state.removal().map(ToString::to_string);
+    let asks = "Delete item 3? It is placed in 1 context, which loses it: share.";
+    assert_eq!(asked.as_deref(), Some(asks));
     let delete = state.dialog().unwrap().command(state.zone()).unwrap();
     world.run(&mut state, delete);
-    assert_eq!(state.told(), ["Deleted the item."]);
+    assert_eq!(state.told(), ["Deleted item 3."]);
     assert_eq!(state.location(), at(PSYOPS));
     assert_eq!(state.run(Command::Forward), Err(Refusal::NowhereToGo));
 }
@@ -557,14 +556,9 @@ fn a_delete_with_no_dialog_opens_one_that_asks() {
     let error = Error::Unconfirmed { descendants: 2 };
     world.run(&mut state, Command::Change(deep.clone()));
     assert_eq!(state.told(), [error.to_string()]);
-    let Some(Dialog::DeleteContext {
-        context: asked,
-        descendants,
-    }) = state.dialog()
-    else {
-        panic!("{:?}", state.dialog());
-    };
-    assert_eq!((asked.to_string().as_str(), *descendants), ("share", 2));
+    let asked = state.removal().map(ToString::to_string);
+    let asks = "Delete share? It has 2 descendants, which the delete removes too.";
+    assert_eq!(asked.as_deref(), Some(asks));
     assert_eq!(state.run(Command::Close), Ok(()));
     assert_eq!(state.run(Command::Change(deep)), Ok(()));
     assert_eq!(state.run(Command::ShowHelp), Ok(()));
@@ -776,7 +770,7 @@ fn an_undo_is_kept_only_while_it_may_still_be_done() {
         world.run(&mut state, Command::Change(rename));
         assert_eq!(state.run(Command::Undo), Ok(()));
         let wait = state.waits_for().remove(0);
-        let Request::Change(_, Some(left)) = &wait.request else {
+        let Request::Change(_, Some(Expected::Left(left))) = &wait.request else {
             panic!("{wait:?}");
         };
         assert_eq!(left.name(), &name("new"));

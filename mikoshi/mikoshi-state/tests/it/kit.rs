@@ -395,9 +395,7 @@ fn sent(answers: &[Result<u8, Word>], pauses: usize) -> (Result<u8, Word>, usize
     let answer = runtime().block_on(resend(
         &pauses,
         |error| *error == "lost",
-        |error| (*error == "gone").then_some(0),
-        |is_again| {
-            assert_eq!(is_again, count.get() > 0);
+        || {
             let answer = answers[count.get()];
             count.set(count.get() + 1);
             async move { answer }
@@ -414,16 +412,6 @@ fn only_what_got_no_answer_is_sent_again() {
     assert_eq!(sent(&[Err("lost"), Err("refused")], 2), (Err("refused"), 2));
     assert_eq!(sent(&[Err("lost"); 3], 2), (Err("lost"), 3));
     assert_eq!(sent(&[Err("lost")], 0), (Err("lost"), 1));
-}
-
-#[test]
-fn whether_it_was_done_is_asked_only_after_a_send_that_got_no_answer() {
-    assert_eq!(sent(&[Err("gone")], 2), (Err("gone"), 1));
-    assert_eq!(sent(&[Err("lost"), Err("gone")], 2), (Ok(0), 2));
-    assert_eq!(
-        sent(&[Err("lost"), Err("lost"), Err("gone")], 2),
-        (Ok(0), 3)
-    );
 }
 
 #[test]

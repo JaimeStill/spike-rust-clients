@@ -14,6 +14,8 @@ mod live;
 mod live_chat;
 mod location;
 mod places;
+#[cfg(test)]
+mod removing;
 mod rules;
 mod service;
 mod settings;

@@ -1,19 +1,17 @@
 //! The service with no state and no UI, as a command line would use it.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use crate::support::service::{create, id, lines, moving, name};
-use mikoshi_domain::contexts::{Move, Name};
+use crate::support::service::{create, id, lines, name, pdf};
+use mikoshi_domain::contexts::Name;
 use mikoshi_domain::error::Error;
-use mikoshi_domain::id::ContextId;
-use mikoshi_fixture::answers::{SHARE, TOUR, problem};
+use mikoshi_fixture::answers::{ROOT, SHARE, TOUR, problem};
 use mikoshi_fixture::chat::numbered;
-use mikoshi_fixture::server::{Service as Server, answer, respond, runtime};
+use mikoshi_fixture::server::{Service as Server, answer, runtime};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::command::Change;
 use mikoshi_state::disk::Disk;
-use mikoshi_state::request::{Answer, Outcome, Request, Trouble};
+use mikoshi_state::request::{Answer, Expected, Outcome, Request, Trouble};
 use mikoshi_state::service::{Options, Service};
 use native_core::page::PageRequest;
 
@@ -54,75 +52,10 @@ fn requests_go_in_and_answers_come_out() {
     assert_eq!((before.name(), after.name()), (&name("tour"), &name("b")));
     // Someone else gives it back the name it had.
     store.contexts.rename(TOUR, "tour").unwrap();
-    let expected = Some(&after);
-    let refused = runtime.block_on(service.change(&rename, expected));
+    let expected = Expected::Left(after);
+    let refused = runtime.block_on(service.change(&rename, Some(&expected)));
     assert_eq!(refused, Err(Trouble::Changed { now: before }));
     assert_eq!(lines(&server).len(), 1);
-}
-
-#[test]
-fn a_move_that_got_no_answer_is_looked_up_before_it_is_sent_again() {
-    let to = Move {
-        parent: id(SHARE),
-        name: None,
-    };
-    let change = Change::MoveContext(id(TOUR), to);
-    for (works, sends) in [(true, 1), (false, 2)] {
-        let server = moving(works, false);
-        let moved = runtime().block_on(service(&server).change(&change, None));
-        let Ok(Outcome::Altered { before, after }) = moved else {
-            panic!("{moved:?}");
-        };
-        let parents = (before.parent(), after.parent());
-        assert_eq!(parents, (Some(ContextId::ROOT), Some(id(SHARE))));
-        assert_eq!(lines(&server).len(), sends);
-    }
-    let server = moving(true, true);
-    let unsure = runtime().block_on(service(&server).change(&change, None));
-    let unsure = unsure.unwrap_err();
-    assert!(matches!(unsure, Trouble::Unsure(_)), "{unsure:?}");
-    assert!(unsure.may_be_done());
-}
-
-/// What `change` comes to when its first attempt gets no answer and each later one gets `later`, or none.
-fn after_no_answer(change: &Change, later: Option<(u16, String)>) -> Result<Outcome, Trouble> {
-    let sent = AtomicUsize::new(0);
-    let server = Server::handled(move |_, stream| {
-        if sent.fetch_add(1, Ordering::SeqCst) > 0
-            && let Some((status, body)) = &later
-        {
-            respond(stream, *status, body);
-        }
-    });
-    let result = runtime().block_on(service(&server).change(change, None));
-    assert!(lines(&server).len() > 1, "{change:?} was sent again");
-    result
-}
-
-#[test]
-fn a_refusal_of_a_change_sent_again_says_only_what_it_shows_of_the_first() {
-    let delete = Change::DeleteContext {
-        context: id(TOUR),
-        descendants: 0,
-    };
-    let keep = Change::SaveSession(id(TOUR), numbered(1).parse().unwrap(), true);
-    // It is gone, so the first deleted it.
-    let gone = || Some(problem(404, "gone", ""));
-    assert_eq!(after_no_answer(&delete, gone()), Ok(Outcome::Deleted));
-    // Any other refusal doesn't say whether the first did.
-    for change in [&delete, &keep] {
-        let refused = after_no_answer(change, Some(problem(403, "no", "")));
-        assert!(matches!(refused, Err(Trouble::Unsure(_))), "{refused:?}");
-    }
-    // One that says how things are now settles it: nothing was deleted, and nothing is there to keep.
-    let counted = after_no_answer(&delete, Some(problem(409, "2", r#","descendants":2"#)));
-    let unconfirmed = Error::Unconfirmed { descendants: 2 };
-    assert_eq!(counted, Err(Trouble::Failed(unconfirmed)));
-    let missing = after_no_answer(&keep, gone());
-    assert!(matches!(missing, Err(Trouble::Failed(_))), "{missing:?}");
-    // With no answer to any, nobody was refused.
-    let silent = after_no_answer(&delete, None);
-    assert!(matches!(silent, Err(Trouble::Failed(_))), "{silent:?}");
 }
 
 /// What stands before the service, such as a proxy, may have passed a change on. And the service's own failure can come
@@ -177,29 +110,6 @@ fn only_a_refusal_shows_that_a_change_was_not_done() {
 }
 
 #[test]
-fn a_change_sent_again_carries_the_key_of_its_first_attempt() {
-    let to = Move {
-        parent: id(SHARE),
-        name: None,
-    };
-    let change = Change::MoveContext(id(TOUR), to);
-    let server = moving(false, false);
-    let moved = runtime().block_on(service(&server).change(&change, None));
-    assert!(moved.is_ok(), "{moved:?}");
-    let writes = server
-        .arrived()
-        .into_iter()
-        .filter(|it| it.line.starts_with("POST"));
-    let keys: Vec<_> = writes
-        .map(|it| it.header("idempotency-key").map(str::to_owned))
-        .collect();
-    let [Some(first), Some(again)] = keys.as_slice() else {
-        panic!("{keys:?}");
-    };
-    assert_eq!(first, again, "one write, two attempts");
-}
-
-#[test]
 fn a_change_whose_first_read_fails_says_that_nothing_was_sent() {
     let server = Server::handled(|_, _| {});
     let rename = Change::RenameContext(id(TOUR), name("b"));
@@ -211,4 +121,43 @@ fn a_change_whose_first_read_fails_says_that_nothing_was_sent() {
     );
     assert!(!failed.may_be_done());
     assert_eq!(lines(&server), [""; 0]);
+}
+
+/// The service itself guards a delete by its count alone.
+#[test]
+fn a_delete_of_what_is_not_as_it_was_shown_is_not_sent() {
+    let store = Store::usual();
+    let server = store.serve(|_, _| false);
+    let (service, runtime) = (service(&server), runtime());
+    let delete = Change::DeleteContext {
+        context: id(TOUR),
+        descendants: 0,
+    };
+    let shown = |parent: &str, name: &str| Expected::Shown {
+        parent: id(parent),
+        name: name.to_owned(),
+    };
+    for stale in [shown(SHARE, "tours"), shown(ROOT, "tour")] {
+        let left = runtime.block_on(service.change(&delete, Some(&stale)));
+        assert!(matches!(left, Err(Trouble::Changed { .. })), "{left:?}");
+    }
+    let item = Change::DeleteItem(pdf());
+    let places = match runtime.block_on(service.answer(Request::Item(pdf()))) {
+        Answer::Item(detail) => detail.unwrap().item.placements,
+        other => panic!("{other:?}"),
+    };
+    let mut more = places.clone();
+    more.push(id(ROOT));
+    more.sort_unstable();
+    for stale in [Vec::new(), more] {
+        let stale = Expected::Placed(stale);
+        let left = runtime.block_on(service.change(&item, Some(&stale)));
+        let now = places.clone();
+        assert_eq!(left, Err(Trouble::PlacedAnew { now }));
+    }
+    assert_eq!(lines(&server), [""; 0], "nothing was sent");
+    let gone = runtime.block_on(service.change(&item, Some(&Expected::Placed(places))));
+    assert_eq!(gone, Ok(Outcome::ItemDeleted));
+    let gone = runtime.block_on(service.change(&delete, Some(&shown(SHARE, "tour"))));
+    assert_eq!(gone, Ok(Outcome::Deleted));
 }

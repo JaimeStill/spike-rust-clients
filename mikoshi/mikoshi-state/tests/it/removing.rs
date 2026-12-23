@@ -1,0 +1,570 @@
+//! Nothing is deleted that a person wasn't shown, nothing is sent that they didn't press for, and a delete whose answer
+//! is lost says so until it is known, whatever comes when.
+//!
+//! A made-up service, which the client's own [`Service`](mikoshi_state::service::Service) asks, holds a context with
+//! another below it and an item that two contexts hold. Every order of what a person does, what becomes of a delete, and
+//! what another client does meanwhile is walked to a depth of three steps from each of eight beginnings, and 400 walks
+//! of 40 steps go on from those at random.
+//!
+//! After each step the button is pressed at once, in a copy: where what the dialog asks has changed in that step, the
+//! press is refused, since nobody can have read it yet. Whatever a delete took is held against what was asked when it
+//! was pressed for: the names down to it, how many go with it, and the contexts that lose it.
+//!
+//! What it leaves out:
+//!
+//! - that a context whose name can't be read is shown by its id;
+//! - a change that comes between the client's look and the delete after it, which the service alone could guard;
+//! - which contexts go with one, of which the service, and so the dialog, tells the number alone;
+//! - a context above the one to delete that is renamed or moved, and a delete sent with no dialog.
+
+use mikoshi_domain::events::{Happening, Put};
+use mikoshi_domain::id::ContextId;
+use mikoshi_state::command::{Command, NoticeKey, Refusal, Task};
+use mikoshi_state::focus::{Focus, InDialog};
+use mikoshi_state::location::Location;
+use mikoshi_state::removal::Target;
+use mikoshi_state::request::{Request, Wait};
+use mikoshi_state::state::State;
+
+use crate::support::chat::{happened, hear, the_events};
+use crate::support::states::{Dice, at};
+use crate::support::{
+    Frame, PLAIN, PSYOPS, SHARE, TAPES, TOUR, World, ZULU, context, held, item, refusal, silence,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    /// The person asks to delete what shows, goes ahead, or closes the dialog.
+    Begin,
+    Press,
+    Close,
+    /// They go elsewhere, or back.
+    Go,
+    Back,
+    /// Time goes by, so that they can have seen what changed.
+    Passes,
+    /// The service does what the delete says, or refuses it, as things are by then.
+    Answer,
+    /// The answer is lost, after the delete was done, or before.
+    Lose {
+        done: bool,
+    },
+    /// The service refuses it for a reason of its own.
+    Refuse,
+    /// What is waited for is read, or none of it can be.
+    Read,
+    Miss,
+    /// Another client changes something, of which this one hears, or misses it.
+    Other(Theirs, bool),
+}
+
+/// What another client does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Theirs {
+    /// It gives what is to be deleted another name.
+    Rename,
+    /// It moves that, or places the item in one more context.
+    Move,
+    /// It makes a context below it, or takes the item out of one.
+    Grow,
+    /// It deletes it.
+    Delete,
+}
+
+/// What shows as a walk begins, and is deleted in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Of {
+    Branch,
+    Leaf,
+    Item,
+}
+
+struct Life<'a> {
+    world: &'a World,
+    of: Of,
+    state: State,
+    /// What the dialog asked when the last press was taken.
+    pressed: Option<String>,
+    /// Whether the last answer was lost, and nothing has said yet what became of it.
+    is_unknown: bool,
+    /// Whether what is to be deleted was deleted by this client.
+    is_ours: bool,
+    /// How many names were given and contexts made.
+    count: u32,
+    trail: Vec<Step>,
+}
+
+fn is_change(wait: &Wait) -> bool {
+    matches!(wait.request, Request::Change(..))
+}
+
+fn is_pause(wait: &Wait) -> bool {
+    matches!(wait.request, Request::Pause(_))
+}
+
+impl<'a> Life<'a> {
+    fn new(world: &'a mut World, of: Of) -> Self {
+        world.fill();
+        let world: &'a World = world;
+        place(world, &[SHARE, ZULU]);
+        let path = match of {
+            Of::Branch => at(PSYOPS),
+            Of::Leaf => at(TAPES),
+            Of::Item => format!("{}/items/{}", at(SHARE), item(PLAIN)),
+        };
+        Self {
+            world,
+            of,
+            state: world.open(&path),
+            pressed: None,
+            is_unknown: false,
+            is_ours: false,
+            count: 0,
+            trail: Vec::new(),
+        }
+    }
+
+    fn id(&self) -> ContextId {
+        match self.of {
+            Of::Branch => context(PSYOPS),
+            Of::Leaf | Of::Item => context(TAPES),
+        }
+    }
+
+    fn target(&self) -> Target {
+        match self.of {
+            Of::Item => Target::Item(item(PLAIN)),
+            _ => Target::Context(self.id()),
+        }
+    }
+
+    /// What the dialog has to ask for what the service holds now, or nothing once that is gone.
+    fn truth(&self) -> Option<String> {
+        let store = &self.world.store;
+        let names = |id: &str| {
+            let path = store.contexts.path(id).unwrap();
+            let names: Vec<String> = path.iter().skip(1).map(|it| it.name.clone()).collect();
+            names.join("/")
+        };
+        if matches!(self.of, Of::Item) {
+            let items = store.items();
+            let held = items.iter().find(|it| it.id == item(PLAIN).to_string())?;
+            let mut places = held.contexts.clone();
+            places.sort();
+            let shown: Vec<String> = places.iter().map(|it| names(it)).collect();
+            let costs = match shown.len() {
+                1 => "It is placed in 1 context, which loses it".to_owned(),
+                count => format!("It is placed in {count} contexts, which lose it"),
+            };
+            return Some(format!(
+                "Delete {}? {costs}: {}.",
+                held.name,
+                shown.join(", ")
+            ));
+        }
+        let id = self.id().to_string();
+        store.contexts.find(&id).ok()?;
+        Some(match store.contexts.subtree(&id).len() - 1 {
+            0 => format!("Delete {}?", names(&id)),
+            1 => format!(
+                "Delete {}? It has 1 descendant, which the delete removes too.",
+                names(&id)
+            ),
+            count => format!(
+                "Delete {}? It has {count} descendants, which the delete removes too.",
+                names(&id)
+            ),
+        })
+    }
+
+    fn asked(&self) -> Option<String> {
+        self.state.removal().map(ToString::to_string)
+    }
+
+    /// What was asked, with a context whose name couldn't be read, and so was shown by its id, by its name.
+    fn named(&self, asked: &str) -> String {
+        [(SHARE, "share"), (TOUR, "tour"), (ZULU, "zulu")]
+            .into_iter()
+            .fold(asked.to_owned(), |asked, (id, name)| {
+                asked.replace(&context(id).to_string(), name)
+            })
+    }
+
+    fn change(&self) -> Option<Wait> {
+        self.state.waits_for().into_iter().find(is_change)
+    }
+
+    fn press(state: &mut State) -> Result<(), Refusal> {
+        let confirm = state.place(&Focus::Dialog(InDialog::Confirm));
+        let press = confirm.kind.click().cloned().unwrap();
+        press.and_then(|command| state.run(command))
+    }
+
+    /// What can happen now.
+    fn steps(&self) -> Vec<Step> {
+        use Step::*;
+        let mut steps = Vec::new();
+        let begin = match self.of {
+            Of::Item => Task::DeleteItem,
+            _ => Task::DeleteContext,
+        };
+        let can_begin = self.state.check(&Command::Begin(begin)).is_ok();
+        let is_here = match self.of {
+            Of::Item => true,
+            _ => self.state.selected() == self.id(),
+        };
+        steps.extend((can_begin && is_here).then_some(Begin));
+        if self.state.removal().is_some() {
+            steps.push(Close);
+            let mut copy = self.state.clone();
+            steps.extend(Self::press(&mut copy).is_ok().then_some(Press));
+        } else {
+            steps.push(Go);
+            steps.extend(self.state.check(&Command::Back).is_ok().then_some(Back));
+        }
+        let waits = self.state.waits_for();
+        steps.extend(waits.iter().any(is_pause).then_some(Passes));
+        if waits.iter().any(is_change) {
+            let lost = [Lose { done: true }, Lose { done: false }];
+            steps.extend([Answer, Refuse].into_iter().chain(lost));
+        }
+        if waits.iter().any(|it| !is_change(it) && !is_pause(it)) {
+            steps.extend([Read, Miss]);
+        }
+        if self.truth().is_some() {
+            let theirs = match self.of {
+                // An item keeps its name.
+                Of::Item => &[Theirs::Move, Theirs::Grow, Theirs::Delete][..],
+                _ => &[Theirs::Rename, Theirs::Move, Theirs::Grow, Theirs::Delete],
+            };
+            let theirs = theirs.iter();
+            steps.extend(theirs.flat_map(|it| [Other(*it, true), Other(*it, false)]));
+        }
+        steps
+    }
+
+    fn does(&mut self, step: Step) {
+        self.trail.push(step);
+        let before = self.asked();
+        let was_sending = self.state.sending().is_some();
+        match step {
+            Step::Begin => {
+                let task = match self.of {
+                    Of::Item => Task::DeleteItem,
+                    _ => Task::DeleteContext,
+                };
+                self.state.run(Command::Begin(task)).unwrap();
+            }
+            Step::Press => {
+                self.pressed = self.asked();
+                Self::press(&mut self.state).unwrap();
+                self.is_unknown = false;
+            }
+            Step::Close => self.state.run(Command::Close).unwrap(),
+            Step::Go => self
+                .state
+                .run(Command::Open(Location::Context(context(TOUR))))
+                .unwrap(),
+            Step::Back => self.state.run(Command::Back).unwrap(),
+            Step::Passes => self.give(is_pause),
+            Step::Answer => {
+                let there = self.truth();
+                self.give(is_change);
+                self.took(there);
+            }
+            Step::Refuse => {
+                let wait = self.change().unwrap();
+                let no = wait.request.failed(refusal(403, "no"));
+                self.state.answer(&wait, no);
+            }
+            Step::Lose { done } => {
+                let wait = self.change().unwrap();
+                if done {
+                    let there = self.truth();
+                    _ = self.world.answer(&wait.request);
+                    self.took(there);
+                }
+                let lost = wait.request.failed(silence());
+                self.state.answer(&wait, lost);
+                self.is_unknown = true;
+            }
+            Step::Read => self.give(|it| !is_change(it) && !is_pause(it)),
+            Step::Miss => {
+                let waits = self.state.waits_for().into_iter();
+                for wait in waits.filter(|it| !is_change(it) && !is_pause(it)) {
+                    let missed = wait.request.failed(silence());
+                    self.state.answer(&wait, missed);
+                }
+            }
+            Step::Other(what, hears) => {
+                let what = self.other(what);
+                if hears {
+                    let events = the_events(&self.state);
+                    hear(&mut self.state, &events, [happened(what)]);
+                }
+            }
+        }
+        let is_sending = self.state.sending().is_some();
+        assert!(
+            was_sending || !is_sending || step == Step::Press,
+            "sent with no press: {:?}",
+            self.trail
+        );
+        self.check(step, before);
+    }
+
+    fn give(&mut self, is_one: impl Fn(&Wait) -> bool) {
+        for wait in self.state.waits_for().iter().filter(|it| is_one(it)) {
+            self.world.give(&mut self.state, wait);
+        }
+    }
+
+    /// Holds what a delete took against what was asked when it was pressed for.
+    fn took(&mut self, there: Option<String>) {
+        if there.is_some() && self.truth().is_none() {
+            let pressed = self.pressed.as_ref().map(|it| self.named(it));
+            assert_eq!(there, pressed, "{:?}", self.trail);
+            self.is_ours = true;
+        }
+    }
+
+    fn other(&mut self, what: Theirs) -> Happening {
+        self.count += 1;
+        let (contexts, id) = (&self.world.store.contexts, self.id());
+        let text = id.to_string();
+        let put = |how| Happening::ContextPut {
+            context: id,
+            parent: contexts
+                .find(&text)
+                .unwrap()
+                .parent
+                .map(|it| it.parse().unwrap()),
+            how,
+        };
+        if let Of::Item = self.of {
+            let id = item(PLAIN);
+            let placed = |place| Happening::Placed {
+                item: id,
+                context: context(place),
+            };
+            return match what {
+                Theirs::Move => {
+                    place(self.world, &[SHARE, ZULU, TOUR]);
+                    placed(TOUR)
+                }
+                Theirs::Grow => {
+                    place(self.world, &[SHARE]);
+                    placed(ZULU)
+                }
+                _ => {
+                    self.world.store.remove(&id.to_string());
+                    Happening::ItemDeleted(id)
+                }
+            };
+        }
+        match what {
+            Theirs::Rename => {
+                let name = format!("named-{}", self.count);
+                contexts.rename(&text, &name).unwrap();
+                put(Put::Renamed)
+            }
+            Theirs::Move => {
+                let to = if self.count.is_multiple_of(2) {
+                    SHARE
+                } else {
+                    ZULU
+                };
+                let to = context(to).to_string();
+                contexts.relocate(&text, &to, None).unwrap();
+                put(Put::Moved)
+            }
+            Theirs::Grow => {
+                let made = context(500 + self.count);
+                contexts.put(held(made, id, &format!("made-{}", self.count)));
+                Happening::ContextPut {
+                    context: made,
+                    parent: Some(id),
+                    how: Put::Made,
+                }
+            }
+            Theirs::Delete => {
+                let below = contexts.subtree(&text).len() - 1;
+                contexts.delete(&text, below as u64).unwrap();
+                Happening::ContextDeleted(id)
+            }
+        }
+    }
+
+    fn check(&mut self, step: Step, before: Option<String>) {
+        let trail = &self.trail;
+        let asked = self.asked();
+        // A press at once, by somebody who read what was asked before this step.
+        if before.is_some() && asked.is_some() && before != asked {
+            let mut copy = self.state.clone();
+            let press = Self::press(&mut copy);
+            assert!(press.is_err(), "{before:?} became {asked:?}: {trail:?}");
+        }
+        let told = self.state.take().told;
+        let says_deleted = told.iter().any(|it| it.starts_with("Deleted "));
+        if says_deleted {
+            assert_eq!(self.truth(), None, "{told:?}: {trail:?}");
+            assert_eq!(self.asked(), None, "{trail:?}");
+            self.is_unknown = false;
+        }
+        // What is asked last is a new question, which says nothing of the one before.
+        let says_so = |text: &str| text.contains("may have been done");
+        let trouble = self.state.trouble().is_some_and(|it| says_so(&it));
+        let noticed = self.state.notices().iter().any(|(key, notice)| {
+            let is_its =
+                matches!(key, NoticeKey::Failed(it) if Target::of(it) == Some(self.target()));
+            is_its && says_so(&notice.text)
+        });
+        if self.is_unknown {
+            assert!(
+                trouble || noticed,
+                "nobody says that it isn't known: {trail:?}"
+            );
+        }
+        if matches!(step, Step::Lose { .. }) {
+            assert!(told.iter().any(|it| says_so(it)), "{told:?}: {trail:?}");
+        }
+    }
+
+    /// Lets everything end, with the listening back after an outage, and looks at what is left.
+    fn end(mut self) {
+        if self.change().is_some() {
+            self.does(Step::Answer);
+        }
+        let connected = mikoshi_domain::events::Heard::Connected { missed: true };
+        let connected = mikoshi_state::request::Heard::Events(connected);
+        let events = the_events(&self.state);
+        hear(&mut self.state, &events, [connected]);
+        self.world.settle(&mut self.state);
+        let told = self.state.take().told;
+        let is_told = told.iter().any(|it| it.starts_with("Deleted "));
+        self.is_unknown &= !is_told;
+        let (trail, truth) = (&self.trail, self.truth());
+        if let Some(asked) = self.asked()
+            && truth.is_some()
+        {
+            // The count is asked for by a delete alone.
+            let names = |text: &str| text.split(" It has ").next().unwrap().to_owned();
+            assert_eq!(
+                names(&self.named(&asked)),
+                names(&truth.clone().unwrap()),
+                "{trail:?}"
+            );
+        }
+        if is_told {
+            assert_eq!(truth, None, "{trail:?}");
+        }
+        let is_there = match self.state.location() {
+            Location::Context(id) => self.world.store.contexts.find(&id.to_string()).is_ok(),
+            Location::Item { item, .. } => {
+                let items = self.world.store.items();
+                items.iter().any(|it| it.id == item.to_string())
+            }
+            _ => true,
+        };
+        if self.is_ours && !trail.contains(&Step::Back) {
+            assert!(is_there, "{:?}: {trail:?}", self.state.location());
+            assert!(!self.is_unknown || !self.was_here(), "{trail:?}");
+        }
+    }
+
+    /// Whether what was to be deleted was what showed to the end, so that a read of it can say that it is gone.
+    fn was_here(&self) -> bool {
+        !self.trail.contains(&Step::Go)
+    }
+}
+
+/// Has the item in these contexts.
+fn place(world: &World, places: &[u32]) {
+    let id = item(PLAIN).to_string();
+    let items = world.store.items();
+    let mut held = items.into_iter().find(|it| it.id == id).unwrap();
+    held.contexts = places.iter().map(|it| context(*it).to_string()).collect();
+    world.store.put(held);
+}
+
+/// What was done before each walk.
+fn beginnings() -> Vec<(Of, Vec<Step>)> {
+    use Step::*;
+    let lost = Lose { done: true };
+    vec![
+        (Of::Branch, vec![Begin]),
+        (Of::Branch, vec![Begin, Press, Answer, Passes]),
+        (Of::Branch, vec![Begin, Press, Answer, Passes, Press]),
+        (Of::Branch, vec![Begin, Press, Answer, Passes, Press, lost]),
+        (Of::Leaf, vec![Begin, Press]),
+        (Of::Leaf, vec![Begin, Press, Lose { done: false }]),
+        (Of::Item, vec![Begin, Read, Passes, Press]),
+        (Of::Item, vec![Begin, Read, Passes, Press, lost]),
+    ]
+}
+
+/// Goes on from `steps` by every order of `depth` more, and says how many orders those were.
+fn walk(world: &mut World, of: Of, steps: &[Step], depth: usize) -> usize {
+    let mut life = Life::new(world, of);
+    for step in steps {
+        life.does(*step);
+    }
+    let next = life.steps();
+    life.end();
+    if depth == 0 {
+        return 1;
+    }
+    let mut count = 0;
+    for step in next {
+        let steps = [steps, &[step]].concat();
+        count += walk(world, of, &steps, depth - 1);
+    }
+    count
+}
+
+/// Walks every order from the beginnings of one kind.
+fn walk_all(of: Of) {
+    let mut world = World::new();
+    let mut count = 0;
+    for (_, steps) in beginnings().iter().filter(|(its, _)| *its == of) {
+        count += walk(&mut world, of, steps, 3);
+    }
+    assert!(count > 500, "only {count} were walked");
+}
+
+#[test]
+fn no_context_with_others_below_is_deleted_unseen_or_unasked() {
+    walk_all(Of::Branch);
+}
+
+#[test]
+fn no_context_alone_is_deleted_unseen_or_unasked() {
+    walk_all(Of::Leaf);
+}
+
+#[test]
+fn no_item_is_deleted_unseen_or_unasked() {
+    walk_all(Of::Item);
+}
+
+#[test]
+fn nothing_is_deleted_unseen_or_unasked_in_a_long_walk() {
+    let mut world = World::new();
+    let beginnings = beginnings();
+    for (seed, (of, steps)) in (1..=400).zip(beginnings.iter().cycle()) {
+        let mut dice = Dice(seed);
+        let mut life = Life::new(&mut world, *of);
+        for step in steps {
+            life.does(*step);
+        }
+        for _ in 0..40 {
+            let mut steps = life.steps();
+            // A walk is of little use once what it is about is gone.
+            if dice.roll(6) > 0 {
+                steps.retain(|step| !matches!(step, Step::Other(Theirs::Delete, _)));
+            }
+            life.does(steps[dice.roll(steps.len())]);
+        }
+        life.end();
+    }
+}

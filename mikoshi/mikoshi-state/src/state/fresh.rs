@@ -14,6 +14,7 @@ use mikoshi_domain::id::{ContextId, SessionId};
 
 use super::State;
 use crate::dialog::Dialog;
+use crate::removal::Target;
 use crate::request::{Pace, Request, Wait};
 use crate::tree::TreeId;
 use crate::view::View;
@@ -183,7 +184,15 @@ impl State {
                 self.live = Live::Lost(error);
                 Vec::new()
             }
-            Heard::Event(Ok(Event { what, .. })) => self.concerns(&what),
+            Heard::Event(Ok(Event { what, .. })) => {
+                let topics = self.concerns(&what);
+                match what {
+                    Happening::ContextDeleted(id) => _ = self.settle_removal(Target::Context(id)),
+                    Happening::ItemDeleted(id) => _ = self.settle_removal(Target::Item(id)),
+                    _ => {}
+                }
+                topics
+            }
             // It can't say what changed, so anything may have.
             Heard::Event(Err(_)) => self.all(),
         };
@@ -252,7 +261,7 @@ impl State {
         }
     }
 
-    fn branches(&self, contexts: impl IntoIterator<Item = ContextId>) -> Vec<Topic> {
+    pub(super) fn branches(&self, contexts: impl IntoIterator<Item = ContextId>) -> Vec<Topic> {
         let contexts = contexts.into_iter();
         let both =
             |context| [TreeId::Side, TreeId::Target].map(|tree| Topic::Branch(tree, context));

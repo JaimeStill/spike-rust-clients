@@ -6,8 +6,7 @@ use std::time::Duration;
 
 use mikoshi_domain::contexts::{Name, NewContext};
 use mikoshi_domain::id::{ContextId, ItemId};
-use mikoshi_fixture::answers::{PDF, ROOT, SHARE, TOUR, problem};
-use mikoshi_fixture::contexts::Context;
+use mikoshi_fixture::answers::{PDF, SHARE, TOUR};
 use mikoshi_fixture::pages::USUAL;
 use mikoshi_fixture::server::{Received, SOON, Service, respond, runtime};
 use mikoshi_fixture::store::Store;
@@ -79,9 +78,8 @@ pub fn create(text: &str) -> Change {
     })
 }
 
-/// The usual service. With `others`, someone else renames the tour context to "theirs" right after the first
-/// rename, and with `loses`, that one gets no answer.
-pub fn shared(others: bool, loses: bool) -> Service {
+/// The usual service, where someone else renames the tour context to "theirs" right after the first rename.
+pub fn shared() -> Service {
     let renames = AtomicUsize::new(0);
     let store = Store::usual();
     let contexts = store.contexts.clone();
@@ -90,36 +88,8 @@ pub fn shared(others: bool, loses: bool) -> Service {
             return false;
         }
         let (status, body) = contexts.answer(request, USUAL).unwrap();
-        if others {
-            contexts.rename(TOUR, "theirs").unwrap();
-        }
-        if !loses {
-            respond(stream, status, &body);
-        }
+        contexts.rename(TOUR, "theirs").unwrap();
+        respond(stream, status, &body);
         true
-    })
-}
-
-/// The usual service with the tour context in the root. The first move of it gets no answer, and moves it only when
-/// `works`. With `refuses`, everything after that is refused.
-pub fn moving(works: bool, refuses: bool) -> Service {
-    let moves = AtomicUsize::new(0);
-    let store = Store::usual();
-    let contexts = store.contexts.clone();
-    contexts.put(Context::new(TOUR, ROOT, "tour"));
-    store.serve(move |request, stream| {
-        let is_move = request.line.starts_with("POST");
-        if is_move && moves.fetch_add(1, Ordering::SeqCst) == 0 {
-            if works {
-                contexts.answer(request, USUAL).unwrap();
-            }
-            return true;
-        }
-        let is_refused = refuses && moves.load(Ordering::SeqCst) > 0;
-        if is_refused {
-            let (status, body) = problem(403, "no", "");
-            respond(stream, status, &body);
-        }
-        is_refused
     })
 }

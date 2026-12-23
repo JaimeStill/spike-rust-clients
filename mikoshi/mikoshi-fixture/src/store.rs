@@ -172,6 +172,11 @@ impl Store {
         items.held.push(item);
     }
 
+    /// Takes away the item `id`.
+    pub fn remove(&self, id: &str) {
+        self.items.lock().unwrap().held.retain(|held| held.id != id);
+    }
+
     /// The items, in the order they were made.
     pub fn items(&self) -> Vec<Held> {
         self.items.lock().unwrap().held.clone()
