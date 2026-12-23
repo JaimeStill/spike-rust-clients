@@ -21,7 +21,7 @@ mod screen;
 pub use form::{Act, Form, keep_backend};
 pub use screen::{Area, Ink, Letters, Out};
 
-use crate::adapter::{HeardNode, Listener, Update, all_told};
+use crate::adapter::{HeardNode, Listener, Update};
 use crate::control::Entry;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
@@ -202,10 +202,10 @@ impl Keys {
 }
 
 /// What an accessibility tool knows.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Heard {
-    /// The same, as the system's own library has it.
-    listener: Listener,
+    /// The same, as the system's own library has it, unless a test measures memory.
+    listener: Option<Listener>,
     /// Every node it was ever told of, as the backend handed it over last.
     pub nodes: HashMap<NodeId, HeardNode>,
     /// What has the focus.
@@ -216,13 +216,22 @@ pub struct Heard {
     pub spent: Duration,
 }
 
+impl Default for Heard {
+    fn default() -> Self {
+        Self {
+            listener: Some(Listener::default()),
+            nodes: HashMap::new(),
+            focus: None,
+            sent: 0,
+            spent: Duration::ZERO,
+        }
+    }
+}
+
 impl Heard {
-    /// Another tool that knows the same, told at once: what it takes is what a test's own tool takes, for a test to leave out.
-    #[must_use]
-    pub fn again(&self) -> Self {
-        let mut other = Self::default();
-        other.hear(&all_told(self));
-        other
+    /// Keeps no tree of AccessKit's from here on, which takes more than what a test of memory measures.
+    pub fn keep_no_tree(&mut self) {
+        self.listener = None;
     }
 
     /// Takes over what it's told, and forgets what is in the tree no more, as the system does.
@@ -234,7 +243,9 @@ impl Heard {
         let began = Instant::now();
         // What is wrong is said by name here, before AccessKit panics over it.
         self.take_over(update);
-        self.listener.hear(update);
+        if let Some(listener) = &mut self.listener {
+            listener.hear(update);
+        }
         self.spent += began.elapsed();
     }
 

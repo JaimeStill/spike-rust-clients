@@ -30,6 +30,11 @@ pub struct Window<A: App, const MAC: bool = { cfg!(target_os = "macos") }> {
 }
 
 impl<A: App, const MAC: bool> Window<A, MAC> {
+    /// For a test that measures memory: what hears its updates keeps no tree of AccessKit's from here on.
+    pub fn keep_no_tree(&mut self) {
+        self.heard.keep_no_tree();
+    }
+
     fn happens(&mut self, event: Event) {
         self.input.events.push(event);
     }

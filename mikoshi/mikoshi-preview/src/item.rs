@@ -98,7 +98,7 @@ mod stress {
     use super::{Held, Kind, Part, Preview, Text, format_json};
     use crate::client::{Client, Open, Options, shipped};
     use mikoshi_domain::content::WHOLE_BY_ITSELF;
-    use native_toolkit::contract::{Driver, Heard, Watched, time_limit};
+    use native_toolkit::contract::{Driver, Watched, time_limit};
     use native_toolkit::controls::{Key, Modifiers};
     use native_toolkit::{Budget, Point, Wheel};
     use std::time::{Duration, Instant};
@@ -217,6 +217,7 @@ mod stress {
         let app = Watched::new(Client::new(options, shipped(), "none"));
         // The other window's harness keeps a tree of its own too.
         let mut window = <native_own::Window<_> as Driver<_>>::open((1280.0, 720.0), app);
+        window.keep_no_tree();
         window.set_budget(Budget::default());
         window.frame();
         window.rest();
@@ -228,8 +229,7 @@ mod stress {
         window.frame();
         window.rest();
         let shown = held() - before;
-        let other = window.told(Heard::again);
-        let nodes = &other.nodes;
+        let nodes = window.told(|heard| heard.nodes.clone());
         let kept = held() - before - shown;
         let own = shown.saturating_sub(kept);
         eprintln!(

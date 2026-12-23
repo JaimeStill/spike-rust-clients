@@ -50,17 +50,6 @@ impl Update {
         Self { nodes, focus, root }
     }
 
-    /// The same, as AccessKit's library takes it.
-    #[cfg(feature = "contract")]
-    fn theirs(self) -> ak::TreeUpdate {
-        ak::TreeUpdate {
-            nodes: self.nodes,
-            tree: Some(ak::TreeInfo::new(self.root)),
-            tree_id: ak::TreeId::ROOT,
-            focus: self.focus,
-        }
-    }
-
     /// Its nodes, as they were handed over, each to be read in ARIA's terms.
     pub fn nodes(&self) -> impl Iterator<Item = (NodeId, HeardNode)> + '_ {
         let hear = |(id, node): &(ak::NodeId, ak::Node)| (aria_id(*id), HeardNode::new(node));
@@ -399,27 +388,27 @@ pub struct Reading {
     pub is_modal: bool,
 }
 
-/// All that a tool was told, as one update.
-#[cfg(feature = "contract")]
-pub(crate) fn all_told(heard: &crate::contract::Heard) -> Update {
-    let focus = heard.focus.filter(|it| heard.nodes.contains_key(it));
-    let nodes = heard.nodes.iter();
-    Update {
-        nodes: nodes
-            .map(|(id, node)| (accesskit_id(*id), node.theirs.clone()))
-            .collect(),
-        focus: accesskit_id(focus.unwrap_or(crate::ROOT)),
-        root: accesskit_id(crate::ROOT),
-    }
-}
-
 /// What a tool hears of node `id`, of all it has been told, read through AccessKit's consumer as its adapters read
 /// it, from the nodes the backend handed over and not from a translation of them, or `None` where the node isn't in the tree.
 #[cfg(feature = "contract")]
 #[must_use]
 pub fn read(heard: &crate::contract::Heard, id: NodeId) -> Option<Reading> {
     use accesskit_consumer::{FilterResult, Tree, common_filter};
-    let tree = Tree::new(all_told(heard).theirs(), true);
+    let nodes = heard.nodes.iter();
+    let update = ak::TreeUpdate {
+        nodes: nodes
+            .map(|(id, node)| (accesskit_id(*id), node.theirs.clone()))
+            .collect(),
+        tree: Some(ak::TreeInfo::new(accesskit_id(crate::ROOT))),
+        tree_id: ak::TreeId::ROOT,
+        focus: accesskit_id(
+            heard
+                .focus
+                .filter(|it| heard.nodes.contains_key(it))
+                .unwrap_or(crate::ROOT),
+        ),
+    };
+    let tree = Tree::new(update, true);
     let node = tree
         .state()
         .node_by_tree_local_id(accesskit_id(id), ak::TreeId::ROOT)?;
@@ -455,7 +444,12 @@ impl Listener {
     pub fn hear(&mut self, update: &Update) {
         use accesskit_consumer::{Tree, TreeState};
         use ak::TreeId;
-        let theirs = update.clone().theirs();
+        let theirs = ak::TreeUpdate {
+            nodes: update.nodes.clone(),
+            tree: Some(ak::TreeInfo::new(update.root)),
+            tree_id: TreeId::ROOT,
+            focus: update.focus,
+        };
         let Some(tree) = &mut self.0 else {
             self.0 = Some(Tree::new(theirs, true));
             return;
