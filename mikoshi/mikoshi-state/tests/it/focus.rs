@@ -14,7 +14,7 @@ use crate::support::{
 use mikoshi_domain::chat::answer::Ending;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::events::{Happening, Heard as Told, Put};
-use mikoshi_domain::id::{ContextId, SessionId};
+use mikoshi_domain::id::SessionId;
 use mikoshi_domain::rules::Effect;
 use mikoshi_domain::stages::Step;
 use mikoshi_domain::time::Zone;
@@ -584,18 +584,16 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
     }
 }
 
-/// What is chosen in a dialog beside a tree: a rule's tool and its effect, and the context.
-type Written = (Option<String>, Option<Effect>, Option<ContextId>);
+/// What is written of a rule beside the context it is about: its tool and its effect.
+type Written = Option<(Option<String>, Effect)>;
 
 /// What a person sees that nothing heard may take from them.
 fn in_hand(state: &State) -> (Option<Dialog>, Written, bool, bool, String, String) {
     let written = match state.dialog() {
         Some(Dialog::Rules { draft, .. }) => {
-            let tool = draft.tool().map(str::to_owned);
-            (tool, Some(draft.effect().clone()), draft.target().picked())
+            Some((draft.tool().map(str::to_owned), draft.effect().clone()))
         }
-        Some(Dialog::Upload { to }) => (None, None, to.picked()),
-        _ => (None, None, None),
+        _ => None,
     };
     let dialog = state.dialog().cloned().map(|dialog| match dialog {
         // Its lists and its tree are read again, and what is written in it stays.
@@ -604,7 +602,7 @@ fn in_hand(state: &State) -> (Option<Dialog>, Written, bool, bool, String, Strin
             read: Load::Reading(None),
             draft: RuleDraft::new(),
         },
-        // Its tree is read again too. What was chosen there is followed in `fresh`.
+        // Its tree is read again too, and what was chosen there may be gone.
         Dialog::MoveContext { context, .. } => Dialog::MoveContext {
             context,
             to: Picker::new(),
@@ -771,6 +769,11 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                     assert!(
                         opens || in_hand(&state) == in_hand(&before),
                         "{told}: {heard:?}"
+                    );
+                    let chosen = state.marked(TreeId::Target);
+                    assert!(
+                        opens || chosen.is_none() || chosen == before.marked(TreeId::Target),
+                        "{told}: {heard:?} chose another context"
                     );
                     if listen.source == Source::Events {
                         let after = state.waits_for();

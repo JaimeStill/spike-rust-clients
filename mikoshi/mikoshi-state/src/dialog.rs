@@ -28,7 +28,7 @@ pub enum Dialog {
     Settings,
     /// Uploading files, over the list of uploads. It can close while they go on.
     Upload {
-        /// The context to upload into, as it is chosen. One is from the start.
+        /// The context to upload into, as it is chosen. One is from the start, until it is gone.
         to: Picker,
     },
     /// Every place that one side of the session that shows cites.
@@ -169,7 +169,7 @@ impl Dialog {
             }
             Self::Upload { to } => {
                 let missing = || Refusal::Unfinished("Choose a context to upload into.".to_owned());
-                Command::Pick(Pick::Files(to.picked().ok_or_else(missing)?))
+                Command::Pick(Pick::Files(to.chosen().ok_or_else(missing)?.id))
             }
             Self::CreateContext {
                 parent,

@@ -10,9 +10,13 @@ a merge keeps both sides' lines (`.gitattributes`).
   - A rule being written is a type of its own with private fields too (`rule.rs`): it says what is missing, and readies
     itself for the next one.
   - **The three weren't alike,** which a run of the same steps on each showed, before and after. When another client deletes
-    the context that was chosen, a move chooses it no more; an upload and a rule go on with it, and would send files or a
-    rule to a context that is gone. A rule's tree also marks nothing as chosen, where the other two do. Both stand as they
-    were (`Picker::picked` beside `Picker::chosen`) until it is said which is meant.
+    the context that was chosen, a move chose it no more; an upload and a rule went on with it, and would have sent files
+    or a rule to a context that is gone. A rule's tree also marked nothing as chosen, where the other two did.
+  - **An upload and a rule let go of a context that is gone now, as a move does, and a rule's tree marks what is chosen.**
+    An upload says at once which one is gone, and goes nowhere until a person chooses again: into another context by itself,
+    its files would go where nobody chose.
+  - Left as it is, in all three: a context in a branch that the person has closed is chosen no more once anything in that
+    branch changes, since a closed branch forgets what is below it. Nothing says why.
 
 - **Typing on while something else happens** (m3-typing; issues 140 and 134, and item 12 of 138).
   - **What a person types on when its field goes from under them is for that field,** as long as they type on. Once an

@@ -16,6 +16,7 @@ use native_core::error::Error as ServiceError;
 
 use super::State;
 use super::fresh::Topic;
+use super::overlay::Overlay;
 use crate::command::{NoticeKey, Refusal};
 use crate::dialog::Dialog;
 use crate::disk::Noted;
@@ -95,13 +96,17 @@ impl State {
         };
         // What the side pane has read needn't be read again before a person can choose.
         let path = self.path.shown().filter(|_| is_usable);
-        let to = Picker::on(target, self.tree.clone(), path);
+        let to = Picker::on(self.subject(target), self.tree.clone(), path);
         self.ask(Dialog::Upload { to });
     }
 
     pub(super) fn choose_target(&mut self, chosen: ContextId) {
-        if let Some(Dialog::Upload { to }) = self.dialog_mut() {
+        if let Some(Overlay::Dialog(dialog, trouble)) = &mut self.overlay
+            && let Dialog::Upload { to } = &mut **dialog
+        {
             to.choose(chosen);
+            // It said that what was chosen before is gone.
+            *trouble = None;
         }
     }
 

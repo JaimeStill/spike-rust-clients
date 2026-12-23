@@ -64,9 +64,9 @@ impl RuleDraft {
         let only = match &tool.key {
             None => None,
             Some(key) => {
-                let target = self.target.picked();
+                let target = self.target.chosen();
                 let target = target.ok_or_else(|| missing("Choose a context."))?;
-                Some((key.clone(), vec![target.to_string()]))
+                Some((key.clone(), vec![target.id.to_string()]))
             }
         };
         Ok(NewRule {

@@ -11,6 +11,7 @@ use super::State;
 use super::changes::{Origin, Sending};
 use super::overlay::Overlay;
 use crate::command::{Change, Command, NoticeKey};
+use crate::dialog::Dialog;
 use crate::doubt::{Aim, Doubt, Seen};
 use crate::location::Location;
 use crate::removal::{Target, deleted};
@@ -101,19 +102,30 @@ impl State {
         true
     }
 
-    /// Has the open dialog say that what it is about is gone, unless what it sent is on its way, whose answer says it.
+    /// Has the open dialog say that what it is about is gone, unless what it sent is on its way, whose answer says it. An
+    /// upload that was to go into it goes nowhere then until a person chooses again: into another context its files would go
+    /// where nobody chose.
     fn dialog_is_of_gone(&mut self, gone: Target) {
         let is_sending = self.sends_for() == Some(Origin::Dialog);
         if is_sending || self.dialog_is_over() {
             return;
         }
-        if let Some(Overlay::Dialog(dialog, shown)) = &mut self.overlay
-            && dialog.is_about(gone)
-        {
+        let Some(Overlay::Dialog(dialog, shown)) = &mut self.overlay else {
+            return;
+        };
+        if dialog.is_about(gone) {
             *shown = Some(Trouble::Gone);
-            let told = self.trouble().unwrap_or_default();
-            self.tell(told);
+        } else if let (Dialog::Upload { to }, Target::Context(gone)) = (&mut **dialog, gone)
+            && let Some(chosen) = to.chosen().filter(|it| to.tree().is_in(it.id, gone))
+        {
+            to.unchoose();
+            let name = chosen.to_string();
+            *shown = Some(Trouble::NoPlace { name });
+        } else {
+            return;
         }
+        let told = self.trouble().unwrap_or_default();
+        self.tell(told);
     }
 
     /// Learns that the selected context can't be found. One above it that is in doubt may be gone too, and may be there,

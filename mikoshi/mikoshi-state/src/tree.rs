@@ -368,6 +368,11 @@ impl Tree {
         self.above(id).any(|it| it == above)
     }
 
+    /// Whether a context is another, or somewhere below it.
+    pub(crate) fn is_in(&self, id: ContextId, whole: ContextId) -> bool {
+        id == whole || self.is_below(id, whole)
+    }
+
     pub(crate) fn go_to(&mut self, key: RowKey) {
         self.current = key;
     }

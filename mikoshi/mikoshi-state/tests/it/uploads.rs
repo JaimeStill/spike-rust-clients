@@ -11,8 +11,9 @@ use crate::support::files::{Place, named, placed, sending, share, upload, upload
 use crate::support::finished;
 use crate::support::service::id;
 use crate::support::states::{at, run};
-use crate::support::{PSYOPS, ROOT, SHARE, VIEWS, World, context, item, silence};
+use crate::support::{PSYOPS, ROOT, SHARE, TOUR, VIEWS, World, context, item, silence};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::events::Happening;
 use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Cancelled, Doing, Reached};
 use mikoshi_fixture::answers::SHARE as SHARED;
@@ -21,6 +22,7 @@ use mikoshi_fixture::store::Store;
 use mikoshi_fixture::uploads::Fault;
 use mikoshi_state::app::App;
 use mikoshi_state::command::{Change, Command, NoticeKey, Pick, Refusal, Task};
+use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
@@ -160,6 +162,65 @@ fn the_dialog_opens_down_to_the_selected_context_and_leaves_the_side_pane_as_it_
     let first = Focus::Dialog(InDialog::Row(row));
     assert_eq!(state.first_control(), Some(first));
     assert!(!shows(&state, TreeId::Side));
+}
+
+/// Another client deletes the context that files were to go into, or the one it is in. They go nowhere then until a person
+/// chooses again, and which one is gone is told once and shows until they do.
+#[test]
+fn an_upload_into_a_context_that_is_gone_says_which_one_and_goes_nowhere_by_itself() {
+    let world = World::new();
+    for gone in [PSYOPS, SHARE] {
+        let mut state = world.open(&at(PSYOPS));
+        world.run(&mut state, Command::Begin(Task::Upload));
+        assert_eq!(state.told(), [""; 0]);
+        let events = the_events(&state);
+        let news = happened(Happening::ContextDeleted(context(gone)));
+        state.hear(&events, news.clone());
+        let said = "share/psyops is gone: someone else has deleted it.";
+        assert_eq!(state.trouble().as_deref(), Some(said));
+        assert_eq!(state.told(), [said]);
+        assert_eq!(state.marked(TreeId::Target), None);
+        let confirm = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
+        let missing = Refusal::Unfinished("Choose a context to upload into.".to_owned());
+        assert_eq!(confirm.kind.click(), Some(&Err(missing)));
+        let pick = Command::Pick(Pick::Files(context(PSYOPS)));
+        assert_eq!(state.check(&pick), Err(Refusal::Covered));
+        state.hear(&events, news);
+        assert_eq!(state.told(), [""; 0], "it was told");
+        run(&mut state, [Command::ChooseTarget(context(TOUR))]);
+        assert_eq!(state.trouble(), None);
+        run(&mut state, [Command::Pick(Pick::Files(context(TOUR)))]);
+        assert_eq!(state.take().pick, Some(Pick::Files(context(TOUR))));
+    }
+}
+
+/// A person can choose the files at once, before the tree has read as far as the context that it opens on.
+#[test]
+fn what_the_dialog_opens_on_is_chosen_before_the_tree_has_read_it() {
+    let world = World::new();
+    let mut state = State::new(Start {
+        location: Location::read(&at(PSYOPS)),
+        ..Start::in_zone(Zone::UTC)
+    });
+    state.settle_with(|request| match request {
+        Request::Path(_) => world.answer(request),
+        _ => None,
+    });
+    run(&mut state, [Command::Begin(Task::Upload)]);
+    let tree = |state: &State| {
+        let tree = state.tree(TreeId::Target).unwrap();
+        tree.contents(context(PSYOPS)).is_some()
+    };
+    assert!(!tree(&state));
+    let named = |state: &State| match state.dialog() {
+        Some(Dialog::Upload { to }) => to.chosen().map(|it| it.to_string()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(named(&state).as_deref(), Some("share/psyops"));
+    assert_eq!(state.marked(TreeId::Target), Some(context(PSYOPS)));
+    world.settle(&mut state);
+    assert!(tree(&state));
+    assert_eq!(named(&state).as_deref(), Some("share/psyops"));
 }
 
 #[test]

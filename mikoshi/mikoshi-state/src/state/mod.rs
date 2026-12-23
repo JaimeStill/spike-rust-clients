@@ -316,11 +316,9 @@ impl State {
 
     /// The context a tree marks: the selected one, or the one chosen in the open dialog.
     pub fn marked(&self, tree: TreeId) -> Option<ContextId> {
-        match (tree, self.dialog()) {
-            (TreeId::Side, _) => Some(self.selected),
-            (TreeId::Target, Some(Dialog::MoveContext { to, .. })) => to.chosen().map(|it| it.id),
-            (TreeId::Target, Some(Dialog::Upload { to })) => to.picked(),
-            (TreeId::Target, _) => None,
+        match tree {
+            TreeId::Side => Some(self.selected),
+            TreeId::Target => self.dialog()?.picker()?.chosen().map(|it| it.id),
         }
     }
 
