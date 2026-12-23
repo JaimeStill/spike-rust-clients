@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mikoshi_app::root::keep_last;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::server::{Service as Server, runtime};
 use mikoshi_state::app::App;
 use mikoshi_state::command::Command;
@@ -32,7 +33,7 @@ fn open(folders: &Folders, server: &Server) -> App {
     let start = Start {
         left,
         is_live: false,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     App::new(disk, Arc::new(runtime()), start, Options::default(), || {})
 }

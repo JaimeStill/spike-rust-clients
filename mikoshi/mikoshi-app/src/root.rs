@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use mikoshi_domain::time::Zone;
 use mikoshi_screens::screen::Command as ScreenCommand;
 use mikoshi_state::app::App;
 use mikoshi_state::disk::{Disk, Left};
@@ -353,7 +354,7 @@ impl Start for Opened {
     }
 }
 
-/// The state's app, on the disk and the runtime. It lends the app to the window, which gives it back however it
+/// The state's app, on the disk and the runtime, in the time zone the machine is set to, read as it starts. It lends the app to the window, which gives it back however it
 /// ends (see [`Shell`]); its shutdown writes what the person chose last.
 pub struct Keeper {
     disk: Need<(Disk, Left)>,
@@ -398,7 +399,9 @@ impl Start for Keeper {
             is_read_only,
             location,
             downloads: self.downloads.take(),
-            ..Opening::default()
+            zone: Zone::system(),
+            is_wide: true,
+            is_live: true,
         };
         let wake = Arc::clone(&self.wake);
         let options = mikoshi_state::service::Options::default();

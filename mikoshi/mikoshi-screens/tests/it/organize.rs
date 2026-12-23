@@ -10,6 +10,7 @@ use mikoshi_domain::events;
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::ItemDetail;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::item;
 use mikoshi_fixture::contexts::{Context as Kept, Contexts, Refusal as Answered};
 use mikoshi_screens::screen::{Id, Region};
@@ -201,7 +202,7 @@ impl Feed for Service {
     }
 
     fn settle(&mut self) {
-        let mut state = std::mem::take(&mut self.state);
+        let mut state = std::mem::replace(&mut self.state, State::new(Start::in_zone(Zone::UTC)));
         state.settle_with(|request| self.answer(request));
         self.state = state;
     }
@@ -238,7 +239,7 @@ fn opened(path: &str, size: (f32, f32), text: TextSize) -> Shown {
     let mut start = Start {
         location: Location::read(path),
         is_wide: size.0 > 768.0,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     start.left.settings = Settings::default().with(Setting::TextSize(text));
     let service = Service {

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mikoshi_domain::id::SessionId;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, problem};
 use mikoshi_fixture::chat::{Held, numbered, queued};
 use mikoshi_fixture::server::{
@@ -231,7 +232,7 @@ impl Desk {
         let start = Start {
             location: Location::read(path),
             is_live,
-            ..Start::default()
+            ..Start::in_zone(Zone::UTC)
         };
         let brief = Duration::from_millis(1);
         let options = Options {

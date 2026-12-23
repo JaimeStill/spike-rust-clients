@@ -14,6 +14,7 @@ use crate::support::{World, finished};
 use mikoshi_domain::contexts::Move;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::rules::{Effect, NewRule};
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, TOUR, problem};
 use mikoshi_fixture::chat::{SESSION, numbered};
 use mikoshi_fixture::contexts::Context;
@@ -78,7 +79,7 @@ fn answers_that_end_together_start_no_work_again() {
     let start = Start {
         location: Location::read(&format!("/contexts/{SHARE}")),
         is_live: false,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let mut app = App::new(
         Disk::none(service.client()),
@@ -326,7 +327,7 @@ fn an_answer_wakes_the_ui_from_another_thread() {
     let (woken, wakes) = channel();
     let wake = move || _ = woken.send(std::thread::current().id());
     let runtime = Arc::new(runtime());
-    let start = Start::default();
+    let start = Start::in_zone(Zone::UTC);
     let mut app = App::new(
         Disk::none(service.client()),
         runtime,
@@ -352,7 +353,7 @@ fn a_dropped_app_hangs_up() {
         _ = hung_up.lock().unwrap().send(());
     });
     let runtime = Arc::new(runtime());
-    let start = Start::default();
+    let start = Start::in_zone(Zone::UTC);
     let app = App::new(
         Disk::none(service.client()),
         runtime,

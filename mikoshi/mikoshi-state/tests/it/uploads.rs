@@ -13,6 +13,7 @@ use crate::support::service::id;
 use crate::support::states::{at, run};
 use crate::support::{PSYOPS, ROOT, SHARE, VIEWS, World, context, item, silence};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Cancelled, Doing, Reached};
 use mikoshi_fixture::answers::SHARE as SHARED;
 use mikoshi_fixture::server::SOON;
@@ -135,7 +136,7 @@ fn the_dialog_opens_on_the_selected_context_or_on_the_root() {
     }
     let mut unread = State::new(Start {
         location: Location::read(&at(PSYOPS)),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     let upload = Command::Upload(context(PSYOPS), files(&["a"]));
     assert_eq!(unread.check(&upload), Err(Refusal::NotRead));

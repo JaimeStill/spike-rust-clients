@@ -7,10 +7,12 @@ use crate::support::{
 };
 use mikoshi_domain::contexts::Contents;
 use mikoshi_domain::entry::Unreadable;
+use mikoshi_domain::time::Zone;
 use mikoshi_state::command::{Change, Command, Refusal};
 use mikoshi_state::focus::{Focus, InPane};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request};
+use mikoshi_state::state::Start;
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{REVEALED, RowKey, Shows, TreeId};
 use native_core::page::{Page, PageRequest};
@@ -20,7 +22,7 @@ const SIDE: TreeId = TreeId::Side;
 #[test]
 fn it_opens_at_the_root_and_reads_a_page_at_a_time() {
     let world = World::new();
-    let mut state = State::default();
+    let mut state = State::new(Start::in_zone(Zone::UTC));
     assert_eq!(drawn(&state), ["-root", "  reading"]);
     world.settle(&mut state);
     assert_eq!(drawn(&state), ["-root", "  +share", "  +tour", "  more"]);
@@ -109,7 +111,7 @@ fn the_way_down_reads_a_hundred_further_pages_at_most() {
 #[test]
 fn a_page_that_fails_costs_its_row_and_can_be_tried_again() {
     let world = World::new();
-    let mut state = State::default();
+    let mut state = State::new(Start::in_zone(Zone::UTC));
     state.settle_with(|request| match request {
         Request::Children(..) => Some(request.failed(refusal(503, "busy"))),
         _ => world.answer(request),

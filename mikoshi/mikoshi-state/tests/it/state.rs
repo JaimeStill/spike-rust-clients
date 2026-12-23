@@ -13,6 +13,7 @@ use mikoshi_domain::contexts::{Contents, Move, NewContext};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::IngestState;
 use mikoshi_domain::search::Conditions;
+use mikoshi_domain::time::Zone;
 use mikoshi_state::command::{Change, Command, Field, Kind, NoticeKey, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InPane, InView};
@@ -193,7 +194,7 @@ fn an_analysis_links_to_what_it_came_from_by_name() {
     assert_eq!(label(&state, 2), None);
     state = State::new(Start {
         location: Location::read(&path),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     state.settle_with(|request| match request {
         Request::Names(..) => Some(request.failed(gone())),
@@ -247,7 +248,7 @@ fn every_task_says_why_it_cannot_begin() {
     assert_eq!(query.check(&begin(Task::RenameContext)), Ok(()));
     let unread = State::new(Start {
         location: at(SHARE),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     assert_eq!(
         unread.check(&begin(Task::MoveContext)),
@@ -673,7 +674,7 @@ fn a_command_given_under_a_dialog_is_refused_like_the_controls_it_covers() {
 fn nothing_opens_under_the_drawer() {
     let mut state = World::new().open_as(Start {
         is_wide: false,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     assert_eq!(state.run(Command::ToggleContexts), Ok(()));
     for command in [
@@ -717,7 +718,7 @@ fn a_read_sent_before_a_change_does_not_answer_after_it() {
 #[test]
 fn a_reload_is_not_answered_by_a_read_already_on_its_way() {
     let world = World::new();
-    let mut state = State::default();
+    let mut state = State::new(Start::in_zone(Zone::UTC));
     let early = state.waits_for();
     assert_eq!(state.run(Command::Reload), Ok(()));
     let before = state.clone();

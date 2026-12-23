@@ -14,6 +14,7 @@ use mikoshi_domain::chat::{Decided, Decision};
 use mikoshi_domain::contexts::Name;
 use mikoshi_domain::events::Happening;
 use mikoshi_domain::id::SessionId;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::chat::{answered, asked, numbered, queued, turn};
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Address, Change, Choice, Command, Field, NoticeKey, Refusal, Task};
@@ -425,7 +426,7 @@ fn words_that_an_agent_was_told_before_its_turns_were_read_are_no_sign_that_a_me
     let side = format!("{}?agent={}", chat_path(waiting()), paused());
     let mut state = State::new(Start {
         location: Location::read(&side),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     while let Some(wait) = state.waits_for().first().cloned() {
         if matches!(wait.request, Request::Subagent(..)) {
@@ -1026,7 +1027,7 @@ fn a_session_that_waits_for_decisions_is_told_of_once() {
     let world = World::new();
     let start = Start {
         location: Location::read(&chat_path(waiting())),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let (mut state, told) = world.open_telling(start);
     let said = "2 calls wait for decisions: start_subagent (main agent), list (Survey), in \

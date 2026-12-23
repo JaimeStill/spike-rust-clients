@@ -9,6 +9,7 @@ use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::id::ItemId;
 use mikoshi_domain::items::IngestState;
 use mikoshi_domain::stages::{Progress, Step};
+use mikoshi_domain::time::Zone;
 use mikoshi_domain::uploads::{Doing, Now, Placed, Reached};
 use mikoshi_fixture::answers::SHARE as SHARED;
 use mikoshi_fixture::server::{SOON, Service, runtime};
@@ -178,7 +179,7 @@ impl Place {
             location: Location::read(path),
             is_live: false,
             left,
-            ..Start::default()
+            ..Start::in_zone(Zone::UTC)
         };
         let options = Options {
             pauses: vec![brief; 2],

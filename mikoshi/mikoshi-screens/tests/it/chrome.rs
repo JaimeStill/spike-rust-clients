@@ -1,6 +1,7 @@
 //! The header, its keys, and the help that lists them.
 
 use crate::support::{Bare, open, silent};
+use mikoshi_domain::time::Zone;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Command;
@@ -65,7 +66,7 @@ fn focus(window: &mut Window<Screen<Bare>>, id: &Id) {
 #[test]
 fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_or_under_a_dialog() {
     for width in [1280.0, 390.0] {
-        let start = || open(Start::default(), silent, width);
+        let start = || open(Start::in_zone(Zone::UTC), silent, width);
         let before = found(&start());
         for binding in BINDINGS {
             let Some(character) = binding.character else {
@@ -141,7 +142,7 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
         ["?", "Help"],
         ["S", "Settings"],
     ];
-    let mut window = open(Start::default(), silent, 1280.0);
+    let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
     let heard = window.app().app.state().shortcuts();
     press(&mut window, Key::Char('?'));
     assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Top)));
@@ -187,7 +188,7 @@ const FORWARD: &str = if cfg!(target_os = "macos") {
 #[test]
 fn back_and_forward_are_seen_and_used() {
     for width in [1280.0, 390.0] {
-        let mut window = open(Start::default(), silent, width);
+        let mut window = open(Start::in_zone(Zone::UTC), silent, width);
         let [contexts, back, forward] =
             [InHeader::Contexts, InHeader::Back, InHeader::Forward].map(Id::Header);
         let at = |window: &Window<Screen<Bare>>, id: &Id| {
@@ -233,7 +234,7 @@ fn wait(window: &mut Window<Screen<Bare>>, seconds: f32) {
 #[test]
 fn a_glyph_s_name_shows_after_half_a_second_of_the_pointer_or_the_keyboard_and_goes_with_it() {
     for width in [1280.0, 390.0] {
-        let mut window = open(Start::default(), silent, width);
+        let mut window = open(Start::in_zone(Zone::UTC), silent, width);
         let settings = Id::Header(InHeader::Settings);
         let at = place(&window, &settings).unwrap_or_else(|| panic!("no Settings"));
         window.point(at.center());
@@ -278,7 +279,7 @@ fn stops(window: &mut Window<Screen<Bare>>) -> Vec<Id> {
 #[test]
 fn the_keyboard_reaches_the_end_of_the_help_where_it_doesn_t_fit_its_window() {
     let body = Id::Region(Region::Body);
-    let mut window = open(Start::default(), silent, 390.0);
+    let mut window = open(Start::in_zone(Zone::UTC), silent, 390.0);
     press(&mut window, Key::Char('?'));
     let close = Id::Dialog(InDialog::Close);
     assert_eq!(
@@ -315,7 +316,7 @@ fn the_keyboard_reaches_the_end_of_the_help_where_it_doesn_t_fit_its_window() {
 
 #[test]
 fn a_dialog_s_body_scrolls_by_the_wheel_over_it_and_by_nothing_over_or_on_its_title() {
-    let mut window = open(Start::default(), silent, 390.0);
+    let mut window = open(Start::in_zone(Zone::UTC), silent, 390.0);
     window.resize((390.0, 420.0));
     press(&mut window, Key::Char('?'));
     window.rest();
@@ -352,7 +353,7 @@ fn a_dialog_s_body_scrolls_by_the_wheel_over_it_and_by_nothing_over_or_on_its_ti
 
 #[test]
 fn each_dialog_opens_at_its_top_or_where_it_was_left_whatever_another_was_scrolled_to() {
-    let mut window = open(Start::default(), silent, 390.0);
+    let mut window = open(Start::in_zone(Zone::UTC), silent, 390.0);
     window.resize((390.0, 420.0));
     // How far the first of the open dialog's parts is above the top of what shows them.
     let above = |window: &Window<Screen<Bare>>, first: &str| {
@@ -370,7 +371,7 @@ fn each_dialog_opens_at_its_top_or_where_it_was_left_whatever_another_was_scroll
         (('s', "Theme"), ('?', "Keys")),
         (('?', "Keys"), ('s', "Theme")),
     ] {
-        let mut window = open(Start::default(), silent, 390.0);
+        let mut window = open(Start::in_zone(Zone::UTC), silent, 390.0);
         window.resize((390.0, 420.0));
         press(&mut window, Key::Char(one));
         // The last stop, which the body scrolls to, or End, where that is the body itself.
@@ -394,7 +395,7 @@ fn each_dialog_opens_at_its_top_or_where_it_was_left_whatever_another_was_scroll
 
 #[test]
 fn the_settings_whose_last_control_is_at_their_end_have_no_stop_of_their_own() {
-    let mut window = open(Start::default(), silent, 390.0);
+    let mut window = open(Start::in_zone(Zone::UTC), silent, 390.0);
     window.resize((390.0, 420.0));
     press(&mut window, Key::Char('s'));
     window.rest();

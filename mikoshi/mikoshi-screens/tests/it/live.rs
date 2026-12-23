@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use mikoshi_domain::id::ItemId;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::SHARE;
 use mikoshi_fixture::server::runtime;
 use mikoshi_fixture::store::Store;
@@ -63,7 +64,7 @@ fn what_the_service_answers_reaches_the_screen_by_the_frames_alone() {
     let (rung, ring) = mpsc::channel();
     let start = Start {
         left,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let options = mikoshi_state::service::Options::default();
     let app = App::new(disk, Arc::new(runtime()), start, options, move || {

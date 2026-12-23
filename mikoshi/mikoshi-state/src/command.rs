@@ -419,6 +419,8 @@ pub enum NoticeKey {
     Save(ItemId),
     /// The sets the screen is drawn from: one chosen that is missing or damaged.
     Look,
+    /// The machine's time zone, which couldn't be read.
+    Zone,
 }
 
 /// Why a command can't be run now. It shows as a sentence a person can read.

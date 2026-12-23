@@ -7,6 +7,7 @@ use mikoshi_domain::contexts::{Context, Path};
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::search::{Match, Matches, Reason, Search, Semantic};
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{DIGEST, ROOT, SHARE, context, root};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
@@ -34,7 +35,7 @@ fn starting_at(terms: &str, size: (f32, f32)) -> Start {
     Start {
         location: Location::read(&format!("/contexts/{SHARE}/search{terms}")),
         is_wide: size.0 > 700.0,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     }
 }
 

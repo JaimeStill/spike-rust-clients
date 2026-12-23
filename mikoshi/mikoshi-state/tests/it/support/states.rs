@@ -4,6 +4,7 @@ use std::num::NonZeroU64;
 
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::filter::Op;
+use mikoshi_domain::time::Zone;
 use mikoshi_state::command::{Change, Choice, Command, Field, FilterEdit, Kind, RuleEdit, Task};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard, Trouble};
@@ -173,7 +174,7 @@ pub fn states() -> Vec<(&'static str, State)> {
         world.open_as(Start {
             location: Location::read(path),
             is_wide: false,
-            ..Start::default()
+            ..Start::in_zone(Zone::UTC)
         })
     };
     let after = |path: &str, commands: Vec<Command>| {
@@ -184,7 +185,7 @@ pub fn states() -> Vec<(&'static str, State)> {
         state
     };
     let begin = |path: &str, task| after(path, vec![Command::Begin(task)]);
-    let mut failed = State::default();
+    let mut failed = State::new(Start::in_zone(Zone::UTC));
     failed.settle_with(|request| Some(request.failed(silence())));
     let mut noticed = world.open("/");
     let delete = |number| {
@@ -220,7 +221,7 @@ pub fn states() -> Vec<(&'static str, State)> {
     let mut chosen = begin(&at(PSYOPS), Task::MoveContext);
     world.run(&mut chosen, Command::ChooseParent(context(TOUR)));
     let mut states = vec![
-        ("unread", State::default()),
+        ("unread", State::new(Start::in_zone(Zone::UTC))),
         ("failed", failed),
         ("root", world.open("/")),
         ("context", world.open(&at(PSYOPS))),

@@ -3,6 +3,7 @@
 //! row, as in the web client.
 
 use crate::support::{Bare, folder, open, open_with, opening_in, silent, themes, themes_in};
+use mikoshi_domain::time::Zone;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::focus::InDialog;
@@ -72,7 +73,7 @@ const ROWS: [&str; 6] = [
 
 #[test]
 fn a_row_is_heard_by_its_checked_option_its_arrows_wrap_and_up_and_down_go_from_row_to_row() {
-    let mut window = open(Start::default(), silent, 1280.0);
+    let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
     press(&mut window, Key::Char('s'));
     assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Palette)));
     let (name, group, at, of) = checked_focus(&window);
@@ -123,7 +124,7 @@ fn told_options(window: &Window<Screen<Bare>>, row: &str) -> Vec<String> {
 
 #[test]
 fn the_rows_offer_what_the_web_client_s_do_in_its_order_and_words() {
-    let mut window = open(Start::default(), silent, 1280.0);
+    let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
     press(&mut window, Key::Char('s'));
     for (row, options) in [
         ("Color", &["zen", "github", "catppuccin", "everforest"][..]),
@@ -139,7 +140,7 @@ fn the_rows_offer_what_the_web_client_s_do_in_its_order_and_words() {
 #[test]
 fn a_click_on_an_arrow_beside_the_value_chooses_the_one_before_or_after() {
     for width in [1280.0, 390.0] {
-        let mut window = open(Start::default(), silent, width);
+        let mut window = open(Start::in_zone(Zone::UTC), silent, width);
         press(&mut window, Key::Char('s'));
         let scheme =
             |window: &Window<Screen<Bare>>| window.app().app.state().settings().scheme.label();
@@ -183,7 +184,7 @@ fn sized(width: f32, size: TextSize) -> Window<Screen<Bare>> {
 
 /// The same, with these sets.
 fn sized_with(width: f32, size: TextSize, themes: Themes) -> Window<Screen<Bare>> {
-    let mut start = Start::default();
+    let mut start = Start::in_zone(Zone::UTC);
     start.left.settings = Settings::default().with(Setting::TextSize(size));
     open_with(start, silent, width, themes)
 }
@@ -364,7 +365,7 @@ fn a_person_s_palette_lists_each_warning_in_the_settings_and_the_notice_counts_t
     let (added, count) = listed.unwrap_or_else(|| panic!("pale isn't listed"));
     let kept = count - added;
     assert!(added > 0 && kept > 0, "pale adds to zen's, and keeps them");
-    let mut start = Start::default();
+    let mut start = Start::in_zone(Zone::UTC);
     start.left.settings = Settings::default().with(Setting::Palette(SetName::new("pale")));
     for width in [1280.0, 390.0] {
         let mut window = open_with(start.clone(), silent, width, themes_in(folder.clone()));
@@ -423,7 +424,7 @@ fn listed_warnings(window: &Window<Screen<Bare>>, palette: &str) -> String {
 fn tab_reaches_the_warnings_and_shows_their_first_line_at_the_largest_text_and_the_narrow_width() {
     let folder = folder("pale-keys");
     std::fs::write(folder.join("pale.toml"), PALE).unwrap_or_else(|it| panic!("{it}"));
-    let mut start = Start::default();
+    let mut start = Start::in_zone(Zone::UTC);
     start.left.settings = Settings::default()
         .with(Setting::Palette(SetName::new("pale")))
         .with(Setting::TextSize(TextSize::Largest));
@@ -458,7 +459,7 @@ fn a_palette_that_only_extends_zen_adds_no_warnings_and_lists_zen_s_apart() {
     let folder = folder("same");
     let same = "format = 1\nextends = \"zen\"\n";
     std::fs::write(folder.join("same.toml"), same).unwrap_or_else(|it| panic!("{it}"));
-    let mut start = Start::default();
+    let mut start = Start::in_zone(Zone::UTC);
     start.left.settings = Settings::default().with(Setting::Palette(SetName::new("same")));
     let mut window = open_with(start, silent, 1280.0, themes_in(folder));
     assert!(
@@ -476,7 +477,7 @@ fn a_palette_that_only_extends_zen_adds_no_warnings_and_lists_zen_s_apart() {
 
 #[test]
 fn a_shipped_palette_lists_no_warnings() {
-    let mut window = open(Start::default(), silent, 1280.0);
+    let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
     press(&mut window, Key::Char('s'));
     let place = window
         .app()
@@ -524,7 +525,7 @@ fn the_keyboard_alone_scrolls_the_warnings_to_their_last_line_at_the_largest_tex
  {
     let folder = folder("pale-scroll");
     std::fs::write(folder.join("pale.toml"), PALE).unwrap_or_else(|it| panic!("{it}"));
-    let mut start = Start::default();
+    let mut start = Start::in_zone(Zone::UTC);
     start.left.settings = Settings::default()
         .with(Setting::Palette(SetName::new("pale")))
         .with(Setting::TextSize(TextSize::Largest));
@@ -630,7 +631,7 @@ fn a_palette_naming_nothing_to_extend_is_told_what_it_keeps_of_zen_not_of_defaul
     let folder = folder("alone");
     let alone = "format = 1\n[light]\nink = \"#9a9a9a\"\n";
     std::fs::write(folder.join("alone.toml"), alone).unwrap_or_else(|it| panic!("{it}"));
-    let mut start = Start::default();
+    let mut start = Start::in_zone(Zone::UTC);
     start.left.settings = Settings::default().with(Setting::Palette(SetName::new("alone")));
     let mut window = open_with(start, silent, 1280.0, themes_in(folder));
     press(&mut window, Key::Char('s'));
@@ -648,7 +649,7 @@ fn a_palette_s_label_its_list_and_its_notice_count_the_same_warnings_and_a_missi
     let folder = folder("orphan");
     let orphan = PALE.replace("extends = \"zen\"", "extends = \"gone\"");
     std::fs::write(folder.join("orphan.toml"), orphan).unwrap_or_else(|it| panic!("{it}"));
-    let mut start = Start::default();
+    let mut start = Start::in_zone(Zone::UTC);
     start.left.settings = Settings::default().with(Setting::Palette(SetName::new("orphan")));
     let mut window = open_with(start, silent, 1280.0, themes_in(folder));
     press(&mut window, Key::Char('s'));
@@ -710,7 +711,7 @@ fn the_text_size_chosen_is_the_size_the_screen_s_text_is_drawn_at() {
 fn the_system_s_scheme_shows_at_once_where_it_is_chosen_and_changes_nothing_where_another_is() {
     use mikoshi_state::settings::Scheme as Chosen;
     use native_components::tokens::Scheme;
-    let mut start = Start::default();
+    let mut start = Start::in_zone(Zone::UTC);
     for (chosen, shown) in [
         (Chosen::System, [true, false, true]),
         (Chosen::Light, [false; 3]),
@@ -741,7 +742,7 @@ fn a_named_scheme_stands_in_for_the_system_s_from_the_first_frame_and_no_other_n
         ("dark", Scheme::Dark, true),
     ] {
         assert_eq!(scheme_named(Some(name)), Ok(Some(scheme)));
-        let window = opening_in(Start::default(), silent, 1280.0, themes(), scheme);
+        let window = opening_in(Start::in_zone(Zone::UTC), silent, 1280.0, themes(), scheme);
         assert_eq!(window.app().app.theme().dark, is_dark, "{name}");
     }
 }

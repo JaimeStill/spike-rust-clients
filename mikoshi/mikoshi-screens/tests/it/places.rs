@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
 use crate::support::{Bare, open, to_the_path};
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, item, occurrence};
 use mikoshi_fixture::chat::{self as fixture, Held, SESSION, answered, asked, numbered};
 use mikoshi_screens::Screen;
@@ -67,7 +68,7 @@ fn at(location: Location, width: f32) -> Shown {
     let start = Start {
         location,
         is_wide: width > 700.0,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     open(start, service, width)
 }

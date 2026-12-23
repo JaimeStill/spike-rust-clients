@@ -113,8 +113,8 @@ fn a_time_is_shown_and_typed_in_the_persons_own_zone() {
     );
     let mut state = world.open_as(Start {
         location: Location::read(&path),
-        zone: Zone::named("America/New_York").unwrap(),
-        ..Start::default()
+        zone: Zone::named("America/New_York"),
+        ..Start::in_zone(Zone::UTC)
     });
     begin(&mut state, Task::FilterSearch);
     let dialog = state.dialog().unwrap();
@@ -185,7 +185,7 @@ fn the_conditions_the_service_refused_are_marked_until_they_change() {
     let path = format!("/contexts/{}{path}", context(SHARE));
     let mut state = State::new(Start {
         location: Location::read(&path),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     state.settle_with(refuse);
     begin(&mut state, Task::FilterSearch);

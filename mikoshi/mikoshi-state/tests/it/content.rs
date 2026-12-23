@@ -15,6 +15,7 @@ use mikoshi_domain::content::{Asked, MEMORY_LIMIT, Part, Preview, Text};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
 use mikoshi_domain::stages::{Standing, Step};
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::SHARE as SHARED;
 use mikoshi_fixture::server::SOON;
 use mikoshi_fixture::store::Store;
@@ -434,7 +435,7 @@ fn a_download_goes_to_the_person_s_downloads_by_a_name_made_safe() {
     let start = Start {
         location: Location::read(&of_item(PLAIN)),
         downloads: Some(PathBuf::from("/downloads")),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let mut state = State::new(start);
     world.settle(&mut state);

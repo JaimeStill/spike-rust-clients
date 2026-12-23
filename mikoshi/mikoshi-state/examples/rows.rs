@@ -9,9 +9,11 @@ use std::time::{Duration, Instant};
 
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name};
 use mikoshi_domain::id::ContextId;
+use mikoshi_domain::time::Zone;
 use mikoshi_state::command::{Command, Task};
 use mikoshi_state::focus::Focus;
 use mikoshi_state::request::{Answer, Request};
+use mikoshi_state::state::Start;
 use mikoshi_state::state::State;
 use mikoshi_state::tree::{RowKey, TreeId};
 use native_core::page::Page;
@@ -45,7 +47,7 @@ fn time(what: &str, mut work: impl FnMut()) {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let children: Vec<Context> = (1..ROWS).map(child).collect::<Result<_, _>>()?;
-    let mut state = State::default();
+    let mut state = State::new(Start::in_zone(Zone::UTC));
     state.settle_with(|request| match request {
         Request::Children(..) => Some(Answer::Children(Ok(Page {
             size: children.len(),

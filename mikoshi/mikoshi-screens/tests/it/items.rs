@@ -6,6 +6,7 @@ use crate::support::{Bare, open};
 use mikoshi_domain::contexts::Name;
 use mikoshi_domain::entry::Unreadable;
 use mikoshi_domain::error::Error;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, item};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
@@ -29,7 +30,7 @@ fn at(path: &str, service: Service, size: (f32, f32)) -> Shown {
     let start = Start {
         location: Location::read(path),
         is_wide: size.0 > 700.0,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let mut window = open(start, service, size.0);
     window.resize(size);

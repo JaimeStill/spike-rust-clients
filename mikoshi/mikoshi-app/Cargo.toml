@@ -9,6 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+mikoshi-domain.workspace = true
 mikoshi-screens.workspace = true
 mikoshi-state.workspace = true
 native-catalog.workspace = true
@@ -22,7 +23,6 @@ native-toolkit.workspace = true
 signal-hook.workspace = true
 
 [dev-dependencies]
-mikoshi-domain.workspace = true
 mikoshi-fixture.workspace = true
 
 [lints]

@@ -8,6 +8,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 use std::path::{Path, PathBuf};
 
 use mikoshi_domain::events::Happening;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::server::{SOON, Service, runtime};
 use mikoshi_fixture::store::Store;
 use mikoshi_state::command::{Address, Change, Command, Field, FilterEdit, Refusal, Task};
@@ -155,7 +156,7 @@ fn a_place_that_is_gone_before_any_of_it_showed_is_one_where_nothing_lives() {
     for path in [at(PSYOPS), of_item(PLAIN)] {
         let mut state = State::new(Start {
             location: Location::read(&path),
-            ..Start::default()
+            ..Start::in_zone(Zone::UTC)
         });
         state.run(Command::ShowHelp).unwrap();
         state.settle_with(|request| {
@@ -579,7 +580,7 @@ fn a_search_comes_back_with_what_it_found_and_is_asked_again_only_where_that_fai
         let world = World::new();
         let mut state = State::new(Start {
             location: Location::read(&path),
-            ..Start::default()
+            ..Start::in_zone(Zone::UTC)
         });
         state.settle_with(|request| {
             let fails = has_failed && matches!(request, Request::Search(_));
@@ -806,7 +807,7 @@ fn a_kept_place_that_is_gone_is_not_opened_again_the_next_time() {
             place,
             ..Left::default()
         },
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     });
     assert_eq!(place_writes(&state), []);
     state

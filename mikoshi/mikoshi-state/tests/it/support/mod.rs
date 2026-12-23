@@ -17,6 +17,7 @@ use mikoshi_domain::filter::Condition;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId};
 use mikoshi_domain::items::{IngestState, ItemDetail};
 use mikoshi_domain::search::{Conditions, Query, SEARCH_FIELDS};
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers;
 use mikoshi_fixture::contexts::{self as fixture, Contexts};
 use mikoshi_fixture::server::Service as Server;
@@ -331,7 +332,7 @@ impl World {
     pub fn open(&self, path: &str) -> State {
         self.open_as(Start {
             location: Location::read(path),
-            ..Start::default()
+            ..Start::in_zone(Zone::UTC)
         })
     }
 

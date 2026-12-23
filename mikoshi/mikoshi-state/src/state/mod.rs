@@ -43,7 +43,7 @@ use crate::doubt::Doubts;
 use crate::focus::{Focus, InHeader, InView};
 use crate::kit::history::History;
 use crate::kit::load::Load;
-use crate::kit::notices::Notices;
+use crate::kit::notices::{Notice, Notices};
 use crate::location::Location;
 use crate::request::{Answer, Heard, Listen, Report, Request, Source, Wait};
 use crate::settings;
@@ -70,8 +70,8 @@ pub use fresh::Live;
 pub struct Start {
     /// Where.
     pub location: Location,
-    /// The person's time zone.
-    pub zone: Zone,
+    /// The person's time zone, or why it couldn't be read. Then times are in UTC, and a notice says so.
+    pub zone: Result<Zone, Error>,
     /// Whether the window has room for the side pane beside the view.
     pub is_wide: bool,
     /// What the client before this one [left](crate::disk::Disk::open) on this machine.
@@ -84,12 +84,13 @@ pub struct Start {
     pub is_read_only: bool,
 }
 
-impl Default for Start {
-    /// A wide window at the root, with the side pane, in UTC, which listens.
-    fn default() -> Self {
+impl Start {
+    /// A wide window at the root, with the side pane, which listens, for a person in `zone`. There is no start without
+    /// one: a wrong zone shows as nothing but a time that is hours off.
+    pub fn in_zone(zone: Zone) -> Self {
         Self {
             location: Location::HOME,
-            zone: Zone::UTC,
+            zone: Ok(zone),
             is_wide: true,
             left: Left::default(),
             is_live: true,
@@ -195,12 +196,6 @@ pub struct State {
     pins: Vec<Pin>,
 }
 
-impl Default for State {
-    fn default() -> Self {
-        Self::new(Start::default())
-    }
-}
-
 /// What shows.
 impl State {
     /// The state a client opens in, waiting for its first reads.
@@ -212,7 +207,7 @@ impl State {
             news,
         } = start.left;
         let mut state = Self {
-            zone: start.zone,
+            zone: Zone::UTC,
             history: History::default(),
             kept: Kept::new(place),
             step: 0,
@@ -257,8 +252,27 @@ impl State {
         };
         state.take_up(uploads);
         state.show(start.location);
+        state.take_zone(start.zone);
         state.settled();
         state
+    }
+
+    /// Takes the person's zone. Without one it stays UTC, and a person is told that, by eye as well: nothing else about a
+    /// time says that it is hours off.
+    fn take_zone(&mut self, zone: Result<Zone, Error>) {
+        match zone {
+            Ok(zone) => self.zone = zone,
+            Err(error) => {
+                let text = format!("Times are shown and typed in UTC, since {error}");
+                let to = self.location();
+                let notice = Notice {
+                    text: text.clone(),
+                    to,
+                };
+                let _ = self.notices.set(NoticeKey::Zone, notice);
+                self.tell(text);
+            }
+        }
     }
 
     /// Where the client is.

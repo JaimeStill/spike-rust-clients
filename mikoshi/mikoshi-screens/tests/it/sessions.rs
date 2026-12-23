@@ -4,6 +4,7 @@
 
 use crate::support::{Bare, open};
 use mikoshi_domain::error::Error;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{PDF, SHARE, occurrence, problem};
 use mikoshi_fixture::chat::{Held, answered, asked, numbered, session, transcript, turn};
 use mikoshi_screens::Screen;
@@ -27,7 +28,7 @@ fn at(path: &str, service: fn(&Request) -> Option<Answer>, width: f32) -> Shown 
     let start = Start {
         location: Location::read(path),
         is_wide: width > 700.0,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     open(start, service, width)
 }

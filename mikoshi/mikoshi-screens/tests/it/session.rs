@@ -8,6 +8,7 @@ use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Turn;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::items::Citation;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, occurrence, problem};
 use mikoshi_fixture::chat::{self as fixture, Held, SESSION, answered, asked, called, returned};
 use mikoshi_screens::Screen;
@@ -62,7 +63,7 @@ fn start(width: f32) -> Start {
             agent: None,
         },
         is_wide: width > 700.0,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     }
 }
 

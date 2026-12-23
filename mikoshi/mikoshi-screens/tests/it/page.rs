@@ -4,6 +4,7 @@
 
 use crate::support::reader::{Reading, read};
 use crate::support::{Bare, open, silent};
+use mikoshi_domain::time::Zone;
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::state::Start;
@@ -26,7 +27,7 @@ fn press(window: &mut Window<Screen<Bare>>, key: Key) {
 
 #[test]
 fn the_window_is_named_and_the_main_region_by_the_view_it_shows() {
-    let window = open(Start::default(), silent, 1280.0);
+    let window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
     let frame = window.told(|heard| read(heard, ROOT));
     let frame = frame.unwrap_or_else(|| panic!("no window"));
     assert_eq!((frame.role, frame.name.as_str()), (Role::Window, "Mikoshi"));
@@ -36,7 +37,7 @@ fn the_window_is_named_and_the_main_region_by_the_view_it_shows() {
 
 #[test]
 fn an_open_dialog_is_all_a_tool_reads_until_it_closes() {
-    let mut window = open(Start::default(), silent, 1280.0);
+    let mut window = open(Start::in_zone(Zone::UTC), silent, 1280.0);
     press(&mut window, Key::Char('s'));
     let dialog = heard(&window, &Id::Region(Region::Dialog));
     assert!(dialog.is_shown && dialog.is_modal, "{dialog:?}");
@@ -56,7 +57,7 @@ fn an_open_dialog_is_all_a_tool_reads_until_it_closes() {
 fn a_narrow_window_draws_an_open_dialog_over_the_page_which_nothing_reaches() {
     let start = Start {
         is_wide: false,
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     let mut window = open(start, silent, 390.0);
     let is_page = |id: &Id| matches!(id, Id::Header(_) | Id::View(_));

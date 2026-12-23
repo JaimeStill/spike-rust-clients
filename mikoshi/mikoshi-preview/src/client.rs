@@ -9,6 +9,7 @@ use crate::session::{self, ANSWER, PIECE, QUESTION, Talk};
 use mikoshi_domain::chat::answer::{Ending, Reason, Update};
 use mikoshi_domain::chat::turn::Part;
 use mikoshi_domain::content::Preview;
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::chat::called;
 use mikoshi_screens::Feed;
 use mikoshi_screens::screen::rows;
@@ -155,7 +156,7 @@ impl Client {
                 })
                 .unwrap_or(options.location),
             is_wide: options.is_wide,
-            ..Start::default()
+            ..Start::in_zone(Zone::UTC)
         };
         start.left.settings = options.settings;
         let feed = Fixture {

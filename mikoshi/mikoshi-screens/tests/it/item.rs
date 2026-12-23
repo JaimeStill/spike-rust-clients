@@ -7,6 +7,7 @@ use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::items::{ItemDetail, Making, Origin, Provenance};
+use mikoshi_domain::time::Zone;
 use mikoshi_fixture::answers::{SHARE, item};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
@@ -67,7 +68,7 @@ fn at_letters(
         location: Location::read(&format!("/contexts/{SHARE}/items/{ITEM}")),
         is_wide: size.0 > 700.0,
         downloads: Some("/downloads".into()),
-        ..Start::default()
+        ..Start::in_zone(Zone::UTC)
     };
     start.left.settings = Settings::default().with(Setting::TextSize(letters));
     let mut window = open(start, service, size.0);
