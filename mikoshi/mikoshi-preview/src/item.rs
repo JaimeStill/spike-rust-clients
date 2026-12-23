@@ -1,10 +1,11 @@
 //! An item of the made-up service's, by what is in it.
 
+use mikoshi_domain::content::json::format_json;
+use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text};
 use mikoshi_domain::items::ItemDetail;
 use mikoshi_fixture::answers::item;
 use mikoshi_state::location::Location;
-use native_core::content::{Kind, format_json};
 
 const ID: &str = "00000000-0000-0000-0001-000000000001";
 const MARKDOWN: &str = "# What the warehouse keeps\n\nA **contract** and its [terms](https://example.com/terms), \

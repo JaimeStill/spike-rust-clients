@@ -5,13 +5,14 @@
 use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
+use mikoshi_domain::content::json::Unlaid;
+use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Part, Preview, Text, WHOLE_AT_MOST};
 use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
 use mikoshi_state::focus::InView;
 use mikoshi_state::state::Saving;
 use mikoshi_state::view::{ItemView, Remainder, View};
 use native_components::{Theme, flow, glyph_button_size, link_size};
-use native_core::content::{Kind, Unlaid};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::{Job, Laid, Level, List, Page, Picture, Point, Rect, Ui};
 use std::rc::Rc;

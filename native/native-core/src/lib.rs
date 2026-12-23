@@ -12,7 +12,7 @@
 //! - [`error`] and [`problem`]: everything that can go wrong, a service's RFC 9457 refusal among it.
 //! - [`page`]: which page of a list to read, and the page that comes back.
 //! - [`events`]: server-sent events parsed as their bytes arrive, and how a broken stream is taken up again.
-//! - [`content`]: what something is shown as; [`escape`]: text in a URL.
+//! - [`escape`]: text in a URL.
 //!
 //! # Owns, derives, keeps
 //!
@@ -31,10 +31,8 @@
 //!
 //! # Limits
 //!
-//! It reads only what it is handed. An event stream's [`events::Parser`] holds at most its limit of one event, and
-//! [`content`]'s formatting grows text to at most 32 MiB.
+//! It reads only what it is handed. An event stream's [`events::Parser`] holds at most its limit of one event.
 
-pub mod content;
 pub mod error;
 pub mod escape;
 pub mod events;

@@ -3,6 +3,7 @@
 use std::num::NonZeroU64;
 
 use mikoshi_domain::content::Preview;
+use mikoshi_domain::content::kind::Kind as Shown;
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::time::Zone;
 use mikoshi_state::command::{Change, Choice, Command, Field, FilterEdit, Kind, RuleEdit, Task};
@@ -11,7 +12,6 @@ use mikoshi_state::request::{Heard, Trouble};
 use mikoshi_state::settings::{self, Setting};
 use mikoshi_state::state::{Start, State};
 use mikoshi_state::tree::TreeId;
-use native_core::content::Kind as Shown;
 
 use super::chat::{
     agent, calls, chat_path, hear, here, paused, posts, quiet, say, text, took, waiting,
