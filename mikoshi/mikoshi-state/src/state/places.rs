@@ -153,7 +153,6 @@ impl State {
         let is_in_one = view.location(context).context().is_some();
         self.go(is_in_one.then_some(context), view);
         self.step = number;
-        self.hold_less();
         self.view.read_again();
         if let Some(unasked) = unasked {
             self.query = unasked;

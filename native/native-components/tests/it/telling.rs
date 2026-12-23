@@ -134,6 +134,15 @@ fn what_a_tool_hears_first_is_where_a_person_goes<D: Driver<Window>>() {
         assert!(known < LINES / 2, "{known}");
         assert_eq!(told.last(), Some(&Some(LINES - 1)));
         assert_eq!(told.first(), Some(&Some(0)));
+        // What was passed over is told too.
+        for _ in 0..3000 {
+            if reading.is_resting() {
+                break;
+            }
+            reading.frame();
+        }
+        let whole = reading.told(self::told);
+        assert_eq!(assert_no_false_end(&whole, LINES), LINES);
     }
 }
 

@@ -29,8 +29,8 @@ pub const WHOLE_AT_MOST: u64 = 32 << 20;
 /// How much of a longer one shows, its beginning.
 pub const BEGINNING: usize = 128 << 10;
 /// The most memory that a text takes as it shows, by [`Document::weight`], since how much one takes follows from its shape:
-/// a table's cells take a hundred times their letters. What a client keeps of others for coming back to is within the
-/// same again. While one is read the parser may take as much beside it.
+/// a table's cells take a hundred times their letters. It is the limit too of all that a client keeps to come back to,
+/// with what shows. While one is read, it may take as much beside them.
 pub const MEMORY_LIMIT: usize = 512 << 20;
 /// The longest content that is no text and is fetched into a file without being asked for.
 pub const FETCHED_BY_ITSELF: u64 = 32 << 20;
