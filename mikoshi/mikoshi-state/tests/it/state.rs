@@ -827,8 +827,8 @@ fn an_undo_that_was_done_after_its_answer_was_lost_is_not_undone_by_the_next() {
     for (is, next) in [("one", Ok(())), ("tour", Err(Refusal::NothingToUndo))] {
         assert_eq!(state.run(Command::Undo), Ok(()));
         let sent = state.waits_for().into_iter();
-        let sent = sent.filter(|it| matches!(it.request, Request::Change(..)));
-        let sent = sent.last().unwrap();
+        let mut sent = sent.filter(|it| matches!(it.request, Request::Change(..)));
+        let sent = sent.next_back().unwrap();
         world.answer(&sent.request).unwrap();
         state.answer(&sent, sent.request.failed(silence()));
         world.settle(&mut state);

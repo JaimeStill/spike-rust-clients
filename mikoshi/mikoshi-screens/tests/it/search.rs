@@ -436,7 +436,7 @@ fn the_filters_of_a_search_open_under_the_name_the_web_gives_them() {
         let detail = "query route[in]: no such route".to_owned();
         let refused = vec![0];
         let is_search = matches!(request, Request::Search(_));
-        is_search.then(|| Answer::Search(Err(Error::Conditions { refused, detail })))
+        is_search.then_some(Answer::Search(Err(Error::Conditions { refused, detail })))
     };
     let mut window = at("?q=ghost&route%5Bin%5D=audio", refuses, WIDE);
     let filters = place(&window, &Id::View(InView::Filters));
