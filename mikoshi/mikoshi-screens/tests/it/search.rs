@@ -94,6 +94,17 @@ fn many(request: &Request) -> Option<Answer> {
     Some(Answer::Search(Ok(found(search, matches.collect()))))
 }
 
+/// Forty, whose texts have no room in a low window.
+fn lengthy(request: &Request) -> Option<Answer> {
+    let mut answer = many(request)?;
+    if let Answer::Search(Ok(found)) = &mut answer {
+        for own in &mut found.matches.found {
+            own.snippet = own.snippet.repeat(6);
+        }
+    }
+    Some(answer)
+}
+
 /// Of each kind: one of several words, one with no name, one by its meaning alone; and one that can't be read. By words
 /// alone.
 fn varied(request: &Request) -> Option<Answer> {
@@ -402,15 +413,16 @@ fn the_head_stays_while_the_matches_scroll() {
 fn in_a_low_window_at_the_largest_text_each_match_comes_into_view() {
     let mut start = starting_at("?q=ghost", (390.0, 500.0));
     start.left.settings = Settings::default().with(Setting::TextSize(TextSize::Largest));
-    let mut window = open(start, many, 390.0);
+    let mut window = open(start, lengthy, 390.0);
     window.resize((390.0, 500.0));
     rest(&mut window);
     for number in [1, 2, 3, 20] {
         go_to(&mut window, &row(number));
         rest(&mut window);
         let own = place(&window, &row(number));
-        assert!(own.height() > 60.0 && own.bottom <= 500.0, "{own:?}");
         let view = place(&window, &Id::Region(Region::Listed));
+        // What is placed is the part that shows, which is all there is room for.
+        assert!(own.height() > view.height() - 1.0, "{own:?} in {view:?}");
         let name = painted(&window, &format!("ghost-{number}.pdf")).unwrap();
         let is_in_view = name.top >= view.top && name.bottom <= view.bottom;
         assert!(is_in_view, "{number}: {name:?} in {view:?}");
