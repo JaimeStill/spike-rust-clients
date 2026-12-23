@@ -2,16 +2,18 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails where one does")]
 
+use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::search::{Match, Matches, Query, Search, Semantic};
 use mikoshi_state::command::{Command, Field};
 use mikoshi_state::focus::{Focus, InHeader};
 use mikoshi_state::kit::controls::Kind;
 use mikoshi_state::kit::load::Load;
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Answer, Found, Request, Wait};
+use mikoshi_state::request::{Answer, Found, Heard, Request, Wait};
 use mikoshi_state::state::State;
 use mikoshi_state::view::View;
 
+use crate::support::chat::{hear, the_events};
 use crate::support::states::{at, of_item};
 use crate::support::{PLAIN, PSYOPS, World, conditions, context, item, silence, terms};
 
@@ -339,5 +341,40 @@ fn no_answer_stands_for_another_question_and_nothing_typed_is_lost_in_any_order(
             assert!(life.does(*step), "{step:?}");
         }
         assert!(walk(&life, 5) > 1000);
+    }
+}
+
+/// Once the connection is back, a search that failed meanwhile is asked again, and so is one that fails after that but was
+/// asked before. One that was answered costs the service nothing more.
+#[test]
+fn a_search_that_failed_in_an_outage_is_asked_again_and_one_that_was_answered_is_not() {
+    let lost = || Heard::Events(Told::Lost(silence()));
+    let back = || Heard::Events(Told::Connected { missed: false });
+    for (how, again) in [(Step::Answer, false), (Step::Fail, true)] {
+        for is_late in [false, true] {
+            let mut life = Life::new();
+            let events = the_events(&life.state);
+            assert!(life.does(Step::Type("one")) && life.does(Step::Enter));
+            hear(&mut life.state, &events, [lost()]);
+            if is_late {
+                hear(&mut life.state, &events, [back()]);
+            }
+            let wait = life.waits().unwrap();
+            let answered = match how {
+                Step::Answer => answer(search_of(&wait).unwrap()),
+                _ => wait.request.failed(silence()),
+            };
+            life.state.answer(&wait, answered);
+            if !is_late {
+                assert_eq!(life.waits(), None);
+                hear(&mut life.state, &events, [back()]);
+            }
+            assert_eq!(life.waits().is_some(), again, "{how:?} {is_late}");
+            // It is asked again once, and not for as long as it fails.
+            if let Some(wait) = life.waits() {
+                life.state.answer(&wait, wait.request.failed(silence()));
+                assert_eq!(life.waits(), None);
+            }
+        }
     }
 }
