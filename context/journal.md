@@ -5,6 +5,12 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **Every download dragged from Chrome was refused** (m3-list-end, issue 82; [0013](../docs/decisions/0013-files-in.md) as
+  built). A list whose last line has no end was taken for one whose source had died, by the RFC, and Chromium never ends it.
+  Every source that had been tried does. Such a line is taken now. A name cut short is mostly no file, which the disk says;
+  where it is one, only the person can tell, so the upload dialog must show each name before it sends. `mise run look:files
+  -- chrome` drags a real download from Chrome, in a sandbox and with a profile of its own.
+
 - **The review of how files come in found six faults, and they are mended** (m3-files, issue 82;
   [0013](../docs/decisions/0013-files-in.md) as built).
   - **Windows' checks failed on an address that Windows never meets.** The reader of a `text/uri-list` stood in the toolkit

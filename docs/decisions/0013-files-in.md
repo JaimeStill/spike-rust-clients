@@ -66,7 +66,8 @@ By a probe device of ours, alone in its program on sway, and made first on Hyprl
 | Two drops, one after the other | Both |
 
 GTK and Qt end every line of the list, as RFC 2483 asks (`gdkcontentserializer.c`, `qmimedata.cpp`). So a list whose last
-line isn't ended is refused as cut short. Whether every file manager ends it is unknown.
+line isn't ended is refused as cut short. Whether every file manager ends it is unknown. (That was wrong: see
+[As built](#as-built).)
 
 **The portal's key** (`application/vnd.portal.filetransfer`) lets a sandboxed program hand over files. The key was read and
 `RetrieveFiles` asked, against a stand-in of ours: paths, a refused key, and no portal each came out right. The real
@@ -212,7 +213,15 @@ The events, `Picking`, the limits, and the refusals would stay.
   still is dropped.
 - **A window tells its source that it takes files anywhere,** also where nothing beneath the pointer does: the compositor
   is answered before the program has seen the place.
-- **A list cut exactly at a line's end can't be told** from a whole one.
+- **A last line with no end is taken,** where its source closed the list. At first the whole list was refused, by RFC 2483,
+  and so was every download dragged from Chrome: Chromium joins the addresses and ends none, by its source, and so do
+  Electron's programs and Yazi. GLib, Qt and Chromium take such a line too. A list over a limit or out of time is still
+  refused whole.
+- **So a source that dies as it writes can name a file that wasn't meant.** What comes is the start of a name, and most
+  often no such file is there, which the disk says, and it is refused by itself. A line cut within an escape is refused as
+  well. What remains is a start that is another real file, `report.pdf` of `report.pdf.bak`. Nothing tells it from the one
+  that was meant, so **the upload dialog must show each name before anything is sent.** A list cut at a line's end lacks
+  the files after it, which can't be told either.
 - **A bus that never authenticates, or a disk that never answers, keeps a thread** until the program ends. The person can
   cancel the first, and the second is given up after 5 s.
 
@@ -222,6 +231,8 @@ The events, `Picking`, the limits, and the refusals would stay.
 |---|---|---|
 | A drop, a paste, a copy out, and a drop again | Kept | Kept |
 | Three files from Thunar 4.20.10, a real file manager | Kept | Kept |
+| Two files as Chromium writes them, with no end, and `\n` or `\r\n` between | Kept | Kept |
+| A download dragged from Chrome's own list of downloads | Kept | Kept |
 | Lists cut short, hung, of 3 MB, of 1001 files, with a NUL and a device; a drag that leaves; then a good drop | Kept | Kept |
 | No portal: it says so. Three files picked at once. Cancelled by the person | Kept | Kept |
 | The program takes its ask back, or ends: the dialog closes | Kept | Kept |
@@ -234,4 +245,3 @@ The events, `Picking`, the limits, and the refusals would stay.
 - X11, Windows and macOS were never run with a real drop or dialog. `native-egui` passes clippy for the last two, and a test
   gives it files as winit does.
 - A folder: refuse it with a note, or add what is in it? It is refused.
-- Whether every file manager ends the last line of its list. GTK, Qt and Thunar do.
