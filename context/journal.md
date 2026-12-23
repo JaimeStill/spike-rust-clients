@@ -5,6 +5,31 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **Typing on while something else happens** (m3-typing; issues 140 and 134, and item 12 of 138).
+  - **What a person types on when its field goes from under them is for that field.** Once an answer closed a dialog,
+    the rest of a name acted as shortcuts, and a Space pressed what had the focus. The toolkit owns the rule
+    (`Toolkit::is_adrift`): whatever way a person leaves a field is itself a key or a press, and ends the run of
+    letters, so a letter that comes after them with no field there is dropped. A run ends by a pause of 0.75 s too,
+    which is the longest that a shortcut has to wait. That time was judged and not measured. It is counted by the
+    window's own frames, so no test waits by a clock.
+  - A field that is refused is read-only now, as `readonly` is on the web: nothing typed shows for a frame and goes
+    again, and what is selected stays so, to copy. The program is still asked at each try, so that it can say why, and
+    says it once for as long as it holds.
+  - Another client deletes the context that a new one was to be in: the dialog keeps the name and the whole filter, to
+    copy, with the reason, as Chat keeps a message (`State::dialog_is_kept`; `.state/shots/preview/kept/`). It hid them.
+    The same where the service says so only as it is sent, which was "Not Found".
+  - Left open: that dialog's reason stands under its filter, so in a window too low for all of it, as 390 by 500 at the
+    Largest text, a person has to scroll to it; a tool is told at once (`.state/shots/preview/kept-low/`). A dialog's trouble
+    stood there before too, but beside its button, which had the focus and is gone here.
+  - A move whose destination is gone says which one, and chooses it no more (`Trouble::NoPlace`). It said "Not Found"
+    twice: what a dialog says as an alert was told as a status too, for every change that failed in one.
+  - "Sending…" was told by the list and again by the session that takes its place. It is one region now. That the
+    session is open is told where the focus stays in the message.
+  - **A test of ours was empty at first:** the driver's `text` on our own backend presses no key, so it can show no
+    shortcut. The tests press the letters' keys. Another counted what a composed text asks, which the two backends
+    handed over differently; the backend says now itself what it held back.
+  - `plant.sh` can't put a fault in `native/` and run a test of `mikoshi/`: that one was done by hand.
+
 - **A person searches a context, reads what was found, filters it, and goes back and forth** (m3-search, checkpoint 5, Q1 to
   Q8, and S4 for the search view).
   - The wire, the state and the filter editor were there; the view drew none of what was found.
