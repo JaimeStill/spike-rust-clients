@@ -122,7 +122,7 @@ fn answers_that_end_together_start_no_work_again() {
 }
 
 #[test]
-fn a_read_that_a_newer_one_replaces_is_cancelled() {
+fn a_read_that_a_newer_one_replaces_or_that_is_left_is_cancelled() {
     let (hung_up, hangs_up) = channel();
     let hung_up: Mutex<Sender<()>> = Mutex::new(hung_up);
     let service = Store::usual().serve(move |request, stream| {
@@ -150,6 +150,11 @@ fn a_read_that_a_newer_one_replaces_is_cancelled() {
     let asked = view.asked().unwrap();
     assert_eq!(asked.query.as_str(), "fast");
     assert!(asked.found.shown().is_some());
+    // So is one that the person leaves for another place.
+    assert_eq!(app.run(search("slow")), Ok(()));
+    while !service.line().contains("q=slow") {}
+    assert_eq!(app.run(Command::Back), Ok(()));
+    assert_eq!(hangs_up.recv_timeout(SOON), Ok(()));
 }
 
 #[test]
