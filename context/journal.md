@@ -25,7 +25,10 @@ a merge keeps both sides' lines (`.gitattributes`).
   - A capture of the system's own tree showed "Show all of it" after 128 KiB of text, where a person sees it above; it is told
     there too now. The stress run, all green, showed a word that streams at five times its cost, since only 4 ms was held.
   - Two more plants, on where rows are told to stand, went unseen: a test said that a tool ends with what a fresh one is told,
-    and compared nothing. It does now, and at once found that a group kept its old width after the window changed.
+    and compared nothing. It does now, and at once found that a group kept its old width after the window changed, and that a message
+    with no words yet left "More of it follows" at the end for good.
+  - One plant is still unseen: that a pass starts at the head of a block when a row inside it moves. In every text tried the
+    pass under way comes to the head by itself, so the rule is kept without a test that needs it.
   - A test that found the busy mark by its exact color failed once the frames before it changed, since a faint one is read
     back rounded. It allows for that now.
 - **Which run proves a gate** ([C10b](../STANDARDS.md)): the stress run on `main` failed on a slow shared runner, 4.72 ms of 4,

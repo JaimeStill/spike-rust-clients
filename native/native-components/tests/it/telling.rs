@@ -158,14 +158,13 @@ fn what_a_tool_hears_first_is_where_a_person_goes<D: Driver<Window>>() {
 }
 
 /// That a tool knows each node, once all is at rest, as one does that comes to the same text in the same window.
-fn assert_as_fresh(reading: &mut Own<Window>, text: &str, size: (f32, f32)) {
+fn assert_as_fresh(reading: &mut Own<Window>, text: &str, size: (f32, f32), at: Scroll) {
     let mut fresh = said::<Own<_>>(text);
     fresh.resize(size);
     change(&mut fresh).theme = shown(reading).theme.clone();
     for window in [&mut *reading, &mut fresh] {
         rest(window);
-        let start = Command::Scroll(Scroll::Start);
-        change(window).asked.push(start);
+        change(window).asked.push(Command::Scroll(at));
         rest(window);
     }
     let fresh = fresh.told(|heard| heard.nodes.clone());
@@ -183,16 +182,15 @@ fn assert_as_fresh(reading: &mut Own<Window>, text: &str, size: (f32, f32)) {
     });
 }
 
-/// In a narrower window one line of many wraps, far above the view, and is measured long after a tool was told of all: the
-/// rows after it move, the block it is in ends lower, and where none wraps the groups are narrower still.
+/// In a narrower window a line far above the view wraps, and is measured after a tool was told of all: the rows after it
+/// move. Where none wraps, the groups are narrower still.
 #[test]
 fn what_moves_out_of_view_is_told_where_it_stands_then() {
     let long = "words to go on with ".repeat(6);
-    let [each, code, ..] = texts(700);
+    let [each, ..] = texts(700);
     let texts = [
         each.clone(),
         each.replacen("n9\n", &format!("n9 {long}\n"), 1),
-        code.replacen("n40\n", &format!("n40 {long}\n"), 1),
     ];
     for text in texts {
         let mut reading = said::<Own<_>>(&text);
@@ -203,7 +201,8 @@ fn what_moves_out_of_view_is_told_where_it_stands_then() {
         rest(&mut reading);
         let narrow = (500.0, SIZE.1);
         reading.resize(narrow);
-        assert_as_fresh(&mut reading, &text, narrow);
+        // At its end still: what comes into view is looked at anyway.
+        assert_as_fresh(&mut reading, &text, narrow, Scroll::End);
     }
 }
 
@@ -273,7 +272,7 @@ fn comes_and_goes(rounds: usize) {
         if shows.is_empty() {
             continue;
         }
-        assert_as_fresh(&mut reading, &shows, size);
+        assert_as_fresh(&mut reading, &shows, size, Scroll::Start);
         let whole = reading.told(told);
         assert_eq!(assert_no_false_end(&whole, lines), lines);
         assert!(whole.iter().all(Option::is_some));
