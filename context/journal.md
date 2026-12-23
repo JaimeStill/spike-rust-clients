@@ -49,6 +49,20 @@ a merge keeps both sides' lines (`.gitattributes`).
   - A dialog says that a message written in the context's chat and not sent goes with it. Where the place of that chat
     isn't known here it says that the message may go. Where such a message is kept when the service deletes the
     session is still issue 111.
+  - **Using it found what the tests had not** (`parity.md`, checkpoint 4). A name was renamed elsewhere and the open dialog kept
+    the old one: the names of the contexts that lose an item were read once, and the look before a delete compared the
+    contexts and not their names. They follow the news now, what changed is said in the dialog, and the look compares names.
+  - Where a person goes after a delete had an owner for each way it becomes known, and they disagreed: the root when the
+    news came before the answer, the parent when the answer did. `State::is_gone_now` is the one owner, whichever comes
+    first. The model tells both orders, and found one more: a context moved while its delete was on its way opened the
+    parent it had before.
+  - A rename, a move or a create whose answer was lost is read, and what became of it is said: done, or as it was and
+    ready to be tried again. A create says that the one of that name may be the one just made, since the service keeps
+    nothing to tell it by.
+  - Create was off, and only a tool was told why. What is wrong with a field shows under it once a person has been there and
+    gone on, as forms on the web do (validation on blur), and as they type after that.
+  - The place in a long text was lost on coming back to it from another item. A click in the tree leaves the place with no
+    focus of its own, so the focus fell back to the heading and was scrolled to. It is older than this work.
 
 ## 2026-12-22
 
