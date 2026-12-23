@@ -77,6 +77,9 @@ pub struct Text {
     /// Why JSON shows as it was sent: all of it where the kind is text, or else what follows its beginning, which showed
     /// laid out before the rest was read, so that a reader's place holds.
     pub note: Option<Unlaid>,
+    /// Whether all of it would take more than [`MEMORY_LIMIT`] if it went on as it begins. That is an estimate, and only
+    /// reading all of it says whether it does.
+    pub may_be_heavy: bool,
 }
 
 /// How much of a file a text is.
@@ -88,7 +91,7 @@ pub enum Part {
     Beginning,
     /// Its beginning, since it is longer than [`WHOLE_AT_MOST`].
     TooLong,
-    /// Its beginning, since all of it would take more than [`MEMORY_LIMIT`], or clearly would, by its beginning.
+    /// Its beginning, since all of it was read and would take more than [`MEMORY_LIMIT`].
     TooHeavy,
 }
 
@@ -121,6 +124,7 @@ impl Text {
             document: Arc::new(document),
             part,
             note,
+            may_be_heavy: false,
         })
     }
 
@@ -304,9 +308,8 @@ fn show(
     }
     match shown {
         Ok(mut text) => {
-            if part == Part::Beginning && is_surely_heavy(text.weight, read, size) {
-                text.part = Part::TooHeavy;
-            }
+            text.may_be_heavy =
+                part == Part::Beginning && weighs(text.weight, read, size) > MEMORY_LIMIT as u128;
             Some(Preview::Text(text))
         }
         Err(Unread::Stopped) => None,
@@ -314,13 +317,11 @@ fn show(
     }
 }
 
-/// Whether all of a file would take too much memory whose first bytes, this many, take this much. In a file that is alike
-/// all through, they tell what all of it takes to 4 in 100 (`docs/foundation-proof.md`). It has to be a quarter over the limit,
-/// for a file may begin with what weighs most, as a table before words: who is told no by mistake can't show it at all,
-/// and who is told late has waited some seconds.
-fn is_surely_heavy(weight: usize, read: usize, size: u64) -> bool {
-    let all = weight as u128 * u128::from(size) / read.max(1) as u128;
-    all > MEMORY_LIMIT as u128 * 5 / 4
+/// How much memory all of a file would take if it went on as it begins, whose first bytes, this many, take this much. In a
+/// file that is alike all through that is right to 4 in 100 (`docs/foundation-proof.md`). One may begin with what weighs most,
+/// as a table before words, so it says what to expect, and refuses nothing.
+fn weighs(weight: usize, read: usize, size: u64) -> u128 {
+    weight as u128 * u128::from(size) / read.max(1) as u128
 }
 
 /// As much of a text as is its beginning, up to the end of a line where one ends in the second half of that. All of it, where

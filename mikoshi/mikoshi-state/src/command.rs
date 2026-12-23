@@ -185,6 +185,57 @@ impl Command {
             | Self::StopSaving(_) => false,
         }
     }
+
+    /// Whether it stops what the same control started a moment ago, so that the second press of a double click leaves that
+    /// going. Every command answers, so a new one decides.
+    pub fn stops(&self) -> bool {
+        match self {
+            Self::Stop(_) | Self::Pause(_) | Self::StopFetching | Self::StopSaving(_) => true,
+            Self::Change(_)
+            | Self::Undo
+            | Self::Say(..)
+            | Self::Choose(..)
+            | Self::Decide(..)
+            | Self::Pick(_)
+            | Self::Upload(..)
+            | Self::GoOn(_)
+            | Self::ChooseKind(_)
+            | Self::ChooseParent(_)
+            | Self::ChooseTarget(_)
+            | Self::EditRule(_)
+            | Self::Write(..)
+            | Self::Begin(_)
+            | Self::Open(_)
+            | Self::Back
+            | Self::Forward
+            | Self::Reload
+            | Self::ToggleContexts
+            | Self::ToggleNotices
+            | Self::Dismiss(_)
+            | Self::ShowHelp
+            | Self::ShowSettings
+            | Self::GoToSetting(_)
+            | Self::Settings(_)
+            | Self::SetWide(_)
+            | Self::EditSearch
+            | Self::LeaveSearch
+            | Self::Expand(..)
+            | Self::Collapse(..)
+            | Self::ReadMore(..)
+            | Self::GoToRow(..)
+            | Self::ShowPage(_)
+            | Self::ShowTypedPage
+            | Self::ShowPageSize(_)
+            | Self::Close
+            | Self::EditFilter(_)
+            | Self::ReadOlder
+            | Self::Cancel(_)
+            | Self::Clear(_)
+            | Self::Fetch
+            | Self::ToggleStages
+            | Self::Save(..) => false,
+        }
+    }
 }
 
 /// What the system's own dialog is to ask a person for.

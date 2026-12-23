@@ -109,6 +109,12 @@ impl ContentView {
         can_ask.then_some(&self.rest)
     }
 
+    /// Whether a text's beginning shows, and no more of it can.
+    pub fn has_no_more(&self) -> bool {
+        let is_cut = |part| matches!(part, Part::TooLong | Part::TooHeavy);
+        matches!(&self.shown, Load::Ready(Preview::Text(text)) if is_cut(text.part))
+    }
+
     /// How much memory the text takes that shows.
     pub(crate) fn weight(&self) -> usize {
         match self.shown.shown() {

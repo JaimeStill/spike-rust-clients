@@ -228,6 +228,25 @@ fn every_command_says_whether_it_writes_and_a_client_that_only_reads_refuses_eac
     assert_eq!(offered, Some(Some(Err(Refusal::ReadOnly))));
 }
 
+/// What stops something, so that the second press of a double click leaves it, however it came to stand in the place of what
+/// started it.
+#[test]
+fn every_command_says_whether_it_stops_what_was_started() {
+    let world = World::new();
+    let state = read_only(&world, left_an_upload());
+    let all = every_command(&state).into_iter().map(|(it, _)| it);
+    let stops: Vec<_> = all.filter(Command::stops).collect();
+    let [
+        Command::Stop(_),
+        Command::Pause(_),
+        Command::StopFetching,
+        Command::StopSaving(_),
+    ] = &stops[..]
+    else {
+        panic!("{stops:?}");
+    };
+}
+
 #[test]
 fn a_client_that_may_write_offers_the_same_writes() {
     let world = World::new();

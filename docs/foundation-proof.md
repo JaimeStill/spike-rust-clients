@@ -223,12 +223,11 @@ without what the test itself takes. The first frame may take 100, and each after
   was told: 1.7 times the weight, so some 850 MB at the limit. A read under way takes up to about 500 more until it is
   shown, stopped or refused. The text and its rows alone take 59 MB of the 156 that a table of 1 MiB weighs, by the
   system's count, and the rest of the weight is for the tool (`a_text_and_its_rows_take_under_half_of_its_weight`).
-- **What is refused before it is read:** the first 128 KiB say how much a byte of the file weighs, 2.3 for JSON as sent, 4.9 for
+- **What a beginning tells of the whole:** the first 128 KiB say how much a byte of the file weighs, 2.3 for JSON as sent, 4.9 for
   code, 5.6 for prose, 8.1 for Markdown, 48 for a table, and 92 for lines of one letter. At 1 to 31 MiB the whole weighed
-  0.96 to 1.00 of that estimate. Where it says over 5/4 of the limit, the button isn't offered, and the download is: a table
-  of 15 MiB is at 1.42. Nearer to the limit, or under it, the button stays, and all is read before it is refused. The one
-  wrong refusal left is a file whose first 128 KiB are all dense table and most of whose rest is prose, of 13 MiB or more; at
-  31 MiB, where the table is less than a fifth of it.
+  0.96 to 1.00 of that estimate. Where it is over the limit, the words beside the button say that all of it may take more
+  memory than a text may here: a table of 15 MiB is at 1.42. The button stays, since a file may begin with a table and go on
+  in prose, and only what was read and measured is refused.
 - **A stop within one block:** the parser is asked after each 1,024 events, but finds the blocks of a step in one call that
   can't be asked. The longest wait was 0.16 s, in one paragraph of 31 MiB, 0.13 in a table and 0.12 in a block of code;
   it was up to 1.1 (`a_stop_in_one_long_block_is_heard_soon`).

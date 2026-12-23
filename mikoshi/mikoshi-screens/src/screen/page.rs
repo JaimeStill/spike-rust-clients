@@ -268,7 +268,11 @@ impl<F: Feed> Screen<F> {
                 }
                 let is_after = match id {
                     Id::View(
-                        InView::Reload | InView::Fetch | InView::FetchBelow | InView::Origin(_),
+                        InView::Reload
+                        | InView::Fetch
+                        | InView::FetchBelow
+                        | InView::SaveBelow
+                        | InView::Origin(_),
                     ) => true,
                     Id::View(InView::Save) => self.says_all(),
                     _ => false,
@@ -453,10 +457,7 @@ impl<F: Feed> Screen<F> {
         } else {
             refusal(&own.kind).map(ToString::to_string)
         };
-        let is_stop = matches!(
-            own.kind.click(),
-            Some(Ok(Asked::StopFetching | Asked::StopSaving(_)))
-        );
+        let is_stop = matches!(own.kind.click(), Some(Ok(command)) if command.stops());
         let is_heading = self.feed.state().is_heading(at);
         let stop = if is_heading { Stop::Program } else { Stop::Tab };
         Some(Control {

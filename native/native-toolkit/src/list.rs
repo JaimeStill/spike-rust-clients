@@ -39,6 +39,33 @@ pub struct Look {
     pub bar: (Color, Color),
 }
 
+/// What a row is laid out as, as far as a list asks: which line stands where in it, so that a person's place holds in a row
+/// that another takes the place of. What has no lines says none.
+pub trait Lines: Default {
+    /// The first line that ends beneath a height in it, or the last where none does, and where that starts.
+    fn line_at(&self, _: f32) -> Option<(Spot, f32)> {
+        None
+    }
+
+    /// Where the line starts that has this letter.
+    fn top_of(&self, _: Spot) -> Option<f32> {
+        None
+    }
+}
+
+/// A letter in a row: which of its texts it is in, and its offset there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spot {
+    /// The text, in the order they stand.
+    pub text: usize,
+    /// The offset in it.
+    pub offset: usize,
+}
+
+impl Lines for () {}
+
+impl<T> Lines for Option<Rc<T>> {}
+
 /// A row's place.
 #[derive(Debug)]
 pub struct Row<K, T> {
@@ -58,6 +85,8 @@ pub struct Row<K, T> {
     /// The looks it was measured and laid out in, counted from 1.
     measured: u64,
     drawn: u64,
+    /// Whether it came in the place of another, and wasn't measured since.
+    is_new: bool,
     pub(crate) placed: Option<Placed>,
 }
 
@@ -104,7 +133,7 @@ pub struct List<K, T> {
     pub(crate) teller: Teller,
 }
 
-impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
+impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// An empty one. `name` tells it from others in the window. One that follows stays at its end as more
     /// arrives, until the person scrolls up.
     pub fn new(name: &'static str, follows: bool) -> Self {
@@ -193,6 +222,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 more: 0,
                 measured: 0,
                 drawn: 0,
+                is_new: true,
                 placed: None,
             }
         });
@@ -291,7 +321,16 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         self.refresh(backend, look);
         self.view = view;
         let before = self.shown.clone();
+        // What the view holds on to may have come in the place of another. It's laid out first, for that says where the view
+        // is, and it may not be in view by the height of the one before it.
+        let held = match self.anchor {
+            Anchor::Row(row, _) if self.rows.get(row).is_some_and(|it| it.is_new) => Some(row),
+            _ => None,
+        };
         budget.spend(|| {
+            if let Some(row) = held {
+                self.lay(backend, row, lay);
+            }
             loop {
                 self.place();
                 self.offset = self.anchored();
@@ -310,7 +349,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 self.lay(backend, row, lay);
             }
         });
-        for row in before {
+        for row in before.chain(held) {
             if !self.shown.contains(&row)
                 && let Some(row) = self.rows.get_mut(row)
             {
@@ -396,6 +435,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     fn within(&self, offset: f64, height: f64) -> Range<usize> {
         let bottom = |row: &Row<K, T>| row.top + f64::from(row.height);
         let start = self.rows.partition_point(|row| bottom(row) < offset);
+        // Beneath them all, the view holds on to the last.
+        let start = start.min(self.rows.len().saturating_sub(1));
         let end = self.rows.partition_point(|row| row.top <= offset + height);
         start..end.max(start)
     }
@@ -408,9 +449,21 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     ) {
         let own = &mut self.rows[row];
         if own.drawn != self.draw {
+            // Where the row that was here before had the line that stands at the top of the view.
+            let line = match self.anchor {
+                Anchor::Row(held, shift) if held == row && own.is_new => own
+                    .laid
+                    .line_at(shift)
+                    .map(|(spot, top)| (spot, shift - top)),
+                _ => None,
+            };
             let height = lay(backend, &own.key, &mut own.laid);
             own.drawn = self.draw;
+            let line = line.and_then(|(spot, down)| Some(own.laid.top_of(spot)? + down));
             self.measured(row, height);
+            if let (Anchor::Row(_, shift), Some(line)) = (&mut self.anchor, line) {
+                *shift = line;
+            }
         }
     }
 
@@ -419,14 +472,17 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         let own = &mut self.rows[row];
         own.measured = self.measure;
         let old = std::mem::replace(&mut own.height, height);
+        let is_new = std::mem::take(&mut own.is_new);
         if old.to_bits() == height.to_bits() {
             return;
         }
         if let Some(placed) = &mut own.placed {
             placed.has_parts = false;
         }
-        // The line at the top of the view stays there, about as far down its row as it was.
-        if let Anchor::Row(held, shift) = &mut self.anchor
+        // The line at the top of the view stays there, about as far down its row as it was: the row has the same lines,
+        // broken otherwise. In one that came in its place, that is told by the line, and else it's as far down as it was.
+        if !is_new
+            && let Anchor::Row(held, shift) = &mut self.anchor
             && *held == row
             && *shift > 0.0
             && *shift < old
@@ -513,10 +569,11 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         }
     }
 
-    /// Holds on to the first row in a view that starts at an offset.
+    /// Holds on to the first row in a view that starts at an offset, or to the last where the view is beneath them all.
     fn hold_at(&mut self, offset: f64) {
         let above = |row: &Row<K, T>| row.top + f64::from(row.height) <= offset;
         let row = self.rows.partition_point(above);
+        let row = row.min(self.rows.len().saturating_sub(1));
         if let Some(own) = self.rows.get(row) {
             self.anchor = Anchor::Row(row, (offset - own.top) as f32);
         }
@@ -535,15 +592,32 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     }
 
     /// Brings a part of everything into view, by how far its top and bottom are from the top, with some space around it:
-    /// one over the rows or under them.
+    /// one over the rows or under them. Of a part with no room for all of it, the start.
     pub fn reveal_part(&mut self, (top, bottom): (f64, f64)) {
         let space = f64::from(self.space_around((bottom - top) as f32));
         let last = bottom + space - f64::from(self.view.height());
         if top - space < self.anchored() {
             self.scroll_to(top - space);
-        } else if last > self.anchored() {
-            self.scroll_to(last);
+        } else if last.min(top - space) > self.anchored() {
+            self.scroll_to(last.min(top - space));
         }
+    }
+
+    /// Brings the rows into view, unless this much of them is there already, or as much as there is or as there is room for:
+    /// their start, or where the view is past that, their end, which is nearer.
+    pub fn reveal_rows(&mut self, least: f32) {
+        let (top, bottom) = (f64::from(self.lead.0), self.height - f64::from(self.lead.1));
+        let view = f64::from(self.view.height());
+        let offset = self.anchored();
+        let least = f64::from(least).min(bottom - top).min(view);
+        if bottom.min(offset + view) - top.max(offset) >= least {
+            return;
+        }
+        self.reveal_part(if offset > top {
+            (bottom - least, bottom)
+        } else {
+            (top, top + least)
+        });
     }
 
     /// Brings a row into view the next time that it is there to show, unless another is asked for before.

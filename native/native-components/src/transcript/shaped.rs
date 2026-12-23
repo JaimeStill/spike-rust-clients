@@ -4,7 +4,7 @@ use super::lead::leads;
 use super::title;
 use crate::Theme;
 use native_markdown::{Align, Block, Kind, Longest, Look, Piece, Speaker, Text};
-use native_toolkit::{Backend, Job, Laid, Line, Point, Rect, Style};
+use native_toolkit::{Backend, Job, Laid, Line, Lines, Point, Rect, Spot, Style};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -352,6 +352,39 @@ impl Shaped {
                 backend.clip(clip);
             }
         }
+    }
+}
+
+impl Lines for Shaped {
+    fn line_at(&self, y: f32) -> Option<(Spot, f32)> {
+        let texts = self.texts.iter().enumerate();
+        let lines = texts.flat_map(|(text, set)| {
+            let lines = set.laid.lines().iter();
+            lines.map(move |line| (text, line, set.origin.y))
+        });
+        // Beneath the last of them, the nearest.
+        let off = |(_, line, down): &(usize, &Line, f32)| {
+            let (top, bottom) = (line.top + down, line.bottom + down);
+            if bottom > y {
+                (false, (top - y).max(0.0))
+            } else {
+                (true, y - bottom)
+            }
+        };
+        let order = |a: &_, b: &_| {
+            let ((a, own), (b, other)) = (off(a), off(b));
+            a.cmp(&b).then(own.total_cmp(&other))
+        };
+        let (text, line, down) = lines.min_by(order)?;
+        let offset = line.stops.first()?.0;
+        Some((Spot { text, offset }, line.top + down))
+    }
+
+    fn top_of(&self, spot: Spot) -> Option<f32> {
+        let set = self.texts.get(spot.text)?;
+        let mut lines = set.laid.lines().iter().rev();
+        let line = lines.find(|line| line.stops.first().is_some_and(|it| it.0 <= spot.offset))?;
+        Some(line.top + set.origin.y)
     }
 }
 

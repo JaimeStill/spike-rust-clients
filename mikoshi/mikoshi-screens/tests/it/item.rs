@@ -13,12 +13,13 @@ use mikoshi_state::command::Command;
 use mikoshi_state::focus::InView;
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
+use mikoshi_state::settings::{Setting, Settings, TextSize};
 use mikoshi_state::state::Start;
 use native_core::content::{Kind, Unlaid};
 use native_core::error::Error as ServiceError;
 use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
-use native_toolkit::controls::aria::Role;
+use native_toolkit::controls::aria::{Action, Role};
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::{App, Rect, Wheel, node_id};
 
@@ -53,12 +54,21 @@ fn answer<const AT: usize>(request: &Request) -> Option<Answer> {
 }
 
 fn at(service: fn(&Request) -> Option<Answer>, size: (f32, f32)) -> Shown {
-    let start = Start {
+    at_letters(service, size, TextSize::default())
+}
+
+fn at_letters(
+    service: fn(&Request) -> Option<Answer>,
+    size: (f32, f32),
+    letters: TextSize,
+) -> Shown {
+    let mut start = Start {
         location: Location::read(&format!("/contexts/{SHARE}/items/{ITEM}")),
         is_wide: size.0 > 700.0,
         downloads: Some("/downloads".into()),
         ..Start::default()
     };
+    start.left.settings = Settings::default().with(Setting::TextSize(letters));
     let mut window = open(start, service, size.0);
     window.resize(size);
     rest(&mut window);
@@ -92,6 +102,43 @@ fn text(kind: Kind, text: &str, part: Part, note: Option<Unlaid>) -> Heard {
 
 fn picture() -> Heard {
     Heard::Preview(Preview::Picture(native_picture::read(DOT).unwrap()))
+}
+
+/// A line of a text that has a number in angle brackets: the text, the offset that the line starts at, and its top.
+type Numbered = (String, usize, f32);
+
+/// The first of those that ends beneath this height, or the last where none does.
+fn line_at(window: &Shown, y: f32) -> Option<Numbered> {
+    let mut found: Option<((bool, f32), Numbered)> = None;
+    for mark in window.app().marks() {
+        let Mark::Text(text) = mark else {
+            continue;
+        };
+        for line in text.lines.iter().filter(|_| text.text.contains('<')) {
+            let (top, bottom) = (text.rect.top + line.top, text.rect.top + line.bottom);
+            let off = if bottom > y {
+                (false, (top - y).max(0.0))
+            } else {
+                (true, y - bottom)
+            };
+            if found.as_ref().is_none_or(|(least, _)| off < *least) {
+                found = Some((off, (text.text.clone(), line.stops[0].0, top)));
+            }
+        }
+    }
+    found.map(|(_, line)| line)
+}
+
+/// Where the line has its top now that has the same letter, of the same text or of one that goes on from it.
+fn top_of(window: &Shown, (text, offset, _): &Numbered) -> Option<f32> {
+    window.app().marks().iter().find_map(|mark| match mark {
+        Mark::Text(now) if now.text.starts_with(text.trim_end()) => {
+            let mut lines = now.lines.iter().rev();
+            let line = lines.find(|line| line.stops[0].0 <= *offset)?;
+            Some(now.rect.top + line.top)
+        }
+        _ => None,
+    })
 }
 
 fn painted(window: &Shown, words: &str) -> Option<Rect> {
@@ -353,6 +400,108 @@ fn the_end_of_a_beginning_says_so_and_offers_the_rest_there_too() {
     }
 }
 
+/// A shape that a text has: what it's called, how it is read, and each of its parts.
+type Shape<'a> = (&'a str, Kind, &'a dyn Fn(usize) -> String);
+
+/// Who asks for the rest at the end of a beginning reads on where they were, in each shape a text has, however much of it is
+/// in view then: the line that stood highest, or where none did, the last, stays to the pixel.
+#[test]
+fn the_rest_that_is_asked_for_at_the_end_leaves_the_reader_where_they_are() {
+    let each = |line: &dyn Fn(usize) -> String, count| (0..count).map(line).collect::<String>();
+    let shapes: [Shape<'_>; 6] = [
+        ("lines", Kind::Text, &|at| format!("<{at}> a line\n")),
+        ("JSON", Kind::Json, &|at| {
+            let start = if at == 0 { "[\n  " } else { ",\n  " };
+            format!("{start}\"<{at}>\"")
+        }),
+        ("words", Kind::Markdown, &|at| {
+            format!("<{at}> and more words ")
+        }),
+        ("paragraphs", Kind::Markdown, &|at| {
+            format!("<{at}> {}\n\n", "some words ".repeat(at % 30))
+        }),
+        ("code", Kind::Markdown, &|at| {
+            let fence = if at == 0 { "```\n" } else { "" };
+            format!("{fence}<{at}> code\n")
+        }),
+        ("table", Kind::Markdown, &|at| {
+            let head = if at == 0 { "|a|b|\n|-|-|\n" } else { "" };
+            // Farther on a column is wider, so the cells before it wrap where they didn't.
+            let long = "and more ".repeat(if at > 100 { 12 } else { 3 });
+            format!(
+                "{head}|<{at}> {}|<b{at}> {long}|\n",
+                "some words ".repeat(at % 7)
+            )
+        }),
+    ];
+    let (mut seen, mut lost) = ([0; 2], Vec::new());
+    for (what, kind, line_of) in shapes {
+        for (width, letters) in [
+            (1280.0, TextSize::default()),
+            (390.0, TextSize::default()),
+            (390.0, TextSize::Largest),
+        ] {
+            // The last line, and how far above the words under the text it is, for where none of it is in view.
+            let mut last = None;
+            for height in [844.0, 560.0, 420.0, 330.0] {
+                let size = (width, height);
+                let beginning = text(kind, &each(line_of, 77), Part::Beginning, None);
+                let mut window = at_letters(answer::<0>, size, letters);
+                hear(&mut window, beginning);
+                let below = Id::View(InView::FetchBelow);
+                // As Tab goes there.
+                window.ask(Action::Focus, node_id(&below));
+                rest(&mut window);
+                let view = place(&window, &Id::Region(Region::Listed));
+                let said = painted_below(&window, "Only the beginning shows.").unwrap();
+                let (own, gap) = last.get_or_insert_with(|| {
+                    let line = line_at(&window, said.top).unwrap();
+                    let gap = said.top - line.2;
+                    (line, gap)
+                });
+                let is_in_view = said.top - *gap > view.top;
+                seen[usize::from(is_in_view)] += 1;
+                let line = if is_in_view {
+                    line_at(&window, view.top).unwrap()
+                } else {
+                    (own.0.clone(), own.1, said.top - *gap)
+                };
+                window.press(Key::Enter, Modifiers::NONE);
+                let end = if kind == Kind::Json { "\n]" } else { "" };
+                let all = each(line_of, 160) + end;
+                let all = text(kind, &all, Part::Whole, None);
+                hear(&mut window, all);
+                rest(&mut window);
+                assert_eq!(window.app().page().find(&below), None);
+                // What is out of view isn't painted, so it is looked for where it has come into view, by the keys that move
+                // the text, 60 points each.
+                let lines = if is_in_view {
+                    0.0
+                } else {
+                    ((view.top - line.2) / 60.0).ceil()
+                };
+                for _ in 0..lines as usize {
+                    window.press(Key::Up, Modifiers::NONE);
+                    rest(&mut window);
+                }
+                let up = lines * 60.0;
+                let moved = place(&window, &Id::Region(Region::Listed)).top - view.top;
+                let now = top_of(&window, &line).map(|top| top - up - moved);
+                if now.is_none_or(|now| (now - line.2).abs() > 1.5) {
+                    lost.push(format!(
+                        "{what} at {size:?}, {letters:?}: {line:?} is at {now:?} now, the view at {view:?}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
+    assert!(
+        seen.iter().all(|count| *count > 0),
+        "with and without some of it in view: {seen:?}"
+    );
+}
+
 /// What a double click starts, its second press doesn't stop. A press after that does.
 #[test]
 fn a_double_click_on_the_button_reads_all_of_a_text() {
@@ -501,8 +650,22 @@ fn a_text_too_long_or_too_heavy_says_why_and_offers_the_download() {
             let page = window.app().page();
             assert!(page.find(&Id::View(InView::Fetch)).is_none());
             assert!(page.find(&Id::View(InView::Save)).is_some());
+            // Where the beginning ends too, clear of the words there.
+            let below = Id::View(InView::SaveBelow);
+            assert!(page.find(&below).is_some());
+            let words = painted_below(&window, "Only the beginning shows.").unwrap();
+            assert!(place(&window, &below).top >= words.bottom);
         }
     }
+    let mut likely = text(Kind::Text, "a line", Part::Beginning, None);
+    if let Heard::Preview(Preview::Text(text)) = &mut likely {
+        text.may_be_heavy = true;
+    }
+    let window = holding(answer::<0>, SIZES[1], likely);
+    assert!(standing(&window).contains("All of it may take more memory"));
+    let page = window.app().page();
+    assert!(page.find(&Id::View(InView::Fetch)).is_some());
+    assert!(page.find(&Id::View(InView::SaveBelow)).is_none());
     let grown = text(Kind::Text, "[1]", Part::Whole, Some(Unlaid::TooLong));
     let window = holding(answer::<4>, SIZES[0], grown);
     assert!(standing(&window).starts_with("JSON, shown as it was sent. "));

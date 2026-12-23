@@ -6,7 +6,7 @@
 //! each frame.
 
 use crate::list::Row;
-use crate::{List, Many, Rect, Ui, node_id};
+use crate::{Lines, List, Many, Rect, Ui, node_id};
 use native_controls::aria::{Bounds, Node, NodeId, Role};
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -226,7 +226,7 @@ struct Dirty {
 type Describe<'a, K, T> =
     &'a mut dyn FnMut(&K, Option<&T>, &mut Vec<(NodeId, Node)>) -> (Node, (f32, f32));
 
-impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
+impl<K: Clone + PartialEq + Hash, T: Lines> List<K, T> {
     /// Describes every row to accessibility tools. `describe` gives a row's node and how far it's set in at each side, and
     /// adds the nodes inside it, with places from the row's corner where it is given what was laid out.
     /// Rows start at `left`.

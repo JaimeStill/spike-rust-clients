@@ -26,7 +26,7 @@ impl State {
             View::Item(view) => {
                 controls.extend([InView::Delete, InView::Retry, InView::Stages]);
                 controls.extend([InView::Save, InView::Reload]);
-                controls.extend([InView::Fetch, InView::FetchBelow]);
+                controls.extend([InView::Fetch, InView::FetchBelow, InView::SaveBelow]);
                 controls.extend((0..view.links().len()).map(InView::Origin));
             }
             View::Search(view) => {
@@ -151,9 +151,11 @@ impl State {
     pub(super) fn item_control(&self, view: &ItemView, control: &InView) -> Option<Control> {
         view.detail().shown()?;
         Some(match control {
-            InView::Save | InView::Stages | InView::Fetch | InView::FetchBelow => {
-                self.content_control(view, control)?
-            }
+            InView::Save
+            | InView::SaveBelow
+            | InView::Stages
+            | InView::Fetch
+            | InView::FetchBelow => self.content_control(view, control)?,
             InView::Retry if view.ingest()?.is_retryable() => {
                 self.button("Retry", Command::Change(Change::RetryIngest(view.id())))
             }

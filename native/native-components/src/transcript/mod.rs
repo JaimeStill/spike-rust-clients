@@ -152,9 +152,17 @@ pub struct Sheet {
     pub under: f32,
     /// How far it is set in at each side.
     pub inset: f32,
-    /// A part of what stands over or under it that comes into view, from the top of all, such as a control that the
-    /// keyboard has gone to.
-    pub wanted: Option<(f32, f32)>,
+    /// What comes into view, such as what the keyboard has gone to.
+    pub wanted: Option<Wanted>,
+}
+
+/// What comes into view of a document and of what stands over it and under it.
+#[derive(Clone, Copy, Debug)]
+pub enum Wanted {
+    /// A part of what stands over or under it, by its top and bottom from the top of all.
+    Part(f32, f32),
+    /// The document itself, unless this much of it is in view.
+    Itself(f32),
 }
 
 /// Where everything is on the screen in this frame.
@@ -534,8 +542,12 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         self.text = theme.text;
         self.list.set_lead((sheet.over, sheet.under));
         self.settle(ui, theme, view);
-        if let Some((top, bottom)) = sheet.wanted {
-            self.list.reveal_part((top.into(), bottom.into()));
+        match sheet.wanted {
+            Some(Wanted::Part(top, bottom)) => {
+                self.list.reveal_part((top.into(), bottom.into()));
+            }
+            Some(Wanted::Itself(least)) => self.list.reveal_rows(least),
+            None => {}
         }
         self.reveal(ui, theme, view);
         self.follow_pointer(ui, view);

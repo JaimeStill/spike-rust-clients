@@ -12,12 +12,20 @@ a merge keeps both sides' lines (`.gitattributes`).
     out beginning stays, with the rest after it as it was sent, and the words over it say so.
   - A tool heard the progress ten times a second. It hears the start, each quarter and the end; the screen counts on. A
     download's "Saving: …" is plain words in the tree and no status, so nothing announced it.
-  - A table of 15 MiB was fetched whole and then refused. The weight of the first 128 KiB says it at once, where it is over
-    the limit by a quarter or more. Nearer than that the button stays.
+  - A table of 15 MiB was fetched whole and then refused. The weight of the first 128 KiB foretells it, and the words beside
+    the button say so. A first version took the button away there, and a file that begins with a table and goes on in prose
+    could never be shown: an estimate only tells now, and what was measured refuses (issue 127).
   - The end of a beginning says that more follows, with the same button.
   - A double click on "Show all of it" stopped what it had started. The second press of a double click does nothing now on a
     control that says it stops what it started, as a download's does too. Every other click stays for what is under it then,
     as Jaime chose on 2026-12-20; a first version of the rule was for every button, and the test of that caught it.
+  - Whoever asked for the rest at the end of a beginning lost their place, by some lines or to the very start. Three causes,
+    all in who keeps a place: the short last piece's place was kept as a share of its height, and a longer piece came in its
+    stead; a view beneath the last row held on to nothing; and the focus, sent to the text as the button went, brought the
+    text's start into view by what had shown a frame before. The list keeps the line itself now, asked of what the row is laid
+    out as, for every shape and for an answer that streams.
+  - Which commands stop something is the command's own answer, by a match that a new one has to join; an upload's Pause is
+    among them. A held Enter presses a button once, on both backends, by a test there was.
   - A stop waited up to 1.1 s in one long block; now 0.16 at most, since the parser is asked within a step.
   - The plant that went unseen, that a pass starts at the head of a block when a row inside it moves, has its test: the view
     just under a table's first piece, and a far piece that wraps once the window is narrower. The same rule stood in a second

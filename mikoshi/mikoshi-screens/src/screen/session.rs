@@ -14,8 +14,8 @@ use mikoshi_state::focus::InView;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::{
-    Sheet, Theme, area_height, busy, field_height, flow, glyph_button, glyph_button_size, link,
-    mark_button, ring,
+    Sheet, Theme, Wanted, area_height, busy, field_height, flow, glyph_button, glyph_button_size,
+    link, mark_button, ring,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Laid, List, Picture, Point, Rect, Segment, Ui};
@@ -488,9 +488,7 @@ impl<F: Feed> Screen<F> {
                 .or_else(under)
                 .map(|it| (it.top - reach, it.bottom + reach))
         });
-        // A person who reads on in it is there already.
-        let seen = bottom.min(view.bottom) - top.max(view.top);
-        let is_there = ui.focus() == Some(&TALK) && seen >= FIRST.min(bottom - top);
+        let is_itself = ui.focus() == Some(&TALK);
         let height = over.bottom + under.bottom;
         let transcript = &mut self.here.transcript;
         let held = &mut self.here.listed.held;
@@ -499,7 +497,10 @@ impl<F: Feed> Screen<F> {
                 over: over.bottom,
                 under: under.bottom,
                 inset: reach,
-                wanted: wanted.filter(|_| !is_there),
+                wanted: wanted.map(|(top, bottom)| match is_itself {
+                    true => Wanted::Itself(FIRST),
+                    false => Wanted::Part(top, bottom),
+                }),
             };
             transcript.show_in(ui, theme, view, sheet).0 - over.bottom
         });

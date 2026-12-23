@@ -5,7 +5,7 @@
 use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
-use mikoshi_domain::content::{Part, Preview, WHOLE_AT_MOST};
+use mikoshi_domain::content::{Part, Preview, Text, WHOLE_AT_MOST};
 use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
 use mikoshi_state::focus::InView;
 use mikoshi_state::state::Saving;
@@ -209,7 +209,7 @@ impl<F: Feed> Screen<F> {
                     (strong, why.to_string())
                 });
                 let is_trouble = matches!(view.content()?.rest(), Some(Remainder::Failed(_)));
-                let cut = self.says_of_part(text.part, far);
+                let cut = self.says_of_part(text, far);
                 let (strong, more) = match (cut, note) {
                     (Some((strong, more)), Some((also, why))) => {
                         (strong, format!("{more} {also} {why}"))
@@ -242,14 +242,20 @@ impl<F: Feed> Screen<F> {
 
     /// What is said where only the beginning of a text shows: why, and how all of it stands, where a person can ask for
     /// that. How much shows isn't said: laid out or decoded, a text has another size than its file.
-    fn says_of_part(&self, part: Part, far: Far) -> Option<(&'static str, String)> {
+    fn says_of_part(&self, text: &Text, far: Far) -> Option<(&'static str, String)> {
         let content = self.item()?.content()?;
         let size = self.detail()?.item.size;
         let all = size_in_words(size);
         let beginning = "Only the beginning shows.";
-        Some(match part {
+        Some(match text.part {
             Part::Whole => return None,
             Part::Beginning => match content.rest()? {
+                Remainder::Unasked if text.may_be_heavy => {
+                    let more = format!(
+                        "The file has {all}. All of it may take more memory than a text may here, and then only this shows."
+                    );
+                    (beginning, more)
+                }
                 Remainder::Unasked => (beginning, format!("The file has {all}.")),
                 Remainder::LetGo => (
                     beginning,
@@ -458,6 +464,12 @@ impl<F: Feed> Screen<F> {
             }
             if let Some(fetch) = has(InView::FetchBelow) {
                 top = put(&mut under, ui, fetch, top);
+            }
+            if let Some(save) = has(InView::SaveBelow) {
+                let (wide, high) = link_size(ui, theme, &save, across);
+                let place = Rect::sized(Point::new(left, top), wide, high);
+                under.links.push((save, place));
+                top = place.bottom + space.xs;
             }
         }
         let last = if has_text { &mut under } else { &mut own };

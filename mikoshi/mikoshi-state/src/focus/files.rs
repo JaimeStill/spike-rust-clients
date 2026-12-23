@@ -258,11 +258,16 @@ impl State {
 
     pub(super) fn content_control(&self, view: &ItemView, control: &InView) -> Option<Control> {
         let item = &view.detail().shown()?.item;
+        if control == &InView::SaveBelow && !view.content()?.has_no_more() {
+            return None;
+        }
         Some(match control {
-            InView::Save if self.saves().iter().any(|save| save.item().id == item.id) => {
+            InView::Save | InView::SaveBelow
+                if self.saves().iter().any(|save| save.item().id == item.id) =>
+            {
                 self.button("Stop saving", Command::StopSaving(item.id))
             }
-            InView::Save => {
+            InView::Save | InView::SaveBelow => {
                 let saves = self.saving(item);
                 self.button(format!("Download {}", item.name), saves)
             }

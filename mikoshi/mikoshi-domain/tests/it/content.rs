@@ -290,10 +290,9 @@ fn a_text_that_would_take_too_much_memory_shows_its_beginning() {
     assert!(table.starts_with(shown.letters()));
 }
 
-/// What can't show whole isn't offered, where its beginning says so clearly. Near the limit, or where the beginning has
-/// something else in it too, it is.
+/// A beginning tells what all of a file may take, if that goes on alike. It is an estimate, so all of it is offered still.
 #[test]
-fn what_would_clearly_take_too_much_memory_is_not_offered_whole() {
+fn what_may_take_too_much_memory_says_so_and_can_be_asked_for() {
     let shelf = shelf("content-surely-heavy");
     let head = "|No|Name|Place|Count|Note|\n|-|-|-|-:|-|\n";
     let row = "| 1017 | copper lantern | harbour | 48211 | the winter signal record |\n";
@@ -312,14 +311,14 @@ fn what_would_clearly_take_too_much_memory_is_not_offered_whole() {
     let own = start.weight as f64 / start.letters().len() as f64;
     let size = |share: f64| (MEMORY_LIMIT as f64 * share / own) as u64;
     assert!(size(1.3) < WHOLE_AT_MOST, "{own} for each byte");
-    for (bytes, share, part) in [
-        (&table, 0.9, Part::Beginning),
-        (&table, 1.2, Part::Beginning),
-        (&table, 1.3, Part::TooHeavy),
-        (&mixed, 1.3, Part::Beginning),
+    for (bytes, share, may_be_heavy) in [
+        (&table, 0.9, false),
+        (&table, 1.3, true),
+        (&mixed, 1.3, false),
     ] {
         let shown = first(bytes, size(share));
-        assert_eq!(shown.part, part, "{share} of the limit");
+        assert_eq!(shown.may_be_heavy, may_be_heavy, "{share} of the limit");
+        assert_eq!(shown.part, Part::Beginning, "an estimate refuses nothing");
         assert!(bytes.starts_with(shown.letters()));
     }
 }
