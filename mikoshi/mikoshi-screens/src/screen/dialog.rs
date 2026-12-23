@@ -6,6 +6,7 @@
 use super::body::{BODY, Body};
 use super::filter::is_in_filter;
 use super::help::{NOTE, table};
+use super::page::Leave;
 use super::page::place_of;
 use super::{Command, DIALOG, Id, Region, Screen};
 use crate::Feed;
@@ -527,11 +528,12 @@ impl<F: Feed> Screen<F> {
         &'a self,
         page: &mut Page<'a, Id, Command>,
         controls: &[Focus],
+        leave: Leave<'_>,
     ) {
         let state = self.feed.state();
         let (head, rest) = self.before(controls, |id| band(id) != Some(Band::Head));
         let (body, foot) = self.before(rest, |id| band(id) == Some(Band::Foot));
-        self.declare_controls(page, head);
+        self.declare_controls(page, head, leave);
         let around = Region::Body;
         page.open(Id::Region(around), self.region(around), Vec::new());
         page.scrolls(BODY);
@@ -562,13 +564,13 @@ impl<F: Feed> Screen<F> {
                 }
                 _ => {}
             }
-            self.declare_control(page, at);
+            self.declare_control(page, at, leave);
         }
-        self.declare_uploads(page, uploads);
+        self.declare_uploads(page, uploads, leave);
         page.close();
         let is_choosing = !foot.is_empty() && self.chosen_in_tree().is_some();
         self.declare_said(page, [(Region::Chosen, is_choosing)]);
-        self.declare_controls(page, foot);
+        self.declare_controls(page, foot, leave);
     }
 
     /// The controls in the open dialog's body, in order.

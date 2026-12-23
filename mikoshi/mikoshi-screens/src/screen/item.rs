@@ -3,6 +3,7 @@
 //! out.
 
 use super::body::{LISTED, TEXT};
+use super::page::Leave;
 use super::session::{Placed, fit};
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
@@ -108,7 +109,12 @@ impl<F: Feed> Screen<F> {
 
     /// Declares an item: under the tabs all of it scrolls, what there is to say of it, what is in it, and what there is to
     /// do about each.
-    pub(super) fn declare_item<'a>(&'a self, page: &mut Page<'a, Id, Command>, controls: &[Focus]) {
+    pub(super) fn declare_item<'a>(
+        &'a self,
+        page: &mut Page<'a, Id, Command>,
+        controls: &[Focus],
+        leave: Leave<'_>,
+    ) {
         let is_tab = |id: &Id| matches!(id, Id::View(InView::Context | InView::Chat));
         // Where these stand, what is said of the content is over them. The download is one where that has its place.
         let is_after = |id: &Id| match id {
@@ -127,19 +133,19 @@ impl<F: Feed> Screen<F> {
         let (tools, rest) = self.before(rest, is_after);
         // The button for the rest of a text stands over it.
         let (fetch, after) = self.before(rest, |id| *id != Id::View(InView::Fetch));
-        self.declare_controls(page, tabs);
+        self.declare_controls(page, tabs, leave);
         if !own.is_empty() {
             let listed = Region::Listed;
             page.open(Id::Region(listed), self.region(listed), Vec::new());
             page.scrolls(if self.has_text() { TEXT } else { LISTED });
         }
-        self.declare_controls(page, delete);
+        self.declare_controls(page, delete, leave);
         self.facts_said(page);
-        self.declare_controls(page, tools);
+        self.declare_controls(page, tools, leave);
         self.content_said(page);
-        self.declare_controls(page, fetch);
+        self.declare_controls(page, fetch, leave);
         self.text_said(page);
-        self.declare_controls(page, after);
+        self.declare_controls(page, after, leave);
         if !own.is_empty() {
             page.close();
         }

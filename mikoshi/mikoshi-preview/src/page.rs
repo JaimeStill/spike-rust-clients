@@ -11,10 +11,12 @@ use mikoshi_domain::error::Error;
 use mikoshi_fixture::chat::{numbered, session as listed};
 use mikoshi_screens::screen::InNotice;
 use mikoshi_state::command::{Command as Asked, Task};
+use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{Focus, InDialog, InNotices, InPane, InView, Part};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Covered, Request};
 use mikoshi_state::state::State;
+use mikoshi_state::view::View;
 use native_core::error::Error as ServiceError;
 use native_core::page::Page;
 use native_toolkit::App as _;
@@ -45,8 +47,8 @@ fn named(state: &State, at: &Focus) -> Option<Id> {
     })
 }
 
-/// Holds the page to the state, and returns which parts it has.
-fn hold(client: &Client, told: &str) -> Vec<Part> {
+/// Holds the page to the state, and returns which kinds of its parts it has.
+fn hold(client: &Client, told: &str) -> Vec<Kind> {
     let state = client.state();
     let ids = client.page().ids();
     let mut seen = HashSet::new();
@@ -80,8 +82,55 @@ fn hold(client: &Client, told: &str) -> Vec<Part> {
     let declared: Vec<&Id> = declared.collect();
     let order: Vec<&Id> = order.iter().collect();
     assert_eq!(declared, order, "{told}: the state's controls");
-    parts
+    parts.into_iter().map(|part| kind(state, part)).collect()
 }
+
+/// A kind of what a person can meet: a part of the page, and for the main view and a dialog which one it is.
+type Kind = (Part, &'static str);
+
+/// Which one of its kinds a part is now. A new view or dialog is named here before this builds.
+fn kind(state: &State, part: Part) -> Kind {
+    let name = match part {
+        Part::Header | Part::Notices | Part::Pane => "",
+        Part::View => match state.view() {
+            View::Context(_) => "a context's items",
+            View::Item(_) => "an item",
+            View::Search(_) => "a search",
+            View::Sessions(_) => "the sessions",
+            View::Session(_) => "a session",
+            View::Signals => "the signals",
+            View::Unknown(_) => "where nothing lives",
+        },
+        Part::Dialog => match state.dialog() {
+            None => "none",
+            Some(Dialog::Help) => "the keys",
+            Some(Dialog::Settings) => "the settings",
+            Some(Dialog::Upload { .. }) => "adding files",
+            Some(Dialog::Citations { .. }) => "what is cited",
+            Some(Dialog::Answers) => "the answers",
+            Some(Dialog::CreateContext { .. }) => "a new context",
+            Some(Dialog::RenameContext { .. }) => "renaming",
+            Some(Dialog::MoveContext { .. }) => "moving",
+            Some(Dialog::Delete(_)) => "deleting",
+            Some(Dialog::Rules { .. }) => "tool rules",
+            Some(Dialog::SaveAnswer { .. }) => "saving an answer",
+            Some(Dialog::FilterSearch { .. }) => "a search's filters",
+        },
+    };
+    (part, name)
+}
+
+/// The kinds that no case of the table of what is heard has, each with why.
+const UNHEARD: [(Kind, &str); 8] = [
+    ((Part::Header, ""), "carried: issue 155"),
+    ((Part::Notices, ""), "carried: issue 155"),
+    ((Part::View, "the signals"), "nothing is in it yet"),
+    ((Part::Dialog, "renaming"), "carried: issue 155"),
+    ((Part::Dialog, "a search's filters"), "carried: issue 155"),
+    ((Part::Dialog, "what is cited"), "carried: issue 155"),
+    ((Part::Dialog, "the answers"), "carried: issue 155"),
+    ((Part::Dialog, "saving an answer"), "carried: issue 155"),
+];
 
 /// What opens over a state. The dialog of tool rules is the state's alone so far: nothing on the screen
 /// opens it, and its rows are on no page.
@@ -125,8 +174,22 @@ fn hold_all(options: &[Options]) {
             });
         }
     }
-    let missing = Part::ALL.iter().find(|part| !found.contains(part));
+    let missing = Part::ALL
+        .iter()
+        .find(|part| !found.iter().any(|(it, _)| it == *part));
     assert_eq!(missing, None, "no state has it");
+    let cases = cases();
+    let heard = cases.iter().map(|case| kind(case.1.state(), case.2));
+    let heard: Vec<Kind> = heard.collect();
+    let exempt = UNHEARD.map(|it| it.0);
+    let is_held = |kind: &Kind| heard.contains(kind) || exempt.contains(kind);
+    let unheard = found.iter().find(|kind| !is_held(kind));
+    assert_eq!(
+        unheard, None,
+        "the table of what is heard has no case of it"
+    );
+    let stale = exempt.iter().find(|kind| heard.contains(kind));
+    assert_eq!(stale, None, "it has a case, and is no exemption");
 }
 
 fn on_both_widths(options: Options) -> [Options; 2] {
@@ -299,6 +362,20 @@ fn no_answer(request: &Request) -> Option<Answer> {
 /// said where it wasn't, fails too.
 #[test]
 fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
+    let mut wrong = Vec::new();
+    for (told, client, part, wanted) in cases() {
+        let heard = heard(&client, part, &wanted);
+        if heard != wanted {
+            wrong.push(format!("{told}:\n  heard  {heard:?}\n  wanted {wanted:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What each case is called, its state, the part of the page it is about, and what is heard there.
+type Case = (&'static str, Client, Part, Vec<Id>);
+
+fn cases() -> Vec<Case> {
     use InView::{Chat, Context, Filters, Message, Reload, Save, Send, Top};
     use Region as Said;
     let said = Id::Region;
@@ -357,7 +434,7 @@ fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
         .flat_map(|id| [said(Said::Upload(id)), dialog(InDialog::Cancel(id))]);
     let going_said: Vec<Id> = [said(Said::Tally)].into_iter().chain(rows).collect();
 
-    let cases: Vec<(&str, Client, Part, Vec<Id>)> = vec![
+    vec![
         (
             "a session whose answer failed",
             talking(Talk::Failing),
@@ -638,13 +715,5 @@ fn what_is_said_is_heard_where_it_belongs_among_the_controls() {
                 said(Said::Note),
             ],
         ),
-    ];
-    let mut wrong = Vec::new();
-    for (told, client, part, wanted) in cases {
-        let heard = heard(&client, part, &wanted);
-        if heard != wanted {
-            wrong.push(format!("{told}:\n  heard  {heard:?}\n  wanted {wanted:?}"));
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    ]
 }

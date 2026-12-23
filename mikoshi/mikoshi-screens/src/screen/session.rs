@@ -6,6 +6,7 @@
 
 use super::controls::count;
 use super::names::is_below;
+use super::page::Leave;
 use super::page::is_row;
 use super::view::Banner;
 use super::{Command, Id, Region, Screen};
@@ -141,9 +142,10 @@ impl<F: Feed> Screen<F> {
         &'a self,
         page: &mut Page<'a, Id, Command>,
         controls: &[Focus],
+        leave: Leave<'_>,
     ) {
         let (tools, composer) = self.before(controls, is_below);
-        self.declare_controls(page, tools);
+        self.declare_controls(page, tools, leave);
         self.here.transcript.declare(page, Command::Conversation);
         let chat = self.feed.state().shown_chat();
         let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
@@ -156,7 +158,7 @@ impl<F: Feed> Screen<F> {
                 (Region::Failure, self.failure().is_some()),
             ],
         );
-        self.declare_controls(page, composer);
+        self.declare_controls(page, composer, leave);
     }
 
     /// Shows a session in `view`, its parts within `inside`, under the `banners` where they scroll with it and are `over`

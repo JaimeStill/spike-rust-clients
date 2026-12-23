@@ -23,6 +23,9 @@ use native_toolkit::controls::{Key, Kind, Modifiers, Press, Shortcut};
 use native_toolkit::{Control, Page, Stop};
 use std::num::NonZeroU64;
 
+/// What Escape does wherever the focus is. A control says it for itself only where it does something else.
+pub(super) type Leave<'l> = Option<&'l Command>;
+
 /// What a banner says while the service can't be reached. It stays the same while that holds, so that it is told
 /// once; why is its description.
 const UNREACHABLE: &str =
@@ -137,10 +140,9 @@ impl<F: Feed> Screen<F> {
         let state = self.feed.state();
         let place = state.place(&Focus::Elsewhere);
         let mut page = Page::default();
-        // Before the parts, whose controls each say only where Escape does something else.
-        page.leave = place.leave.map(offered);
+        let leave = place.leave.map(offered);
         for part in Part::ALL {
-            self.declare_part(&mut page, part);
+            self.declare_part(&mut page, part, leave.as_ref());
         }
         let control = Modifiers {
             control: true,
@@ -150,6 +152,7 @@ impl<F: Feed> Screen<F> {
             modifiers: control,
             ..Key::Char('q').into()
         };
+        page.leave = leave;
         page.cover(None);
         page.title = TITLE.to_owned();
         page.hear(quit, Command::Quit);
@@ -178,7 +181,7 @@ impl<F: Feed> Screen<F> {
 
     /// Declares one part of the page as a region, with what covers it, where the part has a control now. What is in it,
     /// and in which order, the part says itself.
-    fn declare_part<'a>(&'a self, page: &mut Page<'a, Id, Command>, part: Part) {
+    fn declare_part<'a>(&'a self, page: &mut Page<'a, Id, Command>, part: Part, leave: Leave<'_>) {
         let state = self.feed.state();
         let controls = state.order_in(part);
         let is_covered = controls.first().is_some_and(|at| state.covers(at));
@@ -199,32 +202,42 @@ impl<F: Feed> Screen<F> {
         };
         page.open(Id::Region(region), self.region(region), Vec::new());
         match part {
-            Part::Header | Part::Notices => self.declare_controls(page, &controls),
-            Part::Pane => self.declare_pane(page, &controls),
-            Part::View => self.declare_view(page, &controls),
-            Part::Dialog => self.declare_dialog(page, &controls),
+            Part::Header | Part::Notices => self.declare_controls(page, &controls, leave),
+            Part::Pane => self.declare_pane(page, &controls, leave),
+            Part::View => self.declare_view(page, &controls, leave),
+            Part::Dialog => self.declare_dialog(page, &controls, leave),
         }
         page.close();
     }
 
     /// Declares these controls of the state's, in the order they are given.
-    pub(super) fn declare_controls(&self, page: &mut Page<'_, Id, Command>, controls: &[Focus]) {
+    pub(super) fn declare_controls(
+        &self,
+        page: &mut Page<'_, Id, Command>,
+        controls: &[Focus],
+        leave: Leave<'_>,
+    ) {
         for at in controls {
-            self.declare_control(page, at);
+            self.declare_control(page, at, leave);
         }
     }
 
     /// Declares one control of the state's.
-    pub(super) fn declare_control(&self, page: &mut Page<'_, Id, Command>, at: &Focus) {
+    pub(super) fn declare_control(
+        &self,
+        page: &mut Page<'_, Id, Command>,
+        at: &Focus,
+        leave: Leave<'_>,
+    ) {
         let state = self.feed.state();
         let Some((id, control)) = name(state, at).zip(self.control(at)) else {
             return;
         };
-        let leave = state.place(at).leave.map(offered);
-        match leave.filter(|leave| Some(leave) != page.leave.as_ref()) {
-            Some(leave) => {
+        let own = state.place(at).leave.map(offered);
+        match own.filter(|own| Some(own) != leave) {
+            Some(own) => {
                 // Escape leaves this control otherwise than the page, as the search field does.
-                page.open(id, control, vec![(Key::Escape.into(), leave)]);
+                page.open(id, control, vec![(Key::Escape.into(), own)]);
                 page.close();
             }
             None => page.add(id, control),

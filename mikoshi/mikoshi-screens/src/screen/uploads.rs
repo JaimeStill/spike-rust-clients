@@ -2,6 +2,7 @@
 //! upload stands. And the asks for files, from the state's wish to the system's dialog and back.
 
 use super::dialog::{Inside, Part};
+use super::page::Leave;
 use super::{Command, Id, Region, Screen};
 use crate::Feed;
 use mikoshi_domain::id::ContextId;
@@ -250,7 +251,12 @@ impl<F: Feed> Screen<F> {
 
     /// Declares what is beneath the tree of contexts, in the state's order: each row says of its file what a person sees of
     /// it, before what can be done with it.
-    pub(super) fn declare_uploads(&self, page: &mut Page<'_, Id, Command>, controls: &[Focus]) {
+    pub(super) fn declare_uploads(
+        &self,
+        page: &mut Page<'_, Id, Command>,
+        controls: &[Focus],
+        leave: Leave<'_>,
+    ) {
         let mut last = None;
         for at in controls {
             let row = match at {
@@ -268,7 +274,7 @@ impl<F: Feed> Screen<F> {
                 self.declare_said(page, [(row, true)]);
                 last = Some(row);
             }
-            self.declare_control(page, at);
+            self.declare_control(page, at, leave);
             if *at == Focus::Dialog(InDialog::Choose) {
                 self.declare_said(page, [(Region::NotTaken, self.not_taken().is_some())]);
             }
