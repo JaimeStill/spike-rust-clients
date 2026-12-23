@@ -12,7 +12,7 @@
 //!
 //! `BENCH` measures: `live` while an answer streams beside the tree, `scroll` from the first message to the last,
 //! `changes` around each change of width, text size, and scheme while an answer streams, `tree`, `dialog`, and, in a
-//! narrow window, `drawer`. `connect` measures an accessibility tool that comes while the app runs.
+//! narrow window, `drawer`, and `items`, a page of a hundred of them that opens. `connect` measures an accessibility tool that comes while the app runs.
 
 /// Makes a test on each backend of a function that takes one.
 #[cfg(test)]
@@ -40,6 +40,7 @@ pub mod client;
 mod contexts;
 #[cfg(test)]
 mod contract;
+mod item;
 #[cfg(test)]
 mod looks;
 #[cfg(test)]
@@ -51,6 +52,7 @@ mod session;
 use bench::Measure;
 use client::{Open, Options};
 use contexts::{DEEP, Stock, name_of};
+use item::Held;
 use mikoshi_screens::scheme_named;
 use mikoshi_state::location::Location;
 use mikoshi_state::settings::{SetName, Setting, TextSize};
@@ -120,6 +122,11 @@ fn options() -> Result<Options, String> {
         "notices" => options.open = Open::Notices,
         "settings" => options.open = Open::Settings,
         "help" => options.open = Open::Help,
+        "item" => options.open = Open::Item(Held::Markdown),
+        "json" => options.open = Open::Item(Held::Json),
+        "picture" => options.open = Open::Item(Held::Picture),
+        "unshown" => options.open = Open::Item(Held::Unshown),
+        "unread" => options.open = Open::Item(Held::Unread),
         "long" => options.talk = Talk::Long,
         "working" => options.talk = Talk::Working,
         "failing" => options.talk = Talk::Failing,
@@ -164,6 +171,8 @@ fn measure() -> Result<Option<Measure>, String> {
         Ok("changes") => Measure::Changes,
         Ok("dialog") => Measure::Dialog,
         Ok("drawer") => Measure::Drawer,
+        Ok("items") => Measure::Items,
+        Ok("back") => Measure::Back,
         Ok("connect") => Measure::Connect,
         Ok(name) => return Err(format!("nothing to measure called '{name}'")),
         Err(_) => return Ok(None),

@@ -1,0 +1,501 @@
+//! An item as it shows: its name, what there is to say of it, and what is in it, in the web client's order. All of it
+//! scrolls beneath the context's path and tabs. A text scrolls it all, since only what is in view of a long one is laid
+//! out.
+
+use super::session::{Placed, fit};
+use super::{Command, Id, Region, Screen};
+use crate::Feed;
+use mikoshi_domain::content::Preview;
+use mikoshi_domain::items::{ItemDetail, ItemType, size_in_words};
+use mikoshi_state::focus::InView;
+use mikoshi_state::state::Saving;
+use mikoshi_state::view::{ItemView, View};
+use native_components::{Theme, flow, glyph_button_size, link_size};
+use native_core::content::Kind;
+use native_toolkit::controls::aria::Role;
+use native_toolkit::{Job, Laid, Level, List, Page, Picture, Point, Rect, Ui};
+use std::rc::Rc;
+
+/// The place of how the ingest stands among what is said of an item, which is told when it changes.
+const INGEST: usize = 4;
+
+/// What is said where the content would be, or over it.
+struct Says {
+    /// What it is, which stands out.
+    strong: &'static str,
+    /// What more there is to say.
+    more: String,
+    /// Whether something failed.
+    is_trouble: bool,
+    /// Whether it stands in a box of its own, for there is nothing else.
+    is_all: bool,
+}
+
+/// What a kind of content is called that this client doesn't show yet.
+fn unbuilt(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Pdf => "This client doesn't show PDFs yet.",
+        Kind::Audio => "This client doesn't play audio yet.",
+        Kind::Video => "This client doesn't play video yet.",
+        _ => "This client doesn't show this yet.",
+    }
+}
+
+impl<F: Feed> Screen<F> {
+    /// The item that shows, if one does.
+    pub(super) fn item(&self) -> Option<&ItemView> {
+        match self.feed.state().view() {
+            View::Item(view) => Some(view),
+            _ => None,
+        }
+    }
+
+    fn detail(&self) -> Option<&ItemDetail> {
+        self.item()?.detail().shown()
+    }
+
+    /// What the item that shows is called.
+    pub(super) fn item_name(&self) -> String {
+        let detail = self.detail();
+        detail.map(|it| it.item.name.clone()).unwrap_or_default()
+    }
+
+    /// What there is to say of the item, each by what it is and as a person reads it.
+    fn facts(&self) -> Vec<(&'static str, String)> {
+        let Some((view, detail)) = self.item().zip(self.detail()) else {
+            return Vec::new();
+        };
+        let item = &detail.item;
+        let kind = match &item.item_type {
+            ItemType::File => "File",
+            ItemType::Record => "Record",
+            ItemType::Analysis => "Analysis",
+            other => other.as_str(),
+        };
+        let made = item.created.local(self.feed.state().zone()).in_words();
+        let ingest = view.ingest().unwrap_or_else(|| item.ingest.clone());
+        vec![
+            ("Type", kind.to_owned()),
+            ("Media type", item.media_type.clone()),
+            ("Size", size_in_words(item.size)),
+            ("Created", made),
+            ("Ingest", ingest.as_str().to_owned()),
+        ]
+    }
+
+    /// One of those as a tool is told it.
+    pub(super) fn fact(&self, at: usize) -> (String, Role) {
+        let said = self.facts().into_iter().nth(at);
+        let said = said.map(|(what, it)| format!("{what}: {it}"));
+        let role = if at == INGEST {
+            Role::Status
+        } else {
+            Role::Text
+        };
+        (said.unwrap_or_default(), role)
+    }
+
+    /// Declares what there is to say of the item.
+    pub(super) fn facts_said(&self, page: &mut Page<'_, Id, Command>) {
+        for at in 0..self.facts().len() {
+            page.add(Id::Region(Region::Fact(at)), self.region(Region::Fact(at)));
+        }
+    }
+
+    /// Declares what is in the item, and what is said of that.
+    pub(super) fn content_said<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
+        for (said, there) in [
+            (Region::Standing, self.content_told(false).is_some()),
+            (Region::Failure, self.content_told(true).is_some()),
+            (Region::Picture, self.picture().is_some()),
+            (Region::Saved, self.saving_said().is_some()),
+        ] {
+            if there {
+                page.add(Id::Region(said), self.region(said));
+            }
+        }
+        if self.has_text() {
+            self.here.transcript.declare(page, Command::Conversation);
+        }
+    }
+
+    fn preview(&self) -> Option<&Preview> {
+        self.item()?.content()?.shown().shown()
+    }
+
+    pub(super) fn has_text(&self) -> bool {
+        matches!(self.preview(), Some(Preview::Text(_)))
+    }
+
+    /// The picture in the item, as the toolkit takes it.
+    fn picture(&self) -> Option<Picture> {
+        let Some(Preview::Picture(picture)) = self.preview() else {
+            return None;
+        };
+        let levels = picture.levels().iter().map(|level| Level {
+            size: level.size(),
+            pixels: level.pixels().clone(),
+        });
+        Picture::new(picture.size(), levels)
+    }
+
+    /// What is said of the content, in the web client's words where it has the same to say.
+    fn says(&self) -> Option<Says> {
+        let view = self.item()?;
+        let says = |strong, more: String| Says {
+            strong,
+            more,
+            is_trouble: false,
+            is_all: true,
+        };
+        let failed = |error: String| Says {
+            is_trouble: true,
+            ..says("Couldn't load this artifact.", error)
+        };
+        if let Some(error) = view.detail().error() {
+            return Some(failed(error.to_string()));
+        }
+        let Some(detail) = view.detail().shown() else {
+            return Some(says("", "Loading\u{2026}".to_owned()));
+        };
+        let item = &detail.item;
+        let content = view.content()?.shown();
+        if let Some(error) = content.error() {
+            return Some(failed(error.to_string()));
+        }
+        Some(match content.shown() {
+            None => says("", "Loading\u{2026}".to_owned()),
+            Some(Preview::Empty) => says("This artifact is empty.", String::new()),
+            Some(Preview::Picture(_)) => return None,
+            Some(Preview::Text(text)) => {
+                let note = text.note.as_ref().map(|why| {
+                    let why = format!("{}.", why.trim_end_matches('.'));
+                    ("Invalid JSON, shown as text.", why)
+                });
+                let cut = (!text.is_whole).then(|| {
+                    // How much shows isn't said: laid out or decoded, a text has another size than its file.
+                    let all = size_in_words(item.size);
+                    let more = format!("The file has {all}: download it for all of it.");
+                    ("Only the beginning shows.", more)
+                });
+                let (strong, more) = note.or(cut)?;
+                Says {
+                    is_all: false,
+                    ..says(strong, more)
+                }
+            }
+            Some(Preview::NotYet(kind)) => says(unbuilt(*kind), String::new()),
+            Some(Preview::Large(_)) => says(
+                "This is large, and isn't read until you ask for it.",
+                size_in_words(item.size),
+            ),
+            Some(Preview::Unshown(why)) => {
+                let more = match why {
+                    Some(why) => {
+                        let why = why.trim_end_matches('.');
+                        format!("{} can't be shown: {why}.", item.media_type)
+                    }
+                    None => format!("{} isn't text.", item.media_type),
+                };
+                says("This content type can't be shown.", more)
+            }
+        })
+    }
+
+    /// How the item's download stands, if one was asked for, and whether it failed.
+    pub(super) fn saving_said(&self) -> Option<(String, bool)> {
+        let item = &self.detail()?.item;
+        Some(match self.feed.state().saving_of(item.id)? {
+            Saving::On(written) => {
+                let (written, all) = (size_in_words(written), size_in_words(item.size));
+                (format!("Saving: {written} of {all}."), false)
+            }
+            Saving::Done(said) => (said, false),
+            Saving::Failed(said) => (said, true),
+        })
+    }
+
+    /// The same laid out, this wide.
+    fn lay_saving(&self, ui: &mut Ui<'_, Id>, theme: &Theme, width: f32) -> Option<Rc<Laid>> {
+        let (said, has_failed) = self.saving_said()?;
+        let ink = if has_failed {
+            theme.danger.ink
+        } else {
+            theme.muted
+        };
+        let mut job = Job::new(&said, theme.small(ink));
+        job.width = width.max(1.0);
+        Some(ui.backend.lay(job))
+    }
+
+    /// Whether what is said of the content stands in its place.
+    pub(super) fn says_all(&self) -> bool {
+        self.says().is_some_and(|it| it.is_all)
+    }
+
+    /// The same as a tool is told it, where it is a trouble or where it isn't.
+    pub(super) fn content_told(&self, is_trouble: bool) -> Option<String> {
+        let says = self.says().filter(|it| it.is_trouble == is_trouble)?;
+        let both = [says.strong, &says.more].into_iter();
+        let both: Vec<_> = both.filter(|it| !it.is_empty()).collect();
+        Some(both.join(" "))
+    }
+
+    /// Finds the place of everything, from the top left of `inside` down.
+    pub(super) fn arrange_item(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        inside: Rect,
+        tools: Vec<Id>,
+    ) -> Placed {
+        let width = inside.width();
+        let (mut placed, tools) = self.masthead(ui, theme, width, tools);
+        placed
+            .controls
+            .retain(|(id, _)| *id != Id::View(InView::Top));
+        let top = placed.rule + theme.space.xs;
+        let least = 6.0 * theme.reading(theme.ink).line;
+        let room = fit(theme.focus_reach, inside, inside.height() - top, least);
+        let place = Rect::new(0.0, top, width, top + room);
+        let (own, under) = self.arrange_own(ui, theme, width, &tools);
+        if self.has_text() {
+            placed.around = Some((place, Rc::new([own, under])));
+        } else {
+            placed.listed = Some((place, Rc::new(own)));
+        }
+        placed.bottom = place.bottom;
+        placed
+    }
+
+    /// Finds the place of what scrolls, all of the item's own, but for a text, which stands between the two parts it
+    /// returns then: the second is empty otherwise.
+    fn arrange_own(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        width: f32,
+        tools: &[Id],
+    ) -> (Placed, Placed) {
+        let (space, reach) = (theme.space, theme.focus_reach);
+        let has = |id: InView| Some(Id::View(id)).filter(|id| tools.contains(id));
+        let (within, _) = List::<u8, ()>::divide(Rect::new(0.0, 0.0, width, 0.0));
+        let (left, right) = (reach, (within.width() - reach).max(reach + 1.0));
+        let across = right - left;
+        let mut own = Placed::default();
+        // The name, and Delete at the row's end.
+        let mut beside = 0.0;
+        let mut high: f32 = 0.0;
+        if let Some(delete) = has(InView::Delete) {
+            let size = glyph_button_size(ui, theme, None);
+            let place = Rect::sized(Point::new(right - size.0, reach), size.0, size.1);
+            own.glyphs.push((delete, place));
+            (beside, high) = (size.0 + space.s, size.1);
+        }
+        let head = Id::View(InView::Top);
+        let name = ui.control(&head).map(|it| it.name).unwrap_or_default();
+        let mut job = Job::new(&name, theme.title(theme.size.xl2));
+        job.width = (across - beside).max(1.0);
+        let words = ui.backend.lay(job);
+        let place = Rect::sized(Point::new(left, reach), words.width.ceil(), words.height);
+        own.controls.push((head, place));
+        own.said.push((place.corner(), words));
+        let mut top = reach + high.max(place.height()) + space.xs2;
+        let put = |own: &mut Placed, ui: &mut Ui<'_, Id>, id: Id, top: f32| {
+            let (wide, high) = self.size(ui, &id, 0.0);
+            let place = Rect::sized(Point::new(left, top), wide.min(across), high);
+            own.controls.push((id, place));
+            place.bottom + space.s
+        };
+        if self.detail().is_some() {
+            top = self.arrange_facts(ui, theme, (top, left, right), has(InView::Retry), &mut own)
+                + space.s;
+        }
+        if let Some(stages) = has(InView::Stages) {
+            top = put(&mut own, ui, stages, top);
+        }
+        let says = self.says();
+        // Where there is nothing to show, what is said of that offers the file.
+        let is_all = says.as_ref().is_some_and(|it| it.is_all);
+        let mut save = has(InView::Save);
+        if let Some(save) = save.take_if(|_| !is_all) {
+            let (wide, high) = link_size(ui, theme, &save, across);
+            let place = Rect::sized(Point::new(left, top), wide, high);
+            own.links.push((save, place));
+            top = place.bottom + space.xs;
+            if let Some(words) = self.lay_saving(ui, theme, across) {
+                // Clear of the ring around what was pressed.
+                let at = Point::new(left, place.bottom + theme.focus_reach);
+                top = at.y + words.height + space.xs;
+                own.said.push((at, words));
+            }
+        }
+        if let Some(says) = says {
+            let inner = across - 2.0 * space.s;
+            let saved = save
+                .as_ref()
+                .and_then(|_| self.lay_saving(ui, theme, inner));
+            let offers = (save, saved);
+            top = say(ui, theme, (top, left, right), (&says, offers), &mut own) + space.xs;
+        }
+        // Beneath why it is there, as over a list.
+        if let Some(reload) = has(InView::Reload) {
+            top = put(&mut own, ui, reload, top);
+        }
+        if let Some(fetch) = has(InView::Fetch) {
+            top = put(&mut own, ui, fetch, top);
+        }
+        if let Some(picture) = self.picture() {
+            // As large as it is, or as wide as there is room.
+            let (wide, high) = picture.size();
+            let part = (across / wide as f32).min(1.0);
+            let size = (wide as f32 * part, (high as f32 * part).max(1.0));
+            let place = Rect::sized(Point::new(left, top), size.0, size.1);
+            own.picture = Some((place, picture));
+            own.boxes.push(place);
+            top = place.bottom + space.s;
+        }
+        let mut under = Placed::default();
+        let has_text = self.has_text();
+        if has_text {
+            own.bottom = top;
+            top = space.s;
+        }
+        let last = if has_text { &mut under } else { &mut own };
+        for id in tools {
+            if matches!(id, Id::View(InView::Origin(_))) {
+                let (wide, high) = link_size(ui, theme, id, across);
+                let place = Rect::sized(Point::new(left, top), wide, high);
+                last.links.push((id.clone(), place));
+                top = place.bottom + space.xs3;
+            }
+        }
+        last.bottom = if last.links.is_empty() && has_text {
+            reach
+        } else {
+            top + reach
+        };
+        (own, under)
+    }
+
+    /// Finds the place of what there is to say of the item, each under its name, side by side in as many rows as they
+    /// need, with Retry beside how the ingest stands, and returns their bottom.
+    fn arrange_facts(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        (top, left, right): (f32, f32, f32),
+        retry: Option<Id>,
+        own: &mut Placed,
+    ) -> f32 {
+        let space = theme.space;
+        let what = theme.small(theme.muted).weighing(theme.strong);
+        let facts = self.facts();
+        let laid: Vec<_> = facts
+            .iter()
+            .map(|(name, said)| {
+                let name = ui.words(name, what.clone());
+                let mut job = Job::new(said, theme.reading(theme.ink));
+                job.width = right - left;
+                (name, ui.backend.lay(job))
+            })
+            .collect();
+        let button = retry.map(|id| {
+            let size = self.size(ui, &id, 0.0);
+            (id, size)
+        });
+        let sizes = laid.iter().enumerate().map(|(at, (name, said))| {
+            let beside = button.as_ref().filter(|_| at == INGEST);
+            let (wide, high) = beside.map_or((0.0, 0.0), |(_, size)| (size.0 + space.xs, size.1));
+            let wide = name.width.max(said.width + wide).ceil();
+            (wide, name.height + said.height.max(high))
+        });
+        let sizes: Vec<_> = sizes.collect();
+        let row = Rect::new(left, top, right, top);
+        let (places, bottom) = flow(row, (space.m, space.xs2), sizes);
+        // A row's facts share a top, where the flow gives them a middle.
+        let tops: Vec<_> = places
+            .iter()
+            .map(|place| {
+                let beside = places
+                    .iter()
+                    .filter(|it| it.top < place.bottom && place.top < it.bottom);
+                beside.fold(place.top, |top, it| top.min(it.top))
+            })
+            .collect();
+        let places = places
+            .iter()
+            .zip(tops)
+            .map(|(place, top)| place.moved(0.0, top - place.top));
+        for (at, (place, (name, said))) in places.zip(laid).enumerate() {
+            let under = place.corner().moved(0.0, name.height);
+            own.said.push((place.corner(), name));
+            if at == INGEST
+                && let Some((id, size)) = &button
+            {
+                let beside = under.moved(said.width.ceil() + space.xs, 0.0);
+                own.controls
+                    .push((id.clone(), Rect::sized(beside, size.0, size.1)));
+                let down = ((size.1 - said.height) / 2.0).max(0.0).round();
+                own.said.push((under.moved(0.0, down), said));
+            } else {
+                own.said.push((under, said));
+            }
+        }
+        bottom
+    }
+}
+
+/// Finds the place of what is said of the content, with what offers the file beneath it and how that stands, and returns its bottom.
+fn say(
+    ui: &mut Ui<'_, Id>,
+    theme: &Theme,
+    (top, left, right): (f32, f32, f32),
+    (says, (save, saved)): (&Says, (Option<Id>, Option<Rc<Laid>>)),
+    own: &mut Placed,
+) -> f32 {
+    let space = theme.space;
+    let pad = if says.is_all {
+        (space.s, space.xs)
+    } else {
+        (0.0, 0.0)
+    };
+    let ink = if says.is_trouble {
+        theme.danger.ink
+    } else {
+        theme.ink
+    };
+    let mut at = Point::new(left + pad.0, top + pad.1);
+    let parts = [
+        (says.strong, theme.reading(ink).weighing(theme.strong)),
+        (&says.more, theme.small(theme.muted)),
+    ];
+    for (words, style) in parts {
+        if words.is_empty() {
+            continue;
+        }
+        let mut job = Job::new(words, style);
+        job.width = (right - left - 2.0 * pad.0).max(1.0);
+        let words = ui.backend.lay(job);
+        let next = at.moved(0.0, words.height);
+        own.said.push((at, words));
+        at = next;
+    }
+    let mut bottom_of = at.y;
+    if let Some(save) = save {
+        let at = at.moved(0.0, space.xs3);
+        let (wide, high) = link_size(ui, theme, &save, right - pad.0 - at.x);
+        own.links.push((save, Rect::sized(at, wide, high)));
+        bottom_of = at.y + high;
+        if let Some(words) = saved {
+            let at = at.moved(0.0, high + theme.focus_reach);
+            bottom_of = at.y + words.height;
+            own.said.push((at, words));
+        }
+    }
+    let bottom = bottom_of + pad.1;
+    if says.is_all {
+        own.boxes.push(Rect::new(left, top, right, bottom));
+    }
+    bottom
+}

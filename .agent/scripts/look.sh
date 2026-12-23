@@ -16,7 +16,7 @@
 # Steps. X and Y are pixels or percentages, and each input step waits for a still picture:
 #   key CHORD...            key ctrl+a BackSpace shift+Tab (xkb key names)
 #   text WORDS              type the rest of the line
-#   move X Y                click X Y [left|middle|right]
+#   move X Y                click X Y [left|middle|right|back|forward]
 #   drag X Y X2 Y2          scroll X Y up|down|left|right [NOTCHES]
 #   wait SECONDS            shot NAME                tree NAME
 #   moves                   stills                   until SECONDS WORDS
@@ -40,6 +40,9 @@
 # of the person's is in it. It has its own process ids, so the kernel ends every process in it when
 # the session ends, however it ends. What it leaves behind is untrusted: only regular files with
 # expected names are taken, and they are opened in another sandbox.
+#
+# The client only reads: MIKOSHI_READ_ONLY is set for every target, after what --env sets, so that a stray key or
+# click in a step changes nothing at the service. A target that has to write unsets it in its RUN and says why.
 #
 # The sandbox shares the network, to reach the stack at 127.0.0.1:18080. So a target can also reach
 # every other service listening on this machine, its abstract Unix sockets, and the internet.
@@ -242,7 +245,7 @@ run_step() {
     click)
       point "${args[@]}"
       which="${args[2]:-left}"
-      [[ $which =~ ^(left|middle|right)$ ]] || fail "step '$step': no such button"
+      [[ $which =~ ^(left|middle|right|back|forward)$ ]] || fail "step '$step': no such button"
       pointer move "$x" "$y"
       pointer press "$which"
       pointer release "$which"
@@ -447,6 +450,7 @@ sandbox() {
     ATSPI_DBUS_IMPLEMENTATION=dbus-daemon
     WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
     WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1 "LOOK_SCREEN=$screen" "LOOK_THEME=$2" "${extra[@]}"
+    MIKOSHI_READ_ONLY=1
   )
   local -a options=()
   local item

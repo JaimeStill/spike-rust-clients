@@ -72,6 +72,11 @@ impl<I: Clone + PartialEq + Hash> Tree<I> {
         page.close();
     }
 
+    /// Brings this row into view, once it is there.
+    pub fn bring(&mut self, row: I) {
+        self.list.bring(row);
+    }
+
     /// Shows it.
     pub fn show<C>(
         &mut self,
@@ -114,6 +119,8 @@ impl<R, C> Drawer<'_, R, C> {
 }
 
 impl<I: Clone + PartialEq + Hash, C, R: Rows<I, C>> Painter<I> for Drawer<'_, R, C> {
+    type Laid = Laid;
+
     fn lay(&self, backend: &mut dyn Backend, index: usize) -> (Rc<Laid>, f32) {
         let (theme, branch) = (self.theme, self.rows.branch(index));
         let Words { name, note, tone } = self.rows.words(index);

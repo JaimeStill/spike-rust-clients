@@ -141,8 +141,8 @@ pub fn glyph_button_size<I: Clone + PartialEq + Hash>(
     )
 }
 
-/// Shows a control of the page as a glyph and the key that does the same, where one does, in a place of [`glyph_button_size`]. Its name
-/// is its hint, which shows under it while a person rests on it, and an accessibility tool is told it.
+/// Shows a control of the page as a glyph and the key that does the same, where one does, in a place of
+/// [`glyph_button_size`]. Its name is its hint, with what is said about it where no key is shown, which shows under it while a person rests on it, and an accessibility tool is told it.
 pub fn glyph_button<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
     theme: &Theme,
@@ -176,20 +176,74 @@ pub fn glyph_button<I: Clone + PartialEq + Hash>(
         ring(ui, theme, rect);
     }
     if is_under || ui.is_marked(id) {
-        let size = theme.size.s;
-        let style = Style {
-            size,
-            line: (size * theme.leading.ui).round(),
-            ..theme.words(theme.bg.base)
+        // What has no room beside the glyph, such as the name of a chord, stands with the name.
+        let about = control.about.filter(|_| key.is_none());
+        let said = match about {
+            Some(about) => format!("{} ({about})", control.name),
+            None => control.name,
         };
-        let hint = Hint {
-            words: ui.words(&control.name, style),
-            ground: theme.ink,
-            pad: (theme.space.xs2, theme.space.xs3),
-            gap: theme.space.xs3,
-            waits: true,
-        };
-        ui.hint(id, rect, hint);
+        hint(ui, theme, id, (&said, rect));
+    }
+}
+
+/// Shows a control's name as its hint, by its place, where it shows a mark in place of that.
+fn hint<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+    (name, rect): (&str, Rect),
+) {
+    let size = theme.size.s;
+    let style = Style {
+        size,
+        line: (size * theme.leading.ui).round(),
+        ..theme.words(theme.bg.base)
+    };
+    let hint = Hint {
+        words: ui.words(name, style),
+        ground: theme.ink,
+        pad: (theme.space.xs2, theme.space.xs3),
+        gap: theme.space.xs3,
+        waits: true,
+    };
+    ui.hint(id, rect, hint);
+}
+
+/// How wide and high a wide button is that has a glyph alone, such as an arrow.
+pub fn mark_button_size<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+) -> (f32, f32) {
+    let (_, high) = glyph_button_size(ui, theme, None);
+    let thin = theme.width.thin;
+    ((theme.size.m + 2.0 * (theme.space.s + thin)).ceil(), high)
+}
+
+/// Shows a control of the page as a wide button with a glyph alone, in a place of [`mark_button_size`]. Its name is its
+/// hint, as a [`glyph_button`]'s is.
+pub fn mark_button<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+    (icon, rect): (&[Segment], Rect),
+) {
+    let Some(control) = ui.control(id) else {
+        return;
+    };
+    ui.place(id, rect);
+    let is_under = ui.pointer_on(id).is_some();
+    let (fill, edge, ink) = plain(theme, control.refused.is_none(), is_under);
+    ui.backend.fill(rect, theme.radius.s, fill);
+    ui.backend
+        .edge(rect, theme.radius.s, theme.width.thin, edge);
+    let size = theme.size.m;
+    let at = rect.center().moved(-size / 2.0, -size / 2.0);
+    glyph(ui, icon, Point::new(at.x.round(), at.y.round()), size, ink);
+    if ui.is_marked(id) {
+        ring(ui, theme, rect);
+    }
+    if is_under || ui.is_marked(id) {
+        hint(ui, theme, id, (&control.name, rect));
     }
 }
 

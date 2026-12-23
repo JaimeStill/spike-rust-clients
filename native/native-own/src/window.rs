@@ -113,6 +113,10 @@ impl<A: App> Driver<A> for Window<A> {
         self.happens(Event::Tab { back });
     }
 
+    fn travel(&mut self, back: bool, by_key: bool) {
+        self.happens(Event::Travel { back, by_key });
+    }
+
     fn text(&mut self, text: &str) {
         self.happens(Event::Text(text.to_owned()));
     }

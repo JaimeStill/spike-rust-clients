@@ -1,0 +1,684 @@
+//! An item as a person finds it: what is said of it, and what is in it.
+
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
+use crate::support::{Bare, open};
+use mikoshi_domain::content::{Preview, Text};
+use mikoshi_domain::error::Error;
+use mikoshi_domain::items::{ItemDetail, Making, Origin, Provenance};
+use mikoshi_fixture::answers::{SHARE, item};
+use mikoshi_screens::Screen;
+use mikoshi_screens::screen::{Id, Region};
+use mikoshi_state::command::Command;
+use mikoshi_state::focus::InView;
+use mikoshi_state::location::Location;
+use mikoshi_state::request::{Answer, Heard, Request, Source};
+use mikoshi_state::state::Start;
+use native_core::content::Kind;
+use native_core::error::Error as ServiceError;
+use native_own::Window;
+use native_toolkit::contract::{Driver, Mark};
+use native_toolkit::controls::aria::Role;
+use native_toolkit::controls::{Key, Modifiers};
+use native_toolkit::{App, Rect, Wheel};
+
+type Shown = Window<Screen<Bare>>;
+
+const ITEM: &str = "01a28f30-0000-7000-8000-000000000001";
+const SIZES: [(f32, f32); 2] = [(1280.0, 720.0), (390.0, 844.0)];
+/// 2 by 1 pixels.
+const DOT: &[u8] = &[
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 2, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x2c, 0, 0,
+    0, 0, 2, 0, 1, 0, 0, 2, 2, 0x44, 0x0a, 0, 0x3b,
+];
+
+/// One whose type is the last part of its name.
+fn answer<const AT: usize>(request: &Request) -> Option<Answer> {
+    let (name, media) = [
+        ("notes.md", "text/markdown"),
+        ("dot.gif", "image/gif"),
+        ("plan.xlsx", "application/vnd.ms-excel"),
+        ("film.mp4", "video/mp4"),
+        ("failed.json", "application/json"),
+    ][AT];
+    let Request::Item(_) = request else {
+        return None;
+    };
+    let mut own = item(ITEM, name).replace("application/pdf", media);
+    if AT == 4 {
+        own = own.replace("completed", "failed");
+    }
+    let detail: ItemDetail = serde_json::from_str(&own).unwrap();
+    Some(Answer::Item(Box::new(Ok(detail))))
+}
+
+fn at(service: fn(&Request) -> Option<Answer>, size: (f32, f32)) -> Shown {
+    let start = Start {
+        location: Location::read(&format!("/contexts/{SHARE}/items/{ITEM}")),
+        is_wide: size.0 > 700.0,
+        downloads: Some("/downloads".into()),
+        ..Start::default()
+    };
+    let mut window = open(start, service, size.0);
+    window.resize(size);
+    rest(&mut window);
+    window
+}
+
+fn rest(window: &mut Shown) {
+    window.frame();
+    window.rest();
+}
+
+/// The same once this is in it.
+fn holding(service: fn(&Request) -> Option<Answer>, size: (f32, f32), it: Heard) -> Shown {
+    let mut window = at(service, size);
+    hear(&mut window, it);
+    window
+}
+
+fn hear(window: &mut Shown, it: Heard) {
+    let listens = window.app().app.state().listens().into_iter();
+    let mut listens = listens.filter(|it| matches!(it.source, Source::Content(..)));
+    let content = listens.next().unwrap();
+    window.app_mut().app.feed_mut().state.hear(&content, it);
+    rest(window);
+}
+
+fn text(kind: Kind, text: &str, is_whole: bool, note: Option<&str>) -> Heard {
+    Heard::Preview(Preview::Text(Text {
+        kind,
+        text: text.to_owned(),
+        is_whole,
+        note: note.map(str::to_owned),
+    }))
+}
+
+fn picture() -> Heard {
+    Heard::Preview(Preview::Picture(native_picture::read(DOT).unwrap()))
+}
+
+fn painted(window: &Shown, words: &str) -> Option<Rect> {
+    window.app().marks().iter().find_map(|mark| match mark {
+        Mark::Text(text) if text.text.contains(words) => Some(text.rect),
+        _ => None,
+    })
+}
+
+fn told(window: &Shown, region: Region) -> Option<String> {
+    let page = window.app().page();
+    page.find(&Id::Region(region)).map(|it| it.name)
+}
+
+fn place(window: &Shown, id: &Id) -> Rect {
+    let mut places = window.app().places();
+    places.find(|(own, _, _)| *own == id).unwrap().1
+}
+
+#[test]
+fn an_item_says_its_name_type_size_date_and_how_its_ingest_stands() {
+    for size in SIZES {
+        let window = at(answer::<0>, size);
+        let facts: Vec<_> = (0..6)
+            .map_while(|at| told(&window, Region::Fact(at)))
+            .collect();
+        assert_eq!(facts.len(), 5);
+        for (fact, words) in facts.iter().zip([
+            "Type: File",
+            "Media type: text/markdown",
+            "Size: 745.8 kB",
+            "Created: Dec 19, 2026, ",
+            "Ingest: completed",
+        ]) {
+            assert!(fact.starts_with(words), "{fact}");
+            let own = words.split_once(": ").unwrap().1;
+            assert!(painted(&window, own).is_some(), "{own} at {size:?}");
+        }
+        let page = window.app().page();
+        let ingest = page.find(&Id::Region(Region::Fact(4))).unwrap();
+        assert_eq!(ingest.role, Some(Role::Status));
+        let head = page.find(&Id::View(InView::Top)).unwrap();
+        assert_eq!(head.name, "notes.md");
+        assert!(painted(&window, "notes.md").is_some());
+    }
+}
+
+#[test]
+fn an_ingest_that_failed_offers_to_run_again_beside_what_it_says() {
+    for size in SIZES {
+        let window = at(answer::<4>, size);
+        let mut marks = window.app().marks().iter();
+        // Its name begins with the word too.
+        let said = marks.find_map(|mark| match mark {
+            Mark::Text(text) if text.text == "failed" => Some(text.rect),
+            _ => None,
+        });
+        let said = said.unwrap();
+        let retry = place(&window, &Id::View(InView::Retry));
+        assert!(retry.left > said.right - 1.0 || size.0 < 700.0, "{size:?}");
+        assert!(retry.right <= size.0);
+        let beside = retry.top < said.bottom && said.top < retry.bottom;
+        let under = retry.top >= said.bottom - 1.0 && retry.top < said.bottom + 40.0;
+        assert!(
+            beside && retry.left > said.right - 1.0 || under,
+            "{size:?}: {said:?} {retry:?}"
+        );
+    }
+}
+
+#[test]
+fn the_text_in_an_item_is_read_as_what_it_is_in_a_region_of_its_own() {
+    for size in SIZES {
+        let it = text(Kind::Markdown, "# Plan\n\nA **bold** word.", true, None);
+        let window = holding(answer::<0>, size, it);
+        assert!(painted(&window, "Plan").is_some());
+        assert!(painted(&window, "bold").is_some());
+        assert!(painted(&window, "**").is_none(), "its marks show");
+        assert_eq!(told(&window, Region::Standing), None);
+        let is_answer = window.told(|heard| {
+            let mut nodes = heard.nodes.values();
+            nodes.any(|it| it.role == Role::Article || it.label.as_deref() == Some("Answer"))
+        });
+        assert!(!is_answer, "nobody said it");
+        let it = text(Kind::Json, "{\n  \"a\": 1\n}", true, None);
+        let window = holding(answer::<4>, size, it);
+        assert!(painted(&window, "\"a\": 1").is_some());
+    }
+}
+
+/// An analysis, which links to the context that it was made in.
+fn analysis(request: &Request) -> Option<Answer> {
+    let Some(Answer::Item(detail)) = answer::<4>(request) else {
+        return None;
+    };
+    let mut detail = detail.unwrap();
+    detail.origin = Provenance::Known(Box::new(Origin {
+        context: SHARE.parse().unwrap(),
+        session: ITEM.parse().unwrap(),
+        model: "a model".to_owned(),
+        citations: Vec::new(),
+        making: Making::Extraction {
+            instruction: "Find it.".to_owned(),
+            schema: "{}".to_owned(),
+        },
+    }));
+    Some(Answer::Item(Box::new(Ok(detail))))
+}
+
+#[test]
+fn a_text_stands_in_one_box_and_scrolls_with_what_is_over_it_and_under_it() {
+    let lines: Vec<_> = (0..300).map(|line| format!("  \"{line}\": 1")).collect();
+    let long = format!("{{\n{}\n}}", lines.join(",\n"));
+    for size in SIZES {
+        let it = text(Kind::Json, &long, true, None);
+        let mut window = holding(analysis, size, it);
+        let first = painted(&window, "\"0\": 1").unwrap();
+        let heads = |window: &Shown| {
+            [painted(window, "\"4\": 1"), painted(window, "Media type")].map(|it| it.unwrap().top)
+        };
+        let before = heads(&window);
+        let boxed = window.app().marks().iter();
+        let around = boxed.filter(|mark| match mark {
+            Mark::Edge(at, ..) => at.top < first.top && at.bottom > size.1 && at.left < first.left,
+            _ => false,
+        });
+        assert_eq!(around.count(), 1, "{size:?}");
+        window.point(first.center());
+        window.frame();
+        window.wheel(Wheel {
+            points: -20.0,
+            ..Wheel::default()
+        });
+        rest(&mut window);
+        for (now, before) in heads(&window).into_iter().zip(before) {
+            assert!(
+                (now - before + 20.0).abs() < 0.1,
+                "{now}, not {before} less 20"
+            );
+        }
+
+        // Its end is reached by the keyboard, and so is what follows it, and what stands over it again.
+        let content = Id::Region(Region::Conversation);
+        go_to(&mut window, &content);
+        window.press(Key::End, Modifiers::NONE);
+        rest(&mut window);
+        let last = painted(&window, "\"299\": 1").unwrap();
+        let link = place(&window, &Id::View(InView::Origin(0)));
+        assert!(link.top > last.bottom && link.bottom <= size.1, "{link:?}");
+        let shows = |window: &Shown, words| {
+            painted(window, words).is_some_and(|it| it.top > 60.0 && it.bottom <= size.1)
+        };
+        assert!(!shows(&window, "Media type"), "{size:?}");
+        go_to(&mut window, &Id::View(InView::Save));
+        assert!(shows(&window, "Media type"), "{size:?}");
+        go_to(&mut window, &Id::View(InView::Origin(0)));
+        assert!(shows(&window, "\"299\": 1"), "{size:?}");
+    }
+}
+
+fn go_to(window: &mut Shown, id: &Id) {
+    for _ in 0..40 {
+        if window.app().focus() == Some(id) {
+            return;
+        }
+        window.tab(false);
+        rest(window);
+    }
+    panic!("Tab doesn't come to {id:?}");
+}
+
+#[test]
+fn what_shows_of_a_text_that_isn_t_whole_says_so_over_it() {
+    let it = text(Kind::Text, "the start\n", false, None);
+    let window = holding(answer::<0>, SIZES[0], it);
+    let said = told(&window, Region::Standing).unwrap();
+    assert!(said.starts_with("Only the beginning shows. "), "{said}");
+    assert!(said.contains("745.8 kB"), "{said}");
+    let over = painted(&window, "Only the beginning shows.").unwrap();
+    assert!(over.bottom <= painted(&window, "the start").unwrap().top);
+
+    let it = text(Kind::Json, "{oops", true, Some("It isn't JSON: line 1."));
+    let window = holding(answer::<4>, SIZES[0], it);
+    let said = told(&window, Region::Standing).unwrap();
+    assert_eq!(said, "Invalid JSON, shown as text. It isn't JSON: line 1.");
+    assert!(painted(&window, "{oops").is_some());
+}
+
+#[test]
+fn a_picture_shows_no_larger_than_it_is_and_no_wider_than_there_is_room() {
+    for size in SIZES {
+        let window = holding(answer::<1>, size, picture());
+        let id = Id::Region(Region::Picture);
+        let own = window.app().page().find(&id).unwrap();
+        assert_eq!(
+            (own.name.as_str(), own.role),
+            ("dot.gif", Some(Role::Image))
+        );
+        let at = place(&window, &id);
+        assert_eq!((at.width(), at.height()), (2.0, 1.0));
+        let marks = window.app().marks();
+        let drawn = marks.iter().any(|it| matches!(it, Mark::Picture(..)));
+        assert!(drawn, "{size:?}");
+    }
+}
+
+#[test]
+fn a_picture_wider_than_the_window_is_as_wide_as_there_is_room() {
+    // The same picture on a canvas of 3,000 by 1,500.
+    let mut wide = DOT.to_vec();
+    wide[6..10].copy_from_slice(&[0xb8, 0x0b, 0xdc, 0x05]);
+    let picture = native_picture::read(&wide).unwrap();
+    assert_eq!(picture.size(), (3000, 1500));
+    for size in SIZES {
+        let it = Heard::Preview(Preview::Picture(picture.clone()));
+        let window = holding(answer::<1>, size, it);
+        let at = place(&window, &Id::Region(Region::Picture));
+        let drawn = window.app().marks().iter().find_map(|mark| match mark {
+            Mark::Picture(at, _) => Some(*at),
+            _ => None,
+        });
+        let drawn = drawn.unwrap();
+        assert!(drawn.left >= 0.0 && drawn.right <= size.0, "{drawn:?}");
+        assert!(drawn.width() > 0.6 * size.0, "{drawn:?}");
+        assert!(
+            (drawn.width() - 2.0 * drawn.height()).abs() < 2.0,
+            "{drawn:?}"
+        );
+        assert!((at.left, at.width()) == (drawn.left, drawn.width()));
+    }
+}
+
+#[test]
+fn what_can_t_be_shown_says_why_and_offers_the_file_there() {
+    for size in SIZES {
+        let it = Heard::Preview(Preview::Unshown(None));
+        let window = holding(answer::<2>, size, it);
+        let said = told(&window, Region::Standing).unwrap();
+        let words = "This content type can't be shown. application/vnd.ms-excel isn't text.";
+        assert_eq!(said, words);
+        let save = place(&window, &Id::View(InView::Save));
+        let why = painted(&window, "This content type can't be shown.").unwrap();
+        assert!(save.top > why.bottom && (save.left - why.left).abs() < 1.0);
+    }
+    let it = Heard::Preview(Preview::NotYet(Kind::Video));
+    let window = holding(answer::<3>, SIZES[0], it);
+    let said = told(&window, Region::Standing).unwrap();
+    assert_eq!(said, "This client doesn't play video yet.");
+}
+
+#[test]
+fn what_went_wrong_with_the_content_is_told_as_a_trouble_and_can_be_tried_again() {
+    let window = {
+        let error = Error::Service(ServiceError::Timeout);
+        holding(answer::<0>, SIZES[0], Heard::Failed(error))
+    };
+    let said = told(&window, Region::Failure).unwrap();
+    assert!(said.starts_with("Couldn't load this artifact. "), "{said}");
+    assert_eq!(told(&window, Region::Standing), None);
+    assert!(place(&window, &Id::View(InView::Fetch)).height() > 0.0);
+}
+
+#[test]
+fn the_download_and_a_long_text_are_reached_by_the_keyboard() {
+    let long = "a line of it\n\n".repeat(400);
+    let it = text(Kind::Markdown, &long, true, None);
+    let mut window = holding(answer::<0>, SIZES[1], it);
+    let mut met = Vec::new();
+    for _ in 0..40 {
+        window.tab(false);
+        rest(&mut window);
+        met.extend(window.app().focus().cloned());
+    }
+    assert!(met.contains(&Id::View(InView::Save)), "{met:?}");
+    let save = place(&window, &Id::View(InView::Save));
+    window.click(save.center());
+    rest(&mut window);
+    let state = window.app().app.state();
+    let saves = state
+        .listens()
+        .into_iter()
+        .filter(|it| matches!(&it.source, Source::Save(_, to) if to.ends_with("notes.md")));
+    assert_eq!(saves.count(), 1);
+}
+
+#[test]
+fn a_download_says_how_far_it_is_and_how_it_ended_where_it_was_asked_for() {
+    for size in SIZES {
+        for shows_text in [true, false] {
+            let it = if shows_text {
+                text(Kind::Markdown, "a line", true, None)
+            } else {
+                Heard::Preview(Preview::Unshown(None))
+            };
+            let mut window = holding(answer::<0>, size, it);
+            assert_eq!(told(&window, Region::Saved), None);
+            for (heard, said) in [
+                (
+                    Heard::Saved("/home/me/Downloads/notes.md".into()),
+                    "Saved notes.md in Downloads.",
+                ),
+                (
+                    Heard::Failed(Error::Service(ServiceError::Timeout)),
+                    "notes.md wasn't saved: ",
+                ),
+            ] {
+                let save = Id::View(InView::Save);
+                window.click(place(&window, &save).center());
+                rest(&mut window);
+                let listens = window.app().app.state().listens().into_iter();
+                let mut listens = listens.filter(|it| matches!(it.source, Source::Save(..)));
+                let saving = listens.next().unwrap();
+                let mut hear = |it| {
+                    window.app_mut().app.feed_mut().state.hear(&saving, it);
+                    rest(&mut window);
+                    let said = told(&window, Region::Saved).unwrap();
+                    // It is under what was pressed, and in the window.
+                    let (at, by) = (painted(&window, &said).unwrap(), place(&window, &save));
+                    assert!((0.0..12.0).contains(&(at.top - by.bottom)), "{at:?} {by:?}");
+                    assert!(at.right <= size.0 && at.bottom <= size.1, "{at:?}");
+                    said
+                };
+                let going = hear(Heard::Read(1500));
+                assert!(going.starts_with("Saving: 1.5 kB of "), "{going}");
+                let ended = hear(heard);
+                assert!(ended.starts_with(said), "{ended}");
+            }
+            for _ in 0..2 {
+                window.click(place(&window, &Id::View(InView::Save)).center());
+                rest(&mut window);
+            }
+            let stopped = told(&window, Region::Saved);
+            assert_eq!(stopped.as_deref(), Some("Stopped saving notes.md."));
+            assert!(painted(&window, "Stopped saving notes.md.").is_some());
+        }
+    }
+}
+
+#[test]
+fn an_item_that_cant_be_read_offers_to_try_again_beneath_why() {
+    let window = at(
+        |request| Some(request.failed(Error::Service(ServiceError::Timeout))),
+        SIZES[1],
+    );
+    let why = painted(&window, "Couldn't load this artifact.").unwrap();
+    let again = place(&window, &Id::View(InView::Reload));
+    assert!(again.top >= why.bottom, "{why:?} {again:?}");
+}
+
+#[test]
+fn a_text_that_has_the_keyboard_comes_into_view_in_a_low_window() {
+    let long = "a line of it\n\n".repeat(400);
+    let it = text(Kind::Markdown, &long, true, None);
+    let mut window = holding(answer::<0>, (390.0, 400.0), it);
+    let content = Id::Region(Region::Conversation);
+    let before = window.app().places().find(|(id, ..)| **id == content);
+    assert!(
+        before.is_none_or(|(_, at, _)| at.top > 380.0),
+        "it is in view already"
+    );
+    for _ in 0..40 {
+        window.tab(true);
+        rest(&mut window);
+        if window.app().focus() == Some(&content) {
+            break;
+        }
+    }
+    assert_eq!(window.app().focus(), Some(&content));
+    let at = place(&window, &content);
+    assert!(at.top < 300.0 && at.height() > 60.0, "{at:?}");
+}
+
+/// Presses Download, scrolls it out of view, and lets the download fail for a reason of several lines. What a person reads by
+/// then stays where it is, or moves by no more than those lines.
+#[test]
+fn a_download_that_ends_leaves_a_person_where_they_have_scrolled() {
+    for size in SIZES {
+        let long = "a line of it\n\n".repeat(400);
+        let it = text(Kind::Markdown, &long, true, None);
+        let mut window = holding(answer::<0>, size, it);
+        let save = Id::View(InView::Save);
+        window.click(place(&window, &save).center());
+        rest(&mut window);
+        let listens = window.app().app.state().listens().into_iter();
+        let mut listens = listens.filter(|it| matches!(it.source, Source::Save(..)));
+        let saving = listens.next().unwrap();
+        let content = Id::Region(Region::Conversation);
+        window.point(place(&window, &content).center());
+        window.frame();
+        for _ in 0..5 {
+            window.wheel(Wheel {
+                points: -400.0,
+                ..Wheel::default()
+            });
+            rest(&mut window);
+        }
+        let lines = |window: &Shown| -> Vec<Rect> {
+            let marks = window.app().marks().iter();
+            let lines = marks.filter_map(|mark| match mark {
+                Mark::Text(text) if text.text == "a line of it" => Some(text.rect),
+                _ => None,
+            });
+            lines.collect()
+        };
+        let before = lines(&window);
+        assert!(before.len() > 5, "{size:?}");
+        assert!(painted(&window, "Download notes.md").is_none());
+        let why = Error::Service(ServiceError::Network("a reason ".repeat(40)));
+        let state = &mut window.app_mut().app.feed_mut().state;
+        state.hear(&saving, Heard::Failed(why));
+        rest(&mut window);
+        assert!(
+            told(&window, Region::Saved)
+                .unwrap()
+                .contains("wasn't saved")
+        );
+        assert_eq!(lines(&window), before, "{size:?}");
+        assert_eq!(window.app().focus(), Some(&save));
+        // What has the focus comes back into view as the keyboard goes on from it.
+        window.tab(false);
+        window.tab(true);
+        rest(&mut window);
+        assert_eq!(window.app().focus(), Some(&save));
+        assert!(painted(&window, "Download notes.md").is_some());
+    }
+}
+
+/// The link beneath what is said of the download has the focus, and why that failed comes to stand over it, on several lines.
+#[test]
+fn a_link_that_shows_stays_in_view_as_what_is_over_it_grows_and_one_scrolled_away_stays_away() {
+    for goes_away in [false, true] {
+        let it = Heard::Preview(Preview::Unshown(None));
+        let mut window = holding(analysis, (390.0, 520.0), it);
+        go_to(&mut window, &Id::View(InView::Save));
+        window.press(Key::Enter, Modifiers::NONE);
+        rest(&mut window);
+        let listens = window.app().app.state().listens().into_iter();
+        let mut listens = listens.filter(|it| matches!(it.source, Source::Save(..)));
+        let saving = listens.next().unwrap();
+        let link = Id::View(InView::Origin(0));
+        go_to(&mut window, &link);
+        let list = place(&window, &Id::Region(Region::Listed));
+        let high = place(&window, &link).height();
+        let is_shown = |window: &Shown| {
+            let at = place(window, &link);
+            (at.height() - high).abs() < 1.0 && at.top >= list.top && at.bottom <= list.bottom
+        };
+        assert!(high > 10.0 && is_shown(&window));
+        if goes_away {
+            window.point(list.center());
+            window.frame();
+            window.wheel(Wheel {
+                points: 2000.0,
+                ..Wheel::default()
+            });
+            rest(&mut window);
+            assert!(!is_shown(&window), "it isn't scrolled away");
+        }
+        let name = painted(&window, "failed.json");
+        let why = Error::Service(ServiceError::Network("a reason ".repeat(20)));
+        let state = &mut window.app_mut().app.feed_mut().state;
+        state.hear(&saving, Heard::Failed(why));
+        rest(&mut window);
+        let said = told(&window, Region::Saved).unwrap();
+        assert!(said.contains("wasn't saved"), "{said}");
+        assert_eq!(window.app().focus(), Some(&link));
+        assert_eq!(is_shown(&window), !goes_away, "{:?}", place(&window, &link));
+        if goes_away {
+            assert_eq!(painted(&window, "failed.json"), name, "nothing moves");
+        }
+    }
+}
+
+/// Every line of the text that shows, each with where it is.
+fn read(window: &Shown) -> Vec<(String, Rect)> {
+    let marks = window.app().marks().iter();
+    let lines = marks.filter_map(|mark| match mark {
+        Mark::Text(text) if text.text.starts_with("line ") => Some((text.text.clone(), text.rect)),
+        _ => None,
+    });
+    lines.collect()
+}
+
+/// A person who has scrolled down a text looks at something else and comes back: the search, a dialog, the notices, the side
+/// pane that they close, or the drawer.
+#[test]
+fn a_person_who_comes_back_from_what_opens_over_a_text_finds_their_place() {
+    let long: Vec<_> = (0..200).map(|at| format!("line {at}\n\n")).collect();
+    for size in SIZES {
+        for clicks in [false, true] {
+            for keys in [
+                [Key::Char('/'), Key::Escape],
+                [Key::Char('s'), Key::Escape],
+                [Key::Char('n'), Key::Escape],
+                [Key::Char('?'), Key::Escape],
+                // The pane at the side closes and opens; the drawer opens, and closes as a dialog does.
+                [
+                    Key::Char('t'),
+                    if size.0 > 700.0 {
+                        Key::Char('t')
+                    } else {
+                        Key::Escape
+                    },
+                ],
+            ] {
+                let it = text(Kind::Markdown, &long.concat(), true, None);
+                let mut window = holding(answer::<0>, size, it);
+                let content = place(&window, &Id::Region(Region::Conversation));
+                if clicks {
+                    window.click(content.center());
+                } else {
+                    // Where a person arrives.
+                    window.app_mut().app.ask(Command::LeaveSearch);
+                }
+                rest(&mut window);
+                window.point(content.center());
+                window.frame();
+                window.wheel(Wheel {
+                    points: -2000.0,
+                    ..Wheel::default()
+                });
+                rest(&mut window);
+                let before = read(&window);
+                let focus = window.app().focus().cloned();
+                let from = if clicks {
+                    Id::Region(Region::Conversation)
+                } else {
+                    Id::View(InView::Top)
+                };
+                assert_eq!(focus, Some(from));
+                assert!(before.iter().all(|(line, _)| line != "line 0") && before.len() > 5);
+                for key in keys {
+                    window.press(key, Modifiers::NONE);
+                    rest(&mut window);
+                }
+                let case = format!("{keys:?} at {size:?}, clicked: {clicks}");
+                assert_eq!(read(&window), before, "{case}");
+                assert_eq!(window.app().focus().cloned(), focus, "{case}");
+                // The next key that moves the focus to what is out of view shows it. From the heading, the tabs come
+                // first, which are in view.
+                for _ in 0..12 {
+                    if read(&window) == before {
+                        window.tab(clicks);
+                        rest(&mut window);
+                    }
+                }
+                assert_ne!(read(&window), before, "{case}");
+            }
+        }
+    }
+}
+
+/// Notices with nothing in them take no focus, so it stays in the text, which hears Escape for its selection. The list closes
+/// first and the selection stays, as in a browser; with nothing open, Escape lets go of it.
+#[test]
+fn escape_closes_the_notices_over_a_text_before_it_lets_go_of_what_is_selected() {
+    let content = Id::Region(Region::Conversation);
+    for size in SIZES {
+        for selects in [false, true] {
+            let it = text(Kind::Markdown, "some words", true, None);
+            let mut window = holding(answer::<0>, size, it);
+            window.click(place(&window, &content).center());
+            rest(&mut window);
+            if selects {
+                let control = Modifiers {
+                    control: true,
+                    ..Modifiers::NONE
+                };
+                window.press(Key::Char('a'), control);
+                rest(&mut window);
+            }
+            window.press(Key::Char('n'), Modifiers::NONE);
+            rest(&mut window);
+            assert!(window.app().app.state().shows_notices());
+            assert_eq!(window.app().focus(), Some(&content));
+            let selected = |window: &Shown| window.app().app.transcript().selected();
+            for (presses, is_selected) in [(1, selects), (2, false)] {
+                window.press(Key::Escape, Modifiers::NONE);
+                rest(&mut window);
+                let case = format!("{size:?}, selected: {selects}, press {presses}");
+                assert!(!window.app().app.state().shows_notices(), "{case}");
+                assert_eq!(selected(&window).is_some(), is_selected, "{case}");
+            }
+        }
+    }
+}

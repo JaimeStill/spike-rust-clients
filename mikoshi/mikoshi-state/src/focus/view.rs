@@ -4,7 +4,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use super::{Control, InView, path_label};
 use crate::command::{Change, Command, Refusal, Task};
-use crate::kit::controls::Kind;
+use crate::kit::controls::{Key, Kind, OwnKey};
 use crate::location::Location;
 use crate::state::State;
 use crate::view::{ItemView, SearchView, View};
@@ -20,11 +20,12 @@ impl State {
                 let covered = view.covered().shown();
                 let entries = covered.into_iter().flat_map(|covered| &covered.page.items);
                 controls.extend(entries.flatten().map(|item| InView::Item(item.id)));
-                controls.extend([InView::PreviousPage, InView::NextPage, InView::PageSize]);
+                controls.extend([InView::PageSize, InView::PreviousPage]);
+                controls.extend([InView::PageNumber, InView::NextPage]);
             }
             View::Item(view) => {
-                controls.extend([InView::Save, InView::Delete, InView::Reload]);
-                controls.extend([InView::Stages, InView::Retry, InView::Fetch]);
+                controls.extend([InView::Delete, InView::Retry, InView::Stages]);
+                controls.extend([InView::Save, InView::Reload, InView::Fetch]);
                 controls.extend((0..view.links().len()).map(InView::Origin));
             }
             View::Search(view) => {
@@ -60,7 +61,7 @@ impl State {
             (View::Context(_), InView::Top) => Some(top("Items")),
             (View::Search(_), InView::Top) => Some(top("Search")),
             (View::Signals, InView::Top) => Some(top("Signals")),
-            (View::Unknown(_), InView::Top) => Some(top("Nothing lives here")),
+            (View::Unknown(_), InView::Top) => Some(top("Not found")),
             (View::Item(view), InView::Top) => {
                 let detail = view.detail().shown();
                 Some(top(detail.map_or("Item", |detail| &detail.item.name)))
@@ -71,7 +72,9 @@ impl State {
                 view.asked()
                     .is_some_and(|asked| asked.found.error().is_some()),
             ),
-            (View::Unknown(_), InView::Home) => Some(self.link("Go to the root", Location::HOME)),
+            (View::Unknown(_), InView::Home) => {
+                Some(self.link("Go to the root context", Location::HOME))
+            }
             (View::Context(_), control) => self.list_control(control),
             (View::Item(view), control) => self.item_control(view, control),
             (View::Search(view), control) => self.search_control(view, control),
@@ -83,10 +86,9 @@ impl State {
         let View::Context(view) = self.view() else {
             return None;
         };
-        let covered = view.covered().shown()?;
-        let number = covered.number().get();
-        let page = |label, number| {
-            let command = NonZeroU64::new(number).map(Command::ShowPage);
+        let paging = view.paging()?;
+        let page = |label, number: Option<NonZeroU64>| {
+            let command = number.map(Command::ShowPage);
             let offer = command.map_or(Err(Refusal::NotThere), |command| self.offer(command));
             Control {
                 label: String::from(label),
@@ -95,6 +97,7 @@ impl State {
         };
         Some(match control {
             InView::Item(id) => {
+                let covered = view.covered().shown()?;
                 let item = covered
                     .page
                     .items
@@ -104,11 +107,17 @@ impl State {
                 let context = self.selected();
                 self.link(&item.name, Location::Item { context, item: *id })
             }
-            InView::PreviousPage => page("Previous page", number - 1),
-            InView::NextPage => page("Next page", number.saturating_add(1)),
+            InView::PreviousPage => page("Previous page", paging.previous()),
+            InView::PageNumber => Control {
+                label: "Page number".to_owned(),
+                kind: Kind::Field {
+                    submit: self.offer(Command::ShowTypedPage),
+                },
+            },
+            InView::NextPage => page("Next page", paging.number.checked_add(1)),
             InView::PageSize => {
                 let mut sizes = vec![10, 20, 50, 100];
-                let shown = u16::try_from(covered.page.size).ok();
+                let shown = u16::try_from(paging.size).ok();
                 sizes.extend(shown);
                 sizes.sort_unstable();
                 sizes.dedup();
@@ -117,11 +126,19 @@ impl State {
                 let option = |size: &NonZeroU16| {
                     (size.to_string(), self.offer(Command::ShowPageSize(*size)))
                 };
+                let chosen = sizes.iter().position(|size| Some(size.get()) == shown);
+                // Sizes have an order, so past the last there is nothing to go round to: that arrow means nothing.
+                let ends = [
+                    (Some(0), [Key::Left, Key::Up]),
+                    (sizes.len().checked_sub(1), [Key::Right, Key::Down]),
+                ];
+                let ends = ends.into_iter().filter(|(end, _)| *end == chosen);
+                let stops = ends.flat_map(|(_, keys)| keys.map(|key| (key, OwnKey::Is(key))));
                 Control {
-                    label: "Items a page".to_owned(),
+                    label: "Page Size".to_owned(),
                     kind: Kind::Choice {
-                        keys: Vec::new(),
-                        chosen: sizes.iter().position(|size| Some(size.get()) == shown),
+                        keys: stops.collect(),
+                        chosen,
                         options: sizes.iter().map(option).collect(),
                     },
                 }

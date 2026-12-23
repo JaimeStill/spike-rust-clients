@@ -23,6 +23,7 @@ pub fn estimate(block: &Block, width: f32, text: f32) -> f32 {
         Kind::Title(title) => line * lines(&title.words()),
         Kind::Heading(_, text) | Kind::Paragraph(text) => line * lines(text.as_str()),
         Kind::Code { lines: code, .. } => line * code.len() as f32 + 24.0,
+        Kind::Lines(own) => own.iter().map(|it| line * lines(it.as_str())).sum(),
         Kind::Table { rows, .. } => (line + 14.0) * rows.len() as f32,
         Kind::Image { .. } => line + 24.0,
         Kind::Rule => 9.0,
@@ -99,6 +100,7 @@ fn space_above(block: &Block) -> f32 {
     match &block.kind {
         Kind::Heading(1..=2, _) => 22.0,
         Kind::Heading(..) => 16.0,
+        Kind::Lines(_) => 0.0,
         _ if block.close => 4.0,
         _ => 12.0,
     }

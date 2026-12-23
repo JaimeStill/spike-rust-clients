@@ -1,7 +1,7 @@
 //! What lies beneath the toolkit: the one interface that a backend has to fill.
 
 use crate::adapter::Update;
-use crate::{Color, Drag, Job, Laid, Paint, Path, Point, Rect, Style, WebAddress};
+use crate::{Color, Drag, Job, Laid, Paint, Path, Picture, Point, Rect, Style, WebAddress};
 use native_controls::Press;
 use native_controls::aria::{Action, NodeId};
 use std::any::Any;
@@ -32,9 +32,13 @@ pub trait Backend {
     /// Paints a text with its top left corner at a place, all in one color where one is given.
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>);
 
-    /// Shows a field and lets the person edit it. Returns whether the text has changed. The backend tells
-    /// `node` itself, with the text in it.
-    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> bool;
+    /// Paints a picture over all of a box, stretched where the box has another shape. A component paints the same one in
+    /// every frame, so painting it again has to cost next to nothing.
+    fn picture(&mut self, rect: Rect, picture: &Picture);
+
+    /// Shows a field and lets the person edit it, and returns what became of it. The backend tells `node` itself, with
+    /// the text in it.
+    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> Edited;
 
     /// Changes the pointer's shape, for this frame.
     fn point(&mut self, shape: Shape);
@@ -79,6 +83,17 @@ pub struct Field<'a> {
     pub marks: (Color, Color),
     /// Whether it takes several lines, and Shift with Enter starts one. Enter alone is the program's.
     pub lines: bool,
+    /// Whether its text stands in the middle, as a short number's does, where it takes one line that has room.
+    pub is_centered: bool,
+}
+
+/// What became of a field in a frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Edited {
+    /// Whether its text has changed.
+    pub is_changed: bool,
+    /// Whether what was typed moved its caret. What the pointer moves is under the pointer already.
+    pub has_caret_moved: bool,
 }
 
 /// What a person does to a field.
@@ -96,6 +111,8 @@ pub struct Doing<'a> {
     /// Whether the last frame didn't show it. It starts with the caret at its end then, and keeps nothing of what
     /// was shown under its name before.
     pub is_new: bool,
+    /// Whether all of its text is to be selected before what was typed.
+    pub is_whole: bool,
 }
 
 /// What happened since the last frame, and how things stand.
@@ -140,6 +157,14 @@ pub enum Event {
     Tab {
         /// Whether it goes back.
         back: bool,
+    },
+    /// The system's own way to go back or forward among the places a person has been, as a browser has it: Alt with an
+    /// arrow, a key or a mouse's button made for that, or a gesture.
+    Travel {
+        /// Whether it goes back.
+        back: bool,
+        /// Whether a key asked for it.
+        by_key: bool,
     },
     /// The pointer moved.
     Moved(Point),

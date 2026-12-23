@@ -7,6 +7,7 @@ use mikoshi_domain::events::Heard as Told;
 use mikoshi_screens::screen::{Id, InNotice, Region};
 use mikoshi_screens::{Feed, Screen};
 use mikoshi_state::command::{Command, Refusal};
+use mikoshi_state::location::Location;
 use mikoshi_state::request::{Heard as Listened, Request, Source};
 use mikoshi_state::state::Start;
 use native_core::error::Error as ServiceError;
@@ -36,9 +37,17 @@ fn labels(nodes: &[HeardNode]) -> Vec<String> {
         .collect()
 }
 
+/// Where no view says how it stands, so that what is heard is told of what happened alone.
+fn quiet() -> Start {
+    Start {
+        location: Location::Signals,
+        ..Start::default()
+    }
+}
+
 #[test]
 fn what_happened_is_told_politely_and_the_same_told_again_is_heard_again() {
-    let mut window = open(Start::default(), silent, 1280.0);
+    let mut window = open(quiet(), silent, 1280.0);
     let statuses = |window: &Window<Screen<Bare>>| {
         window.told(|heard| {
             let nodes = of_role(heard, Role::Status);
@@ -244,7 +253,7 @@ fn what_is_wrong_with_the_look_leads_to_the_settings() {
 }
 
 /// The listening loses the service, for want of an answer that says `detail`.
-fn lose(window: &mut Window<Screen<Bare>>, detail: &str) {
+pub fn lose(window: &mut Window<Screen<Bare>>, detail: &str) {
     let state = &mut window.app_mut().app.feed_mut().state;
     let mut listens = state.listens().into_iter();
     let events = listens.find(|it| it.source == Source::Events);
@@ -317,7 +326,7 @@ fn a_service_out_of_reach_is_told_at_once_in_the_main_pane_at_every_width() {
 fn a_client_that_only_reads_says_so_at_launch_and_its_writes_say_why() {
     let start = Start {
         is_read_only: true,
-        ..Start::default()
+        ..quiet()
     };
     for width in [1280.0, 390.0] {
         let window = open(start.clone(), silent, width);
@@ -368,7 +377,7 @@ fn each_dismiss_says_which_notice_it_takes_away() {
 
 #[test]
 fn two_things_told_within_one_frame_are_both_heard() {
-    let mut window = open(Start::default(), silent, 1280.0);
+    let mut window = open(quiet(), silent, 1280.0);
     let screen = &mut window.app_mut().app;
     screen.feed_mut().tell_of_look(Some("first".to_owned()));
     screen.ask(Command::Reload);
@@ -426,7 +435,7 @@ fn the_same_refusal_twice_is_heard_twice() {
 
 #[test]
 fn told_at_a_frames_start_and_by_a_key_in_it_are_both_heard() {
-    let mut window = open(Start::default(), silent, 1280.0);
+    let mut window = open(quiet(), silent, 1280.0);
     // What an answer brings, taken in at the frame's start; then a key in the same frame runs a command that tells
     // something too. The toolkit asks for the page before each key, so that can't be when a tree has been told.
     window

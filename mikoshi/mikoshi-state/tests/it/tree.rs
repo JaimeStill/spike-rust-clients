@@ -12,7 +12,7 @@ use mikoshi_state::focus::{Focus, InPane};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request};
 use mikoshi_state::state::State;
-use mikoshi_state::tree::{RowKey, Shows, TreeId};
+use mikoshi_state::tree::{REVEALED, RowKey, Shows, TreeId};
 use native_core::page::{Page, PageRequest};
 
 const SIDE: TreeId = TreeId::Side;
@@ -85,6 +85,25 @@ fn it_opens_down_to_the_selected_context_reading_as_many_pages_as_it_takes() {
     assert_eq!(current, RowKey::Context(context(TAPES)));
     let late = world.open(&format!("/contexts/{}", context(ZULU)));
     assert_eq!(drawn(&late).last().unwrap(), "  +zulu");
+}
+
+/// The root's children come two at a time, and the last of them is the one to open down to.
+#[test]
+fn the_way_down_reads_a_hundred_further_pages_at_most() {
+    let child = |number: usize| context(1000 + u32::try_from(number).unwrap());
+    for (count, is_found) in [(2 * (REVEALED + 1), true), (2 * (REVEALED + 1) + 1, false)] {
+        let world = World::new();
+        let all = (1..=count).map(|it| held(child(it), ROOT, &format!("c{it:04}")));
+        world.store.contexts.fill(all);
+        let state = world.open(&format!("/contexts/{}", child(count)));
+        let tree = state.tree(SIDE).unwrap();
+        let shows = tree.shows(RowKey::Context(child(count)));
+        assert_eq!(shows, is_found, "the last of {count}");
+        let read = 1 + 2 * (REVEALED + 1);
+        assert_eq!(tree.count(), read + usize::from(!is_found), "of {count}");
+        // It is selected all the same, and reading on comes to it.
+        assert_eq!(state.marked(SIDE), Some(child(count)));
+    }
 }
 
 #[test]

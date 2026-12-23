@@ -1,5 +1,6 @@
 //! The tests of native-http's public behavior, in one binary: each module is one concern.
 
+mod bench;
 mod cache;
 mod client;
 mod events;

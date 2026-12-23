@@ -15,6 +15,8 @@ pub enum Speaker {
     Refusal,
     /// What the work took on the way, such as a call of a tool.
     Step,
+    /// Nobody: a text that is read by itself, such as a file's.
+    Nobody,
 }
 
 impl Speaker {

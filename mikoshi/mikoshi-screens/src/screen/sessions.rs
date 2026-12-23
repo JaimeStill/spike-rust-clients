@@ -2,12 +2,13 @@
 //! client's order.
 
 use super::page::is_row;
-use super::session::{Placed, failed};
+use super::session::{Placed, failed, fit};
 use super::{Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::focus::InView;
 use native_components::{Theme, flow, link_size};
 use native_toolkit::{Job, List, Point, Rect, Ui};
+use std::rc::Rc;
 
 /// How many sessions show at the least. Where the window is too low for them under what stands over them, all of it
 /// scrolls as one, as a session does.
@@ -42,7 +43,7 @@ impl<F: Feed> Screen<F> {
         placed.said.push((place.corner(), words));
         top = place.bottom + space.xs;
 
-        let (composer, height) = self.composer(ui, theme, width);
+        let (composer, height) = self.composer(ui, theme, (width, inside.height()));
         let composer = composer.into_iter();
         placed
             .controls
@@ -95,10 +96,10 @@ impl<F: Feed> Screen<F> {
             }
             listed.bottom = end + reach;
             let least = (LEAST * (line + 3.0 * space.xs3)).min(listed.bottom);
-            let room = (inside.height() - top).max(least).floor();
+            let room = fit(theme.focus_reach, inside, inside.height() - top, least);
             let place = Rect::new(0.0, top, width, top + room);
             top = place.bottom;
-            placed.listed = Some((place, Box::new(listed)));
+            placed.listed = Some((place, Rc::new(listed)));
         }
         placed.bottom = top;
         placed

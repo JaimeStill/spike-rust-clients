@@ -15,10 +15,10 @@ const HEAD: [&str; 2] = ["Keys", "Action"];
 /// What stands after a key that the settings turn off.
 const OFF: &str = "off";
 
-/// The table of these keys, each with the word that says so where the settings turn them off.
+/// The table of these keys, each with the word that says so where the settings turn it off.
 pub(super) fn table(bindings: &[Binding], has_shortcuts: bool) -> Table {
     let row = |binding: &Binding| {
-        let key = if has_shortcuts {
+        let key = if has_shortcuts || binding.character.is_none() {
             Cell::Key(binding.key())
         } else {
             Cell::KeyOff(binding.key(), OFF.to_owned())
@@ -49,7 +49,7 @@ impl<F: Feed> Screen<F> {
         row(page, 0, Role::ColumnHeader, HEAD);
         for (index, binding) in BINDINGS.iter().enumerate() {
             let mut key = binding.key();
-            if !has_shortcuts {
+            if !has_shortcuts && binding.character.is_some() {
                 key = format!("{key}, {OFF}");
             }
             let said = [key.as_str(), binding.control.name()];

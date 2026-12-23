@@ -18,9 +18,14 @@ impl State {
         self.settings.trouble()
     }
 
-    /// Whether a choice is still on its way to the disk: being written, or made and due. One whose write failed
-    /// waits for the person to choose again, and isn't.
-    pub fn is_keeping_settings(&self) -> bool {
+    /// Whether a choice, or where the client is, is still on its way to the disk: being written, or due. What
+    /// failed to be written waits for the next choice, or the next place, and isn't.
+    pub fn is_keeping(&self) -> bool {
+        self.is_keeping_choices() || self.kept.is_keeping()
+    }
+
+    /// Whether what the person chose is, which they'd miss, where the last place costs them a step.
+    pub fn is_keeping_choices(&self) -> bool {
         self.settings.is_keeping()
     }
 

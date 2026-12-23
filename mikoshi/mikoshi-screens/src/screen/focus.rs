@@ -9,11 +9,15 @@ use mikoshi_state::tree::TreeId;
 use native_toolkit::Page;
 
 /// Where the focus goes from a control once it is gone or covered, in order. A row goes to its tree's current
-/// one; what acts on a call or an answer to the message being written, which comes next; a notice to the list,
-/// else to the bell; and everything else to the heading of the dialog or the view it was in.
+/// one, and from the pane that is closed to the button that closed it; what acts on a call or an answer to the message
+/// being written, which comes next; a notice to the list, else to the bell; and everything else to the heading of the
+/// dialog or the view it was in.
 fn fallbacks(id: &Id) -> Vec<Id> {
     let mut hints = match id {
-        Id::Pane(InPane::Row(_)) => vec![Id::Region(Region::Contexts)],
+        Id::Pane(InPane::Row(_)) => {
+            vec![Id::Region(Region::Contexts), Id::Header(InHeader::Contexts)]
+        }
+        Id::Pane(_) => vec![Id::Header(InHeader::Contexts)],
         Id::View(
             InView::Send
             | InView::Stop
@@ -55,14 +59,19 @@ impl<F: Feed> Screen<F> {
             page.layer(Id::Region(Region::Notices), 0, first);
         }
         page.fallback = Some(fallbacks);
-        page.on_focus = Some(|id| {
-            let is_row = matches!(id, Id::Pane(InPane::Row(_)) | Id::Dialog(InDialog::Row(_)));
-            (is_row || field_of(id).is_some()).then(|| Command::Focused(id.clone()))
-        });
+        page.on_focus = Some(|id| Some(Command::Focused(id.clone())));
     }
 
-    /// What a control does as the focus lands on it.
-    pub(super) fn focused(&mut self, id: &Id) {
+    /// What a control does as the focus lands on it. Returns whether something looks otherwise for it.
+    pub(super) fn focused(&mut self, id: &Id) -> bool {
+        let number = Id::View(InView::PageNumber);
+        if self.here.focus.as_ref() == Some(&number) && *id != number {
+            // What was typed there holds once it is left, as in the web client. Where there is nothing to show, nothing
+            // is told: the person asked for something else.
+            let _ = self.feed.run(Asked::ShowTypedPage);
+            self.settle();
+        }
+        self.note_focus(id);
         let row = match id {
             Id::Pane(InPane::Row(key)) => Some((TreeId::Side, *key)),
             Id::Dialog(InDialog::Row(key)) => Some((TreeId::Target, *key)),
@@ -75,7 +84,8 @@ impl<F: Feed> Screen<F> {
         }
         if field_of(id).is_some() {
             // Text is selected there now, and nowhere else.
-            self.transcript.deselect();
+            self.here.transcript.deselect();
         }
+        row.is_some() || field_of(id).is_some()
     }
 }

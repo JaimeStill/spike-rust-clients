@@ -13,6 +13,7 @@ mod kit;
 mod live;
 mod live_chat;
 mod location;
+mod places;
 mod rules;
 mod service;
 mod settings;

@@ -5,6 +5,8 @@
 //! all of it scrolls as one, as the web client's page does.
 
 use super::names::is_below;
+use super::page::is_row;
+use super::view::Banner;
 use super::{Id, Region, Screen};
 use crate::Feed;
 use mikoshi_state::chat::Standing;
@@ -12,10 +14,11 @@ use mikoshi_state::focus::InView;
 use mikoshi_state::view::View;
 use native_components::glyph::octicons;
 use native_components::{
-    Theme, area_height, busy, flow, glyph_button, glyph_button_size, link, ring,
+    Sheet, Theme, area_height, busy, field_height, flow, glyph_button, glyph_button_size, link,
+    mark_button, ring,
 };
 use native_toolkit::controls::Kind as Does;
-use native_toolkit::{Job, Laid, Point, Rect, Segment, Ui};
+use native_toolkit::{Job, Laid, List, Picture, Point, Rect, Segment, Ui};
 use std::rc::Rc;
 
 /// How many lines of a message show at the most. The rest scrolls.
@@ -23,10 +26,16 @@ const LINES: u16 = 8;
 /// How many lines the conversation shows at the least.
 const LEAST: f32 = 4.0;
 
+/// What a conversation, or the text in an item, is called.
+const TALK: Id = Id::Region(Region::Conversation);
+/// How much of it is brought into view as the keyboard goes to it.
+const FIRST: f32 = 120.0;
+
 /// The icon of a control that is one, at the end of the session's own row.
 fn icon(id: &Id, is_on: bool) -> Option<&'static [Segment]> {
     Some(match id {
         Id::View(InView::Citations) => octicons::QUOTE,
+        Id::View(InView::Delete) => octicons::TRASH,
         Id::View(InView::Answers) => octicons::NOTE,
         Id::View(InView::Keep) if is_on => octicons::BOOKMARK_FILL,
         Id::View(InView::Keep) => octicons::BOOKMARK,
@@ -51,15 +60,27 @@ pub(super) struct Placed {
     pub glyphs: Vec<(Id, Rect)>,
     /// Links in running text.
     pub links: Vec<(Id, Rect)>,
+    /// Wide buttons with a glyph alone.
+    pub marks: Vec<(Id, &'static [Segment], Rect)>,
     pub said: Vec<Said>,
     /// The line beneath the tabs.
     pub rule: f32,
+    /// The line over what stands beneath the list.
+    pub line: Option<f32>,
     /// The conversation, and the line that says how the session stands.
     pub talk: Option<(Rect, Rect)>,
+    /// What scrolls with an item's text, over it and under it, and the place of all three.
+    pub around: Option<(Rect, Rc<[Self; 2]>)>,
+    /// A picture.
+    pub picture: Option<(Rect, Picture)>,
+    /// The edges of boxes around what is said.
+    pub boxes: Vec<Rect>,
     /// That a message is on its way, where no conversation shows it.
     pub sending: Option<Rect>,
     /// What scrolls by itself, and the place of it: the sessions.
-    pub listed: Option<(Rect, Box<Placed>)>,
+    pub listed: Option<(Rect, Rc<Placed>)>,
+    /// The place of a context's items, which scroll by themselves too.
+    pub items: Option<Rect>,
     pub bottom: f32,
 }
 
@@ -67,25 +88,59 @@ impl Placed {
     /// Where a control goes that the focus can be on.
     fn place(&self, id: &Id) -> Option<Rect> {
         let all = self.controls.iter().chain(&self.tabs);
-        let mut all = all.chain(&self.glyphs).chain(&self.links);
-        all.find(|(own, _)| own == id).map(|(_, place)| *place)
+        let all = all.chain(&self.glyphs).chain(&self.links);
+        let mut all = all.map(|(id, place)| (id, place));
+        let mut marks = self.marks.iter().map(|(id, _, place)| (id, place));
+        all.find(|(own, _)| *own == id)
+            .or_else(|| marks.find(|(own, _)| *own == id))
+            .map(|(_, place)| *place)
     }
 
-    /// Where the part of the view is that has to be in it for a control to be: what scrolls by itself, as a whole.
+    /// Takes in what `other` has of controls, words and its line, moved down by `down`.
+    pub(super) fn append(&mut self, other: Self, down: f32) {
+        let moved = |(id, place): (Id, Rect)| (id, place.moved(0.0, down));
+        self.controls.extend(other.controls.into_iter().map(moved));
+        let marks = other.marks.into_iter();
+        self.marks
+            .extend(marks.map(|(id, mark, place)| (id, mark, place.moved(0.0, down))));
+        let said = other.said.into_iter();
+        self.said
+            .extend(said.map(|(at, words)| (at.moved(0.0, down), words)));
+        self.line = other.line.map(|line| line + down).or(self.line);
+    }
+
+    /// Where the part of the view is that has to be in it for a control to be: what scrolls by itself, as a whole. With the
+    /// path over a conversation, where a person arrives, that comes too.
     fn part(&self, id: &Id) -> Option<Rect> {
-        let within = |(place, listed): &(Rect, Box<Self>)| listed.place(id).map(|_| *place);
+        if let Some((talk, _)) = self.talk {
+            if *id == TALK || matches!(id, Id::Link(_) | Id::Fold(_)) {
+                return Some(talk);
+            }
+            if *id == Id::View(InView::Top) {
+                return self.place(id).map(|it| it.join(talk));
+            }
+        }
+        let within = |(place, listed): &(Rect, Rc<Self>)| listed.place(id).map(|_| *place);
         self.place(id)
             .or_else(|| self.listed.as_ref().and_then(within))
+            .or_else(|| {
+                let (place, parts) = self.around.as_ref()?;
+                let is_in = *id == TALK || parts.iter().any(|it| it.place(id).is_some());
+                is_in.then_some(*place)
+            })
+            .or_else(|| self.items.filter(|_| is_row(id)))
     }
 }
 
 impl<F: Feed> Screen<F> {
-    /// Shows a session in `view`, its parts within `inside`.
+    /// Shows a session in `view`, its parts within `inside`, under the `banners` where they scroll with it and are `over`
+    /// it this high.
     pub(super) fn session(
         &mut self,
         ui: &mut Ui<'_, Id>,
         (view, inside): (Rect, Rect),
         tools: Vec<Id>,
+        (banners, over): (&[Banner], f32),
     ) {
         let theme = self.theme.clone();
         let reach = theme.focus_reach;
@@ -93,25 +148,55 @@ impl<F: Feed> Screen<F> {
             top: inside.top - reach,
             ..view
         };
-        let placed = if self.has_sessions() {
+        let placed = if self.is_nowhere() {
+            self.arrange_nowhere(ui, &theme, inside.width(), tools)
+        } else if self.item().is_some() {
+            self.arrange_item(ui, &theme, inside, tools)
+        } else if self.has_items() {
+            self.arrange_items(ui, &theme, inside, tools)
+        } else if self.has_sessions() {
             self.arrange_sessions(ui, &theme, inside, tools)
         } else {
             self.arrange(ui, &theme, inside, tools)
         };
         let focus = ui.focus().and_then(|id| placed.part(id));
-        let focus = focus.map(|it| (it.top, it.bottom + 2.0 * reach));
+        let focus = focus.map(|it| {
+            // What is higher than the view shows from its top.
+            let bottom = (it.bottom + 2.0 * reach).min(it.top + shown.height());
+            (over + it.top, over + bottom)
+        });
         let main = Id::Region(Region::View);
         ui.place(&main, shown);
-        let height = placed.bottom + 2.0 * reach;
-        let top = self.scrolled.settle(ui, &theme, shown, height, focus) + reach;
+        let height = over + placed.bottom + 2.0 * reach;
+        let top = self.here.scrolled.settle(ui, &theme, shown, height, focus) + reach;
         ui.within(shown, |ui| {
+            if over > 0.0 {
+                self.show_banners(ui, banners, inside, top);
+            }
+            let top = top + over;
             self.show_session(ui, &theme, &placed, (inside, top));
             self.show_listed(ui, &theme, &placed, (inside.left, top));
+            if let Some((place, parts)) = &placed.around {
+                self.show_text(ui, &theme, place.moved(inside.left, top), parts);
+            }
+            if let Some(place) = placed.items {
+                self.show_items(ui, &theme, place.moved(inside.left, top));
+            }
         });
-        self.scrolled.frame(ui, &theme, &main, (shown, reach));
+        self.here.scrolled.frame(ui, &theme, &main, (shown, reach));
     }
 
-    /// Finds the place of the context's path and of the tabs, which are a session's and the list's, and gives back the
+    /// The tab of what shows: the context's items, or its sessions. An item is neither, as in the web client.
+    pub(super) fn current_tab(&self) -> Option<Id> {
+        let tab = match self.feed.state().view() {
+            View::Item(_) => return None,
+            View::Context(_) => InView::Context,
+            _ => InView::Chat,
+        };
+        Some(Id::View(tab))
+    }
+
+    /// Finds the place of the context's path and of the tabs, which are each view's of a context, and gives back the
     /// rest of the `tools`. What follows starts `space.xs` beneath the line.
     pub(super) fn masthead(
         &mut self,
@@ -123,10 +208,12 @@ impl<F: Feed> Screen<F> {
         let mut placed = Placed::default();
         let mut top = 0.0;
         let quiet = theme.reading(theme.muted);
-        // Until the path is read, the heading's own words stand there.
+        // Until the path is read, the heading's own words stand there, or none where the heading has its own place.
         let path = ui.control(&Id::Region(Region::Path));
         if let Some(path) = path.or_else(|| ui.control(&Id::View(InView::Top))) {
-            let mut job = Job::new(&path.name, quiet);
+            let is_blank = (self.has_items() || self.item().is_some())
+                && self.feed.state().path_said().is_none();
+            let mut job = Job::new(if is_blank { " " } else { &path.name }, quiet);
             job.width = width;
             let words = ui.backend.lay(job);
             placed.controls.push((
@@ -189,7 +276,7 @@ impl<F: Feed> Screen<F> {
         top = end.max(top + if wide > 0.0 { glyph.1 } else { 0.0 }) + gap;
         // What stands beneath the conversation, by how high it is.
         let failure = failed(ui, theme, Region::Failure, width);
-        let (composer, composer_height) = self.composer(ui, theme, width);
+        let (composer, composer_height) = self.composer(ui, theme, (width, inside.height()));
         let status = theme.small(theme.muted).line;
         let close = theme.space.xs3;
         let mut below = close + status + close + composer_height;
@@ -198,7 +285,12 @@ impl<F: Feed> Screen<F> {
         }
         let least = theme.reading(theme.ink).line * LEAST + 2.0 * theme.space.xs;
         let room = inside.height() - top - below;
-        let talk = Rect::new(0.0, top, width, top + room.max(least).floor());
+        let talk = Rect::new(
+            0.0,
+            top,
+            width,
+            top + fit(theme.focus_reach, inside, room, least),
+        );
         top = talk.bottom + close;
         placed.talk = Some((talk, Rect::new(0.0, top, width, top + status)));
         top += status + close;
@@ -215,12 +307,13 @@ impl<F: Feed> Screen<F> {
         placed
     }
 
-    /// The message to send, with its button beside it at the bottom, and how high they are.
+    /// The message to send, with its button beside it at the bottom, and how high they are: no higher than the view, so that
+    /// the field shows whole, and with it the caret, which the field itself keeps in view.
     pub(super) fn composer(
         &mut self,
         ui: &mut Ui<'_, Id>,
         theme: &Theme,
-        width: f32,
+        (width, most): (f32, f32),
     ) -> (Vec<(Id, Rect)>, f32) {
         let message = Id::View(InView::Message);
         let (fields, buttons): (Vec<Id>, Vec<Id>) = self
@@ -243,7 +336,10 @@ impl<F: Feed> Screen<F> {
         let mut height = sizes.iter().map(|it| it.1).fold(0.0, f32::max);
         if !fields.is_empty() {
             let draft = self.feed.state().draft();
-            height = height.max(area_height(ui, theme, draft, room, LINES));
+            let mut counts = (1..=LINES).rev();
+            let is_fit = |lines: &u16| field_height(theme, *lines, false) <= most - 2.0 * around;
+            let lines = counts.find(is_fit).unwrap_or(1);
+            height = height.max(area_height(ui, theme, draft, room, lines));
         }
         let mut placed = Vec::new();
         let place = |left: f32, top: f32, right: f32| {
@@ -270,6 +366,27 @@ impl<F: Feed> Screen<F> {
     ) {
         let left = inside.left;
         let at = |place: &Rect| place.moved(left, top);
+        if let Some(line) = placed.line {
+            let line = Rect::new(
+                left,
+                top + line,
+                inside.right,
+                top + line + theme.width.thin,
+            );
+            ui.backend.fill(line, 0.0, theme.rule);
+        }
+        if let Some((place, picture)) = &placed.picture {
+            let place = at(place);
+            ui.place(&Id::Region(Region::Picture), place);
+            ui.backend.picture(place, picture);
+        }
+        for place in &placed.boxes {
+            let (round, thin) = (theme.radius.s, theme.width.thin);
+            ui.backend.edge(at(place), round, thin, theme.rule);
+        }
+        for (id, mark, place) in &placed.marks {
+            mark_button(ui, theme, id, (mark, at(place)));
+        }
         for (place, words) in &placed.said {
             ui.backend.text(place.moved(left, top), words, None);
         }
@@ -287,9 +404,9 @@ impl<F: Feed> Screen<F> {
                 self.put(ui, id, at(place));
             }
         }
+        let current = self.current_tab();
         for (id, place) in &placed.tabs {
-            let is_current = *id == Id::View(InView::Chat);
-            tab(ui, theme, id, at(place), is_current);
+            tab(ui, theme, id, at(place), Some(id) == current.as_ref());
         }
         // What scrolls by itself has none.
         let is_whole = !placed.tabs.is_empty();
@@ -303,7 +420,7 @@ impl<F: Feed> Screen<F> {
             ui.backend.fill(rule, 0.0, theme.rule);
         }
         for (id, place) in &placed.tabs {
-            if *id == Id::View(InView::Chat) {
+            if Some(id) == current.as_ref() {
                 let place = at(place);
                 let under = Rect {
                     top: place.bottom - theme.width.thick,
@@ -326,7 +443,7 @@ impl<F: Feed> Screen<F> {
             return;
         };
         let talk = at(talk);
-        self.transcript.show(ui, theme, talk);
+        self.here.transcript.show(ui, theme, talk);
         ui.backend
             .edge(talk, theme.radius.s, theme.width.thin, theme.rule);
         if let Some(empty) = ui.control(&Id::Region(Region::Empty)) {
@@ -350,6 +467,50 @@ impl<F: Feed> Screen<F> {
         say(ui, theme, line, (Region::Standing, is_busy));
     }
 
+    /// Shows the text of an item in its box, with the rest of the item over it and under it.
+    fn show_text(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        theme: &Theme,
+        view: Rect,
+        [over, under]: &[Placed; 2],
+    ) {
+        ui.place(&Id::Region(Region::Listed), view);
+        let reach = theme.focus_reach;
+        let (top, bottom) = self.here.transcript.span();
+        let focus = ui.focus().and_then(|id| {
+            if *id == TALK {
+                // Its first lines are enough.
+                return Some((over.bottom, over.bottom + FIRST));
+            }
+            let under = || Some(under.place(id)?.moved(0.0, over.bottom + bottom - top));
+            over.place(id)
+                .or_else(under)
+                .map(|it| (it.top - reach, it.bottom + reach))
+        });
+        let height = over.bottom + under.bottom;
+        let transcript = &mut self.here.transcript;
+        let held = &mut self.here.listed.held;
+        held.keep(ui, view, (height, focus), |ui, _, wanted| {
+            let sheet = Sheet {
+                over: over.bottom,
+                under: under.bottom,
+                inset: reach,
+                wanted,
+            };
+            transcript.show_in(ui, theme, view, sheet).0 - over.bottom
+        });
+        let (top, bottom) = self.here.transcript.span();
+        let (within, _) = List::<u8, ()>::divide(view);
+        ui.within(view, |ui| {
+            let place = Rect::new(view.left + reach, top, within.right - reach, bottom);
+            let (round, thin) = (theme.radius.s, theme.width.thin);
+            ui.backend.edge(place, round, thin, theme.rule);
+            self.show_session(ui, theme, over, (view, top - over.bottom));
+            self.show_session(ui, theme, under, (view, bottom));
+        });
+    }
+
     /// Shows the sessions, or what else scrolls by itself, where they have scrolled to.
     fn show_listed(
         &mut self,
@@ -367,12 +528,22 @@ impl<F: Feed> Screen<F> {
         let focus = ui.focus().and_then(|id| listed.place(id));
         let reach = theme.focus_reach;
         let focus = focus.map(|it| (it.top - reach, it.bottom + reach));
-        let top = self.listed.settle(ui, theme, view, listed.bottom, focus);
+        let top = self
+            .here
+            .listed
+            .settle(ui, theme, view, listed.bottom, focus);
         ui.within(view, |ui| {
             self.show_session(ui, theme, listed, (view, top));
         });
-        self.listed.frame(ui, theme, &region, (view, 0.0));
+        self.here.listed.frame(ui, theme, &region, (view, 0.0));
     }
+}
+
+/// How high what scrolls by itself within the view is: the `room` there is for it, but `least`, where that itself shows
+/// whole within `inside` with the focus's `reach` over it, for the view scrolls then as well. There may be no room at all.
+pub(super) fn fit(reach: f32, inside: Rect, room: f32, least: f32) -> f32 {
+    let most = inside.height() - reach;
+    room.max(least.min(most)).floor().max(0.0)
 }
 
 /// Says what one of the regions says on one line, with the mark of what is under way.
@@ -422,5 +593,19 @@ fn tab(ui: &mut Ui<'_, Id>, theme: &Theme, id: &Id, place: Rect, is_current: boo
     ui.backend.text(at, &words, None);
     if ui.is_marked(id) {
         ring(ui, theme, place);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Rect, fit};
+
+    #[test]
+    fn what_scrolls_by_itself_is_never_lower_than_nothing() {
+        let inside = |high| Rect::new(0.0, 0.0, 390.0, high);
+        assert_eq!(fit(4.0, inside(500.0), 300.0, 120.0), 300.0);
+        assert_eq!(fit(4.0, inside(500.0), -20.0, 120.0), 120.0);
+        assert_eq!(fit(4.0, inside(100.0), -20.0, 120.0), 96.0);
+        assert_eq!(fit(4.0, inside(3.0), -97.0, 120.0), 0.0);
     }
 }

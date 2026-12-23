@@ -186,8 +186,8 @@ impl Model {
             Ok(read) => {
                 self.unsaved.trouble = None;
                 if let Some(read) = read {
-                    let pane = Setting::Contexts(self.settings.shows_contexts);
-                    let since = self.unsaved.choices.iter().chain([&pane]);
+                    let own = Setting::own(&self.settings);
+                    let since = self.unsaved.choices.iter().chain([&own]);
                     self.settings = since.fold(read, |all, choice| all.with(choice.clone()));
                 }
             }

@@ -1,7 +1,7 @@
 //! One value of a few between two arrows, "◀ zen ▶", as the web's settings rows show it: a radio group underneath
 //! (WAI-ARIA APG), whose arrows are the group's Left and Right.
 
-use crate::Theme;
+use crate::{Theme, ring};
 use native_toolkit::controls::{Key, Kind};
 use native_toolkit::{FillRule, Job, Laid, Paint, Path, Point, Rect, Style, Ui};
 use std::hash::Hash;
@@ -103,6 +103,80 @@ fn lay<I: Clone + PartialEq + Hash>(
     })
 }
 
+/// The same on one line among other controls: a small name, then a value that is as wide as the widest option, so that the
+/// arrows keep still, in a frame as high as a field's.
+fn lay_inline<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+) -> Option<(Row, f32)> {
+    let control = ui.control(id)?;
+    let Kind::Choice {
+        chosen, options, ..
+    } = control.kind
+    else {
+        return None;
+    };
+    let chosen = chosen?;
+    let ink = theme.control(theme.ink);
+    let mut widest = 0.0_f32;
+    for (text, ()) in &options {
+        widest = widest.max(ui.words(text, ink.clone()).width.ceil());
+    }
+    let value = ui.words(options.get(chosen).map_or("", |it| &it.0), ink);
+    let name = ui.words(&control.name, theme.small(theme.muted));
+    let height = crate::field_height(theme, 1, false);
+    let arrow = theme.size.m * ARROW + 2.0 * theme.space.xs3;
+    let first = name.width.ceil() + theme.space.xs2;
+    let box_of = |left: f32, wide: f32| Rect::new(left, 0.0, left + wide, height);
+    let back = box_of(first, arrow);
+    let middle = box_of(back.right, widest + theme.space.xs2);
+    let on = box_of(middle.right, arrow);
+    let row = Row {
+        at: Point::new(0.0, ((height - name.height) / 2.0).round()),
+        name,
+        value,
+        chosen,
+        middle,
+        arrows: [back, on],
+        height,
+    };
+    Some((row, on.right))
+}
+
+/// How wide and high a choice is as [`stepper_inline`] shows it.
+pub fn stepper_inline_size<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+) -> (f32, f32) {
+    lay_inline(ui, theme, id).map_or((0.0, 0.0), |(row, wide)| (wide, row.height))
+}
+
+/// Shows a choice as [`stepper`] does, on one line among other controls, with its value and the arrows in a frame as a
+/// field has, in a place of [`stepper_inline_size`].
+pub fn stepper_inline<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+    rect: Rect,
+) {
+    let Some((row, _)) = lay_inline(ui, theme, id) else {
+        return;
+    };
+    let [back, on] = row.arrows;
+    let frame = Rect::new(back.left, 0.0, on.right, row.height).moved(rect.left, rect.top);
+    ui.place(id, rect);
+    ui.backend.fill(frame, theme.radius.s, theme.bg.base);
+    ui.backend
+        .edge(frame, theme.radius.s, theme.width.thin, theme.outline);
+    if ui.is_marked(id) {
+        // Its name is a part of it, so the ring is around both.
+        ring(ui, theme, rect);
+    }
+    show(ui, theme, id, (&row, rect));
+}
+
 /// How high a choice is as a value between arrows, in a place as wide as this.
 pub fn stepper_height<I: Clone + PartialEq + Hash>(
     ui: &mut Ui<'_, I>,
@@ -125,6 +199,16 @@ pub fn stepper<I: Clone + PartialEq + Hash>(ui: &mut Ui<'_, I>, theme: &Theme, i
         ui.backend
             .edge(rect, theme.radius.s, theme.width.thick, theme.outline);
     }
+    show(ui, theme, id, (&row, rect));
+}
+
+/// Shows a row's name, its value, and the arrows, each a part that does what its key does.
+fn show<I: Clone + PartialEq + Hash>(
+    ui: &mut Ui<'_, I>,
+    theme: &Theme,
+    id: &I,
+    (row, rect): (&Row, Rect),
+) {
     let moved = |it: Rect| it.moved(rect.left, rect.top);
     ui.backend
         .text(row.at.moved(rect.left, rect.top), &row.name, None);

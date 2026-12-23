@@ -25,8 +25,9 @@ use crate::adapter::{HeardNode, Update};
 use crate::control::Entry;
 use crate::toolkit::{Drawn, Part, is_text};
 use crate::{
-    App, Backend, Budget, Color, Control, Doing, Effect, Field, Input, Job, Laid, Line, Many, Page,
-    Paint, Path, Point, ROOT, Rect, Shape, Stop, Style, Ui, WebAddress, Wheel, focus_node, node_id,
+    App, Backend, Budget, Color, Control, Doing, Edited, Effect, Field, Input, Job, Laid, Line,
+    Many, Page, Paint, Path, Picture, Point, ROOT, Rect, Shape, Stop, Style, Ui, WebAddress, Wheel,
+    focus_node, node_id,
 };
 use native_controls::aria::{Action, NodeId};
 use native_controls::{Key, Kind, Modifiers, Place, Press, route};
@@ -54,6 +55,9 @@ pub trait Driver<A: App>: Sized {
     fn key(&mut self, key: Key, modifiers: Modifiers, is_down: bool);
     /// Tab is pressed, or with Shift.
     fn tab(&mut self, back: bool);
+    /// The person goes back or forward among the places they have been, by the keys that the system has for it or by
+    /// a mouse's button.
+    fn travel(&mut self, back: bool, by_key: bool);
     /// Letters are typed.
     fn text(&mut self, text: &str);
     /// An input method composes a text, and Enter accepts it. The system passes that Enter on after the text.
@@ -275,7 +279,7 @@ const FRAME: Duration = Duration::from_millis(4);
 /// The most frames in which an accessibility tool is told of everything, and the window comes to rest.
 const PATIENCE: usize = 600;
 /// What a test's window does of the work that can wait in each frame, in steps, such as rows measured. Counted in
-/// steps and not in time, so that the frames it takes, and so whether it rests within [`PATIENCE`], depend on the work
+/// steps and not in time, so that the frames it takes, and so whether it rests within `PATIENCE`, depend on the work
 /// alone, and not on the machine or the build (issue 65): 5,000 rows rest in about 160 frames. The rule on how long a
 /// frame takes counts in time, as a person's window does.
 pub const STEPS: usize = 32;
@@ -1232,6 +1236,8 @@ pub enum Mark {
     Text(Painted),
     /// A vector path, how it was painted, and what was shown of the window then.
     Path(Path, Paint, Rect),
+    /// A picture: the box it fills, and what was shown of the window then.
+    Picture(Rect, Rect),
 }
 
 /// A text that was painted.
@@ -1474,6 +1480,10 @@ impl Backend for Eyes<'_> {
         self.marks.push(Mark::Path(path.clone(), paint, self.clip));
         self.backend.path(path, paint);
     }
+    fn picture(&mut self, rect: Rect, picture: &Picture) {
+        self.marks.push(Mark::Picture(rect, self.clip));
+        self.backend.picture(rect, picture);
+    }
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {
         let rect = Rect::sized(at, laid.width, laid.height);
         let first = Point::new(at.x + 1.0, at.y + laid.height.min(16.0) / 2.0);
@@ -1493,7 +1503,7 @@ impl Backend for Eyes<'_> {
         }));
         self.backend.text(at, laid, color);
     }
-    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> bool {
+    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> Edited {
         self.backend.edit(node, field, doing)
     }
     fn point(&mut self, shape: Shape) {

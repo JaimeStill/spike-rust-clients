@@ -1,6 +1,6 @@
 //! The page the toolkit asks for before each frame and key: every control in order, by region, with what covers it.
 
-use super::body::{BODY, LISTED, VIEW};
+use super::body::{BODY, LISTED, TEXT, VIEW};
 use super::dialog::{KEYBOARD, THEME};
 use super::names::{asked, field_of, is_below, name, offered, rows};
 use super::{Command, Id, Region, Screen, TITLE};
@@ -11,12 +11,14 @@ use mikoshi_domain::occurrence::Occurrence;
 use mikoshi_state::chat::Standing;
 use mikoshi_state::command::{Address, Command as Asked, Refusal, Task};
 use mikoshi_state::dialog::Dialog;
-use mikoshi_state::focus::{Focus, InDialog, InHeader, InNotices, InPane, InView, Offer};
+use mikoshi_state::focus::{BINDINGS, Focus, InDialog, InHeader, InNotices, InPane, InView, Offer};
 use mikoshi_state::kit::list::Rest;
-use mikoshi_state::view::View;
+use mikoshi_state::request::Covered;
+use mikoshi_state::view::{ContextView, View};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Kind, Modifiers, Press, Shortcut};
 use native_toolkit::{Control, Page, Stop};
+use std::num::NonZeroU64;
 
 /// What a banner says while the service can't be reached. It stays the same while that holds, so that it is told
 /// once; why is its description.
@@ -33,6 +35,18 @@ const READING: &str = "Reading the session\u{2026}";
 /// What the list of sessions says in which there is none, as the web client has it, and what while it is read.
 const NO_SESSIONS: &str = "No sessions yet: send a message to start one.";
 const READING_SESSIONS: &str = "Reading the sessions\u{2026}";
+/// What is said where nothing lives at the address, as the web client says it.
+const NOWHERE: &str = "Nothing in the app lives at this address.";
+/// What a tool is told the items are called, as the web client has it, and what is said while they are read, where there
+/// are none, and where they can't be read.
+const ITEMS: &str = "Documents";
+const READING_ITEMS: &str = "Loading documents\u{2026}";
+/// What a tool is told the part of an item's view is called that scrolls.
+const ITEM: &str = "Details";
+const NO_ITEMS: &str = "No documents.";
+/// What is said of a page that has none, where it isn't known that there are none at all.
+const NO_ITEMS_HERE: &str = "No documents on this page.";
+pub(super) const UNREAD: &str = "Couldn't load the documents.";
 /// What the heading over the sessions says.
 const SESSIONS: &str = "Sessions";
 /// What the part of a dialog that scrolls is called, where a person stops there to scroll it.
@@ -41,7 +55,7 @@ const CONTENT: &str = "Content";
 const MISSING: &str = "This screen doesn't have that yet.";
 
 /// Why none of what a control offers can be done.
-fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
+pub(super) fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
     let offer = match kind {
         Kind::Inert => return None,
         Kind::Button(offer) | Kind::Link(offer) => offer,
@@ -61,21 +75,30 @@ fn is_missing(at: &Focus) -> bool {
     matches!(
         at,
         Focus::Header(InHeader::Upload)
+            | Focus::View(InView::Stages)
             | Focus::Pane(InPane::Begin(Task::MoveContext | Task::EditRules))
     )
 }
 
-/// Whether a control stands in the list of sessions.
+/// Whether a control stands in the list of the view: a context's items or its sessions.
 fn is_listed(id: &Id) -> bool {
     matches!(
         id,
-        Id::View(InView::Reload | InView::Session(_) | InView::Older)
+        Id::View(InView::Reload | InView::Session(_) | InView::Older | InView::Item(_))
     )
 }
 
-/// Whether a control is one of the sessions, or reads more of them.
+/// Whether a control is one of the items or the sessions, or reads more of those.
 pub(super) fn is_row(id: &Id) -> bool {
-    matches!(id, Id::View(InView::Session(_) | InView::Older))
+    matches!(
+        id,
+        Id::View(InView::Session(_) | InView::Older | InView::Item(_))
+    )
+}
+
+/// Whether a control is of an item itself, and scrolls beneath the tabs.
+fn is_of_item(id: &Id) -> bool {
+    matches!(id, Id::View(at) if !matches!(at, InView::Top | InView::Context | InView::Chat))
 }
 
 /// Where in an item an occurrence is, as the web client says it.
@@ -84,7 +107,41 @@ pub(super) fn place_of(at: &Occurrence) -> String {
     format!("{source}, bytes {}\u{2013}{}", span.start, span.end)
 }
 
+/// What stands over the items: which of how many show, where the service says so, and that they are read, or that there
+/// are none, at all or on this page.
+fn counted(view: &ContextView) -> String {
+    let covered = view.covered();
+    let shown = covered.shown();
+    let range = shown.and_then(Covered::range);
+    let range = range.map(|(first, last, all)| format!("Showing {first}\u{2013}{last} of {all}"));
+    let is_empty = shown.is_some_and(|shown| shown.page.items.is_empty());
+    let is_none = shown.is_some_and(|shown| match shown.page.total {
+        Some(total) => total == 0,
+        None => shown.number() == NonZeroU64::MIN,
+    });
+    let standing = match covered {
+        // The same page read again behind what shows is no news.
+        _ if view.is_turning() => Some(READING_ITEMS.to_owned()),
+        _ if is_empty && is_none => Some(NO_ITEMS.to_owned()),
+        _ if is_empty => Some(NO_ITEMS_HERE.to_owned()),
+        _ => None,
+    };
+    let said: Vec<String> = [range, standing].into_iter().flatten().collect();
+    said.join(" \u{b7} ")
+}
+
 impl<F: Feed> Screen<F> {
+    /// What going back or forward does: nothing where there is nowhere to go, as in a browser, and where something lies
+    /// over the page it says why not.
+    fn travel(&self, way: Asked) -> Option<Command> {
+        let offer = match self.feed.state().check(&way) {
+            Ok(()) => Ok(way),
+            Err(Refusal::NowhereToGo) => return None,
+            Err(refusal) => Err(refusal),
+        };
+        Some(Command::Mikoshi(Box::new(offer)))
+    }
+
     /// Declares the page: what there is, in the order Tab goes, each in its region, and what covers it.
     pub(super) fn declare(&self) -> Page<'_, Id, Command> {
         let state = self.feed.state();
@@ -103,9 +160,13 @@ impl<F: Feed> Screen<F> {
         let left = state.place(&Focus::Elsewhere).leave;
         let mut open = None;
         let mut has_talk = self.has_conversation();
-        // Whether what stands above the sessions is still to be declared.
-        let mut has_list = self.has_sessions();
-        // Whether the sessions themselves are being declared.
+        // Whether what stands above the list is still to be declared.
+        let mut has_list = self.has_list();
+        // Whether a context's items are still to be declared, all at once, as the rows of their list.
+        let mut has_items = self.has_items();
+        // Whether what there is to say of the item, and what is in it, are still to be declared.
+        let (mut has_facts, mut has_content) = (self.item().is_some(), self.item().is_some());
+        // Whether the rows themselves are being declared.
         let mut has_rows = false;
         // Whether the open dialog's body is being declared.
         let mut has_body = false;
@@ -120,6 +181,17 @@ impl<F: Feed> Screen<F> {
                 }
                 if open == Some(Region::View) && std::mem::take(&mut has_list) {
                     self.sessions_head(&mut page);
+                }
+                if open == Some(Region::View) && std::mem::take(&mut has_items) {
+                    self.declare_items(&mut page);
+                }
+                if open == Some(Region::View) {
+                    if std::mem::take(&mut has_facts) {
+                        self.facts_said(&mut page);
+                    }
+                    if std::mem::take(&mut has_content) {
+                        self.content_said(&mut page);
+                    }
                 }
                 if std::mem::take(&mut has_body) {
                     page.close();
@@ -167,10 +239,37 @@ impl<F: Feed> Screen<F> {
                 }
                 _ => {}
             }
-            if is_row(&id) && !std::mem::replace(&mut has_rows, true) {
+            // One that can't be read is no stop, so there may be none in the order.
+            if matches!(id, Id::View(InView::Item(_) | InView::PageSize))
+                && std::mem::take(&mut has_items)
+            {
+                self.declare_items(&mut page);
+            }
+            if matches!(id, Id::View(InView::Item(_))) {
+                continue;
+            }
+            let scrolls = is_row(&id) || self.item().is_some() && is_of_item(&id);
+            if !scrolls && std::mem::take(&mut has_rows) {
+                // What follows them stays while they scroll.
+                page.close();
+            }
+            if scrolls && !std::mem::replace(&mut has_rows, true) {
                 let listed = Region::Listed;
                 page.open(Id::Region(listed), self.region(listed), Vec::new());
-                page.scrolls(LISTED);
+                page.scrolls(if self.has_text() { TEXT } else { LISTED });
+            }
+            if scrolls && !matches!(id, Id::View(InView::Delete)) {
+                if std::mem::take(&mut has_facts) {
+                    self.facts_said(&mut page);
+                }
+                let is_after = match id {
+                    Id::View(InView::Reload | InView::Fetch | InView::Origin(_)) => true,
+                    Id::View(InView::Save) => self.says_all(),
+                    _ => false,
+                };
+                if is_after && std::mem::take(&mut has_content) {
+                    self.content_said(&mut page);
+                }
             }
             if id == Id::Dialog(InDialog::Confirm) && std::mem::take(&mut has_body) {
                 page.close();
@@ -196,10 +295,17 @@ impl<F: Feed> Screen<F> {
                 }
                 let is_head = id == Id::Dialog(InDialog::Close);
                 let is_top = id == Id::View(InView::Top);
+                let is_first = id == Id::Pane(InPane::Begin(Task::CreateContext));
+                if is_first && state.path_said().is_some() {
+                    page.add(Id::Region(Region::Selected), self.region(Region::Selected));
+                }
                 page.add(id, control);
+                if is_top && self.is_nowhere() {
+                    page.add(Id::Region(Region::Empty), self.region(Region::Empty));
+                }
                 if is_top
-                    && (self.has_conversation() || self.has_sessions())
-                    && state.path_shown().is_some()
+                    && (self.has_conversation() || self.has_list() || self.item().is_some())
+                    && state.path_said().is_some()
                 {
                     page.add(Id::Region(Region::Path), self.region(Region::Path));
                 }
@@ -232,6 +338,15 @@ impl<F: Feed> Screen<F> {
         if open == Some(Region::View) && has_list {
             self.sessions_head(&mut page);
         }
+        if open == Some(Region::View) && has_items {
+            self.declare_items(&mut page);
+        }
+        if open == Some(Region::View) && has_facts {
+            self.facts_said(&mut page);
+        }
+        if open == Some(Region::View) && has_content {
+            self.content_said(&mut page);
+        }
         if has_body {
             page.close();
         }
@@ -250,6 +365,8 @@ impl<F: Feed> Screen<F> {
         page.cover(None);
         page.title = TITLE.to_owned();
         page.hear(quit, Command::Quit);
+        page.back = self.travel(Asked::Back);
+        page.forward = self.travel(Asked::Forward);
         page.write = Some(|id, text| Some(asked(Asked::Write(field_of(id)?, text))));
         if let Some((count, why)) = self.refusal.paged() {
             page.add(Id::Refused(count), Control::inert(why, Role::Alert));
@@ -293,6 +410,11 @@ impl<F: Feed> Screen<F> {
                 .notices()
                 .get(key)
                 .map(|it| it.text.clone()),
+            // Its key isn't drawn beside it: the hint has it.
+            Focus::Header(way @ (InHeader::Back | InHeader::Forward)) => {
+                let binding = BINDINGS.iter().find(|it| it.control == *way);
+                binding.map(|it| it.key())
+            }
             // The warnings are read as what the stop is about, and drawn as running text.
             Focus::Dialog(InDialog::Warnings) => Some(self.warned()?.to_owned()),
             Focus::Dialog(InDialog::Occurrence(cited)) => {
@@ -324,11 +446,13 @@ impl<F: Feed> Screen<F> {
             stop,
             role: is_heading.then_some(Role::Heading),
             about,
+            is_current: name(self.feed.state(), at) == self.current_tab()
+                && self.current_tab().is_some(),
             ..Control::new(label, own.kind.map(offered))
         })
     }
 
-    fn region(&self, region: Region) -> Control<Command> {
+    pub(super) fn region(&self, region: Region) -> Control<Command> {
         let (label, access) = match region {
             Region::Header => ("Header".to_owned(), Role::Banner),
             Region::Pane => {
@@ -343,15 +467,34 @@ impl<F: Feed> Screen<F> {
             Region::Contexts => ("Context tree".to_owned(), Role::Tree),
             Region::View => (self.main_name().to_owned(), Role::Main),
             Region::Conversation => ("Conversation".to_owned(), Role::Log),
+            Region::Selected => {
+                let path = self.feed.state().path_said().unwrap_or_default();
+                (format!("Selected: {path}"), Role::Text)
+            }
             Region::Path => (
-                self.feed.state().path_shown().unwrap_or_default(),
+                self.feed.state().path_said().unwrap_or_default(),
                 Role::Text,
             ),
+            Region::Empty if self.is_nowhere() => (NOWHERE.to_owned(), Role::Text),
             Region::Empty => (EMPTY.to_owned(), Role::Text),
             Region::Sessions => (SESSIONS.to_owned(), Role::Heading),
-            Region::Listed => (SESSIONS.to_owned(), Role::Group),
+            Region::Listed => {
+                let name = match self.feed.state().view() {
+                    View::Context(_) => ITEMS,
+                    View::Item(_) => ITEM,
+                    _ => SESSIONS,
+                };
+                (name.to_owned(), Role::Group)
+            }
             Region::Sending => (Standing::Sending.to_string(), Role::Status),
             Region::Unlisted => (self.unlisted().unwrap_or_default(), Role::Alert),
+            Region::Fact(at) => self.fact(at),
+            // It is told as it ends, wherever the person is then, so this is no status.
+            Region::Saved => {
+                let saved = self.saving_said().map(|(said, _)| said);
+                (saved.unwrap_or_default(), Role::Text)
+            }
+            Region::Picture => (self.item_name(), Role::Image),
             Region::Failure => (self.failure().unwrap_or_default(), Role::Alert),
             Region::Standing => {
                 // It is told when it changes, as the web client's status line is.
@@ -386,8 +529,8 @@ impl<F: Feed> Screen<F> {
             Region::ReadOnly => (READ_ONLY.to_owned(), Role::Status),
             Region::Theme => (THEME.to_owned(), Role::Heading),
             Region::Keyboard => (KEYBOARD.to_owned(), Role::Heading),
-            // The help declares its own, with what is in them.
-            Region::Keys | Region::Note => (String::new(), Role::Text),
+            // The help and the items declare their own, with what is in them.
+            Region::Keys | Region::Note | Region::Damaged(_) => (String::new(), Role::Text),
         };
         Control::inert(label, access)
     }
@@ -412,14 +555,20 @@ impl<F: Feed> Screen<F> {
                 }
                 Rest::More(_) | Rest::End => String::new(),
             },
+            View::Context(view) => counted(view),
+            View::Item(_) => self.content_told(false).unwrap_or_default(),
             // Each other view says what it is by what it shows.
             _ => String::new(),
         }
     }
 
-    /// Why the sessions, or more of them, can't be read.
+    /// Why the items, or the sessions, or more of these, can't be read.
     fn unlisted(&self) -> Option<String> {
         match self.feed.state().view() {
+            View::Context(view) => {
+                let error = view.covered().error()?;
+                Some(format!("{UNREAD} {error}"))
+            }
             View::Sessions(view) => match view.sessions().rest() {
                 Rest::Failed(_, error) => Some(error.to_string()),
                 _ => None,
@@ -443,10 +592,10 @@ impl<F: Feed> Screen<F> {
 
     /// Declares the conversation, and how it stands.
     fn talk<'a>(&'a self, page: &mut Page<'a, Id, Command>) {
-        self.transcript.declare(page, Command::Conversation);
+        self.here.transcript.declare(page, Command::Conversation);
         let chat = self.feed.state().shown_chat();
         let is_read = chat.is_some_and(|chat| chat.thread().shown().is_some());
-        let is_empty = is_read && self.transcript.conversation().messages().is_empty();
+        let is_empty = is_read && self.here.transcript.conversation().messages().is_empty();
         for (said, there) in [
             (Region::Empty, is_empty),
             (Region::Standing, !self.standing().is_empty()),
@@ -458,10 +607,21 @@ impl<F: Feed> Screen<F> {
         }
     }
 
-    /// Declares what stands between the message to send and the sessions: why the last one wasn't sent, the heading, and
-    /// what there is to say of the list.
+    /// Declares what stands above the list: what there is to say of it, and over the sessions also why the last message
+    /// wasn't sent, and their heading.
     fn sessions_head(&self, page: &mut Page<'_, Id, Command>) {
         let address = Address::New(self.feed.state().selected());
+        if self.has_items() {
+            for (said, there) in [
+                (Region::Standing, !self.standing().is_empty()),
+                (Region::Unlisted, self.unlisted().is_some()),
+            ] {
+                if there {
+                    page.add(Id::Region(said), self.region(said));
+                }
+            }
+            return;
+        }
         for (said, there) in [
             (
                 Region::Sending,
@@ -481,6 +641,9 @@ impl<F: Feed> Screen<F> {
     /// Why the session can't be read, the last message wasn't sent, or the last answer ended before its time, in the
     /// service's words.
     fn failure(&self) -> Option<String> {
+        if self.item().is_some() {
+            return self.content_told(true);
+        }
         if let Some(trouble) = self.feed.state().returned() {
             return Some(trouble.of_message().to_string());
         }
@@ -504,6 +667,21 @@ impl<F: Feed> Screen<F> {
             Dialog::CreateContext { parent, .. } => Some(format!("Under {parent}")),
             _ => None,
         }
+    }
+
+    /// Whether nothing lives at the address that shows.
+    pub(super) fn is_nowhere(&self) -> bool {
+        matches!(self.feed.state().view(), View::Unknown(_))
+    }
+
+    /// Whether the items of a context show.
+    pub(super) fn has_items(&self) -> bool {
+        matches!(self.feed.state().view(), View::Context(_))
+    }
+
+    /// Whether what shows is a list of the context's, under a head that stays: its items or its sessions.
+    pub(super) fn has_list(&self) -> bool {
+        self.has_items() || self.has_sessions()
     }
 
     /// Whether the sessions of a context show.

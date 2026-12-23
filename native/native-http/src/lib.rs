@@ -19,7 +19,7 @@
 //! # Queries, commands, events, reactors
 //!
 //! A read is a query, and a request that writes is a command that carries its [`native_core::request::Write`].
-//! An event stream hands out its [`events::Event`]s as they arrive; a [`events::Follow`] takes a broken one up
+//! An event stream hands out its `Event`s as they arrive; a [`events::Follow`] takes a broken one up
 //! again by itself.
 //!
 //! # Lets through

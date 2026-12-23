@@ -18,6 +18,7 @@ native-components.workspace = true
 native-egui.workspace = true
 native-core.workspace = true
 native-http.workspace = true
+native-picture.workspace = true
 native-toolkit.workspace = true
 serde_json.workspace = true
 

@@ -5,29 +5,15 @@ use super::names::field_of;
 use super::{Id, Screen};
 use crate::Feed;
 use mikoshi_state::command::Field;
-use mikoshi_state::focus::{BINDINGS, InDialog, InHeader};
+use mikoshi_state::focus::{BINDINGS, InDialog, InHeader, InView};
 use native_components::{
     Kind, Prompt, button_size, button_size_within, button_within, check, check_size, choice,
-    choice_height, field, field_height, flow, stepper, stepper_height,
+    choice_height, field, field_height, stepper, stepper_height, stepper_inline,
 };
 use native_toolkit::controls::Kind as Does;
 use native_toolkit::{Job, Rect, Style, Ui};
 
 impl<F: Feed> Screen<F> {
-    /// Shows controls side by side, in rows, and returns the bottom of the last.
-    pub(super) fn put_all(&mut self, ui: &mut Ui<'_, Id>, ids: &[Id], rect: Rect) -> f32 {
-        let sizes: Vec<_> = ids
-            .iter()
-            .map(|id| self.size(ui, id, rect.width()))
-            .collect();
-        let gap = self.theme.space.xs2;
-        let (places, bottom) = flow(rect, (gap, gap), sizes);
-        for (id, place) in ids.iter().zip(places) {
-            self.put(ui, id, place);
-        }
-        bottom
-    }
-
     /// How wide and high a control is, where there is room for one this wide.
     pub(super) fn size(&self, ui: &mut Ui<'_, Id>, id: &Id, width: f32) -> (f32, f32) {
         let theme = &self.theme;
@@ -87,6 +73,14 @@ impl<F: Feed> Screen<F> {
             Does::Link(()) => drop(button_within(ui, &theme, Kind::Link, id, rect.width(), at)),
             Does::Check { .. } => check(ui, &theme, id, rect),
             Does::Choice { .. } if is_row(id) => stepper(ui, &theme, id, rect),
+            Does::Choice { .. } if *id == Id::View(InView::PageSize) => {
+                stepper_inline(ui, &theme, id, rect);
+            }
+            Does::Field { .. }
+                if control.refused.is_some() && field_of(id) == Some(Field::Page) =>
+            {
+                self.only_page(ui, id, rect);
+            }
             Does::Choice { .. } => choice(ui, &theme, id, rect),
             Does::Field { .. } | Does::Area { .. } => self.edit(ui, id, rect),
             Does::Inert | Does::Row { .. } => {
@@ -114,6 +108,21 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// Shows the number of the only page there is, which nobody can change.
+    fn only_page(&self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
+        let theme = &self.theme;
+        ui.place(id, rect);
+        ui.backend.fill(rect, theme.radius.s, theme.bg.raised);
+        ui.backend
+            .edge(rect, theme.radius.s, theme.width.thin, theme.rule);
+        let words = ui.words(&self.number(), theme.control(theme.muted));
+        let at = rect.center().moved(-words.width / 2.0, -words.height / 2.0);
+        ui.backend.text(at, &words, None);
+        if ui.is_marked(id) {
+            native_components::ring(ui, theme, rect);
+        }
+    }
+
     /// Shows a field with the state's text in it.
     fn edit(&self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
         let Some(which) = field_of(id) else {
@@ -126,13 +135,18 @@ impl<F: Feed> Screen<F> {
                 (Some(state.search_prompt()), key.map(|it| it.key()))
             }
             Field::Message => (Some(state.message_prompt().to_owned()), None),
+            // Its name stands nowhere: the arrows beside it say what it is.
+            Field::Page => (Some(String::new()), None),
             _ => (None, None),
         };
         let prompt = words.as_deref().map(|words| Prompt {
             words,
             key: key.as_deref(),
+            is_centered: which == Field::Page,
         });
+        let number = self.number();
         let text = match which {
+            Field::Page => &number,
             Field::Search => self.feed.state().query(),
             Field::Message => self.feed.state().draft(),
             _ => self

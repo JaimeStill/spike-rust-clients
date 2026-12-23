@@ -24,6 +24,7 @@ use native_core::problem::Problem;
 
 use crate::command::{Address, Change};
 use crate::disk::Noted;
+use crate::location::Location;
 use crate::settings::Settings;
 use crate::tree::TreeId;
 use crate::uploads::UploadId;
@@ -128,7 +129,7 @@ pub enum Heard {
     /// The content, and that is all.
     Preview(Preview),
     /// The content is on the disk, and that is all.
-    Saved,
+    Saved(PathBuf),
     /// From [`Source::Stages`].
     Stage(events::Heard<Progress>),
     /// An upload, the content, or a save went wrong, and that is all.
@@ -164,6 +165,8 @@ pub enum Request {
     Rules(ContextId),
     /// Note on this machine how far an upload is, or, with nothing to note, drop what is noted.
     Note(UploadId, Option<Box<Noted>>),
+    /// Keep on this machine that the client is here, for the next time this service is used.
+    Place(Location),
     /// Keep these choices on this machine.
     Settings(crate::settings::Request),
     /// Only that this much time goes by. A state has no clock of its own, so it waits for time as for anything else.
@@ -197,6 +200,8 @@ pub enum Answer {
     Rules(Box<Result<Ruled, Error>>),
     /// For [`Request::Note`].
     Note(Result<(), Error>),
+    /// For [`Request::Place`].
+    Place(Result<(), Error>),
     /// For [`Request::Settings`]: all there is by now, or `None` when nothing is kept.
     Settings(Result<Option<Settings>, Error>),
     /// For [`Request::Pause`]: the time is over.
@@ -220,6 +225,7 @@ impl Request {
             Self::Subagent(..) => Answer::Subagent(Box::new(Err(error))),
             Self::Rules(_) => Answer::Rules(Box::new(Err(error))),
             Self::Note(..) => Answer::Note(Err(error)),
+            Self::Place(_) => Answer::Place(Err(error)),
             Self::Settings(_) => Answer::Settings(Err(error)),
             // Nobody can wait for it any longer.
             Self::Pause(_) => Answer::Paused,
@@ -256,6 +262,59 @@ impl Covered {
             .page
             .and_then(NonZeroU64::new)
             .unwrap_or(NonZeroU64::MIN)
+    }
+
+    /// Which page it is, among those there are.
+    pub fn paging(&self) -> Paging {
+        Paging {
+            number: self.number(),
+            size: self.page.size,
+            total: self.page.total,
+            has_more: self.page.more,
+        }
+    }
+
+    /// The last page there is, where this one is beyond it and so has nothing.
+    pub(crate) fn last_instead(&self) -> Option<NonZeroU64> {
+        let last = self.paging().pages()?;
+        (self.page.items.is_empty() && self.number() > last).then_some(last)
+    }
+
+    /// The first and the last of the items that show, counted from 1 among all there are, and how many those are. `None`
+    /// where none show, or the service doesn't say how many there are.
+    pub fn range(&self) -> Option<(u64, u64, u64)> {
+        let total = self.page.total.filter(|_| !self.page.items.is_empty())?;
+        let (number, size) = (self.number().get(), self.page.size.try_into().ok()?);
+        let first = (number - 1).saturating_mul(size).saturating_add(1);
+        let last = number.saturating_mul(size).min(total);
+        (size > 0).then_some((first.min(total), last, total))
+    }
+}
+
+/// Which page of the items is asked for or shows, among those there are, as the foot of their list says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Paging {
+    /// Its number, counted from 1.
+    pub number: NonZeroU64,
+    /// How many items a page has at the most.
+    pub size: usize,
+    /// How many items there are, where the service says so.
+    pub total: Option<u64>,
+    /// Whether another page follows.
+    pub has_more: bool,
+}
+
+impl Paging {
+    /// How many pages there are, one at the least, where the service says how many items.
+    pub fn pages(&self) -> Option<NonZeroU64> {
+        let size = NonZeroU64::new(self.size.try_into().ok()?)?;
+        NonZeroU64::new(self.total?.div_ceil(size.get()).max(1))
+    }
+
+    /// The page that Previous goes to: the one before, or the last there is where this one is beyond the end.
+    pub fn previous(&self) -> Option<NonZeroU64> {
+        let before = NonZeroU64::new(self.number.get() - 1)?;
+        Some(self.pages().map_or(before, |last| before.min(last)))
     }
 }
 

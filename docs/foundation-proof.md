@@ -130,6 +130,44 @@ Low-power cores, once, for the record. Nothing is met there with a tool, and wit
 | Scrolling | no | 4.78 | 6.54 | 6.69 | 6.56 |
 | 5,000 rows opening | no | 5.18 | 7.05 | 29.20 | 28.77 |
 
+### Opening a list, a conversation and a text (M3, checkpoint 3)
+
+On 2026-12-22, on the same laptop, any core. The limit is gate 2's 4 ms for what is opened again and again.
+
+**In the demonstration,** on the Intel GPU, 200 answers in the conversation, no tool, eight openings, the whole process, one
+run each: `.agent/scripts/measure-demo.sh 1 screen "" "items back"`. The worst frame of each opening, milliseconds.
+
+| | First | Later | |
+|---|---|---|---|
+| 100 items open | 4.1, and 7.2 in a program just started | 1.8 to 3.2 | **The first misses** |
+| The conversation, by its address | 6.7 | 6.6 to 8.2, one 14.0 | **Missed.** It is a new step, whose conversation is read anew |
+| The conversation, by Back | 3.6 | 3.1 to 3.6 | Met |
+
+- **Where the frame by the address goes:** 2.4 to 2.7 ms to parse the Markdown of 200 answers, 0.7 to show them. The rest
+  wasn't split.
+- With a tool, opening took 24 to 34 ms and going back 27 to 45. Nothing was done about it.
+
+**On the client's own test window,** with a tool listening and no graphics card, the drawing thread
+(`items::stress`, in release): the first frame of 100 items 3.37 ms at 1280 and 3.04 at 390, where it was 8.0; a frame of
+scrolling 0.60 at worst.
+
+**The longest text, 128 KiB,** with a tool listening and no graphics card, the first frame at 1280 / 390 pixels, best of five
+(`item::stress` in `mikoshi-preview`, in release). The limit is 100 ms to open and 16.7 for each frame after.
+
+| | egui | This client's own window |
+|---|---|---|
+| A table of 29,000 cells | 67.9 / 63.2 | 29.6 / 30.2 |
+| A table whose words wrap | 20.1 / 29.2 | 9.8 / 10.2 |
+| Many paragraphs | 25.4 / 25.1 | 15.8 / 15.6 |
+| One paragraph | 24.2 / 25.8 | 31.9 / 33.4 |
+| One line | 14.5 / 15.6 | 21.3 / 22.5 |
+| A block of code | 12.6 / 12.3 | 4.5 / 4.4 |
+| Short lines | 3.4 / 3.2 | 2.5 / 2.5 |
+| Deep JSON | 2.1 / 1.5 | 1.4 / 1.2 |
+
+The worst frame after the first is 6.3 ms, one line scrolling. All are within the limit, so 128 KiB stays, on this laptop; a
+slower machine wasn't measured. A table is one block and is laid out whole, so it is what a larger limit would break first.
+
 ## What was built
 
 - `native/native-markdown` names no toolkit: the blocks of a message, read again only where they changed; a

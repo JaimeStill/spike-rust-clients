@@ -52,6 +52,10 @@ pub enum Focus {
 pub enum InHeader {
     /// The button that shows the side pane.
     Contexts,
+    /// The button back to where the client was before, which a browser has for the web client.
+    Back,
+    /// The button forward to where it was before going back.
+    Forward,
     /// The search field.
     Search,
     /// The button that shows the notices.
@@ -66,23 +70,35 @@ pub enum InHeader {
     Settings,
 }
 
-/// A key of the page: the character that does from anywhere what a control of the header does.
+/// A key of the page: what does from anywhere what a control of the header does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Binding {
-    /// The character, as [`Shortcut::character`] writes it.
-    pub character: char,
+    /// The character, as [`Shortcut::character`] writes it, or none where the key is the system's own for it, which
+    /// is heard in a field too and can't be turned off.
+    pub character: Option<char>,
     /// The control.
     pub control: InHeader,
 }
 
 /// Every key of the page, in the header's order: the one list that the page hears, the header shows beside each
 /// control, and the help lists.
-pub const BINDINGS: [Binding; 7] = {
+pub const BINDINGS: [Binding; 9] = {
     const fn on(character: char, control: InHeader) -> Binding {
-        Binding { character, control }
+        Binding {
+            character: Some(character),
+            control,
+        }
+    }
+    const fn own(control: InHeader) -> Binding {
+        Binding {
+            character: None,
+            control,
+        }
     }
     [
         on('t', InHeader::Contexts),
+        own(InHeader::Back),
+        own(InHeader::Forward),
         on('/', InHeader::Search),
         on('u', InHeader::Upload),
         on('n', InHeader::Notices),
@@ -95,7 +111,14 @@ pub const BINDINGS: [Binding; 7] = {
 impl Binding {
     /// The key as a keyboard names it, which is what a person looks for there.
     pub fn key(self) -> String {
-        self.character.to_uppercase().to_string()
+        let is_mac = cfg!(target_os = "macos");
+        match (self.character, self.control) {
+            (Some(character), _) => character.to_uppercase().to_string(),
+            (None, InHeader::Forward) if is_mac => "\u{2318}+]".to_owned(),
+            (None, InHeader::Forward) => "Alt+\u{2192}".to_owned(),
+            (None, _) if is_mac => "\u{2318}+[".to_owned(),
+            (None, _) => "Alt+\u{2190}".to_owned(),
+        }
     }
 }
 
@@ -104,6 +127,8 @@ impl InHeader {
     pub fn name(self) -> &'static str {
         match self {
             Self::Contexts => "Contexts",
+            Self::Back => "Back",
+            Self::Forward => "Forward",
             Self::Search => "Search",
             Self::Notices => "Notices",
             Self::Signals => "Signals",
@@ -117,6 +142,8 @@ impl InHeader {
     fn opens(self) -> Command {
         match self {
             Self::Contexts => Command::ToggleContexts,
+            Self::Back => Command::Back,
+            Self::Forward => Command::Forward,
             Self::Search => Command::EditSearch,
             Self::Notices => Command::ToggleNotices,
             Self::Signals => Command::Open(Location::Signals),
@@ -151,6 +178,8 @@ pub enum InView {
     Item(ItemId),
     /// The button to the page before.
     PreviousPage,
+    /// The number of the page that shows, to type another in.
+    PageNumber,
     /// The button to the page after.
     NextPage,
     /// How many items a page has.
@@ -417,12 +446,12 @@ impl State {
         if !self.settings().has_shortcuts {
             return Vec::new();
         }
-        let shortcuts = BINDINGS.into_iter().map(|binding| {
+        let shortcuts = BINDINGS.into_iter().filter_map(|binding| {
             let command = binding.control.opens();
-            Shortcut {
-                character: binding.character,
+            Some(Shortcut {
+                character: binding.character?,
                 command: self.check(&command).map(|()| command),
-            }
+            })
         });
         shortcuts.collect()
     }
@@ -436,6 +465,12 @@ impl State {
     /// The path of the context that shows, once it is read.
     pub fn path_shown(&self) -> Option<String> {
         self.path().shown().map(path_label)
+    }
+
+    /// What stands for the context atop its views: its path, or its id where that can't be read.
+    pub fn path_said(&self) -> Option<String> {
+        let unread = || self.path().error().map(|_| self.selected().to_string());
+        self.path_shown().or_else(unread)
     }
 
     /// What a control offers, whatever covers it.
@@ -477,7 +512,11 @@ impl State {
                 0 => None,
                 count => Some(format!("{count} under way")),
             },
-            InHeader::Contexts | InHeader::Help | InHeader::Settings => None,
+            InHeader::Contexts
+            | InHeader::Back
+            | InHeader::Forward
+            | InHeader::Help
+            | InHeader::Settings => None,
         };
         let label = counted.map_or(name.to_owned(), |count| format!("{name}, {count}"));
         self.button(label, control.opens())
@@ -510,12 +549,6 @@ impl State {
             }
             InPane::Row(key) => self.keyed_row(TreeId::Side, key)?,
         })
-    }
-
-    /// The name of every action the side pane may offer, whatever is selected, in order: its head keeps the room for
-    /// all of them, so that what is selected moves nothing beneath it.
-    pub fn pane_labels(&self) -> Vec<&'static str> {
-        PANE_TASKS.into_iter().filter_map(pane_label).collect()
     }
 
     fn notice_control(&self, control: &InNotices) -> Option<Control> {

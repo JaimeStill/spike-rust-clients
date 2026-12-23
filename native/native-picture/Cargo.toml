@@ -1,0 +1,21 @@
+# See STANDARDS.md
+[package]
+name = "native-picture"
+version = "0.1.0"
+description = "Pictures that came from elsewhere, decoded within a stated memory"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+image.workspace = true
+zune-jpeg.workspace = true
+
+[dev-dependencies]
+# Its encoder, for the pictures the tests read. It turns zune-jpeg's features on, so the tests build the routines that
+# are left out of an app, and an assertion in `jpeg` sees that they aren't used.
+image = { workspace = true, features = ["jpeg"] }
+
+[lints]
+workspace = true

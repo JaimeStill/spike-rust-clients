@@ -54,6 +54,8 @@ pub enum Kind {
         /// Its lines, without their line breaks.
         lines: Vec<Text>,
     },
+    /// Some of the lines of a file, a text to each: see [`Form::File`].
+    Lines(Vec<Text>),
     /// A table. The first row is its head.
     Table {
         /// How each column is aligned.
@@ -91,7 +93,7 @@ impl Block {
             Kind::Heading(_, text) | Kind::Paragraph(text) | Kind::Image { words: text, .. } => {
                 (Some(text), &[], &[])
             }
-            Kind::Code { lines, .. } => (None, lines, &[]),
+            Kind::Code { lines, .. } | Kind::Lines(lines) => (None, lines, &[]),
             Kind::Table { rows, .. } => (None, &[], rows),
             Kind::Title(_) | Kind::Rule => (None, &[], &[]),
         };
@@ -121,7 +123,11 @@ impl Block {
                     text.cite(citations);
                 }
             }
-            Kind::Title(_) | Kind::Code { .. } | Kind::Image { .. } | Kind::Rule => {}
+            Kind::Title(_)
+            | Kind::Code { .. }
+            | Kind::Lines(_)
+            | Kind::Image { .. }
+            | Kind::Rule => {}
         }
     }
 }

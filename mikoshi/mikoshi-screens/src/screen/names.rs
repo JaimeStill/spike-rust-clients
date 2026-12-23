@@ -30,6 +30,7 @@ pub(super) fn name(state: &State, focus: &Focus) -> Option<Id> {
 pub(super) fn field_of(id: &Id) -> Option<Field> {
     Some(match id {
         Id::Header(InHeader::Search) => Field::Search,
+        Id::View(InView::PageNumber) => Field::Page,
         Id::View(InView::Message) => Field::Message,
         Id::View(InView::Note(call)) => Field::Note(*call),
         Id::Dialog(InDialog::Name) => Field::Name,

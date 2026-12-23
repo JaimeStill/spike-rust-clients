@@ -9,6 +9,7 @@ use native_core::page::{Page, PageRequest};
 use native_core::request::Write;
 use native_http::client::Client;
 use native_http::gather::gather;
+use native_http::runtime::Bench;
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
@@ -68,6 +69,33 @@ impl IngestState {
     pub fn is_retryable(&self) -> bool {
         matches!(self, Self::Incomplete | Self::Failed | Self::Cancelled)
     }
+}
+
+/// A length in bytes in words, as in "6.8 MB": in steps of a thousand, to a tenth, as the web client says it.
+pub fn size_in_words(bytes: u64) -> String {
+    const STEPS: [&str; 5] = ["kB", "MB", "GB", "TB", "PB"];
+    if bytes < 1000 {
+        return format!("{bytes} byte{}", if bytes == 1 { "" } else { "s" });
+    }
+    let mut unit = 1000_u64;
+    let mut step = 0;
+    while step + 1 < STEPS.len() && bytes / unit >= 1000 {
+        (unit, step) = (unit * 1000, step + 1);
+    }
+    // Halves go up.
+    let tenths = (u128::from(bytes) * 10 + u128::from(unit) / 2) / u128::from(unit);
+    let (whole, tenth) = (tenths / 10, tenths % 10);
+    let whole = if whole >= 1000 {
+        format!("{},{:03}", whole / 1000, whole % 1000)
+    } else {
+        whole.to_string()
+    };
+    let tenth = if tenth == 0 {
+        String::new()
+    } else {
+        format!(".{tenth}")
+    };
+    format!("{whole}{tenth} {}", STEPS[step])
 }
 
 /// One item, as every list has it.
@@ -341,16 +369,23 @@ pub struct Retried {
 #[derive(Debug, Clone)]
 pub struct Items {
     client: Client,
+    bench: Bench,
 }
 
 impl Items {
     /// Makes the service over `client`.
     pub fn new(client: Client) -> Self {
-        Self { client }
+        let bench = Bench::default();
+        Self { client, bench }
     }
 
     pub(crate) fn client(&self) -> &Client {
         &self.client
+    }
+
+    /// Where content is decoded.
+    pub(crate) fn bench(&self) -> &Bench {
+        &self.bench
     }
 }
 

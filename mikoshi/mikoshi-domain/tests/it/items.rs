@@ -14,7 +14,7 @@ use mikoshi_domain::digest::Sha256;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::{ContextId, ItemId};
 use mikoshi_domain::items::{
-    IngestState, Item, ItemType, Items, Making, Origin, Provenance, Retried,
+    IngestState, Item, ItemType, Items, Making, Origin, Provenance, Retried, size_in_words,
 };
 use mikoshi_domain::occurrence::SourceKind;
 use native_core::error::Error as ServiceError;
@@ -412,4 +412,24 @@ fn every_operation_is_send(
     send(items.withdraw(id, at, &once()));
     send(items.delete(id, &once()));
     send(items.retry(id, &once()));
+}
+
+/// What the web client's `formatBytes` says of each, by Node's `Intl.NumberFormat`.
+#[test]
+fn a_size_is_said_as_the_web_client_says_it() {
+    for (bytes, said) in [
+        (0, "0 bytes"),
+        (1, "1 byte"),
+        (999, "999 bytes"),
+        (1000, "1 kB"),
+        (1049, "1 kB"),
+        (1050, "1.1 kB"),
+        (6_800_000, "6.8 MB"),
+        (108_300_000, "108.3 MB"),
+        (999_950, "1,000 kB"),
+        (1_250_000_000_000, "1.3 TB"),
+        (18_000_000_000_000_000_000, "18,000 PB"),
+    ] {
+        assert_eq!(size_in_words(bytes), said);
+    }
 }

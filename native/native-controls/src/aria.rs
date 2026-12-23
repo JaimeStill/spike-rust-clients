@@ -160,6 +160,8 @@ pub struct Node {
     pub selected: Option<bool>,
     /// `aria-checked`, where it can be.
     pub checked: Option<bool>,
+    /// `aria-current="page"`, on the one that leads to what shows. AccessKit 0.24 passes it on in Windows alone.
+    pub current: bool,
     /// `aria-disabled`.
     pub disabled: bool,
     /// `aria-modal`.

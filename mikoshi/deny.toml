@@ -150,6 +150,21 @@ deny = [
     "mikoshi-app",
     "mikoshi-preview",
   ] },
+  # native-picture: layer 1.
+  { crate = "native-picture", wrappers = [
+    "native-http",
+    "native-fixture",
+    "native-toolkit",
+    "native-egui",
+    "native-own",
+    "native-components",
+    "mikoshi-domain",
+    "mikoshi-fixture",
+    "mikoshi-state",
+    "mikoshi-screens",
+    "mikoshi-app",
+    "mikoshi-preview",
+  ] },
   # native-core: layer 1.
   { crate = "native-core", wrappers = [
     "native-http",

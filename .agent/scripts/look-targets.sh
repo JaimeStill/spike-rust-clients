@@ -14,6 +14,9 @@
 # It opens one window, takes the size the compositor gives, and comes to rest: look captures once
 # the picture holds still, and fails if it never does.
 #
+# MIKOSHI_READ_ONLY=1 is set too, so the client refuses every write at the service. A target that has to write is
+# one of its own, named for it, whose RUN unsets that.
+#
 # WGPU_BACKEND=gl and LIBGL_ALWAYS_SOFTWARE=1 are set. RUN overrides either: env WGPU_BACKEND=vulkan ...
 #
 # Targets for this machine only go in .agent/look-targets.sh, in the same form.
@@ -42,6 +45,11 @@ target preview-built-unheard '' \
 target app \
   'cd mikoshi && cargo build --locked -p mikoshi-app -j 8' \
   'export XDG_CONFIG_HOME=/tmp/m/config XDG_STATE_HOME=/tmp/m/state XDG_CACHE_HOME=/tmp/m/cache XDG_DATA_HOME=/tmp/m/data; exec target/debug/mikoshi-app'
+
+# The same, allowed to write to this experiment's own Mikoshi: only for a check of what sends, creates or deletes.
+target app-writes \
+  'cd mikoshi && cargo build --locked -p mikoshi-app -j 8' \
+  'unset MIKOSHI_READ_ONLY; export XDG_CONFIG_HOME=/tmp/m/config XDG_STATE_HOME=/tmp/m/state XDG_CACHE_HOME=/tmp/m/cache XDG_DATA_HOME=/tmp/m/data; exec target/debug/mikoshi-app'
 
 # The same, launched again once the first closes, on the same folders: what the first chose, the second shows.
 target app-restart \

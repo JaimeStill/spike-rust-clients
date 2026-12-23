@@ -1,6 +1,6 @@
 //! What is in the item that shows, how its ingest goes, and saving it to the disk.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::error::Error;
@@ -9,9 +9,11 @@ use mikoshi_domain::id::ItemId;
 use mikoshi_domain::items::{Item, ItemType};
 use mikoshi_domain::stages::{Progress, Stages};
 use native_core::error::Error as ServiceError;
+use native_http::file::safe_name;
 
+use super::ended::How;
 use super::{Live, State};
-use crate::command::{NoticeKey, Refusal};
+use crate::command::{Command, Pick, Refusal};
 use crate::kit::load::Load;
 use crate::kit::notices::Notice;
 use crate::location::Location;
@@ -35,7 +37,7 @@ impl Save {
     }
 
     /// Where it goes.
-    pub fn to(&self) -> &std::path::Path {
+    pub fn to(&self) -> &Path {
         &self.to
     }
 
@@ -43,6 +45,17 @@ impl Save {
     pub fn written(&self) -> u64 {
         self.written
     }
+}
+
+/// How the last download of an item stands, for the place where it was asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Saving {
+    /// It goes on, and this much of the item's length is written.
+    On(u64),
+    /// It is saved, or the person stopped it, and this says which.
+    Done(String),
+    /// It failed, and this says why.
+    Failed(String),
 }
 
 /// What is in it.
@@ -74,7 +87,6 @@ impl State {
             view.stages = Some(StagesView {
                 turn,
                 stages: Stages::default(),
-                is_open: None,
                 live: Live::Waiting,
             });
         }
@@ -118,9 +130,7 @@ impl State {
     pub(super) fn toggle_stages(&mut self) {
         if let View::Item(view) = &mut self.view {
             let is_open = view.shows_stages();
-            if let Some(stages) = &mut view.stages {
-                stages.is_open = Some(!is_open);
-            }
+            view.opens_stages = Some(!is_open);
         }
     }
 
@@ -148,13 +158,47 @@ impl State {
         &self.saves
     }
 
+    /// How the last download of an item stands, since the client opened.
+    pub fn saving_of(&self, item: ItemId) -> Option<Saving> {
+        let mut going = self.saves.iter();
+        let going = going.find(|save| save.item.id == item);
+        going
+            .map(|save| Saving::On(save.written))
+            .or_else(|| self.saved.of(item))
+    }
+
+    /// Lets go of a download that ended, and says how where it was asked for and to whoever listens.
+    fn save_ended(&mut self, index: usize, how: How, say: impl FnOnce(&str) -> String) {
+        let save = self.saves.remove(index);
+        let text = say(&save.item.name);
+        self.tell(text.clone());
+        let to = Location::Item {
+            context: save.context,
+            item: save.item.id,
+        };
+        self.saved.set(save.item.id, how, Notice { text, to });
+    }
+
+    /// What saves an item's content: into the person's downloads, by its own name made safe, as a browser does. Where the
+    /// system names no such folder, its own dialog asks for a place.
+    pub(crate) fn saving(&self, item: &Item) -> Command {
+        let item = Box::new(item.clone());
+        match &self.downloads {
+            Some(folder) => {
+                let name = safe_name(&item.name, "item");
+                Command::Save(item, folder.join(name))
+            }
+            None => Command::Pick(Pick::Place(item)),
+        }
+    }
+
     pub(super) fn check_save(&self, item: &Item) -> Result<(), Refusal> {
         let is_free = self.saves.iter().all(|save| save.item.id != item.id);
         is_free.then_some(()).ok_or(Refusal::Saving)
     }
 
     pub(super) fn save(&mut self, item: Box<Item>, to: PathBuf) {
-        self.notices.clear(&NoticeKey::Save(item.id));
+        self.saved.forget(item.id);
         let turn = self.next_turn();
         self.saves.push(Save {
             turn,
@@ -172,7 +216,9 @@ impl State {
 
     /// Letting go of it leaves nothing on the disk, or what was there before.
     pub(super) fn stop_save(&mut self, item: ItemId) {
-        self.saves.retain(|save| save.item.id != item);
+        if let Some(index) = self.saves.iter().position(|save| save.item.id == item) {
+            self.save_ended(index, How::Done, |name| format!("Stopped saving {name}."));
+        }
     }
 }
 
@@ -260,10 +306,12 @@ impl State {
         };
         match heard {
             Heard::Read(written) => self.saves[index].written = written,
-            Heard::Saved => {
-                let save = self.saves.remove(index);
-                let name = save.to.file_name().unwrap_or_default().to_string_lossy();
-                self.tell(format!("Saved {name}."));
+            Heard::Saved(to) => {
+                let name = to.file_name().unwrap_or_default().to_string_lossy();
+                let folder = to.parent().and_then(Path::file_name);
+                let place = folder.map(|it| format!(" in {}", it.display()));
+                let told = format!("Saved {name}{}.", place.unwrap_or_default());
+                self.save_ended(index, How::Done, |_| told);
             }
             Heard::Failed(error) => self.save_failed(index, &error),
             Heard::Lost => {
@@ -275,14 +323,9 @@ impl State {
     }
 
     fn save_failed(&mut self, index: usize, error: &Error) {
-        let save = self.saves.remove(index);
-        let text = format!("{} wasn't saved: {error}.", save.item.name);
-        let to = Location::Item {
-            context: save.context,
-            item: save.item.id,
-        };
-        self.tell(text.clone());
-        self.notices
-            .set(NoticeKey::Save(save.item.id), Notice { text, to });
+        self.save_ended(index, How::Failed { is_seen: false }, |name| {
+            let text = format!("{name} wasn't saved: {error}");
+            format!("{}.", text.trim_end_matches('.'))
+        });
     }
 }

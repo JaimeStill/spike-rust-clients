@@ -44,6 +44,7 @@ impl App for Draft {
         let prompt = Prompt {
             words: "Ask",
             key: None,
+            is_centered: false,
         };
         field(ui, &self.theme, &1, self.place, (&self.text, Some(prompt)));
     }

@@ -30,7 +30,7 @@ before it is built ([0009](0009-tighten-then-screens.md)).
 | ALSA, LGPL | Playing audio on Linux | Allowed; playing is untried |
 | GStreamer, LGPL, with plugins under several licenses | Video, and AAC, on Linux | A proposal; its GPL plugins are [A14](../../context/questions.md) |
 
-PDFs need none, and pictures none that we know of: crates in the app draw them.
+PDFs need none that we know of, and pictures none: crates in the app draw them ([0011](0011-pictures.md)).
 
 **`cpal` as it is breaks the first rule.** On Linux its 0.18.2 always depends on `alsa`, whose `alsa-sys` 0.4.0 links the
 system's `libasound` when the app is built, even where `cpal` plays through PulseAudio. So audio needs a helper that

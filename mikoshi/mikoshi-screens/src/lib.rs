@@ -14,7 +14,7 @@
 //!
 //! # Its interface (C15)
 //!
-//! - **Queries:** [`Screen::theme`], [`Screen::transcript`], and what the toolkit asks of a frame
+//! - **Queries:** `Screen::theme`, `Screen::transcript`, and what the toolkit asks of a frame
 //!   (`page`, `show`).
 //! - **Commands:** the screen's [`Command`](screen::Command)s, which the window runs as keys and clicks send them,
 //!   and [`Screen::ask`], which runs one of the state's.

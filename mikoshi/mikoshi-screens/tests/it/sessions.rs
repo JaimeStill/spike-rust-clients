@@ -271,6 +271,98 @@ fn the_citations_list_every_place_under_its_handle() {
     }
 }
 
+/// A session that cites one item in eight places. What it is called isn't known here.
+fn cites_often(request: &Request) -> Option<Answer> {
+    let Request::Session(..) = request else {
+        return None;
+    };
+    let own = occurrence(PDF, "output");
+    let places = (0..8).map(|at| own.replace(r#""start":0"#, &format!(r#""start":{at}"#)));
+    let places = places.collect::<Vec<_>>().join(",");
+    let cited = format!(r#""citations":[{{"handle":"h1","occurrences":[{places}]}}]"#);
+    let cites = turn(1, &[asked("a"), answered("b")]);
+    let held = Held {
+        turns: vec![cites.replace(r#""citations":[]"#, &cited)],
+        ..Held::default()
+    };
+    let read = transcript(&numbered(1), &held);
+    Some(Answer::Session(Box::new(Ok(
+        serde_json::from_str(&read).unwrap()
+    ))))
+}
+
+/// The names of the items come once the last link of a dialog has the focus. Each is so long that where its place is goes
+/// beneath it, so that all that is over the last link grows.
+#[test]
+fn a_link_in_a_dialog_stays_in_view_as_what_is_over_it_grows_and_one_scrolled_away_stays_away() {
+    let opened = |height: f32| {
+        let path = format!("/contexts/{SHARE}/chat/{}", numbered(1));
+        let mut window = at(&path, cites_often, 640.0);
+        window.resize((640.0, height));
+        window.app_mut().app.ask(Command::Begin(Task::Citations));
+        window.frame();
+        window.rest();
+        window
+    };
+    let name = |window: &mut Shown| {
+        let feed = window.app_mut().app.feed_mut();
+        feed.answer = cites;
+        feed.state.settle_with(cites);
+        window.frame();
+        window.rest();
+    };
+    let links = |window: &Shown| {
+        let state = window.app().app.state();
+        let rows = state.controls().into_iter().filter_map(|it| match it {
+            Focus::Dialog(row @ InDialog::Occurrence(_)) => Some(Id::Dialog(row)),
+            _ => None,
+        });
+        rows.collect::<Vec<_>>()
+    };
+    // Where there is room for all, before and after.
+    let mut whole = opened(3000.0);
+    let last = links(&whole).pop().unwrap();
+    let first = links(&whole).remove(0);
+    let far = |window: &Shown| {
+        let [first, last] = [&first, &last].map(|id| place(window, id).unwrap());
+        (last.top - first.top, last.height())
+    };
+    let before = far(&whole);
+    name(&mut whole);
+    let after = far(&whole);
+    assert!(after.0 > before.0 + 100.0, "{before:?} {after:?}");
+    for goes_away in [false, true] {
+        let mut window = opened(300.0);
+        go_to(&mut window, &last);
+        window.rest();
+        let is_shown = |window: &Shown, (_, high): (f32, f32)| {
+            place(window, &last).is_some_and(|at| (at.height() - high).abs() < 1.0)
+        };
+        assert!(is_shown(&window, before));
+        if goes_away {
+            let body = place(&window, &Id::Region(Region::Body)).unwrap();
+            window.point(body.center());
+            window.frame();
+            window.wheel(Wheel {
+                points: 2000.0,
+                ..Wheel::default()
+            });
+            window.frame();
+            window.rest();
+            assert!(!is_shown(&window, before), "it isn't scrolled away");
+        }
+        name(&mut window);
+        assert_eq!(window.app().page().find(&last).unwrap().name, LONG);
+        assert_eq!(window.app().focus(), Some(&last));
+        assert_eq!(
+            is_shown(&window, after),
+            !goes_away,
+            "{:?}",
+            place(&window, &last)
+        );
+    }
+}
+
 /// Fifty sessions, and no more.
 fn fifty(request: &Request) -> Option<Answer> {
     matches!(request, Request::Sessions(..)).then(|| {

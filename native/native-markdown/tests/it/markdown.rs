@@ -39,6 +39,7 @@ fn the_fixture_has_every_block() {
             Kind::Code { language, lines } => format!("{language} {}", lines.len()),
             Kind::Table { rows, columns } => format!("table {}x{}", rows.len(), columns.len()),
             Kind::Image { .. } => "image".to_owned(),
+            Kind::Lines(lines) => format!("lines {}", lines.len()),
             Kind::Title(_) | Kind::Rule => "rule".to_owned(),
         })
         .collect();
@@ -123,6 +124,18 @@ fn the_rest_of_markdown_is_read() {
         panic!("{:?}", blocks[10].kind)
     };
     assert_eq!(columns, &[Align::Center, Align::Right]);
+}
+
+#[test]
+fn a_block_of_html_ends_with_its_last_letter() {
+    let source = "<div>\n<b>raw</b>\n</div>\n\nafter";
+    let blocks = blocks(source);
+    let texts: Vec<_> = blocks
+        .iter()
+        .flat_map(Block::texts)
+        .map(Text::as_str)
+        .collect();
+    assert_eq!(texts, ["<div>\n<b>raw</b>\n</div>", "after"]);
 }
 
 #[test]

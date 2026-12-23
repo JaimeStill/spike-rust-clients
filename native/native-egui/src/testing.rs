@@ -9,8 +9,8 @@ use eframe::egui::accesskit::{ActionRequest, TreeId};
 use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
     self, Color32, Context, CursorIcon, Event, FullOutput, ImeEvent, Modifiers, MouseWheelSource,
-    MouseWheelUnit, OutputCommand, Plugin, PointerButton, Pos2, Shape, TouchDeviceId, TouchId,
-    TouchPhase, Ui, Vec2, ViewportCommand, ViewportId,
+    MouseWheelUnit, OutputCommand, Plugin, PointerButton, Pos2, Shape, TextureId, TouchDeviceId,
+    TouchId, TouchPhase, Ui, Vec2, ViewportCommand, ViewportId,
     epaint::{TextShape, Vertex},
 };
 use egui_kittest::Harness;
@@ -262,6 +262,41 @@ impl<A: App + 'static, const MAC: bool> Driver<A> for Contract<A, MAC> {
         }
     }
 
+    fn travel(&mut self, back: bool, by_key: bool) {
+        let (key, button, modifiers) = match (MAC, back) {
+            (true, true) => (
+                egui::Key::OpenBracket,
+                PointerButton::Extra1,
+                Modifiers::COMMAND,
+            ),
+            (true, false) => (
+                egui::Key::CloseBracket,
+                PointerButton::Extra2,
+                Modifiers::COMMAND,
+            ),
+            (false, true) => (egui::Key::ArrowLeft, PointerButton::Extra1, Modifiers::ALT),
+            (false, false) => (egui::Key::ArrowRight, PointerButton::Extra2, Modifiers::ALT),
+        };
+        for pressed in [true, false] {
+            self.event(if by_key {
+                Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers,
+                }
+            } else {
+                Event::PointerButton {
+                    pos: Pos2::new(1.0, 1.0),
+                    button,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }
+            });
+        }
+    }
+
     fn text(&mut self, text: &str) {
         self.event(Event::Text(text.to_owned()));
     }
@@ -455,6 +490,10 @@ fn read(shape: &Shape, families: &Families, add: &mut impl FnMut(Ink)) {
         Shape::Vec(all) => all.iter().for_each(|shape| read(shape, families, add)),
         // The shade at the end of what a field scrolls: egui's own, and no path, whose triangles have one color each.
         Shape::Mesh(mesh) if !mesh.vertices.chunks(4).all(is_one_color) => {}
+        // Letters and paths are drawn from the texture that egui keeps for them.
+        Shape::Mesh(mesh) if mesh.texture_id != TextureId::default() => {
+            add(Ink::Picture(rect(mesh.calc_bounds())));
+        }
         // A path, filled or stroked: its triangles.
         Shape::Mesh(mesh) => {
             let at = |index: u32| {

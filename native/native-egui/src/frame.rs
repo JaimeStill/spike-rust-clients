@@ -11,15 +11,15 @@ use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
-    Align2, Context, CursorIcon, Event, Frame as Around, Id, Key, KeyboardShortcut, Margin,
-    Modifiers, OpenUrl, Painter, Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind, TextBuffer,
-    TextEdit, Theme, Ui, UiBuilder, ViewportCommand, pos2,
+    Align2, Color32, Context, CursorIcon, Event, Frame as Around, Id, Key, KeyboardShortcut,
+    Margin, Modifiers, OpenUrl, Painter, Pos2, Rect as Box2, ScrollArea, Stroke, StrokeKind,
+    TextBuffer, TextEdit, Theme, Ui, UiBuilder, ViewportCommand, pos2,
 };
 use native_toolkit::adapter::{Update, accesskit_id};
 use native_toolkit::controls::aria::NodeId;
 use native_toolkit::{
-    Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape, WebAddress,
-    caret_after, text_place,
+    Backend, Color, Doing, Edited, Field, Job, Laid, Paint, Path, Picture, Point, Rect, Shape,
+    WebAddress, caret_after, text_place,
 };
 use std::rc::Rc;
 use std::sync::Arc;
@@ -175,6 +175,22 @@ impl Backend for Frame<'_> {
         raster.paint(&self.painter, path, paint);
     }
 
+    fn picture(&mut self, rect: Rect, picture: &Picture) {
+        let ctx = self.ui.ctx();
+        let place = area(rect);
+        if !self.painter.clip_rect().intersects(place) {
+            return;
+        }
+        let most = ctx.input(|input| input.max_texture_side);
+        let wide = rect.width() * ctx.pixels_per_point();
+        let Some(level) = picture.level(wide, most) else {
+            return;
+        };
+        let texture = bridge::with(ctx, |bridge| bridge.pictures.of(ctx, level));
+        let all = Box2::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        self.painter.image(texture, place, all, Color32::WHITE);
+    }
+
     fn text(&mut self, at: Point, laid: &Laid, ink: Option<Color>) {
         let Some(Text { galley, .. }) = laid.shaped().downcast_ref() else {
             return;
@@ -190,7 +206,7 @@ impl Backend for Frame<'_> {
         }
     }
 
-    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> bool {
+    fn edit(&mut self, node: NodeId, field: Field<'_>, doing: Doing<'_>) -> Edited {
         let typed = doing.typed;
         let id = Id::unique(("field", node.0));
         self.ui.memory_mut(|memory| {
@@ -215,7 +231,23 @@ impl Backend for Frame<'_> {
         } else {
             follow(self.ui.ctx(), id, field.text);
         }
+        if doing.is_whole {
+            let end = CCursor::new(field.text.chars().count());
+            let mut state = TextEditState::load(self.ui.ctx(), id).unwrap_or_default();
+            let all = CCursorRange::two(CCursor::new(0), end);
+            state.cursor.set_char_range(Some(all));
+            state.store(self.ui.ctx(), id);
+        }
         let is_typed = typed.is_some();
+        let has_keys = typed.is_some_and(|typed| {
+            let is_key = |it: &native_toolkit::Event| {
+                use native_toolkit::Event::{Key, Own, Text};
+                matches!(it, Key(_) | Own(_) | Text(_))
+            };
+            typed.iter().any(is_key)
+        });
+        let caret = |ui: &Ui| selected(ui.ctx(), id).map(|it| it.primary.index.0);
+        let stood = caret(self.ui);
         let mut before = None;
         if let Some(typed) = typed {
             let mut typed: Vec<_> = typed.iter().filter_map(theirs).collect();
@@ -268,7 +300,11 @@ impl Backend for Frame<'_> {
                 // Its line is lower than the toolkit's, so it stands in the middle of the place.
                 TextEdit::singleline(field.text)
                     .min_size(ui.available_size())
-                    .align(Align2::LEFT_CENTER)
+                    .align(if field.is_centered {
+                        Align2::CENTER_CENTER
+                    } else {
+                        Align2::LEFT_CENTER
+                    })
             };
             edit = edit
                 .id(id)
@@ -315,7 +351,10 @@ impl Backend for Frame<'_> {
             }
         });
         note(self.ui.ctx(), id, field.text);
-        shown.inner
+        Edited {
+            is_changed: shown.inner,
+            has_caret_moved: has_keys && caret(self.ui) != stood,
+        }
     }
 
     fn point(&mut self, shape: Shape) {

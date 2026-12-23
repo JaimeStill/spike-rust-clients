@@ -24,7 +24,7 @@ pub const HITS: &str =
 pub const PIECE: usize = 12;
 
 /// The context it's in, by its number.
-const IN: u64 = 7;
+pub const IN: u64 = 7;
 
 /// What is said in it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

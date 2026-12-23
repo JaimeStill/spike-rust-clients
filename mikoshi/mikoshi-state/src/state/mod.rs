@@ -15,6 +15,7 @@ mod chat;
 mod content;
 mod contexts;
 mod drafts;
+mod ended;
 mod focus;
 mod fresh;
 mod items;
@@ -30,6 +31,7 @@ use mikoshi_domain::contexts::Path;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
 use mikoshi_domain::time::Zone;
+use std::path::PathBuf;
 
 use crate::chat::Chat;
 use crate::command::{Command, Field, NoticeKey, Pick, Refusal, Task};
@@ -49,12 +51,15 @@ use changes::{Sending, Undo};
 use drafts::{Draft, Returned, Said};
 use fresh::Pin;
 use overlay::{Overlay, Pane};
+use places::{Kept, Step};
 use posts::Post;
 use uploads::Notes;
 
 pub(crate) use answers::beginning;
 pub(crate) use chat::is_savable;
-pub use content::Save;
+pub use content::{Save, Saving};
+pub use ended::AllNotices;
+use ended::Ended;
 pub use fresh::Live;
 
 /// How a client opens.
@@ -70,6 +75,8 @@ pub struct Start {
     pub left: Left,
     /// Whether it listens to what others change. Without, what shows is as old as its last read.
     pub is_live: bool,
+    /// Where what a person downloads goes, if the system says.
+    pub downloads: Option<PathBuf>,
     /// Whether it may only read at the service, which refuses every command that [writes](Command::writes).
     pub is_read_only: bool,
 }
@@ -83,6 +90,7 @@ impl Default for Start {
             is_wide: true,
             left: Left::default(),
             is_live: true,
+            downloads: None,
             is_read_only: false,
         }
     }
@@ -101,6 +109,9 @@ pub enum Event {
     /// The UI is to move the focus here, at once where the control is there and can have it, and otherwise not at
     /// all, as the DOM's `focus()` does. The UI owns the focus; the state keeps none.
     FocusRequested(Focus),
+    /// The UI is to give the focus back to what had it before the state last asked for it, or else to this, and to leave
+    /// everything where it is scrolled.
+    FocusReturned(Focus),
 }
 
 impl std::fmt::Display for Event {
@@ -109,7 +120,7 @@ impl std::fmt::Display for Event {
         match self {
             Self::Reported(report) => report.fmt(f),
             Self::Told(text) => f.write_str(text),
-            Self::PickWanted(_) | Self::FocusRequested(_) => Ok(()),
+            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned(_) => Ok(()),
         }
     }
 }
@@ -119,7 +130,7 @@ impl Event {
     pub fn told(&self) -> Option<String> {
         match self {
             Self::Reported(_) | Self::Told(_) => Some(self.to_string()),
-            Self::PickWanted(_) | Self::FocusRequested(_) => None,
+            Self::PickWanted(_) | Self::FocusRequested(_) | Self::FocusReturned(_) => None,
         }
     }
 }
@@ -129,7 +140,11 @@ impl Event {
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
     zone: Zone,
-    history: History<Location>,
+    history: History<Step>,
+    /// What the disk has of where the client is.
+    kept: Kept,
+    /// The step that shows: the visit that first opened it.
+    step: u64,
     selected: ContextId,
     path: Load<Path, Error>,
     view: View,
@@ -141,6 +156,8 @@ pub struct State {
     notes: Notes,
     told_of_notes: bool,
     saves: Vec<Save>,
+    /// How the last download of each item ended.
+    saved: Ended,
     query: String,
     overlay: Option<Overlay>,
     notices: Notices<NoticeKey, Location>,
@@ -161,6 +178,7 @@ pub struct State {
     outbox: Vec<Event>,
     is_live: bool,
     is_read_only: bool,
+    downloads: Option<PathBuf>,
     live: Live,
     pins: Vec<Pin>,
 }
@@ -177,12 +195,15 @@ impl State {
     pub fn new(start: Start) -> Self {
         let Left {
             settings,
+            place,
             uploads,
             news,
         } = start.left;
         let mut state = Self {
             zone: start.zone,
             history: History::default(),
+            kept: Kept::new(place),
+            step: 0,
             selected: ContextId::ROOT,
             path: Load::Reading(None),
             view: View::Signals,
@@ -198,6 +219,7 @@ impl State {
             notes: Notes::default(),
             told_of_notes: false,
             saves: Vec::new(),
+            saved: Ended::default(),
             query: String::new(),
             overlay: None,
             notices: Notices::default(),
@@ -215,6 +237,7 @@ impl State {
             outbox: news.into_iter().map(Event::Told).collect(),
             is_live: start.is_live,
             is_read_only: start.is_read_only,
+            downloads: start.downloads,
             live: Live::default(),
             pins: Vec::new(),
         };
@@ -284,11 +307,6 @@ impl State {
         }
     }
 
-    /// The notices.
-    pub fn notices(&self) -> &Notices<NoticeKey, Location> {
-        &self.notices
-    }
-
     /// The zone times are shown and typed in.
     pub fn zone(&self) -> &Zone {
         &self.zone
@@ -302,7 +320,8 @@ impl State {
             .settings
             .effects()
             .map(|wait| wait.map(Request::Settings));
-        let writes = settings.into_iter().chain(self.note_writes());
+        let writes = settings.into_iter().chain(self.place_write());
+        let writes = writes.chain(self.note_writes());
         let sends = self.sends().into_iter().chain(writes);
         sends.chain(reads).chain(self.unseen()).collect()
     }
@@ -394,6 +413,7 @@ impl State {
             Command::Forward => self.check_forward(),
             Command::ShowPage(number) => self.check_page(*number),
             Command::ShowPageSize(_) => self.check_page_size(),
+            Command::ShowTypedPage | Command::Write(Field::Page, _) => self.check_typed_page(),
             Command::Close => self.check_close(),
             Command::Dismiss(key) => self.check_dismiss(key),
             Command::Expand(tree, id) => self.check_expand(*tree, *id),
@@ -457,6 +477,7 @@ impl State {
             Command::Reload => self.reload(),
             Command::ShowPage(number) => self.show_page(number),
             Command::ShowPageSize(size) => self.show_page_size(size),
+            Command::ShowTypedPage => self.show_typed_page(),
             Command::ToggleContexts => self.toggle_contexts(),
             Command::ToggleNotices => self.toggle_notices(),
             Command::Dismiss(key) => self.dismiss(&key),
@@ -470,7 +491,10 @@ impl State {
                 self.overlay = None;
                 self.request_focus(Focus::Header(InHeader::Search));
             }
-            Command::LeaveSearch => self.request_focus(Focus::View(InView::Top)),
+            Command::LeaveSearch => {
+                self.outbox
+                    .push(Event::FocusReturned(Focus::View(InView::Top)));
+            }
             Command::Expand(tree, id) => self.with_tree(tree, |tree| tree.open(id)),
             Command::Collapse(tree, id) => self.with_tree(tree, |tree| tree.close(id)),
             Command::ReadMore(tree, id) => self.with_tree(tree, |tree| tree.read_more(id)),
@@ -487,6 +511,7 @@ impl State {
             Command::Begin(Task::Citations) => self.begin_citations(),
             Command::Begin(Task::Answers) => self.ask(Dialog::Answers),
             Command::Write(Field::Search, text) => self.query = text,
+            Command::Write(Field::Page, text) => self.write_page(text),
             Command::Write(Field::Name, text) => self.write_name(text),
             Command::Write(Field::Condition(index), text) => self.write_condition(index, text),
             Command::ChooseKind(kind) => self.choose_kind(kind),
@@ -563,6 +588,7 @@ impl State {
         self.drop_pins();
         self.start_uploads();
         self.keep_notes();
+        self.keep_place();
     }
 
     fn take(&mut self, wait: &Wait, answer: Answer) -> Option<Report> {
@@ -586,6 +612,7 @@ impl State {
             }
             (Request::Cited(items), Answer::Names(names)) => self.take_cited(items, names),
             (Request::Note(id, _), Answer::Note(written)) => self.note_written(*id, written),
+            (Request::Place(_), Answer::Place(_)) => self.place_written(),
             (Request::Settings(request), Answer::Settings(written)) => {
                 self.settings
                     .answer(&wait.clone().map(|_| request.clone()), written);

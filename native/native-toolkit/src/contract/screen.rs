@@ -28,6 +28,8 @@ pub enum Ink {
     Letters(Letters),
     /// A path, filled or stroked, as the triangles that cover it.
     Path(Area),
+    /// A picture, over all of a box.
+    Picture(Rect),
 }
 
 /// What a path covers, as whatever draws it is told: triangles, each in the path's color, let through by how much of
@@ -80,6 +82,7 @@ pub fn placed(marks: &[Mark], screen: &[Out], window: &Rect) -> Result<Vec<usize
             Mark::Fill(rect, _) => is_there(rect),
             Mark::Edge(rect, _, _, clip) => is_there(&rect.cut(clip)),
             Mark::Text(_) => !left.is_empty(),
+            Mark::Picture(rect, clip) => is_there(&rect.cut(clip)),
             Mark::Path(..) => false,
         };
         if !is_seen {
@@ -104,6 +107,10 @@ pub fn placed(marks: &[Mark], screen: &[Out], window: &Rect) -> Result<Vec<usize
                 }
                 left.is_empty()
             }
+            Mark::Picture(rect, clip) => {
+                matches!(&out.what, Ink::Picture(own)
+                    if is_same(own, rect) && is_same(&out.clip, clip))
+            }
             Mark::Path(..) => false,
         });
         let Some(found) = found else {
@@ -115,6 +122,7 @@ pub fn placed(marks: &[Mark], screen: &[Out], window: &Rect) -> Result<Vec<usize
                     letter.letter
                 ),
                 (Mark::Fill(rect, color), _) => format!("{color:?} at {rect:?} didn't come out"),
+                (Mark::Picture(rect, _), _) => format!("a picture at {rect:?} didn't come out"),
                 _ => "an edge didn't come out".to_owned(),
             });
         };

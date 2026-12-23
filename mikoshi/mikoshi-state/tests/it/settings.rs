@@ -6,7 +6,7 @@ use crate::support::Frame;
 use crate::support::files::Place;
 use crate::support::finished;
 use crate::support::states::run;
-use crate::support::{World, silence};
+use crate::support::{PSYOPS, World, context, silence};
 use mikoshi_domain::error::Error;
 use mikoshi_fixture::server::SOON;
 use mikoshi_fixture::store::Store;
@@ -14,6 +14,7 @@ use mikoshi_state::command::{Command, NoticeKey, Refusal};
 use mikoshi_state::disk::Disk;
 use mikoshi_state::focus::{Focus, InDialog, InView};
 use mikoshi_state::kit::controls::{Key, Kind, Press, route};
+use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Request, Wait};
 use mikoshi_state::settings::{
     self, CodeLines, Offered, Scheme, SetName, Setting, Settings, TextSize,
@@ -551,4 +552,27 @@ fn the_look_is_told_once_for_each_text_by_the_settings_module() {
     model.apply(settings::Command::Offer(offered.clone()));
     assert_eq!(model.events(), []);
     assert_eq!(model.offered(), &offered);
+}
+
+#[test]
+fn a_place_an_earlier_version_kept_among_the_settings_is_no_choice_and_goes_with_the_next_change() {
+    let search = format!("/contexts/{}/search?q=clandestine", context(PSYOPS));
+    for (index, format) in [r#""format":1,"#, ""].into_iter().enumerate() {
+        let place = Place::new(&format!("earlier-place-{index}"), Store::new(4, |it| it));
+        let file = place.folders().settings.join("settings.json");
+        fs::create_dir_all(place.folders().settings).unwrap();
+        let earlier = format!(r#"{{{format}"palette":"github","place":"{search}","later":1}}"#);
+        fs::write(&file, earlier).unwrap();
+        let (_, left) = Disk::open(&place.folders(), place.service.client());
+        assert_eq!(left.place, Location::HOME, "it isn't carried over");
+        let mut app = place.open("/");
+        assert_eq!(app.run(set(DARK)), Ok(()));
+        finished(&mut app, SOON);
+        let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(kept.get("place"), None, "{kept}");
+        assert_eq!(
+            (&kept["palette"], &kept["later"]),
+            (&"github".into(), &1.into())
+        );
+    }
 }

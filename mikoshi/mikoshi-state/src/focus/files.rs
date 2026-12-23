@@ -4,7 +4,7 @@ use mikoshi_domain::content::Preview;
 use mikoshi_domain::occurrence::Occurrence;
 
 use super::{CitedPlace, Control, InDialog, InView, Offer};
-use crate::command::{Command, Pick, Refusal, Task};
+use crate::command::{Command, Refusal, Task};
 use crate::dialog::Dialog;
 use crate::kit::controls::{Key, Kind, OwnKey};
 use crate::kit::load::Load;
@@ -262,8 +262,8 @@ impl State {
                 self.button("Stop saving", Command::StopSaving(item.id))
             }
             InView::Save => {
-                let pick = Pick::Place(Box::new(item.clone()));
-                self.button("Save to disk", Command::Pick(pick))
+                let saves = self.saving(item);
+                self.button(format!("Download {}", item.name), saves)
             }
             InView::Stages => {
                 view.stages()?;

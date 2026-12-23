@@ -68,6 +68,8 @@ pub struct Prompt<'a> {
     pub words: &'a str,
     /// The key that goes to the field, which stands at its end while the keyboard is elsewhere.
     pub key: Option<&'a str>,
+    /// Whether what is typed stands in the middle, as a short number's does.
+    pub is_centered: bool,
 }
 
 /// Shows a control of the page as a field with this text in it. What a person makes of that is the page's command.
@@ -101,6 +103,7 @@ pub fn field<I: Clone + PartialEq + Hash>(
     } else {
         theme.control(theme.ink)
     };
+    let is_centered = prompt.is_some_and(|it| it.is_centered);
     let prompt = prompt.filter(|_| text.is_empty());
     let key = prompt.and_then(|it| it.key);
     let key = key.filter(|_| ui.focus() != Some(id)).map(|key| {
@@ -133,6 +136,7 @@ pub fn field<I: Clone + PartialEq + Hash>(
         style,
         marks: (theme.primary.tint, theme.primary.ink),
         lines,
+        is_centered,
     };
     ui.edit(id, field);
     if let Some((key, at)) = key {

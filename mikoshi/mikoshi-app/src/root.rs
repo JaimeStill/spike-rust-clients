@@ -31,6 +31,7 @@ use std::time::Duration;
 use mikoshi_screens::screen::Command as ScreenCommand;
 use mikoshi_state::app::App;
 use mikoshi_state::disk::{Disk, Left};
+use mikoshi_state::location::Location;
 use mikoshi_state::state::Start as Opening;
 use native_catalog::Source;
 use native_catalog::Themes;
@@ -55,9 +56,10 @@ use crate::reactors::{CatalogWatcher, Inbox, Order, SchemeWatcher, orders};
 pub const OWN: &str = "http://127.0.0.1:18080/api";
 
 /// What the app may do at the service at `address`: change things only at this experiment's own, as it is written
-/// here, and only read anywhere else, by the SDK's read-only mode.
-pub fn access_to(address: &str) -> Access {
-    if address == OWN {
+/// here, and only read anywhere else, by the SDK's read-only mode. `only_reads` asks for that mode there too; nothing
+/// asks for more than the address allows.
+pub fn access_to(address: &str, only_reads: bool) -> Access {
+    if address == OWN && !only_reads {
         Access::ReadWrite
     } else {
         Access::ReadOnly
@@ -81,12 +83,16 @@ pub struct Entry {
     pub service: String,
     /// What the app may do there, which travels with the address: [`access_to`] says which.
     pub access: Access,
+    /// Where what the person downloads goes, if the system says.
+    pub downloads: Option<PathBuf>,
     /// Where the system's sets and the person's are, lowest precedence first.
     pub sets: Vec<(Source, PathBuf)>,
     /// Where the system's font files and the person's are, beside the system's own fonts.
     pub fonts: Vec<PathBuf>,
     /// What stands in for the scheme the system prefers, which is asked where this is `None`.
     pub scheme: Option<Scheme>,
+    /// Where the app opens, or `None` for where it was left. A launch that hands over to a running copy takes that one nowhere.
+    pub location: Option<Location>,
     /// The host's request that the app stop, which the entrypoint traps.
     pub stop: Stop,
     /// The token the launcher gave this launch to take the focus with (`XDG_ACTIVATION_TOKEN`), which a launch
@@ -213,6 +219,7 @@ pub fn run(entry: Entry) -> Outcome {
     let keeper = Keeper::new(
         disk.for_("state"),
         runtime.for_("state"),
+        (entry.location, entry.downloads),
         wake,
         state.clone(),
     );
@@ -351,21 +358,27 @@ impl Start for Opened {
 pub struct Keeper {
     disk: Need<(Disk, Left)>,
     runtime: Need<Arc<Runtime>>,
+    location: Option<Location>,
+    downloads: Option<PathBuf>,
     wake: Arc<dyn Fn() + Send + Sync>,
     out: Late<App>,
 }
 
 impl Keeper {
-    /// The subsystem that opens the state's app on `disk` and `runtime`, woken by `wake`, and puts it in `out`.
+    /// The subsystem that opens the state's app on `disk` and `runtime` at `location`, or
+    /// where it was left, woken by `wake`, and puts it in `out`. What a person downloads goes to `downloads`.
     pub fn new(
         disk: Need<(Disk, Left)>,
         runtime: Need<Arc<Runtime>>,
+        (location, downloads): (Option<Location>, Option<PathBuf>),
         wake: Arc<dyn Fn() + Send + Sync>,
         out: Late<App>,
     ) -> Self {
         Self {
             disk,
             runtime,
+            location,
+            downloads,
             wake,
             out,
         }
@@ -378,9 +391,13 @@ impl Start for Keeper {
         let runtime = self.runtime.get();
         // Told at launch, and every write refused before it is filled in, not only by the service's client.
         let is_read_only = disk.client().access() == Access::ReadOnly;
+        let location = self.location.clone();
+        let location = location.unwrap_or_else(|| left.place.clone());
         let opening = Opening {
             left,
             is_read_only,
+            location,
+            downloads: self.downloads.take(),
             ..Opening::default()
         };
         let wake = Arc::clone(&self.wake);
@@ -401,7 +418,7 @@ impl Shutdown for Keeper {
                     .to_owned(),
             ));
         };
-        if keep_settings(&mut app, KEEPING) {
+        if keep_last(&mut app, KEEPING) {
             Ok(())
         } else {
             Err(Failure::Failed(
@@ -456,11 +473,12 @@ struct Front {
     stop: Stop,
 }
 
-/// Waits for the person's choices to reach the disk, for `limit` at most, and says whether they did or were
-/// refused there, which the app has told already. It blocks, so it is for shutting down.
-pub fn keep_settings(app: &mut App, limit: Duration) -> bool {
-    app.wait_until(limit, |state| !state.is_keeping_settings());
-    !app.state().is_keeping_settings()
+/// Waits for the person's choices, and where they are, to reach the disk, for `limit` at most, and says whether the choices did
+/// or were refused there, which the app has told already. Nobody is told of a place that was late, as of one that couldn't be
+/// written. It blocks, so it is for shutting down.
+pub fn keep_last(app: &mut App, limit: Duration) -> bool {
+    app.wait_until(limit, |state| !state.is_keeping());
+    !app.state().is_keeping_choices()
 }
 
 /// The screen, and the orders the Reactors send it, which it runs at the start of a frame, on its own thread.

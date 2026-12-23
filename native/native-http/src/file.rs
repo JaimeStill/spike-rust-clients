@@ -136,6 +136,67 @@ impl Source {
     }
 }
 
+/// A name that is this program's to write a file under. An empty file holds it until then, as a browser's does, so that
+/// nothing else that is written meanwhile gets the same one, and goes with this unless it is [kept](Self::keep).
+#[derive(Debug)]
+pub struct Claim {
+    path: Option<PathBuf>,
+}
+
+impl Claim {
+    /// Claims `path`, or where something is there already, the first beside it with a number that isn't taken: "a (1).txt".
+    /// The folder for it is made where it isn't there, as a browser makes the one it downloads into, but none around that:
+    /// what is missing then is a disk, more likely.
+    pub async fn of(path: PathBuf) -> Result<Self, Error> {
+        /// How many names are tried. After those it is told as a folder that is full.
+        const MOST: u32 = 1000;
+        blocking(move || {
+            if let Some(folder) = path.parent().filter(|it| !it.is_dir())
+                && let Err(error) = fs::create_dir(folder)
+                && error.kind() != io::ErrorKind::AlreadyExists
+            {
+                return Err(failed("make the folder", folder, &error));
+            }
+            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+            let ending = path.extension().map(|it| format!(".{}", it.display()));
+            let ending = ending.unwrap_or_default();
+            let numbered =
+                (1..=MOST).map(|it| path.with_file_name(format!("{stem} ({it}){ending}")));
+            for name in std::iter::once(path.clone()).chain(numbered) {
+                match fs::File::create_new(&name) {
+                    Ok(_) => return Ok(Self { path: Some(name) }),
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(error) => return Err(failed("make", &name, &error)),
+                }
+            }
+            Err(Error::File(format!(
+                "{} is there {MOST} times",
+                path.display()
+            )))
+        })
+        .await
+    }
+
+    /// Where it is.
+    pub fn path(&self) -> &Path {
+        self.path.as_deref().unwrap_or(Path::new(""))
+    }
+
+    /// Leaves what is there now, and says where.
+    pub fn keep(mut self) -> PathBuf {
+        self.path.take().unwrap_or_default()
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        if let Some(path) = &self.path {
+            // What can't be removed is an empty file in the person's folder, and nothing to tell them of.
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 /// What a file holds, block by block, so that each can be checked as it is read again.
 #[derive(Debug)]
 pub(crate) struct Print {
@@ -343,13 +404,16 @@ pub fn read_whole(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, Error> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(failed("read", path, &error)),
     };
+    let bytes = read_all(file, limit).map_err(|error| failed("read", path, &error))?;
+    bytes.map(Some).ok_or(Error::TooLarge { limit })
+}
+
+/// All that `from` gives, or `None` when that is more than `limit` bytes, of which one more is read at the most.
+pub(crate) fn read_all(from: impl io::Read, limit: usize) -> io::Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
-    let mut start = io::Read::take(file, limit as u64 + 1);
-    io::Read::read_to_end(&mut start, &mut bytes).map_err(|error| failed("read", path, &error))?;
-    if bytes.len() > limit {
-        return Err(Error::TooLarge { limit });
-    }
-    Ok(Some(bytes))
+    let mut start = io::Read::take(from, limit as u64 + 1);
+    io::Read::read_to_end(&mut start, &mut bytes)?;
+    Ok(Some(bytes).filter(|it| it.len() <= limit))
 }
 
 pub(crate) fn failed(what: &str, path: &Path, error: &io::Error) -> Error {

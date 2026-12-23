@@ -5,6 +5,107 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **Checkpoint 3, Find and read, is done** (m3-find and m3-kept; pull request 116; [parity](parity.md)). 37 of 94 rows pass, from
+  23. Jaime ran checkpoint 2's build that day: "Checkpoint 2 looks good on my machine".
+  - What a person can do: walk the tree, open a context and its items, read Markdown, JSON, text and pictures, download the
+    rest, go back and forward to a place as it was left, and open the app where it was left.
+  - **Use and review found different faults, again.** Use found the missing Downloads folder, the foot that went with a
+    failed page, and the reader's place lost after a search. Review found a search's words on disk, files fetched to be
+    shown to nobody, and tests that passed with their rule taken out. Neither found the other's.
+  - **The lead's brief caused one of them:** it asked for the last place to be kept, and not what may be written to disk.
+  - **Two tests failed on Windows alone,** where a locked file can't be read, and the lead saw it two pushes late.
+  - Jaime's decision: a document over a threshold offers to be shown whole in the app (issue 120).
+- **Whose move a focus is decides whether the view scrolls** (m3-find, on the next entry; [parity](parity.md) S4).
+  - An item jumped to its top after a search or Settings, since the focus went back to its heading and the view went after it.
+    One that is given back scrolls nothing now, by the toolkit alone: from a layer, the search, and Back. The search had
+    sent the focus to the heading always; it goes back to what had it.
+  - The rule that keeps the focus in view was held by no test: with it always off, and always on, all of them passed. It is
+    one rule for a body and an item's text now, with a test in a view and one in a dialog.
+  - Two of the new tests were weak at first, and a planted fault showed the second: what had the focus before and the
+    fallback were one control, so either answer passed.
+  - The first mend went too far: a layer that closed after its opener was gone put the focus on a heading out of view, also
+    after a key. Only the very control that had it is given it unscrolled now; for any other, the one rule for a control
+    that is gone decides. The search gives it back to where a person came from by themselves too.
+  - What moves the caret brings its field into view, as in a browser: letters, keys, and text still being composed.
+  - Escape cleared a selection before it closed what was open, and did so where nothing was selected, so an empty Notices
+    stayed. It is heard last now, and only where something is selected.
+- **Two tests failed on Windows alone** (m3-find): they read files while a `Disk` still locked one, which Windows refuses.
+  The helper that reads them asks for each file's lock first now, so that Linux fails there too.
+- **What a check by use of finding and reading found** (m3-find, on the next entry; [parity](parity.md) S4, C1, C5, I6). Four
+  rows failed where every test passed.
+  - A download into a missing folder saved nothing and said so only behind the bell; one that worked said so only to a tool.
+    It is said now beneath what was pressed. The tests had asked whether it was told, not whether a person sees it.
+  - A row taller than the room, with the space asked for around it, was pushed out of view by its own reveal.
+  - The current tab was only drawn. It is told now, but AccessKit's adapter for Linux drops it.
+  - An item that is gone read as a wrong address: the check's stand-in for the service left out the field that names what
+    is gone. The client was right, and it gives the not-found view however a person comes to it.
+  - A fault planted in how egui draws a picture went unseen until the crate that runs the contract was asked. A
+    plant that matches no test says nothing about the test.
+  - The review of those mends found more. A failed download's sentence was held twice, in its place and in the notices, and
+    the two came apart when one was dismissed or forgotten; the notice is made of the other now. What had the focus was
+    brought back into view whenever the height of what is around it changed, so a download's end pulled a person back to the
+    top of a long text; now only what showed is kept in view. A test that a row shows whole held it to a constant, which a
+    row cut by 24 pixels still met; it is held to the row's own height now.
+- **The items are the toolkit's list, and a text stands in one box** (m3-find, on the next entry; [parity](parity.md) S4, I2, I3;
+  [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)).
+  - The list lays out only the items that show; laying out all of them is gone. The first frame of 100 fell from 8.0 to
+    3.4 ms on the test window. In the demonstration the first opening still misses 4 ms, by 0.1 to 3.2; the later ones meet it.
+  - Going back was measured wrong before: that went to the conversation by its address, a new step whose answers are parsed
+    anew, and takes 6.6 to 8.2 ms. By Back it takes 3.1 to 3.6.
+  - A test held a picture to the window's width with one 2 pixels wide, which no window is narrower than. The review found it.
+  - The longest text opens within 100 ms in each of eight shapes; the worst, a table of 29,000 cells, takes 68.
+- **What a review found of what is kept and fetched** (m3-kept, on the entries of m3-find below;
+  [0011](../docs/decisions/0011-pictures.md)).
+  - The words of a search went to disk, in the settings that every service shares, and the next launch asked them of
+    whichever service it was given. Where the client was left is one service's state now, in a file of its own beside its
+    uploads, and a search is kept as its context. The settings' format is 2, which has no place: an earlier one is dropped
+    at the next write.
+  - A PDF, a recording or a film was downloaded, up to 32 MiB, to show a line saying that it can't be shown: the screen
+    knew, and the state had begun. The domain answers it now, before any read.
+  - 0011 said that a JPEG's routines of unsafe code were off twice. On macOS they are built, by the clipboard's crate, and
+    only our call keeps them unused. Their pixels are the same as the plain ones', so the first test, which compared them,
+    could tell nothing; an assertion where the decoder is called can.
+  - A decoder can be stopped by what it reads: its bytes come 16 KB at a time and end once nobody waits. A WebP with loss
+    can't be, since its decoder takes all of them first.
+- **An item shows what is in it, and the side pane has the web's head** (m3-find, on its first entry below;
+  [parity](parity.md) T2, T5, I1 to I3, I6; [0011](../docs/decisions/0011-pictures.md)).
+  - A try by use that writes nothing can't write now: `look`'s targets run with writes refused by the client
+    (`MIKOSHI_READ_ONLY`), and `app-writes` alone lifts it. In the first round a replayed click had opened a Delete dialog on
+    real data. It was closed by hand; care had not been enough.
+  - The made-up service had no items, so no contract had ever seen their list. With twelve there, it found two faults at
+    once: the ring of the page's size was around a part of the control, and a click on an item cut off by the list's edge
+    was lost, since the press scrolled the item from under the pointer. A browser doesn't scroll for a press.
+  - Back and Forward in the header pushed the title off a window of 320 at the largest text. The screens' own tests
+    passed; the demonstration's, which take minutes, hadn't been run.
+  - **Opening 100 items misses gate 2.** Nearly all of the first frame, 7.3 of 8.0 ms on the test window, is laying out the
+    texts of all hundred, though a dozen are in view; what is kept from frame to frame saves nothing there. In the
+    demonstration on the Intel GPU (`measure-demo.sh 1 screen "" items`, one run, 200 answers in the conversation): with no
+    tool the first opening takes 6.4 ms and the next ones 2.3 to 3.0, and going back to the conversation 6.5 to 8.3; with an
+    accessibility tool 24.6 to 32.9 and 31.7 to 33.6 on the thread that draws, for a whole view that changes at once. The
+    toolkit's `List` lays out only what shows, and is the one that should have the items; a second way beside it wasn't
+    added.
+- **What a review found of going back** (m3-places, on the entry of m3-find below).
+  - A page beyond the end trapped a person: where items went meanwhile, the client showed an empty page 3 of 1, with no
+    control that led away. It asks for the last page there is now, once, so that a list that keeps shrinking isn't chased;
+    where that one is empty too, Previous leads to the last there is.
+  - A place further than five steps kept all that it had loaded, though the code said that it didn't. It keeps what the
+    person chose now: the page, its size, the search with its conditions, and whether an item's stages are open. That last
+    was lost at any distance.
+  - What a search found is asked for again on coming back, as every other read is, and shows meanwhile. What was typed in the
+    search and not asked comes back with its place.
+  - The model of `kept::*` goes back and forward too, beside sessions that were left before they were read. It found nothing.
+- **A place comes back as it was left** (m3-find; [parity](parity.md) S4 to S6, T4, C1 to C5; issue 98). The probe: Back to
+  a session kept what was written, and lost the scroll and the focus; and nothing a person could do sent Back at all.
+  - The idiom is a browser's: a history entry with a key, a few pages kept whole for coming back (its back/forward
+    cache), and the rest read again. The state keeps the views, the screen what is scrolled and focused, by the same
+    number for a step; and the toolkit, which owns the focus, is asked to give it back without scrolling to it.
+  - Tab selects the one line it comes to, on both backends. Without it a page number typed after Tab was added to the one
+    that stood there; the first test of it passed all the same, since 29 and 9 both mean the last page of 3.
+  - The least height of the items was two of the first one's at first. One long name on a phone made all of the view
+    scroll, and the foot left the window: seen in a capture, by no test. It is six lines of text now.
+  - The largest page, 100 items, takes 0.94 ms at worst for a frame of scrolling and 7.9 ms for its first
+    (`items::stress`), on this client's own test window, on the drawing thread, without a graphics card. Its rows have no icons,
+    so issue 92 isn't needed for them.
 - **Checkpoint 2, Ask a question, is done** (PR 105): 23 of 94 rows pass, by use, L1, L2, H1 to H5, H7 and H8 among them.
   Real questions were asked, stopped, and followed up, and the same session reads alike in the web client.
   - **Reviews and use found different faults.** Reading found the orders in which a message was lost or sent twice, and a link

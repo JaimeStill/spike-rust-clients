@@ -54,7 +54,7 @@ pub struct Terms {
     pub conditions: Conditions,
 }
 
-/// A path that leads nowhere. Only [`Location::read`] makes one.
+/// A path that leads nowhere: one that can't be read, or one whose context or item is gone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnknownPath(String);
 
@@ -67,6 +67,11 @@ impl fmt::Display for UnknownPath {
 impl Location {
     /// Where a client opens when it isn't told: the root context.
     pub const HOME: Self = Self::Context(ContextId::ROOT);
+
+    /// This place, once it turns out that nothing lives there.
+    pub(crate) fn lost(&self) -> UnknownPath {
+        UnknownPath(self.to_string())
+    }
 
     /// Reads a path, such as `/contexts/{id}/search?q=tape`. One that leads nowhere is
     /// [`Unknown`](Self::Unknown), one with a search condition that can't be read among them, since leaving
@@ -100,6 +105,20 @@ impl Location {
         })
     }
 
+    /// This place as it is kept on disk: a search is its context alone, since what a person looks for is theirs,
+    /// and a path that leads nowhere, which can hold such words too, is [`HOME`](Self::HOME).
+    pub fn to_keep(&self) -> Self {
+        match self {
+            Self::Search { context, .. } => Self::Context(*context),
+            Self::Unknown(_) => Self::HOME,
+            Self::Context(_)
+            | Self::Item { .. }
+            | Self::Sessions(_)
+            | Self::Session { .. }
+            | Self::Signals => self.clone(),
+        }
+    }
+
     /// The context it is in, or `None` for a place that spans every context.
     pub fn context(&self) -> Option<ContextId> {
         match self {
@@ -110,6 +129,13 @@ impl Location {
             | Self::Session { context, .. } => Some(*context),
             Self::Signals | Self::Unknown(_) => None,
         }
+    }
+}
+
+impl Default for Location {
+    /// [`HOME`](Self::HOME).
+    fn default() -> Self {
+        Self::HOME
     }
 }
 

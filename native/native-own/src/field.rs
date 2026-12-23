@@ -5,7 +5,7 @@ use crate::text::Fonts;
 use accesskit::{Action, Node, NodeId, Role, TextPosition, TextSelection as Selected};
 use native_toolkit::adapter::accesskit_id;
 use native_toolkit::controls::{Key, Press};
-use native_toolkit::{Drag, Event, Field, Line, Point, Rect, Style, node_id, text_place};
+use native_toolkit::{Drag, Edited, Event, Field, Line, Point, Rect, Style, node_id, text_place};
 
 /// AccessKit's box for a rectangle.
 fn bounds(rect: Rect) -> accesskit::Rect {
@@ -57,9 +57,9 @@ impl Kept {
         &mut self,
         fonts: &mut Fonts,
         field: &mut Field<'_>,
-        (typed, drags): (Option<&[Event]>, &[Drag]),
+        (typed, drags, is_whole): (Option<&[Event]>, &[Drag], bool),
         copy: &mut dyn FnMut(String),
-    ) -> bool {
+    ) -> Edited {
         if self.style != field.style {
             let text = std::mem::take(&mut self.text);
             self.editor = Editor::new(fonts, &text, &field.style);
@@ -71,9 +71,14 @@ impl Kept {
         self.rect = field.rect;
         self.inner = text_place(field.rect, field.style.line, field.lines);
         self.editor.wrap(fonts, self.inner().width());
+        self.center(field);
         for drag in drags {
             self.drag(fonts, *drag);
         }
+        if is_whole {
+            self.editor.select_all(fonts);
+        }
+        let stood = self.editor.selection().1;
         for event in typed.unwrap_or_default() {
             match event {
                 Event::Text(text) => {
@@ -91,16 +96,32 @@ impl Kept {
                 _ => {}
             }
         }
+        let has_caret_moved = self.editor.selection().1 != stood;
         if typed.is_none() && self.editor.is_composing() {
             // The keyboard has left. What was typed stays, as it looks.
             self.editor.accept(fonts);
         }
+        self.inner = text_place(field.rect, field.style.line, field.lines);
         self.editor.wrap(fonts, self.inner().width());
+        self.center(field);
         self.show_caret(field.lines.then_some(field.style.line));
         self.text = self.editor.text();
         let is_changed = self.text != *field.text;
         field.text.clone_from(&self.text);
-        is_changed
+        Edited {
+            is_changed,
+            has_caret_moved,
+        }
+    }
+
+    /// Moves where the text shows to the middle of its field, where it is to stand there and has room.
+    fn center(&mut self, field: &Field<'_>) {
+        if field.is_centered && !field.lines {
+            let lines = self.editor.lines();
+            let ends = lines.iter().filter_map(|it| it.stops.last());
+            let wide = ends.map(|(_, x)| *x).fold(0.0, f32::max);
+            self.inner.left += ((self.inner.width() - wide) / 2.0).max(0.0);
+        }
     }
 
     /// Where the text shows.

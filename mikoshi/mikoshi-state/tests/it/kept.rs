@@ -2,7 +2,7 @@
 //! comes when.
 //!
 //! A made-up service holds two sessions, one with a sub-agent, and makes a third. Every order of what a person does and
-//! what the service answers is walked to a depth of two steps from each of eleven beginnings, and 600 walks of 50
+//! what the service answers is walked to a depth of two steps from each of thirteen beginnings, and 600 walks of 50
 //! steps go on from those at random. After each step, what is written is looked for in every draft, on its way, and at the
 //! service, and a draft that holds what the service has says so. The same words are written to several agents, and each
 //! time they were counts apart: what never arrived is in the draft it was written in, whatever arrived beside it. The
@@ -75,6 +75,9 @@ enum Step {
     },
     /// They go to one of the [`places`](Life::places).
     Go(usize),
+    /// They go back to where they were, or forward again.
+    Back,
+    Forward,
     /// The service makes the session of the first message, or its answer to that is lost.
     Make,
     LoseMade,
@@ -529,6 +532,9 @@ impl Life {
         let here = self.state.location().to_string();
         let mut steps: Vec<Step> = (0..places.len()).map(Go).collect();
         steps.retain(|step| !matches!(step, Go(place) if places[*place] == here));
+        for (step, command) in [(Back, Command::Back), (Forward, Command::Forward)] {
+            steps.extend(self.state.check(&command).is_ok().then_some(step));
+        }
         let draft = self.state.draft();
         // Only one session is made, and only where the list shows it.
         let is_open = self.here().is_some() || (self.homes.len() == 2 && here == places[3]);
@@ -748,6 +754,8 @@ impl Life {
                 let to = Location::read(&self.places()[place]);
                 assert_eq!(self.state.run(Command::Open(to)), Ok(()));
             }
+            Step::Back => assert_eq!(self.state.run(Command::Back), Ok(())),
+            Step::Forward => assert_eq!(self.state.run(Command::Forward), Ok(())),
             Step::Make => {
                 let post = self.starts().unwrap();
                 let id = numbered(900);
@@ -1279,7 +1287,7 @@ const LOST: Step = Step::Lose {
 };
 
 /// What the walks begin with.
-fn beginnings() -> [Life; 11] {
+fn beginnings() -> [Life; 13] {
     use Step::*;
     let sent = [Write, SEND];
     let lost = [Write, SEND, LOST];
@@ -1300,6 +1308,9 @@ fn beginnings() -> [Life; 11] {
         [&read_side[..], &[Echo, SEND, LOST, Go(0), Echo, SEND]].concat(),
         // Into a new session.
         [&[Go(3)], &sent[..], &[Make]].concat(),
+        // With a session ahead that was left before it was read, on the way back to a message.
+        [&sent[..], &[Go(2), Back]].concat(),
+        [&read_side, &lost[..], &[Go(2), Go(0), Back, Back]].concat(),
         // Cut off.
         [&sent[..], &[Start(0), Say(0, None), Break(0)]].concat(),
     ];
@@ -1394,7 +1405,10 @@ fn nothing_written_is_lost_or_sent_twice_in_a_long_walk() {
             let mut steps = life.steps();
             // Going about is much of what can happen, and least of what matters, and a session goes seldom.
             if dice.roll(4) > 0 {
-                steps.retain(|step| !matches!(step, Step::Go(_)) || life.here().is_none());
+                steps.retain(|step| {
+                    !matches!(step, Step::Go(_) | Step::Back | Step::Forward)
+                        || life.here().is_none()
+                });
             }
             if dice.roll(8) > 0 {
                 steps.retain(|step| !matches!(step, Step::Vanish(_)));

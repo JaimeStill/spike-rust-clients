@@ -68,7 +68,11 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
         let start = || open(Start::default(), silent, width);
         let before = found(&start());
         for binding in BINDINGS {
-            let key = Key::Char(binding.character);
+            let Some(character) = binding.character else {
+                // The system's own keys: see `back_and_forward_are_seen_and_used`.
+                continue;
+            };
+            let key = Key::Char(character);
             let id = Id::Header(binding.control);
             let mut clicked = start();
             let at = place(&clicked, &id).unwrap_or_else(|| panic!("{id:?} isn't drawn"));
@@ -91,7 +95,7 @@ fn each_key_does_what_its_control_in_the_header_does_from_anywhere_but_a_field_o
             press(&mut writing, key);
             assert_eq!(found(&writing), there, "{binding:?} at {width}");
             let query = writing.app().app.state().query().to_owned();
-            assert_eq!(query, binding.character.to_string());
+            assert_eq!(query, character.to_string());
             // Under a dialog it isn't heard.
             let mut covered = start();
             press(&mut covered, Key::Char('?'));
@@ -128,6 +132,8 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
     let web = [
         ["Keys", "Action"],
         ["T", "Contexts"],
+        [BACK, "Back"],
+        [FORWARD, "Forward"],
         ["/", "Search"],
         ["U", "Upload"],
         ["N", "Notices"],
@@ -144,7 +150,9 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
     let keys = heard
         .iter()
         .map(|it| it.character.to_uppercase().to_string());
-    assert!(keys.eq(listed[1..].iter().map(|it| it[0].clone())));
+    let letters = listed[1..].iter().map(|it| it[0].clone());
+    let letters = letters.filter(|it| it != BACK && it != FORWARD);
+    assert!(keys.eq(letters));
     // Turned off, they are listed still, each with the word that says so, drawn too.
     press(&mut window, Key::Escape);
     let off = Command::Settings(Settle::Set(Setting::Shortcuts(false)));
@@ -157,11 +165,55 @@ fn the_help_lists_the_keys_the_page_hears_and_says_which_the_settings_turn_off()
     assert_eq!(
         keys,
         [
-            "T, off", "/, off", "U, off", "N, off", "F, off", "?, off", "S, off"
+            "T, off", BACK, FORWARD, "/, off", "U, off", "N, off", "F, off", "?, off", "S, off"
         ]
     );
     assert_eq!(drawn(&window, "off"), 7);
     assert!(place(&window, &Id::Region(Region::Note)).is_some());
+}
+
+/// What the system's own keys for back and forward are called here.
+const BACK: &str = if cfg!(target_os = "macos") {
+    "\u{2318}+["
+} else {
+    "Alt+\u{2190}"
+};
+const FORWARD: &str = if cfg!(target_os = "macos") {
+    "\u{2318}+]"
+} else {
+    "Alt+\u{2192}"
+};
+
+#[test]
+fn back_and_forward_are_seen_and_used() {
+    for width in [1280.0, 390.0] {
+        let mut window = open(Start::default(), silent, width);
+        let [contexts, back, forward] =
+            [InHeader::Contexts, InHeader::Back, InHeader::Forward].map(Id::Header);
+        let at = |window: &Window<Screen<Bare>>, id: &Id| {
+            place(window, id).unwrap_or_else(|| panic!("{id:?} isn't drawn at {width}"))
+        };
+        let refused = |window: &Window<Screen<Bare>>, id: &Id| {
+            window.told(|heard| heard.nodes[&native_toolkit::node_id(id)].disabled)
+        };
+        // In the header's first row, in order.
+        let row = [&contexts, &back, &forward].map(|id| at(&window, id));
+        assert!(row.is_sorted_by(|a, b| a.right < b.left && a.center().y == b.center().y));
+        let start = window.app().app.state().location();
+        assert!(refused(&window, &back) && refused(&window, &forward));
+        press(&mut window, Key::Char('f'));
+        assert!(!refused(&window, &back) && refused(&window, &forward));
+        // The hint says the key.
+        window.point(at(&window, &back).center());
+        wait(&mut window, 0.7);
+        assert_eq!(drawn(&window, &format!("Back ({BACK})")), 1, "at {width}");
+        for (id, expected) in [(&back, start), (&forward, Location::Signals)] {
+            window.click(at(&window, id).center());
+            window.rest();
+            assert_eq!(window.app().app.state().location(), expected, "at {width}");
+        }
+        assert!(!refused(&window, &back) && refused(&window, &forward));
+    }
 }
 
 /// How often a text is painted.

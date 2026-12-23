@@ -13,6 +13,10 @@ use native_core::page::{Page, PageRequest};
 use crate::kit::list::{self, again, gather};
 use crate::view::PAGE_SIZES;
 
+/// How many further pages are read at most on the way down to a context. What is further along stays where reading on
+/// brings it, so that a context among thousands of siblings costs no thousands of reads that nobody asked for.
+pub const REVEALED: usize = 100;
+
 /// Which of the client's trees.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TreeId {
@@ -41,6 +45,8 @@ pub struct Tree {
     branches: HashMap<ContextId, Branch>,
     current: RowKey,
     goal: Vec<ContextId>,
+    /// How many further pages may still be read for the goal.
+    reads: usize,
     layout: Vec<Place>,
     places: HashMap<RowKey, usize>,
     version: u64,
@@ -170,6 +176,7 @@ impl Tree {
             branches: HashMap::from([(ContextId::ROOT, root)]),
             current: RowKey::Context(ContextId::ROOT),
             goal: Vec::new(),
+            reads: 0,
             layout: Vec::new(),
             places: HashMap::new(),
             version: 0,
@@ -428,9 +435,11 @@ impl Tree {
         }
     }
 
-    /// Opens the tree down to where `path` ends, reading further pages until each context on the way shows.
+    /// Opens the tree down to where `path` ends, reading further pages until each context on the way shows, or
+    /// [`REVEALED`] of them were read.
     pub(crate) fn reveal(&mut self, path: &Path) {
         self.goal = path.contexts().iter().map(Context::id).collect();
+        self.reads = REVEALED;
         self.advance();
         self.lay_out();
     }
@@ -450,11 +459,12 @@ impl Tree {
             }
             match branch.rest {
                 Rest::Reading(_) => return,
-                Rest::More(_) => {
+                Rest::More(_) if self.reads > 0 => {
+                    self.reads -= 1;
                     branch.read_on();
                     return;
                 }
-                Rest::Failed(..) | Rest::End => break,
+                Rest::More(_) | Rest::Failed(..) | Rest::End => break,
             }
         }
         self.goal.clear();

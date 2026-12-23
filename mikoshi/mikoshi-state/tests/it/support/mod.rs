@@ -65,7 +65,9 @@ pub trait Frame {
             match event {
                 Event::Reported(_) | Event::Told(_) => taken.told.extend(event.told()),
                 Event::PickWanted(pick) => taken.pick = Some(pick.clone()),
-                Event::FocusRequested(focus) => taken.focus = Some(focus.clone()),
+                Event::FocusRequested(focus) | Event::FocusReturned(focus) => {
+                    taken.focus = Some(focus.clone())
+                }
             }
         }
         taken.events = events;
@@ -107,7 +109,9 @@ pub fn finished(app: &mut App, limit: std::time::Duration) -> Taken {
     };
     for event in &events {
         match event {
-            Event::FocusRequested(focus) => taken.focus = Some(focus.clone()),
+            Event::FocusRequested(focus) | Event::FocusReturned(focus) => {
+                taken.focus = Some(focus.clone())
+            }
             Event::PickWanted(pick) => taken.pick = Some(pick.clone()),
             Event::Reported(_) | Event::Told(_) => {}
         }

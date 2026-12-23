@@ -7,7 +7,8 @@ use native_toolkit::adapter::{Update, accesskit_id};
 use native_toolkit::contract::{Ink, Letters, Out};
 use native_toolkit::controls::aria;
 use native_toolkit::{
-    Backend, Color, Doing, Field, Job, Laid, Paint, Path, Point, Rect, Shape, WebAddress,
+    Backend, Color, Doing, Edited, Field, Job, Laid, Paint, Path, Picture, Point, Rect, Shape,
+    WebAddress,
 };
 use parley::{Layout, PositionedLayoutItem};
 use std::collections::HashMap;
@@ -130,20 +131,29 @@ impl Backend for Frame<'_> {
         }
     }
 
+    fn picture(&mut self, rect: Rect, _picture: &Picture) {
+        self.paint(Ink::Picture(rect));
+    }
+
     fn text(&mut self, at: Point, laid: &Laid, color: Option<Color>) {
         if let Some(text) = laid.shaped().downcast_ref::<Text>() {
             self.letters(&text.layout, at, color);
         }
     }
 
-    fn edit(&mut self, node: aria::NodeId, mut field: Field<'_>, doing: Doing<'_>) -> bool {
-        let Doing { typed, drags, .. } = doing;
+    fn edit(&mut self, node: aria::NodeId, mut field: Field<'_>, doing: Doing<'_>) -> Edited {
+        let Doing {
+            typed,
+            drags,
+            is_whole,
+            ..
+        } = doing;
         let node = accesskit_id(node);
         let kit = &mut *self.kit;
         let kept = kit.fields.remove(&node).filter(|_| !doing.is_new);
         let mut kept = kept.unwrap_or_else(|| Kept::new(&mut kit.fonts, &field));
         let copy = &mut |text| kit.copied = Some(text);
-        let is_changed = kept.follow(&mut kit.fonts, &mut field, (typed, drags), copy);
+        let edited = kept.follow(&mut kit.fonts, &mut field, (typed, drags, is_whole), copy);
         kept.tell(node, field.name, field.lines, &mut kit.nodes);
 
         let (inner, origin, editor) = (kept.inner(), kept.origin(), kept.editor());
@@ -167,7 +177,7 @@ impl Backend for Frame<'_> {
         }
         self.clip = around;
         self.kit.fields.insert(node, kept);
-        is_changed
+        edited
     }
 
     fn point(&mut self, shape: Shape) {

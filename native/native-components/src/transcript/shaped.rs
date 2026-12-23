@@ -133,6 +133,16 @@ impl Shaped {
                 }
                 y + code
             }
+            Kind::Lines(lines) => {
+                let style = style(index);
+                let mut y = 0.0;
+                for line in lines {
+                    let laid = setter.lay(&style, line, Point::new(left, y), room);
+                    y = laid.area.bottom;
+                    shaped.texts.push(laid);
+                }
+                y
+            }
             Kind::Image { words, .. } => {
                 let room = (room - 2.0 * code).max(1.0);
                 let at = Point::new(left + code, code);
@@ -281,7 +291,7 @@ impl Shaped {
                 }
             }
             Kind::Rule => backend.fill(across(self.height / 2.0), 0.0, theme.outline),
-            Kind::Title(_) | Kind::Heading(..) | Kind::Paragraph(_) => {}
+            Kind::Title(_) | Kind::Heading(..) | Kind::Paragraph(_) | Kind::Lines(_) => {}
         }
         for (index, (set, text)) in self.texts.iter().zip(block.texts()).enumerate() {
             let shown = set.area.moved(x, y);
@@ -490,6 +500,8 @@ impl<'a> Base<'a> {
                 }
             }
             Kind::Code { .. } => theme.code(style.color),
+            // As large as other text: here it isn't set among any.
+            Kind::Lines(_) => style.in_family(theme.font.code.clone()),
             Kind::Table { rows, .. } => {
                 let is_head = rows.first().is_some_and(|head| index < head.len());
                 let weight = if is_head { theme.strong } else { style.weight };

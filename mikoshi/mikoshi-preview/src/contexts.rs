@@ -1,12 +1,14 @@
 //! The made-up service's contexts, and its answers to what the state asks of them.
 
+use crate::item::Held;
 use crate::session::{self, Talk};
 use mikoshi_domain::contexts::{Contents, Context, ContextParts, Name, NewContext, Path};
 use mikoshi_domain::entry::Entry;
 use mikoshi_domain::error::Error;
 use mikoshi_domain::id::ContextId;
+use mikoshi_fixture::answers::item;
 use mikoshi_state::command::Change;
-use mikoshi_state::request::{Answer, Outcome, Request, Trouble};
+use mikoshi_state::request::{Answer, Covered, Outcome, Request, Trouble};
 use native_core::error::Error as ServiceError;
 use native_core::page::{At, Page};
 use std::cell::{Cell, RefCell};
@@ -71,19 +73,48 @@ const FAILS: u64 = 5;
 /// The number of the first one that is made here.
 const MADE: u64 = 900_000;
 
+/// A page of a list of twice as many items: more than a phone shows, and for a bench as many as a page has at the most.
+fn items(talk: Talk) -> Option<Covered> {
+    let count = if matches!(talk, Talk::Many(_)) {
+        100
+    } else {
+        12
+    };
+    let items = (0..count).map(|at| {
+        let id = format!("00000000-0000-0000-0001-{at:012}");
+        let kinds = ["Waybill", "Lagervereinbarung", "東京倉庫との契約"];
+        let own = item(&id, &format!("{} {}.pdf", kinds[at % 3], 1900 + at));
+        Some(Ok(serde_json::from_str(&own).ok()?))
+    });
+    Some(Covered {
+        page: Page {
+            items: items.collect::<Option<_>>()?,
+            size: count,
+            more: true,
+            next: None,
+            page: Some(1),
+            total: Some(2 * count as u64),
+        },
+        below: vec![None; count],
+    })
+}
+
 /// A made-up service.
 pub struct Service {
     stock: Stock,
     talk: Talk,
+    /// What is in the item that it has.
+    held: Option<Held>,
     has_failed: Cell<bool>,
     /// The contexts that were made since.
     made: RefCell<Vec<Context>>,
 }
 
 impl Service {
-    /// One with this stock of contexts, and this conversation in its session.
-    pub fn talking(stock: Stock, talk: Talk) -> Self {
+    /// One with this stock of contexts, this conversation in its session, and this in its item.
+    pub fn talking(stock: Stock, talk: Talk, held: Option<Held>) -> Self {
         Self {
+            held,
             stock,
             talk,
             has_failed: Cell::new(false),
@@ -112,6 +143,8 @@ impl Service {
                 Some(Answer::Path(Ok(path.ok()?)))
             }
             Request::Pause(_) => Some(Answer::Paused),
+            Request::Covered(..) => Some(Answer::Covered(Ok(items(self.talk)?))),
+            Request::Item(_) => Some(Answer::Item(Box::new(Ok(self.held?.detail()?)))),
             Request::Session(..) => Some(Answer::Session(Box::new(session::read(self.talk)?))),
             Request::Change(Change::CreateContext(new), _) => {
                 Some(Answer::Change(self.make(new)?.map_err(Trouble::Failed)))

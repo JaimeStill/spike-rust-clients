@@ -1,5 +1,7 @@
 //! What the main pane shows at each place.
 
+use std::num::{NonZeroU16, NonZeroU64};
+
 use mikoshi_domain::chat::Session;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::entry::Entry;
@@ -8,12 +10,12 @@ use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail, Making, Origin, Provenance};
 use mikoshi_domain::search::{Conditions, Query, Search};
 use mikoshi_domain::stages::{Stage, Stages};
-use native_core::page::PageRequest;
+use native_core::page::{At, PageRequest};
 
 use crate::kit::list::{Growing, again};
 use crate::kit::load::Load;
 use crate::location::{Location, Terms, UnknownPath};
-use crate::request::{Covered, Found, Names, Request};
+use crate::request::{Covered, Found, Names, Paging, Request};
 use crate::state::Live;
 
 /// What the main pane shows. The context it is in is the state's selected one, and isn't repeated here.
@@ -40,7 +42,15 @@ pub enum View {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContextView {
     pub(crate) page: PageRequest,
+    /// The page's number as it is being typed, until it is asked for.
+    pub(crate) typed: Option<String>,
     pub(crate) covered: Load<Covered, Error>,
+    /// Which page was read last: what is known of the others where one can't be read, which leaves this as it is.
+    pub(crate) last: Option<Paging>,
+    /// Which answer the items came in.
+    pub(crate) edition: u64,
+    /// Whether the page being read is the last there was, asked for in the place of one beyond the end.
+    pub(crate) is_instead: bool,
 }
 
 /// One item.
@@ -51,6 +61,8 @@ pub struct ItemView {
     pub(crate) names: Option<Names>,
     pub(crate) content: Option<ContentView>,
     pub(crate) stages: Option<StagesView>,
+    /// Whether the person opened or closed the stages, if they did.
+    pub(crate) opens_stages: Option<bool>,
 }
 
 /// The longest content that is fetched into a file without being asked for.
@@ -83,8 +95,6 @@ impl ContentView {
 pub struct StagesView {
     pub(crate) turn: u64,
     pub(crate) stages: Stages,
-    /// Whether the person opened or closed them, if they did.
-    pub(crate) is_open: Option<bool>,
     pub(crate) live: Live,
 }
 
@@ -147,6 +157,69 @@ impl ContextView {
         &self.page
     }
 
+    /// Which page shows, or which was asked for where that can't be read. `None` until a page has been.
+    pub fn paging(&self) -> Option<Paging> {
+        self.covered.shown().map(Covered::paging).or_else(|| {
+            let last = self.last?;
+            let number = match self.page.at {
+                At::Number(number) => number,
+                At::First => NonZeroU64::MIN,
+                // The service names none: it is the one after what was read.
+                At::After(_) => last.number.saturating_add(1),
+            };
+            let size = self.page.size.map_or(last.size, |it| it.get().into());
+            // What follows is known of the page that was read alone.
+            let is_last = (number, size) == (last.number, last.size);
+            Some(Paging {
+                number,
+                size,
+                has_more: is_last && last.has_more,
+                ..last
+            })
+        })
+    }
+
+    /// The page's number as its field has it: what is being typed, or the one that shows.
+    pub fn number(&self) -> String {
+        let shown = self.paging().map(|it| it.number);
+        let typed = self.typed.clone();
+        typed.unwrap_or_else(|| shown.map_or(String::new(), |number| number.to_string()))
+    }
+
+    /// Whether another page than the one that shows was asked for, and is still being read.
+    pub fn is_turning(&self) -> bool {
+        let Some(shown) = self.covered.shown() else {
+            return self.covered.is_reading();
+        };
+        let is_other = match &self.page.at {
+            At::First => shown.number() != NonZeroU64::MIN,
+            At::Number(number) => shown.number() != *number,
+            At::After(_) => true,
+        };
+        let size = self.page.size.map(|size| usize::from(size.get()));
+        self.covered.is_reading() && (is_other || size.is_some_and(|it| it != shown.page.size))
+    }
+
+    /// Lets go of another page that was asked for and hasn't come: what a person comes back to is what they left.
+    fn keep_page(&mut self) {
+        if self.is_turning()
+            && let Some(shown) = self.covered.shown()
+        {
+            let size = u16::try_from(shown.page.size)
+                .ok()
+                .and_then(NonZeroU16::new);
+            self.page = PageRequest {
+                at: At::Number(shown.number()),
+                size: size.or(self.page.size),
+            };
+        }
+    }
+
+    /// Which answer the items that show came in, by a number that no other has had: the same as long as they are.
+    pub fn edition(&self) -> u64 {
+        self.edition
+    }
+
     /// The items.
     pub fn covered(&self) -> &Load<Covered, Error> {
         &self.covered
@@ -198,8 +271,7 @@ impl ItemView {
     /// Whether the stages are open: while there is something to wait for, unless the person says otherwise.
     pub fn shows_stages(&self) -> bool {
         let is_over = self.ingest().is_none_or(|ingest| ingest.is_ended());
-        let stages = self.stages.as_ref();
-        stages.is_some_and(|stages| stages.is_open.unwrap_or(!is_over))
+        self.stages.is_some() && self.opens_stages.unwrap_or(!is_over)
     }
 
     /// Where an analysis came from.
@@ -274,7 +346,11 @@ impl View {
         match location {
             Location::Context(_) => Self::Context(ContextView {
                 page: PageRequest::default(),
+                typed: None,
                 covered: Load::Reading(None),
+                last: None,
+                edition: 0,
+                is_instead: false,
             }),
             Location::Item { item, .. } => Self::Item(Box::new(ItemView {
                 id: item,
@@ -282,6 +358,7 @@ impl View {
                 names: None,
                 content: None,
                 stages: None,
+                opens_stages: None,
             })),
             Location::Search { terms, .. } => Self::Search(SearchView {
                 conditions: terms.conditions,
@@ -341,6 +418,34 @@ impl View {
         }
     }
 
+    /// Lets go of what is large, listened to, or half typed, as the view is left for another that a person may come back from.
+    pub(crate) fn put_away(&mut self) {
+        match self {
+            Self::Item(view) => (view.content, view.stages) = (None, None),
+            Self::Context(view) => {
+                (view.typed, view.is_instead) = (None, false);
+                view.keep_page();
+            }
+            _ => {}
+        }
+    }
+
+    /// Lets go of whatever was read, and keeps what the person chose: where it is, a list's page and its size, and whether
+    /// an item's stages are open.
+    pub(crate) fn let_go(&mut self) {
+        match self {
+            Self::Context(view) => view.covered = Load::Reading(None),
+            Self::Item(view) => (view.detail, view.names) = (Load::Reading(None), None),
+            Self::Search(view) => {
+                if let Some(asked) = &mut view.asked {
+                    asked.found = Load::Reading(None);
+                }
+            }
+            Self::Sessions(view) => view.sessions = Growing::reading(),
+            Self::Session(_) | Self::Signals | Self::Unknown(_) => {}
+        }
+    }
+
     pub(crate) fn waits_for(&self, context: ContextId) -> Option<Request> {
         match self {
             Self::Context(view) => view
@@ -378,5 +483,38 @@ impl View {
             }
             Self::Session(_) | Self::Signals | Self::Unknown(_) => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{At, ContextView, Load, NonZeroU64, PageRequest, Paging};
+
+    /// The client asks for no page of items by what came before it, but a request can.
+    #[test]
+    fn a_page_asked_for_by_what_came_before_it_is_the_one_after() {
+        let last = Paging {
+            number: NonZeroU64::MIN,
+            size: 20,
+            total: None,
+            has_more: true,
+        };
+        let view = ContextView {
+            page: PageRequest {
+                at: At::After("a".into()),
+                size: None,
+            },
+            typed: None,
+            covered: Load::Reading(None),
+            last: Some(last),
+            edition: 0,
+            is_instead: false,
+        };
+        let expected = Paging {
+            number: NonZeroU64::MIN.saturating_add(1),
+            has_more: false,
+            ..last
+        };
+        assert_eq!(view.paging(), Some(expected));
     }
 }

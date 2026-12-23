@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use mikoshi_fixture::server::{SOON, runtime};
 use mikoshi_state::kit::bell::Bell;
 use mikoshi_state::kit::controls::{Key, Kind, Modifiers, OwnKey, Place, Press, Shortcut, route};
-use mikoshi_state::kit::history::History;
+use mikoshi_state::kit::history::{History, LIMIT};
 use mikoshi_state::kit::jobs::{Ended, Jobs};
 use mikoshi_state::kit::known::Known;
 use mikoshi_state::kit::list::{Growing, Rest, again};
@@ -330,6 +330,26 @@ fn back_and_forward_retrace_the_way_until_a_new_one_is_taken() {
     history.leave('b');
     assert!(history.has_back() && !history.has_forward());
     assert_eq!(history.back('d'), Some('b'));
+}
+
+#[test]
+fn back_lets_go_of_the_oldest_place_past_its_limit_and_knows_the_near_ones() {
+    let mut history = History::default();
+    for place in 0..LIMIT + 2 {
+        history.leave(place);
+    }
+    assert_eq!(history.near(2).collect::<Vec<_>>(), [&LIMIT, &(LIMIT + 1)]);
+    let far: Vec<usize> = history.beyond(2).map(|place| *place).collect();
+    assert_eq!(far, (2..LIMIT).collect::<Vec<_>>());
+    let mut at = LIMIT + 2;
+    while let Some(to) = history.back(at) {
+        assert_eq!(to, at - 1);
+        at = to;
+    }
+    assert_eq!(at, 2, "the first two are gone");
+    history.forward(at);
+    // The next each way, and no more of either.
+    assert_eq!(history.near(1).collect::<Vec<_>>(), [&2, &4]);
 }
 
 #[test]

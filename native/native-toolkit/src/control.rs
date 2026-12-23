@@ -20,11 +20,21 @@ pub trait Many<I, C> {
     fn version(&self) -> u64;
     /// The only one where Tab stops, or `None` where it stops at each.
     fn stop(&self) -> Option<usize>;
-    /// Whether they are the rows of a tree, in order, each with its [`Branch`]: a tool is then told each row's
+    /// Whether one is there to be read and not used, such as a line of text between buttons: Tab passes it by, and the
+    /// focus can't go there. Only a list where Tab stops at each has such.
+    fn is_passed(&self, _: usize) -> bool {
+        false
+    }
+    /// Whether they are the rows of a tree, in order, each with its [`Branch`](crate::Branch): a tool is then told each row's
     /// children in a group inside it, as WAI-ARIA's tree view has them, so that it reads a row's set from there.
     fn nests(&self) -> bool {
         false
     }
+}
+
+/// The places of those in a list that Tab stops at, where it stops at more than one.
+fn stops_of<I, C>(many: &dyn Many<I, C>) -> impl DoubleEndedIterator<Item = usize> {
+    (0..many.count()).filter(|index| !many.is_passed(*index))
 }
 
 /// Why what is added can't be reached now, where something covers it.
@@ -49,10 +59,17 @@ pub struct Page<'a, I, C> {
     pub(crate) detours: Vec<(I, I)>,
     /// Keys heard wherever the focus is, but where they are letters.
     keys: Vec<(Press, C)>,
+    /// Keys heard in a region where nothing else hears them.
+    last: Vec<(I, Press, C)>,
     /// Letters that mean a command.
     pub shortcuts: Vec<Shortcut<C>>,
     /// What Escape does.
     pub leave: Option<C>,
+    /// What the system's own ways to go back do, wherever the focus is, a field too: see
+    /// [`Event::Travel`](crate::Event::Travel).
+    pub back: Option<C>,
+    /// What those that go forward do.
+    pub forward: Option<C>,
     /// The command that says what is now in a field, whenever a person has changed that.
     pub write: Option<Write<I, C>>,
     /// What the window is called, which a tool reads as the name of its frame.
@@ -85,8 +102,11 @@ impl<I, C> Default for Page<'_, I, C> {
             cover: None,
             detours: Vec::new(),
             keys: Vec::new(),
+            last: Vec::new(),
             shortcuts: Vec::new(),
             leave: None,
+            back: None,
+            forward: None,
             write: None,
             title: String::new(),
             on_focus: None,
@@ -130,6 +150,13 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         }
     }
 
+    /// Adds a key that is heard in a region where nothing else hears it, not even what Escape does on the page.
+    pub fn hear_last(&mut self, region: I, press: Press, command: C) {
+        if self.cover.is_none() {
+            self.last.push((region, press, command));
+        }
+    }
+
     /// Says that the list with this name shows the open region, so that the wheel over a control in it is that
     /// list's, and so are the keys that scroll, where nothing else hears them. While the list has more than it shows and
     /// Tab can't reach its end, the region is a stop, as a browser's scroller is, and what shows it marks it as any other
@@ -156,18 +183,19 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
         }
     }
 
-    /// Where the region begins that a list shows.
+    /// Where the region begins that a list shows: the last of them, where one that it shows is in another.
     fn region_of(&self, list: &str) -> Option<usize> {
         let mut open = Vec::new();
+        let mut found = None;
         for (index, (_, item)) in self.items.iter().enumerate() {
             match item {
                 Item::Open(..) => open.push(index),
                 Item::Close => _ = open.pop(),
-                Item::Scrolls(own) if *own == list => return open.last().copied(),
+                Item::Scrolls(own) if *own == list => found = open.last().copied(),
                 _ => {}
             }
         }
-        None
+        found
     }
 
     /// Of the lists that have more than they show, each with how low a stop has to end for a person who goes there to
@@ -201,6 +229,14 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
                 depth > 0
             });
             let stops: Vec<_> = inside.filter(|item| self.stops_in(item) > 0).collect();
+            // A list of controls places only those in view, so it is told by its last, whether or not that shows.
+            let last = stops.iter().find_map(|(_, item)| match item {
+                Item::Many(own, many) if own == list => Some(many.is_passed(many.count() - 1)),
+                _ => None,
+            });
+            if let Some(is_passed) = last {
+                return is_passed;
+            }
             let is_stop = |id: &I| {
                 stops.iter().any(|(_, item)| match item {
                     Item::Open(own, ..) | Item::One(own, _) => own == id,
@@ -305,7 +341,10 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
     fn first_of(&self, item: &(Cover, Item<'_, I, C>)) -> Option<I> {
         match &item.1 {
             Item::Open(id, ..) | Item::One(id, _) => Some(id.clone()),
-            Item::Many(_, many) => Some(many.id(many.stop().unwrap_or(0))),
+            Item::Many(_, many) => {
+                let first = many.stop().or_else(|| stops_of(&**many).next())?;
+                Some(many.id(first))
+            }
             Item::Close | Item::Scrolls(_) => None,
         }
     }
@@ -446,7 +485,7 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
             Item::Close | Item::Scrolls(_) => 0,
             Item::Many(_, many) => match many.stop() {
                 Some(_) => many.count().min(1),
-                None => many.count(),
+                None => stops_of(&**many).count(),
             },
         }
     }
@@ -458,7 +497,10 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
             if place < stops {
                 return match &item.1 {
                     Item::Open(id, ..) | Item::One(id, _) => Some(id.clone()),
-                    Item::Many(_, many) => Some(many.id(many.stop().unwrap_or(place))),
+                    Item::Many(_, many) => {
+                        let own = many.stop().or_else(|| stops_of(&**many).nth(place))?;
+                        Some(many.id(own))
+                    }
                     Item::Close | Item::Scrolls(_) => None,
                 };
             }
@@ -479,7 +521,13 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
                 }
                 Item::Many(_, many) => {
                     if let Some(index) = many.index(id) {
-                        let within = if many.stop().is_some() { 0 } else { index };
+                        let within = if many.stop().is_some() {
+                            0
+                        } else if many.is_passed(index) {
+                            return None;
+                        } else {
+                            stops_of(&**many).take_while(|own| *own < index).count()
+                        };
                         return (!is_covered).then_some(before + within);
                     }
                 }
@@ -564,6 +612,17 @@ impl<'a, I: Clone + PartialEq + Hash, C: Clone> Page<'a, I, C> {
             }
         }
         (around, lists)
+    }
+
+    /// What a press that nothing else hears means to a region that a control is, or is in.
+    pub(crate) fn heard_last(&self, id: &I, press: &Press) -> Option<C> {
+        let is_it = |known: &Press| {
+            (known.key, known.modifiers) == (press.key, press.modifiers) && !press.repeated
+        };
+        let (_, _, command) = self.last.iter().find(|(region, known, _)| {
+            is_it(known) && (region == id || self.reach(id).0.contains(region))
+        })?;
+        Some(command.clone())
     }
 
     /// What a press means to the regions around a control, from the innermost out.

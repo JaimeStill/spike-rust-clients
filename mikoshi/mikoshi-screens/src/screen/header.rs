@@ -2,7 +2,7 @@
 
 use super::{Id, Screen, TITLE, WIDE};
 use crate::Feed;
-use mikoshi_state::focus::{BINDINGS, InHeader};
+use mikoshi_state::focus::{BINDINGS, Binding, InHeader};
 use native_components::glyph::octicons;
 use native_components::{Theme, field_height, glyph_button, glyph_button_size};
 use native_toolkit::{Point, Rect, Segment, Style, Ui};
@@ -11,6 +11,8 @@ use native_toolkit::{Point, Rect, Segment, Style, Ui};
 fn icon(control: InHeader) -> Option<&'static [Segment]> {
     Some(match control {
         InHeader::Contexts => octicons::SIDEBAR,
+        InHeader::Back => octicons::ARROW_LEFT,
+        InHeader::Forward => octicons::ARROW_RIGHT,
         InHeader::Search => return None,
         InHeader::Upload => octicons::UPLOAD,
         InHeader::Notices => octicons::BELL,
@@ -20,11 +22,12 @@ fn icon(control: InHeader) -> Option<&'static [Segment]> {
     })
 }
 
-/// One of the header's buttons: its glyph, its key, and how large it is.
+/// One of the header's buttons: its glyph, its key where that is a character, which stands beside it, and how large
+/// it is. A key of several names is in the hint.
 struct Button {
     control: InHeader,
     icon: &'static [Segment],
-    key: String,
+    key: Option<String>,
     size: (f32, f32),
 }
 
@@ -64,8 +67,8 @@ impl<F: Feed> Screen<F> {
         let mut all: Vec<Button> = Vec::new();
         for binding in BINDINGS {
             if let Some(icon) = icon(binding.control) {
-                let key = binding.key();
-                let size = glyph_button_size(ui, &theme, Some(&key));
+                let key = binding.character.map(|_| binding.key());
+                let size = glyph_button_size(ui, &theme, key.as_deref());
                 all.push(Button {
                     control: binding.control,
                     icon,
@@ -74,7 +77,9 @@ impl<F: Feed> Screen<F> {
                 });
             }
         }
-        let (contexts, actions) = all.split_at(1);
+        // What stands before the search in the page's one order stands before the title.
+        let before = |it: &Binding| it.control != InHeader::Search;
+        let (ways, actions) = all.split_at(BINDINGS.iter().take_while(|it| before(it)).count());
         let wide = actions.iter().map(|it| it.size.0).sum::<f32>();
         let wide = wide + close * actions.len().saturating_sub(1) as f32;
         let high = all.iter().map(|it| it.size.1).fold(0.0, f32::max);
@@ -85,9 +90,14 @@ impl<F: Feed> Screen<F> {
             left: inside.left,
             height: if is_wide { search } else { high }.max(title.height),
         };
-        for each in contexts {
-            let place = row.next(each.size, gap);
+        for (index, each) in ways.iter().enumerate() {
+            let is_last = index + 1 == ways.len();
+            let place = row.next(each.size, if is_last { gap } else { theme.space.xs3 });
             self.glyph(ui, &theme, each, place);
+        }
+        if row.left + title.width.ceil() > inside.right {
+            row.top += row.height + close;
+            row.left = inside.left;
         }
         let name = row.next((title.width.ceil(), title.height), gap);
         ui.backend.text(name.corner(), &title, None);
@@ -142,7 +152,7 @@ impl<F: Feed> Screen<F> {
         place: Rect,
     ) {
         let id = Id::Header(*control);
-        glyph_button(ui, theme, &id, (icon, Some(key)), place);
+        glyph_button(ui, theme, &id, (icon, key.as_deref()), place);
         let count = self.feed.state().notices().len();
         if *control != InHeader::Notices || count == 0 {
             return;

@@ -513,7 +513,7 @@ fn next_heard(dice: &mut Dice, world: &World, state: &State, listen: &Listen) ->
             return match dice.roll(5) {
                 0 => Heard::Failed(silence()),
                 1 => Heard::Lost,
-                2 => Heard::Saved,
+                2 => Heard::Saved("a".into()),
                 3 => Heard::Preview(Preview::Empty),
                 _ => Heard::Read(9),
             };
@@ -811,6 +811,7 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                 writes(&|it| matches!(it, Request::Settings(_))) <= 1,
                 "{told}"
             );
+            assert!(writes(&|it| matches!(it, Request::Place(_))) <= 1, "{told}");
             for upload in state.uploads() {
                 let is_of = |it: &Request| matches!(it, Request::Note(id, _) if *id == upload.id());
                 assert!(writes(&is_of) <= 1, "{told}: two notes at once");
@@ -829,7 +830,9 @@ fn no_walk_of_commands_answers_and_events_in_any_order_ends_in_a_contradiction()
                 "{told}: the layout is old"
             );
             let location = state.location();
-            assert_eq!(Location::read(&location.to_string()), location, "{told}");
+            // One that turned out to be gone is asked for anew by the same address.
+            let again = Location::read(&location.to_string());
+            assert_eq!(again.to_string(), location.to_string(), "{told}");
             if let Some(context) = location.context() {
                 assert_eq!(state.selected(), context, "{told}");
             }

@@ -15,6 +15,11 @@ use crate::view::View;
 impl State {
     pub(super) fn take_item(&mut self, detail: Result<ItemDetail, Error>) {
         if let View::Item(view) = &mut self.view {
+            // Also one that showed before: a person who comes back finds the same whether it was kept until then or not.
+            if detail.as_ref().is_err_and(Error::is_gone) {
+                self.find_nowhere(false);
+                return;
+            }
             view.names = None;
             view.detail.settle(detail);
         }

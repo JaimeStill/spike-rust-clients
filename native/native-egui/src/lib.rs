@@ -14,6 +14,7 @@ mod frame;
 mod letters;
 mod lines;
 mod path;
+mod pictures;
 mod program;
 mod shaped;
 #[cfg(feature = "testing")]

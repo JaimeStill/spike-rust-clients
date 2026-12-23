@@ -3,19 +3,22 @@
 //!
 //! `MIKOSHI_URL` names the service, by default this experiment's own at `http://127.0.0.1:18080/api`, a development
 //! address that a shipped program must not fall back on. The access travels with the address: write at this
-//! experiment's own alone, and read-only anywhere else.
+//! experiment's own alone, and read-only anywhere else. `MIKOSHI_READ_ONLY`, set to anything, makes it read-only
+//! there too: it only ever takes away.
 //! `XDG_ACTIVATION_TOKEN` is the launcher's token for this launch to take the focus with, which a second launch
 //! passes on to the running copy (freedesktop's startup notification); it is removed from the environment, as the
 //! specification asks, so that nothing this starts inherits it.
-//! `LOOK_THEME`, `dark` or `light`, stands in for the scheme the system prefers, as the look harness sets it.
+//! `LOOK_THEME`, `dark` or `light`, stands in for the scheme the system prefers, as the look harness sets it, and
+//! `LOOK_AT`, such as `/contexts/<id>`, for a person's going there, in a development build alone. Without it the app opens where it was left, and the first time at the root.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use mikoshi_app::root::{self, Entry, OWN, Outcome, access_to};
 use mikoshi_screens::scheme_named;
+use mikoshi_state::location::Location;
 use native_catalog::Source;
-use native_http::folders::{Folders, system_data};
+use native_http::folders::{Folders, downloads, system_data};
 
 const NAME: &str = "mikoshi";
 
@@ -60,11 +63,18 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let only_reads = std::env::var_os("MIKOSHI_READ_ONLY").is_some();
+    // A person gives no location from outside yet (A15): only the builds that the look harness runs hear one.
+    let at = std::env::var("LOOK_AT")
+        .ok()
+        .filter(|_| cfg!(debug_assertions));
     let entry = Entry {
-        access: access_to(&service),
+        access: access_to(&service, only_reads),
         service,
         scheme,
+        location: at.as_deref().map(Location::read),
         folders,
+        downloads: downloads(),
         sets,
         fonts,
         stop,

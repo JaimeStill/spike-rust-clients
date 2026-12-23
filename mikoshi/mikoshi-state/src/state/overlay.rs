@@ -85,6 +85,9 @@ impl State {
                 command,
                 Command::Close
                     | Command::ToggleContexts
+                    // The browser's own go back from under the web client's drawer, which closes as it does.
+                    | Command::Back
+                    | Command::Forward
                     | Command::Open(Location::Context(_))
                     | Command::Expand(TreeId::Side, _)
                     | Command::Collapse(TreeId::Side, _)
@@ -217,13 +220,8 @@ impl State {
         }
     }
 
-    /// Takes a notice away; the list stays open.
-    pub(super) fn dismiss(&mut self, key: &NoticeKey) {
-        self.notices.clear(key);
-    }
-
     pub(super) fn check_dismiss(&self, key: &NoticeKey) -> Result<(), Refusal> {
-        let notice = self.notices.get(key);
+        let notice = self.notices().get(key);
         notice.map(|_| ()).ok_or(Refusal::NotThere)
     }
 
@@ -287,7 +285,7 @@ impl State {
         let dialog = match &self.overlay {
             Some(Overlay::Dialog(dialog, _)) => dialog,
             Some(Overlay::Notices) => {
-                let first = self.notices.iter().next().map(|(key, _)| key.clone());
+                let first = self.notices().iter().next().map(|(key, _)| key.clone());
                 return first.map(|key| Focus::Notices(InNotices::Follow(key)));
             }
             None if self.pane == (Pane::Drawer { is_open: true }) => {

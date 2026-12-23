@@ -110,6 +110,8 @@ pub struct Names<I> {
 /// is open stay through each, as [`Selection::after`] and [`Conversation::set`] say.
 pub struct Transcript<I> {
     name: &'static str,
+    /// What a tool is told it is called, and what it is.
+    told: (String, Role),
     names: Names<I>,
     conversation: Conversation,
     /// Every block, by its message and its place there.
@@ -129,6 +131,20 @@ pub struct Transcript<I> {
     has_folded: bool,
 }
 
+/// What a document stands in: it scrolls with what stands over it and under it, which who shows it paints.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sheet {
+    /// How high what stands over it is.
+    pub over: f32,
+    /// How high what stands under it is.
+    pub under: f32,
+    /// How far it is set in at each side.
+    pub inset: f32,
+    /// A part of what stands over or under it that comes into view, from the top of all, such as a control that the
+    /// keyboard has gone to.
+    pub wanted: Option<(f32, f32)>,
+}
+
 /// Where everything is on the screen in this frame.
 #[derive(Clone, Copy)]
 struct View {
@@ -144,6 +160,7 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
     pub fn new(name: &'static str, names: Names<I>) -> Self {
         Self {
             name,
+            told: ("Conversation".to_owned(), Role::Log),
             names,
             conversation: Conversation::default(),
             list: List::new(name, true),
@@ -155,6 +172,16 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             pointer: Pointer::default(),
             is_touched: false,
             text: Theme::TEXT,
+        }
+    }
+
+    /// An empty one for a document, which is read from its top: nothing is said in it. `told` is what a tool is told it is
+    /// called.
+    pub fn document(name: &'static str, names: Names<I>, told: String) -> Self {
+        Self {
+            told: (told, Role::Region),
+            list: List::new(name, false),
+            ..Self::new(name, names)
         }
     }
 
@@ -380,13 +407,10 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             modifiers: control,
             ..Key::Char(letter).into()
         };
-        let keys = vec![
-            (press('a'), wrap(Command::SelectAll)),
-            (Key::Escape.into(), wrap(Command::ClearSelection)),
-        ];
+        let keys = vec![(press('a'), wrap(Command::SelectAll))];
         let whole = Control {
             stop: Stop::Tab,
-            ..Control::inert("Conversation", Role::Log)
+            ..Control::inert(self.told.0.clone(), self.told.1)
         };
         page.open(self.names.whole.clone(), whole, keys);
         // The toolkit's own keys move it.
@@ -402,6 +426,12 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             declare_grips(page, self.names.touch, wrap(Command::Copy));
         }
         page.close();
+        let selected = self.selection.and_then(|it| it.range(&self.conversation));
+        if selected.is_some() {
+            // What Escape closes or stops comes first, as in a browser, where a selection stays then.
+            let clear = wrap(Command::ClearSelection);
+            page.hear_last(self.names.whole.clone(), Key::Escape.into(), clear);
+        }
         // What is selected can be copied from anywhere.
         page.hear(press('c'), wrap(Command::Copy));
         if let Some(first) = self.first_held() {
@@ -447,19 +477,38 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         Some(own.start + place)
     }
 
+    /// Where its messages started and ended on the screen as it was last shown.
+    pub fn span(&self) -> (f32, f32) {
+        self.list.span()
+    }
+
     /// Shows it. What the person asks for comes from its controls, and [`Self::run`] does it.
     pub fn show(&mut self, ui: &mut Ui<'_, I>, theme: &Theme, outer: Rect) {
+        self.show_in(ui, theme, outer, Sheet::default());
+    }
+
+    /// The same, with what scrolls with it. Returns where it starts and ends, from which that is painted.
+    pub fn show_in(
+        &mut self,
+        ui: &mut Ui<'_, I>,
+        theme: &Theme,
+        outer: Rect,
+        sheet: Sheet,
+    ) -> (f32, f32) {
         let (rect, track) = List::<(usize, usize), Shaped>::divide(outer);
         let margin = theme.space.s;
-        let width = (rect.width() - 2.0 * margin).max(1.0);
+        let width = (rect.width() - 2.0 * (margin + sheet.inset)).max(1.0);
         let view = View {
             rect,
-            left: (rect.left + margin).round(),
+            left: (rect.left + sheet.inset + margin).round(),
             width: width.floor(),
         };
         self.text = theme.text;
-        ui.place_drag(&self.names.whole, rect);
+        self.list.set_lead((sheet.over, sheet.under));
         self.settle(ui, theme, view);
+        if let Some((top, bottom)) = sheet.wanted {
+            self.list.reveal_part((top.into(), bottom.into()));
+        }
         self.reveal(ui, theme, view);
         self.follow_pointer(ui, view);
         self.list.scroll(ui, outer);
@@ -469,6 +518,19 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             // Its end shows again, or still, and what arrives there is followed as before.
             self.list.follow();
         }
+        let (top, bottom) = self.list.span();
+        // As much of the view as is its own.
+        let own = if sheet.over + sheet.under > 0.0 {
+            let top = top.clamp(rect.top, rect.bottom);
+            Rect {
+                top,
+                bottom: bottom.clamp(top, rect.bottom),
+                ..rect.inset(sheet.inset, 0.0)
+            }
+        } else {
+            rect
+        };
+        ui.place_drag(&self.names.whole, own);
         ui.within(rect, |ui| self.paint(ui, theme, view));
         self.list.paint_bar(ui, track);
         if self.is_touched && self.selected().is_some() {
@@ -476,13 +538,14 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
             show_grips(ui, theme, self.names.touch, rect, ends);
         }
         if ui.is_marked(&self.names.whole) {
-            ring(ui, theme, rect.inset(4.0, 4.0));
+            ring(ui, theme, own.inset(4.0, 4.0));
         }
         self.describe(ui, theme, view);
         let mut lay = lay(&self.conversation, theme, view.width);
         if self.list.measure(ui.budget(), &mut lay) {
             ui.backend.wake();
         }
+        (top, bottom)
     }
 
     /// Does what was asked for, by a person or by a program. Returns a command that isn't the
@@ -574,12 +637,16 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
         let groups = Groups {
             starts: &self.starts,
             node: &|message| {
+                if messages[message].speaker == Speaker::Nobody {
+                    return Node::new(Role::Section);
+                }
                 let mut node = Node::new(Role::Article);
                 let label = match messages[message].speaker {
                     Speaker::Person => "You",
                     Speaker::Answer => "Answer",
                     Speaker::Refusal => "Refusal",
                     Speaker::Step => "Step",
+                    Speaker::Nobody => "",
                 };
                 let title = messages[message].title();
                 node.label = Some(title.map_or_else(|| label.to_owned(), Title::words));

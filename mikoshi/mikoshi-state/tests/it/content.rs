@@ -11,7 +11,7 @@ use crate::support::{ANALYSIS, FAILED, PLAIN, PSYOPS, World, detail, item, silen
 use crate::support::{Frame, finished};
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::events::Heard as Told;
-use mikoshi_domain::items::IngestState;
+use mikoshi_domain::items::{IngestState, Item, ItemDetail};
 use mikoshi_domain::stages::{Standing, Step};
 use mikoshi_fixture::answers::SHARE as SHARED;
 use mikoshi_fixture::server::SOON;
@@ -19,8 +19,8 @@ use mikoshi_fixture::store::Store;
 use mikoshi_state::command::{Change, Command, NoticeKey, Pick, Refusal};
 use mikoshi_state::focus::{Focus, InView};
 use mikoshi_state::location::Location;
-use mikoshi_state::request::{Heard, Source};
-use mikoshi_state::state::{Live, State};
+use mikoshi_state::request::{Answer, Heard, Request, Source};
+use mikoshi_state::state::{Live, Saving, Start, State};
 use mikoshi_state::view::{ItemView, View};
 use native_core::content::Kind;
 
@@ -71,10 +71,22 @@ fn what_is_large_is_read_only_when_it_is_asked_for() {
     };
     assert!(limit(&state) < 1 << 30);
     let listen = content(&state).unwrap();
-    let large = Heard::Preview(Preview::Large(Kind::Video));
+    let large = Heard::Preview(Preview::Large(Kind::Image));
     hear(&mut state, &listen, [large]);
     run(&mut state, [Command::Fetch]);
     assert_eq!(limit(&state), u64::MAX);
+}
+
+#[test]
+fn what_is_not_shown_yet_cannot_be_asked_for_and_can_be_saved() {
+    let mut state = World::new().open(&of_item(PLAIN));
+    let listen = content(&state).unwrap();
+    let not_yet = Heard::Preview(Preview::NotYet(Kind::Video));
+    hear(&mut state, &listen, [not_yet]);
+    assert_eq!(state.check(&Command::Fetch), Err(Refusal::NotThere));
+    assert_eq!(state.control(&Focus::View(InView::Fetch)), None);
+    let save = state.control(&Focus::View(InView::Save)).unwrap();
+    assert!(save.kind.click().unwrap().is_ok(), "{save:?}");
 }
 
 #[test]
@@ -162,6 +174,110 @@ fn a_save_goes_on_elsewhere_and_its_failure_leads_back() {
     assert!(state.notices().is_empty());
     run(&mut state, [stop]);
     assert_eq!(save(&state), None);
+    let stopped = Saving::Done("Stopped saving item 3.".to_owned());
+    assert_eq!(state.saving_of(item(PLAIN)), Some(stopped));
+    assert!(state.notices().is_empty(), "the person knows");
+}
+
+/// What is said of a download that failed is one thing, in the notices and where it was asked for: dismissing the notice
+/// leaves it said there, and what is forgotten is forgotten in both.
+#[test]
+fn a_failed_download_says_the_same_in_its_notice_and_in_its_place() {
+    let world = World::new();
+    let mut state = world.open(&of_item(PLAIN));
+    let own = shown(&state).detail().shown().unwrap().item.clone();
+    // The same by a number of its own.
+    let like = |number: usize| Item {
+        id: format!("01a28f30-0000-7000-8000-{number:012}")
+            .parse()
+            .unwrap(),
+        ..own.clone()
+    };
+    let fails = |state: &mut State, item: &Item| {
+        run(state, [Command::Save(Box::new(item.clone()), "a".into())]);
+        let listen = save(state).unwrap();
+        hear(state, &listen, [Heard::Failed(silence())]);
+    };
+    let first = like(1);
+    fails(&mut state, &first);
+    let key = NoticeKey::Save(first.id);
+    let said = state.notices().get(&key).unwrap().text.clone();
+    assert_eq!(
+        state.saving_of(first.id),
+        Some(Saving::Failed(said.clone()))
+    );
+    let version = state.notices().version();
+    run(&mut state, [Command::Dismiss(key.clone())]);
+    assert_eq!(state.notices().get(&key), None);
+    assert_eq!(state.notices().version(), version + 1);
+    assert_eq!(state.saving_of(first.id), Some(Saving::Failed(said)));
+    assert_eq!(
+        state.run(Command::Dismiss(key.clone())),
+        Err(Refusal::NotThere)
+    );
+    // Another fails, and then it does again, which is news again.
+    fails(&mut state, &like(2));
+    fails(&mut state, &first);
+    assert!(state.notices().get(&key).is_some());
+    run(&mut state, [Command::Dismiss(key)]);
+
+    // Fifty are remembered: the one that was seen goes first, though one is older, and then the oldest with its notice.
+    for number in 3..=51 {
+        fails(&mut state, &like(number));
+    }
+    assert_eq!(state.saving_of(first.id), None);
+    assert_eq!(state.notices().len(), 50);
+    fails(&mut state, &like(52));
+    let second = like(2).id;
+    assert_eq!(state.saving_of(second), None);
+    assert_eq!(state.notices().get(&NoticeKey::Save(second)), None);
+    assert_eq!(state.notices().len(), 50);
+
+    // One that ends well has no notice, and is said all the same: it takes the place of the oldest.
+    let last = like(53);
+    run(
+        &mut state,
+        [Command::Save(Box::new(last.clone()), "a".into())],
+    );
+    let listen = save(&state).unwrap();
+    hear(&mut state, &listen, [Heard::Saved("/x/a.txt".into())]);
+    let saved = Saving::Done("Saved a.txt in x.".to_owned());
+    assert_eq!(state.saving_of(last.id), Some(saved));
+    assert_eq!(state.saving_of(like(3).id), None);
+    assert_eq!(state.notices().len(), 49);
+}
+
+#[test]
+fn a_download_goes_to_the_person_s_downloads_by_a_name_made_safe() {
+    let world = World::new();
+    let start = Start {
+        location: Location::read(&of_item(PLAIN)),
+        downloads: Some(PathBuf::from("/downloads")),
+        ..Start::default()
+    };
+    let mut state = State::new(start);
+    world.settle(&mut state);
+    let mut held = detail(item(PLAIN)).item;
+    let button = state.control(&Focus::View(InView::Save)).unwrap();
+    assert_eq!(button.label, format!("Download {}", held.name));
+    let to = |name: &str| PathBuf::from("/downloads").join(name);
+    let save = Command::Save(Box::new(held.clone()), to(&held.name));
+    assert_eq!(button.kind.click(), Some(&Ok(save)));
+    held.name = "../../.evil".to_owned();
+    let answer = |request: &Request| match request {
+        Request::Item(_) => Some(Answer::Item(Box::new(Ok(ItemDetail {
+            item: held.clone(),
+            ..detail(item(PLAIN))
+        })))),
+        _ => None,
+    };
+    run(&mut state, [Command::Reload]);
+    state.settle_with(answer);
+    let button = state.control(&Focus::View(InView::Save)).unwrap();
+    let Some(Ok(Command::Save(_, to))) = button.kind.click() else {
+        panic!("{button:?}");
+    };
+    assert_eq!(*to, PathBuf::from("/downloads/evil"));
 }
 
 #[test]
@@ -180,9 +296,27 @@ fn an_item_shows_and_is_saved_whole_or_not_at_all() {
     assert_eq!((text.kind, &*text.text), (Kind::Text, "a ghost"));
     let item = Box::new(view.detail().shown().unwrap().item.clone());
     let to = place.folder.join("chosen.txt");
+    let folder = place.folder.file_name().unwrap().display();
     assert_eq!(app.run(Command::Save(item.clone(), to.clone())), Ok(()));
-    assert_eq!(finished(&mut app, SOON).told, ["Saved chosen.txt."]);
+    assert_eq!(
+        finished(&mut app, SOON).told,
+        [format!("Saved chosen.txt in {folder}.")]
+    );
+    let saved = Saving::Done(format!("Saved chosen.txt in {folder}."));
+    assert_eq!(app.state().saving_of(held.id.parse().unwrap()), Some(saved));
     assert_eq!(fs::read(&to).unwrap(), b"a ghost");
+    // As a browser does, it never writes over what is there.
+    fs::write(&to, b"mine").unwrap();
+    assert_eq!(app.run(Command::Save(item.clone(), to.clone())), Ok(()));
+    assert_eq!(
+        finished(&mut app, SOON).told,
+        [format!("Saved chosen (1).txt in {folder}.")]
+    );
+    assert_eq!(fs::read(&to).unwrap(), b"mine");
+    assert_eq!(
+        fs::read(place.folder.join("chosen (1).txt")).unwrap(),
+        b"a ghost"
+    );
 
     let nowhere = place.folder.join("no").join("such").join("folder.txt");
     assert_eq!(app.run(Command::Save(item, nowhere)), Ok(()));
@@ -190,6 +324,12 @@ fn an_item_shows_and_is_saved_whole_or_not_at_all() {
         panic!("it is told once");
     };
     assert!(told.contains("evil.txt wasn't saved"), "{told}");
+    assert!(told.contains("can't make the folder"), "{told}");
+    let failed = Saving::Failed(told.clone());
+    assert_eq!(
+        app.state().saving_of(held.id.parse().unwrap()),
+        Some(failed)
+    );
 }
 
 /// A client that ended in the middle of a save noted what it was writing.
@@ -213,11 +353,17 @@ fn what_a_crash_left_of_a_save_goes_when_a_client_opens() {
 
     finished(&mut app, SOON);
     let item = Box::new(shown(app.state()).detail().shown().unwrap().item.clone());
-    let away = place.folder.join("unplugged").join("tape.txt");
+    let away = place
+        .folder
+        .join("unplugged")
+        .join("tapes")
+        .join("tape.txt");
     assert_eq!(app.run(Command::Save(item, away)), Ok(()));
-    finished(&mut app, SOON);
-    let [note] = &place.notes()[..] else {
-        panic!("what can't be looked for stays noted: {:?}", place.notes());
-    };
-    assert!(note.contains("unplugged"), "{note}");
+    let told = finished(&mut app, SOON).told;
+    assert!(told[0].contains("tape.txt wasn't saved"), "{told:?}");
+    assert!(
+        place.notes().is_empty(),
+        "nothing was begun: {:?}",
+        place.notes()
+    );
 }

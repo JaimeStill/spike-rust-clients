@@ -5,7 +5,7 @@
 use crate::support::{Bare, open, silent};
 use mikoshi_domain::id::ContextId;
 use mikoshi_screens::Screen;
-use mikoshi_screens::screen::Id;
+use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::Command;
 use mikoshi_state::focus::{Focus, InDialog, InHeader, InView};
 use mikoshi_state::location::Location;
@@ -119,6 +119,38 @@ fn a_dialog_opens_on_its_first_control_and_gives_the_focus_back_to_what_had_it()
     assert_eq!(window.app().focus(), Some(&Id::Dialog(InDialog::Top)));
     press(&mut window, Key::Escape);
     assert_eq!(window.app().focus(), Some(&help));
+}
+
+/// The pane is closed with the focus in it, on a row or on another control: it goes to the button that closed it, as on
+/// the web.
+#[test]
+fn the_pane_that_closes_gives_its_focus_to_the_button_that_closed_it() {
+    let contexts = Id::Header(InHeader::Contexts);
+    let in_pane = |id: &Id| matches!(id, Id::Pane(_) | Id::Region(Region::Contexts));
+    let mut window = open(Start::default(), silent, 1280.0);
+    tab_to(&mut window, &contexts);
+    let mut seen = 0;
+    for ahead in 1..40 {
+        tab_to(&mut window, &contexts);
+        for _ in 0..ahead {
+            tab(&mut window, false);
+        }
+        let Some(from) = window.app().focus().cloned() else {
+            continue;
+        };
+        if !in_pane(&from) {
+            if seen > 0 {
+                // Past the pane.
+                break;
+            }
+            continue;
+        }
+        press(&mut window, Key::Char('t'));
+        assert_eq!(window.app().focus(), Some(&contexts), "from {from:?}");
+        press(&mut window, Key::Char('t'));
+        seen += 1;
+    }
+    assert!(seen > 1, "only {seen} in the pane had the focus");
 }
 
 #[test]

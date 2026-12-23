@@ -55,13 +55,18 @@ impl Told {
 
 impl<F: Feed> Screen<F> {
     /// Takes the state's outbox: what a person is told is told, and where the state asks the focus to go is the
-    /// toolkit's, which owns it.
+    /// toolkit's, which owns it, as is giving a place that has come back its focus.
     pub(super) fn take_events(&mut self) -> Vec<Effect<Id>> {
         let mut told = Vec::new();
         let mut asked = Vec::new();
         for event in self.feed.events() {
             match event {
-                Happened::FocusRequested(at) => asked.extend(name(self.feed.state(), &at)),
+                Happened::FocusRequested(at) => {
+                    asked.extend(name(self.feed.state(), &at).map(Effect::Focus));
+                }
+                Happened::FocusReturned(at) => {
+                    asked.extend(name(self.feed.state(), &at).map(Effect::Return));
+                }
                 Happened::Reported(_) | Happened::Told(_) => told.extend(event.told()),
                 // Not yet wired: the screen asks no system dialog for files yet.
                 Happened::PickWanted(_) => {}
@@ -70,7 +75,8 @@ impl<F: Feed> Screen<F> {
         if !told.is_empty() {
             self.said.add(&told.join(" "));
         }
-        asked.into_iter().map(Effect::Focus).collect()
+        asked.extend(self.returned.take().map(Effect::Restore));
+        asked
     }
 
     /// What happened last that a person is to hear of, for tests.
