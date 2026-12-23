@@ -5,6 +5,17 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **What the review of the cut found, and why short lines opened slower** (m3-long, issue 120;
+  [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)).
+  - A piece could be empty: a rest that starts with a line break and goes on with more white space than is looked through.
+    A test over random texts of every form now holds what the cut promises, set whole and as they arrive; the longer one
+    ran 1,500 texts.
+  - Four places worked out for themselves whether a block goes on. `native-markdown` alone says it now, and a document keeps
+    the range of each block's pieces, so nothing walks a block to find its end.
+  - Half of what short lines cost more was telling a tool, and is mended. The other half is the cut itself, 3 ms for 150,000
+    lines. The 14 ms between two runs of the stress test was mostly the memory that the shape before had left.
+  - One plant showed what no test held: where a tool is told that the third piece of a block stands. One does now.
+  - Our own window paints no letters beside its clip either; the contract's reader had asked for them.
 - **A long block is cut into pieces, so a frame costs by what shows** (m3-long, issue 120, the first of two parts;
   [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)). The limit is still
   128 KiB, so a person sees no other change than the two defects mended.
