@@ -45,7 +45,9 @@ impl Picking {
                 self.due = self.is_shown.then_some(Ask::Close);
                 self.answer(id, Err(NoFiles::Cancelled));
             }
-            _ => {}
+            // It was answered, and nobody has heard that yet: files that came so are nobody's now.
+            (None, None) => self.answers.fill(Err(NoFiles::Cancelled)),
+            (Some(_), Some(_)) => {}
         }
     }
 

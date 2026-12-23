@@ -213,10 +213,12 @@ where
         Some(hit) => {
             let page = window.app().page();
             if !page.covers(&hit.id)
-                && page.is_scroller(&hit.id)
+                && page.is_shown_by(&hit.id, &window.app().scrolled)
                 && List::<u8, ()>::divide(hit.shown).1.contains(at)
             {
-                // Its scroll bar is there, which a person drags, and which says so under the pointer.
+                // The scroll bar of a list that has more than it shows is there, which a person drags, and which says so
+                // under the pointer. So nothing is held at such a place: a click, a tap, a drag, the wheel or the pointer on
+                // that strip may send something, move the focus, or change the pointer or what shows.
                 return;
             }
             let control = page.find(&hit.id);

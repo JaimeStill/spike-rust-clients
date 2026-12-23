@@ -1,6 +1,6 @@
 //! The asks for files to be picked: one dialog at a time, and one answer to each.
 
-use native_toolkit::{Ask, AskId, NoFiles, Picking};
+use native_toolkit::{Ask, AskId, Event, Files, NoFiles, Picking};
 
 /// What the backend is to open, with the title.
 fn opened(picking: &mut Picking) -> (String, AskId) {
@@ -60,4 +60,22 @@ fn a_dialog_that_was_opened_is_always_closed() {
     picking.ask(None);
     assert_eq!(picking.due(), Some(Ask::Close), "the second is open still");
     assert_eq!(picking.due(), None);
+}
+
+/// The files that were picked may come in the very frame in which the program takes its ask back, and asks anew. They are
+/// not what the new ask is answered with.
+#[test]
+fn an_answer_that_nobody_has_heard_goes_with_its_ask() {
+    let mut picking = Picking::default();
+    picking.ask(Some("one"));
+    let (_, first) = opened(&mut picking);
+    picking.answer(first, Err(NoFiles::Empty));
+    picking.ask(None);
+    picking.ask(Some("two"));
+    let heard: Vec<Event> = picking.answers().collect();
+    let is_cancelled =
+        |it: &Event| matches!(it, Event::Files(Files::Picked(Err(NoFiles::Cancelled))));
+    assert!(heard.len() == 1 && is_cancelled(&heard[0]), "{heard:?}");
+    let (title, _) = opened(&mut picking);
+    assert_eq!((title.as_str(), picking.is_open()), ("two", true));
 }
