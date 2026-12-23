@@ -1,5 +1,7 @@
 //! Where a query's words stand in a text.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use mikoshi_domain::phrase::Phrase;
 use mikoshi_domain::search::Query;
 

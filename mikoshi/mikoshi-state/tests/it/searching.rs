@@ -1,5 +1,7 @@
 //! Searching, in every order of what a person does and what answers: which answer shows, what waits, and what is typed.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use mikoshi_domain::search::{Match, Matches, Query, Search, Semantic};
 use mikoshi_state::command::{Command, Field};
 use mikoshi_state::focus::{Focus, InHeader};

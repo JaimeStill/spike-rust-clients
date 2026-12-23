@@ -1,5 +1,7 @@
 //! A search's words in a list of entries, each with a box behind its letters.
 
+#![allow(clippy::unwrap_used, reason = "a test fails where one does")]
+
 use crate::reading::usual;
 use native_components::{Entries, Entry, EntryList, Marked};
 use native_toolkit::contract::{Driver, Mark, Watched};
