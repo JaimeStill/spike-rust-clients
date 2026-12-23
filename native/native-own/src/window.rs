@@ -3,7 +3,7 @@
 use crate::field::Edit;
 use crate::frame::{Frame, Kit};
 use crate::text::Fonts;
-use native_toolkit::adapter::Update;
+use native_toolkit::adapter::{Update, accesskit_id};
 use native_toolkit::contract::{self, Driver, Heard, Out, Watched};
 use native_toolkit::controls::aria::{Action, NodeId};
 use native_toolkit::controls::{Key, Modifiers, Press};
@@ -49,7 +49,7 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
                 fields: HashMap::new(),
                 painted: Vec::new(),
                 nodes: Vec::new(),
-                focus: native_toolkit::adapter::accesskit_id(ROOT),
+                focus: accesskit_id(ROOT),
                 copied: None,
                 visited: None,
                 wake: None,
@@ -82,8 +82,11 @@ impl<A: App, const MAC: bool> Driver<A> for Window<A, MAC> {
         };
         self.toolkit.frame(&mut self.app, input, &mut frame);
         let nodes = std::mem::take(&mut self.kit.nodes);
-        self.heard
-            .hear(&Update::from_accesskit(nodes, self.kit.focus));
+        self.heard.hear(&Update::from_accesskit(
+            nodes,
+            self.kit.focus,
+            accesskit_id(ROOT),
+        ));
     }
 
     fn resize(&mut self, size: (f32, f32)) {

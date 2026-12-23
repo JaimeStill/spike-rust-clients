@@ -376,8 +376,6 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
     type Command = Command;
 
     fn begin(&mut self, input: &Input, _backend: &mut dyn Backend) {
-        // The frame before told its tree; what comes from here on is this frame's.
-        self.said.was_told();
         let is_wide = input.size.0 >= WIDE;
         if self.feed.state().is_wide() != is_wide {
             let _ = self.feed.run(Asked::SetWide(is_wide));
@@ -462,5 +460,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             self.dialog(ui, window);
         }
         self.refusal(ui, window);
+        // The tree is told of what was drawn; what comes from here on, as of a letter that was typed, is the next frame's.
+        self.said.was_told();
     }
 }

@@ -14,7 +14,7 @@ use std::cell::Cell;
 #[derive(Default)]
 pub(super) struct Told {
     pub(super) last: Option<(u64, String)>,
-    /// Whether a frame's tree has held the last: a frame begins once the one before was told. Until then, more is
+    /// Whether a frame's tree has held the last: it does once that frame is drawn. Until then, more is
     /// joined onto it, so that two told within one frame are both heard.
     is_told: bool,
 }
@@ -43,7 +43,7 @@ impl Told {
         self.last = None;
     }
 
-    /// Notes that the frame before was told what is told now, as the next begins.
+    /// Notes that the tree of the frame that was drawn holds what is told now.
     pub(super) fn was_told(&mut self) {
         self.is_told = true;
     }
