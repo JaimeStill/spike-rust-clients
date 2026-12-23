@@ -129,7 +129,8 @@ it, since the tests' stand-in sent no sender at all; a review found it. The test
 **First worded:** What reads another program's format has a test on what each program it is meant to take from writes, named by that program, and not on its specification alone.
 
 2026-12-23: a list whose last line isn't ended was refused as cut short, as RFC 2483 has it. Chromium's source ends
-none, so a download dragged from Chrome would be refused: read there, and not yet seen. It isn't C10e, which is about
+none, so a download dragged from Chrome was refused. The mend's
+tests hold Chromium's two forms, and a real Chrome's download arrives (`look:files -- chrome`). It isn't C10e, which is about
 our stand-in for one service and that service's code.
 
 ## N1
