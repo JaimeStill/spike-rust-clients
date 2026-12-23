@@ -12,9 +12,13 @@ use crate::view::View;
 
 impl State {
     pub(super) fn take_found(&mut self, found: Result<Found, Error>) {
+        let edition = self.next_turn();
         if let View::Search(view) = &mut self.view
             && let Some(asked) = &mut view.asked
         {
+            if found.as_ref().ok() != asked.found.shown() {
+                view.edition = edition;
+            }
             asked.found.settle(found);
         }
     }

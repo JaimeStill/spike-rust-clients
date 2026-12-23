@@ -187,6 +187,7 @@ impl Service {
                         let names = self.items.names(&answer.items()).await;
                         Ok(Found {
                             matches: answer.matches(&search.query, &names),
+                            query: search.query,
                             semantic: answer.semantic,
                         })
                     }

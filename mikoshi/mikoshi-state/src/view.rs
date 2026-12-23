@@ -155,6 +155,8 @@ impl StagesView {
 pub struct SearchView {
     pub(crate) conditions: Conditions,
     pub(crate) asked: Option<Asked>,
+    /// Which answer the matches came in.
+    pub(crate) edition: u64,
 }
 
 /// A context's chat sessions, the newest first.
@@ -187,7 +189,7 @@ impl SessionsView {
 pub struct Asked {
     /// What to find.
     pub query: Query,
-    /// What was found.
+    /// What was found. While that is being read, what the search before it found stays.
     pub found: Load<Found, Error>,
 }
 
@@ -371,6 +373,24 @@ impl SearchView {
         self.asked.as_ref()
     }
 
+    /// A number for the answer that shows, another for each that found something else.
+    pub fn edition(&self) -> u64 {
+        self.edition
+    }
+
+    /// What was found that shows now.
+    pub fn found(&self) -> Option<&Found> {
+        self.asked.as_ref()?.found.shown()
+    }
+
+    /// Goes on showing what the search `before` this one found, until its own answer is there.
+    pub(crate) fn follow(&mut self, before: &Self) {
+        if let Some(asked) = &mut self.asked {
+            asked.found = Load::Reading(before.found().cloned());
+            self.edition = before.edition;
+        }
+    }
+
     /// The conditions the service refused, by their place.
     pub fn refused(&self) -> &[usize] {
         match self.asked.as_ref().and_then(|asked| asked.found.error()) {
@@ -410,6 +430,7 @@ impl View {
             })),
             Location::Search { terms, .. } => Self::Search(SearchView {
                 conditions: terms.conditions,
+                edition: 0,
                 asked: terms.query.map(|query| Asked {
                     query,
                     found: Load::Reading(None),
@@ -448,12 +469,15 @@ impl View {
         }
     }
 
+    /// Reads what shows again. What a search found is the answer to a question a person asked then, and to ask it costs the
+    /// service an embedding: it is asked again only where it isn't there.
     pub(crate) fn read_again(&mut self) {
         match self {
             Self::Context(view) => view.covered.again(),
             Self::Item(view) => view.detail.again(),
             Self::Search(view) => {
-                if let Some(asked) = &mut view.asked {
+                let asked = view.asked.as_mut();
+                if let Some(asked) = asked.filter(|it| !matches!(it.found, Load::Ready(_))) {
                     asked.found.again();
                 }
             }

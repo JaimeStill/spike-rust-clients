@@ -85,8 +85,13 @@ impl State {
             context: self.selected,
             view,
             is_let_go: false,
-            unasked: (self.query != asked_in(&self.view)).then(|| self.query.clone()),
+            unasked: self.unasked(),
         }
+    }
+
+    /// What is typed in the search and wasn't asked.
+    fn unasked(&self) -> Option<String> {
+        (self.query != asked_in(&self.view)).then(|| self.query.clone())
     }
 
     pub(super) fn check_back(&self) -> Result<(), Refusal> {
@@ -139,7 +144,7 @@ impl State {
         }
     }
 
-    /// Shows a place as it was left, at once, and reads it again. A search is asked again too, as in a browser.
+    /// Shows a place as it was left, at once, and reads it again, but for what a search found.
     fn come_back(
         &mut self,
         Step {
@@ -170,7 +175,35 @@ impl State {
             self.history.leave(left);
             self.let_go_of_far();
         }
+        let is_there = location.context() == Some(self.selected);
+        let before = match (&location, &self.view) {
+            (Location::Search { .. }, View::Search(view)) if is_there => Some(view.clone()),
+            _ => None,
+        };
+        let unasked = self.unasked();
         self.show(location);
+        let Some(before) = before else {
+            return;
+        };
+        if let View::Search(view) = &mut self.view {
+            view.follow(&before);
+            if view.terms().query == before.terms().query
+                && let Some(unasked) = unasked
+            {
+                // Other filters: what is typed for the next search isn't asked yet.
+                self.query = unasked;
+            }
+        }
+    }
+
+    /// Shows `location` in the place of what is gone. Nobody asked to go there, so what a person has typed in the search
+    /// stays.
+    pub(super) fn give_way(&mut self, location: Location) {
+        let unasked = self.unasked();
+        self.show(location);
+        if let Some(unasked) = unasked {
+            self.query = unasked;
+        }
     }
 
     /// Shows `location` anew, in the place of what shows.
@@ -233,7 +266,7 @@ impl State {
     /// shows. It closes nothing that is open over it, and what is typed in the search stays there. A session that is gone isn't one: words that a person wrote there, or that may not have arrived,
     /// stay with it, and it says why it can't be read, under the way to its context.
     pub(super) fn find_nowhere(&mut self, is_context: bool) {
-        if self.query == asked_in(&self.view) {
+        if self.unasked().is_none() {
             self.query.clear();
         }
         self.view = View::Unknown(self.location().lost());

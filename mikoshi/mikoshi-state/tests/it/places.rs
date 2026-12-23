@@ -451,6 +451,9 @@ fn a_place_keeps_what_it_loaded_for_five_steps_each_way_and_its_own_state_beyond
                         (whole.page(), whole.covered())
                     );
                 }
+                (View::Search(view), View::Search(whole)) => {
+                    assert_eq!(view.asked(), whole.asked());
+                }
                 (view, whole) => assert_eq!(view, whole),
             }
             // It was read there, and is as far away again.
@@ -490,14 +493,31 @@ fn a_place_far_ahead_is_read_anew_too() {
 }
 
 #[test]
-fn a_search_comes_back_with_what_it_found_and_is_asked_again() {
-    let world = World::new();
-    let mut state = world.open(&format!("{}/search?q=ghost", at(PSYOPS)));
-    go(&world, &mut state, &at(PSYOPS));
-    assert_eq!(state.run(Command::Back), Ok(()));
-    assert!(has_loaded(&state));
-    let mut waits = state.waits_for().into_iter();
-    assert!(waits.any(|wait| matches!(wait.request, Request::Search(_))));
+fn a_search_comes_back_with_what_it_found_and_is_asked_again_only_where_that_failed() {
+    let asks = |state: &State| {
+        let mut waits = state.waits_for().into_iter();
+        waits.any(|wait| matches!(wait.request, Request::Search(_)))
+    };
+    let path = format!("{}/search?q=ghost", at(PSYOPS));
+    for has_failed in [false, true] {
+        let world = World::new();
+        let mut state = State::new(Start {
+            location: Location::read(&path),
+            ..Start::default()
+        });
+        state.settle_with(|request| {
+            let fails = has_failed && matches!(request, Request::Search(_));
+            fails
+                .then(|| request.failed(silence()))
+                .or_else(|| world.answer(request))
+        });
+        go(&world, &mut state, &at(PSYOPS));
+        assert_eq!(state.run(Command::Back), Ok(()));
+        assert_eq!(
+            (has_loaded(&state), asks(&state)),
+            (!has_failed, has_failed)
+        );
+    }
 }
 
 #[test]

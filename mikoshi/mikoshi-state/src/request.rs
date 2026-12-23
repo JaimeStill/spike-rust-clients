@@ -15,7 +15,7 @@ use mikoshi_domain::events;
 use mikoshi_domain::id::{ContextId, ItemId, SessionId, SubagentId};
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
 use mikoshi_domain::rules::{Rule, RuleSet, Tool};
-use mikoshi_domain::search::{Matches, Search, Semantic};
+use mikoshi_domain::search::{Matches, Query, Search, Semantic};
 use mikoshi_domain::stages::Progress;
 use mikoshi_domain::uploads::{Cancelled, Now, Order, Placed};
 use native_core::error::Error as ServiceError;
@@ -344,6 +344,8 @@ impl Paging {
 /// What a search found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
+    /// What was asked, which isn't always what is being asked now: what a view shows stays until the next answer is there.
+    pub query: Query,
     /// The matches.
     pub matches: Matches,
     /// Whether they were also ranked by meaning.

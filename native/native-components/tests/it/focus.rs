@@ -323,7 +323,7 @@ fn a_focus_is_given_back_from_the_control_that_is_left_alone<D: Driver<Focusing>
         (Id::Other, false, Id::Missing, Id::In('b')),
         // Neither is there.
         (Id::Other, true, Id::Missing, Id::Other),
-        // The focus is on another than the one that is left.
+        // The focus is on another than the one that is left, from which it still goes back to where it came from.
         (Id::In('a'), false, Id::Row(2), Id::In('a')),
     ] {
         let mut window: D = open();

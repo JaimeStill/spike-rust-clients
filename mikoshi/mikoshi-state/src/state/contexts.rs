@@ -199,7 +199,7 @@ impl State {
         self.tree.remove(context);
         if is_inside {
             let left = was_in.or(parent).unwrap_or(ContextId::ROOT);
-            self.show(Location::Context(left));
+            self.give_way(Location::Context(left));
         } else {
             self.view.read_again();
         }

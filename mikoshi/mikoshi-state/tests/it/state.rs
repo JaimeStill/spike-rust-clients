@@ -836,3 +836,30 @@ fn an_undo_that_was_done_after_its_answer_was_lost_is_not_undone_by_the_next() {
         assert_eq!(state.check(&Command::Undo), next, "{is}");
     }
 }
+
+/// Nobody asked to go where the answer to a delete leads, once its dialog is closed.
+#[test]
+fn what_is_typed_in_the_search_stays_as_the_answer_to_a_delete_shows_another_view() {
+    let paths = [
+        (at(PSYOPS).to_string(), Task::DeleteContext),
+        (crate::support::states::of_item(ANALYSIS), Task::DeleteItem),
+    ];
+    for (path, task) in paths {
+        let world = World::new();
+        let mut state = world.open(&path);
+        assert_eq!(
+            world.store.contexts.delete(&context(TAPES).to_string(), 0),
+            Ok(())
+        );
+        world.run(&mut state, Command::Begin(task));
+        let button = state.control(&Focus::Dialog(InDialog::Confirm)).unwrap();
+        let delete = button.kind.click().unwrap().clone().unwrap();
+        assert_eq!(state.run(delete), Ok(()));
+        assert_eq!(state.run(Command::Close), Ok(()));
+        let typed = Command::Write(Field::Search, "half a".to_owned());
+        assert_eq!(state.run(typed), Ok(()));
+        world.settle(&mut state);
+        assert_ne!(state.location(), Location::read(&path));
+        assert_eq!(state.query(), "half a", "{path}");
+    }
+}
