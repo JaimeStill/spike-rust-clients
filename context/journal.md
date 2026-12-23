@@ -21,6 +21,11 @@ a merge keeps both sides' lines (`.gitattributes`).
     having, as when a read again no longer finds it, is let go of without a reason told.
   - Left as it is, in all three: a context in a branch that the person has closed is chosen no more once anything in that
     branch changes, since a closed branch forgets what is below it. Nothing says why.
+- **Every download dragged from Chrome was refused** (m3-list-end, issue 82; [0013](../docs/decisions/0013-files-in.md) as
+  built). A list whose last line has no end was taken for one whose source had died, by the RFC, and Chromium never ends it.
+  Every source that had been tried does. Such a line is taken now. A name cut short is mostly no file, which the disk says;
+  where it is one, only the person can tell, so the upload dialog must show each name before it sends. `mise run look:files
+  -- chrome` drags a real download from Chrome, in a sandbox and with a profile of its own.
 
 - **Typing on while something else happens** (m3-typing; issues 140 and 134, and item 12 of 138).
   - **What a person types on when its field goes from under them is for that field,** as long as they type on. Once an
@@ -49,6 +54,12 @@ a merge keeps both sides' lines (`.gitattributes`).
     shortcut. The tests press the letters' keys. Another counted what a composed text asks, which the two backends
     handed over differently; the backend says now itself what it held back.
   - `plant.sh` can't put a fault in `native/` and run a test of `mikoshi/`: that one was done by hand.
+- **Lessons are sorted before each merge** (m3-lessons), after Jaime asked how a mistake is kept from coming again. Until
+  now the lead had to remember to make a rule of one. Of 2026-12-23's: a push refused while a check runs is in the hook;
+  a message held to its sender is C19, and a format tried on what each program writes is C20; claims stronger than the
+  code are in the list every agent reads, since only reading both sides finds one. The review of this change found two
+  such claims in it, and that its guard, by the folder's beginning, took every worktree's job for the main folder's.
+
 - **The review of how files come in found six faults, and they are mended** (m3-files, issue 82;
   [0013](../docs/decisions/0013-files-in.md) as built).
   - **Windows' checks failed on an address that Windows never meets.** The reader of a `text/uri-list` stood in the toolkit
