@@ -17,7 +17,7 @@ use std::rc::Rc;
 /// other, which takes milliseconds for thousands of them.
 const TOGETHER: usize = 32;
 /// How many groups, and parts of them, a frame tells the new places of.
-const SPANS: usize = 1;
+const SPANS: usize = 8;
 /// How many rows that are controls a frame tells anew, beside those in view.
 const CONTROLS: usize = 32;
 /// How many nodes a frame tells of rows out of view before it leaves the others to the next.
@@ -47,8 +47,11 @@ pub struct Groups<'a> {
     pub starts: &'a [usize],
     /// What a tool is told of a group.
     pub node: &'a dyn Fn(usize) -> Node,
-    /// What each run of rows in a group is to a tool.
+    /// What each part of a group is to a tool.
     pub part: Role,
+    /// What each part of the rows is that are joined to this one, where they are many. A tool's library sees through a plain
+    /// node and compares all that is in those of one, so it is another.
+    pub run: &'a dyn Fn(usize) -> Role,
     /// How many rows a frame tells the new places of, beside those in view.
     pub moving: usize,
 }
@@ -87,6 +90,13 @@ struct Span {
     is_partial: bool,
     top: f64,
     bottom: f64,
+}
+
+impl Span {
+    /// Whether the same nodes are in it as in another, wherever they are.
+    fn holds_as(&self, other: &Self) -> bool {
+        (self.count, self.is_partial) == (other.count, other.is_partial)
+    }
 }
 
 /// The parts that rows stand in, each with [`TOGETHER`] of them, then the parts of those, until few are left: what was told
@@ -242,7 +252,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         let mut nodes = Vec::new();
         let mut dirty = self.forget_changed(groups);
         self.describe_rows(groups, &id, &mut describe, &mut nodes, &mut dirty);
-        self.describe_runs(&id, &mut nodes, &mut dirty);
+        self.describe_runs(groups, &id, &mut nodes, &mut dirty);
         for head in std::mem::take(&mut dirty.heads) {
             self.describe_row(head, &id, &mut describe, &mut nodes);
             dirty.groups.insert(part_of(groups, head));
@@ -384,7 +394,18 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
         let (top, run_end, is_same) = self.stands(index);
         let row = &self.rows[index];
         let (back, more) = (row.back as usize, row.more);
+        let count = self.rows[index - back].more as usize;
+        if back > 0 && count > TOGETHER {
+            dirty.runs.insert((0, index - back, (back - 1) / TOGETHER));
+        }
         if let Some(placed) = row.placed {
+            let is_seen = self.shown.contains(&index);
+            if is_same && !is_seen && self.unmeasured && placed.run.0 == more {
+                // It moves again as the heights before it are measured, and is told once they are.
+                self.teller.is_due |= placed.top.to_bits() != top.to_bits()
+                    || placed.run.1.to_bits() != run_end.to_bits();
+                return;
+            }
             if is_same && placed.top.to_bits() == top.to_bits() && placed.run.0 == more {
                 if placed.run.1.to_bits() == run_end.to_bits() {
                     return;
@@ -396,7 +417,6 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 }
             }
             // What it says can't wait while it's in view, and what came to its run is told with it.
-            let is_seen = self.shown.contains(&index);
             let can_wait = !is_seen || self.teller.is_waiting && !placed.is_stale;
             if *others == 0 && can_wait && placed.run.0 == more {
                 self.teller.is_due = true;
@@ -405,12 +425,8 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             *others = others.saturating_sub(1);
         } else if back > 0 {
             let head = index - back;
-            let count = self.rows[head].more as usize;
             if count <= TOGETHER || self.rows[head].placed.is_none() {
                 dirty.heads.insert(head);
-            }
-            if count > TOGETHER {
-                dirty.runs.insert((0, head, (back - 1) / TOGETHER));
             }
         }
         if more > 0 {
@@ -475,10 +491,13 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
     /// Tells of the parts of long runs, in which their rows are told.
     fn describe_runs(
         &mut self,
+        groups: &Groups<'_>,
         id: &impl Fn(&K) -> NodeId,
         nodes: &mut Vec<(NodeId, Node)>,
         dirty: &mut Dirty,
     ) {
+        let mut others = if self.teller.is_waiting { 0 } else { SPANS };
+        let width = f64::from(self.width().unwrap_or(0.0));
         while let Some((level, head, part)) = dirty.runs.pop_first() {
             let own = id(&self.rows[head].key);
             let count = self.rows[head].more as usize;
@@ -497,20 +516,37 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
                 dirty.runs.insert((level + 1, head, part / TOGETHER));
             }
             let (count, is_partial) = told_of(&slots);
-            // Where it is isn't said: its rows are, from the first of the run.
+            // From the first row of the run, as its rows are.
+            let above = self.rows[head].top;
+            let last = rows.last().map(|row| row.top + f64::from(row.height));
             let now = (count > 0).then_some(Span {
                 count,
                 is_partial,
-                top: 0.0,
-                bottom: 0.0,
+                top: rows.first().map_or(0.0, |row| row.top) - above,
+                bottom: last.unwrap_or(above) - above,
             });
-            let before = std::mem::replace(&mut parts.levels[level][part], now);
+            let before = parts.levels[level][part];
+            let is_moved = before
+                .zip(now)
+                .is_some_and(|(before, now)| before != now && before.holds_as(&now));
+            if is_moved && others == 0 {
+                self.teller.is_due = true;
+                continue;
+            }
+            others -= usize::from(is_moved);
+            parts.levels[level][part] = now;
             if level + 1 == parts.levels.len() && before.is_some() != now.is_some() {
                 dirty.heads.insert(head);
             }
-            if now.is_some() && now != before {
+            if let Some(now) = now.filter(|now| before != Some(*now)) {
                 let own = run_id(own, level, part);
-                let mut node = Node::new(Role::Generic);
+                let mut node = Node::new((groups.run)(head));
+                node.bounds = Some(Bounds {
+                    left: 0.0,
+                    top: now.top,
+                    right: width,
+                    bottom: now.bottom,
+                });
                 node.children = children(own, &slots, nodes);
                 nodes.push((own, node));
             }
@@ -565,7 +601,7 @@ impl<K: Clone + PartialEq + Hash, T: Default> List<K, T> {
             if known == Some(now) {
                 continue;
             }
-            if known.is_some_and(|it| (it.count, it.is_partial) == (count, is_partial)) {
+            if known.is_some_and(|known| known.holds_as(&now)) {
                 if others == 0 {
                     self.teller.is_due = true;
                     continue;
@@ -666,6 +702,7 @@ impl<K: Clone + PartialEq + Hash, T> List<K, Option<Rc<T>>> {
             starts: &[0],
             node: &|_| Node::new(Role::Generic),
             part: Role::Generic,
+            run: &|_| Role::Generic,
             moving: CONTROLS,
         };
         let left = self.view.left;

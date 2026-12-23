@@ -9,7 +9,7 @@ use native_markdown::{Document, Form, Speaker};
 use native_own::Window as Own;
 use native_toolkit::ROOT;
 use native_toolkit::contract::{Driver, Heard};
-use native_toolkit::controls::aria::NodeId;
+use native_toolkit::controls::aria::{NodeId, Role};
 use std::sync::Arc;
 
 on_each_backend!(
@@ -19,7 +19,8 @@ on_each_backend!(
 
 const SIZE: (f32, f32) = (820.0, 500.0);
 const MORE: &str = "More of it follows in a moment.";
-/// The most nodes that stand in one: 32 of a block's own, as many parts of the rest of it, and words on what follows.
+/// The most nodes that stand in one, as the system's library counts them, which sees through a plain one and compares each
+/// with every other: 32 of a block's own, as many parts of the rest of it, and words on what follows.
 const MOST: usize = 72;
 
 /// Texts of this many numbered lines: as many paragraphs, one block of code, one paragraph, and one table.
@@ -47,11 +48,21 @@ fn said<D: Driver<Window>>(text: &str) -> D {
     reading
 }
 
+fn seen_in(heard: &Heard, id: NodeId) -> usize {
+    let children = heard.nodes[&id].children.iter();
+    let each = children.map(|child| match heard.nodes[child].role {
+        Role::Generic => seen_in(heard, *child),
+        _ => 1,
+    });
+    each.sum()
+}
+
 /// The numbers a tool reads on from one to the next, `None` where it is told that more follows.
 fn told(heard: &Heard) -> Vec<Option<usize>> {
     fn walk(heard: &Heard, id: NodeId, told: &mut Vec<Option<usize>>) {
         let node = &heard.nodes[&id];
-        assert!(node.children.len() <= MOST, "{:?}", node.role);
+        let count = seen_in(heard, id);
+        assert!(count <= MOST, "{count} in a {:?}", node.role);
         let words = node.label.as_deref().or(node.value.as_deref());
         let words = words.unwrap_or_default();
         if words == MORE {

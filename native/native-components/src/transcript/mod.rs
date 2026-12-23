@@ -681,7 +681,16 @@ impl<I: Clone + PartialEq + Hash> Transcript<I> {
                 node
             },
             part: Role::Section,
-            moving: 4,
+            run: &|row| {
+                let after = self.starts.partition_point(|start| *start <= row);
+                let message = after.saturating_sub(1);
+                let block = row - self.starts[message];
+                match messages[message].blocks()[block].kind {
+                    native_markdown::Kind::Table { .. } => Role::RowGroup,
+                    _ => Role::Section,
+                }
+            },
+            moving: 64,
         };
         let (name, names) = (self.name, &self.names);
         let id = |key: &(usize, usize)| row_id(name, &self.conversation, key);

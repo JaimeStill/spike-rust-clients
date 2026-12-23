@@ -350,7 +350,7 @@ fn a_tool_is_told_of_one_paragraph_one_code_block_and_one_table<D: Driver<Window
                 assert!(high > 1500.0, "{bounds:?}");
                 // The pieces that stand in it do so one under another, from its own top.
                 let pieces = node.children.iter().map(|id| &heard.nodes[id]);
-                let pieces = pieces.filter(|it| it.role == Role::Generic);
+                let pieces = pieces.filter(|it| [Role::Generic, Role::RowGroup].contains(&it.role));
                 let tops: Vec<f64> = pieces.map(|it| it.offset.unwrap().1).collect();
                 assert_eq!(tops.len(), 3, "{tops:?}");
                 assert!(tops.is_sorted_by(|one, next| next - one > 300.0) && tops[2] < high);

@@ -640,7 +640,11 @@ fn what_is_under_way_moves_and_asks_for_frames_only_in_view<D: Driver<Window>>()
     let dots = |reading: &D| {
         let screen = reading.screen().into_iter();
         let dots = screen.filter(|out| match &out.what {
-            Ink::Fill(rect, color) => rect.width() < 12.0 && color.parts()[..3] == accent[..3],
+            // It fades and comes back, and a faint one is read back with its color rounded.
+            Ink::Fill(rect, color) => {
+                let mut each = color.parts().into_iter().zip(accent).take(3);
+                rect.width() < 12.0 && each.all(|(one, own)| one.abs_diff(own) < 6)
+            }
             _ => false,
         });
         dots.count()
