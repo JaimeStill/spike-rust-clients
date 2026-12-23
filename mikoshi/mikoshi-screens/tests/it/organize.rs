@@ -637,8 +637,10 @@ fn a_name_that_is_taken_keeps_the_dialog_and_a_free_one_is_taken_at_once() {
     let mut window = at(SHARE);
     begin(&mut window, Task::RenameContext);
     assert_eq!(words(&window, Region::Subject), "Rename share");
+    // All of it, by Command on macOS and by Control elsewhere.
     let select = Modifiers {
-        control: true,
+        control: !cfg!(target_os = "macos"),
+        meta: cfg!(target_os = "macos"),
         ..Modifiers::NONE
     };
     let write = |window: &mut Shown, name: &str| {

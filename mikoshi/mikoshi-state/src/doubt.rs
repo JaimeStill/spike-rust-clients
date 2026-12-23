@@ -221,11 +221,12 @@ impl Doubts {
 
     /// Ends the look for a context, and says whether there was one.
     pub(crate) fn looked(&mut self, id: ContextId) -> bool {
+        let mut was = false;
         let own = self.held.iter_mut();
-        let own = own.filter(|it| it.aim.context() == Some(id));
-        own.fold(false, |was, it| {
-            std::mem::take(&mut it.is_looked_for) || was
-        })
+        for doubt in own.filter(|it| it.aim.context() == Some(id)) {
+            was |= std::mem::take(&mut doubt.is_looked_for);
+        }
+        was
     }
 
     /// Takes a context as it is now, where it was to be altered.

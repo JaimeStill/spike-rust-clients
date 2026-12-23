@@ -217,9 +217,7 @@ impl State {
                 _ = removal.see_context(&now, parent);
             }
             (Trouble::PlacedAnew { now, names }, _, Target::Item(id)) => {
-                if !removal.see_places(id, now) {
-                    _ = removal.see_names(names);
-                }
+                _ = removal.see_places(id, now) || removal.see_names(names);
             }
             _ => {}
         }

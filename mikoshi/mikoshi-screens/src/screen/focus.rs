@@ -84,7 +84,8 @@ impl<F: Feed> Screen<F> {
             self.settle();
         }
         let field = filled_in(id);
-        if let Some(left) = self.filling.take().filter(|left| field != Some(*left)) {
+        let left = self.filling.take().filter(|left| field != Some(*left));
+        if let Some(left) = left {
             // The dialog may have closed since, or hold still while it sends: then there is nothing to say of it.
             let _ = self.feed.run(Asked::Leave(left));
             self.settle();
@@ -105,6 +106,6 @@ impl<F: Feed> Screen<F> {
             // Text is selected there now, and nowhere else.
             self.here.transcript.deselect();
         }
-        row.is_some() || field_of(id).is_some()
+        row.is_some() || left.is_some() || field_of(id).is_some()
     }
 }
