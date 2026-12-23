@@ -5,6 +5,18 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-23
 
+- **The uploads are a closed module of the state, as the settings are** (m3-uploads-model, issue 123, C18c and C14).
+  `uploads::Model` owns the uploads, their notes on disk, the next number and what was told, which were five fields of
+  `State` that any of its files could write. It is handed the turns and whether the client only reads, and each operation
+  returns what the state is to do: tell, take a notice away, set one, or read the view again.
+  - It changes nothing a person meets. Before the move, 300 walks of 250 steps each were recorded (files added, paused, gone
+    on with, cancelled, cleared, failed, answers that came late, notes that failed, 1,052 restarts with what was on disk), and
+    what the state told, showed, listened to and waited for at each step is the same after it.
+  - An upload that goes marks its own note. Before, that was right only since each caller had marked it first.
+  - `Turns` counts what the state asks, so that a module can be handed the count without the whole state.
+  - Such a walk with restarts is a test now (`unfinished.rs`), with rules in place of the record: a client finds every
+    note there is and goes on from there, and the disk holds what isn't over. No walk went over a restart before.
+
 - **Every tree that a context is chosen from is a `Picker`** (m3-picker, issue 123, C18a and C18c). It was there three
   times: for a move, for an upload, and for a tool rule, the last two put together by hand. The move itself changed nothing a person meets; the commit after it did.
   - A rule being written is a type of its own with private fields too (`rule.rs`): it says what is missing, and readies
