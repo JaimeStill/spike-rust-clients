@@ -220,8 +220,9 @@ The events, `Picking`, the limits, and the refusals would stay.
 - **So a source that dies as it writes can name a file that wasn't meant.** What comes is the start of a name, and most
   often no such file is there, which the disk says, and it is refused by itself. A line cut within an escape is refused as
   well. What remains is a start that is another real file, `report.pdf` of `report.pdf.bak`. Nothing tells it from the one
-  that was meant, so **the upload dialog must show each name before anything is sent.** A list cut at a line's end lacks
-  the files after it, which can't be told either.
+  that was meant, so **in the upload dialog every name can be seen before anything is sent, and the last always is,**
+  since that is the one that was cut. Of a long list the names between show when asked for, and beside the button stands
+  how many don't. A list cut at a line's end lacks the files after it, which can't be told either.
 - **A bus that never authenticates, or a disk that never answers, keeps a thread** until the program ends. The person can
   cancel the first, and the second is given up after 5 s.
 
