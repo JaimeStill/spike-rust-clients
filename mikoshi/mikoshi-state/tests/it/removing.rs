@@ -816,6 +816,32 @@ fn a_dialog_calls_what_loses_the_item_by_its_name_of_now() {
     assert!(life.state.trouble().is_some());
 }
 
+/// One that is moved away and back while its delete is on its way, of which only the first is read by then, leaves the
+/// person at what the delete had it in, whichever comes first.
+#[test]
+fn a_context_moved_and_back_as_it_is_deleted_leaves_the_one_the_delete_was_for() {
+    for last in [Step::Answer, Step::Tells] {
+        let mut world = World::new();
+        let mut life = Life::new(&mut world, Of::Branch);
+        for step in [
+            Step::Begin,
+            Step::Press,
+            // How many go with it has to be confirmed first.
+            Step::Answer,
+            Step::Passes,
+            Step::Press,
+            Step::Other(Theirs::Move, true),
+            Step::Read,
+            Step::Other(Theirs::Move, true),
+            last,
+        ] {
+            life.does(step);
+        }
+        let (parent, _) = life.was.clone().unwrap();
+        assert_eq!(life.state.location(), Location::Context(parent), "{last:?}");
+    }
+}
+
 /// A context that another client moved unheard, and that is deleted from where the dialog then has it, leaves the person at
 /// what it was in last, whichever comes first, the answer or the news. The walks hold where they are, by name.
 #[test]
