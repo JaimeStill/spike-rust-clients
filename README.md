@@ -19,7 +19,7 @@ It answers two questions:
 | [`context/README.md`](context/README.md) | What is in flight: the milestone and the next action |
 | [`context/parity.md`](context/parity.md) | Every feature of the web client, with its status and evidence |
 | [`docs/`](docs/) | Settled design: the [decisions](docs/decisions/), with the options rejected, the [layers](docs/layers.md), the [tokens](docs/tokens.md), and the [hosts](docs/hosts.md) |
-| [`context/journal/`](context/journal/) | The dated log, a file for each slice, failures included; before 2026-12-24, [`journal.md`](context/journal.md) |
+| [`context/journal/`](context/journal/) | The dated log, a file for each slice, failures included; through pull request 149, one page, [`journal.md`](context/journal.md) |
 | [`context/questions.md`](context/questions.md) | Open questions for a person, each with its default |
 | [`STANDARDS.md`](STANDARDS.md) | The Rust rules the code follows, and the candidates it tests |
 | `native/` | The platform: a Cargo workspace of the crates every native client is built from, each in one [layer](docs/layers.md) |

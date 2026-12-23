@@ -1,10 +1,10 @@
 # Journal
 
-Since the end of 2026-12-23 each slice writes a file of its own in [`journal/`](journal/), named by its date and its
-branch, `2026-12-23-m3-journal.md`: branches in flight had all added at this page's top. What is here stays, newest
-first.
+The journal through pull request 149, newest first. After it each slice writes a file of its own in
+[`journal/`](journal/), since branches in flight had all added at this page's top; 2026-12-23 is in both. A file is named
+by the day it was begun and its branch, `2026-12-23-m3-journal.md`, and the slice's later rounds go on in it.
 
-Failures and dead ends stay in. An entry once on `main` is never reworded: a new entry corrects it.
+Failures and dead ends stay in. An entry once on `main` is never reworded: a new entry, in the folder, corrects it.
 
 ## 2026-12-23
 

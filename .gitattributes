@@ -1,5 +1,5 @@
 # Windows checkouts keep the same bytes, which fixtures and their tests count on.
 * text=auto eol=lf
-# The journal until 2026-12-23, when each slice added at the top: a merge keeps both, here and not on GitHub. A slice
-# writes its own file in context/journal/ now.
+# The journal through pull request 149, when each slice added at the top: a merge keeps both, here and not on GitHub.
+# A slice writes its own file in context/journal/ now.
 context/journal.md merge=union

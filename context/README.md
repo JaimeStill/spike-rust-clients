@@ -1,7 +1,7 @@
 # Context
 
 What is in flight. Settled design is in [`docs/`](../docs/), and what happened, slice by slice, in the
-[journal](journal/), whose entries to 2026-12-23 are in [one page](journal.md).
+[journal](journal/), which through pull request 149 is [one page](journal.md).
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
@@ -28,7 +28,7 @@ ingest is untested.
 - The experiment's own Mikoshi: `mise run stack:up`, `stack:status`. Its gateway keys come from the clone's own fnox
   setup; its `secrets.json` holds only the development stack's passwords.
 - Done in M3: settings drive the theme, the app shell, the client's own screens, what the client tells a person,
-  settings a person can use, and the page as a person meets it. The [journal](journal.md) holds each, with its
+  settings a person can use, and the page as a person meets it. The [journal](journal/) holds each, with its
   evidence; [parity](parity.md) holds each feature's status.
 - After each merge, put the main folder at the newest record (`git checkout --detach origin/main`): a new session is
   shown this file from there. What a new worktree needs is in [CLAUDE.md](../CLAUDE.md), a new machine in
@@ -36,7 +36,7 @@ ingest is untested.
 
 ## Read next
 
-[Leading](leading.md), [milestones](milestones.md), [parity](parity.md), [questions](questions.md), [journal](journal.md),
+[Leading](leading.md), [milestones](milestones.md), [parity](parity.md), [questions](questions.md), [journal](journal/),
 [reports](reports.md), [costs](costs.md), [factory](factory.md), [horizons](horizons.md), [improvements for
 Mikoshi](mikoshi.md), and in `docs/` the [decisions](../docs/decisions/), [layers](../docs/layers.md),
 [tokens](../docs/tokens.md), and [hosts](../docs/hosts.md).
