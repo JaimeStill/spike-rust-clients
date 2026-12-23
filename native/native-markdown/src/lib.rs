@@ -101,6 +101,36 @@ impl Block {
         self.marker.iter().chain(texts)
     }
 
+    /// How many texts are in it.
+    pub fn count(&self) -> usize {
+        let own = match &self.kind {
+            Kind::Heading(..) | Kind::Paragraph(_) | Kind::Image { .. } => 1,
+            Kind::Code { lines, .. } | Kind::Lines(lines) => lines.len(),
+            Kind::Table { rows, .. } => rows.len() * rows.first().map_or(0, Vec::len),
+            Kind::Title(_) | Kind::Rule => 0,
+        };
+        usize::from(self.marker.is_some()) + own
+    }
+
+    /// The text of this number, as [`Self::texts`] counts, without looking at those before it.
+    pub fn text(&self, number: usize) -> Option<&Text> {
+        let Some(number) = number.checked_sub(usize::from(self.marker.is_some())) else {
+            return self.marker.as_ref();
+        };
+        match &self.kind {
+            Kind::Heading(_, text) | Kind::Paragraph(text) | Kind::Image { words: text, .. } => {
+                (number == 0).then_some(text)
+            }
+            Kind::Code { lines, .. } | Kind::Lines(lines) => lines.get(number),
+            // A row has as many cells as the head: the parser fills it up, or leaves out the rest.
+            Kind::Table { rows, .. } => {
+                let columns = rows.first()?.len().max(1);
+                rows.get(number / columns)?.get(number % columns)
+            }
+            Kind::Title(_) | Kind::Rule => None,
+        }
+    }
+
     /// Whether it shows the same letters as another, in the same way.
     pub(crate) fn reads_as(&self, other: &Self) -> bool {
         let is_same_kind =

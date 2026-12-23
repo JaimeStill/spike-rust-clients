@@ -141,3 +141,20 @@ fn a_selection_stays_on_its_letters_as_the_answer_grows() {
         "mum period but differ on when"
     );
 }
+
+/// What is asked of a text is asked by its number, for each text that is copied: an answer that looked at each text
+/// before it took 16 seconds to copy a table of 232,000 cells.
+#[test]
+fn each_text_of_a_block_is_found_by_its_number() {
+    let table = "- | a | b |\n  |---|---|\n  | c | |\n  | | d |\n\n```\none\n\nthree\n```\n\n# Head\n\n***\n\n![i](j)";
+    let conversation = conversation(&[ANSWER, table]);
+    for said in conversation.messages() {
+        for block in said.blocks() {
+            let all: Vec<_> = block.texts().collect();
+            let found: Vec<_> = (0..all.len()).filter_map(|at| block.text(at)).collect();
+            assert_eq!(found, all);
+            assert_eq!(block.count(), all.len());
+            assert_eq!(block.text(all.len()), None);
+        }
+    }
+}

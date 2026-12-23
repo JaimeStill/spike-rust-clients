@@ -294,7 +294,7 @@ impl Conversation {
     /// The text a place is in.
     pub fn text(&self, at: At) -> Option<&Text> {
         let blocks = self.messages.get(at.message)?.blocks();
-        blocks.get(at.block)?.texts().nth(at.text)
+        blocks.get(at.block)?.text(at.text)
     }
 
     /// The spot at a place.
@@ -332,7 +332,7 @@ impl Conversation {
         for (message, said) in self.messages.iter().enumerate().skip(at.message) {
             let blocks = said.blocks().iter().enumerate();
             for (block, content) in blocks.skip(first) {
-                if content.texts().nth(text).is_some() {
+                if text < content.count() {
                     return Some(At {
                         message,
                         block,
@@ -364,7 +364,7 @@ impl Conversation {
                 blocks.len()
             };
             for block in (0..before).rev() {
-                if let Some(last) = blocks[block].texts().count().checked_sub(1) {
+                if let Some(last) = blocks[block].count().checked_sub(1) {
                     return self.end_of(At {
                         message,
                         block,
