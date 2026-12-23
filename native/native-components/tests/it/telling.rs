@@ -192,6 +192,8 @@ impl Says {
         if let Some(is_open) = &mut self.is_open {
             *is_open = !*is_open;
             change(reading).asked.push(Command::Fold(2));
+            // It is done in the next frame, and is for the step that is there now.
+            reading.frame();
         }
     }
 

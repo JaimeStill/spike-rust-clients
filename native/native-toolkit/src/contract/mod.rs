@@ -852,6 +852,9 @@ fn fields_take_text<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) {
     }
 }
 
+/// After how many frames a press is no longer the second of a double click.
+const DOUBLE: usize = 30;
+
 /// A click, and a finger's tap, send what the control on top declares, once, and wherever they land, the focus is
 /// somewhere.
 fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usize {
@@ -902,6 +905,13 @@ fn click_sends_once<D: Driver<A>, A: App<Id: Debug>>(open: &Open<'_, A>) -> usiz
         let generations = page.keys_of(&hit.id);
         drop(page);
         let takes_focus = control.takes_focus();
+        if control.is_stop {
+            // The click before may have started what this one stops, and a double click leaves that going.
+            for _ in 0..DOUBLE {
+                window.frame();
+            }
+        }
+        let app = window.app();
         let before = (app.ran, app.wants, focus(&window, "it opened"));
         for is_down in [true, false] {
             if is_finger {
