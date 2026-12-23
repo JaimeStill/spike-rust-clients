@@ -816,6 +816,28 @@ fn a_first_message_makes_its_session_and_goes_there() {
     assert!(state.returned().is_some());
 }
 
+/// The answer that a session was made leads there while the person types the next search, and takes none of it. A place
+/// that they go to themselves starts with nothing typed, and the one they come back to has its own.
+#[test]
+fn a_session_that_is_made_takes_nothing_that_is_typed_in_the_search() {
+    let world = World::new();
+    let list = format!("{}/chat", at(PSYOPS));
+    let mut state = world.open(&list);
+    let address = Address::New(context(PSYOPS));
+    let typed = Command::Write(Field::Search, "half a".to_owned());
+    run(&mut state, [write("hi"), say(address, "hi"), typed]);
+    let post = posts(&state).remove(0);
+    let made = world.chats.borrow_mut().make();
+    let id = made.id;
+    hear(&mut state, &post, [Heard::Made(made)]);
+    assert!(matches!(state.view(), View::Session(view) if view.session == id));
+    assert_eq!(state.query(), "half a");
+    run(&mut state, [Command::Open(Location::HOME)]);
+    assert_eq!(state.query(), "");
+    run(&mut state, [Command::Back]);
+    assert_eq!(state.query(), "half a");
+}
+
 #[test]
 fn decisions_go_out_together_once_every_call_is_chosen() {
     let world = World::new();

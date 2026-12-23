@@ -179,7 +179,7 @@ impl State {
         if from == Origin::ClosedDialog {
             self.view.read_again();
         } else {
-            self.open(Location::Context(context.id()));
+            self.lead(Location::Context(context.id()));
         }
     }
 
@@ -199,7 +199,7 @@ impl State {
         self.tree.remove(context);
         if is_inside {
             let left = was_in.or(parent).unwrap_or(ContextId::ROOT);
-            self.give_way(Location::Context(left));
+            self.show(Location::Context(left));
         } else {
             self.view.read_again();
         }

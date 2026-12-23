@@ -265,7 +265,7 @@ impl State {
         }
         let since = self.draft().to_owned();
         self.set_draft((Address::New(context), None), String::new());
-        self.open(Location::Session {
+        self.lead(Location::Session {
             context,
             session: id,
             agent: None,

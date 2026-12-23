@@ -85,13 +85,18 @@ impl State {
             context: self.selected,
             view,
             is_let_go: false,
-            unasked: self.unasked(),
+            unasked: self.unasked.clone(),
         }
     }
 
-    /// What is typed in the search and wasn't asked.
-    fn unasked(&self) -> Option<String> {
-        (self.query != asked_in(&self.view)).then(|| self.query.clone())
+    /// What the search's field holds: what is typed there and wasn't asked, or else the search that shows.
+    pub fn query(&self) -> &str {
+        self.unasked.as_deref().unwrap_or(asked_in(&self.view))
+    }
+
+    /// Takes what a person has typed there.
+    pub(super) fn write_query(&mut self, text: String) {
+        self.unasked = (text != asked_in(&self.view)).then_some(text);
     }
 
     pub(super) fn check_back(&self) -> Result<(), Refusal> {
@@ -159,19 +164,38 @@ impl State {
         self.go(is_in_one.then_some(context), view);
         self.step = number;
         self.view.read_again();
-        if let Some(unasked) = unasked {
-            self.query = unasked;
+        self.unasked = unasked;
+    }
+
+    /// Goes to `location` as a new step of the history, since a person asked to. Opening where the client already is reads
+    /// it again. What is typed in the search and wasn't asked is left behind with the place it was typed at, unless the
+    /// same search is asked with other filters.
+    pub(super) fn open(&mut self, location: Location) {
+        let is_same_search = match (&location, &self.view) {
+            (Location::Search { context, terms }, View::Search(view)) => {
+                *context == self.selected && terms.query == view.terms().query
+            }
+            _ => false,
+        };
+        // What is asked now is unasked no more, at the place that is left either.
+        if let Location::Search { terms, .. } = &location {
+            let asked = terms.query.as_ref().map(Query::as_str);
+            self.unasked.take_if(|typed| {
+                let typed = Query::new(typed.as_str()).ok();
+                typed.as_ref().map(Query::as_str) == asked
+            });
+        }
+        self.lead(location);
+        if !is_same_search {
+            self.unasked = None;
         }
     }
 
-    /// Goes to `location` as a new step of the history. Opening where the client already is reads it again.
-    pub(super) fn open(&mut self, location: Location) {
+    /// Goes to `location` as a new step of the history, as an answer leads there and not a person: what they have typed in
+    /// the search meanwhile stays.
+    pub(super) fn lead(&mut self, location: Location) {
         if self.location() != location {
-            let mut left = self.leave();
-            if let Location::Search { terms, .. } = &location {
-                let typed = Query::new(&self.query).ok();
-                left.unasked.take_if(|_| typed == terms.query);
-            }
+            let left = self.leave();
             self.history.leave(left);
             self.let_go_of_far();
         }
@@ -180,39 +204,21 @@ impl State {
             (Location::Search { .. }, View::Search(view)) if is_there => Some(view.clone()),
             _ => None,
         };
-        let unasked = self.unasked();
         self.show(location);
-        let Some(before) = before else {
-            return;
-        };
-        if let View::Search(view) = &mut self.view {
+        if let (View::Search(view), Some(before)) = (&mut self.view, before) {
             view.follow(&before);
-            if view.terms().query == before.terms().query
-                && let Some(unasked) = unasked
-            {
-                // Other filters: what is typed for the next search isn't asked yet.
-                self.query = unasked;
-            }
         }
     }
 
-    /// Shows `location` in the place of what is gone. Nobody asked to go there, so what a person has typed in the search
-    /// stays.
-    pub(super) fn give_way(&mut self, location: Location) {
-        let unasked = self.unasked();
-        self.show(location);
-        if let Some(unasked) = unasked {
-            self.query = unasked;
-        }
-    }
-
-    /// Shows `location` anew, in the place of what shows.
+    /// Shows `location` anew, in the place of what shows, as when that is gone.
     pub(super) fn show(&mut self, location: Location) {
         self.go(location.context(), View::at(location));
         self.step = self.visits;
     }
 
-    /// Shows a view, in a context where it is in one.
+    /// Shows a view, in a context where it is in one. What a person has typed in the search and not asked stays, whatever
+    /// brings the view: only where they went themselves does [`open`](Self::open) drop it, and a step they come back to
+    /// have its own.
     fn go(&mut self, context: Option<ContextId>, view: View) {
         self.leave_doubt();
         if let Some(context) = context
@@ -223,7 +229,6 @@ impl State {
             self.tree.go_to(RowKey::Context(context));
         }
         self.view = view;
-        self.query = asked_in(&self.view).to_owned();
         self.open_chat();
         let was_covered = self.close_drawer() || self.overlay.is_some();
         self.drop_overlay();
@@ -266,9 +271,6 @@ impl State {
     /// shows. It closes nothing that is open over it, and what is typed in the search stays there. A view that
     /// [holds a person's words](Self::holds_words) stays with them instead, and says that they can't be sent from there.
     pub(super) fn find_nowhere(&mut self, is_context: bool) {
-        if self.unasked().is_none() {
-            self.query.clear();
-        }
         self.view = View::Unknown(self.location().lost());
         if is_context {
             // What acts on the selected context has one that is there.

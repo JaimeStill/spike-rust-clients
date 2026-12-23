@@ -166,7 +166,8 @@ pub struct State {
     saves: Vec<Save>,
     /// How the last download of each item ended.
     saved: Ended,
-    query: String,
+    /// What is typed in the search and wasn't asked.
+    unasked: Option<String>,
     overlay: Option<Overlay>,
     notices: Notices<NoticeKey, Location>,
     sending: Option<Sending>,
@@ -231,7 +232,7 @@ impl State {
             told_of_notes: false,
             saves: Vec::new(),
             saved: Ended::default(),
-            query: String::new(),
+            unasked: None,
             overlay: None,
             notices: Notices::default(),
             sending: None,
@@ -296,11 +297,6 @@ impl State {
             (TreeId::Target, Some(Dialog::Upload { target, .. })) => Some(*target),
             (TreeId::Target, _) => None,
         }
-    }
-
-    /// The text in the search field.
-    pub fn query(&self) -> &str {
-        &self.query
     }
 
     /// Whether the client may only read at the service: a condition that holds from its start to its end.
@@ -532,7 +528,7 @@ impl State {
             Command::Begin(Task::Upload) => self.begin_upload(),
             Command::Begin(Task::Citations) => self.begin_citations(),
             Command::Begin(Task::Answers) => self.ask(Dialog::Answers),
-            Command::Write(Field::Search, text) => self.query = text,
+            Command::Write(Field::Search, text) => self.write_query(text),
             Command::Write(Field::Page, text) => self.write_page(text),
             Command::Write(Field::Name, text) => self.write_name(text),
             Command::Write(Field::Condition(index), text) => self.write_condition(index, text),
