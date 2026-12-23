@@ -6,7 +6,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use native_core::content::media_type_of;
 use native_core::error::Error as ServiceError;
 use native_core::page::PageRequest;
 use native_http::client::Client;
@@ -15,6 +14,7 @@ use native_http::runtime::pause;
 use native_http::upload::{Options, Progress, Ticket, Upload};
 use serde::{Deserialize, Serialize};
 
+use crate::content::kind::media_type_of;
 use crate::error::Error;
 use crate::id::{ContextId, ItemId};
 use crate::items::{Item, ItemType, Items};

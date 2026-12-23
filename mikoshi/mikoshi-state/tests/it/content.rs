@@ -11,6 +11,7 @@ use crate::support::files::{Place, content, ingest, save, stages, step};
 use crate::support::states::{at, of_item, run};
 use crate::support::{ANALYSIS, FAILED, PLAIN, PSYOPS, World, detail, item, silence};
 use crate::support::{Frame, finished};
+use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{Asked, MEMORY_LIMIT, Part, Preview, Text};
 use mikoshi_domain::events::Heard as Told;
 use mikoshi_domain::items::{IngestState, Item, ItemDetail};
@@ -25,7 +26,6 @@ use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Heard, Request, Source};
 use mikoshi_state::state::{Live, Saving, Start, State};
 use mikoshi_state::view::{ItemView, Remainder, View};
-use native_core::content::Kind;
 
 fn shown(state: &State) -> &ItemView {
     let View::Item(view) = state.view() else {

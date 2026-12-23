@@ -6,6 +6,8 @@ use std::fs;
 use std::sync::Mutex;
 
 use crate::support::uploads::folder;
+use mikoshi_domain::content::json::Unlaid;
+use mikoshi_domain::content::kind::Kind;
 use mikoshi_domain::content::{
     Asked, BEGINNING, FETCHED_BY_ITSELF, MEMORY_LIMIT, PICTURE_LIMIT, Part, Preview, Text,
     WHOLE_AT_MOST, WHOLE_BY_ITSELF,
@@ -13,7 +15,6 @@ use mikoshi_domain::content::{
 use mikoshi_domain::items::{Item, Items};
 use mikoshi_fixture::server::reply;
 use mikoshi_fixture::store::Store;
-use native_core::content::{Kind, Unlaid};
 use native_core::error::Error as ServiceError;
 use native_http::cache::Cache;
 

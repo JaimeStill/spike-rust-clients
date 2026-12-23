@@ -6,6 +6,8 @@ mod contexts;
 mod events;
 mod filter;
 mod items;
+mod json;
+mod kind;
 mod live;
 mod operation;
 mod phrase;

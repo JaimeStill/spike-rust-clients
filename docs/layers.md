@@ -15,7 +15,7 @@ are (Jaime, 2026-12-20); M5's review settles the boundaries, and M6 writes them 
 |---|---|---|---|---|
 | 1 | Foundations | Arithmetic and data with no input or output and no platform; compiles anywhere, WebAssembly included | anything above, any I/O | `native-tokens`, `native-markdown`, `native-controls`: keys, what a key means, a control as plain data, and WAI-ARIA's roles, states, and properties; `native-core`, a client's requests and answers as plain data (the sans-I/O half of the client); `native-picture`, a picture's bytes as pixels |
 | 2 | Platform services | The network, files and the catalog's folders, secrets, the clock | domain, state, UI | `native-http`, which sends `native-core`'s requests over hyper, Tokio and rustls, and keeps the client's files; `native-catalog`, the fonts a token set names, resolved from the shipped faces, the system's and the person's; `native-fixture`, a scripted test service |
-| 3 | Domain | Mikoshi's own concepts and its service's language | state, UI | `mikoshi-domain`; `mikoshi-fixture`, a stand-in Mikoshi for tests |
+| 3 | Domain | Mikoshi's own concepts and its service's language | state, UI | `mikoshi-domain`, what a file is shown as included; `mikoshi-fixture`, a stand-in Mikoshi for tests |
 | 4 | State | What the app holds and decides: the facts, the commands (N7), settings by name | any UI crate | `mikoshi-state` |
 | 5 | Toolkit contract | Controls, focus, accessibility, what a backend must provide, files from outside included | any backend, any app | `native-toolkit` |
 | 6 | Backends | Drawing and input on a UI framework | components, apps | `native-egui`, with `native/patched`'s smithay-clipboard, `zbus` for the desktop's portal and `rfd` for Windows' and macOS's dialog, each behind its provider in `files/providers/` ([0013](decisions/0013-files-in.md)); `native-own`, frozen |
@@ -62,6 +62,7 @@ as a stub, so its WebAssembly check alone wouldn't catch a file read).
 | Picking files in the system's dialog, by `zbus` and `rfd` | `native-egui`'s `files/providers/` | layer 2, when a second program needs it; of the window it needs only a name |
 | The settings store | `mikoshi-state` | layer 2 or 4, once a second app has settings |
 | A control's settle time | not built | layer 5 |
+| What a file is shown as, and JSON laid out to be read | `mikoshi-domain`'s `content::kind` and `content::json` (from `native-core`, 2026-12-23: no transport asks for them) | layer 1, once a second app shows files |
 | Icons: the web client's Octicons as vector paths, converted by `native/native-components/tools/glyphs.py`, drawn in the text color, named by their control (Jaime, 2026-12-21) | `native-components`, `glyph` | layer 1, `native-icons`, the twin of `@standards-lab/web-icons` |
 
 Each slice says in its pull request which layers it touches and what it incubates. Each milestone's report draws its
