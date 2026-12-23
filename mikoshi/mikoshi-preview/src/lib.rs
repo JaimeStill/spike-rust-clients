@@ -4,7 +4,8 @@
 //! It composes what `mikoshi-app` composes, but for the feed: in place of the service and the disk, the
 //! [`client::Fixture`] answers at once from made-up contexts and a made-up conversation.
 //!
-//! `LOOK_SCREEN` names what is open or how the service is, `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette
+//! `LOOK_SCREEN` names what is open or how the service is, a long text's states among them (`beginning`, `reading`,
+//! `unread-rest` and `too-long`), `LOOK_THEME` the scheme, `PREVIEW_PALETTE` the palette
 //! set, `PREVIEW_TEXT` the text size, `PREVIEW_THEMES` the folder of a person's sets, `PREVIEW_ROWS` how many
 //! contexts there are, and `PREVIEW_AT` where it opens: `talk`, the conversation, by default; `home`; or `deep`, a
 //! context three pages down its parent's children. `BENCH_COPIES` puts that many answers, which differ from each

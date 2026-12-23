@@ -5,6 +5,28 @@ a merge keeps both sides' lines (`.gitattributes`).
 
 ## 2026-12-22
 
+- **A long text is shown whole** (m3-whole, issue 120, the second of two parts;
+  [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)).
+  - What a person meets: a text to 1 MiB shows whole by itself. One to 32 MiB shows its beginning and "Show all of it (SIZE)",
+    which reads it with its progress and can be stopped; the beginning stays meanwhile, and after a stop or a failure. A
+    longer one, or one that would take more than 512 MiB of memory as it shows, shows its beginning, says why, and has the
+    download. Back brings a whole text back where it was, or its beginning and why.
+  - **Memory has a limit of its own,** since what a text takes follows from its shape: a table takes 150 times its file,
+    one line twice. A 32 MiB table is refused, and one of 3 MiB is just within.
+  - A tool is told of a text in shares, 512 nodes a frame, from the view outwards, in parts of 32. Where more follows it reads
+    "More of it follows in a moment.", so an end that isn't one is never met.
+  - **Our own tree didn't show what the system's library does.** The library for Linux sees through a group with no role, and
+    compares each child of a changed node with every other: 440 ms for one update. The parts are row groups and sections now.
+    It still takes 30 to 115 ms once or twice in a text of hundreds of thousands of nodes, as its own table of them grows.
+  - Two faults that the new tests found: when all of a text came, the focus fell from the button that went to the heading, and
+    the view jumped to the top; and letters that a person chose anew left a list's old rows as they were.
+  - Two plants of nineteen went unseen: no test held that what a jump passes over is told, and one does now; and a call that
+    let go of kept texts did nothing where it stood, and is gone.
+  - A test that found the busy mark by its exact color failed once the frames before it changed, since a faint one is read
+    back rounded. It allows for that now.
+- **Which run proves a gate** ([C10b](../STANDARDS.md)): the stress run on `main` failed on a slow shared runner, 4.72 ms of 4,
+  where this laptop has 3.3. A test that holds a time asks one place for its limit now: the gate itself on a person's
+  machine, and twice that where `CI` is set, where it only guards against growth.
 - **What the review of the cut found, and why short lines opened slower** (m3-long, issue 120;
   [measures](../docs/foundation-proof.md#opening-a-list-a-conversation-and-a-text-m3-checkpoint-3)).
   - A piece could be empty: a rest that starts with a line break and goes on with more white space than is looked through.
