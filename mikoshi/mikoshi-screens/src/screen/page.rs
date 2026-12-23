@@ -58,15 +58,15 @@ const SESSIONS: &str = "Sessions";
 /// What the part of a dialog that scrolls is called, where a person stops there to scroll it.
 const CONTENT: &str = "Content";
 /// What is said of something that the client will have, and this screen hasn't.
-const MISSING: &str = "This screen doesn't have that yet.";
+pub(super) const MISSING: &str = "This screen doesn't have that yet.";
 
-/// Why none of what a control offers can be done.
+/// Why none of what a control offers can be done. What Enter does in a field isn't why that can't be used:
+/// [`State::check_typing`](mikoshi_state::state::State::check_typing) says it.
 pub(super) fn refusal(kind: &Kind<Offer>) -> Option<&Refusal> {
     let offer = match kind {
-        Kind::Inert => return None,
+        Kind::Inert | Kind::Field { .. } | Kind::Area { .. } => return None,
         Kind::Button(offer) | Kind::Link(offer) => offer,
         Kind::Check { toggle, .. } => toggle,
-        Kind::Field { submit } | Kind::Area { submit, .. } => submit,
         Kind::Choice { options, .. } => options
             .iter()
             .map(|(_, offer)| offer)
@@ -419,10 +419,13 @@ impl<F: Feed> Screen<F> {
             let shortcuts = state.shortcuts().into_iter();
             let shortcuts = shortcuts.map(|it| {
                 let opens = matches!(it.command, Ok(Asked::Begin(Task::Upload)));
-                let missing = Err(Refusal::Unfinished(MISSING.to_owned()));
                 Shortcut {
                     character: it.character,
-                    command: offered(if opens { missing } else { it.command }),
+                    command: if opens {
+                        Command::Missing
+                    } else {
+                        offered(it.command)
+                    },
                 }
             });
             page.shortcuts = shortcuts.collect();
@@ -490,17 +493,25 @@ impl<F: Feed> Screen<F> {
             }
             _ => (own.label, about),
         };
+        let state = self.feed.state();
+        let field = name(state, at).as_ref().and_then(field_of);
         let refused = if is_missing(at) {
             Some(MISSING.to_owned())
+        } else if let Some(field) = field {
+            state.check_typing(field).err().map(|it| it.to_string())
         } else {
             refusal(&own.kind).map(ToString::to_string)
         };
         // What is wrong with a field may be why it can't be sent as well, which is told once.
         let is_told = |it: &String| refused.as_ref().is_some_and(|why| why.ends_with(it));
         let about = about.filter(|it| !is_told(it));
-        // How its value is typed is drawn over what is wrong with it, and told before that.
-        let hint = match at {
-            Focus::Dialog(InDialog::Filter(InFilter::Value(index))) => self.condition_hint(*index),
+        // How its value is typed is drawn over what is wrong with it, and told before that. What stands in an empty field is
+        // told of it, as a placeholder is.
+        let hint = match (at, field) {
+            (Focus::Dialog(InDialog::Filter(InFilter::Value(index))), _) => {
+                self.condition_hint(*index)
+            }
+            (_, Some(field)) => self.prompt(field),
             _ => None,
         };
         let said: Vec<String> = hint.into_iter().chain(about).collect();

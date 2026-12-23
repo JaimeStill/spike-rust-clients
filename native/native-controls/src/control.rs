@@ -11,7 +11,8 @@ pub struct Control<C> {
     pub name: String,
     /// What it is, and the command each way of using it sends.
     pub kind: Kind<C>,
-    /// Why it can't be used now.
+    /// Why it can't be used now, which a tool is told as its being disabled. Of a field that is why nothing can be typed
+    /// in it; that what Enter does there can't be done now is for that command to say, and for its button.
     pub refused: Option<String>,
     /// What can take the focus there.
     pub stop: Stop,

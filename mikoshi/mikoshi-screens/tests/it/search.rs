@@ -12,7 +12,7 @@ use mikoshi_fixture::answers::{DIGEST, ROOT, SHARE, context, root};
 use mikoshi_screens::Screen;
 use mikoshi_screens::screen::{Id, Region};
 use mikoshi_state::command::{Command, Field};
-use mikoshi_state::focus::{InDialog, InView};
+use mikoshi_state::focus::{InDialog, InHeader, InView};
 use mikoshi_state::location::Location;
 use mikoshi_state::request::{Answer, Found, Request};
 use mikoshi_state::settings::{Setting, Settings, TextSize};
@@ -23,7 +23,7 @@ use native_own::Window;
 use native_toolkit::contract::{Driver, Mark};
 use native_toolkit::controls::aria::Role;
 use native_toolkit::controls::{Key, Modifiers};
-use native_toolkit::{App, Point, Rect, Wheel};
+use native_toolkit::{App, Point, Rect, Wheel, node_id};
 
 type Shown = Window<Screen<Bare>>;
 type Service = fn(&Request) -> Option<Answer>;
@@ -355,8 +355,29 @@ fn named(request: &Request) -> Option<Answer> {
 /// The field is empty until something is typed, and says what it searches.
 #[test]
 fn the_empty_field_names_the_context_that_it_searches() {
-    let window = at("", named, WIDE);
+    let mut window = at("", named, WIDE);
     assert!(painted(&window, "Search share").is_some());
+    let field = Id::Header(InHeader::Search);
+    let heard = |window: &Shown| {
+        let node = window.told(|heard| heard.nodes.get(&node_id(&field)).cloned());
+        let node = node.unwrap();
+        (node.disabled, node.description.clone())
+    };
+    // It can be typed in, though Enter does nothing there yet.
+    assert_eq!(heard(&window), (false, Some("Search share".to_owned())));
+    go_to(&mut window, &field);
+    let before = window.app().app.state().location();
+    window.press(Key::Enter, Modifiers::NONE);
+    rest(&mut window);
+    assert_eq!(window.app().app.state().location(), before);
+    let alerts = window.told(|heard| {
+        let mut nodes = heard.nodes.values();
+        nodes.any(|it| it.role == Role::Alert)
+    });
+    assert!(!alerts, "it says nothing");
+    window.text("ghost");
+    rest(&mut window);
+    assert_eq!(heard(&window), (false, None));
 }
 
 #[test]

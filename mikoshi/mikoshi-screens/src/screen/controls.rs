@@ -163,24 +163,29 @@ impl<F: Feed> Screen<F> {
         }
     }
 
+    /// What an empty field says of itself, drawn in it and told alike, where it says anything.
+    pub(super) fn prompt(&self, field: Field) -> Option<String> {
+        let state = self.feed.state();
+        match field {
+            Field::Search if state.query().is_empty() => Some(state.search_prompt()),
+            Field::Message if state.draft().is_empty() => Some(state.message_prompt().to_owned()),
+            _ => None,
+        }
+    }
+
     /// Shows a field with the state's text in it.
     fn edit(&self, ui: &mut Ui<'_, Id>, id: &Id, rect: Rect) {
         let Some(which) = field_of(id) else {
             return;
         };
-        let state = self.feed.state();
-        let (words, key) = match which {
-            Field::Search => {
-                let key = BINDINGS.iter().find(|it| it.control == InHeader::Search);
-                (Some(state.search_prompt()), key.map(|it| it.key()))
-            }
-            Field::Message => (Some(state.message_prompt().to_owned()), None),
-            // Its name stands nowhere: the arrows beside it say what it is.
-            Field::Page => (Some(String::new()), None),
-            // Its row says what it is.
-            Field::Condition(_) => (Some(String::new()), None),
-            _ => (None, None),
-        };
+        // The name of these stands nowhere: what is in them says what they are, or the arrows and the row beside them.
+        let is_named = !matches!(
+            which,
+            Field::Search | Field::Message | Field::Page | Field::Condition(_)
+        );
+        let words = (!is_named).then(|| self.prompt(which).unwrap_or_default());
+        let key = BINDINGS.iter().find(|it| it.control == InHeader::Search);
+        let key = key.filter(|_| which == Field::Search).map(|it| it.key());
         let prompt = words.as_deref().map(|words| Prompt {
             words,
             key: key.as_deref(),

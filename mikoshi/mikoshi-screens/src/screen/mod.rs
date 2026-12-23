@@ -43,6 +43,7 @@ use self::focus::Filling;
 use self::items::Listing;
 use self::look::{ROLES, offer, offered_sets, tell_of_look, wanted};
 use self::outbox::Told;
+use self::page::MISSING;
 use self::picker::Choosing;
 use self::places::{Place, content_name};
 use self::search::Results;
@@ -50,7 +51,7 @@ use crate::Feed;
 use crate::follow;
 use mikoshi_domain::content::Preview;
 use mikoshi_domain::id::ContextId;
-use mikoshi_state::command::Command as Asked;
+use mikoshi_state::command::{Command as Asked, Refusal};
 use mikoshi_state::dialog::Dialog;
 use mikoshi_state::focus::{InDialog, InHeader, InPane, InView, Offer};
 use mikoshi_state::location::Location;
@@ -195,6 +196,8 @@ pub enum Command {
     Mikoshi(Box<Offer>),
     /// Something in the conversation.
     Conversation(Reading),
+    /// What the client will have, and this screen hasn't, which it says.
+    Missing,
     /// Closes the window.
     Quit,
     /// Reads the sets again and offers what is there now, as when a file of them changed. Sending it twice is safe.
@@ -385,6 +388,8 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
             Command::Mikoshi(offer) => match *offer {
                 // One that can't be done is shown as such, and some keys have nowhere to show it.
                 Ok(command) => self.ask(command),
+                // Enter in what isn't filled in yet does nothing, as on the web: its button says what is missing.
+                Err(Refusal::Unfinished(_)) => {}
                 Err(refusal) => self.refusal.tell(refusal.to_string()),
             },
             Command::Conversation(command) => {
@@ -393,6 +398,7 @@ impl<F: Feed> native_toolkit::App for Screen<F> {
                     self.open(&lead, backend);
                 }
             }
+            Command::Missing => self.refusal.tell(MISSING.to_owned()),
             Command::Quit => backend.close(),
             Command::ReadSets => self.read_sets(),
             Command::Prefer(scheme) => self.prefer(scheme),

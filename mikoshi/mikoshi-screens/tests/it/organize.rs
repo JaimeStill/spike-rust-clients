@@ -561,6 +561,40 @@ fn a_low_dialog_shows_the_row_with_the_focus_and_its_tree_scrolls_alone() {
     assert_eq!(open(&mut window), top);
 }
 
+/// A field is told as disabled only where nothing can be typed in it. That the dialog can't be confirmed yet is its button's
+/// to say, and what is wrong with one field isn't said of another.
+#[test]
+fn a_field_that_can_be_typed_in_is_told_as_enabled_whatever_else_is_wrong() {
+    let mut window = at(SHARE);
+    let begin = Command::Begin(Task::CreateContext);
+    assert_eq!(window.app_mut().app.feed_mut().run(begin), Ok(()));
+    rest(&mut window);
+    let name = told(&window, &NAME);
+    assert_eq!((name.disabled, name.description.clone()), (false, None));
+    go(&mut window, &dialog(InDialog::Kind));
+    press(&mut window, Key::Right);
+    let of = |at: InFilter| dialog(InDialog::Filter(at));
+    go(&mut window, &of(InFilter::Add));
+    press(&mut window, Key::Enter);
+    go(&mut window, &of(InFilter::Value(0)));
+    go(&mut window, &of(InFilter::Value(1)));
+    window.text("record");
+    rest(&mut window);
+    let [first, second] = [0, 1].map(|it| told(&window, &of(InFilter::Value(it))));
+    let faults = [&first, &second].map(|it| (it.disabled, it.invalid));
+    assert_eq!(faults, [(false, true), (false, false)]);
+    assert!(
+        first
+            .description
+            .as_deref()
+            .is_some_and(|it| it.contains("needs a value"))
+    );
+    let of_the_first = second.description.as_deref().map(|it| it.contains("needs"));
+    assert_ne!(of_the_first, Some(true), "{:?}", second.description);
+    let confirm = told(&window, &CONFIRM);
+    assert!(confirm.disabled && confirm.description.is_some());
+}
+
 /// The filter's conditions are filled in by the keyboard, each with its number, and those that are refused say so, to a
 /// tool too. What is typed in one after says nothing of it any more.
 #[test]
