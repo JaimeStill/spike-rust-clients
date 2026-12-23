@@ -28,7 +28,7 @@ use native_toolkit::contract::{Driver, Mark, Watched};
 use native_toolkit::controls::aria::{Action, Role};
 use native_toolkit::controls::{Key, Modifiers};
 use native_toolkit::node_id;
-use native_toolkit::{Rect, Wheel};
+use native_toolkit::{Point, Rect, Wheel};
 use serde::de::DeserializeOwned;
 
 fn numbered(number: usize) -> String {
@@ -532,22 +532,31 @@ fn a_low_dialog_shows_the_row_with_the_focus_and_its_tree_scrolls_alone() {
         place(window, &root)
     };
     let top = open(&mut window);
-    window.point(top.center());
-    window.frame();
-    window.wheel(Wheel {
-        lines: 0.0,
-        points: -10.0,
-    });
-    rest(&mut window);
-    let scrolled = place(&window, &root);
-    let by = top.bottom - scrolled.bottom;
-    assert!((by - 10.0).abs() < 1.0, "it moved by {by}");
+    // Over the tree, which moves alone, and over the dialog's bare edge beside it, which moves the dialog.
+    let body = place(&window, &Id::Region(Region::Body));
+    let edge = Point::new(body.left + 2.0, body.center().y);
+    let mut before = top;
+    for at in [top.center(), edge] {
+        window.point(at);
+        window.frame();
+        window.wheel(Wheel {
+            lines: 0.0,
+            points: -10.0,
+        });
+        rest(&mut window);
+        let now = place(&window, &root);
+        let by = before.bottom - now.bottom;
+        assert!((by - 10.0).abs() < 1.0, "{at:?}: it moved by {by}");
+        before = now;
+    }
     for to in [SHARE, PSYOPS, RECORDS] {
         press(&mut window, Key::Down);
         assert_eq!(window.app().focus(), Some(&row(to)));
         assert!(shows(&window, &row(to)), "{:?}", place(&window, &row(to)));
     }
-    press(&mut window, Key::Escape);
+    // Closed and opened between two frames, it isn't the same dialog either.
+    let close = Command::Close;
+    assert_eq!(window.app_mut().app.feed_mut().run(close), Ok(()));
     assert_eq!(open(&mut window), top);
 }
 

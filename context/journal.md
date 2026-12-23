@@ -23,8 +23,16 @@ a merge keeps both sides' lines (`.gitattributes`).
     kept only its name; the toolkit's description was told and then written over. The toolkit hands them what it tells of
     the field now, by one function, and the backends' contract holds it. A control says that it is refused, as
     `aria-invalid` does.
+  - **One turn of the wheel moved two lists.** The dialog's tree scrolls in the dialog's body, which scrolls too, and each took
+    the whole turn, or a finger's. The toolkit names the innermost that has room that way now, as a browser does. No screen
+    had one list in another before. A test that was written because a plant went unseen found it.
+  - The same test found that a low window with large text opened Move with the focused row out of sight: the tree's frame was
+    higher than the dialog's view. It never is now.
   - The contract's own rule for a glyph took an arrow that was scrolled away beneath a dialog's foot for the button's own.
   - A test answered every read of an item with the first of twelve, so a delete of the twelfth named another; it had passed.
+  - The service takes any text where the client expects one of a list, or a number, so no refusal of a condition could be
+    brought about on it: the client doesn't offer Create until each condition is one it can send. The mark on a refused one is
+    held by a test and the preview's `refused` alone.
   - A dialog says that a message written in the context's chat and not sent goes with it. Where such a message is kept
     when the service deletes the session is still issue 111.
 
