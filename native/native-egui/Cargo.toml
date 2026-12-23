@@ -30,14 +30,31 @@ winit.workspace = true
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 eframe = { workspace = true, features = ["clipboard", "system_fonts", "wayland", "x11"] }
 
+# The system's own dialog to pick files, where there is no portal to ask: see `files/providers/rfd.rs`.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rfd.workspace = true
+
 # xdg-activation, on winit's own Wayland connection: see `activation.rs`.
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 wayland-backend.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
+# What is dropped on a window on Wayland: ours, by the patch in the workspace's manifest.
+smithay-clipboard.workspace = true
+# The desktop's own dialog to pick files: see `files/providers/portal.rs`.
+zbus.workspace = true
+getrandom.workspace = true
+
+# A test's own portal, over a socket and no bus.
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dev-dependencies]
+zbus = { workspace = true, features = ["p2p"] }
 
 [dev-dependencies]
 egui.workspace = true
+
+[[test]]
+name = "files"
+required-features = ["testing"]
 
 [[test]]
 name = "frame"

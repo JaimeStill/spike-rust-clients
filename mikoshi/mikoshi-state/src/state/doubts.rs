@@ -110,13 +110,19 @@ impl State {
         if is_sending || self.dialog_is_over() {
             return;
         }
+        let selected = self.selected;
+        let is_above_selected =
+            matches!(gone, Target::Context(gone) if self.on_path(gone).is_some());
         let Some(Overlay::Dialog(dialog, shown)) = &mut self.overlay else {
             return;
         };
         if dialog.is_about(gone) {
             *shown = Some(Trouble::Gone);
         } else if let (Dialog::Upload { to }, Target::Context(gone)) = (&mut **dialog, gone)
-            && let Some(chosen) = to.chosen().filter(|it| to.tree().is_in(it.id, gone))
+            && let Some(chosen) = to.chosen()
+            && (to.tree().is_in(chosen.id, gone)
+                // Until the tree has read as far as what it opened on, the way down to that is the path's to say.
+                || is_above_selected && chosen.id == selected && !to.has(selected))
         {
             to.unchoose();
             let name = chosen.to_string();

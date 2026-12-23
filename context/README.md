@@ -5,15 +5,15 @@ What is in flight. Settled design is in [`docs/`](../docs/), and what happened, 
 
 **Milestone:** M3, the parity client ([milestones](milestones.md)). M2 closed on 2026-12-20 ([report](reports.md)).
 
-**Next action:** checkpoints 1 to 5 of M3's nine ([milestones](milestones.md)), Make it yours, Ask a question, Find
-and read, Organize, and Search, are done: 54 of 94 rows pass. Of checkpoint 3's rows S4 alone waits, for the Signals
-view. Next is checkpoint 6, Add files (U1 to U6), which opens with the probe of dropping and picking a file (issue 82),
-and takes issue 113. The media probe is done ([0012](../docs/decisions/0012-media.md), a draft; its questions are A14
-and A16 to A19), and playing is built in checkpoint 9, after Jaime has worked through how a file that can only be saved
-looks.
-How the code is arranged around its data structures (C18, issue 123) is being mended before checkpoint 6, one move at a
-time: a request's own type, what a file is shown as, and the tree a context is chosen from (`Picker`) are done. Next is
-`uploads::Model`. One heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items are [issues](https://github.com/JaimeStill/spike-rust-clients/issues).
+**Next action:** checkpoints 1 to 5 of M3's nine ([milestones](milestones.md)) are done: 54 of 94 rows pass. How files
+reach the platform is built ([0013](../docs/decisions/0013-files-in.md), issue 82). Before the client's upload dialog
+and rows, checkpoint 6 (U1 to U6, with issue 113), comes the code's structure (C18, issue 123), whose review and
+refactoring Jaime gave the lead on 2026-12-23: one move a pull request. A move changes no behavior; a commit that does
+says so. A request's own type, what a file is shown as and `Picker` are done; next are the uploads' own type, and the
+page declared by region. The media probe is done ([0012](../docs/decisions/0012-media.md)); its open questions are A16
+to A19, and playing is built in checkpoint 9, after Jaime has worked through how a file that can only be saved looks.
+One heavy job at a time, by `.agent/scripts/bounded.sh`. Carried items are
+[issues](https://github.com/JaimeStill/spike-rust-clients/issues).
 
 **Blockers:** none.
 
