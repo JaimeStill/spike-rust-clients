@@ -492,8 +492,8 @@ impl Items {
 
     /// Deletes an item, and takes it out of every context.
     ///
-    /// It can't be undone. It is safe to send twice: the second is refused, and
-    /// [`Operation::was_done`](crate::operation::Operation::was_done) says that it was done.
+    /// It can't be undone. One sent again after a lost answer is refused where the first was done, which
+    /// [`Operation::was_done`](crate::operation::Operation::was_done) reads from that.
     pub async fn delete(&self, id: ItemId, write: &Write) -> Result<(), Error> {
         let id = id.to_string();
         Ok(self.client.delete(&["items", &id], &[], write).await?)

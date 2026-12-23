@@ -396,8 +396,10 @@ impl Service {
         Ok(Covered { page, below })
     }
 
-    /// Makes a change, sent once. After no answer it may have been done, which [`Trouble::may_be_done`] says, and whether
-    /// to send it again is a person's to decide.
+    /// Makes a change, sent once, whatever it is. After no answer it may have been done, which [`Trouble::may_be_done`]
+    /// says, and whether to send it again is a person's to decide. That holds for a change too that comes to the same when
+    /// it is made twice: another client's can come in between. A second rename or move would undo what that did, and a
+    /// second delete would take what that put there.
     ///
     /// A rename and a move read the context just before. With `expected`, nothing is sent unless what the change is about
     /// is still as that says: [`Trouble::Changed`] or [`Trouble::PlacedAnew`] says how it is. The service takes no

@@ -9,7 +9,6 @@ use mikoshi_domain::contexts::{Move, Name, NewContext};
 use mikoshi_domain::filter::Op;
 use mikoshi_domain::id::{ContextId, InteractionId, ItemId, RuleId, SessionId, SubagentId};
 use mikoshi_domain::items::Item;
-use mikoshi_domain::operation::Operation;
 use mikoshi_domain::rules::{Effect, NewRule};
 
 use crate::focus::InDialog;
@@ -353,24 +352,6 @@ pub enum Change {
     AddRule(ContextId, NewRule),
     /// Remove a tool rule from its context.
     RemoveRule(ContextId, RuleId),
-}
-
-impl Change {
-    /// The operation that makes it, which says whether it is safe to send twice.
-    pub fn operation(&self) -> Operation {
-        match self {
-            Self::CreateContext(_) => Operation::CreateContext,
-            Self::RenameContext(..) => Operation::RenameContext,
-            Self::MoveContext(..) => Operation::MoveContext,
-            Self::DeleteContext { .. } => Operation::DeleteContext,
-            Self::DeleteItem(_) => Operation::DeleteItem,
-            Self::RetryIngest(_) => Operation::RetryIngest,
-            Self::SaveSession(..) => Operation::SaveSession,
-            Self::SaveAnswer { .. } => Operation::SaveAnswer,
-            Self::AddRule(..) => Operation::AddRule,
-            Self::RemoveRule(..) => Operation::RemoveRule,
-        }
-    }
 }
 
 /// A field of text.
