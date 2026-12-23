@@ -48,6 +48,8 @@ icu_properties = { version = "2.4.0", default-features = false, features = ["com
 image = { version = "0.25.10", default-features = false, features = ["gif", "png", "webp"] }
 parley = "0.12.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
+# A name on the desktop's bus that no other program can guess; in the tree through zbus and AccessKit.
+getrandom = "0.4.4"
 # The system's own file dialog, on Windows and macOS alone: on Linux it would bring pollster and wait without a limit.
 # See docs/decisions/0013-files-in.md
 rfd = { version = "0.18.0", default-features = false }

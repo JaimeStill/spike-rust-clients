@@ -43,6 +43,7 @@ wayland-protocols.workspace = true
 smithay-clipboard.workspace = true
 # The desktop's own dialog to pick files: see `files/providers/portal.rs`.
 zbus.workspace = true
+getrandom.workspace = true
 
 # A test's own portal, over a socket and no bus.
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dev-dependencies]

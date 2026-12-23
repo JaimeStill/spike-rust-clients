@@ -2316,6 +2316,7 @@ dependencies = [
  "accesskit_winit",
  "eframe",
  "egui_kittest",
+ "getrandom 0.4.4",
  "icu_segmenter",
  "native-catalog",
  "native-toolkit",
