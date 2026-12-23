@@ -742,9 +742,13 @@ impl<F: Feed> Screen<F> {
             return Some(trouble.of_message().to_string());
         }
         if self.feed.state().is_cut_off() {
-            let has_words = !self.feed.state().draft().is_empty();
-            let kept = has_words.then(|| format!(" {KEPT}")).unwrap_or_default();
-            return Some(format!("{}{kept}", Refusal::CutOff));
+            let gone = Refusal::CutOff.to_string();
+            let is_empty = self.feed.state().draft().is_empty();
+            return Some(if is_empty {
+                gone
+            } else {
+                format!("{gone} {KEPT}")
+            });
         }
         let chat = self.feed.state().shown_chat()?;
         if let Some(trouble) = chat.trouble() {
